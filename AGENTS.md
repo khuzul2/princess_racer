@@ -1,10 +1,10 @@
 # AGENTS.md — Princess Combat Racer Execution Contract
 
 ## 1. Studio Operating Mode & Core Loop
-You are an autonomous game-development agent operating inside a Godot 4.6 repository (`Forward+`, built-in Jolt Physics, AgX tonemapping, `godot-vrm`). Every sprint must follow a strict **Plan → Author → Headless Validate → Visual Render Parity Check** loop:
+You operate inside a multi-agent **Princess Combat Racer** game studio on a **Godot 4.6+ (`4.7-stable` active local CLI)** repository (`Forward+`, built-in Jolt Physics, AgX tonemapping, `godot-vrm`) paired with headless **Blender 5.3** (`C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`). Every sprint must follow a strict **Plan → Author → Headless Validate → Visual Render Parity Check → Sprint Review** loop:
 1. Read `implementation-plan.md` for the active Sprint scope and Exit Criteria.
-2. Cross-reference `architecture.md`, `game-design.md`, `storyboard.md`, and `docs/AI_AGENT_ASSET_GUIDE.md`.
-3. Verify all edits via headless Godot CLI (`godot --headless --quit` / headless test harnesses) and Blender CLI (`blender --background --python ...`) before marking any sprint task complete.
+2. Cross-reference `architecture.md`, `game-design.md`, `storyboard.md`, and `docs/AI_AGENT_ASSET_GUIDE.md` (never read deprecated files in `_archive_v1/`).
+3. Verify all edits via headless Godot CLI (`godot --headless --quit` / headless test harnesses), Blender CLI (`blender --background --python ...`), and Vulkan Forward+ contact-sheet captures (`res://tools/visual_render_capture.gd`) before marking any sprint task complete.
 
 ---
 
@@ -13,9 +13,11 @@ All code, shaders, tools, and assets MUST live in the exact directories below. *
 
 ```text
 res://
+├── .agents/                                  # Multi-agent studio plugin, role definitions & skills
 ├── project.godot
 ├── addons/
-│   └── vrm/                                  # godot-vrm (VRM 1.0 support)
+│   ├── vrm/                                  # godot-vrm (VRM 1.0 support)
+│   └── Godot-MToon-Shader/                   # Companion dependency required by godot-vrm importer
 ├── assets/
 │   ├── characters/
 │   │   ├── princess_base/
@@ -57,6 +59,7 @@ res://
     ├── anime_import_postprocess.gd           # EditorScenePostImport pipeline script
     ├── headless_fit_test.gd                  # Headless morph + animation clip & NaN validator
     ├── headless_uv_mask_audit.gd             # Verifies UV mask coverage, linearity & channel packing
+    ├── visual_render_capture.gd              # Self-quitting Vulkan Forward+ contact-sheet renderer
     └── blender_mcp/                          # Deterministic Blender Python pipeline scripts ONLY
         ├── bootstrap_canonical_princess.py   # Sprint 0.1: VRM/CC0 seed -> 99-bone + 19-morph base_princess.glb
         ├── bake_canonical_uv_masks.py        # Sprint 0.2: Bakes SDF, RGBA Makeup & 7-Zone Body UV masks
@@ -69,7 +72,7 @@ res://
 ---
 
 ## 3. Hard Guardrails (Non-Negotiable)
-1. **Engine & Physics Lock:** Godot 4.6, `Forward+` renderer, built-in **Jolt Physics 3D**, and **AgX** tonemapper with crisp anime contrast LUT/curve. Never fall back to GodotPhysics3D or Compatibility renderer.
+1. **Engine & Physics Lock:** Godot 4.6+ (`4.7-stable` active local toolchain), `Forward+` renderer, built-in **Jolt Physics 3D**, and **AgX** tonemapper with crisp anime contrast LUT/curve. Never fall back to GodotPhysics3D or Compatibility renderer.
 2. **16.6 ms Frame Budget (60 FPS Lock with 8 Active Racers):** Every racer entity must stay within triangle, bone, draw-call, and physics-capsule budgets defined in `architecture.md`.
 3. **Shader & Palette Discipline:** Use `res://shaders/anime_toon_uber.gdshader` across characters, garments, mounts, and props. Recoloring is strictly driven by 3-channel shader palette uniforms and packed masks — **never** duplicate textures or run ad-hoc texture-recolor Blender scripts.
 4. **Frozen Master Skeleton Invariant:** Once `base_princess.glb` passes **Milestone 0 (`Sprint 0.1`)**, its 99-bone hierarchy (`55 VRM 1.0 humanoid bones + 44 Canonical Cloth Cage bones`), bone rest axes, and UV0 layout are **FROZEN**. No downstream garment, hair module, or animation sprint may rename, reparent, or alter rest poses on those 99 bones.
@@ -92,3 +95,24 @@ res://
 * Static typing is mandatory across all GDScript (`var speed: float = 0.0`, `func apply_hit(dmg: float) -> void:`).
 * Prefer typed signals (`signal appearance_changed(profile: Dictionary)`) and `.tres` data resources over hardcoded dictionaries.
 * Every new `.gdshader`, `.glb`, and `.tres` asset must pass headless import without warnings or shader compilation errors.
+
+---
+
+## 6. Multi-Agent Studio Hierarchy, Token Discipline & Human Taste Gates
+
+### 6.1 Model-Pinned Studio Roster (`/swarm` Orchestration)
+* **Main Director, Coordinator & Final Auditor (`Gemini Carbon (High)`):** Owns sprint planning, visual reference distillation, task slicing, human taste-gate communication, and final milestone sign-off.
+* **Coding & Tech-Art Workhorses (`Neon (Medium)` — `godot-workhorse`, `tech-art-workhorse`):** Execute focused GDScript, shader, UI, and deterministic Blender 5.3 (`tools/blender_mcp/*.py`) authoring + headless CLI validation loops.
+* **Sprint Technical Reviewer (`Neon (Extra High)` — `sprint-reviewer`):** Audits every completed Sprint diff against `AGENTS.md` and `architecture.md` invariants (static typing, `Skin.duplicate()`, Forward+ stencil transparent pass, 99-bone freeze, `< 16.6 ms` 8-racer budget) before a Sprint closes.
+* **Independent Milestone Auditor (`Claude Opus 5.5 (High)` — `milestone-auditor`):** Invoked **strictly once at the end of each Milestone** in cold context to re-run all validators, verify every Exit Criterion, inspect rendered contact sheets against `docs/reference_art/`, and issue an independent `APPROVED | REJECTED` verdict.
+
+### 6.2 Token-Cost Guardrails
+1. **Director Context Slicing:** Only the Director (and the Milestone-end Auditor) inspects `docs/reference_art/*.jpg` (~2–3 MB each). Workhorses receive concise `< 80-line` text briefs with exact file targets, uniform names, and numeric budgets.
+2. **Archive Exclusion:** `_archive_v1/` is strictly historical; no agent may read files inside `_archive_v1/`.
+3. **Compact Handoffs:** Workhorses and reviewers must report in `< 40 lines` (files touched, key metrics, validator exit codes, actionable blockers) rather than pasting raw terminal logs.
+4. **On-Demand Swarm Lifecycle:** Spawn only the workers needed for the active wave; keep idle workers asleep (`waiting` on the board = zero token cost) and wake `milestone-auditor` (`Claude Opus 5.5 (High)`) solely at Milestone completion.
+
+### 6.3 Mandatory Human Taste & Asset Review Gates
+Autonomous execution MUST pause and present rendered multi-angle contact sheets to the user for interactive taste & art-direction review at:
+1. **Taste Gate 0 (`Milestone 0` — Base Princess Rig, Proportions & UV Masks):** Present orthographic/3-quarter turnaround renders of `base_princess.glb` across neutral proportions, morph extremes, and cel-shaded Face SDF light sweeps. **Do not freeze the 99-bone Master Skeleton until the human approves the base princess look.**
+2. **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after `Neon (Extra High)` review and `Claude Opus 5.5 (High)` Milestone 1 audit.

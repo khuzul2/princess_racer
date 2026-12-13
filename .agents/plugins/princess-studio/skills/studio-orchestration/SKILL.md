@@ -8,7 +8,15 @@ description: >-
 
 # Princess Combat Racer — Multi-Agent Studio Orchestration Playbook
 
-## 1. Studio Roster & Dual-Mode Model Routing
+## 1. `/swarm` Initialization & Exact Model Pinning
+When `/swarm` is invoked by the user:
+1. Load the `swarm_pane` skill first (`C:\Users\aless\.gemini\antigravity\builtin\skills\swarm_pane\SKILL.md`) so the Swarm Overview UI displays the studio goal, work groups, and contact-sheet screenshot timeline.
+2. Call `swarm(action="models", all=true)` once to verify the exact model strings matching:
+   - Director (Coordinator): `Gemini 4 Carbon (High)`
+   - Workhorses (`godot-dev`, `tech-art`): `Neon (Medium)`
+   - Sprint Reviewer (`reviewer`): `Neon (Extra High)`
+   - Milestone Independent Auditor (`opus-auditor`): `Claude Opus 5.5 (High)`
+3. **Token-Savvy Lazy Spawning:** Do NOT spawn `opus-auditor` until a Milestone is actually ready for cold-context audit! Spawn only the active Sprint worker(s) (`tech-art` for Milestone 0; `godot-dev` + `tech-art` for Milestone 1) and `reviewer` when the first Sprint diff is ready.
 
 | Studio Role | Agent Definition | `/swarm` Exact Model Pin | Subagent / `run_workflow` Fallback | Cadence |
 | :--- | :--- | :--- | :--- | :--- |

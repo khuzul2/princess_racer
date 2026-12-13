@@ -1,10 +1,10 @@
 # Technical Architecture — Princess Combat Racer
 
 ## 1. Engine Stack & Frame Budget
-* **Engine:** Godot 4.6 (`Forward+` Clustered Renderer).
+* **Engine:** Godot 4.6+ (`4.7-stable` active local CLI, `Forward+` Clustered Renderer).
 * **Physics:** Built-in **Jolt Physics 3D** (deterministic constraint solver, high-speed CCD for mounted lances/projectiles, zero ragdoll explosion).
 * **Color Pipeline:** Linear rendering with **AgX** tonemapping + cel-shaded anime post-grade; MSAA 4x + FXAA fallback managed by `res://scripts/autoloads/graphics_manager.gd`.
-* **VRM Ecosystem:** `godot-vrm` (`addons/vrm/`) for VRM 1.0 humanoid bone mapping, spring-bone metadata interop, and expression bindings.
+* **VRM Ecosystem:** `godot-vrm` (`addons/vrm/` + companion `addons/Godot-MToon-Shader/` importer dependency; all runtime materials re-bound to `res://shaders/anime_toon_uber.gdshader`) for VRM 1.0 humanoid bone mapping, spring-bone metadata interop, and expression bindings.
 * **Target Performance:** Locked **60 FPS (`16.6 ms` frame budget)** on mid-range desktop GPUs with **8 simultaneous mounted Princess racers**, active track mobs, and combat VFX.
   * Per-Racer Geometry Budget (Princess + Garment + Hair + Mount + Weapon): `<= 38,000 triangles` at LOD0 (`base_princess.glb` target: `14,000–16,000 quads` / `~28k–32k tris` before body-zone culling; visible body + outfit `<= 22k tris`).
   * Per-Racer Active Physics Bones: `<= 28` simulated spring joints (`SpringBoneSimulator3D`) at LOD0; disabled beyond `35 m` by `GraphicsManager`.
@@ -87,6 +87,10 @@ All 3D assets follow `docs/AI_AGENT_ASSET_GUIDE.md`. Blender automation is stric
 4. `fit_garment_to_princess.py` — Fits generated outfits/armor to `base_princess_cage.blend`, transfers the 7 body-volume BlendShapes, transfers bone weights from humanoid + 44-bone Cloth Cage, and computes `hidden_body_zones`.
 5. `rig_accessory_chain.py` — Generates deterministic root-to-tip bone chains and skin weights for `Hair_Bangs`, `Hair_Back`, plumes, ribbons, and mount tack.
 6. `bake_socket_transforms.py` — Computes and writes exact grip, holster, headpiece, and saddle offset transforms.
+* **Local Headless & Visual Parity Toolchain:**
+  * Headless Blender CLI resolves to `BLENDER_BIN` (default `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe --background`, Python 3.13 + NumPy).
+  * Headless Godot CLI (`godot --headless`) validates scene imports, static typing, morphs (`headless_fit_test.gd`), and linear UV masks (`headless_uv_mask_audit.gd`).
+  * Because `--headless` uses Godot's Dummy renderer, Forward+ AgX toon-shaded contact sheets for visual audits and Human Taste Gates are captured automatically via `res://tools/visual_render_capture.gd` running on the Vulkan Forward+ driver (`godot --rendering-driver vulkan ... -- --quit-after-capture`).
 
 ---
 
@@ -98,3 +102,12 @@ All 3D assets follow `docs/AI_AGENT_ASSET_GUIDE.md`. Blender automation is stric
   * `race_director.gd`: Spline progress tracking, rubber-band pacing, rival AI director, and Snatch Climax state machine.
 * **`RacerEntity` (`CharacterBody3D` / Custom Jolt Raycast-Suspension Vehicle Controller):**
   * Encapsulates `MountRig` (`Skeleton3D` + gait `AnimationTree`), `RiderAnchor` → `PrincessRig` (`base_princess.glb` instance with local `Skin` duplicate, modular hair/garments, `SpringBoneSimulator3D`, `IKModifier3D` stack), `CombatController` (Dual-HP *Tumble* / *Winded* gauges, hitboxes, weapon state machine), and `RacerSensorArray`.
+
+---
+
+## 7. Multi-Agent Studio Orchestration & Quality Gates
+* **Studio Configuration (`.agents/plugins/princess-studio/`):**
+  * **Director & Coordinator (`Gemini Carbon (High)`):** Context-slices reference art and architecture into compact briefs, manages `/swarm` task routing, and drives interactive **Human Taste Gates** (Gate 0 on `base_princess.glb` + UV masks prior to Master Skeleton Freeze; Gate 1 on modular hair + Milestone 1 Character Creator playtest).
+  * **Workhorse Agents (`Neon (Medium)` — `godot-workhorse`, `tech-art-workhorse`):** Author GDScript, Forward+ shaders, UI scenes, and deterministic `tools/blender_mcp/*.py` pipelines with mandatory headless validation before handoff.
+  * **Sprint Technical Reviewer (`Neon (Extra High)` — `sprint-reviewer`):** Performs static-typing, `Skin.duplicate()`, Forward+ stencil-queue, and 8-racer frame-budget (`< 16.6 ms`) diff reviews at the close of each Sprint.
+  * **Independent Milestone Auditor (`Claude Opus 5.5 (High)` — `milestone-auditor`):** Runs once per completed Milestone in isolated cold context to re-verify all headless tests, exit criteria, and visual parity contact sheets before playtest release.
