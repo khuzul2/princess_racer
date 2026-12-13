@@ -1,0 +1,21 @@
+# Godot 4+ cache & generated editor state
+.godot/
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Python bytecode & temp caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Build & headless test render artifacts (local transient outputs)
+builds/
+test_output/
+*.tmp
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
