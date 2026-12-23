@@ -2,13 +2,30 @@ extends Node3D
 
 const MAIN_MENU_SCENE: String = "res://scenes/ui/main_menu.tscn"
 const MOUNTS_CONFIGURATOR_SCENE: String = "res://scenes/ui/mounts_configurator.tscn"
-const CLOTHES_CREATOR_SCENE: String = "res://scenes/ui/clothes_creator.tscn"
 const PRINCESS_CHAR_SCENE: PackedScene = preload("res://scenes/entities/princess_character.tscn")
 const UI_ART_DIR: String = "res://scenes/ui/art"
 const UI_CARDS_DIR: String = "res://scenes/ui/art/cards"
+const UI_SLOTS_DIR: String = "res://scenes/ui/art/slots"
 const FONT_SERIF_PATH: String = "res://scenes/ui/fonts/Cinzel-Bold.ttf"
 const FONT_SANS_PATH: String = "res://scenes/ui/fonts/Nunito-SemiBold.ttf"
 const MAX_UNDO_STEPS: int = 20
+
+const SLOT_SILHOUETTE_FILENAMES: Dictionary = {
+	"OUTER_COAT": "icon_slot_outer_coat.png",
+	"MID_TOP": "icon_slot_mid_top.png",
+	"INNER_TOP": "icon_slot_inner_top.png",
+	"BOTTOM": "icon_slot_bottom.png",
+	"LEGWEAR": "icon_slot_legwear.png",
+	"SHOES": "icon_slot_shoes.png",
+	"GLOVES": "icon_slot_gloves.png",
+	"CROWN": "icon_slot_crown.png",
+	"HAT": "icon_slot_hat.png",
+	"__BASE__": "icon_slot_base.png",
+	"EYEWEAR": "icon_slot_eyewear.png",
+	"EARRINGS": "icon_slot_earrings.png",
+	"BRACELETS": "icon_slot_bracelets.png",
+	"RINGS": "icon_slot_rings.png",
+}
 
 const COL_GOLD_TEXT: Color = RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD
 const COL_GOLD_ACCENT: Color = RoyalAtelierThemeBuilder.GLASS_GOLD_LINE
@@ -491,7 +508,7 @@ var _h_offset_target: float = -0.30
 var _smoothed_fps: float = 60.0
 var _suppress_callbacks: bool = false
 
-# 3D Direct Landmark Sculpting & Royal Tailoring Pins (Cholesky Solver below)
+# 3D Direct Landmark Sculpting & Orthogonal Body Handle State
 var _sculpt_3d_enabled: bool = true
 var _sculpt_basis_ready: bool = false
 var _sculpt_landmarks: Array[Dictionary] = []
@@ -508,6 +525,41 @@ var _sculpt_overlay_canvas: Control = null
 var _tailor_pins_card: PanelContainer = null
 var _tailor_key_lbls: Dictionary = {}
 var _tailor_val_lbls: Dictionary = {}
+
+var _mannequin_peek_active: bool = false
+var _mannequin_peek_btn: Button = null
+var _stage_peek_btn: Button = null
+var _focused_body_param: String = ""
+var _body_readout_rows: Dictionary = {}
+var _body_drag_anchor_px: Vector2 = Vector2.ZERO
+var _body_drag_start_val: float = 0.0
+var _body_drag_screen_axis: Vector2 = Vector2.RIGHT
+var _body_drag_param_key: String = ""
+var _stadiometer_x: float = -9999.0
+var _stadiometer_center_x: float = 960.0
+var _stadiometer_y_foot: float = 0.0
+var _stadiometer_y_crown: float = 0.0
+var _stadiometer_y_hips: float = 0.0
+var _stadiometer_visible: bool = false
+var _tone_pad_canvas: Control = null
+var _tone_pad_dragging: bool = false
+var _tone_pad_readout_lbl: Label = null
+var _tone_pad_reset_btn: Button = null
+
+# Option C — Floating "Style Your <Piece>" Paintbox & Live Boutique Card Baker State
+var _restyle_paintbox: PanelContainer = null
+var _restyle_paintbox_vb: VBoxContainer = null
+var _restyle_paintbox_title_lbl: Label = null
+var _restyle_paintbox_sub_lbl: Label = null
+var _restyle_paintbox_default_btn: Button = null
+var _restyle_paintbox_remix_btn: Button = null
+var _restyle_paintbox_open: bool = true
+var _card_baker: BoutiqueCardBaker = null
+var _card_bake_busy: bool = false
+var _card_bake_queued_gd: GarmentData = null
+var _live_card_cache: Dictionary = {}
+var _wardrobe_card_tex_rects: Dictionary = {}
+var _paperdoll_tile_tex_rects: Dictionary = {}
 
 
 func _ready() -> void:
@@ -602,11 +654,116 @@ func _icon_tex(path: String) -> Texture2D:
 	if _art_cache.has(path):
 		return _art_cache[path] as Texture2D
 	var tex: Texture2D = ResourceLoader.load(path) as Texture2D if (path.begins_with("res://") and ResourceLoader.exists(path)) else null
-	if tex == null:
-		tex = PrincessCharacter.load_custom_user_texture(path)
 	if tex != null:
 		_art_cache[path] = tex
 	return tex
+
+
+func _slot_silhouette_tex(slot_key: String) -> Texture2D:
+	var fname: String = String(SLOT_SILHOUETTE_FILENAMES.get(slot_key, ""))
+	if fname.is_empty():
+		return null
+	return _icon_tex(UI_SLOTS_DIR.path_join(fname))
+
+
+func _compute_garment_style_sig(gd: GarmentData) -> String:
+	if gd == null or profile == null:
+		return "DEFAULT"
+	var pal: PackedColorArray = profile.get_item_palette(gd.id, gd.default_palette)
+	var def_p: PackedColorArray = gd.default_palette
+	var eff_fab: int = profile.resolve_effective_fabric(gd.id, gd)
+	var eff_pat: int = profile.resolve_effective_pattern(gd.id, gd)
+	var st: Dictionary = profile.get_item_style(gd.id)
+	var sc_idx: int = clampi(int(st.get("scale", 1)), 0, 2)
+	var spk: bool = profile.resolve_item_sparkle(gd.id)
+	var pal_is_def: bool = (
+		pal.size() >= 3
+		and def_p.size() >= 3
+		and _colors_close(pal[0], def_p[0])
+		and _colors_close(pal[1], def_p[1])
+		and _colors_close(pal[2], def_p[2])
+	)
+	if pal_is_def and eff_fab == int(gd.fabric_class) and eff_pat == gd.pattern_id and sc_idx == 1 and not spk:
+		return "DEFAULT"
+	var c0_s: String = pal[0].to_html(false) if pal.size() > 0 else "ffffff"
+	var c1_s: String = pal[1].to_html(false) if pal.size() > 1 else "ffffff"
+	var c2_s: String = pal[2].to_html(false) if pal.size() > 2 else "ffffff"
+	return "%s_%s_%s|%d|%d|%d|%d" % [c0_s, c1_s, c2_s, eff_fab, eff_pat, sc_idx, 1 if spk else 0]
+
+
+func _resolve_garment_card_tex(gd: GarmentData) -> Texture2D:
+	if gd == null:
+		return null
+	var sig: String = _compute_garment_style_sig(gd)
+	if sig == "DEFAULT":
+		_live_card_cache.erase(gd.id)
+		return _icon_tex(gd.icon_path)
+	if _live_card_cache.has(gd.id):
+		var entry: Dictionary = _live_card_cache[gd.id] as Dictionary
+		if String(entry.get("sig", "")) == sig:
+			return entry["tex"] as Texture2D
+	_request_live_card_bake(gd)
+	if _live_card_cache.has(gd.id):
+		return (_live_card_cache[gd.id] as Dictionary)["tex"] as Texture2D
+	return _icon_tex(gd.icon_path)
+
+
+func _apply_updated_card_tex_to_ui(gd: GarmentData, tex: Texture2D) -> void:
+	if gd == null or tex == null:
+		return
+	if _wardrobe_card_tex_rects.has(gd.id):
+		var tr_c: TextureRect = _wardrobe_card_tex_rects[gd.id] as TextureRect
+		if is_instance_valid(tr_c):
+			tr_c.texture = tex
+	var skey: String = GarmentData.slot_to_key(gd.slot)
+	if profile != null and profile.get_equipped_item(skey) == gd.id and _paperdoll_tile_tex_rects.has(skey):
+		var tr_s: TextureRect = _paperdoll_tile_tex_rects[skey] as TextureRect
+		if is_instance_valid(tr_s):
+			tr_s.texture = tex
+			tr_s.modulate = Color.WHITE
+
+
+func _request_live_card_bake(gd: GarmentData) -> void:
+	if gd == null or DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	if _card_bake_busy:
+		_card_bake_queued_gd = gd
+		return
+	_run_live_card_bake_loop(gd)
+
+
+func _run_live_card_bake_loop(initial_gd: GarmentData) -> void:
+	_card_bake_busy = true
+	var next_gd: GarmentData = initial_gd
+	while next_gd != null and is_inside_tree():
+		var cur_gd: GarmentData = next_gd
+		_card_bake_queued_gd = null
+		var sig: String = _compute_garment_style_sig(cur_gd)
+		if sig == "DEFAULT":
+			_live_card_cache.erase(cur_gd.id)
+			_apply_updated_card_tex_to_ui(cur_gd, _icon_tex(cur_gd.icon_path))
+		else:
+			if _card_baker == null:
+				_card_baker = BoutiqueCardBaker.new()
+				_card_baker.name = "LiveBoutiqueCardBaker"
+				add_child(_card_baker)
+			var pal: PackedColorArray = profile.get_item_palette(cur_gd.id, cur_gd.default_palette)
+			var st: Dictionary = profile.get_item_style(cur_gd.id)
+			var st_ov: Dictionary = {
+				"fabric": profile.resolve_effective_fabric(cur_gd.id, cur_gd),
+				"pattern": profile.resolve_effective_pattern(cur_gd.id, cur_gd),
+				"scale": clampi(int(st.get("scale", 1)), 0, 2),
+				"sparkle": profile.resolve_item_sparkle(cur_gd.id),
+			}
+			var img: Image = await _card_baker.render_garment_sticker_image(cur_gd, pal, st_ov)
+			if not is_inside_tree():
+				break
+			if img != null and not img.is_empty():
+				var itex: ImageTexture = ImageTexture.create_from_image(img)
+				_live_card_cache[cur_gd.id] = {"sig": sig, "tex": itex}
+				_apply_updated_card_tex_to_ui(cur_gd, itex)
+		next_gd = _card_bake_queued_gd
+	_card_bake_busy = false
 
 
 static func _colors_close(a: Color, b: Color, eps: float = 0.032) -> bool:
@@ -667,7 +824,7 @@ func _update_h_offset() -> void:
 			_toast_panel.anchor_left = 0.5
 			_toast_panel.anchor_right = 0.5
 		return
-	var right_drawer_open: bool = (_studio_drawer != null and _studio_drawer.visible)
+	var right_drawer_open: bool = (_studio_drawer != null and _studio_drawer.visible) or (_restyle_paintbox != null and _restyle_paintbox.visible)
 	var fov_rad: float = deg_to_rad(_camera.fov if _camera != null else 29.0)
 	var half_h: float = _cam_dist * tan(fov_rad * 0.5)
 	var vp_sz: Vector2 = get_viewport().get_visible_rect().size
@@ -722,6 +879,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					pass
 				elif _studio_drawer != null and _studio_drawer.visible:
 					set_studio_drawer_open(false)
+				elif _restyle_paintbox != null and _restyle_paintbox.visible:
+					set_restyle_paintbox_open(false)
 				else:
 					_on_back_requested()
 				get_viewport().set_input_as_handled()
@@ -745,6 +904,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					pass
 				elif _studio_drawer != null and _studio_drawer.visible:
 					set_studio_drawer_open(false)
+				elif _restyle_paintbox != null and _restyle_paintbox.visible:
+					set_restyle_paintbox_open(false)
 				else:
 					_on_back_requested()
 				get_viewport().set_input_as_handled()
@@ -760,7 +921,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	var vp_sz: Vector2 = get_viewport().get_visible_rect().size
 	var left_edge: float = 0.0 if _ui_hidden else vp_sz.x * 0.345
-	var right_edge: float = (vp_sz.x - 462.0) if (not _ui_hidden and _studio_drawer != null and _studio_drawer.visible) else vp_sz.x
+	var right_edge: float = vp_sz.x
+	if not _ui_hidden:
+		if _studio_drawer != null and _studio_drawer.visible:
+			right_edge = vp_sz.x - 462.0
+		elif _restyle_paintbox != null and _restyle_paintbox.visible:
+			right_edge = vp_sz.x - 442.0
 
 	if _handle_sculpt_3d_input(event, left_edge):
 		return
@@ -970,15 +1136,6 @@ func _on_switch_to_stables_requested() -> void:
 	_request_leave_to(MOUNTS_CONFIGURATOR_SCENE)
 
 
-func _open_royal_couturier(slot_key: String, item_id: StringName) -> void:
-	var wdb: Node = get_node_or_null("/root/WardrobeDB")
-	if wdb != null:
-		wdb.set_meta("couturier_launch_slot", slot_key)
-		wdb.set_meta("couturier_launch_item_id", item_id)
-		wdb.set_meta("couturier_return_scene", "res://scenes/ui/character_creator.tscn")
-	_request_leave_to(CLOTHES_CREATOR_SCENE)
-
-
 # =============================================================================
 # Mode, Section, Paperdoll & Legacy select_tab() Routing
 # =============================================================================
@@ -1012,6 +1169,8 @@ func _sync_legacy_active_cat() -> void:
 func select_main_mode(mode_idx: int) -> void:
 	_close_popovers()
 	_main_mode = clampi(mode_idx, 0, 2)
+	if (_main_mode != 0 or _persona_sec != 0) and _mannequin_peek_active:
+		set_mannequin_peek_enabled(false)
 	_sync_legacy_active_cat()
 	_refresh_mode_tabs()
 	if _persona_nav_wrap != null:
@@ -1031,6 +1190,8 @@ func select_persona_section(sec_idx: int, sub_idx: int = 0) -> void:
 	_close_popovers()
 	_main_mode = 0
 	_persona_sec = clampi(sec_idx, 0, PERSONA_SECTIONS.size() - 1)
+	if _persona_sec != 0 and _mannequin_peek_active:
+		set_mannequin_peek_enabled(false)
 	var subs: Array = PERSONA_SECTIONS[_persona_sec]["subs"] as Array
 	_persona_sub = clampi(sub_idx, 0, maxi(0, subs.size() - 1))
 	_sync_legacy_active_cat()
@@ -1051,6 +1212,8 @@ func select_persona_section(sec_idx: int, sub_idx: int = 0) -> void:
 func select_paperdoll_tile(tile_idx: int) -> void:
 	_close_popovers()
 	_main_mode = 1
+	if _mannequin_peek_active:
+		set_mannequin_peek_enabled(false)
 	_paperdoll_idx = clampi(tile_idx, 0, PAPERDOLL_SLOTS.size() - 1)
 	_sync_legacy_active_cat()
 	_refresh_mode_tabs()
@@ -1103,6 +1266,8 @@ func _auto_frame_for_current_view() -> void:
 		match _persona_sec:
 			0:
 				set_camera_preset("full")
+				if not _manual_orbited:
+					_turntable_yaw_target = 202.0
 			1:
 				set_camera_preset("face")
 				if _persona_sub == 1 and not _manual_orbited:
@@ -1368,8 +1533,9 @@ func _build_shell_ui() -> void:
 	# 5. 3D LANDMARK SCULPT OVERLAY & TAILORING READOUT CARD
 	_build_sculpt_3d_ui()
 
-	# 6. UNIFIED 3-TAB RIGHT-SIDE STUDIO DRAWER (Lighting · Wind & Cloth · Graphics)
+	# 6. UNIFIED 3-TAB RIGHT-SIDE STUDIO DRAWER & OPTION C FLOATING RESTYLE PAINTBOX
 	_build_studio_drawer()
+	_build_restyle_paintbox_shell()
 
 	# 7. UNSAVED CHANGES CONFIRMATION MODAL
 	var on_confirm_save: Callable = func() -> void:
@@ -1509,10 +1675,18 @@ func _build_quiet_stage_bar() -> void:
 	_sculpt_toggle_btn = Button.new()
 	_sculpt_toggle_btn.text = "Sculpt: ON"
 	_sculpt_toggle_btn.custom_minimum_size = Vector2(86, 28)
-	_sculpt_toggle_btn.tooltip_text = "Drag 3D jewel pins on Princess (Shift+Drag: Depth, Alt+Click: Lock Pin)"
+	_sculpt_toggle_btn.tooltip_text = "Toggle 3D direct-manipulation handles on the Princess stage"
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(_sculpt_toggle_btn, true, _font_sans, 12, false)
 	_sculpt_toggle_btn.pressed.connect(func() -> void: set_sculpt_3d_enabled(not _sculpt_3d_enabled))
 	hb.add_child(_sculpt_toggle_btn)
+
+	_stage_peek_btn = Button.new()
+	_stage_peek_btn.text = "Mannequin Peek: OFF"
+	_stage_peek_btn.custom_minimum_size = Vector2(132, 28)
+	_stage_peek_btn.tooltip_text = "Temporarily hide outer Wardrobe garments while sculpting body handles"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_stage_peek_btn, false, _font_sans, 11, true)
+	_stage_peek_btn.pressed.connect(func() -> void: set_mannequin_peek_enabled(not _mannequin_peek_active))
+	hb.add_child(_stage_peek_btn)
 
 	_sculpt_clear_pins_btn = Button.new()
 	_sculpt_clear_pins_btn.text = "Unpin"
@@ -2255,8 +2429,39 @@ func set_studio_drawer_open(open: bool, tab_idx: int = -1) -> void:
 	if _studio_toggle_btn != null:
 		_studio_toggle_btn.text = "Studio ▴" if open else "Studio ▾"
 		RoyalAtelierThemeBuilder.apply_glass_pill_button(_studio_toggle_btn, open, _font_sans, 12, not open)
+	_sync_restyle_paintbox_visibility()
 	_refresh_sculpt_3d_visibility()
 	_update_h_offset()
+
+
+func set_restyle_paintbox_open(open: bool) -> void:
+	_restyle_paintbox_open = open
+	if open and _studio_drawer != null and _studio_drawer.visible:
+		set_studio_drawer_open(false)
+		return
+	_sync_restyle_paintbox_visibility()
+	_update_h_offset()
+
+
+func _sync_restyle_paintbox_visibility() -> void:
+	if _restyle_paintbox == null:
+		return
+	var can_show: bool = (
+		not _ui_hidden
+		and _main_mode == 1
+		and _restyle_paintbox_open
+		and not (_studio_drawer != null and _studio_drawer.visible)
+	)
+	if can_show and profile != null and _paperdoll_idx >= 0 and _paperdoll_idx < PAPERDOLL_SLOTS.size():
+		var skey: String = String(PAPERDOLL_SLOTS[_paperdoll_idx]["slot_key"])
+		if skey == "__BASE__":
+			can_show = false
+		else:
+			var eq_id: StringName = profile.get_equipped_item(skey)
+			can_show = (not eq_id.is_empty() and eq_id != &"none")
+	else:
+		can_show = false
+	_restyle_paintbox.visible = can_show
 
 
 func set_atmosphere_drawer_open(open: bool) -> void:
@@ -2652,6 +2857,7 @@ func _set_ui_hidden(hidden: bool) -> void:
 		_toast_panel.visible = false
 	if _studio_drawer != null and hidden:
 		_studio_drawer.visible = false
+	_sync_restyle_paintbox_visibility()
 	if _unhide_btn != null:
 		_unhide_btn.visible = hidden
 	_refresh_sculpt_3d_visibility()
@@ -2706,14 +2912,23 @@ func _clear_active_containers() -> void:
 	_pickers.clear()
 	_picker_core_styles.clear()
 	_card_overlays.clear()
+	_wardrobe_card_tex_rects.clear()
+	_paperdoll_tile_tex_rects.clear()
 	_lash_style_btns.clear()
+	_body_readout_rows.clear()
+	_mannequin_peek_btn = null
 	_match_brow_check = null
 	_match_under_check = null
+	if _restyle_paintbox_vb != null:
+		for ch: Node in _restyle_paintbox_vb.get_children():
+			_restyle_paintbox_vb.remove_child(ch)
+			ch.queue_free()
 
 
 func _populate_active_content() -> void:
 	_clear_active_containers()
 	if _main_mode == 0:
+		_sync_restyle_paintbox_visibility()
 		match _persona_sec:
 			0: _build_persona_body_and_skin()
 			1: _build_persona_face()
@@ -2722,22 +2937,119 @@ func _populate_active_content() -> void:
 	elif _main_mode == 1:
 		_build_wardrobe_paperdoll_mode()
 	else:
+		_sync_restyle_paintbox_visibility()
 		RoyalAtelierThemeBuilder.build_armory_soon_panel(_content_vb, _font_serif, _font_sans, false)
 
 
 # -----------------------------------------------------------------------------
-# MODE 1: WARDROBE — 14-Tile Visual Paperdoll + Expanding Grid + Piece Colors
+# MODE 1: WARDROBE — Option C: 14 Golden Outfit Slots + Big Boutique Cards + Floating Paintbox
 # -----------------------------------------------------------------------------
+func _build_restyle_paintbox_shell() -> void:
+	_restyle_paintbox = PanelContainer.new()
+	_restyle_paintbox.name = "RestyleFloatingPaintbox"
+	_restyle_paintbox.anchor_left = 1.0
+	_restyle_paintbox.anchor_top = 0.0
+	_restyle_paintbox.anchor_right = 1.0
+	_restyle_paintbox.anchor_bottom = 1.0
+	_restyle_paintbox.offset_left = -436.0
+	_restyle_paintbox.offset_top = 62.0
+	_restyle_paintbox.offset_right = -24.0
+	_restyle_paintbox.offset_bottom = -18.0
+	_restyle_paintbox.add_theme_stylebox_override("panel", RoyalAtelierThemeBuilder.make_glass_panel_style(15.0, 13.0, true))
+	_restyle_paintbox.visible = false
+	_root_control.add_child(_restyle_paintbox)
+
+	var outer_vb: VBoxContainer = VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 8)
+	_restyle_paintbox.add_child(outer_vb)
+
+	# Paintbox Header: Title + [ Default ] + [ ✕ Done ]
+	var hdr_hb: HBoxContainer = HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 6)
+	outer_vb.add_child(hdr_hb)
+
+	var title_vb: VBoxContainer = VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 1)
+	hdr_hb.add_child(title_vb)
+
+	_restyle_paintbox_title_lbl = Label.new()
+	_restyle_paintbox_title_lbl.text = "Style Your Coat"
+	_restyle_paintbox_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if _font_serif != null:
+		_restyle_paintbox_title_lbl.add_theme_font_override("font", _font_serif)
+	_restyle_paintbox_title_lbl.add_theme_font_size_override("font_size", 16)
+	_restyle_paintbox_title_lbl.add_theme_color_override("font_color", COL_GOLD_TEXT)
+	title_vb.add_child(_restyle_paintbox_title_lbl)
+
+	_restyle_paintbox_sub_lbl = Label.new()
+	_restyle_paintbox_sub_lbl.text = ""
+	_restyle_paintbox_sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_apply_sans(_restyle_paintbox_sub_lbl, 11, COL_MUTED_TEXT)
+	title_vb.add_child(_restyle_paintbox_sub_lbl)
+
+	_restyle_paintbox_default_btn = Button.new()
+	_restyle_paintbox_default_btn.text = "↺ Default"
+	_restyle_paintbox_default_btn.custom_minimum_size = Vector2(0, 28)
+	_restyle_paintbox_default_btn.tooltip_text = "Reset this garment back to its original look"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_restyle_paintbox_default_btn, false, _font_sans, 11, true)
+	hdr_hb.add_child(_restyle_paintbox_default_btn)
+
+	var done_btn: Button = Button.new()
+	done_btn.text = "✕ Done"
+	done_btn.custom_minimum_size = Vector2(0, 28)
+	done_btn.tooltip_text = "Close paintbox"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(done_btn, false, _font_sans, 11, true)
+	done_btn.pressed.connect(func() -> void: set_restyle_paintbox_open(false))
+	hdr_hb.add_child(done_btn)
+
+	outer_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+
+	var pscroll: ScrollContainer = ScrollContainer.new()
+	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_vb.add_child(pscroll)
+
+	_restyle_paintbox_vb = VBoxContainer.new()
+	_restyle_paintbox_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_restyle_paintbox_vb.add_theme_constant_override("separation", 8)
+	pscroll.add_child(_restyle_paintbox_vb)
+
+	outer_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+
+	# Sticky Bottom Magic Remix CTA Button!
+	_restyle_paintbox_remix_btn = Button.new()
+	_restyle_paintbox_remix_btn.text = "✦  Magic Remix!  ✦"
+	_restyle_paintbox_remix_btn.custom_minimum_size = Vector2(0, 40)
+	_restyle_paintbox_remix_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_restyle_paintbox_remix_btn.tooltip_text = "Roll a fun surprise combination of Colors, Cloth Feel, and Pattern!"
+	RoyalAtelierThemeBuilder.apply_emerald_cta_button(_restyle_paintbox_remix_btn, _font_sans, 14)
+	var gold_cta_norm: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(
+		Color(0.54, 0.39, 0.14, 0.94), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 2, 11, 14.0, 7.0, 8
+	)
+	var gold_cta_hov: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(
+		Color(0.66, 0.49, 0.18, 0.98), Color(1.0, 0.93, 0.72, 1.0), 2, 11, 14.0, 7.0, 10
+	)
+	_restyle_paintbox_remix_btn.add_theme_stylebox_override("normal", gold_cta_norm)
+	_restyle_paintbox_remix_btn.add_theme_stylebox_override("hover", gold_cta_hov)
+	_restyle_paintbox_remix_btn.add_theme_stylebox_override("pressed", gold_cta_norm)
+	_restyle_paintbox_remix_btn.add_theme_stylebox_override("focus", gold_cta_hov)
+	_restyle_paintbox_remix_btn.add_theme_color_override("font_color", Color(1.0, 0.97, 0.88, 1.0))
+	_restyle_paintbox_remix_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	outer_vb.add_child(_restyle_paintbox_remix_btn)
+
+
 func _build_wardrobe_paperdoll_mode() -> void:
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
 
-	# 1. Header Row: Equipped Loadout + Quick Sets (Cavalier · Valkyrie · Court Rose)
+	# 1. Header Row: Outfit Slots + Quick Sets (Cavalier · Valkyrie · Court Rose)
 	var top_hb: HBoxContainer = HBoxContainer.new()
 	top_hb.add_theme_constant_override("separation", 5)
 	_wardrobe_Host.add_child(top_hb)
 
 	var eq_lbl: Label = Label.new()
-	eq_lbl.text = "Equipped Loadout"
+	eq_lbl.text = "Outfit Slots"
 	eq_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_sans(eq_lbl, 12, RoyalAtelierThemeBuilder.GLASS_SEC_LABEL)
 	top_hb.add_child(eq_lbl)
@@ -2761,12 +3073,15 @@ func _build_wardrobe_paperdoll_mode() -> void:
 			for sk: String in GarmentData.SLOT_KEYS:
 				var target_id: StringName = StringName(str(q_slots.get(sk, "")))
 				profile.set_equipped_item(sk, target_id)
-				if not target_id.is_empty() and q_pals.has(sk):
-					var raw_p: Array = q_pals[sk] as Array
-					if raw_p.size() >= 3:
-						var p_arr: PackedColorArray = PackedColorArray([raw_p[0] as Color, raw_p[1] as Color, raw_p[2] as Color])
-						profile.set_item_palette(target_id, p_arr)
-						profile.set_slot_palette(sk, p_arr)
+				if not target_id.is_empty():
+					profile.reset_item_style(target_id)
+					if q_pals.has(sk):
+						var raw_p: Array = q_pals[sk] as Array
+						if raw_p.size() >= 3:
+							var p_arr: PackedColorArray = PackedColorArray([raw_p[0] as Color, raw_p[1] as Color, raw_p[2] as Color])
+							profile.set_item_palette(target_id, p_arr)
+							profile.set_slot_palette(sk, p_arr)
+			_live_card_cache.clear()
 			_mark_dirty(true)
 			_apply_profile_to_princess(false)
 			_populate_active_content()
@@ -2774,7 +3089,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 		top_hb.add_child(qb)
 
-	# 2. 7x2 Visual Paperdoll Matrix (14 tiles)
+	# 2. 7x2 Visual Paperdoll Matrix (14 tiles with Golden Silhouette Icons for empty slots!)
 	var pd_grid: GridContainer = GridContainer.new()
 	pd_grid.columns = 7
 	pd_grid.add_theme_constant_override("h_separation", 5)
@@ -2797,8 +3112,10 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		elif has_eq and wdb != null:
 			var gd_eq: GarmentData = wdb.call("get_garment", eq_id) as GarmentData
 			if gd_eq != null:
-				thumb_tex = _icon_tex(gd_eq.icon_path)
+				thumb_tex = _resolve_garment_card_tex(gd_eq)
 				tip_str = "%s: %s" % [String(tmeta["title"]), gd_eq.display_name]
+		if thumb_tex == null:
+			thumb_tex = _slot_silhouette_tex(skey)
 
 		pd_grid.add_child(_make_paperdoll_tile(
 			String(tmeta["short"]),
@@ -2806,6 +3123,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 			has_eq,
 			is_sel_tile,
 			tip_str,
+			skey,
 			func() -> void: select_paperdoll_tile(cap_ti)
 		))
 
@@ -2813,6 +3131,8 @@ func _build_wardrobe_paperdoll_mode() -> void:
 	var active_skey: String = String(active_meta["slot_key"])
 
 	if active_skey == "__BASE__":
+		_sync_restyle_paintbox_visibility()
+		_update_h_offset()
 		_build_wardrobe_base_undergarment_view()
 		return
 
@@ -2820,9 +3140,9 @@ func _build_wardrobe_paperdoll_mode() -> void:
 	var equipped_id: StringName = profile.get_equipped_item(active_skey)
 	var has_equipped: bool = (not equipped_id.is_empty() and equipped_id != &"none")
 	var equipped_gdata: GarmentData = (wdb.call("get_garment", equipped_id) as GarmentData) if (wdb != null and has_equipped) else null
-	var items: Array[GarmentData] = (wdb.call("get_garments_by_slot", slot_enum, true) as Array[GarmentData]) if (wdb != null and wdb.has_method("get_garments_by_slot")) else []
+	var items: Array[GarmentData] = (wdb.call("get_garments_by_slot", slot_enum) as Array[GarmentData]) if (wdb != null and wdb.has_method("get_garments_by_slot")) else []
 
-	# 3. Active Slot Header + [ Design / Audit ] + [ Unequip Slot ] actions
+	# 3. Active Slot Header + [ ✨ Style Piece ] (when paintbox closed) + [ Unequip ]
 	var slot_hdr_hb: HBoxContainer = HBoxContainer.new()
 	slot_hdr_hb.add_theme_constant_override("separation", 6)
 	_wardrobe_Host.add_child(slot_hdr_hb)
@@ -2833,19 +3153,20 @@ func _build_wardrobe_paperdoll_mode() -> void:
 	_apply_sans(slot_lbl, 12, RoyalAtelierThemeBuilder.GLASS_SEC_LABEL)
 	slot_hdr_hb.add_child(slot_lbl)
 
-	var couturier_btn: Button = Button.new()
-	couturier_btn.text = "Design / Audit"
-	couturier_btn.custom_minimum_size = Vector2(0, 24)
-	couturier_btn.tooltip_text = "Open Royal Couturier Clothes Creator & Texture Quality Auditor for this slot"
-	RoyalAtelierThemeBuilder.apply_glass_pill_button(couturier_btn, true, _font_sans, 11, false)
-	var on_open_couturier: Callable = func() -> void:
-		_open_royal_couturier(active_skey, equipped_id)
-	couturier_btn.pressed.connect(on_open_couturier)
-	slot_hdr_hb.add_child(couturier_btn)
-
 	if has_equipped:
+		if not _restyle_paintbox_open or (_studio_drawer != null and _studio_drawer.visible):
+			var open_pb_btn: Button = Button.new()
+			open_pb_btn.text = "✦ Customize Look"
+			open_pb_btn.custom_minimum_size = Vector2(0, 24)
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(open_pb_btn, true, _font_sans, 11)
+			open_pb_btn.pressed.connect(func() -> void:
+				set_restyle_paintbox_open(true)
+				_populate_active_content()
+			)
+			slot_hdr_hb.add_child(open_pb_btn)
+
 		var uneq_btn: Button = Button.new()
-		uneq_btn.text = "Unequip Slot"
+		uneq_btn.text = "Unequip"
 		uneq_btn.custom_minimum_size = Vector2(0, 24)
 		RoyalAtelierThemeBuilder.apply_glass_pill_button(uneq_btn, false, _font_sans, 11, true)
 		uneq_btn.pressed.connect(func() -> void:
@@ -2858,7 +3179,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 		slot_hdr_hb.add_child(uneq_btn)
 
-	# 4. Auto-Expanding 3-Column Garment Browser (SIZE_EXPAND_FILL!)
+	# 4. Spacious Full-Height 3-Column Boutique Anime Sticker Garment Cards (146px tall!)
 	var item_scroll: ScrollContainer = ScrollContainer.new()
 	item_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	item_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2866,23 +3187,47 @@ func _build_wardrobe_paperdoll_mode() -> void:
 	_wardrobe_Host.add_child(item_scroll)
 
 	var grid: GridContainer = _make_card_grid(3)
+	grid.add_theme_constant_override("h_separation", 7)
+	grid.add_theme_constant_override("v_separation", 7)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item_scroll.add_child(grid)
 
 	for gd: GarmentData in items:
 		var cap_gd: GarmentData = gd
 		var is_sel: bool = (equipped_id == cap_gd.id)
-		grid.add_child(_make_glass_item_card(cap_gd.display_name, _icon_tex(cap_gd.icon_path), is_sel, func() -> void:
-			_push_undo_snapshot()
-			if equipped_id == cap_gd.id:
-				profile.set_equipped_item(active_skey, &"")
-				_set_toast("Unequipped %s" % cap_gd.display_name)
-			else:
-				profile.set_equipped_item(active_skey, cap_gd.id)
-				_set_toast("Equipped %s" % cap_gd.display_name)
-			_mark_dirty(true)
-			_apply_profile_to_princess(false)
-			_populate_active_content()
+		var card_tex: Texture2D = _resolve_garment_card_tex(cap_gd) if is_sel else _icon_tex(cap_gd.icon_path)
+		if not is_sel and _compute_garment_style_sig(cap_gd) != "DEFAULT" and _live_card_cache.has(cap_gd.id):
+			card_tex = (_live_card_cache[cap_gd.id] as Dictionary)["tex"] as Texture2D
+		grid.add_child(_make_boutique_wardrobe_card(
+			cap_gd.id,
+			cap_gd.display_name,
+			card_tex,
+			is_sel,
+			func() -> void:
+				if equipped_id == cap_gd.id:
+					if not _restyle_paintbox_open or (_studio_drawer != null and _studio_drawer.visible):
+						set_restyle_paintbox_open(true)
+						_populate_active_content()
+					else:
+						_push_undo_snapshot()
+						profile.set_equipped_item(active_skey, &"")
+						_mark_dirty(true)
+						_apply_profile_to_princess(false)
+						_populate_active_content()
+						_set_toast("Unequipped %s" % cap_gd.display_name)
+				else:
+					_push_undo_snapshot()
+					profile.set_equipped_item(active_skey, cap_gd.id)
+					_restyle_paintbox_open = true
+					if _studio_drawer != null and _studio_drawer.visible:
+						_studio_drawer.visible = false
+						if _studio_toggle_btn != null:
+							_studio_toggle_btn.text = "Studio ▾"
+							RoyalAtelierThemeBuilder.apply_glass_pill_button(_studio_toggle_btn, false, _font_sans, 12, true)
+					_mark_dirty(true)
+					_apply_profile_to_princess(false)
+					_populate_active_content()
+					_set_toast("Equipped %s" % cap_gd.display_name)
 		))
 
 	# 5. Contextual Socket Placement Controls (Crown / Glasses / Bilateral Jewels)
@@ -2954,85 +3299,66 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 
 	if equipped_gdata != null:
-		_cloth_lab_class_idx = clampi(int(equipped_gdata.fabric_class), 0, 5)
+		_cloth_lab_class_idx = profile.resolve_effective_fabric(equipped_id, equipped_gdata)
 	_sync_cloth_lab_ui()
 
-	# 6. Always-Visible Compact Piece Colors Section (with wpal_0..2 pickers preserved)
-	_wardrobe_Host.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	# 6. Populate Right-Side Floating "Style Your <Piece>" Paintbox (registers wpal_0..2 pickers!)
+	_populate_restyle_paintbox(active_meta, active_skey, equipped_gdata)
+	_sync_restyle_paintbox_visibility()
+	_update_h_offset()
 
-	if equipped_gdata == null:
-		var empty_lbl: Label = Label.new()
-		empty_lbl.text = "Select an item above to customize its 3 colors"
-		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_apply_sans(empty_lbl, 11, COL_MUTED_TEXT)
-		_wardrobe_Host.add_child(empty_lbl)
+
+func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, equipped_gdata: GarmentData) -> void:
+	if _restyle_paintbox_vb == null or equipped_gdata == null:
 		return
+
+	var equipped_id: StringName = equipped_gdata.id
+	var short_slot: String = String(active_meta.get("short", "Piece"))
+	if _restyle_paintbox_title_lbl != null:
+		_restyle_paintbox_title_lbl.text = "Style Your %s" % short_slot
+	if _restyle_paintbox_sub_lbl != null:
+		_restyle_paintbox_sub_lbl.text = equipped_gdata.display_name
+
+	# Wire [ ↺ Default ] header button
+	if _restyle_paintbox_default_btn != null:
+		for conn: Dictionary in _restyle_paintbox_default_btn.pressed.get_connections():
+			_restyle_paintbox_default_btn.pressed.disconnect(conn["callable"] as Callable)
+		_restyle_paintbox_default_btn.pressed.connect(func() -> void:
+			_push_undo_snapshot()
+			profile.reset_item_palette(equipped_id)
+			profile.reset_item_style(equipped_id)
+			_live_card_cache.erase(equipped_id)
+			_mark_dirty(true)
+			_apply_profile_to_princess(false)
+			_populate_active_content()
+			_set_toast("Reset %s to default look" % equipped_gdata.display_name)
+		)
+
+	# Wire [ ✨ Magic Remix! ✨ ] footer button
+	if _restyle_paintbox_remix_btn != null:
+		for conn_r: Dictionary in _restyle_paintbox_remix_btn.pressed.get_connections():
+			_restyle_paintbox_remix_btn.pressed.disconnect(conn_r["callable"] as Callable)
+		_restyle_paintbox_remix_btn.pressed.connect(func() -> void:
+			_on_magic_remix_piece(active_skey, equipped_gdata)
+		)
 
 	var cur_pal: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
 	if cur_pal.size() < 3:
 		cur_pal = equipped_gdata.default_palette.duplicate()
+	var eff_fab: int = profile.resolve_effective_fabric(equipped_id, equipped_gdata)
+	var eff_pat: int = profile.resolve_effective_pattern(equipped_id, equipped_gdata)
+	var cur_style: Dictionary = profile.get_item_style(equipped_id)
+	var cur_scale_idx: int = clampi(int(cur_style.get("scale", 1)), 0, 2)
+	var cur_sparkle: bool = profile.resolve_item_sparkle(equipped_id)
 
-	var dye_hdr_hb: HBoxContainer = HBoxContainer.new()
-	dye_hdr_hb.add_theme_constant_override("separation", 6)
-	_wardrobe_Host.add_child(dye_hdr_hb)
-
-	var dye_lbl: Label = Label.new()
-	dye_lbl.text = "Piece Colors — %s" % equipped_gdata.display_name
-	dye_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dye_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_apply_sans(dye_lbl, 12, RoyalAtelierThemeBuilder.GLASS_SEC_LABEL)
-	dye_hdr_hb.add_child(dye_lbl)
-
-	var sync_all_btn: Button = Button.new()
-	sync_all_btn.text = "Sync All"
-	sync_all_btn.custom_minimum_size = Vector2(0, 22)
-	sync_all_btn.tooltip_text = "Apply these 3 colors across all equipped garments"
-	RoyalAtelierThemeBuilder.apply_glass_pill_button(sync_all_btn, false, _font_sans, 10, true)
-	sync_all_btn.pressed.connect(func() -> void:
-		_push_undo_snapshot()
-		var src_p: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
-		for sk: String in GarmentData.SLOT_KEYS:
-			var eq_s_id: StringName = profile.get_equipped_item(sk)
-			if not eq_s_id.is_empty() and eq_s_id != &"none":
-				profile.set_item_palette(eq_s_id, src_p)
-				profile.set_slot_palette(sk, src_p)
-				if princess != null:
-					princess.update_wardrobe_slot_palette(sk, src_p)
-		_mark_dirty(true)
-		_set_toast("Synced %s palette to all equipped pieces" % equipped_gdata.display_name)
-	)
-	dye_hdr_hb.add_child(sync_all_btn)
-
-	var reset_piece_btn: Button = Button.new()
-	reset_piece_btn.text = "Default"
-	reset_piece_btn.custom_minimum_size = Vector2(0, 22)
-	reset_piece_btn.tooltip_text = "Reset this piece to its default colors"
-	RoyalAtelierThemeBuilder.apply_glass_pill_button(reset_piece_btn, false, _font_sans, 10, true)
-	reset_piece_btn.pressed.connect(func() -> void:
-		_push_undo_snapshot()
-		profile.reset_item_palette(equipped_id)
-		var def_p: PackedColorArray = equipped_gdata.default_palette.duplicate()
-		if princess != null:
-			princess.update_wardrobe_slot_palette(active_skey, def_p)
-		_mark_dirty(true)
-		_populate_active_content()
-		_set_toast("Reset %s colors" % equipped_gdata.display_name)
-	)
-	dye_hdr_hb.add_child(reset_piece_btn)
-
-	# 3 Live-Dot Channel Selector Pills + Registered wpal_0..2 ColorPickerButtons
-	var ch_names: PackedStringArray = PackedStringArray(["Primary", "Secondary", "Trim"])
-	var ch_row: HBoxContainer = HBoxContainer.new()
-	ch_row.add_theme_constant_override("separation", 6)
-	_wardrobe_Host.add_child(ch_row)
-
-	var apply_piece_palette: Callable = func(new_pal: PackedColorArray, rebuild_dots: bool) -> void:
+	var apply_piece_palette: Callable = func(new_pal: PackedColorArray, rebuild_ui: bool) -> void:
 		profile.set_item_palette(equipped_id, new_pal)
 		profile.set_slot_palette(active_skey, new_pal)
 		if princess != null:
 			princess.update_wardrobe_slot_palette(active_skey, new_pal)
 		_mark_dirty(true)
-		if rebuild_dots:
+		if rebuild_ui:
+			_request_live_card_bake(equipped_gdata)
 			_populate_active_content()
 		else:
 			_suppress_callbacks = true
@@ -3046,6 +3372,54 @@ func _build_wardrobe_paperdoll_mode() -> void:
 				(_pickers["wpal_active_wheel"] as ColorPickerButton).color = new_pal[_active_wardrobe_color_channel]
 			_suppress_callbacks = false
 
+	# -------------------------------------------------------------------------
+	# SECTION 1: 1. Magic Color Themes (6 3-Slice Color Pies + Main/Pattern/Trim + Match All)
+	# -------------------------------------------------------------------------
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("1. Magic Color Themes", _font_sans))
+
+	var pie_grid: GridContainer = GridContainer.new()
+	pie_grid.columns = 6
+	pie_grid.add_theme_constant_override("h_separation", 4)
+	pie_grid.add_theme_constant_override("v_separation", 4)
+	_restyle_paintbox_vb.add_child(pie_grid)
+
+	for mth: Dictionary in WardrobeRestyleWidgets.MAGIC_COLOR_THEMES:
+		var t_name: String = String(mth["name"])
+		var t_cols: Array = mth["colors"] as Array
+		var tc0: Color = t_cols[0] as Color
+		var tc1: Color = t_cols[1] as Color
+		var tc2: Color = t_cols[2] as Color
+		var is_theme_act: bool = (
+			_colors_close(tc0, cur_pal[0])
+			and _colors_close(tc1, cur_pal[1])
+			and _colors_close(tc2, cur_pal[2])
+		)
+		var pie_cv: WardrobeRestyleWidgets.MagicThemePieCanvas = WardrobeRestyleWidgets.MagicThemePieCanvas.new()
+		pie_cv.c0 = tc0
+		pie_cv.c1 = tc1
+		pie_cv.c2 = tc2
+		pie_cv.is_active = is_theme_act
+		var short_cap: String = "Emerald" if t_name == "Emerald Court" else ("Ruby" if t_name == "Royal Ruby" else ("Gold" if t_name == "Sunlit Gold" else t_name))
+		var on_pie_tap: Callable = func() -> void:
+			_push_undo_snapshot()
+			apply_piece_palette.call(PackedColorArray([tc0, tc1, tc2]), true)
+			_set_toast("%s -> %s" % [equipped_gdata.display_name, t_name])
+		pie_grid.add_child(WardrobeRestyleWidgets.make_labeled_visual_button(
+			pie_cv,
+			Vector2(38, 38),
+			short_cap,
+			is_theme_act,
+			_font_sans,
+			"Apply %s color theme" % t_name,
+			on_pie_tap
+		))
+
+	# 3 Big Friendly Channel Pills (Main | Pattern | Trim) + [ Match All ]
+	var ch_names: PackedStringArray = PackedStringArray(["Main", "Pattern", "Trim"])
+	var ch_row: HBoxContainer = HBoxContainer.new()
+	ch_row.add_theme_constant_override("separation", 5)
+	_restyle_paintbox_vb.add_child(ch_row)
+
 	for ci: int in range(3):
 		var cap_ci: int = ci
 		var is_act: bool = (_active_wardrobe_color_channel == ci)
@@ -3058,20 +3432,20 @@ func _build_wardrobe_paperdoll_mode() -> void:
 				RoyalAtelierThemeBuilder.GLASS_PILL_ACT_BORDER if is_act else RoyalAtelierThemeBuilder.GLASS_CARD_BORDER,
 				1,
 				14,
-				8.0,
+				7.0,
 				3.0
 			)
 		)
 		ch_row.add_child(pill_wrap)
 
 		var phb: HBoxContainer = HBoxContainer.new()
-		phb.add_theme_constant_override("separation", 6)
+		phb.add_theme_constant_override("separation", 5)
 		pill_wrap.add_child(phb)
 
 		var dot_panel: Panel = Panel.new()
-		dot_panel.custom_minimum_size = Vector2(14, 14)
+		dot_panel.custom_minimum_size = Vector2(16, 16)
 		dot_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var dot_st: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(cur_pal[ci], Color(1, 1, 1, 0.65), 1, 7, 0.0, 0.0)
+		var dot_st: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(cur_pal[ci], Color(1, 1, 1, 0.72), 1, 8, 0.0, 0.0)
 		dot_panel.add_theme_stylebox_override("panel", dot_st)
 		_picker_core_styles["wpal_%d" % ci] = dot_st
 		phb.add_child(dot_panel)
@@ -3082,9 +3456,12 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		cpb.edit_alpha = false
 		cpb.color = cur_pal[ci]
 		cpb.modulate = Color(1, 1, 1, 0.01)
-		cpb.tooltip_text = "Custom %s color" % ch_names[ci]
+		cpb.tooltip_text = "Pick any custom %s color" % ch_names[ci]
 		cpb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		cpb.popup_closed.connect(func() -> void: _populate_active_content())
+		cpb.popup_closed.connect(func() -> void:
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+		)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -3111,9 +3488,33 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 		phb.add_child(ch_btn)
 
-	# Flat Circular Swatch Row (Single-Channel Dyes + Custom Dot + 3-Channel Harmony Dual Dots)
+	var sync_all_btn: Button = Button.new()
+	sync_all_btn.text = "Match All"
+	sync_all_btn.custom_minimum_size = Vector2(0, 26)
+	sync_all_btn.tooltip_text = "Copy these 3 colors across all equipped clothes!"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(sync_all_btn, false, _font_sans, 11, true)
+	sync_all_btn.pressed.connect(func() -> void:
+		_push_undo_snapshot()
+		var src_p: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
+		for sk: String in GarmentData.SLOT_KEYS:
+			var eq_s_id: StringName = profile.get_equipped_item(sk)
+			if not eq_s_id.is_empty() and eq_s_id != &"none":
+				profile.set_item_palette(eq_s_id, src_p)
+				profile.set_slot_palette(sk, src_p)
+				if eq_s_id != equipped_id:
+					_live_card_cache.erase(eq_s_id)
+				if princess != null:
+					princess.update_wardrobe_slot_palette(sk, src_p)
+		_mark_dirty(true)
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+		_set_toast("Matched all equipped clothes to %s colors!" % equipped_gdata.display_name)
+	)
+	ch_row.add_child(sync_all_btn)
+
+	# Single-Channel Quick Swatch Dots + Custom Rainbow Color Wheel Dot
 	var dot_flow: HFlowContainer = _make_dot_flow()
-	_wardrobe_Host.add_child(dot_flow)
+	_restyle_paintbox_vb.add_child(dot_flow)
 	var act_col: Color = cur_pal[_active_wardrobe_color_channel]
 	for dsw: Dictionary in SINGLE_CHANNEL_DYE_SWATCHES:
 		var dc: Color = dsw["color"] as Color
@@ -3146,34 +3547,207 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		on_cust_dye,
 		28
 	)
+	var wheel_picker: ColorPickerButton = cust_info["picker"] as ColorPickerButton
+	wheel_picker.popup_closed.connect(func() -> void:
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+	)
 	dot_flow.add_child(cust_info["wrap"] as Control)
-	_pickers["wpal_active_wheel"] = cust_info["picker"] as ColorPickerButton
+	_pickers["wpal_active_wheel"] = wheel_picker
 
-	dot_flow.add_child(_make_v_divider())
-	for hi: int in range(4):
-		var sw: Dictionary = WARDROBE_ROYAL_SWATCHES[hi]
-		var cp_c: Color = sw["p"] as Color
-		var cs_c: Color = sw["s"] as Color
-		var ct_c: Color = sw["t"] as Color
-		var hname: String = String(sw["name"])
-		var is_harm: bool = _colors_close(cp_c, cur_pal[0]) and _colors_close(ct_c, cur_pal[2])
-		var on_harm_click: Callable = func() -> void:
+	# -------------------------------------------------------------------------
+	# SECTION 2: 2. Cloth Feel (6 Tactile Material Orbs — Appearance + Planar-DAT Physics!)
+	# -------------------------------------------------------------------------
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("2. Cloth Feel", _font_sans, "Look + Wind Physics"))
+
+	var orb_grid: GridContainer = GridContainer.new()
+	orb_grid.columns = 6
+	orb_grid.add_theme_constant_override("h_separation", 4)
+	orb_grid.add_theme_constant_override("v_separation", 4)
+	_restyle_paintbox_vb.add_child(orb_grid)
+
+	for cf: Dictionary in WardrobeRestyleWidgets.CLOTH_FEEL_OPTIONS:
+		var fab_id: int = int(cf["id"])
+		var fab_lbl: String = String(cf["label"])
+		var short_fab: String = "Velvet" if fab_lbl == "Plush Velvet" else ("Sheer" if fab_lbl == "Fairy Sheer" else fab_lbl)
+		var is_fab_act: bool = (eff_fab == fab_id)
+		var orb_cv: WardrobeRestyleWidgets.ClothFeelOrbCanvas = WardrobeRestyleWidgets.ClothFeelOrbCanvas.new()
+		orb_cv.fabric_id = fab_id
+		orb_cv.tint_col = cur_pal[0]
+		orb_cv.is_active = is_fab_act
+		var on_fab_tap: Callable = func() -> void:
 			_push_undo_snapshot()
-			apply_piece_palette.call(PackedColorArray([cp_c, cs_c, ct_c]), true)
-			_set_toast("%s -> %s" % [equipped_gdata.display_name, hname])
-		dot_flow.add_child(RoyalAtelierThemeBuilder.make_flat_color_dot(
-			cp_c,
-			ct_c,
-			true,
-			is_harm,
-			"3-Color Harmony: %s" % hname,
-			on_harm_click,
-			28
+			profile.set_item_style_field(equipped_id, "fabric", fab_id)
+			_mark_dirty(true)
+			_apply_profile_to_princess(false)
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+			_set_toast("%s -> %s" % [equipped_gdata.display_name, fab_lbl])
+		orb_grid.add_child(WardrobeRestyleWidgets.make_labeled_visual_button(
+			orb_cv,
+			Vector2(38, 38),
+			short_fab,
+			is_fab_act,
+			_font_sans,
+			"%s cloth look & movement" % fab_lbl,
+			on_fab_tap
 		))
+
+	# -------------------------------------------------------------------------
+	# SECTION 3: 3. Fun Pattern (8 Live-Dyed Graphic Pattern Tiles + Size + Sparkle!)
+	# -------------------------------------------------------------------------
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("3. Fun Pattern", _font_sans))
+
+	var pat_grid: GridContainer = GridContainer.new()
+	pat_grid.columns = 4
+	pat_grid.add_theme_constant_override("h_separation", 6)
+	pat_grid.add_theme_constant_override("v_separation", 6)
+	_restyle_paintbox_vb.add_child(pat_grid)
+
+	for fp: Dictionary in WardrobeRestyleWidgets.FUN_PATTERN_OPTIONS:
+		var pat_id: int = int(fp["id"])
+		var pat_lbl: String = String(fp["label"])
+		var is_pat_act: bool = (eff_pat == pat_id)
+		var tile_cv: WardrobeRestyleWidgets.FunPatternTileCanvas = WardrobeRestyleWidgets.FunPatternTileCanvas.new()
+		tile_cv.pattern_id = pat_id
+		tile_cv.col_main = cur_pal[0]
+		tile_cv.col_pat = cur_pal[1]
+		tile_cv.col_trim = cur_pal[2]
+		tile_cv.is_active = is_pat_act
+		var on_pat_tap: Callable = func() -> void:
+			_push_undo_snapshot()
+			profile.set_item_style_field(equipped_id, "pattern", pat_id)
+			if princess != null:
+				princess.update_wardrobe_slot_style(
+					active_skey,
+					pat_id,
+					profile.resolve_pattern_scale_float(equipped_id),
+					profile.resolve_item_sparkle(equipped_id)
+				)
+			_mark_dirty(true)
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+			_set_toast("%s -> %s" % [equipped_gdata.display_name, pat_lbl])
+		pat_grid.add_child(WardrobeRestyleWidgets.make_labeled_visual_button(
+			tile_cv,
+			Vector2(56, 36),
+			pat_lbl,
+			is_pat_act,
+			_font_sans,
+			"%s pattern" % pat_lbl,
+			on_pat_tap
+		))
+
+	# Pattern Size Pills (Small | Med | Big) + [ ✨ Sparkle ] Toggle Pill
+	var fx_row: HBoxContainer = HBoxContainer.new()
+	fx_row.add_theme_constant_override("separation", 5)
+	_restyle_paintbox_vb.add_child(fx_row)
+
+	var sz_lbl: Label = Label.new()
+	sz_lbl.text = "Size:"
+	_apply_sans(sz_lbl, 11, COL_MUTED_TEXT)
+	fx_row.add_child(sz_lbl)
+
+	var sz_names: PackedStringArray = PackedStringArray(["Small", "Med", "Big"])
+	for szi: int in range(3):
+		var cap_sz: int = szi
+		var sz_b: Button = Button.new()
+		sz_b.text = sz_names[szi]
+		sz_b.custom_minimum_size = Vector2(52, 26)
+		sz_b.disabled = (eff_pat == 0)
+		sz_b.modulate.a = 0.45 if (eff_pat == 0) else 1.0
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(sz_b, cur_scale_idx == szi and eff_pat != 0, _font_sans, 11)
+		sz_b.pressed.connect(func() -> void:
+			_push_undo_snapshot()
+			profile.set_item_style_field(equipped_id, "scale", cap_sz)
+			if princess != null:
+				princess.update_wardrobe_slot_style(
+					active_skey,
+					eff_pat,
+					profile.resolve_pattern_scale_float(equipped_id),
+					profile.resolve_item_sparkle(equipped_id)
+				)
+			_mark_dirty(true)
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+		)
+		fx_row.add_child(sz_b)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fx_row.add_child(spacer)
+
+	var spk_btn: Button = Button.new()
+	spk_btn.text = "✦ Sparkle: ON" if cur_sparkle else "✦ Sparkle"
+	spk_btn.custom_minimum_size = Vector2(108, 26)
+	spk_btn.tooltip_text = "Sprinkle twinkling royal stardust glints across this garment!"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(spk_btn, cur_sparkle, _font_sans, 11)
+	spk_btn.pressed.connect(func() -> void:
+		_push_undo_snapshot()
+		var next_spk: bool = not cur_sparkle
+		profile.set_item_style_field(equipped_id, "sparkle", next_spk)
+		if princess != null:
+			princess.update_wardrobe_slot_style(
+				active_skey,
+				eff_pat,
+				profile.resolve_pattern_scale_float(equipped_id),
+				next_spk
+			)
+		_mark_dirty(true)
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+		_set_toast("✦ Stardust Sparkle %s!" % ("ON" if next_spk else "OFF"))
+	)
+	fx_row.add_child(spk_btn)
+
+
+func _on_magic_remix_piece(active_skey: String, equipped_gdata: GarmentData) -> void:
+	if profile == null or equipped_gdata == null:
+		return
+	_push_undo_snapshot()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.randomize()
+
+	var mth: Dictionary = WardrobeRestyleWidgets.MAGIC_COLOR_THEMES[
+		rng.randi_range(0, WardrobeRestyleWidgets.MAGIC_COLOR_THEMES.size() - 1)
+	]
+	var t_cols: Array = mth["colors"] as Array
+	var new_pal: PackedColorArray = PackedColorArray([
+		t_cols[0] as Color,
+		t_cols[1] as Color,
+		t_cols[2] as Color,
+	])
+
+	var cf: Dictionary = WardrobeRestyleWidgets.CLOTH_FEEL_OPTIONS[
+		rng.randi_range(0, WardrobeRestyleWidgets.CLOTH_FEEL_OPTIONS.size() - 1)
+	]
+	var fp: Dictionary = WardrobeRestyleWidgets.FUN_PATTERN_OPTIONS[
+		rng.randi_range(0, WardrobeRestyleWidgets.FUN_PATTERN_OPTIONS.size() - 1)
+	]
+	var fab_id: int = int(cf["id"])
+	var pat_id: int = int(fp["id"])
+	var sc_idx: int = rng.randi_range(0, 2)
+	var spk: bool = (rng.randf() < 0.45)
+
+	profile.set_item_palette(equipped_gdata.id, new_pal)
+	profile.set_slot_palette(active_skey, new_pal)
+	profile.set_item_style(equipped_gdata.id, {
+		"fabric": fab_id,
+		"pattern": pat_id,
+		"scale": sc_idx,
+		"sparkle": spk,
+	})
+
+	_mark_dirty(true)
+	_apply_profile_to_princess(false)
+	_request_live_card_bake(equipped_gdata)
+	_populate_active_content()
+	_set_toast("✦ Magic Remix: %s + %s + %s!" % [String(mth["name"]), String(cf["label"]), String(fp["label"])])
 
 
 func _build_wardrobe_base_undergarment_view() -> void:
-	var wdb_u: Node = get_node_or_null("/root/WardrobeDB")
 	var sub_hb: HBoxContainer = HBoxContainer.new()
 	sub_hb.add_theme_constant_override("separation", 6)
 	_wardrobe_Host.add_child(sub_hb)
@@ -3191,17 +3765,6 @@ func _build_wardrobe_base_undergarment_view() -> void:
 		)
 		sub_hb.add_child(ub)
 
-	var design_ling_btn: Button = Button.new()
-	design_ling_btn.text = "Design Lingerie"
-	design_ling_btn.custom_minimum_size = Vector2(0, 28)
-	design_ling_btn.tooltip_text = "Create or paint custom lace lingerie & bodysuits in Royal Couturier"
-	RoyalAtelierThemeBuilder.apply_glass_pill_button(design_ling_btn, true, _font_sans, 11)
-	var on_open_ling: Callable = func() -> void:
-		var cid: StringName = profile.custom_lingerie_top_id if _under_sub == 0 else profile.custom_lingerie_bottom_id
-		_open_royal_couturier("__LINGERIE_TOP__" if _under_sub == 0 else "__LINGERIE_BOT__", cid)
-	design_ling_btn.pressed.connect(on_open_ling)
-	sub_hb.add_child(design_ling_btn)
-
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -3211,28 +3774,11 @@ func _build_wardrobe_base_undergarment_view() -> void:
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(g)
 
-	var custom_lings: Array = (wdb_u.call("get_custom_lingerie_designs", _under_sub) as Array) if (wdb_u != null and wdb_u.has_method("get_custom_lingerie_designs")) else []
-	for cl_v: Variant in custom_lings:
-		if cl_v is CustomGarmentDesign:
-			var cl_des: CustomGarmentDesign = cl_v as CustomGarmentDesign
-			var is_act_cl: bool = (profile.custom_lingerie_top_id == cl_des.design_id) if _under_sub == 0 else (profile.custom_lingerie_bottom_id == cl_des.design_id)
-			var on_sel_cl: Callable = func() -> void:
-				_push_undo_snapshot()
-				if _under_sub == 0:
-					profile.custom_lingerie_top_id = &"" if is_act_cl else cl_des.design_id
-				else:
-					profile.custom_lingerie_bottom_id = &"" if is_act_cl else cl_des.design_id
-				_mark_dirty(true)
-				_apply_profile_to_princess(false)
-				_populate_active_content()
-			g.add_child(_make_glass_item_card(cl_des.display_name, _icon_tex(cl_des.icon_card_path), is_act_cl, on_sel_cl))
-
 	if _under_sub == 0:
 		for st: Dictionary in UNDER_TOP_STYLES:
 			var idx: int = int(st["idx"])
 			g.add_child(_make_portrait_card(String(st["label"]), "under_top_%d.png" % idx, "under_top", idx, func() -> void:
 				_push_undo_snapshot()
-				profile.custom_lingerie_top_id = &""
 				profile.under_top_style = idx
 				_mark_dirty(true)
 				_refresh_card_group("under_top", idx)
@@ -3243,7 +3789,6 @@ func _build_wardrobe_base_undergarment_view() -> void:
 			var idx: int = int(st["idx"])
 			g.add_child(_make_portrait_card(String(st["label"]), "under_bot_%d.png" % idx, "under_bot", idx, func() -> void:
 				_push_undo_snapshot()
-				profile.custom_lingerie_bottom_id = &""
 				profile.under_bottom_style = idx
 				_mark_dirty(true)
 				_refresh_card_group("under_bot", idx)
@@ -3310,11 +3855,12 @@ func _make_paperdoll_tile(
 	is_equipped: bool,
 	is_selected: bool,
 	tip: String,
+	slot_key: String,
 	on_click: Callable
 ) -> Control:
 	var wrap: Control = Control.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	wrap.custom_minimum_size = Vector2(0, 62)
+	wrap.custom_minimum_size = Vector2(0, 64)
 
 	var bg: Panel = Panel.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3325,7 +3871,7 @@ func _make_paperdoll_tile(
 			RoyalAtelierThemeBuilder.GLASS_CARD_SEL_BG if is_selected else RoyalAtelierThemeBuilder.GLASS_CARD_BG,
 			RoyalAtelierThemeBuilder.GLASS_CARD_SEL_BORDER if is_selected else RoyalAtelierThemeBuilder.GLASS_CARD_BORDER,
 			2 if is_selected else 1,
-			7,
+			8,
 			0.0,
 			0.0
 		)
@@ -3336,14 +3882,16 @@ func _make_paperdoll_tile(
 		var tr: TextureRect = TextureRect.new()
 		tr.texture = thumb
 		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
-		tr.offset_left = 4.0
-		tr.offset_top = 4.0
-		tr.offset_right = -4.0
-		tr.offset_bottom = -18.0
+		tr.offset_left = 4.0 if is_equipped else 7.0
+		tr.offset_top = 3.0 if is_equipped else 5.0
+		tr.offset_right = -4.0 if is_equipped else -7.0
+		tr.offset_bottom = -17.0
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.modulate = Color.WHITE if is_equipped else (Color(1.0, 0.96, 0.84, 0.94) if is_selected else Color(0.95, 0.88, 0.72, 0.68))
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrap.add_child(tr)
+		_paperdoll_tile_tex_rects[slot_key] = tr
 
 	if is_equipped:
 		var dot: Panel = Panel.new()
@@ -3379,7 +3927,7 @@ func _make_paperdoll_tile(
 	hit.flat = true
 	hit.tooltip_text = tip
 	hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var hov_st: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(Color(1, 1, 1, 0.07), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 1, 7, 0.0, 0.0)
+	var hov_st: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(Color(1, 1, 1, 0.07), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 1, 8, 0.0, 0.0)
 	hit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	hit.add_theme_stylebox_override("hover", hov_st)
 	hit.add_theme_stylebox_override("pressed", hov_st)
@@ -3387,6 +3935,144 @@ func _make_paperdoll_tile(
 	hit.pressed.connect(on_click)
 	wrap.add_child(hit)
 	return wrap
+
+
+func _make_boutique_wardrobe_card(
+	item_id: StringName,
+	title: String,
+	tex: Texture2D,
+	selected: bool,
+	on_click: Callable
+) -> Control:
+	var card: Control = Control.new()
+	card.custom_minimum_size = Vector2(0, 146)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var bg: Panel = Panel.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_theme_stylebox_override(
+		"panel",
+		RoyalAtelierThemeBuilder.make_glass_box(
+			Color(0.24, 0.16, 0.30, 0.90) if selected else Color(0.17, 0.11, 0.22, 0.84),
+			RoyalAtelierThemeBuilder.GLASS_CARD_SEL_BORDER if selected else RoyalAtelierThemeBuilder.GLASS_CARD_BORDER,
+			2 if selected else 1,
+			10,
+			0.0,
+			0.0
+		)
+	)
+	card.add_child(bg)
+
+	# Warm Boutique Showcase Spotlight Cushion behind the transparent Anime Sticker
+	var glow_pad: Panel = Panel.new()
+	glow_pad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	glow_pad.offset_left = 6.0
+	glow_pad.offset_top = 6.0
+	glow_pad.offset_right = -6.0
+	glow_pad.offset_bottom = -28.0
+	glow_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow_pad.add_theme_stylebox_override(
+		"panel",
+		RoyalAtelierThemeBuilder.make_glass_box(
+			Color(0.32, 0.21, 0.38, 0.42) if selected else Color(0.25, 0.17, 0.31, 0.30),
+			Color(1.0, 0.92, 0.72, 0.12 if selected else 0.05),
+			1,
+			7,
+			0.0,
+			0.0
+		)
+	)
+	card.add_child(glow_pad)
+
+	if tex != null:
+		var tr: TextureRect = TextureRect.new()
+		tr.texture = tex
+		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tr.offset_left = 5.0
+		tr.offset_top = 4.0
+		tr.offset_right = -5.0
+		tr.offset_bottom = -26.0
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(tr)
+		_wardrobe_card_tex_rects[item_id] = tr
+
+	if selected:
+		var badge: PanelContainer = PanelContainer.new()
+		badge.anchor_left = 0.5
+		badge.anchor_right = 0.5
+		badge.anchor_top = 1.0
+		badge.anchor_bottom = 1.0
+		badge.offset_left = -52.0
+		badge.offset_right = 52.0
+		badge.offset_top = -46.0
+		badge.offset_bottom = -27.0
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_stylebox_override(
+			"panel",
+			RoyalAtelierThemeBuilder.make_glass_box(
+				Color(0.56, 0.40, 0.14, 0.95),
+				RoyalAtelierThemeBuilder.GLASS_GOLD_LINE,
+				1,
+				9,
+				6.0,
+				1.0
+			)
+		)
+		card.add_child(badge)
+
+		var blbl: Label = Label.new()
+		blbl.text = "✦ Customize Look"
+		blbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		blbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_apply_sans(blbl, 9, Color(1.0, 0.97, 0.88, 1.0))
+		blbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_child(blbl)
+
+	var cap_bg: Panel = Panel.new()
+	cap_bg.anchor_left = 0.0
+	cap_bg.anchor_right = 1.0
+	cap_bg.anchor_top = 1.0
+	cap_bg.anchor_bottom = 1.0
+	cap_bg.offset_left = 2.0
+	cap_bg.offset_right = -2.0
+	cap_bg.offset_top = -25.0
+	cap_bg.offset_bottom = -2.0
+	cap_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap_bg.add_theme_stylebox_override(
+		"panel",
+		RoyalAtelierThemeBuilder.make_glass_box(Color(0.08, 0.05, 0.11, 0.86), Color(0, 0, 0, 0), 0, 7, 0.0, 0.0)
+	)
+	card.add_child(cap_bg)
+
+	var lbl: Label = Label.new()
+	lbl.text = title
+	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lbl.offset_left = 5.0
+	lbl.offset_right = -5.0
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.clip_text = true
+	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_apply_sans(lbl, 11, COL_GOLD_TEXT if selected else COL_IVORY_TEXT)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap_bg.add_child(lbl)
+
+	var hit: Button = Button.new()
+	hit.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hit.flat = true
+	hit.tooltip_text = title
+	hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var hov_st: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(Color(1, 1, 1, 0.07), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 1, 10, 0.0, 0.0)
+	hit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	hit.add_theme_stylebox_override("hover", hov_st)
+	hit.add_theme_stylebox_override("pressed", hov_st)
+	hit.add_theme_stylebox_override("focus", hov_st)
+	hit.pressed.connect(on_click)
+	card.add_child(hit)
+	return card
 
 
 func _make_glass_item_card(title: String, tex: Texture2D, selected: bool, on_click: Callable) -> Control:
@@ -3468,7 +4154,7 @@ func _make_glass_item_card(title: String, tex: Texture2D, selected: bool, on_cli
 # MODE 0: PERSONA — Body & Skin | Face | Eyes | Hair & Makeup
 # -----------------------------------------------------------------------------
 func _build_persona_body_and_skin() -> void:
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Body Archetypes", _font_sans, "Or drag 3D pins on stage"))
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Body Archetypes", _font_sans, "Starter Bases"))
 	var g: GridContainer = _make_card_grid(3)
 	_content_vb.add_child(g)
 	for i: int in range(BODY_PRESETS.size()):
@@ -3481,63 +4167,117 @@ func _build_persona_body_and_skin() -> void:
 			profile.stocky_slender = float(cap_bp["s"])
 			profile.muscle_mass = float(cap_bp["m"])
 			profile.fat_mass = float(cap_bp["f"])
+			profile.inseam_ratio = 0.0
+			for mn_b: String in PrincessProfile.CANONICAL_MORPH_NAMES:
+				if mn_b.begins_with("Body_"):
+					profile.set_morph(mn_b, 0.0)
 			_mark_dirty(true)
-			_sync_ui_from_profile()
 			_apply_profile_to_princess(false)
+			_sync_ui_from_profile()
 			set_camera_preset("full")
 		))
 
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Proportions", _font_sans))
-	var sg: GridContainer = _make_slider_grid()
-	_content_vb.add_child(sg)
-	_add_grid_slider(sg, "height_meters", "Height (m)", 1.48, 1.78, 0.01, func(v: float) -> void:
-		profile.height_meters = v
-		_mark_dirty(true)
-		_apply_profile_to_princess(false)
-		if not _manual_panned and _cam_dist_target > 2.2:
+	# Stage View Angle & Manual 1-Click Mannequin Peek Helper Row
+	var view_hb: HBoxContainer = HBoxContainer.new()
+	view_hb.add_theme_constant_override("separation", 5)
+	_content_vb.add_child(view_hb)
+	for ap: Array in [["Front", 180.0], ["3/4", 202.0], ["Side", 248.0]]:
+		var target_y: float = float(ap[1])
+		var ab: Button = Button.new()
+		ab.text = String(ap[0])
+		ab.custom_minimum_size = Vector2(52, 26)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(ab, false, _font_sans, 11)
+		ab.pressed.connect(func() -> void:
+			_manual_orbited = false
+			_turntable_yaw_target = target_y
 			set_camera_preset("full")
-	)
-	_add_grid_slider(sg, "stocky_slender", "Slender / Stocky", -1.0, 1.0, 0.02, func(v: float) -> void:
-		profile.stocky_slender = v
-		_mark_dirty(true)
-		_apply_profile_to_princess(false)
-	)
-	_add_grid_slider(sg, "muscle_mass", "Muscle Mass", 0.0, 1.0, 0.02, func(v: float) -> void:
-		profile.muscle_mass = v
-		_mark_dirty(true)
-		_apply_profile_to_princess(false)
-	)
-	_add_grid_slider(sg, "fat_mass", "Softness", 0.0, 1.0, 0.02, func(v: float) -> void:
-		profile.fat_mass = v
-		_mark_dirty(true)
-		_apply_profile_to_princess(false)
-	)
-
-	var fine_g: GridContainer = _make_slider_grid()
-	fine_g.visible = false
-	var tog: Button = Button.new()
-	tog.text = "Fine Body Sculpt (8 Sliders) ▾"
-	tog.custom_minimum_size = Vector2(0, 28)
-	RoyalAtelierThemeBuilder.apply_glass_pill_button(tog, false, _font_sans, 11)
-	tog.pressed.connect(func() -> void:
-		fine_g.visible = not fine_g.visible
-		tog.text = "Fine Body Sculpt (8 Sliders) ▴" if fine_g.visible else "Fine Body Sculpt (8 Sliders) ▾"
-	)
-	_content_vb.add_child(tog)
-	_content_vb.add_child(fine_g)
-	for pair: Array in [
-		["Body_Bust_Size", "Bust Size", -0.5, 1.0], ["Body_Waist_Taper", "Waist Taper", 0.0, 1.0],
-		["Body_Waist_Fullness", "Waist Full", 0.0, 1.0], ["Body_Hip_Width", "Hip Width", -0.4, 1.0],
-		["Body_Glute_Volume", "Glute Vol", 0.0, 1.0], ["Body_Thigh_Fullness", "Thigh Full", 0.0, 1.0],
-		["Body_Shoulder_Width", "Shoulders", -0.4, 1.0], ["Body_Arm_Tone", "Arm Tone", 0.0, 1.0],
-	]:
-		var mn: String = String(pair[0])
-		_add_grid_slider(fine_g, "morph:" + mn, String(pair[1]), float(pair[2]), float(pair[3]), 0.02, func(v: float) -> void:
-			profile.set_morph(mn, v)
-			_mark_dirty(true)
-			_apply_profile_to_princess(false)
 		)
+		view_hb.add_child(ab)
+
+	_mannequin_peek_btn = Button.new()
+	_mannequin_peek_btn.text = "Mannequin Peek: ON" if _mannequin_peek_active else "Mannequin Peek: OFF"
+	_mannequin_peek_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mannequin_peek_btn.custom_minimum_size = Vector2(0, 26)
+	_mannequin_peek_btn.tooltip_text = "Manual 1-click toggle to hide outer Wardrobe garments while sculpting body handles"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_mannequin_peek_btn, _mannequin_peek_active, _font_sans, 11)
+	_mannequin_peek_btn.pressed.connect(func() -> void: set_mannequin_peek_enabled(not _mannequin_peek_active))
+	view_hb.add_child(_mannequin_peek_btn)
+
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Live Tailoring & Quick Reset", _font_sans, "Drag 3D Handles • ↺ Reset"))
+
+	var table_vb: VBoxContainer = VBoxContainer.new()
+	table_vb.add_theme_constant_override("separation", 3)
+	_content_vb.add_child(table_vb)
+
+	_body_readout_rows.clear()
+	var row_btns: Array[Button] = []
+	for p_key: String in BODY_READOUT_ORDER:
+		var spec: Dictionary = BODY_HANDLE_SPECS[p_key] as Dictionary
+		var row_hb: HBoxContainer = HBoxContainer.new()
+		row_hb.add_theme_constant_override("separation", 4)
+		table_vb.add_child(row_hb)
+
+		var focus_btn: Button = Button.new()
+		focus_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		focus_btn.custom_minimum_size = Vector2(0, 23)
+		focus_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		focus_btn.tooltip_text = "Click to highlight %s handle on 3D stage (Left/Right keys nudge by step)" % String(spec["label"])
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(focus_btn, _focused_body_param == p_key, _font_sans, 11)
+		row_hb.add_child(focus_btn)
+		row_btns.append(focus_btn)
+
+		var inner_hb: HBoxContainer = HBoxContainer.new()
+		inner_hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inner_hb.offset_left = 8.0
+		inner_hb.offset_right = -8.0
+		inner_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		focus_btn.add_child(inner_hb)
+
+		var kl: Label = Label.new()
+		kl.text = String(spec["label"])
+		kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_apply_sans(kl, 11, COL_IVORY_TEXT)
+		inner_hb.add_child(kl)
+
+		var vl: Label = Label.new()
+		vl.text = "Default"
+		vl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		vl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_apply_sans(vl, 11, COL_GOLD_TEXT)
+		inner_hb.add_child(vl)
+
+		var rst_btn: Button = Button.new()
+		rst_btn.text = "↺"
+		rst_btn.custom_minimum_size = Vector2(26, 23)
+		rst_btn.tooltip_text = "Reset %s to neutral default" % String(spec["label"])
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(rst_btn, false, _font_sans, 11)
+		row_hb.add_child(rst_btn)
+
+		var cap_key: String = p_key
+		focus_btn.pressed.connect(func() -> void: focus_body_handle_param(cap_key, true))
+		focus_btn.focus_entered.connect(func() -> void: focus_body_handle_param(cap_key, false))
+		focus_btn.gui_input.connect(func(ev: InputEvent) -> void: _on_body_readout_row_gui_input(ev, cap_key, focus_btn))
+		rst_btn.pressed.connect(func() -> void: reset_single_body_param(cap_key))
+
+		_body_readout_rows[p_key] = {
+			"row_btn": focus_btn,
+			"key_lbl": kl,
+			"val_lbl": vl,
+			"reset_btn": rst_btn,
+		}
+
+	for ri: int in range(row_btns.size()):
+		if ri > 0:
+			row_btns[ri].focus_neighbor_top = row_btns[ri - 1].get_path()
+		if ri + 1 < row_btns.size():
+			row_btns[ri].focus_neighbor_bottom = row_btns[ri + 1].get_path()
+		var rst_b: Button = (_body_readout_rows[BODY_READOUT_ORDER[ri]] as Dictionary)["reset_btn"] as Button
+		row_btns[ri].focus_neighbor_right = rst_b.get_path()
+		rst_b.focus_neighbor_left = row_btns[ri].get_path()
 
 	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Skin Tone", _font_sans))
@@ -3561,6 +4301,7 @@ func _build_persona_body_and_skin() -> void:
 		_mark_dirty(true)
 		_apply_profile_to_princess(false)
 	)
+	_refresh_body_readouts_and_tone_pad()
 
 
 func _build_persona_face() -> void:
@@ -4186,9 +4927,17 @@ func _randomize_scoped(scope_id: String) -> void:
 			match _persona_sec:
 				0:
 					profile.height_meters = snappedf(rng.randf_range(1.48, 1.78), 0.01)
-					profile.stocky_slender = snappedf(rng.randf_range(-0.9, 0.9), 0.05)
-					profile.muscle_mass = snappedf(rng.randf_range(0.0, 0.80), 0.05)
-					profile.fat_mass = snappedf(rng.randf_range(0.0, 0.80), 0.05)
+					profile.stocky_slender = 0.0
+					profile.inseam_ratio = snappedf(rng.randf_range(-0.65, 0.65), 0.05)
+					profile.muscle_mass = snappedf(rng.randf_range(0.0, 0.75), 0.05)
+					profile.fat_mass = snappedf(rng.randf_range(0.0, 0.70), 0.05)
+					profile.set_morph("Body_Shoulder_Width", snappedf(rng.randf_range(-0.25, 0.65), 0.05))
+					profile.set_morph("Body_Arm_Tone", snappedf(rng.randf_range(-0.20, 0.65), 0.05))
+					profile.set_morph("Body_Bust_Size", snappedf(rng.randf_range(-0.30, 0.75), 0.05))
+					profile.set_bipolar_waist(snappedf(rng.randf_range(-0.65, 0.45), 0.05))
+					profile.set_morph("Body_Hip_Width", snappedf(rng.randf_range(-0.20, 0.70), 0.05))
+					profile.set_morph("Body_Glute_Volume", snappedf(rng.randf_range(-0.15, 0.70), 0.05))
+					profile.set_morph("Body_Thigh_Fullness", snappedf(rng.randf_range(-0.20, 0.70), 0.05))
 					profile.skin_color = SKIN_SWATCHES[rng.randi_range(0, SKIN_SWATCHES.size() - 1)]["color"] as Color
 				1:
 					var jaws: Array[StringName] = [&"pointy", &"heart", &"round", &"square", &"oval"]
@@ -4284,6 +5033,8 @@ func _reset_scoped(scope_id: String) -> void:
 	if scope_id == "wardrobe":
 		for sk: String in GarmentData.SLOT_KEYS:
 			profile.set_equipped_item(sk, &"")
+		profile.wardrobe_item_styles.clear()
+		_live_card_cache.clear()
 		_mark_dirty(true)
 		_apply_profile_to_princess(false)
 		_populate_active_content()
@@ -4315,6 +5066,7 @@ func _reset_scoped(scope_id: String) -> void:
 				0:
 					profile.height_meters = def_p.height_meters
 					profile.stocky_slender = def_p.stocky_slender
+					profile.inseam_ratio = def_p.inseam_ratio
 					profile.muscle_mass = def_p.muscle_mass
 					profile.fat_mass = def_p.fat_mass
 					profile.skin_color = def_p.skin_color
@@ -4454,14 +5206,16 @@ func _sync_ui_from_profile() -> void:
 	if _match_under_check != null:
 		_match_under_check.set_pressed_no_signal(profile.match_bottom_to_top)
 
-	# Determine matching body preset if any
+	# Determine matching body preset if any (only matches when regional handles & inseam_ratio are neutral)
 	var match_body: int = -1
-	for bi: int in range(BODY_PRESETS.size()):
-		var bp: Dictionary = BODY_PRESETS[bi]
-		if absf(profile.height_meters - float(bp["h"])) < 0.015 and absf(profile.stocky_slender - float(bp["s"])) < 0.05 and absf(profile.muscle_mass - float(bp["m"])) < 0.05 and absf(profile.fat_mass - float(bp["f"])) < 0.05:
-			match_body = bi
-			break
+	if not _has_custom_regional_body_morphs():
+		for bi: int in range(BODY_PRESETS.size()):
+			var bp: Dictionary = BODY_PRESETS[bi]
+			if absf(profile.height_meters - float(bp["h"])) < 0.015 and absf(profile.stocky_slender - float(bp["s"])) < 0.05 and absf(profile.muscle_mass - float(bp["m"])) < 0.05 and absf(profile.fat_mass - float(bp["f"])) < 0.05:
+				match_body = bi
+				break
 	_refresh_card_group("body", match_body)
+	_refresh_body_readouts_and_tone_pad()
 	_refresh_card_group("jaw", profile.jaw_shape)
 	_refresh_card_group("nose", profile.nose_style)
 	_refresh_card_group("mouth", profile.mouth_style)
@@ -4741,13 +5495,140 @@ func _add_grid_slider(parent: GridContainer, key: String, label_text: String, mi
 
 
 # =============================================================================
-# Phase E: Two-Pass Damped Cholesky 3D Landmark Drag & Pin Solver (UI Shell)
+# Phase E (Face/Eyes Cholesky Solver) + Purely Handle-Based Orthogonal Body Shaper
 # =============================================================================
 const SCULPT_PIN_WEIGHT: float = 8000.0
 const SCULPT_DRAG_WEIGHT: float = 18.0
 const SCULPT_FREE_WEIGHT: float = 1.0
 const SCULPT_LAMBDA: float = 0.025
-const SCULPT_HIT_RADIUS_PX: float = 19.0
+const SCULPT_HIT_RADIUS_PX: float = 22.0
+
+const BODY_READOUT_ORDER: PackedStringArray = [
+	"muscle_mass",
+	"fat_mass",
+	"height_meters",
+	"inseam_ratio",
+	"Body_Shoulder_Width",
+	"Body_Arm_Tone",
+	"Body_Bust_Size",
+	"__bipolar_waist__",
+	"Body_Hip_Width",
+	"Body_Glute_Volume",
+	"Body_Thigh_Fullness",
+]
+
+const BODY_HANDLE_SPECS: Dictionary = {
+	"muscle_mass": {
+		"label": "Muscle Tone",
+		"min": 0.00,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 140.0,
+		"zone_bounds": Vector4(0.10, 1.40, 0.00, 0.52),
+		"zone_z": 0.0,
+	},
+	"fat_mass": {
+		"label": "Softness",
+		"min": 0.00,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 140.0,
+		"zone_bounds": Vector4(0.10, 1.40, 0.00, 0.52),
+		"zone_z": 0.0,
+	},
+	"height_meters": {
+		"label": "Height",
+		"min": 1.48,
+		"max": 1.78,
+		"default": 1.63,
+		"step": 0.01,
+		"scale_px": 220.0,
+		"zone_bounds": Vector4(0.00, 1.65, 0.00, 0.55),
+		"zone_z": 0.0,
+	},
+	"inseam_ratio": {
+		"label": "Leg Ratio",
+		"min": -1.00,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 150.0,
+		"zone_bounds": Vector4(0.04, 0.94, 0.00, 0.25),
+		"zone_z": 0.0,
+	},
+	"Body_Shoulder_Width": {
+		"label": "Shoulders",
+		"min": -0.40,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 115.0,
+		"zone_bounds": Vector4(1.26, 1.40, 0.07, 0.24),
+		"zone_z": 0.0,
+	},
+	"Body_Arm_Tone": {
+		"label": "Arms",
+		"min": -0.35,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 105.0,
+		"zone_bounds": Vector4(0.84, 1.31, 0.15, 0.55),
+		"zone_z": 0.0,
+	},
+	"Body_Bust_Size": {
+		"label": "Bust",
+		"min": -0.50,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 115.0,
+		"zone_bounds": Vector4(1.10, 1.26, 0.00, 0.135),
+		"zone_z": -1.0,
+	},
+	"__bipolar_waist__": {
+		"label": "Waist",
+		"min": -1.00,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 130.0,
+		"zone_bounds": Vector4(0.95, 1.09, 0.00, 0.155),
+		"zone_z": 0.0,
+	},
+	"Body_Hip_Width": {
+		"label": "Hips",
+		"min": -0.40,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 115.0,
+		"zone_bounds": Vector4(0.82, 0.95, 0.05, 0.20),
+		"zone_z": 0.0,
+	},
+	"Body_Glute_Volume": {
+		"label": "Glutes",
+		"min": -0.30,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 115.0,
+		"zone_bounds": Vector4(0.77, 0.94, 0.00, 0.18),
+		"zone_z": 1.0,
+	},
+	"Body_Thigh_Fullness": {
+		"label": "Thighs",
+		"min": -0.35,
+		"max": 1.00,
+		"default": 0.00,
+		"step": 0.05,
+		"scale_px": 115.0,
+		"zone_bounds": Vector4(0.45, 0.83, 0.01, 0.19),
+		"zone_z": 0.0,
+	},
+}
 
 const SCULPT_PATCH_MODES: Dictionary = {
 	"nose": [
@@ -4783,20 +5664,6 @@ const SCULPT_PATCH_MODES: Dictionary = {
 		["Face_Oval", 0.00, 1.00],
 		["Face_Square", 0.00, 1.00],
 	],
-	"body": [
-		["__height_m__", 1.48, 1.78],
-		["__stocky_slender__", -1.00, 1.00],
-		["__muscle_mass__", 0.00, 1.00],
-		["__fat_mass__", 0.00, 1.00],
-		["Body_Bust_Size", -0.50, 1.00],
-		["Body_Waist_Taper", 0.00, 1.00],
-		["Body_Waist_Fullness", 0.00, 1.00],
-		["Body_Hip_Width", -0.40, 1.00],
-		["Body_Glute_Volume", 0.00, 1.00],
-		["Body_Thigh_Fullness", 0.00, 1.00],
-		["Body_Shoulder_Width", -0.40, 1.00],
-		["Body_Arm_Tone", 0.00, 1.00],
-	],
 }
 
 
@@ -4808,95 +5675,439 @@ func _build_sculpt_3d_ui() -> void:
 	_sculpt_overlay_canvas.draw.connect(_draw_sculpt_3d_canvas)
 	_root_control.add_child(_sculpt_overlay_canvas)
 
-	# Compact Bottom-Right Frosted-Glass Tailoring Measurements Card (visible on Body & Skin when Sculpt ON)
+	# Layout 2B: Floating Bottom-Right Frosted-Glass "Body Tone 2D Pad" (Muscle × Softness Jewel Puck)
 	_tailor_pins_card = PanelContainer.new()
-	_tailor_pins_card.name = "RoyalTailoringPinsCard"
+	_tailor_pins_card.name = "BodyTone2DPadCard"
 	_tailor_pins_card.anchor_left = 1.0
 	_tailor_pins_card.anchor_right = 1.0
 	_tailor_pins_card.anchor_top = 1.0
 	_tailor_pins_card.anchor_bottom = 1.0
-	_tailor_pins_card.offset_left = -278.0
+	_tailor_pins_card.offset_left = -246.0
 	_tailor_pins_card.offset_right = -24.0
-	_tailor_pins_card.offset_top = -156.0
+	_tailor_pins_card.offset_top = -238.0
 	_tailor_pins_card.offset_bottom = -18.0
 	_tailor_pins_card.add_theme_stylebox_override(
 		"panel",
-		RoyalAtelierThemeBuilder.make_glass_box(RoyalAtelierThemeBuilder.GLASS_PANEL_BG, RoyalAtelierThemeBuilder.GLASS_BORDER, 1, 12, 12.0, 9.0, 8)
+		RoyalAtelierThemeBuilder.make_glass_box(RoyalAtelierThemeBuilder.GLASS_PANEL_BG, RoyalAtelierThemeBuilder.GLASS_BORDER, 1, 12, 12.0, 10.0, 8)
 	)
 	_root_control.add_child(_tailor_pins_card)
 
 	var tvb: VBoxContainer = VBoxContainer.new()
-	tvb.add_theme_constant_override("separation", 3)
+	tvb.add_theme_constant_override("separation", 6)
 	_tailor_pins_card.add_child(tvb)
 
-	tvb.add_child(RoyalAtelierThemeBuilder.make_section_header("Tailoring Pins", _font_sans, "Click to Lock"))
+	var hdr_hb: HBoxContainer = HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 6)
+	tvb.add_child(hdr_hb)
 
-	_tailor_key_lbls.clear()
-	_tailor_val_lbls.clear()
-	var row_hov: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(RoyalAtelierThemeBuilder.GLASS_PILL_HOVER_BG, RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 1, 5, 4.0, 2.0)
+	var hdr_lbl: Label = Label.new()
+	hdr_lbl.text = "Body Tone 2D Pad"
+	hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_sans(hdr_lbl, 12, RoyalAtelierThemeBuilder.GLASS_SEC_LABEL)
+	hdr_hb.add_child(hdr_lbl)
 
-	for rdef: Array in [
-		["crown_height", "Height"],
-		["shoulder_l", "Shoulders"],
-		["waist_l", "Waist"],
-		["hip_l", "Bust / Hips"],
-	]:
-		var pid_r: String = String(rdef[0])
-		var base_name: String = String(rdef[1])
-		var rbtn: Button = Button.new()
-		rbtn.custom_minimum_size = Vector2(0.0, 22.0)
-		rbtn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		rbtn.tooltip_text = "Click to toggle Proportion Lock Pin on %s" % base_name
-		rbtn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		rbtn.add_theme_stylebox_override("hover", row_hov)
-		rbtn.add_theme_stylebox_override("pressed", row_hov)
-		rbtn.add_theme_stylebox_override("focus", row_hov)
-		var cap_pid: String = pid_r
-		rbtn.pressed.connect(func() -> void: toggle_sculpt_pin(cap_pid))
-		tvb.add_child(rbtn)
+	_tone_pad_reset_btn = Button.new()
+	_tone_pad_reset_btn.text = "↺"
+	_tone_pad_reset_btn.custom_minimum_size = Vector2(24, 22)
+	_tone_pad_reset_btn.tooltip_text = "Reset Muscle Tone & Softness to 0%"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_tone_pad_reset_btn, false, _font_sans, 11)
+	_tone_pad_reset_btn.pressed.connect(func() -> void:
+		if profile == null:
+			return
+		_push_undo_snapshot()
+		profile.muscle_mass = 0.0
+		profile.fat_mass = 0.0
+		_mark_dirty(true)
+		_apply_profile_to_princess(false)
+		_sync_ui_from_profile()
+		_set_toast("Reset Body Tone (Muscle & Softness) to 0%")
+	)
+	hdr_hb.add_child(_tone_pad_reset_btn)
 
-		var rhb: HBoxContainer = HBoxContainer.new()
-		rhb.set_anchors_preset(Control.PRESET_FULL_RECT)
-		rhb.offset_left = 4.0
-		rhb.offset_right = -4.0
-		rhb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		rbtn.add_child(rhb)
+	_tone_pad_canvas = Control.new()
+	_tone_pad_canvas.name = "BodyTone2DPadCanvas"
+	_tone_pad_canvas.custom_minimum_size = Vector2(196, 146)
+	_tone_pad_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tone_pad_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tone_pad_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tone_pad_canvas.focus_mode = Control.FOCUS_ALL
+	_tone_pad_canvas.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_tone_pad_canvas.tooltip_text = "Drag 2D Jewel Puck: Horizontal = Softness (0..100%), Vertical = Muscle Tone (0..100%)"
+	_tone_pad_canvas.draw.connect(_draw_tone_pad_canvas)
+	_tone_pad_canvas.gui_input.connect(_on_tone_pad_gui_input)
+	_tone_pad_canvas.focus_entered.connect(func() -> void: _tone_pad_canvas.queue_redraw())
+	_tone_pad_canvas.focus_exited.connect(func() -> void: _tone_pad_canvas.queue_redraw())
+	tvb.add_child(_tone_pad_canvas)
 
-		var kl: Label = Label.new()
-		kl.text = "♦ " + base_name
-		kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_apply_sans(kl, 11, COL_IVORY_TEXT)
-		rhb.add_child(kl)
-
-		var vl: Label = Label.new()
-		vl.text = "--"
-		vl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		vl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_apply_sans(vl, 11, COL_GOLD_TEXT)
-		rhb.add_child(vl)
-
-		_tailor_key_lbls[pid_r] = kl
-		_tailor_val_lbls[pid_r] = vl
+	_tone_pad_readout_lbl = Label.new()
+	_tone_pad_readout_lbl.text = "Muscle 0%  •  Softness 0%"
+	_tone_pad_readout_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_sans(_tone_pad_readout_lbl, 11, COL_GOLD_TEXT)
+	tvb.add_child(_tone_pad_readout_lbl)
 
 	_refresh_sculpt_3d_visibility()
 	_refresh_sculpt_pin_ui()
+
+
+func _draw_tone_pad_canvas() -> void:
+	if _tone_pad_canvas == null:
+		return
+	var sz: Vector2 = _tone_pad_canvas.size
+	if sz.x < 10.0 or sz.y < 10.0:
+		return
+	var pad_margin: float = 12.0
+	var prect: Rect2 = Rect2(Vector2(pad_margin, pad_margin), sz - Vector2(pad_margin * 2.0, pad_margin * 2.0))
+	var has_foc: bool = _tone_pad_canvas.has_focus() or _tone_pad_dragging
+
+	_tone_pad_canvas.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.08, 0.05, 0.11, 0.86), true)
+	_tone_pad_canvas.draw_rect(
+		Rect2(Vector2.ZERO, sz),
+		RoyalAtelierThemeBuilder.GLASS_GOLD_LINE if has_foc else RoyalAtelierThemeBuilder.GLASS_CARD_BORDER,
+		false,
+		2.0 if has_foc else 1.0
+	)
+
+	var grid_col: Color = Color(0.84, 0.72, 0.48, 0.18)
+	for gi: int in range(1, 4):
+		var t_g: float = float(gi) / 4.0
+		var gx: float = prect.position.x + prect.size.x * t_g
+		var gy: float = prect.position.y + prect.size.y * t_g
+		_tone_pad_canvas.draw_line(Vector2(gx, prect.position.y), Vector2(gx, prect.end.y), grid_col, 1.0)
+		_tone_pad_canvas.draw_line(Vector2(prect.position.x, gy), Vector2(prect.end.x, gy), grid_col, 1.0)
+	_tone_pad_canvas.draw_rect(prect, Color(0.84, 0.72, 0.48, 0.34), false, 1.0)
+
+	if _font_sans != null:
+		var c_lbl: Color = Color(0.86, 0.78, 0.70, 0.88)
+		_tone_pad_canvas.draw_string(_font_sans, Vector2(prect.position.x + 4.0, prect.position.y + 12.0), "Muscle", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, c_lbl)
+		var sc_txt: String = "Strong+Curvy"
+		var sc_w: float = _font_sans.get_string_size(sc_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_tone_pad_canvas.draw_string(_font_sans, Vector2(prect.end.x - sc_w - 4.0, prect.position.y + 12.0), sc_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, c_lbl)
+		_tone_pad_canvas.draw_string(_font_sans, Vector2(prect.position.x + 4.0, prect.end.y - 4.0), "Lean", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, c_lbl)
+		var sf_txt: String = "Soft"
+		var sf_w: float = _font_sans.get_string_size(sf_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		_tone_pad_canvas.draw_string(_font_sans, Vector2(prect.end.x - sf_w - 4.0, prect.end.y - 4.0), sf_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, c_lbl)
+
+	var u_fat: float = clampf(profile.fat_mass if profile != null else 0.0, 0.0, 1.0)
+	var v_mus: float = clampf(profile.muscle_mass if profile != null else 0.0, 0.0, 1.0)
+	var puck_p: Vector2 = Vector2(
+		prect.position.x + u_fat * prect.size.x,
+		prect.position.y + (1.0 - v_mus) * prect.size.y
+	)
+
+	var cross_c: Color = Color(0.32, 0.92, 0.68, 0.42) if _tone_pad_dragging else Color(0.95, 0.82, 0.48, 0.28)
+	_tone_pad_canvas.draw_line(Vector2(puck_p.x, prect.position.y), Vector2(puck_p.x, prect.end.y), cross_c, 1.0)
+	_tone_pad_canvas.draw_line(Vector2(prect.position.x, puck_p.y), Vector2(prect.end.x, puck_p.y), cross_c, 1.0)
+
+	var r_p: float = 9.0 if _tone_pad_dragging else 7.8
+	_tone_pad_canvas.draw_circle(puck_p, r_p + 5.0, Color(0.24, 0.86, 0.58, 0.24) if _tone_pad_dragging else Color(0.96, 0.84, 0.48, 0.18))
+	var outer_d: PackedVector2Array = PackedVector2Array([
+		puck_p + Vector2(0.0, -r_p - 2.0), puck_p + Vector2(r_p + 2.0, 0.0),
+		puck_p + Vector2(0.0, r_p + 2.0), puck_p + Vector2(-r_p - 2.0, 0.0),
+	])
+	var gold_d: PackedVector2Array = PackedVector2Array([
+		puck_p + Vector2(0.0, -r_p), puck_p + Vector2(r_p, 0.0),
+		puck_p + Vector2(0.0, r_p), puck_p + Vector2(-r_p, 0.0),
+	])
+	var ir: float = r_p * 0.56
+	var core_d: PackedVector2Array = PackedVector2Array([
+		puck_p + Vector2(0.0, -ir), puck_p + Vector2(ir, 0.0),
+		puck_p + Vector2(0.0, ir), puck_p + Vector2(-ir, 0.0),
+	])
+	_tone_pad_canvas.draw_colored_polygon(outer_d, Color(0.10, 0.06, 0.12, 0.96))
+	_tone_pad_canvas.draw_colored_polygon(gold_d, Color(0.99, 0.92, 0.70, 1.0))
+	_tone_pad_canvas.draw_colored_polygon(core_d, Color(0.24, 0.84, 0.56, 1.0))
+
+
+func _apply_tone_pad_local_pos(local_pos: Vector2) -> void:
+	if _tone_pad_canvas == null or profile == null:
+		return
+	var sz: Vector2 = _tone_pad_canvas.size
+	var pad_margin: float = 12.0
+	var w_eff: float = maxf(16.0, sz.x - pad_margin * 2.0)
+	var h_eff: float = maxf(16.0, sz.y - pad_margin * 2.0)
+	var next_fat: float = clampf((local_pos.x - pad_margin) / w_eff, 0.0, 1.0)
+	var next_mus: float = clampf(1.0 - (local_pos.y - pad_margin) / h_eff, 0.0, 1.0)
+	set_tone_pad_values(next_mus, next_fat)
+
+
+func set_tone_pad_values(muscle_val: float, fat_val: float) -> void:
+	if profile == null:
+		return
+	profile.muscle_mass = clampf(muscle_val, 0.0, 1.0)
+	profile.fat_mass = clampf(fat_val, 0.0, 1.0)
+	_mark_dirty(true)
+	_apply_profile_to_princess(false)
+	_sync_ui_from_profile()
+
+
+func _on_tone_pad_gui_input(event: InputEvent) -> void:
+	if profile == null or _tone_pad_canvas == null:
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			_push_undo_snapshot()
+			set_tone_pad_values(0.0, 0.0)
+			_tone_pad_canvas.accept_event()
+			return
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_tone_pad_canvas.grab_focus()
+				if mb.double_click:
+					_push_undo_snapshot()
+					set_tone_pad_values(0.0, 0.0)
+					_tone_pad_dragging = false
+				else:
+					_push_undo_snapshot()
+					_tone_pad_dragging = true
+					_apply_tone_pad_local_pos(mb.position)
+			else:
+				_tone_pad_dragging = false
+				_tone_pad_canvas.queue_redraw()
+			_tone_pad_canvas.accept_event()
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		if _tone_pad_dragging:
+			_apply_tone_pad_local_pos(mm.position)
+			_tone_pad_canvas.accept_event()
+	elif event.is_pressed():
+		var d_fat: float = 0.0
+		var d_mus: float = 0.0
+		if event.is_action_pressed("ui_left"):
+			d_fat = -0.05
+		elif event.is_action_pressed("ui_right"):
+			d_fat = 0.05
+		elif event.is_action_pressed("ui_up"):
+			d_mus = 0.05
+		elif event.is_action_pressed("ui_down"):
+			d_mus = -0.05
+		if absf(d_fat) > 0.001 or absf(d_mus) > 0.001:
+			_push_undo_snapshot()
+			set_tone_pad_values(profile.muscle_mass + d_mus, profile.fat_mass + d_fat)
+			_tone_pad_canvas.accept_event()
+
+
+func set_mannequin_peek_enabled(enabled: bool) -> void:
+	_mannequin_peek_active = enabled
+	if princess != null and princess.has_method("set_mannequin_peek"):
+		princess.set_mannequin_peek(_mannequin_peek_active)
+	var lbl_txt: String = "Mannequin Peek: ON" if _mannequin_peek_active else "Mannequin Peek: OFF"
+	if _mannequin_peek_btn != null and is_instance_valid(_mannequin_peek_btn):
+		_mannequin_peek_btn.text = lbl_txt
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(_mannequin_peek_btn, _mannequin_peek_active, _font_sans, 11)
+	if _stage_peek_btn != null and is_instance_valid(_stage_peek_btn):
+		_stage_peek_btn.text = lbl_txt
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(_stage_peek_btn, _mannequin_peek_active, _font_sans, 11, not _mannequin_peek_active)
+
+
+func is_mannequin_peek_enabled() -> bool:
+	return _mannequin_peek_active
+
+
+func _has_custom_regional_body_morphs() -> bool:
+	if profile == null:
+		return false
+	if absf(profile.inseam_ratio) > 0.01:
+		return true
+	for mn: String in [
+		"Body_Bust_Size", "Body_Waist_Taper", "Body_Waist_Fullness", "Body_Hip_Width",
+		"Body_Glute_Volume", "Body_Thigh_Fullness", "Body_Shoulder_Width", "Body_Arm_Tone",
+	]:
+		if absf(profile.get_morph(mn)) > 0.01:
+			return true
+	return false
+
+
+func get_body_handle_param_value(param_key: String) -> float:
+	if profile == null:
+		return 0.0
+	match param_key:
+		"height_meters":
+			return profile.height_meters
+		"inseam_ratio":
+			return profile.inseam_ratio
+		"muscle_mass":
+			return profile.muscle_mass
+		"fat_mass":
+			return profile.fat_mass
+		"__bipolar_waist__":
+			return profile.get_bipolar_waist()
+		_:
+			return profile.get_morph(param_key)
+
+
+func set_body_handle_param_value(param_key: String, raw_val: float) -> void:
+	if profile == null or not BODY_HANDLE_SPECS.has(param_key):
+		return
+	var spec: Dictionary = BODY_HANDLE_SPECS[param_key] as Dictionary
+	var clamped: float = clampf(raw_val, float(spec["min"]), float(spec["max"]))
+	match param_key:
+		"height_meters":
+			profile.height_meters = clamped
+		"inseam_ratio":
+			profile.inseam_ratio = clamped
+		"muscle_mass":
+			profile.muscle_mass = clamped
+		"fat_mass":
+			profile.fat_mass = clamped
+		"__bipolar_waist__":
+			profile.set_bipolar_waist(clamped)
+		_:
+			profile.set_morph(param_key, clamped)
+
+
+func _format_body_param_readout(param_key: String, val: float) -> String:
+	if param_key == "height_meters":
+		return "%.1f cm" % (val * 100.0)
+	if param_key == "muscle_mass" or param_key == "fat_mass":
+		var pct_m: int = int(roundf(val * 100.0))
+		return "%d%%" % pct_m
+	var pct: int = int(roundf(val * 100.0))
+	if absi(pct) == 0:
+		return "Default"
+	return "%+d%%" % pct
+
+
+func focus_body_handle_param(param_key: String, rotate_if_hidden: bool = true) -> void:
+	if not BODY_HANDLE_SPECS.has(param_key):
+		return
+	_focused_body_param = param_key
+	if not _sculpt_3d_enabled:
+		set_sculpt_3d_enabled(true)
+	if rotate_if_hidden and param_key == "Body_Glute_Volume":
+		var yaw_mod: float = fposmod(_turntable_yaw_target, 360.0)
+		if absf(yaw_mod - 180.0) < 28.0:
+			_manual_orbited = false
+			_turntable_yaw_target = 222.0
+	_refresh_body_readouts_and_tone_pad()
+	_sync_active_body_zone_highlight()
+	if _sculpt_overlay_canvas != null:
+		_sculpt_overlay_canvas.queue_redraw()
+
+
+func reset_single_body_param(param_key: String) -> void:
+	if profile == null or not BODY_HANDLE_SPECS.has(param_key):
+		return
+	var spec: Dictionary = BODY_HANDLE_SPECS[param_key] as Dictionary
+	var def_v: float = float(spec["default"])
+	if absf(get_body_handle_param_value(param_key) - def_v) < 0.0005:
+		return
+	_push_undo_snapshot()
+	set_body_handle_param_value(param_key, def_v)
+	_mark_dirty(true)
+	_apply_profile_to_princess(false)
+	_sync_ui_from_profile()
+	_set_toast("Reset %s to default" % String(spec["label"]))
+
+
+func _on_body_readout_row_gui_input(event: InputEvent, param_key: String, btn: Button) -> void:
+	if profile == null or not BODY_HANDLE_SPECS.has(param_key) or not event.is_pressed():
+		return
+	var dir: float = 0.0
+	if event.is_action_pressed("ui_left"):
+		dir = -1.0
+	elif event.is_action_pressed("ui_right"):
+		dir = 1.0
+	if absf(dir) > 0.5:
+		var spec: Dictionary = BODY_HANDLE_SPECS[param_key] as Dictionary
+		var step_v: float = float(spec["step"])
+		if not event.is_echo():
+			_push_undo_snapshot()
+		set_body_handle_param_value(param_key, get_body_handle_param_value(param_key) + dir * step_v)
+		_mark_dirty(true)
+		_apply_profile_to_princess(false)
+		_sync_ui_from_profile()
+		if btn != null:
+			btn.accept_event()
+
+
+func _get_active_body_highlight_param() -> String:
+	if _main_mode != 0 or _persona_sec != 0 or _ui_hidden or not _sculpt_3d_enabled:
+		return ""
+	if not _sculpt_dragging_id.is_empty() and _sculpt_id_to_idx.has(_sculpt_dragging_id):
+		var d_lm: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[_sculpt_dragging_id])]
+		if String(d_lm["group"]) == "body":
+			return String(d_lm.get("param_key", ""))
+	if not _sculpt_hovered_id.is_empty() and _sculpt_id_to_idx.has(_sculpt_hovered_id):
+		var h_lm: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[_sculpt_hovered_id])]
+		if String(h_lm["group"]) == "body":
+			return String(h_lm.get("param_key", ""))
+	return _focused_body_param
+
+
+func _sync_active_body_zone_highlight() -> void:
+	if princess == null or not princess.has_method("set_sculpt_zone_highlight"):
+		return
+	var active_p: String = _get_active_body_highlight_param()
+	if active_p.is_empty() or not BODY_HANDLE_SPECS.has(active_p):
+		princess.clear_sculpt_zone_highlight()
+		return
+	var spec: Dictionary = BODY_HANDLE_SPECS[active_p] as Dictionary
+	var is_dragging_now: bool = not _sculpt_dragging_id.is_empty()
+	var hl_col: Color = Color(0.26, 0.94, 0.64, 0.62) if is_dragging_now else Color(0.96, 0.85, 0.52, 0.44)
+	princess.set_sculpt_zone_highlight(spec["zone_bounds"] as Vector4, float(spec["zone_z"]), hl_col)
+
+
+func _refresh_body_readouts_and_tone_pad() -> void:
+	if profile == null:
+		return
+	var active_p: String = _get_active_body_highlight_param()
+	for p_key: Variant in _body_readout_rows.keys():
+		var ks: String = String(p_key)
+		if not BODY_HANDLE_SPECS.has(ks):
+			continue
+		var entry: Dictionary = _body_readout_rows[ks] as Dictionary
+		var spec: Dictionary = BODY_HANDLE_SPECS[ks] as Dictionary
+		var cur_v: float = get_body_handle_param_value(ks)
+		var def_v: float = float(spec["default"])
+		var is_mod: bool = absf(cur_v - def_v) >= 0.005
+		var is_act: bool = (ks == active_p)
+		var r_btn: Button = entry["row_btn"] as Button
+		var k_lbl: Label = entry["key_lbl"] as Label
+		var v_lbl: Label = entry["val_lbl"] as Label
+		var x_btn: Button = entry["reset_btn"] as Button
+		if is_instance_valid(r_btn) and (not entry.has("last_act") or bool(entry["last_act"]) != is_act):
+			entry["last_act"] = is_act
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(r_btn, is_act, _font_sans, 11)
+		if is_instance_valid(k_lbl):
+			k_lbl.add_theme_color_override("font_color", Color(0.62, 0.98, 0.80, 1.0) if is_act else COL_IVORY_TEXT)
+		if is_instance_valid(v_lbl):
+			v_lbl.text = _format_body_param_readout(ks, cur_v)
+			v_lbl.add_theme_color_override(
+				"font_color",
+				Color(0.62, 0.98, 0.80, 1.0) if is_act else (COL_GOLD_TEXT if (is_mod or ks == "height_meters") else COL_MUTED_TEXT)
+			)
+		if is_instance_valid(x_btn):
+			x_btn.disabled = not is_mod
+			x_btn.modulate.a = 1.0 if is_mod else 0.40
+
+	if _tone_pad_readout_lbl != null and is_instance_valid(_tone_pad_readout_lbl):
+		_tone_pad_readout_lbl.text = "Muscle %d%%  •  Softness %d%%" % [
+			int(roundf(profile.muscle_mass * 100.0)),
+			int(roundf(profile.fat_mass * 100.0)),
+		]
+	if _tone_pad_reset_btn != null and is_instance_valid(_tone_pad_reset_btn):
+		var tone_mod: bool = (profile.muscle_mass >= 0.005 or profile.fat_mass >= 0.005)
+		_tone_pad_reset_btn.disabled = not tone_mod
+		_tone_pad_reset_btn.modulate.a = 1.0 if tone_mod else 0.42
+	if _tone_pad_canvas != null and is_instance_valid(_tone_pad_canvas):
+		_tone_pad_canvas.queue_redraw()
 
 
 func set_sculpt_3d_enabled(enabled: bool) -> void:
 	_sculpt_3d_enabled = enabled
 	_sculpt_dragging_id = ""
 	_sculpt_hovered_id = ""
+	_body_drag_param_key = ""
 	if _sculpt_toggle_btn != null:
 		_sculpt_toggle_btn.text = "Sculpt: ON" if _sculpt_3d_enabled else "Sculpt: OFF"
 		RoyalAtelierThemeBuilder.apply_glass_pill_button(_sculpt_toggle_btn, _sculpt_3d_enabled, _font_sans, 12, not _sculpt_3d_enabled)
 	_refresh_sculpt_3d_visibility()
+	_sync_active_body_zone_highlight()
 	_set_toast(
-		"3D Sculpt Pins ON — Drag Pin: Sculpt  •  Shift+Drag: Depth  •  Alt+Click: Lock Pin"
+		"3D Handles ON — Drag Caliper: Sculpt Isolated Region  •  Double/R-Click Handle: Reset"
 		if _sculpt_3d_enabled
-		else "3D Sculpt Pins OFF — L-Drag: Orbit  •  R-Drag: Pan  •  Wheel: Zoom"
+		else "3D Handles OFF — L-Drag: Orbit  •  R-Drag: Pan  •  Wheel: Zoom"
 	)
 
 
@@ -4909,6 +6120,8 @@ func toggle_sculpt_pin(pin_id: String) -> void:
 	if not _sculpt_id_to_idx.has(pin_id):
 		return
 	var lm: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[pin_id])]
+	if String(lm["group"]) == "body":
+		return
 	var mirror_id: String = String(lm.get("mirror", ""))
 	var now_pinned: bool = not _sculpt_pinned_ids.has(pin_id)
 	if now_pinned:
@@ -4931,7 +6144,7 @@ func clear_sculpt_pins() -> void:
 	_refresh_sculpt_pin_ui()
 	if _sculpt_overlay_canvas != null:
 		_sculpt_overlay_canvas.queue_redraw()
-	_set_toast("Cleared all 3D Sculpt Lock Pins")
+	_set_toast("Cleared all 3D Facial Sculpt Lock Pins")
 
 
 func _is_sculpt_tab_active() -> bool:
@@ -4946,20 +6159,31 @@ func _get_active_sculpt_group() -> String:
 
 func _refresh_sculpt_3d_visibility() -> void:
 	var tab_ok: bool = (not _ui_hidden) and _is_sculpt_tab_active()
+	var is_body_sec: bool = (not _ui_hidden) and (_main_mode == 0) and (_persona_sec == 0)
 	if _sculpt_stage_sep != null:
 		_sculpt_stage_sep.visible = tab_ok
 	if _sculpt_toggle_btn != null:
 		_sculpt_toggle_btn.visible = tab_ok
+	if _stage_peek_btn != null:
+		_stage_peek_btn.visible = is_body_sec
 	if _sculpt_overlay_canvas != null:
 		_sculpt_overlay_canvas.visible = tab_ok and _sculpt_3d_enabled
-	var right_drawer_open: bool = (_studio_drawer != null and _studio_drawer.visible)
+	var right_drawer_open: bool = (_studio_drawer != null and _studio_drawer.visible) or (_restyle_paintbox != null and _restyle_paintbox.visible)
 	if _tailor_pins_card != null:
-		_tailor_pins_card.visible = tab_ok and _sculpt_3d_enabled and (_active_cat == 0) and (not right_drawer_open)
+		_tailor_pins_card.visible = is_body_sec and _sculpt_3d_enabled and (not right_drawer_open)
+	if not is_body_sec and princess != null and princess.has_method("clear_sculpt_zone_highlight"):
+		princess.clear_sculpt_zone_highlight()
+	else:
+		_sync_active_body_zone_highlight()
 	_refresh_sculpt_pin_ui()
 
 
 func _refresh_sculpt_pin_ui() -> void:
 	var grp: String = _get_active_sculpt_group()
+	if grp == "body":
+		if _sculpt_clear_pins_btn != null:
+			_sculpt_clear_pins_btn.visible = false
+		return
 	var active_pin_groups: Dictionary = {}
 	for pid_k: Variant in _sculpt_pinned_ids.keys():
 		var pid_s: String = String(pid_k)
@@ -5047,32 +6271,38 @@ func _ensure_sculpt_basis_cached() -> void:
 	var ref_ny: float = (s_nose_tip["v0"] as Vector3).y if not s_nose_tip.is_empty() else 1.435
 
 	var specs: Array[Array] = [
-		# [id, label, group, patch, mode_query, side_sign, ref_y, mirror_id, canon_pair]
-		["nose_tip", "Nose Tip", "face", "nose", "nose_tip", 0.0, ref_ny, "", "nose_tip"],
-		["nose_bridge", "Nose Bridge", "face", "nose", "nose_bridge", 0.0, ref_ny, "", "nose_bridge"],
-		["nose_ala_l", "Nose Width", "face", "nose", "nose_ala", 1.0, ref_ny, "nose_ala_r", "nose_ala"],
-		["nose_ala_r", "Nose Width", "face", "nose", "nose_ala", -1.0, ref_ny, "nose_ala_l", "nose_ala"],
-		["lip_peak", "Lip Fullness", "face", "mouth", "lip_peak", 0.0, ref_ny, "", "lip_peak"],
-		["mouth_corner_l", "Lip Corner", "face", "mouth", "mouth_corner", 1.0, ref_ny, "mouth_corner_r", "mouth_corner"],
-		["mouth_corner_r", "Lip Corner", "face", "mouth", "mouth_corner", -1.0, ref_ny, "mouth_corner_l", "mouth_corner"],
-		["brow_arch_l", "Brow Arch", "face", "brows", "brow_arch", 1.0, ref_ny, "brow_arch_r", "brow_arch"],
-		["brow_arch_r", "Brow Arch", "face", "brows", "brow_arch", -1.0, ref_ny, "brow_arch_l", "brow_arch"],
-		["eye_canthus_l", "Eye Corner", "face", "eyes", "eye_canthus", 1.0, ref_ny, "eye_canthus_r", "eye_canthus"],
-		["eye_canthus_r", "Eye Corner", "face", "eyes", "eye_canthus", -1.0, ref_ny, "eye_canthus_l", "eye_canthus"],
-		["jaw_angle_l", "Jaw Angle", "face", "jaw", "jaw_angle", 1.0, ref_ny, "jaw_angle_r", "jaw_angle"],
-		["jaw_angle_r", "Jaw Angle", "face", "jaw", "jaw_angle", -1.0, ref_ny, "jaw_angle_l", "jaw_angle"],
-		["chin_tip", "Chin Tip", "face", "jaw", "chin_tip", 0.0, ref_ny, "", "chin_tip"],
-		["crown_height", "Height", "body", "body", "crown_top", 0.0, 1.60, "", "crown_height"],
-		["shoulder_l", "Shoulders", "body", "body", "shoulder", 1.0, 1.33, "shoulder_r", "shoulder"],
-		["shoulder_r", "Shoulders", "body", "body", "shoulder", -1.0, 1.33, "shoulder_l", "shoulder"],
-		["bust_l", "Bust Volume", "body", "body", "bust", 1.0, 1.18, "bust_r", "bust"],
-		["bust_r", "Bust Volume", "body", "body", "bust", -1.0, 1.18, "bust_l", "bust"],
-		["waist_l", "Waist Taper", "body", "body", "waist", 1.0, 1.02, "waist_r", "waist"],
-		["waist_r", "Waist Taper", "body", "body", "waist", -1.0, 1.02, "waist_l", "waist"],
-		["hip_l", "Hip Width", "body", "body", "hip", 1.0, 0.895, "hip_r", "hip"],
-		["hip_r", "Hip Width", "body", "body", "hip", -1.0, 0.895, "hip_l", "hip"],
-		["thigh_l", "Thigh Tone", "body", "body", "thigh", 1.0, 0.69, "thigh_r", "thigh"],
-		["thigh_r", "Thigh Tone", "body", "body", "thigh", -1.0, 0.69, "thigh_l", "thigh"],
+		# [id, label, group, patch, mode_query, side_sign, ref_y, mirror_id, canon_pair, param_key]
+		["nose_tip", "Nose Tip", "face", "nose", "nose_tip", 0.0, ref_ny, "", "nose_tip", ""],
+		["nose_bridge", "Nose Bridge", "face", "nose", "nose_bridge", 0.0, ref_ny, "", "nose_bridge", ""],
+		["nose_ala_l", "Nose Width", "face", "nose", "nose_ala", 1.0, ref_ny, "nose_ala_r", "nose_ala", ""],
+		["nose_ala_r", "Nose Width", "face", "nose", "nose_ala", -1.0, ref_ny, "nose_ala_l", "nose_ala", ""],
+		["lip_peak", "Lip Fullness", "face", "mouth", "lip_peak", 0.0, ref_ny, "", "lip_peak", ""],
+		["mouth_corner_l", "Lip Corner", "face", "mouth", "mouth_corner", 1.0, ref_ny, "mouth_corner_r", "mouth_corner", ""],
+		["mouth_corner_r", "Lip Corner", "face", "mouth", "mouth_corner", -1.0, ref_ny, "mouth_corner_l", "mouth_corner", ""],
+		["brow_arch_l", "Brow Arch", "face", "brows", "brow_arch", 1.0, ref_ny, "brow_arch_r", "brow_arch", ""],
+		["brow_arch_r", "Brow Arch", "face", "brows", "brow_arch", -1.0, ref_ny, "brow_arch_l", "brow_arch", ""],
+		["eye_canthus_l", "Eye Corner", "face", "eyes", "eye_canthus", 1.0, ref_ny, "eye_canthus_r", "eye_canthus", ""],
+		["eye_canthus_r", "Eye Corner", "face", "eyes", "eye_canthus", -1.0, ref_ny, "eye_canthus_l", "eye_canthus", ""],
+		["jaw_angle_l", "Jaw Angle", "face", "jaw", "jaw_angle", 1.0, ref_ny, "jaw_angle_r", "jaw_angle", ""],
+		["jaw_angle_r", "Jaw Angle", "face", "jaw", "jaw_angle", -1.0, ref_ny, "jaw_angle_l", "jaw_angle", ""],
+		["chin_tip", "Chin Tip", "face", "jaw", "chin_tip", 0.0, ref_ny, "", "chin_tip", ""],
+		# 9 Orthogonal 1-to-1 Body Handles (2 Stadiometer Rail Handles + 7 Bilateral Outer-Silhouette Calipers)
+		["crown_height", "Height", "body", "body", "crown_top", 0.0, 1.60, "", "crown_height", "height_meters"],
+		["inseam_ratio", "Leg Ratio", "body", "body", "pelvis_mid", 0.0, 0.90, "", "inseam_ratio", "inseam_ratio"],
+		["shoulder_l", "Shoulders", "body", "body", "shoulder", 1.0, 1.33, "shoulder_r", "shoulder", "Body_Shoulder_Width"],
+		["shoulder_r", "Shoulders", "body", "body", "shoulder", -1.0, 1.33, "shoulder_l", "shoulder", "Body_Shoulder_Width"],
+		["arm_l", "Arms", "body", "body", "arm", 1.0, 1.17, "arm_r", "arm", "Body_Arm_Tone"],
+		["arm_r", "Arms", "body", "body", "arm", -1.0, 1.17, "arm_l", "arm", "Body_Arm_Tone"],
+		["bust_l", "Bust", "body", "body", "bust", 1.0, 1.18, "bust_r", "bust", "Body_Bust_Size"],
+		["bust_r", "Bust", "body", "body", "bust", -1.0, 1.18, "bust_l", "bust", "Body_Bust_Size"],
+		["waist_l", "Waist", "body", "body", "waist", 1.0, 1.02, "waist_r", "waist", "__bipolar_waist__"],
+		["waist_r", "Waist", "body", "body", "waist", -1.0, 1.02, "waist_l", "waist", "__bipolar_waist__"],
+		["hip_l", "Hips", "body", "body", "hip", 1.0, 0.895, "hip_r", "hip", "Body_Hip_Width"],
+		["hip_r", "Hips", "body", "body", "hip", -1.0, 0.895, "hip_l", "hip", "Body_Hip_Width"],
+		["glute_l", "Glutes", "body", "body", "glute", 1.0, 0.85, "glute_r", "glute", "Body_Glute_Volume"],
+		["glute_r", "Glutes", "body", "body", "glute", -1.0, 0.85, "glute_l", "glute", "Body_Glute_Volume"],
+		["thigh_l", "Thighs", "body", "body", "thigh", 1.0, 0.69, "thigh_r", "thigh", "Body_Thigh_Fullness"],
+		["thigh_r", "Thighs", "body", "body", "thigh", -1.0, 0.69, "thigh_l", "thigh", "Body_Thigh_Fullness"],
 	]
 
 	_sculpt_landmarks.clear()
@@ -5103,7 +6333,6 @@ func _ensure_sculpt_basis_cached() -> void:
 					b_indices.append(bones_c[base_o + k_s])
 					b_weights.append(wk)
 
-		# Cache per-BlendShape 3D rest deltas on this landmark vertex once!
 		var morph_deltas: Dictionary = {}
 		for m_name: Variant in bs_map_c.keys():
 			var mn_s: String = String(m_name)
@@ -5114,20 +6343,10 @@ func _ensure_sculpt_basis_cached() -> void:
 				if dlt.length_squared() > 1.0e-10:
 					morph_deltas[mn_s] = dlt
 
-		# Add analytical skeletal Jacobians for macro body modes (__height_m__, __stocky_slender__, __muscle_mass__, __fat_mass__)
-		morph_deltas["__height_m__"] = Vector3(0.0, v0_c.y / 1.63, 0.0)
-		var d_stocky: Vector3 = morph_deltas.get("Body_Frame_Stocky", Vector3.ZERO) as Vector3
-		var d_slender: Vector3 = morph_deltas.get("Body_Frame_Slender", Vector3.ZERO) as Vector3
-		var skel_lat_x: float = (0.012 if v0_c.x >= 0.0 else -0.012) if absf(v0_c.x) > 0.06 else 0.0
-		morph_deltas["__stocky_slender__"] = (d_stocky - d_slender) * 0.5 + Vector3(skel_lat_x, 0.0, 0.0)
-		morph_deltas["__muscle_mass__"] = morph_deltas.get("Body_Muscle_Mass", Vector3.ZERO) as Vector3
-		morph_deltas["__fat_mass__"] = morph_deltas.get("Body_Fat_Mass", Vector3.ZERO) as Vector3
-
 		var pid_s: String = String(sp_def[0])
 		var side_f: float = float(sp_def[5])
 
-		# Reinforce delicate anime shader-backed facial channels (nose_sculpt_*, brow_*, lip) with
-		# calibrated 1.0-1.4 cm Jacobians where 2D/hybrid anime cel contours complement subtle 3D mesh deltas.
+		# Reinforce delicate anime shader-backed facial channels (nose_sculpt_*, brow_*, lip)
 		if pid_s == "nose_tip":
 			morph_deltas["Nose_Upturned"] = (morph_deltas.get("Nose_Upturned", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.013, -0.003)
 			morph_deltas["Nose_Petite"] = (morph_deltas.get("Nose_Petite", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.002, 0.015)
@@ -5155,7 +6374,9 @@ func _ensure_sculpt_basis_cached() -> void:
 			"patch": String(sp_def[3]),
 			"mirror": String(sp_def[7]),
 			"canon_pair": String(sp_def[8]),
-			"side_sign": float(sp_def[5]),
+			"param_key": String(sp_def[9]),
+			"is_rail": (pid_s == "crown_height" or pid_s == "inseam_ratio"),
+			"side_sign": side_f,
 			"mi": cand["mi"],
 			"v0": v0_c,
 			"n0": n0_c,
@@ -5164,7 +6385,10 @@ func _ensure_sculpt_basis_cached() -> void:
 			"morph_deltas": morph_deltas,
 			"wp": Vector3.ZERO,
 			"wn": Vector3.FORWARD,
+			"anchor_sp": Vector2(-9999.0, -9999.0),
 			"sp": Vector2(-9999.0, -9999.0),
+			"drag_axis": Vector2.RIGHT,
+			"show_label": false,
 			"on_screen": false,
 		})
 		_sculpt_id_to_idx[pid_s] = idx_out
@@ -5226,23 +6450,32 @@ func _pick_basis_candidate(candidates: Array[Dictionary], mode_id: String, side_
 				if v0.x * side_sign > 0.036 and absf(v0.x) < 0.066 and v0.y < ref_y - 0.024 and v0.y > ref_y - 0.052 and fz > -0.01:
 					score = _cand_bs_len(c, "Face_Square") * 65.0 + absf(v0.x) * 5.0 + fz * 4.0
 			"shoulder":
-				if v0.x * side_sign > 0.135 and absf(v0.x) < 0.205 and v0.y > 1.30 and v0.y < 1.375:
-					score = absf(v0.x) * 10.0 + _cand_bs_len(c, "Body_Shoulder_Width") * 35.0
+				if v0.x * side_sign > 0.135 and absf(v0.x) < 0.210 and v0.y > 1.30 and v0.y < 1.375:
+					score = absf(v0.x) * 14.0 + _cand_bs_len(c, "Body_Shoulder_Width") * 38.0
+			"arm":
+				if v0.x * side_sign > 0.165 and absf(v0.x) < 0.350 and v0.y > 1.07 and v0.y < 1.25:
+					score = _cand_bs_len(c, "Body_Arm_Tone") * 95.0 + absf(v0.x) * 6.0 - absf(v0.y - 1.17) * 14.0
 			"bust":
-				if v0.x * side_sign > 0.035 and absf(v0.x) < 0.115 and v0.y > 1.14 and v0.y < 1.24 and fz > 0.05:
-					score = _cand_bs_len(c, "Body_Bust_Size") * 55.0 + fz * 12.0
+				if v0.x * side_sign > 0.042 and absf(v0.x) < 0.118 and v0.y > 1.14 and v0.y < 1.24 and fz > 0.05:
+					score = _cand_bs_len(c, "Body_Bust_Size") * 55.0 + fz * 12.0 + absf(v0.x) * 6.0
 			"waist":
-				if v0.x * side_sign > 0.072 and absf(v0.x) < 0.142 and v0.y > 0.99 and v0.y < 1.055:
-					score = absf(v0.x) * 8.0 + _cand_bs_len(c, "Body_Waist_Taper") * 55.0 - absf(v0.y - 1.02) * 18.0
+				if v0.x * side_sign > 0.075 and absf(v0.x) < 0.145 and v0.y > 0.99 and v0.y < 1.055 and absf(fz) < 0.055:
+					score = absf(v0.x) * 14.0 + _cand_bs_len(c, "Body_Waist_Taper") * 55.0 - absf(v0.y - 1.02) * 18.0
 			"hip":
-				if v0.x * side_sign > 0.105 and absf(v0.x) < 0.178 and v0.y > 0.855 and v0.y < 0.935:
-					score = absf(v0.x) * 10.0 + _cand_bs_len(c, "Body_Hip_Width") * 45.0 - absf(v0.y - 0.895) * 16.0
+				if v0.x * side_sign > 0.110 and absf(v0.x) < 0.182 and v0.y > 0.855 and v0.y < 0.935 and absf(fz) < 0.060:
+					score = absf(v0.x) * 16.0 + _cand_bs_len(c, "Body_Hip_Width") * 45.0 - absf(v0.y - 0.895) * 16.0
+			"glute":
+				if v0.x * side_sign > 0.032 and absf(v0.x) < 0.120 and v0.y > 0.77 and v0.y < 0.885 and fz < -0.045:
+					score = _cand_bs_len(c, "Body_Glute_Volume") * 75.0 + (-fz) * 14.0 - absf(v0.y - 0.822) * 18.0
 			"thigh":
-				if v0.x * side_sign > 0.075 and absf(v0.x) < 0.155 and v0.y > 0.64 and v0.y < 0.74 and fz > 0.02:
-					score = _cand_bs_len(c, "Body_Thigh_Fullness") * 45.0 + fz * 8.0 - absf(v0.y - 0.69) * 15.0
+				if v0.x * side_sign > 0.105 and absf(v0.x) < 0.185 and v0.y > 0.64 and v0.y < 0.74 and absf(fz) < 0.058:
+					score = absf(v0.x) * 24.0 + _cand_bs_len(c, "Body_Thigh_Fullness") * 55.0 - absf(v0.y - 0.69) * 16.0
 			"crown_top":
 				if absf(v0.x) < 0.025 and v0.y > 1.54:
 					score = v0.y * 10.0
+			"pelvis_mid":
+				if absf(v0.x) < 0.035 and v0.y > 0.84 and v0.y < 0.96 and fz > 0.02:
+					score = 20.0 - absf(v0.y - 0.90) * 30.0 - absf(v0.x) * 20.0
 
 		if score > best_score:
 			best_score = score
@@ -5296,6 +6529,32 @@ func _eval_landmark_world_pos_and_normal(lm: Dictionary, skel: Skeleton3D) -> Ar
 	return [skel_xf * p_sk, (skel_xf.basis * n_sk).normalized()]
 
 
+func _get_body_reference_world_pos(canon_pair: String, side_sign: float, wp_fallback: Vector3, skel: Skeleton3D) -> Vector3:
+	var skel_xf: Transform3D = skel.global_transform
+	match canon_pair:
+		"arm":
+			var ua_name: String = "LeftUpperArm" if side_sign > 0.0 else "RightUpperArm"
+			var la_name: String = "LeftLowerArm" if side_sign > 0.0 else "RightLowerArm"
+			var i_ua: int = skel.find_bone(ua_name)
+			var i_la: int = skel.find_bone(la_name)
+			if i_ua >= 0 and i_la >= 0:
+				var p_ua: Vector3 = skel_xf * skel.get_bone_global_pose(i_ua).origin
+				var p_la: Vector3 = skel_xf * skel.get_bone_global_pose(i_la).origin
+				return p_ua.lerp(p_la, 0.45)
+		"thigh":
+			var ul_name: String = "LeftUpperLeg" if side_sign > 0.0 else "RightUpperLeg"
+			var ll_name: String = "LeftLowerLeg" if side_sign > 0.0 else "RightLowerLeg"
+			var i_ul: int = skel.find_bone(ul_name)
+			var i_ll: int = skel.find_bone(ll_name)
+			if i_ul >= 0 and i_ll >= 0:
+				var p_ul: Vector3 = skel_xf * skel.get_bone_global_pose(i_ul).origin
+				var p_ll: Vector3 = skel_xf * skel.get_bone_global_pose(i_ll).origin
+				return p_ul.lerp(p_ll, 0.45)
+	var hips_i: int = skel.find_bone("Hips")
+	var spine_center: Vector3 = (skel_xf * skel.get_bone_global_pose(hips_i).origin) if hips_i >= 0 else Vector3.ZERO
+	return Vector3(spine_center.x, wp_fallback.y, spine_center.z)
+
+
 func _update_sculpt_3d_overlay() -> void:
 	if _ui_hidden or not _sculpt_3d_enabled or not _is_sculpt_tab_active():
 		return
@@ -5310,91 +6569,220 @@ func _update_sculpt_3d_overlay() -> void:
 
 	var vp_rect: Rect2 = get_viewport().get_visible_rect()
 	var left_cut: float = vp_rect.size.x * 0.342
+	var right_drawer_open: bool = (_studio_drawer != null and _studio_drawer.visible) or (_restyle_paintbox != null and _restyle_paintbox.visible)
+	var right_cut: float = (vp_rect.size.x - 468.0) if right_drawer_open else (vp_rect.size.x - 16.0)
 	var grp: String = _get_active_sculpt_group()
 
-	for i: int in range(_sculpt_landmarks.size()):
-		var lm: Dictionary = _sculpt_landmarks[i]
-		if String(lm["group"]) != grp:
-			lm["on_screen"] = false
-			continue
-		var wn_pair: Array[Vector3] = _eval_landmark_world_pos_and_normal(lm, skel)
-		var wp: Vector3 = wn_pair[0] + wn_pair[1] * (0.0022 if grp == "face" else 0.0040)
-		var wn: Vector3 = wn_pair[1]
-		lm["wp"] = wp
-		lm["wn"] = wn
+	if grp == "face":
+		_stadiometer_visible = false
+		for i: int in range(_sculpt_landmarks.size()):
+			var lm: Dictionary = _sculpt_landmarks[i]
+			if String(lm["group"]) != "face":
+				lm["on_screen"] = false
+				continue
+			var wn_pair: Array[Vector3] = _eval_landmark_world_pos_and_normal(lm, skel)
+			var wp: Vector3 = wn_pair[0] + wn_pair[1] * 0.0022
+			var wn: Vector3 = wn_pair[1]
+			lm["wp"] = wp
+			lm["wn"] = wn
+			if _camera.is_position_behind(wp):
+				lm["on_screen"] = false
+				continue
+			var to_cam: Vector3 = (_camera.global_position - wp).normalized()
+			var sp: Vector2 = _camera.unproject_position(wp)
+			lm["anchor_sp"] = sp
+			lm["sp"] = sp
+			lm["on_screen"] = (wn.dot(to_cam) > -0.06) and (sp.x >= left_cut) and (sp.x <= right_cut) and (sp.y >= 16.0) and (sp.y <= vp_rect.size.y - 16.0)
+	else:
+		# Orthogonal Option-A Outer-Silhouette Calipers + Vertical Stadiometer Rail
+		var skel_xf: Transform3D = skel.global_transform
+		var hips_i: int = skel.find_bone("Hips")
+		var hips_ws: Vector3 = (skel_xf * skel.get_bone_global_pose(hips_i).origin) if hips_i >= 0 else Vector3(0.0, 0.90, 0.0)
+		var live_crown_m: float = princess.appearance.get_predicted_crown_height_m()
+		var crown_ws: Vector3 = Vector3(hips_ws.x, live_crown_m, hips_ws.z)
+		var foot_ws: Vector3 = Vector3(hips_ws.x, maxf(0.0, princess.appearance.get_predicted_foot_sole_y_m()), hips_ws.z)
 
-		if _camera.is_position_behind(wp):
-			lm["on_screen"] = false
-			continue
-		var to_cam: Vector3 = (_camera.global_position - wp).normalized()
-		var pid_l: String = String(lm["id"])
-		var facing_ok: bool = (pid_l == "crown_height") or (wn.dot(to_cam) > -0.06)
-		var sp: Vector2 = _camera.unproject_position(wp)
-		lm["sp"] = sp
-		lm["on_screen"] = facing_ok and (sp.x >= left_cut) and (sp.x <= vp_rect.size.x - 12.0) and (sp.y >= 16.0) and (sp.y <= vp_rect.size.y - 16.0)
+		var center_sp: Vector2 = _camera.unproject_position(hips_ws)
+		_stadiometer_center_x = center_sp.x
+		var crown_sp: Vector2 = _camera.unproject_position(crown_ws)
+		var foot_sp: Vector2 = _camera.unproject_position(foot_ws)
+		var max_body_x: float = center_sp.x + 70.0
+		var yaw_rad_b: float = deg_to_rad(_turntable_yaw_deg)
+		var side_amt: float = absf(sin(yaw_rad_b))
+		var front_cos: float = cos(deg_to_rad(_turntable_yaw_deg - 180.0))
+		var is_side_view: bool = side_amt > 0.68
+		var cam_right_ws: Vector3 = _camera.global_transform.basis.x
+		var rig_right_ws: Vector3 = (skel_xf.basis.x).normalized()
+		var rig_fwd_ws: Vector3 = -(skel_xf.basis.z).normalized()
+		var front_screen_sign: float = 1.0 if rig_fwd_ws.dot(cam_right_ws) >= 0.0 else -1.0
 
-	if _active_cat == 0 and _tailor_pins_card != null and _tailor_pins_card.visible:
-		_update_tailoring_card_metrics()
+		# Pass 1: Evaluate non-rail body landmarks & outer-silhouette caliper offsets
+		for i_b: int in range(_sculpt_landmarks.size()):
+			var lm_b: Dictionary = _sculpt_landmarks[i_b]
+			if String(lm_b["group"]) != "body":
+				lm_b["on_screen"] = false
+				continue
+			if bool(lm_b["is_rail"]):
+				continue
+
+			var wn_b: Array[Vector3] = _eval_landmark_world_pos_and_normal(lm_b, skel)
+			var wp_b: Vector3 = wn_b[0]
+			var nrm_b: Vector3 = wn_b[1]
+			var cpair: String = String(lm_b["canon_pair"])
+			var s_sign: float = float(lm_b["side_sign"])
+			var ref_ws: Vector3 = _get_body_reference_world_pos(cpair, s_sign, wp_b, skel)
+
+			# In Front / mild-3/4 views, slide Bust calipers smoothly from anterior apex onto outer lateral bust contour
+			if cpair == "bust" and front_cos > -0.20:
+				var lat_blend: float = 1.0 - clampf((side_amt - 0.18) / 0.40, 0.0, 1.0)
+				wp_b += rig_right_ws * (s_sign * 0.056 * lat_blend)
+
+			# In 3/4 & Side views (front hemisphere), anchor Glutes cleanly on the visible posterior glute contour edge
+			if cpair == "glute" and front_cos >= -0.15 and side_amt > 0.28:
+				var glute_back_d: float = maxf(0.088, absf((wp_b - ref_ws).dot(rig_fwd_ws)))
+				var back_lat_dir: Vector3 = (-cam_right_ws * front_screen_sign).normalized()
+				wp_b = ref_ws - rig_fwd_ws * glute_back_d + back_lat_dir * (0.048 * (1.0 - side_amt * 0.55))
+
+			# In Side Profile view, shift radial cylinder handles (arm, waist, thigh) onto the visible anterior contour edge
+			if is_side_view and (cpair == "waist" or cpair == "thigh" or cpair == "arm"):
+				var rad_est: float = maxf(0.035, Vector2(wp_b.x - ref_ws.x, wp_b.z - ref_ws.z).length() * 0.88)
+				wp_b = ref_ws + rig_fwd_ws * rad_est
+
+			lm_b["wp"] = wp_b
+			lm_b["wn"] = nrm_b
+			if _camera.is_position_behind(wp_b):
+				lm_b["on_screen"] = false
+				continue
+
+			var raw_sp: Vector2 = _camera.unproject_position(wp_b)
+			var ref_sp: Vector2 = _camera.unproject_position(ref_ws)
+			max_body_x = maxf(max_body_x, raw_sp.x)
+
+			var to_cam_b: Vector3 = (_camera.global_position - wp_b).normalized()
+			var facing_b: bool = true
+			if cpair == "glute":
+				facing_b = (side_amt > 0.28) or (front_cos < -0.15)
+			elif cpair == "bust":
+				facing_b = (front_cos > -0.25) and (nrm_b.dot(to_cam_b) > -0.26 or side_amt > 0.45)
+
+			# Compute screen-space outward caliper & 1-to-1 drag axis
+			var mdeltas_b: Dictionary = lm_b["morph_deltas"] as Dictionary
+			var pkey_b: String = String(lm_b["param_key"])
+			var morph_probe_key: String = "Body_Waist_Fullness" if pkey_b == "__bipolar_waist__" else pkey_b
+			var d3_local: Vector3 = mdeltas_b.get(morph_probe_key, Vector3.ZERO) as Vector3
+			var d3_ws: Vector3 = skel_xf.basis * d3_local
+			var proj_delta: Vector2 = _camera.unproject_position(wp_b + d3_ws * 2.0) - raw_sp
+
+			var radial_2d: Vector2 = raw_sp - ref_sp
+			if cpair != "bust" and cpair != "glute":
+				radial_2d.y *= 0.22
+			var fallback_dir: Vector2 = Vector2(front_screen_sign, 0.0) if is_side_view else Vector2(-1.0 if raw_sp.x < center_sp.x else 1.0, 0.0)
+			if cpair == "glute" and front_cos >= -0.15:
+				fallback_dir = Vector2(-front_screen_sign, 0.0)
+			var out_2d: Vector2 = radial_2d.normalized() if radial_2d.length() > 2.0 else fallback_dir
+
+			var axis_2d: Vector2 = out_2d
+			if cpair == "glute" and front_cos >= -0.15:
+				var back_2d: Vector2 = Vector2(-front_screen_sign, 0.08).normalized()
+				out_2d = back_2d
+				axis_2d = proj_delta.normalized() if (proj_delta.length() > 3.5 and proj_delta.dot(back_2d) > 0.2) else back_2d
+			elif cpair == "bust" and side_amt > 0.48 and proj_delta.length() > 4.2:
+				axis_2d = proj_delta.normalized()
+				out_2d = axis_2d
+			elif (cpair == "bust" or cpair == "glute") and proj_delta.length() > 4.2 and proj_delta.normalized().dot(out_2d) > 0.25:
+				axis_2d = (out_2d * 0.55 + proj_delta.normalized() * 0.45).normalized()
+			elif proj_delta.length() > 5.0 and proj_delta.normalized().dot(out_2d) > 0.35:
+				axis_2d = (out_2d * 0.65 + proj_delta.normalized() * 0.35).normalized()
+
+			var caliper_sp: Vector2 = raw_sp + out_2d * 15.0
+			lm_b["anchor_sp"] = raw_sp
+			lm_b["sp"] = caliper_sp
+			lm_b["drag_axis"] = axis_2d
+			lm_b["show_label"] = false
+			lm_b["on_screen"] = facing_b and (caliper_sp.x >= left_cut + 8.0) and (caliper_sp.x <= right_cut - 10.0) and (caliper_sp.y >= 20.0) and (caliper_sp.y <= vp_rect.size.y - 24.0)
+
+		# Pass 2: De-duplicate overlapping L/R mirror calipers in Side/3-4 views & pick primary stage-left label side
+		var pair_map: Dictionary = {}
+		for i_p: int in range(_sculpt_landmarks.size()):
+			var lm_p: Dictionary = _sculpt_landmarks[i_p]
+			if String(lm_p["group"]) != "body" or bool(lm_p["is_rail"]) or not bool(lm_p["on_screen"]):
+				continue
+			var cp_k: String = String(lm_p["canon_pair"])
+			if not pair_map.has(cp_k):
+				pair_map[cp_k] = []
+			(pair_map[cp_k] as Array).append(i_p)
+
+		for cp_key: Variant in pair_map.keys():
+			var idxs: Array = pair_map[cp_key] as Array
+			if idxs.size() == 2:
+				var lm0: Dictionary = _sculpt_landmarks[int(idxs[0])]
+				var lm1: Dictionary = _sculpt_landmarks[int(idxs[1])]
+				var sp0: Vector2 = lm0["sp"] as Vector2
+				var sp1: Vector2 = lm1["sp"] as Vector2
+				var cpair_s: String = String(cp_key)
+				if sp0.distance_to(sp1) < 38.0 or cpair_s == "glute" or (cpair_s == "bust" and side_amt > 0.48) or is_side_view:
+					# Keep only the camera-nearer / outer-contour twin so two diamonds never overlap
+					var d0: float = (lm0["wp"] as Vector3).distance_to(_camera.global_position)
+					var d1: float = (lm1["wp"] as Vector3).distance_to(_camera.global_position)
+					if cpair_s == "glute":
+						# Keep the twin furthest toward the posterior silhouette contour on screen
+						var back_sign: float = -front_screen_sign
+						if (sp0.x - center_sp.x) * back_sign >= (sp1.x - center_sp.x) * back_sign:
+							lm1["on_screen"] = false
+							lm0["show_label"] = true
+						else:
+							lm0["on_screen"] = false
+							lm1["show_label"] = true
+					elif d0 <= d1:
+						lm1["on_screen"] = false
+						lm0["show_label"] = true
+					else:
+						lm0["on_screen"] = false
+						lm1["show_label"] = true
+				else:
+					# Both L and R outer-silhouette calipers visible: label the stage-left caliper so stage-right stays clear for Stadiometer Rail
+					if sp0.x <= sp1.x:
+						lm0["show_label"] = true
+					else:
+						lm1["show_label"] = true
+			elif idxs.size() == 1:
+				_sculpt_landmarks[int(idxs[0])]["show_label"] = true
+
+		# Pass 3: Position Vertical Stadiometer Rail (`Crown Height` & `Leg Ratio`) cleanly to stage-right of Princess & right-side tags
+		var has_right_contour_tag: bool = false
+		for lm_chk: Dictionary in _sculpt_landmarks:
+			if bool(lm_chk["on_screen"]) and String(lm_chk["group"]) == "body" and not bool(lm_chk["is_rail"]) and bool(lm_chk["show_label"]):
+				if (lm_chk["sp"] as Vector2).x >= center_sp.x + 2.0:
+					has_right_contour_tag = true
+					break
+		var tone_card_top: float = (vp_rect.size.y - 246.0) if (_tailor_pins_card != null and _tailor_pins_card.visible) else vp_rect.size.y
+		var rail_max_x: float = (vp_rect.size.x - 256.0) if (foot_sp.y > tone_card_top and _tailor_pins_card != null and _tailor_pins_card.visible) else (right_cut - 118.0)
+		var rail_pad_x: float = 136.0 if has_right_contour_tag else 86.0
+		_stadiometer_x = clampf(max_body_x + rail_pad_x, center_sp.x + 158.0, maxf(center_sp.x + 162.0, rail_max_x))
+		_stadiometer_y_crown = clampf(crown_sp.y, 58.0, vp_rect.size.y - 120.0)
+		_stadiometer_y_foot = clampf(foot_sp.y, _stadiometer_y_crown + 80.0, vp_rect.size.y - 28.0)
+		_stadiometer_y_hips = clampf(center_sp.y, _stadiometer_y_crown + 36.0, _stadiometer_y_foot - 36.0)
+		_stadiometer_visible = (_stadiometer_x >= left_cut + 40.0 and _stadiometer_x <= right_cut - 20.0)
+
+		if _sculpt_id_to_idx.has("crown_height"):
+			var lm_cr: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx["crown_height"])]
+			lm_cr["wp"] = crown_ws
+			lm_cr["anchor_sp"] = crown_sp
+			lm_cr["sp"] = Vector2(_stadiometer_x, _stadiometer_y_crown)
+			lm_cr["drag_axis"] = Vector2(0.0, -1.0)
+			lm_cr["show_label"] = true
+			lm_cr["on_screen"] = _stadiometer_visible
+		if _sculpt_id_to_idx.has("inseam_ratio"):
+			var lm_in: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx["inseam_ratio"])]
+			lm_in["wp"] = hips_ws
+			lm_in["anchor_sp"] = center_sp
+			lm_in["sp"] = Vector2(_stadiometer_x, _stadiometer_y_hips)
+			lm_in["drag_axis"] = Vector2(0.0, -1.0)
+			lm_in["show_label"] = true
+			lm_in["on_screen"] = _stadiometer_visible
+
 	if _sculpt_overlay_canvas != null and _sculpt_overlay_canvas.visible:
 		_sculpt_overlay_canvas.queue_redraw()
-
-
-func _update_tailoring_card_metrics() -> void:
-	if profile == null:
-		return
-	var h_cm: float = profile.height_meters * 100.0
-	var sh_cm: float = 37.8 * (profile.height_meters / 1.63)
-	var wa_cm: float = 60.5 * (profile.height_meters / 1.63)
-	var bu_cm: float = 85.0 * (profile.height_meters / 1.63)
-	var hi_cm: float = 89.5 * (profile.height_meters / 1.63)
-
-	if _sculpt_id_to_idx.has("shoulder_l") and _sculpt_id_to_idx.has("shoulder_r"):
-		var sl: Vector3 = _sculpt_landmarks[int(_sculpt_id_to_idx["shoulder_l"])]["wp"] as Vector3
-		var sr: Vector3 = _sculpt_landmarks[int(_sculpt_id_to_idx["shoulder_r"])]["wp"] as Vector3
-		sh_cm = clampf(sl.distance_to(sr) * 116.5, 32.0, 52.0)
-	if _sculpt_id_to_idx.has("waist_l") and _sculpt_id_to_idx.has("waist_r"):
-		var wl: Vector3 = _sculpt_landmarks[int(_sculpt_id_to_idx["waist_l"])]["wp"] as Vector3
-		var wr: Vector3 = _sculpt_landmarks[int(_sculpt_id_to_idx["waist_r"])]["wp"] as Vector3
-		var a_w: float = wl.distance_to(wr) * 0.5
-		var b_w: float = a_w * (0.74 + 0.14 * profile.get_morph("Body_Waist_Fullness") + 0.10 * profile.fat_mass)
-		wa_cm = clampf(PI * (1.5 * (a_w + b_w) - sqrt(maxf(0.0001, a_w * b_w))) * 100.0, 46.0, 88.0)
-	if _sculpt_id_to_idx.has("hip_l") and _sculpt_id_to_idx.has("hip_r"):
-		var hl: Vector3 = _sculpt_landmarks[int(_sculpt_id_to_idx["hip_l"])]["wp"] as Vector3
-		var hr: Vector3 = _sculpt_landmarks[int(_sculpt_id_to_idx["hip_r"])]["wp"] as Vector3
-		var a_h: float = hl.distance_to(hr) * 0.5
-		var b_h: float = a_h * (0.76 + 0.14 * profile.get_morph("Body_Glute_Volume") + 0.08 * profile.fat_mass)
-		hi_cm = clampf(PI * (1.5 * (a_h + b_h) - sqrt(maxf(0.0001, a_h * b_h))) * 100.0, 72.0, 118.0)
-	bu_cm = clampf((84.5 + 8.5 * profile.get_morph("Body_Bust_Size") + 5.0 * profile.fat_mass + 2.5 * maxf(0.0, profile.stocky_slender)) * (profile.height_meters / 1.63), 68.0, 114.0)
-
-	var entries: Array[Array] = [
-		["crown_height", "Height", "%.1f cm" % h_cm],
-		["shoulder_l", "Shoulders", "%.1f cm" % sh_cm],
-		["waist_l", "Waist", "%.1f cm" % wa_cm],
-		["hip_l", "Bust / Hips", "%.0f / %.0f cm" % [bu_cm, hi_cm]],
-	]
-	for ent: Array in entries:
-		var pid_e: String = String(ent[0])
-		var base_lbl: String = String(ent[1])
-		var val_txt: String = String(ent[2])
-		var is_pin: bool = _sculpt_pinned_ids.has(pid_e)
-		var is_act: bool = (_sculpt_dragging_id == pid_e) or (
-			not _sculpt_dragging_id.is_empty()
-			and _sculpt_id_to_idx.has(_sculpt_dragging_id)
-			and String(_sculpt_landmarks[int(_sculpt_id_to_idx[_sculpt_dragging_id])]["mirror"]) == pid_e
-		)
-		if _tailor_key_lbls.has(pid_e):
-			var kl: Label = _tailor_key_lbls[pid_e] as Label
-			if is_pin:
-				kl.text = "♦ %s [Pinned]" % base_lbl
-				kl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.78, 1.0))
-			elif is_act:
-				kl.text = "✦ %s [Sculpt]" % base_lbl
-				kl.add_theme_color_override("font_color", Color(0.56, 0.96, 0.76, 1.0))
-			else:
-				kl.text = "♦ " + base_lbl
-				kl.add_theme_color_override("font_color", COL_IVORY_TEXT)
-		if _tailor_val_lbls.has(pid_e):
-			(_tailor_val_lbls[pid_e] as Label).text = val_txt
 
 
 func _find_pin_at_screen_pos(pos: Vector2) -> String:
@@ -5411,16 +6799,83 @@ func _find_pin_at_screen_pos(pos: Vector2) -> String:
 	return best_id
 
 
+func _begin_body_handle_drag(hit_id: String, start_px: Vector2) -> void:
+	if not _sculpt_id_to_idx.has(hit_id):
+		return
+	var lm: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[hit_id])]
+	var p_key: String = String(lm.get("param_key", ""))
+	if p_key.is_empty() or not BODY_HANDLE_SPECS.has(p_key):
+		return
+	_push_undo_snapshot()
+	_mark_dirty(true)
+	_sculpt_dragging_id = hit_id
+	_body_drag_param_key = p_key
+	_focused_body_param = p_key
+	_body_drag_anchor_px = start_px
+	_body_drag_start_val = get_body_handle_param_value(p_key)
+	var ax: Vector2 = lm.get("drag_axis", Vector2.RIGHT) as Vector2
+	_body_drag_screen_axis = ax.normalized() if ax.length_squared() > 0.001 else Vector2.RIGHT
+	_is_orbiting = false
+	var cur_ro: String = _format_body_param_readout(p_key, _body_drag_start_val)
+	_sculpt_last_readout = "%s: %s  •  Isolated" % [String(lm["label"]), cur_ro]
+	_sync_active_body_zone_highlight()
+	_refresh_body_readouts_and_tone_pad()
+	if _sculpt_overlay_canvas != null:
+		_sculpt_overlay_canvas.queue_redraw()
+
+
+func _update_body_handle_drag(cur_px: Vector2) -> void:
+	if _sculpt_dragging_id.is_empty() or _body_drag_param_key.is_empty() or not BODY_HANDLE_SPECS.has(_body_drag_param_key):
+		return
+	var spec: Dictionary = BODY_HANDLE_SPECS[_body_drag_param_key] as Dictionary
+	var scale_px: float = maxf(30.0, float(spec["scale_px"]))
+	var projected_px: float = (cur_px - _body_drag_anchor_px).dot(_body_drag_screen_axis)
+	var span_v: float = 0.30 if _body_drag_param_key == "height_meters" else 1.0
+	var next_val: float = _body_drag_start_val + (projected_px / scale_px) * span_v
+	set_body_handle_param_value(_body_drag_param_key, next_val)
+	_apply_profile_to_princess(false)
+	if _body_drag_param_key == "height_meters" and not _manual_panned and _cam_dist_target > 2.2:
+		set_camera_preset("full")
+	_sync_ui_from_profile()
+	_sync_active_body_zone_highlight()
+	var eff_v: float = get_body_handle_param_value(_body_drag_param_key)
+	_sculpt_last_readout = "%s: %s  •  Isolated" % [String(spec["label"]), _format_body_param_readout(_body_drag_param_key, eff_v)]
+
+
+func drag_body_handle_from_to(handle_id: String, start_px: Vector2, end_px: Vector2) -> void:
+	_ensure_sculpt_basis_cached()
+	_update_sculpt_3d_overlay()
+	_begin_body_handle_drag(handle_id, start_px)
+	_update_body_handle_drag(end_px)
+	_sculpt_dragging_id = ""
+	_body_drag_param_key = ""
+	_sync_active_body_zone_highlight()
+
+
 func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 	if _ui_hidden or not _sculpt_3d_enabled or not _is_sculpt_tab_active():
 		return false
 
+	var grp: String = _get_active_sculpt_group()
+
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and grp == "body" and mb.position.x >= left_edge:
+			var r_hit: String = _find_pin_at_screen_pos(mb.position)
+			if not r_hit.is_empty() and _sculpt_id_to_idx.has(r_hit):
+				var r_lm: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[r_hit])]
+				var r_pkey: String = String(r_lm.get("param_key", ""))
+				if not r_pkey.is_empty():
+					reset_single_body_param(r_pkey)
+					return true
+
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if not mb.pressed:
 				if not _sculpt_dragging_id.is_empty():
 					_sculpt_dragging_id = ""
+					_body_drag_param_key = ""
+					_sync_active_body_zone_highlight()
+					_refresh_body_readouts_and_tone_pad()
 					if _sculpt_overlay_canvas != null:
 						_sculpt_overlay_canvas.queue_redraw()
 					return true
@@ -5430,20 +6885,28 @@ func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 			var hit_id: String = _find_pin_at_screen_pos(mb.position)
 			if hit_id.is_empty():
 				return false
+			var lm_hit: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[hit_id])]
+			if String(lm_hit["group"]) == "body":
+				var b_pkey: String = String(lm_hit.get("param_key", ""))
+				if mb.double_click and not b_pkey.is_empty():
+					reset_single_body_param(b_pkey)
+					return true
+				_begin_body_handle_drag(hit_id, mb.position)
+				return true
+
+			# Face & Eyes Cholesky Landmark Pins
 			if mb.alt_pressed:
 				toggle_sculpt_pin(hit_id)
 				return true
 			if _sculpt_pinned_ids.has(hit_id):
-				var lm_p: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[hit_id])]
-				_set_toast("♦ %s is Pinned — Alt+Click pin to unlock before dragging" % String(lm_p["label"]))
+				_set_toast("♦ %s is Pinned — Alt+Click pin to unlock before dragging" % String(lm_hit["label"]))
 				return true
 			_push_undo_snapshot()
 			_mark_dirty(true)
 			_sculpt_dragging_id = hit_id
 			_is_orbiting = false
-			var lm_d: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[hit_id])]
 			_sculpt_last_readout = "L-Drag XY  •  Shift: Depth"
-			_set_toast("Sculpting %s — Shift+Drag for Depth, Alt+Click to Lock Pin" % String(lm_d["label"]))
+			_set_toast("Sculpting %s — Shift+Drag for Depth, Alt+Click to Lock Pin" % String(lm_hit["label"]))
 			if _sculpt_overlay_canvas != null:
 				_sculpt_overlay_canvas.queue_redraw()
 			return true
@@ -5451,7 +6914,10 @@ func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		if not _sculpt_dragging_id.is_empty():
-			_apply_sculpt_landmark_drag(_sculpt_dragging_id, mm.relative, mm.shift_pressed)
+			if not _body_drag_param_key.is_empty():
+				_update_body_handle_drag(mm.position)
+			else:
+				_apply_sculpt_landmark_drag(_sculpt_dragging_id, mm.relative, mm.shift_pressed)
 			return true
 		if not _is_orbiting and not _is_panning and mm.position.x >= left_edge:
 			var hov: String = _find_pin_at_screen_pos(mm.position)
@@ -5459,6 +6925,8 @@ func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 				_sculpt_hovered_id = hov
 				if _root_control != null:
 					_root_control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not hov.is_empty() else Control.CURSOR_ARROW
+				_sync_active_body_zone_highlight()
+				_refresh_body_readouts_and_tone_pad()
 				if _sculpt_overlay_canvas != null:
 					_sculpt_overlay_canvas.queue_redraw()
 
@@ -5468,33 +6936,13 @@ func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 func _get_sculpt_mode_value(mode_key: String) -> float:
 	if profile == null:
 		return 0.0
-	match mode_key:
-		"__height_m__":
-			return profile.height_meters
-		"__stocky_slender__":
-			return profile.stocky_slender
-		"__muscle_mass__":
-			return profile.muscle_mass
-		"__fat_mass__":
-			return profile.fat_mass
-		_:
-			return profile.get_morph(mode_key)
+	return profile.get_morph(mode_key)
 
 
 func _set_sculpt_mode_value(mode_key: String, val: float) -> void:
 	if profile == null:
 		return
-	match mode_key:
-		"__height_m__":
-			profile.height_meters = val
-		"__stocky_slender__":
-			profile.stocky_slender = val
-		"__muscle_mass__":
-			profile.muscle_mass = val
-		"__fat_mass__":
-			profile.fat_mass = val
-		_:
-			profile.set_morph(mode_key, val)
+	profile.set_morph(mode_key, val)
 
 
 static func _cholesky_factor(mat_ata: PackedFloat64Array, cols: int, lambda_reg: float) -> PackedFloat64Array:
@@ -5530,6 +6978,7 @@ static func _cholesky_solve(l_mat: PackedFloat64Array, rhs: PackedFloat64Array, 
 
 
 func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mode: bool) -> void:
+	_ensure_sculpt_basis_cached()
 	if profile == null or princess == null or _camera == null or not _sculpt_id_to_idx.has(pin_id):
 		return
 	if pixel_delta.length_squared() < 0.01:
@@ -5537,6 +6986,29 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 
 	var drag_lm: Dictionary = _sculpt_landmarks[int(_sculpt_id_to_idx[pin_id])]
 	var grp: String = String(drag_lm["group"])
+
+	# Strict 1-to-1 Orthogonal Body Handle Drag (Zero Cross-Parameter Leakage!)
+	if grp == "body":
+		_update_sculpt_3d_overlay()
+		var p_key_b: String = String(drag_lm.get("param_key", ""))
+		if p_key_b.is_empty() or not BODY_HANDLE_SPECS.has(p_key_b):
+			return
+		var spec_b: Dictionary = BODY_HANDLE_SPECS[p_key_b] as Dictionary
+		var axis_b: Vector2 = drag_lm.get("drag_axis", Vector2.RIGHT) as Vector2
+		if axis_b.length_squared() < 0.001:
+			axis_b = Vector2(0.0, -1.0) if bool(drag_lm["is_rail"]) else Vector2(-1.0 if float(drag_lm["side_sign"]) > 0.0 else 1.0, 0.0)
+		var proj_b: float = (-pixel_delta.y if depth_mode else pixel_delta.dot(axis_b.normalized()))
+		var scale_b: float = maxf(30.0, float(spec_b["scale_px"]))
+		var span_b: float = 0.30 if p_key_b == "height_meters" else 1.0
+		var cur_b: float = get_body_handle_param_value(p_key_b)
+		set_body_handle_param_value(p_key_b, cur_b + (proj_b / scale_b) * span_b)
+		_focused_body_param = p_key_b
+		_apply_profile_to_princess(false)
+		_sync_ui_from_profile()
+		_sync_active_body_zone_highlight()
+		var eff_b: float = get_body_handle_param_value(p_key_b)
+		_sculpt_last_readout = "%s: %s  •  Isolated" % [String(spec_b["label"]), _format_body_param_readout(p_key_b, eff_b)]
+		return
 
 	# Promote discrete jaw preset to continuous 4-morph jaw basis when sculpting jawline/chin
 	if grp == "face" and (pin_id.begins_with("jaw_") or pin_id == "chin_tip") and profile.jaw_shape != &"pointy":
@@ -5550,12 +7022,11 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 	var wp_lm: Vector3 = drag_lm["wp"] as Vector3
 	var dist_cam: float = maxf(0.25, wp_lm.distance_to(_camera.global_position))
 	var m_per_px: float = (2.0 * dist_cam * tan(deg_to_rad(_camera.fov) * 0.5)) / vp_h
-	var gain: float = 1.45 if grp == "face" else 1.25
+	var gain: float = 1.45
 
 	var cam_b: Basis = _camera.global_transform.basis
 	var delta_ws: Vector3 = Vector3.ZERO
 	if depth_mode:
-		# Shift + Drag: pull/push along camera depth axis (-dy pulls outward toward camera)
 		delta_ws = cam_b.z * (-pixel_delta.y * m_per_px * gain * 1.25)
 	else:
 		delta_ws = (cam_b.x * pixel_delta.x - cam_b.y * pixel_delta.y) * (m_per_px * gain)
@@ -5587,7 +7058,6 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 	d_rows.fill(0.0)
 
 	var mirror_drag_id: String = String(drag_lm.get("mirror", ""))
-	# Express displacements & BlendShape basis in native centimeters (humanoit sculpt.js convention) so 4 mm facial morphs are well-conditioned
 	var delta_cm: Vector3 = delta_local * 100.0
 	var mirror_delta_cm: Vector3 = Vector3(-delta_cm.x, delta_cm.y, delta_cm.z)
 
@@ -5620,7 +7090,6 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 				a_mat[(3 * i + 1) * cols + j] = dv_cm.y
 				a_mat[(3 * i + 2) * cols + j] = dv_cm.z
 
-	# Build normal matrix A^T W A and Pass-1 RHS A^T W d
 	var ata: PackedFloat64Array = PackedFloat64Array()
 	var rhs1: PackedFloat64Array = PackedFloat64Array()
 	ata.resize(cols * cols)
@@ -5643,7 +7112,6 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 	var l_fac: PackedFloat64Array = _cholesky_factor(ata, cols, SCULPT_LAMBDA)
 	var x_sol: PackedFloat64Array = _cholesky_solve(l_fac, rhs1, cols)
 
-	# Pass 2 (humanoit sculpt.js untouched-landmark stabilization): push untouched free landmarks against Pass-1 drift
 	for i_s: int in range(n_lm):
 		var lid_s: String = String(patch_lms[i_s]["id"])
 		var is_drag_s: bool = (lid_s == pin_id) or (not mirror_drag_id.is_empty() and lid_s == mirror_drag_id)
@@ -5666,7 +7134,6 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 		rhs2[i_c2] = b2
 	x_sol = _cholesky_solve(l_fac, rhs2, cols)
 
-	# Apply clamped step deltas to PrincessProfile
 	var drag_mdeltas: Dictionary = drag_lm["morph_deltas"] as Dictionary
 	var dominant_key: String = ""
 	var dominant_val: float = 0.0
@@ -5676,44 +7143,161 @@ func _apply_sculpt_landmark_drag(pin_id: String, pixel_delta: Vector2, depth_mod
 		var m_key_u: String = String(m_entry_u[0])
 		var min_u: float = float(m_entry_u[1])
 		var max_u: float = float(m_entry_u[2])
-		var max_step: float = 0.045 if m_key_u == "__height_m__" else 0.18
-		var dx_j: float = clampf(x_sol[j_u], -max_step, max_step)
+		var dx_j: float = clampf(x_sol[j_u], -0.18, 0.18)
 		var cur_v: float = _get_sculpt_mode_value(m_key_u)
 		var next_v: float = clampf(cur_v + dx_j, min_u, max_u)
 		_set_sculpt_mode_value(m_key_u, next_v)
 		var lm_infl: float = (drag_mdeltas[m_key_u] as Vector3).length() if drag_mdeltas.has(m_key_u) else 0.0
-		var dev_from_neutral: float = absf(next_v - 1.63) / 0.15 if m_key_u == "__height_m__" else absf(next_v)
-		var ro_score: float = lm_infl * (absf(next_v - cur_v) * 6.0 + dev_from_neutral)
+		var ro_score: float = lm_infl * (absf(next_v - cur_v) * 6.0 + absf(next_v))
 		if ro_score > dominant_score and lm_infl > 1.0e-4:
 			dominant_score = ro_score
 			dominant_key = m_key_u
 			dominant_val = next_v
 
-	# Also support vertical eyebrow UV warp when dragging Brow Arch vertically
 	if pin_id.begins_with("brow_arch"):
 		profile.brow_pos_y = clampf(profile.brow_pos_y + delta_local.y * 14.0, -1.0, 1.0)
 
 	_apply_profile_to_princess(false)
 	_sync_ui_from_profile()
 	if not dominant_key.is_empty():
-		var pretty_k: String = dominant_key.replace("__", "").replace("Body_", "").replace("Face_", "").replace("_", " ").capitalize()
-		_sculpt_last_readout = ("%s  %.2f m" % [pretty_k, dominant_val]) if dominant_key == "__height_m__" else (
-			"%s  %+.2f%s" % [pretty_k, dominant_val, " (Depth)" if depth_mode else ""]
-		)
+		var pretty_k: String = dominant_key.replace("Face_", "").replace("_", " ").capitalize()
+		_sculpt_last_readout = "%s  %+.2f%s" % [pretty_k, dominant_val, " (Depth)" if depth_mode else ""]
+
+
+func _draw_caliper_chevron(center: Vector2, dir: Vector2, dist: float, arm: float, col: Color, width: float = 1.8) -> void:
+	var n: Vector2 = dir.normalized()
+	var p_perp: Vector2 = Vector2(-n.y, n.x)
+	var tip: Vector2 = center + n * dist
+	_sculpt_overlay_canvas.draw_line(tip, tip - n * arm + p_perp * (arm * 0.72), col, width, true)
+	_sculpt_overlay_canvas.draw_line(tip, tip - n * arm - p_perp * (arm * 0.72), col, width, true)
 
 
 func _draw_sculpt_3d_canvas() -> void:
 	if _sculpt_overlay_canvas == null or _ui_hidden or not _sculpt_3d_enabled or not _is_sculpt_tab_active():
 		return
 
-	var col_plum: Color = Color(0.11, 0.06, 0.11, 0.95)
+	var col_plum: Color = Color(0.10, 0.06, 0.12, 0.94)
 	var col_gold: Color = Color(0.95, 0.82, 0.48, 1.0)
+	var col_gold_dim: Color = Color(0.92, 0.78, 0.46, 0.52)
 	var col_gold_bright: Color = Color(0.99, 0.93, 0.74, 1.0)
 	var col_ivory: Color = Color(0.98, 0.95, 0.90, 1.0)
-	var col_emerald: Color = Color(0.22, 0.78, 0.54, 1.0)
+	var col_emerald: Color = Color(0.24, 0.88, 0.60, 1.0)
 	var col_ruby: Color = Color(0.84, 0.18, 0.32, 1.0)
 	var grp: String = _get_active_sculpt_group()
 
+	if grp == "body":
+		# 1. Draw Vertical Stadiometer Rail (Crown Height & Pelvis / Leg Ratio)
+		if _stadiometer_visible:
+			var rx: float = _stadiometer_x
+			var y_top: float = _stadiometer_y_crown
+			var y_bot: float = _stadiometer_y_foot
+			_sculpt_overlay_canvas.draw_line(Vector2(rx, y_top), Vector2(rx, y_bot), Color(0.10, 0.06, 0.12, 0.78), 6.0, true)
+			_sculpt_overlay_canvas.draw_line(Vector2(rx, y_top), Vector2(rx, y_bot), col_gold_dim, 2.0, true)
+			_sculpt_overlay_canvas.draw_line(Vector2(rx - 9.0, y_bot), Vector2(rx + 9.0, y_bot), col_gold, 1.8, true)
+			var n_ticks: int = 16
+			for ti: int in range(1, n_ticks):
+				var ty: float = lerpf(y_top, y_bot, float(ti) / float(n_ticks))
+				var tw: float = 6.0 if (ti % 4 == 0) else 3.2
+				_sculpt_overlay_canvas.draw_line(Vector2(rx - tw, ty), Vector2(rx, ty), Color(0.95, 0.82, 0.48, 0.38), 1.0, true)
+
+		var active_body_p: String = _get_active_body_highlight_param()
+		var used_pill_rects: Array[Rect2] = []
+
+		# 2. Draw Option-A Outer-Silhouette Caliper Handles + Stadiometer Diamond Handles
+		for lm_b: Dictionary in _sculpt_landmarks:
+			if not bool(lm_b["on_screen"]) or String(lm_b["group"]) != "body":
+				continue
+			var pid_b: String = String(lm_b["id"])
+			var sp_b: Vector2 = lm_b["sp"] as Vector2
+			var anc_b: Vector2 = lm_b["anchor_sp"] as Vector2
+			var lbl_b: String = String(lm_b["label"])
+			var pkey_b: String = String(lm_b.get("param_key", ""))
+			var is_rail_b: bool = bool(lm_b["is_rail"])
+			var ax_b: Vector2 = (lm_b.get("drag_axis", Vector2.RIGHT) as Vector2).normalized()
+			if ax_b.length_squared() < 0.001:
+				ax_b = Vector2(0.0, -1.0) if is_rail_b else Vector2.RIGHT
+
+			var is_dragging_b: bool = (pid_b == _sculpt_dragging_id) or (not _sculpt_dragging_id.is_empty() and pkey_b == _body_drag_param_key)
+			var is_hov_b: bool = (not is_dragging_b) and ((pid_b == _sculpt_hovered_id) or (pkey_b == active_body_p and not active_body_p.is_empty()))
+			var cur_val_b: float = get_body_handle_param_value(pkey_b)
+			var def_val_b: float = float((BODY_HANDLE_SPECS[pkey_b] as Dictionary)["default"]) if BODY_HANDLE_SPECS.has(pkey_b) else 0.0
+			var is_mod_b: bool = absf(cur_val_b - def_val_b) >= 0.005
+
+			# Leader tick from skin contour (or crown/pelvis) to outer caliper handle
+			var line_col: Color = col_emerald if is_dragging_b else (col_gold_bright if is_hov_b else col_gold_dim)
+			if anc_b.distance_to(sp_b) > 4.0:
+				if is_rail_b:
+					_sculpt_overlay_canvas.draw_line(Vector2(anc_b.x, sp_b.y), sp_b, line_col, 1.4 if (is_dragging_b or is_hov_b) else 1.0, true)
+				else:
+					_sculpt_overlay_canvas.draw_line(anc_b, sp_b, line_col, 1.5 if (is_dragging_b or is_hov_b) else 1.1, true)
+					_sculpt_overlay_canvas.draw_circle(anc_b, 2.2, line_col)
+
+			if is_dragging_b:
+				_sculpt_overlay_canvas.draw_circle(sp_b, 18.0, Color(0.24, 0.88, 0.60, 0.24))
+			elif is_hov_b:
+				_sculpt_overlay_canvas.draw_circle(sp_b, 15.0, Color(0.98, 0.86, 0.48, 0.20))
+
+			# Bilateral Caliper Chevrons (< ◆ > or ▲ ◆ ▼ on rail)
+			var chev_col: Color = col_emerald if is_dragging_b else (col_gold_bright if is_hov_b else col_gold)
+			var chev_dist: float = 15.0 if is_dragging_b else (13.2 if is_hov_b else 11.4)
+			var chev_arm: float = 4.6 if (is_dragging_b or is_hov_b) else 3.6
+			_draw_caliper_chevron(sp_b, ax_b, chev_dist, chev_arm, chev_col, 2.0 if is_dragging_b else 1.5)
+			_draw_caliper_chevron(sp_b, -ax_b, chev_dist, chev_arm, chev_col, 2.0 if is_dragging_b else 1.5)
+
+			var rad_b: float = 8.4 if is_dragging_b else (7.2 if is_hov_b else 5.8)
+			var outer_b: PackedVector2Array = PackedVector2Array([
+				sp_b + Vector2(0.0, -rad_b - 2.0), sp_b + Vector2(rad_b + 2.0, 0.0),
+				sp_b + Vector2(0.0, rad_b + 2.0), sp_b + Vector2(-rad_b - 2.0, 0.0),
+			])
+			var gold_b: PackedVector2Array = PackedVector2Array([
+				sp_b + Vector2(0.0, -rad_b), sp_b + Vector2(rad_b, 0.0),
+				sp_b + Vector2(0.0, rad_b), sp_b + Vector2(-rad_b, 0.0),
+			])
+			var ir_b: float = rad_b * 0.56
+			var core_b: PackedVector2Array = PackedVector2Array([
+				sp_b + Vector2(0.0, -ir_b), sp_b + Vector2(ir_b, 0.0),
+				sp_b + Vector2(0.0, ir_b), sp_b + Vector2(-ir_b, 0.0),
+			])
+			_sculpt_overlay_canvas.draw_colored_polygon(outer_b, col_plum)
+			_sculpt_overlay_canvas.draw_colored_polygon(gold_b, col_emerald if is_dragging_b else (col_gold_bright if is_hov_b else col_gold))
+			_sculpt_overlay_canvas.draw_colored_polygon(core_b, col_emerald if is_dragging_b else (col_gold_bright if (is_hov_b or is_mod_b) else col_ivory))
+
+			# Clean Stage Pill Tag (always shown on primary side & Stadiometer rail; expanded emerald badge when active/hovered)
+			var show_tag: bool = bool(lm_b["show_label"]) or (pid_b == _sculpt_dragging_id) or (pid_b == _sculpt_hovered_id)
+			if show_tag and _font_sans != null:
+				var val_str: String = _format_body_param_readout(pkey_b, cur_val_b)
+				var tag_txt: String = lbl_b
+				if is_dragging_b:
+					tag_txt = "%s: %s • Isolated" % [lbl_b, val_str]
+				elif is_rail_b or is_mod_b or is_hov_b:
+					tag_txt = "%s  %s" % [lbl_b, val_str] if val_str != "Default" else lbl_b
+
+				var f_sz: int = 12 if (is_dragging_b or is_hov_b) else 11
+				var t_sz: Vector2 = _font_sans.get_string_size(tag_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, f_sz)
+				var pw: float = t_sz.x + 16.0
+				var ph: float = 23.0 if (is_dragging_b or is_hov_b) else 20.0
+				var vp_w_b: float = get_viewport().get_visible_rect().size.x
+				var place_right_b: bool = is_rail_b or (sp_b.x >= _stadiometer_center_x + 2.0)
+				if place_right_b and (sp_b.x + 18.0 + pw > vp_w_b - 14.0):
+					place_right_b = false
+				var px_off: float = 18.0 if place_right_b else (-18.0 - pw)
+				var prect_b: Rect2 = Rect2(Vector2(sp_b.x + px_off, sp_b.y - ph * 0.5), Vector2(pw, ph))
+				for urect: Rect2 in used_pill_rects:
+					if prect_b.grow(2.0).intersects(urect):
+						prect_b.position.y = urect.end.y + 3.0
+				used_pill_rects.append(prect_b)
+				if absf((prect_b.position.y + ph * 0.5) - sp_b.y) > 4.0:
+					var tick_x: float = prect_b.position.x if place_right_b else prect_b.end.x
+					_sculpt_overlay_canvas.draw_line(sp_b, Vector2(tick_x, prect_b.position.y + ph * 0.5), line_col, 1.0, true)
+				var bg_c: Color = Color(0.10, 0.24, 0.19, 0.94) if is_dragging_b else (Color(0.16, 0.10, 0.20, 0.92) if is_hov_b else Color(0.10, 0.06, 0.13, 0.84))
+				var bd_c: Color = col_emerald if is_dragging_b else (col_gold_bright if is_hov_b else Color(0.84, 0.72, 0.48, 0.46))
+				var tx_c: Color = Color(0.66, 1.0, 0.84, 1.0) if is_dragging_b else (col_gold_bright if (is_hov_b or is_mod_b or is_rail_b) else col_ivory)
+				_sculpt_overlay_canvas.draw_rect(prect_b, bg_c, true)
+				_sculpt_overlay_canvas.draw_rect(prect_b, bd_c, false, 1.6 if (is_dragging_b or is_hov_b) else 1.0)
+				_sculpt_overlay_canvas.draw_string(_font_sans, prect_b.position + Vector2(8.0, ph * 0.5 + 4.0), tag_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, f_sz, tx_c)
+		return
+
+	# Face & Eyes Landmark Diamond Pins
 	for lm: Dictionary in _sculpt_landmarks:
 		if not bool(lm["on_screen"]) or String(lm["group"]) != grp:
 			continue

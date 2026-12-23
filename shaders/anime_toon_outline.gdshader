@@ -64,20 +64,6 @@ uniform float hair_wave_omega = 11.0;
 uniform float hair_wave_time = 0.0;
 uniform vec3 hair_wind_local = vec3(0.0, 0.0, 0.0);
 
-// Sprint 2.3 & 2.4: Matching Royal Couturier Parametric Cuts, Flare & Alpha-Scissors Cutouts
-uniform bool use_parametric_cut = false;
-uniform float cut_hem_v_max : hint_range(0.15, 1.05, 0.01) = 1.0;
-uniform float cut_neckline_v_min : hint_range(0.0, 0.65, 0.01) = 0.0;
-uniform float cut_slit_depth_l : hint_range(0.0, 0.80, 0.01) = 0.0;
-uniform float cut_slit_depth_r : hint_range(0.0, 0.80, 0.01) = 0.0;
-uniform float cut_slit_angle_u : hint_range(0.05, 0.45, 0.01) = 0.20;
-uniform float cut_asymmetry : hint_range(-0.45, 0.45, 0.01) = 0.0;
-uniform float cut_scallop_amp : hint_range(0.0, 0.15, 0.005) = 0.0;
-uniform float cut_scallop_freq : hint_range(2.0, 24.0, 1.0) = 10.0;
-uniform float custom_shape_flare : hint_range(-0.40, 0.80, 0.01) = 0.0;
-uniform bool use_custom_paint_overlay = false;
-uniform sampler2D custom_cutout_border_tex : filter_linear, repeat_disable, hint_default_white;
-
 varying float v_zone_culled;
 varying float v_outline_alpha;
 varying vec3 v_local_pos;
@@ -314,14 +300,6 @@ void vertex() {
 			vec3 hw_lat = normalize(cross(NORMAL, vec3(0.0, 1.0, 0.0)) + vec3(0.0001, 0.0, 0.0));
 			VERTEX += (NORMAL * hw_s1 * 0.68 + hw_lat * hw_s2 * 0.58) * (hair_wave_amp * hw_env);
 		}
-		if (abs(custom_shape_flare) > 0.001 && !is_hair) {
-			float fl_v = invert_flutter_v ? (1.0 - clamp(UV.y, 0.0, 1.0)) : clamp(UV.y, 0.0, 1.0);
-			vec2 r_xz = VERTEX.xz;
-			float r_len = length(r_xz);
-			if (r_len > 0.002) {
-				VERTEX.xz += (r_xz / r_len) * (pow(fl_v, 1.25) * custom_shape_flare * 0.14);
-			}
-		}
 		VERTEX += smooth_n * thickness;
 	}
 }
@@ -329,33 +307,6 @@ void vertex() {
 void fragment() {
 	if (g_anime_outline_mode <= 0 || g_anime_outline_strength <= 0.001 || v_outline_alpha < 0.12) {
 		discard;
-	}
-	if (use_parametric_cut) {
-		float v_norm = invert_flutter_v ? (1.0 - clamp(UV.y, 0.0, 1.0)) : clamp(UV.y, 0.0, 1.0);
-		float sc_wave = (cut_scallop_amp > 0.0005) ? (cut_scallop_amp * abs(sin(UV.x * 3.14159265 * cut_scallop_freq))) : 0.0;
-		float asym_off = cut_asymmetry * cos((UV.x - 0.5) * 6.2831853);
-		float eff_max = clamp(cut_hem_v_max + asym_off - sc_wave, 0.14, 1.05);
-		float eff_min = clamp(cut_neckline_v_min + sc_wave * 0.45, -0.05, 0.78);
-		if (v_norm > eff_max || v_norm < eff_min) {
-			discard;
-		}
-		if (cut_slit_depth_l > 0.005 && v_norm > eff_max - cut_slit_depth_l) {
-			float t_l = clamp((v_norm - (eff_max - cut_slit_depth_l)) / max(cut_slit_depth_l, 0.01), 0.0, 1.0);
-			if (abs(UV.x - cut_slit_angle_u) < mix(0.003, 0.048, t_l)) {
-				discard;
-			}
-		}
-		if (cut_slit_depth_r > 0.005 && v_norm > eff_max - cut_slit_depth_r) {
-			float t_r = clamp((v_norm - (eff_max - cut_slit_depth_r)) / max(cut_slit_depth_r, 0.01), 0.0, 1.0);
-			if (abs(UV.x - (1.0 - cut_slit_angle_u)) < mix(0.003, 0.048, t_r)) {
-				discard;
-			}
-		}
-	}
-	if (use_custom_paint_overlay) {
-		if (texture(custom_cutout_border_tex, UV).r < 0.45) {
-			discard;
-		}
 	}
 	if (is_sheer_fabric) {
 		float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));

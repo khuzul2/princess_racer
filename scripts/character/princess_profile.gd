@@ -55,6 +55,7 @@ const CANONICAL_MORPH_NAMES: PackedStringArray = [
 @export_range(0.0, 1.0, 0.01) var muscle_mass: float = 0.0
 @export_range(0.0, 1.0, 0.01) var fat_mass: float = 0.0
 @export_range(-1.0, 1.0, 0.01) var stocky_slender: float = 0.0
+@export_range(-1.0, 1.0, 0.01) var inseam_ratio: float = 0.0
 @export var jaw_shape: StringName = &"pointy"
 @export var morph_weights: Dictionary = {}
 
@@ -98,8 +99,6 @@ const CANONICAL_MORPH_NAMES: PackedStringArray = [
 @export var under_bottom_primary: Color = Color(0.97, 0.94, 0.92, 1.0)
 @export var under_bottom_trim: Color = Color(0.88, 0.66, 0.74, 1.0)
 @export var match_bottom_to_top: bool = true
-@export var custom_lingerie_top_id: StringName = &""
-@export var custom_lingerie_bottom_id: StringName = &""
 
 @export var hair_scalp_id: StringName = &"scalp_wavy"
 @export var hair_bangs_id: StringName = &"bangs_wavy"
@@ -121,6 +120,7 @@ const CANONICAL_MORPH_NAMES: PackedStringArray = [
 @export var equipped_wardrobe: Dictionary = {}
 @export var wardrobe_palettes: Dictionary = {}
 @export var wardrobe_item_palettes: Dictionary = {}
+@export var wardrobe_item_styles: Dictionary = {}
 @export var eyewear_perched: bool = false
 @export_range(0, 2, 1) var earring_side: int = 0
 @export_range(0, 2, 1) var bracelet_side: int = 0
@@ -190,6 +190,80 @@ func reset_item_palette(item_id: StringName) -> void:
 				wardrobe_palettes.erase(sk)
 
 
+func get_item_style(item_id: StringName) -> Dictionary:
+	var id_s: String = String(item_id)
+	if not id_s.is_empty() and wardrobe_item_styles.has(id_s) and (wardrobe_item_styles[id_s] is Dictionary):
+		var d: Dictionary = wardrobe_item_styles[id_s] as Dictionary
+		return {
+			"fabric": clampi(int(d.get("fabric", -1)), -1, 5),
+			"pattern": clampi(int(d.get("pattern", -1)), -1, 9),
+			"scale": clampi(int(d.get("scale", 1)), 0, 2),
+			"sparkle": bool(d.get("sparkle", false)),
+		}
+	return {"fabric": -1, "pattern": -1, "scale": 1, "sparkle": false}
+
+
+func set_item_style(item_id: StringName, style_dict: Dictionary) -> void:
+	var id_s: String = String(item_id)
+	if id_s.is_empty():
+		return
+	var fab: int = clampi(int(style_dict.get("fabric", -1)), -1, 5)
+	var pat: int = clampi(int(style_dict.get("pattern", -1)), -1, 9)
+	var sc: int = clampi(int(style_dict.get("scale", 1)), 0, 2)
+	var spk: bool = bool(style_dict.get("sparkle", false))
+	if fab == -1 and pat == -1 and sc == 1 and (not spk):
+		wardrobe_item_styles.erase(id_s)
+	else:
+		wardrobe_item_styles[id_s] = {
+			"fabric": fab,
+			"pattern": pat,
+			"scale": sc,
+			"sparkle": spk,
+		}
+
+
+func reset_item_style(item_id: StringName) -> void:
+	var id_s: String = String(item_id)
+	if not id_s.is_empty():
+		wardrobe_item_styles.erase(id_s)
+
+
+func set_item_style_field(item_id: StringName, field_key: String, val: Variant) -> void:
+	var st: Dictionary = get_item_style(item_id)
+	st[field_key] = val
+	set_item_style(item_id, st)
+
+
+func resolve_effective_fabric(item_id: StringName, gdata: GarmentData) -> int:
+	var st: Dictionary = get_item_style(item_id)
+	var f: int = int(st.get("fabric", -1))
+	if f >= 0:
+		return clampi(f, 0, 5)
+	return int(gdata.fabric_class) if gdata != null else 0
+
+
+func resolve_effective_pattern(item_id: StringName, gdata: GarmentData) -> int:
+	var st: Dictionary = get_item_style(item_id)
+	var p: int = int(st.get("pattern", -1))
+	if p >= 0:
+		return clampi(p, 0, 9)
+	return clampi(gdata.pattern_id, 0, 9) if gdata != null else 0
+
+
+func resolve_pattern_scale_float(item_id: StringName) -> float:
+	var st: Dictionary = get_item_style(item_id)
+	var s: int = int(st.get("scale", 1))
+	if s <= 0:
+		return 0.72
+	elif s >= 2:
+		return 1.42
+	return 1.0
+
+
+func resolve_item_sparkle(item_id: StringName) -> bool:
+	return bool(get_item_style(item_id).get("sparkle", false))
+
+
 func get_slot_palette(slot_key: String, fallback: PackedColorArray = PackedColorArray()) -> PackedColorArray:
 	var eq_id: StringName = get_equipped_item(slot_key)
 	var eq_s: String = String(eq_id)
@@ -229,6 +303,23 @@ func get_morph(morph_name: String) -> float:
 	return float(morph_weights.get(morph_name, 0.0))
 
 
+func get_bipolar_waist() -> float:
+	return clampf(get_morph("Body_Waist_Fullness") - get_morph("Body_Waist_Taper"), -1.0, 1.0)
+
+
+func set_bipolar_waist(value: float) -> void:
+	var v: float = clampf(value, -1.0, 1.0)
+	if v < -0.0001:
+		set_morph("Body_Waist_Taper", -v)
+		set_morph("Body_Waist_Fullness", 0.0)
+	elif v > 0.0001:
+		set_morph("Body_Waist_Taper", 0.0)
+		set_morph("Body_Waist_Fullness", v)
+	else:
+		set_morph("Body_Waist_Taper", 0.0)
+		set_morph("Body_Waist_Fullness", 0.0)
+
+
 func to_dict() -> Dictionary:
 	ensure_canonical_morphs()
 	var serialized_morphs: Dictionary = {}
@@ -249,6 +340,10 @@ func to_dict() -> Dictionary:
 	for ik: Variant in wardrobe_item_palettes.keys():
 		var ip_arr: PackedColorArray = get_item_palette(StringName(str(ik)))
 		ser_item_palettes[String(ik)] = [ip_arr[0].to_html(true), ip_arr[1].to_html(true), ip_arr[2].to_html(true)]
+	var ser_item_styles: Dictionary = {}
+	for sk_st: Variant in wardrobe_item_styles.keys():
+		var sid_str: String = String(sk_st)
+		ser_item_styles[sid_str] = get_item_style(StringName(sid_str))
 	return {
 		"version": 5,
 		"princess_name": princess_name,
@@ -258,6 +353,7 @@ func to_dict() -> Dictionary:
 		"muscle_mass": clampf(muscle_mass, 0.0, 1.0),
 		"fat_mass": clampf(fat_mass, 0.0, 1.0),
 		"stocky_slender": clampf(stocky_slender, -1.0, 1.0),
+		"inseam_ratio": clampf(inseam_ratio, -1.0, 1.0),
 		"jaw_shape": String(jaw_shape),
 		"morph_weights": serialized_morphs,
 		"colors": {
@@ -294,15 +390,13 @@ func to_dict() -> Dictionary:
 			"mole_selector": clampi(mole_selector, 0, 5),
 		},
 		"undergarments": {
-			"top_style": clampi(under_top_style, -1, 7),
-			"bottom_style": clampi(under_bottom_style, -1, 7),
+			"top_style": clampi(under_top_style, 0, 7),
+			"bottom_style": clampi(under_bottom_style, 0, 7),
 			"top_primary": under_top_primary.to_html(true),
 			"top_trim": under_top_trim.to_html(true),
 			"bottom_primary": under_bottom_primary.to_html(true),
 			"bottom_trim": under_bottom_trim.to_html(true),
 			"match_bottom_to_top": match_bottom_to_top,
-			"custom_top_id": String(custom_lingerie_top_id),
-			"custom_bottom_id": String(custom_lingerie_bottom_id),
 		},
 		"slots": {
 			"hair_scalp_id": String(hair_scalp_id),
@@ -319,6 +413,7 @@ func to_dict() -> Dictionary:
 		"equipped_wardrobe": ser_wardrobe,
 		"wardrobe_palettes": ser_palettes,
 		"wardrobe_item_palettes": ser_item_palettes,
+		"wardrobe_item_styles": ser_item_styles,
 		"accessory_placement": {
 			"eyewear_perched": eyewear_perched,
 			"earring_side": clampi(earring_side, 0, 2),
@@ -344,6 +439,7 @@ static func from_dict(data: Dictionary) -> PrincessProfile:
 	profile.muscle_mass = clampf(float(data.get("muscle_mass", 0.0)), 0.0, 1.0)
 	profile.fat_mass = clampf(float(data.get("fat_mass", 0.0)), 0.0, 1.0)
 	profile.stocky_slender = clampf(float(data.get("stocky_slender", 0.0)), -1.0, 1.0)
+	profile.inseam_ratio = clampf(float(data.get("inseam_ratio", 0.0)), -1.0, 1.0)
 	profile.jaw_shape = StringName(str(data.get("jaw_shape", "pointy")))
 
 	var raw_morphs: Variant = data.get("morph_weights", {})
@@ -389,15 +485,13 @@ static func from_dict(data: Dictionary) -> PrincessProfile:
 
 	var under: Variant = data.get("undergarments", {})
 	if under is Dictionary:
-		profile.under_top_style = clampi(int(under.get("top_style", profile.under_top_style)), -1, 7)
-		profile.under_bottom_style = clampi(int(under.get("bottom_style", profile.under_bottom_style)), -1, 7)
+		profile.under_top_style = clampi(int(under.get("top_style", profile.under_top_style)), 0, 7)
+		profile.under_bottom_style = clampi(int(under.get("bottom_style", profile.under_bottom_style)), 0, 7)
 		profile.under_top_primary = Color.html(str(under.get("top_primary", profile.under_top_primary.to_html(true))))
 		profile.under_top_trim = Color.html(str(under.get("top_trim", profile.under_top_trim.to_html(true))))
 		profile.under_bottom_primary = Color.html(str(under.get("bottom_primary", profile.under_bottom_primary.to_html(true))))
 		profile.under_bottom_trim = Color.html(str(under.get("bottom_trim", profile.under_bottom_trim.to_html(true))))
 		profile.match_bottom_to_top = bool(under.get("match_bottom_to_top", profile.match_bottom_to_top))
-		profile.custom_lingerie_top_id = StringName(str(under.get("custom_top_id", "")))
-		profile.custom_lingerie_bottom_id = StringName(str(under.get("custom_bottom_id", "")))
 
 	var slots: Variant = data.get("slots", {})
 	if slots is Dictionary:
@@ -445,6 +539,13 @@ static func from_dict(data: Dictionary) -> PrincessProfile:
 					Color.html(str((icols as Array)[1])),
 					Color.html(str((icols as Array)[2])),
 				])
+
+	var raw_istyles: Variant = data.get("wardrobe_item_styles", {})
+	if raw_istyles is Dictionary:
+		for isk: Variant in (raw_istyles as Dictionary).keys():
+			var sval: Variant = (raw_istyles as Dictionary)[isk]
+			if sval is Dictionary:
+				profile.set_item_style(StringName(str(isk)), sval as Dictionary)
 
 	# Migrate legacy v4 slot palettes into per-piece wardrobe_item_palettes for currently equipped items
 	for sk: String in GarmentData.SLOT_KEYS:

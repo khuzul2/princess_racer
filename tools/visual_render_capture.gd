@@ -117,6 +117,10 @@ func _run_capture() -> void:
 		await _run_settings_final_verify_capture(abs_out_dir)
 		quit(0)
 		return
+	if mode == "body-handles":
+		await _run_body_handles_verify_capture(abs_out_dir)
+		quit(0)
+		return
 
 	if not ResourceLoader.exists(glb_path):
 		printerr("[visual_render_capture] Missing GLB at %s" % glb_path)
@@ -7820,3 +7824,138 @@ func _run_settings_final_verify_capture(abs_out_dir: String) -> void:
 	ui_vp.queue_free()
 	await process_frame
 	print("[settings_final_verify] Saved all 5 final production UI & parity proof screenshots in %s" % abs_out_dir)
+
+
+func _run_body_handles_verify_capture(abs_out_dir: String) -> void:
+	var ui_vp: SubViewport = SubViewport.new()
+	ui_vp.size = Vector2i(1920, 1080)
+	ui_vp.msaa_3d = Viewport.MSAA_4X
+	ui_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	ui_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	get_root().add_child(ui_vp)
+
+	var cc_scene: PackedScene = ResourceLoader.load("res://scenes/ui/character_creator.tscn") as PackedScene
+	var cc: Node3D = cc_scene.instantiate() as Node3D
+	ui_vp.add_child(cc)
+	for _f0: int in range(12):
+		await process_frame
+
+	var base_p: PrincessProfile = PrincessProfile.new()
+	base_p.princess_name = "Princess Aurelia"
+	base_p.hair_scalp_id = &"scalp_wavy"
+	base_p.hair_bangs_id = &"bangs_wavy"
+	base_p.hair_back_id = &"back_wavy"
+	base_p.under_top_style = 4
+	base_p.under_bottom_style = 0
+	base_p.under_top_primary = Color(0.96, 0.91, 0.92, 1.0)
+	base_p.under_top_trim = Color(0.84, 0.44, 0.56, 1.0)
+	base_p.under_bottom_primary = Color(0.96, 0.91, 0.92, 1.0)
+	base_p.under_bottom_trim = Color(0.84, 0.44, 0.56, 1.0)
+	for sk_clr: String in GarmentData.SLOT_KEYS:
+		base_p.set_equipped_item(sk_clr, &"")
+
+	cc.set("profile", PrincessProfile.from_dict(base_p.to_dict()))
+	var pc: PrincessCharacter = cc.call("get_princess") as PrincessCharacter
+	if pc != null:
+		pc.idle_motion_enabled = false
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("apply_atmosphere_preset", "royal_rose_garden")
+	cc.call("select_persona_section", 0, 0)
+	cc.call("set_sculpt_3d_enabled", true)
+	cc.set("_toast_timer", 0.01)
+	cc.set("_turntable_yaw_deg", 204.0)
+	cc.set("_turntable_yaw_target", 204.0)
+	cc.call("snap_camera_immediate")
+	var panels: Array[Image] = []
+
+	# Panel 1: Default 3/4 View — All 9 Handles + Floating 2D Body Tone Pad + Zero Sliders
+	var img1: Image = await _capture_gate_vp(ui_vp, 10)
+	img1.save_png(abs_out_dir.path_join("bh_1_neutral_3q_all_9_handles.png"))
+	panels.append(img1)
+
+	# Panel 2: Dragging Thighs Outward (+85%) — Emerald Zone Rim Highlight & 0% Cross-Talk
+	cc.call("_ensure_sculpt_basis_cached")
+	cc.call("_update_sculpt_3d_overlay")
+	cc.call("set_body_handle_param_value", "Body_Thigh_Fullness", 0.85)
+	cc.set("_sculpt_dragging_id", "thigh_l")
+	cc.set("_body_drag_param_key", "Body_Thigh_Fullness")
+	cc.set("_focused_body_param", "Body_Thigh_Fullness")
+	cc.call("_apply_profile_to_princess", false)
+	cc.call("_sync_ui_from_profile")
+	cc.call("_sync_active_body_zone_highlight")
+	var img2: Image = await _capture_gate_vp(ui_vp, 8)
+	img2.save_png(abs_out_dir.path_join("bh_2_thigh_plus_85_isolated.png"))
+	panels.append(img2)
+
+	# Panel 3: Dragging Thighs Inward (-35% Bipolar Slimming) — Zero Clamp-Wall Leakage into Hips/Frame
+	cc.call("set_body_handle_param_value", "Body_Thigh_Fullness", -0.35)
+	cc.call("_apply_profile_to_princess", false)
+	cc.call("_sync_ui_from_profile")
+	cc.call("_sync_active_body_zone_highlight")
+	var img3: Image = await _capture_gate_vp(ui_vp, 8)
+	img3.save_png(abs_out_dir.path_join("bh_3_thigh_slim_minus_35_isolated.png"))
+	panels.append(img3)
+
+	# Panel 4: 3/4 Profile View (232 deg) — Decoupled Bust (+70%), Waist Taper (-65%), Glutes (+75%), Leg Ratio (+55%)
+	cc.set("_sculpt_dragging_id", "")
+	cc.set("_body_drag_param_key", "")
+	cc.call("set_body_handle_param_value", "Body_Thigh_Fullness", 0.25)
+	cc.call("set_body_handle_param_value", "Body_Bust_Size", 0.70)
+	cc.call("set_body_handle_param_value", "__bipolar_waist__", -0.65)
+	cc.call("set_body_handle_param_value", "Body_Glute_Volume", 0.75)
+	cc.call("set_body_handle_param_value", "inseam_ratio", 0.55)
+	cc.set("_turntable_yaw_deg", 232.0)
+	cc.set("_turntable_yaw_target", 232.0)
+	cc.call("snap_camera_immediate")
+	cc.set("_sculpt_dragging_id", "glute_l")
+	cc.set("_body_drag_param_key", "Body_Glute_Volume")
+	cc.set("_focused_body_param", "Body_Glute_Volume")
+	cc.call("_apply_profile_to_princess", false)
+	cc.call("_sync_ui_from_profile")
+	cc.call("_sync_active_body_zone_highlight")
+	var img4: Image = await _capture_gate_vp(ui_vp, 8)
+	img4.save_png(abs_out_dir.path_join("bh_4_profile_bust_waist_glutes_inseam.png"))
+	panels.append(img4)
+
+	# Panel 5: Floating 2D Body Tone Jewel Pad (Muscle 75% x Softness 35%) Layering Cleanly
+	cc.set("_sculpt_dragging_id", "")
+	cc.set("_body_drag_param_key", "")
+	cc.set("_focused_body_param", "muscle_mass")
+	cc.set("_turntable_yaw_deg", 198.0)
+	cc.set("_turntable_yaw_target", 198.0)
+	cc.call("snap_camera_immediate")
+	cc.call("set_tone_pad_values", 0.75, 0.35)
+	var img5: Image = await _capture_gate_vp(ui_vp, 8)
+	img5.save_png(abs_out_dir.path_join("bh_5_tone_2d_pad_strong_curvy.png"))
+	panels.append(img5)
+
+	# Panel 6: Equipped Royal Ballgown + Manual 1-Click [ Mannequin Peek: ON ] Unobstructed Sculpting
+	var clothed_p: PrincessProfile = cc.get("profile") as PrincessProfile
+	clothed_p.set_equipped_item("INNER_TOP", &"inner_03a_pastoral_offshoulder")
+	clothed_p.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
+	clothed_p.set_equipped_item("BOTTOM", &"bottom_01a_highlow_ballgown_skirt")
+	clothed_p.set_equipped_item("CROWN", &"crown_01a_sovereign_imperial")
+	cc.call("_apply_profile_to_princess", false)
+	cc.call("set_mannequin_peek_enabled", true)
+	cc.call("focus_body_handle_param", "__bipolar_waist__", false)
+	var img6: Image = await _capture_gate_vp(ui_vp, 8)
+	img6.save_png(abs_out_dir.path_join("bh_6_mannequin_peek_active.png"))
+	panels.append(img6)
+
+	var titles_bh: PackedStringArray = [
+		"1. Unified 3/4 Stage: All 9 Calipers + Stadiometer + 2D Tone Pad (0 Sliders)",
+		"2. Thigh Handle Outward (+85%): Isolated Zone Rim Glow & 0% Cross-Talk",
+		"3. Thigh Handle Inward (-35%): Bipolar Slimming, Zero Clamp Leakage",
+		"4. Profile Contours: Bust (+70%), Waist (-65%), Glutes (+75%) & Leg Ratio (+55%)",
+		"5. Floating 2D Body Tone Jewel Pad: Muscle 75% x Softness 35% Additive Layer",
+		"6. Manual 1-Click [ Mannequin Peek: ON ] Over Equipped Ballgown",
+	]
+	await _save_titled_comparison_sheet(
+		panels, titles_bh, 3, 2, 2880, 1140,
+		abs_out_dir.path_join("body_handles_v2_verification_sheet.png")
+	)
+
+	cc.queue_free()
+	ui_vp.queue_free()
+	await process_frame
+	print("[visual_render_capture] Saved 6-panel body handles verification sheet in %s" % abs_out_dir)

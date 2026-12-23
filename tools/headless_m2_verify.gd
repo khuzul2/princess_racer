@@ -138,6 +138,11 @@ func _run_all() -> void:
 		{"name": "Athletic_Curvy", "h": 1.66, "s": 0.35, "m": 0.85, "f": 0.35, "morphs": {
 			"Body_Bust_Size": 0.85, "Body_Hip_Width": 0.85, "Body_Glute_Volume": 0.85, "Body_Thigh_Fullness": 0.85
 		}},
+		{"name": "MinSlimmedBipolar", "h": 1.63, "s": 0.0, "m": 0.0, "f": 0.0, "inseam": 0.65, "morphs": {
+			"Body_Bust_Size": -0.50, "Body_Waist_Taper": 1.0, "Body_Hip_Width": -0.40,
+			"Body_Glute_Volume": -0.30, "Body_Thigh_Fullness": -0.35,
+			"Body_Shoulder_Width": -0.40, "Body_Arm_Tone": -0.35
+		}},
 	]
 
 	var max_items_in_slot: int = 10
@@ -393,6 +398,7 @@ func _make_preset_profile(mp: Dictionary) -> PrincessProfile:
 	prof.stocky_slender = float(mp["s"])
 	prof.muscle_mass = float(mp["m"])
 	prof.fat_mass = float(mp["f"])
+	prof.inseam_ratio = float(mp.get("inseam", 0.0))
 	var extra_morphs: Dictionary = mp.get("morphs", {}) as Dictionary
 	for mk: Variant in extra_morphs.keys():
 		prof.set_morph(String(mk), float(extra_morphs[mk]))

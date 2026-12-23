@@ -94,8 +94,6 @@ var _prev_limb_pos: PackedVector3Array = PackedVector3Array()
 # Option W1-GPU Continuum Cloth Lattices (LOD0 GPU RGBAF Surface-Deform)
 var _skirt_lattice: ContinuumClothLattice = null
 var _outer_lattice: ContinuumClothLattice = null
-var _skirt_hem_v_max: float = 1.0
-var _outer_hem_v_max: float = 1.0
 var _outer_uses_skirt_cage: bool = false
 var _lattice_blend: float = 0.0
 var _bones_at_bind_rest: bool = false
@@ -135,15 +133,6 @@ var _cached_cape_p: Dictionary = {}
 var _debug_mesh_inst: MeshInstance3D = null
 var _debug_imm: ImmediateMesh = null
 var _debug_mat: StandardMaterial3D = null
-
-
-func set_custom_hem_crops(skirt_v: float, outer_v: float) -> void:
-	_skirt_hem_v_max = clampf(skirt_v, 0.18, 1.0)
-	_outer_hem_v_max = clampf(outer_v, 0.18, 1.0)
-	if _skirt_lattice != null:
-		_skirt_lattice.active_hem_v_max = _skirt_hem_v_max
-	if _outer_lattice != null:
-		_outer_lattice.active_hem_v_max = _outer_hem_v_max
 
 
 func _enter_tree() -> void:
@@ -392,11 +381,11 @@ func update_morph_profile(profile: PrincessProfile) -> void:
 	_muscle_mass = clampf(profile.muscle_mass, 0.0, 1.0)
 	_stocky_slender = clampf(profile.stocky_slender, -1.0, 1.0)
 	_bust_morph = clampf(profile.get_morph("Body_Bust_Size"), -0.5, 1.0)
-	_waist_morph = clampf(profile.get_morph("Body_Waist_Fullness"), 0.0, 1.0)
+	_waist_morph = clampf(profile.get_morph("Body_Waist_Fullness") - profile.get_morph("Body_Waist_Taper"), -1.0, 1.0)
 	_hip_morph = clampf(profile.get_morph("Body_Hip_Width"), -0.4, 1.0)
-	_glute_morph = clampf(profile.get_morph("Body_Glute_Volume"), 0.0, 1.0)
-	_thigh_morph = clampf(profile.get_morph("Body_Thigh_Fullness"), 0.0, 1.0)
-	_arm_morph = clampf(profile.get_morph("Body_Arm_Tone"), 0.0, 1.0)
+	_glute_morph = clampf(profile.get_morph("Body_Glute_Volume"), -0.35, 1.0)
+	_thigh_morph = clampf(profile.get_morph("Body_Thigh_Fullness"), -0.35, 1.0)
+	_arm_morph = clampf(profile.get_morph("Body_Arm_Tone"), -0.35, 1.0)
 
 
 func configure_chains(
@@ -1115,14 +1104,14 @@ func _update_14_body_colliders(skel: Skeleton3D) -> void:
 	var frame_pad: float = _fat_mass * 0.026 + _muscle_mass * 0.012 + maxf(0.0, _stocky_slender) * 0.014 - maxf(0.0, -_stocky_slender) * 0.008
 	var bloomer_pad: float = 0.022 if _has_under_bloomers else 0.0
 	var r_pelvis: float = clampf(0.128 + frame_pad + _hip_morph * 0.024 + bloomer_pad, 0.105, 0.215)
-	var r_waist: float = clampf(0.098 + frame_pad * 0.85 + _waist_morph * 0.024, 0.082, 0.165)
+	var r_waist: float = clampf(0.098 + frame_pad * 0.85 + (_waist_morph * (0.024 if _waist_morph >= 0.0 else 0.016)), 0.074, 0.165)
 	var r_chest: float = clampf(0.118 + frame_pad * 0.90, 0.098, 0.185)
 	var r_bust: float = clampf(0.068 + _fat_mass * 0.018 + maxf(0.0, _bust_morph) * 0.028, 0.055, 0.125)
-	var r_glutes: float = clampf(0.116 + _fat_mass * 0.026 + _glute_morph * 0.032 + bloomer_pad, 0.095, 0.210)
-	var r_thigh: float = clampf(0.072 + frame_pad * 0.72 + _thigh_morph * 0.024 + bloomer_pad * 0.6 + _boot_collider_pad * 0.85, 0.058, 0.165)
-	var r_calf: float = clampf(0.052 + frame_pad * 0.50 + _boot_collider_pad, 0.042, 0.125)
-	var rad_uarm: float = clampf(0.044 + frame_pad * 0.45 + _arm_morph * 0.010, 0.036, 0.078)
-	var rad_farm: float = clampf(0.036 + frame_pad * 0.35 + _arm_morph * 0.008, 0.030, 0.064)
+	var r_glutes: float = clampf(0.116 + _fat_mass * 0.026 + (_glute_morph * (0.032 if _glute_morph >= 0.0 else 0.020)) + bloomer_pad, 0.088, 0.210)
+	var r_thigh: float = clampf(0.072 + frame_pad * 0.72 + (_thigh_morph * (0.024 if _thigh_morph >= 0.0 else 0.016)) + bloomer_pad * 0.6 + _boot_collider_pad * 0.85, 0.052, 0.165)
+	var r_calf: float = clampf(0.052 + frame_pad * 0.50 + minf(0.0, _thigh_morph) * 0.008 + _boot_collider_pad, 0.040, 0.125)
+	var rad_uarm: float = clampf(0.044 + frame_pad * 0.45 + _arm_morph * 0.010, 0.033, 0.078)
+	var rad_farm: float = clampf(0.036 + frame_pad * 0.35 + _arm_morph * 0.008, 0.028, 0.064)
 	var knee_cap_up: Vector3 = Vector3(0.0, 0.038, -0.016) if _boot_collider_pad > 0.02 else Vector3.ZERO
 
 	var ext_n: int = _ext_world_a.size() if skel.is_inside_tree() else 0

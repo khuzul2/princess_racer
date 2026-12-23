@@ -33,7 +33,7 @@ default_config = {
 "body_trim": Color(0.32, 0.14, 0.10, 1),
 "eye_bottom": Color(1, 0.68, 0.14, 1),
 "eye_top": Color(0.26, 0.10, 0.02, 1),
-"iris_style": 2,
+"iris_style": 0,
 "mane_root": Color(0.46, 0.21, 0.08, 1),
 "mane_tip": Color(1, 0.90, 0.56, 1),
 "pattern_color": Color(0.72, 0.42, 0.18, 1),

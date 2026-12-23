@@ -11,6 +11,9 @@ group_uniforms BasePalette;
 uniform bool use_uv2_palette = true;
 uniform bool invert_uv2_y = true;
 uniform bool invert_flutter_v = true;
+uniform int garment_pattern_id : hint_range(0, 9, 1) = 0;
+uniform float garment_pattern_scale : hint_range(0.5, 2.0, 0.05) = 1.0;
+uniform float couture_glint_intensity : hint_range(0.0, 2.0, 0.05) = 0.0;
 uniform vec4 primary_color : source_color = vec4(0.98, 0.83, 0.89, 1.0);
 uniform vec4 secondary_color : source_color = vec4(1.0, 0.96, 0.95, 1.0);
 uniform vec4 trim_color : source_color = vec4(0.93, 0.76, 0.37, 1.0);
@@ -53,86 +56,10 @@ uniform bool use_outer_skirt_barrier = false;
 uniform sampler2D outer_skirt_env_tex : filter_linear, repeat_enable;
 uniform vec4 outer_skirt_env_bounds = vec4(0.0, 0.0, 0.05, 1.05);
 
-group_uniforms RoyalCouturierCustom;
-uniform bool use_parametric_cut = false;
-uniform float cut_hem_v_max : hint_range(0.15, 1.05, 0.01) = 1.0;
-uniform float cut_neckline_v_min : hint_range(0.0, 0.65, 0.01) = 0.0;
-uniform float cut_slit_depth_l : hint_range(0.0, 0.80, 0.01) = 0.0;
-uniform float cut_slit_depth_r : hint_range(0.0, 0.80, 0.01) = 0.0;
-uniform float cut_slit_angle_u : hint_range(0.05, 0.45, 0.01) = 0.20;
-uniform float cut_asymmetry : hint_range(-0.45, 0.45, 0.01) = 0.0;
-uniform float cut_scallop_amp : hint_range(0.0, 0.15, 0.005) = 0.0;
-uniform float cut_scallop_freq : hint_range(2.0, 24.0, 1.0) = 10.0;
-uniform float cut_edge_trim_width : hint_range(0.0, 0.09, 0.002) = 0.026;
-uniform float custom_shape_flare : hint_range(-0.40, 0.80, 0.01) = 0.0;
-
-uniform bool use_custom_uploaded_tex = false;
-uniform sampler2D custom_uploaded_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
-uniform vec2 custom_uv_scale = vec2(1.0, 1.0);
-uniform vec2 custom_uv_offset = vec2(0.0, 0.0);
-uniform float custom_uv_rot : hint_range(-3.14159, 3.14159, 0.01) = 0.0;
-uniform bool custom_uploaded_as_dye_mask = false;
-uniform float custom_uploaded_blend : hint_range(0.0, 1.0, 0.01) = 1.0;
-
-uniform bool use_custom_paint_overlay = false;
-uniform sampler2D custom_paint_rgba_tex : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
-uniform sampler2D custom_cutout_border_tex : filter_linear, repeat_disable, hint_default_white;
-
 varying vec2 v_uv;
 varying vec3 v_local_pos;
 varying float v_uv2_trim;
 varying float v_filigree;
-
-vec2 transform_custom_uv(vec2 base_uv, vec2 sc, vec2 off, float rot_rad) {
-	vec2 centered = base_uv - vec2(0.5);
-	float cr = cos(rot_rad);
-	float sr = sin(rot_rad);
-	vec2 rot_p = vec2(centered.x * cr - centered.y * sr, centered.x * sr + centered.y * cr);
-	return (rot_p + vec2(0.5)) * sc + off;
-}
-
-float eval_couture_parametric_cut(vec2 uv, bool flip_v, out float out_trim_band) {
-	out_trim_band = 0.0;
-	if (!use_parametric_cut) {
-		return 1.0;
-	}
-	float v_norm = flip_v ? (1.0 - clamp(uv.y, 0.0, 1.0)) : clamp(uv.y, 0.0, 1.0);
-	float sc_wave = (cut_scallop_amp > 0.0005) ? (cut_scallop_amp * abs(sin(uv.x * 3.14159265 * cut_scallop_freq))) : 0.0;
-	float asym_off = cut_asymmetry * cos((uv.x - 0.5) * 6.2831853);
-	float eff_max = clamp(cut_hem_v_max + asym_off - sc_wave, 0.14, 1.05);
-	float eff_min = clamp(cut_neckline_v_min + sc_wave * 0.45, -0.05, 0.78);
-	if (v_norm > eff_max || v_norm < eff_min) {
-		return -1.0;
-	}
-	float edge_dist = min(
-		(cut_hem_v_max < 0.995 || cut_scallop_amp > 0.001 || abs(cut_asymmetry) > 0.005) ? (eff_max - v_norm) : 9.0,
-		(cut_neckline_v_min > 0.005) ? (v_norm - eff_min) : 9.0
-	);
-	if (cut_slit_depth_l > 0.005) {
-		float top_l = eff_max - cut_slit_depth_l;
-		if (v_norm > top_l) {
-			float t_l = clamp((v_norm - top_l) / max(cut_slit_depth_l, 0.01), 0.0, 1.0);
-			float hw_l = mix(0.003, 0.048, t_l);
-			float du_l = abs(uv.x - cut_slit_angle_u);
-			if (du_l < hw_l) return -1.0;
-			edge_dist = min(edge_dist, (du_l - hw_l) * 1.45);
-		}
-	}
-	if (cut_slit_depth_r > 0.005) {
-		float top_r = eff_max - cut_slit_depth_r;
-		if (v_norm > top_r) {
-			float t_r = clamp((v_norm - top_r) / max(cut_slit_depth_r, 0.01), 0.0, 1.0);
-			float hw_r = mix(0.003, 0.048, t_r);
-			float du_r = abs(uv.x - (1.0 - cut_slit_angle_u));
-			if (du_r < hw_r) return -1.0;
-			edge_dist = min(edge_dist, (du_r - hw_r) * 1.45);
-		}
-	}
-	if (cut_edge_trim_width > 0.001 && edge_dist < cut_edge_trim_width) {
-		out_trim_band = 1.0 - smoothstep(cut_edge_trim_width * 0.45, cut_edge_trim_width, edge_dist);
-	}
-	return 1.0;
-}
 
 void eval_cloth_lattice(vec4 c0, vec4 c1, out vec3 out_p, out vec3 out_n) {
 	int nu_i = max(2, int(round(cloth_lattice_dims.x)));
@@ -260,32 +187,11 @@ void vertex() {
 			}
 		}
 	}
-	if (abs(custom_shape_flare) > 0.001) {
-		float fl_v = invert_flutter_v ? (1.0 - clamp(UV.y, 0.0, 1.0)) : clamp(UV.y, 0.0, 1.0);
-		vec2 r_xz = VERTEX.xz;
-		float r_len = length(r_xz);
-		if (r_len > 0.002) {
-			VERTEX.xz += (r_xz / r_len) * (pow(fl_v, 1.25) * custom_shape_flare * 0.14);
-		}
-	}
 }
 
 void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
-	}
-	float param_cut_trim = 0.0;
-	if (use_parametric_cut) {
-		if (eval_couture_parametric_cut(UV, invert_flutter_v, param_cut_trim) < 0.0) {
-			discard;
-		}
-	}
-	vec4 custom_cut_b = vec4(1.0, 0.0, 0.0, 0.0);
-	if (use_custom_paint_overlay) {
-		custom_cut_b = texture(custom_cutout_border_tex, UV);
-		if (custom_cut_b.r < 0.45) {
-			discard;
-		}
 	}
 	if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
 		float h_sc_occ = clamp(occluded_mid_top_profile.z / 1.116, 0.85, 1.16);
@@ -307,9 +213,81 @@ void fragment() {
 		}
 	}
 	vec3 col = primary_color.rgb;
+	float pat_motif_a = 0.0;
 	if (use_uv2_palette) {
 		col = mix(primary_color.rgb, secondary_color.rgb, clamp(UV2.x, 0.0, 1.0));
 		col = mix(col, trim_color.rgb, v_uv2_trim);
+		float pat_inv = 1.0 / max(garment_pattern_scale, 0.40);
+		float body_gate = 1.0 - v_uv2_trim;
+		if (garment_pattern_id == 1) {
+			vec2 puv = fract(UV * (10.0 * pat_inv));
+			float sx = step(0.18, puv.x) * (1.0 - step(0.30, puv.x)) + step(0.68, puv.x) * (1.0 - step(0.76, puv.x));
+			float sy = step(0.18, puv.y) * (1.0 - step(0.30, puv.y)) + step(0.68, puv.y) * (1.0 - step(0.76, puv.y));
+			float plaid = clamp((sx + sy) * 0.55, 0.0, 1.0);
+			float thin_g = (1.0 - smoothstep(0.015, 0.032, abs(puv.x - 0.5))) + (1.0 - smoothstep(0.015, 0.032, abs(puv.y - 0.5)));
+			col = mix(col, secondary_color.rgb, plaid * 0.65 * body_gate);
+			col = mix(col, trim_color.rgb, clamp(thin_g, 0.0, 1.0) * 0.55 * body_gate);
+			pat_motif_a = clamp(plaid * 0.35 + thin_g * 0.45, 0.0, 0.65) * body_gate;
+		} else if (garment_pattern_id == 3) {
+			vec2 cuv = fract(UV * (28.0 * pat_inv)) - vec2(0.5);
+			float ring = 1.0 - smoothstep(0.04, 0.09, abs(length(cuv) - 0.32));
+			col = mix(col * 0.80, col * 1.18 + vec3(0.06), ring);
+			pat_motif_a = ring * 0.45 * body_gate;
+		} else if (garment_pattern_id == 4) {
+			vec2 d_grid = vec2(UV.x + UV.y, UV.x - UV.y) * (8.5 * pat_inv);
+			vec2 d_id = floor(d_grid);
+			vec2 quv = fract(d_grid) - vec2(0.5);
+			float checker = mod(d_id.x + d_id.y, 2.0);
+			float seam = 1.0 - smoothstep(0.02, 0.055, min(0.5 - abs(quv.x), 0.5 - abs(quv.y)));
+			col = mix(col, secondary_color.rgb, checker * 0.65 * body_gate);
+			col = mix(col, trim_color.rgb, seam * 0.50 * body_gate);
+			pat_motif_a = clamp(checker * 0.28 + seam * 0.50, 0.0, 0.65) * body_gate;
+		} else if (garment_pattern_id == 5) {
+			vec2 euv = fract(UV * (14.0 * pat_inv)) - vec2(0.5);
+			float spot = 1.0 - smoothstep(0.07, 0.13, length(euv * vec2(1.4, 0.85)));
+			col = mix(col, vec3(0.10, 0.08, 0.12), spot * 0.85 * body_gate);
+			pat_motif_a = spot * 0.65 * body_gate;
+		} else if (garment_pattern_id == 6) {
+			vec2 g_dot = UV * (13.0 * pat_inv);
+			float row_odd = mod(floor(g_dot.y), 2.0);
+			vec2 duv = fract(vec2(g_dot.x + row_odd * 0.5, g_dot.y)) - vec2(0.5);
+			float dot_m = 1.0 - smoothstep(0.21, 0.25, length(duv));
+			col = mix(col, secondary_color.rgb, dot_m * 0.92 * body_gate);
+			pat_motif_a = dot_m * 0.68 * body_gate;
+		} else if (garment_pattern_id == 7) {
+			vec2 g_st = UV * (10.5 * pat_inv);
+			float st_odd = mod(floor(g_st.y), 2.0);
+			vec2 suv = fract(vec2(g_st.x + st_odd * 0.5, g_st.y)) - vec2(0.5);
+			float astroid = pow(abs(suv.x * 2.9), 0.58) + pow(abs(suv.y * 2.9), 0.58);
+			float star_m = 1.0 - smoothstep(0.86, 1.02, astroid);
+			vec2 muv = fract(vec2(g_st.x + st_odd * 0.5 + 0.5, g_st.y + 0.48)) - vec2(0.5);
+			float mini_s = 1.0 - smoothstep(0.05, 0.085, length(muv));
+			col = mix(col, secondary_color.rgb, mini_s * 0.82 * body_gate);
+			col = mix(col, trim_color.rgb * 1.10, star_m * 0.95 * body_gate);
+			pat_motif_a = clamp(star_m * 0.82 + mini_s * 0.55, 0.0, 0.85) * body_gate;
+		} else if (garment_pattern_id == 8) {
+			vec2 g_ht = UV * (11.0 * pat_inv);
+			float ht_odd = mod(floor(g_ht.y), 2.0);
+			vec2 huv = (fract(vec2(g_ht.x + ht_odd * 0.5, g_ht.y)) - vec2(0.5)) * vec2(2.6, -2.6);
+			if (invert_flutter_v) {
+				huv.y = -huv.y;
+			}
+			huv.y -= 0.16;
+			float h_y = huv.y - 0.52 * sqrt(max(abs(huv.x), 0.001));
+			float h_d = length(vec2(huv.x, h_y));
+			float heart_fill = 1.0 - smoothstep(0.52, 0.59, h_d);
+			float heart_rim = (1.0 - smoothstep(0.58, 0.65, h_d)) * (1.0 - heart_fill);
+			col = mix(col, trim_color.rgb, heart_rim * 0.78 * body_gate);
+			col = mix(col, secondary_color.rgb, heart_fill * 0.92 * body_gate);
+			pat_motif_a = clamp((heart_fill + heart_rim) * 0.72, 0.0, 0.78) * body_gate;
+		} else if (garment_pattern_id == 9) {
+			float su = fract(UV.x * (16.0 * pat_inv));
+			float ribbon = smoothstep(0.22, 0.26, su) * (1.0 - smoothstep(0.74, 0.78, su));
+			float pin = (1.0 - smoothstep(0.015, 0.04, abs(su - 0.16))) + (1.0 - smoothstep(0.015, 0.04, abs(su - 0.84)));
+			col = mix(col, secondary_color.rgb, ribbon * 0.85 * body_gate);
+			col = mix(col, trim_color.rgb, clamp(pin, 0.0, 1.0) * 0.72 * body_gate);
+			pat_motif_a = clamp(ribbon * 0.35 + pin * 0.55, 0.0, 0.65) * body_gate;
+		}
 	}
 
 	float fil_m = 0.0;
@@ -330,35 +308,10 @@ void fragment() {
 	}
 	v_filigree = fil_m;
 
-	if (use_custom_uploaded_tex && custom_uploaded_blend > 0.001) {
-		vec2 uuv = transform_custom_uv(UV, custom_uv_scale, custom_uv_offset, custom_uv_rot);
-		vec4 up_s = texture(custom_uploaded_tex, uuv);
-		vec3 up_col = up_s.rgb;
-		if (custom_uploaded_as_dye_mask) {
-			float lum_u = dot(up_s.rgb, vec3(0.299, 0.587, 0.114));
-			up_col = mix(primary_color.rgb, mix(secondary_color.rgb, trim_color.rgb, smoothstep(0.55, 0.88, lum_u)), smoothstep(0.18, 0.55, lum_u));
-		}
-		col = mix(col, up_col, clamp(up_s.a * custom_uploaded_blend, 0.0, 1.0));
-	}
-	float extra_trim_a = max(param_cut_trim, custom_cut_b.g);
-	if (use_custom_paint_overlay) {
-		vec4 pt_s = texture(custom_paint_rgba_tex, UV);
-		if (pt_s.a > 0.004) {
-			col = mix(col, pt_s.rgb, clamp(pt_s.a, 0.0, 1.0));
-			extra_trim_a = max(extra_trim_a, pt_s.a * 0.65);
-		}
-		if (custom_cut_b.g > 0.01) {
-			col = mix(col, trim_color.rgb * 1.08, clamp(custom_cut_b.g, 0.0, 1.0));
-		}
-	}
-	if (param_cut_trim > 0.005) {
-		col = mix(col, trim_color.rgb * 1.06, clamp(param_cut_trim, 0.0, 1.0));
-	}
-
 	float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.85);
 	float alpha_out = is_lace_mode
-		? clamp(max(lace_a, max(max(v_uv2_trim, extra_trim_a), fil_m)), 0.16, 1.0)
-		: clamp(base_opacity + fres * fresnel_opacity_boost + max(v_uv2_trim, extra_trim_a) * 0.55 + fil_m * 0.55, 0.15, 0.98);
+		? clamp(max(lace_a, max(max(v_uv2_trim, pat_motif_a), fil_m)), 0.16, 1.0)
+		: clamp(base_opacity + fres * fresnel_opacity_boost + max(v_uv2_trim, pat_motif_a) * 0.55 + fil_m * 0.55, 0.15, 0.98);
 
 	// Soft pearlescent rim lift on translucent organza folds
 	col = mix(col, mix(col * 1.25 + vec3(0.08), backlight_rim_color.rgb, 0.45), fres * 0.52);
@@ -439,5 +392,11 @@ void light() {
 		float rim_f = pow(1.0 - clamp(dot(n_side, VIEW), 0.0, 1.0), 2.4);
 		float rim_mult = (g_anime_shader_style == 4) ? 1.45 : ((g_anime_shader_style == 3) ? 0.65 : 1.0);
 		SPECULAR_LIGHT += backlight_rim_color.rgb * LIGHT_COLOR * (rim_f * (backlight_rim_intensity + pearl_sheen_intensity * 0.55) * rim_mult);
+	}
+	if (couture_glint_intensity > 0.001) {
+		vec3 h_gl = normalize(LIGHT + VIEW);
+		float sp_w = sin(v_uv.x * 260.0 + VIEW.x * 24.0) * cos(v_uv.y * 260.0 + VIEW.y * 24.0);
+		float glint_f = smoothstep(0.68, 0.94, sp_w) * smoothstep(0.35, 0.88, dot(n_side, h_gl));
+		SPECULAR_LIGHT += vec3(1.0, 0.97, 0.88) * LIGHT_COLOR * (glint_f * couture_glint_intensity * 1.45);
 	}
 }

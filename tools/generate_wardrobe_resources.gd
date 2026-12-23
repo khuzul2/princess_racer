@@ -164,117 +164,24 @@ func _parse_color(val: Variant, fallback: Color) -> Color:
 
 
 func _render_all_3d_cards(items: Array[GarmentData]) -> void:
-	var vp: SubViewport = SubViewport.new()
-	vp.size = Vector2i(256, 256)
-	vp.msaa_3d = Viewport.MSAA_4X
-	vp.transparent_bg = false
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	get_root().add_child(vp)
+	var slot_icons: int = BoutiqueCardBaker.bake_all_14_slot_silhouette_icons()
+	print("[generate_wardrobe_resources] Baked %d golden heraldic outfit-slot icons to %s" % [slot_icons, BoutiqueCardBaker.SLOTS_ART_DIR])
 
-	var stage: Node3D = Node3D.new()
-	vp.add_child(stage)
+	var baker: BoutiqueCardBaker = BoutiqueCardBaker.new()
+	get_root().add_child(baker)
+	baker.ensure_rig_ready()
+	await process_frame
+	await process_frame
 
-	var env: Environment = Environment.new()
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.32, 0.18, 0.36, 1.0)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.98, 0.92, 0.96, 1.0)
-	env.ambient_light_energy = 0.36
-	var we: WorldEnvironment = WorldEnvironment.new()
-	we.environment = env
-	stage.add_child(we)
-
-	var light: DirectionalLight3D = DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-26.0, 34.0, 0.0)
-	light.light_color = Color(1.0, 0.96, 0.92, 1.0)
-	light.light_energy = 1.15
-	stage.add_child(light)
-
-	var rim_l: DirectionalLight3D = DirectionalLight3D.new()
-	rim_l.rotation_degrees = Vector3(-18.0, -148.0, 0.0)
-	rim_l.light_color = Color(1.0, 0.88, 0.64, 1.0)
-	rim_l.light_energy = 1.35
-	stage.add_child(rim_l)
-
-	var fill_l: DirectionalLight3D = DirectionalLight3D.new()
-	fill_l.rotation_degrees = Vector3(12.0, -45.0, 0.0)
-	fill_l.light_color = Color(0.86, 0.82, 1.0, 1.0)
-	fill_l.light_energy = 0.55
-	stage.add_child(fill_l)
-
-	var cam: Camera3D = Camera3D.new()
-	cam.fov = 28.0
-	cam.current = true
-	stage.add_child(cam)
-
-	var uber: Shader = ResourceLoader.load(UBER_SHADER_PATH) as Shader
-	var outline: Shader = ResourceLoader.load(OUTLINE_SHADER_PATH) as Shader
 	var rendered: int = 0
-
 	for gd: GarmentData in items:
 		if not ResourceLoader.exists(gd.scene_path):
 			continue
-		var packed: Resource = ResourceLoader.load(gd.scene_path)
-		if not (packed is PackedScene):
-			continue
-		var inst: Node3D = (packed as PackedScene).instantiate() as Node3D
-		if inst == null:
-			continue
-		stage.add_child(inst)
-		inst.rotation_degrees = Vector3(0.0, 200.0, 0.0)
-
-		var bounds: AABB = AABB()
-		var has_bounds: bool = false
-		var stack: Array[Node] = [inst]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D:
-				var mi: MeshInstance3D = cur as MeshInstance3D
-				if mi.mesh != null:
-					var scount: int = mi.mesh.get_surface_count()
-					var has_sheer_s: bool = false
-					var has_opaque_s: bool = false
-					for si0: int in range(scount):
-						var om0: Material = mi.get_active_material(si0)
-						var mn0: String = om0.resource_name.to_lower() if om0 != null else ""
-						if mn0.contains("sheer"):
-							has_sheer_s = true
-						else:
-							has_opaque_s = true
-					var mixed_s: bool = has_sheer_s and has_opaque_s
-					for si: int in range(scount):
-						var orig_mat: Material = mi.get_active_material(si)
-						var mname: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
-						var is_metal: bool = mname.contains("metal")
-						var is_sheer: bool = mname.contains("sheer")
-						var mat: ShaderMaterial = PrincessCharacter.build_couture_garment_material(
-							gd, gd.default_palette, is_metal, is_sheer,
-							0.36, Color(1.0, 0.94, 0.84, 1.0), 0.72, Color(0.84, 0.62, 0.70, 1.0),
-							0.0, 0.0, false, Color(0.95, 0.96, 1.0, 1.0), Color(0.86, 0.76, 0.72, 1.0),
-							mixed_s
-						)
-						mi.set_surface_override_material(si, mat)
-					var aabb: AABB = mi.global_transform * mi.get_aabb()
-					bounds = aabb if not has_bounds else bounds.merge(aabb)
-					has_bounds = true
-			for ch: Node in cur.get_children():
-				stack.append(ch)
-
-		if has_bounds:
-			var center: Vector3 = bounds.get_center()
-			var max_dim: float = maxf(bounds.size.x, maxf(bounds.size.y, maxf(bounds.size.z, 0.012)))
-			var dist: float = (max_dim * 0.56) / tan(deg_to_rad(cam.fov * 0.5))
-			cam.look_at_from_position(center + Vector3(0.0, max_dim * 0.08, dist), center, Vector3.UP)
-			await process_frame
-			await process_frame
-			var img: Image = vp.get_texture().get_image()
-			if img != null and not img.is_empty():
-				img.save_png(ProjectSettings.globalize_path(gd.icon_path))
+		var sticker_img: Image = await baker.render_garment_sticker_image(gd)
+		if sticker_img != null and not sticker_img.is_empty():
+			var err: Error = sticker_img.save_png(ProjectSettings.globalize_path(gd.icon_path))
+			if err == OK:
 				rendered += 1
 
-		stage.remove_child(inst)
-		inst.queue_free()
-
-	vp.queue_free()
-	print("[generate_wardrobe_resources] Rendered %d 4x MSAA 3D portrait cards to %s" % [rendered, CARDS_OUT_DIR])
+	baker.queue_free()
+	print("[generate_wardrobe_resources] Rendered %d 4x MSAA Transparent Boutique Anime Sticker cards to %s" % [rendered, CARDS_OUT_DIR])

@@ -12,7 +12,6 @@ const SHADERS_TO_VERIFY: PackedStringArray = [
 	"res://shaders/anime_stage_water.gdshader",
 	"res://shaders/anime_cloth_translucent.gdshader",
 	"res://shaders/anime_screen_crease.gdshader",
-	"res://shaders/anime_garment_audit.gdshader",
 ]
 
 

@@ -1388,6 +1388,30 @@ func _restore_wings_visible_for_macro(node: Node, saved_overrides: Array[Diction
 	_set_wings_visible_for_macro(node, true, saved_overrides)
 
 
+func _compute_world_visual_aabb(mount_char: Node3D) -> AABB:
+	var local_b: AABB = mount_char.call("get_visual_aabb") as AABB if mount_char.has_method("get_visual_aabb") else AABB(Vector3(-0.9, 0.0, -1.2), Vector3(1.8, 1.9, 2.4))
+	var xf: Transform3D = mount_char.global_transform
+	var mn: Vector3 = Vector3(1e9, 1e9, 1e9)
+	var mx: Vector3 = Vector3(-1e9, -1e9, -1e9)
+	for ci: int in range(8):
+		var p: Vector3 = xf * local_b.get_endpoint(ci)
+		mn = mn.min(p)
+		mx = mx.max(p)
+	# Ensure ground plane (y=0) and seated rider crown (+0.26m above rider Head bone) are always inside the union AABB
+	mn.y = minf(mn.y, 0.0)
+	if mount_char.has_method("get_rider_character"):
+		var r_char: Node = mount_char.call("get_rider_character") as Node
+		if r_char != null and is_instance_valid(r_char):
+			var r_skel: Skeleton3D = _find_skeleton(r_char)
+			if r_skel != null and r_skel.is_inside_tree():
+				var rh_i: int = r_skel.find_bone("Head")
+				if rh_i >= 0:
+					var crown_p: Vector3 = r_skel.global_transform * r_skel.get_bone_global_pose(rh_i).origin + Vector3(0.0, 0.26, 0.0)
+					mn = mn.min(crown_p)
+					mx = mx.max(crown_p)
+	return AABB(mn, mx - mn)
+
+
 func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, packed: PackedScene) -> void:
 	var mid: String = String(md.get("id"))
 	var cfg: Dictionary = (md.get("default_config") as Dictionary).duplicate(true) if md.get("default_config") is Dictionary else {}
@@ -1413,13 +1437,22 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 	var skel: Skeleton3D = _find_skeleton(mc)
 	var ap: AnimationPlayer = _find_anim_player(mc)
 
-	# TL (0,0): True Profile / 3/4 Head Macro (Closed Mouth)
+	# TL (0,0): True Profile / 3/4 Head Macro (Closed Mouth — includes full horn/antler top on Unicorn/Alicorn/Kirin)
+	var has_tall_horn: bool = (mid == "mount_unicorn" or mid == "mount_alicorn" or mid == "mount_kirin")
+	var mc_aabb_h: AABB = _compute_world_visual_aabb(mc)
+	var horn_top_y: float = mc_aabb_h.position.y + mc_aabb_h.size.y
 	anchor.rotation_degrees = Vector3(0.0, 248.0, 0.0)
 	await process_frame
 	var head_p: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.35, 0.55))
 	var neck_p: Vector3 = _bone_world_pos(mc, "Neck_02", head_p - Vector3(0.0, 0.14, 0.0))
-	cam.fov = 24.0
-	_frame_mount_macro(ctx, mc, head_p.lerp(neck_p, 0.15), 1.85, 4.0)
+	var tl_focus: Vector3 = head_p.lerp(neck_p, 0.15)
+	if has_tall_horn:
+		tl_focus.y = lerpf(head_p.y, horn_top_y, 0.42)
+		cam.fov = 26.0
+		_frame_mount_macro(ctx, mc, tl_focus, 2.35, 4.0)
+	else:
+		cam.fov = 24.0
+		_frame_mount_macro(ctx, mc, tl_focus, 1.85, 4.0)
 	var tl_img: Image = await _capture_vp(vp, 4)
 	if tl_img.get_format() != Image.FORMAT_RGBA8:
 		tl_img.convert(Image.FORMAT_RGBA8)
@@ -1448,8 +1481,13 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 		anchor.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 		await process_frame
 		var head_f: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.35, 0.55))
-		cam.fov = 22.0
-		_frame_mount_macro(ctx, mc, head_f, 1.95, 2.0)
+		if has_tall_horn:
+			head_f.y = lerpf(head_f.y, horn_top_y, 0.42)
+			cam.fov = 25.0
+			_frame_mount_macro(ctx, mc, head_f, 2.40, 2.0)
+		else:
+			cam.fov = 22.0
+			_frame_mount_macro(ctx, mc, head_f, 1.95, 2.0)
 	var tr_img: Image = await _capture_vp(vp, 4)
 	if tr_img.get_format() != Image.FORMAT_RGBA8:
 		tr_img.convert(Image.FORMAT_RGBA8)
@@ -1460,7 +1498,7 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 
 	# BL (0,1): Underbelly Aft Heart-Girth & Full 3D Dorsal Saddle vs Peak Folded Foreleg Macro (anim_move_fast)
 	var is_draconic_flyer: bool = (mid == "mount_dragon" or mid == "mount_wyvern")
-	var hide_flyer_wings: bool = is_flyer
+	var hide_flyer_wings: bool = is_flyer and not is_draconic_flyer
 	var saved_wing_ov: Array[Dictionary] = []
 	if hide_flyer_wings:
 		_set_wings_visible_for_macro(mc, false, saved_wing_ov)
@@ -1500,14 +1538,8 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 		await process_frame
 	if mc.has_method("refresh_mounted_rider_and_reins"):
 		mc.call("refresh_mounted_rider_and_reins")
-	var chest_br: Vector3 = _bone_world_pos(mc, "Chest", Vector3(0.0, 1.00, 0.15))
-	var pelv_br: Vector3 = _bone_world_pos(mc, "Pelvis", Vector3(0.0, 0.98, -0.20))
-	if is_flyer:
-		cam.fov = 29.0
-		_frame_mount_macro(ctx, mc, chest_br.lerp(pelv_br, 0.45) + Vector3(0.0, 0.34, 0.0), 4.35, 12.0)
-	else:
-		cam.fov = 28.0
-		_frame_mount_macro(ctx, mc, chest_br.lerp(pelv_br, 0.45) + Vector3(0.0, 0.36, 0.0), 3.65, 10.0)
+	var br_union: AABB = _compute_world_visual_aabb(mc)
+	_lock_camera_from_aabb(ctx, mc, br_union, 8.0, 1.15, 16.0 / 9.0, 15.5, false, 26.0)
 	var br_img: Image = await _capture_vp(vp, 2)
 	if br_img.get_format() != Image.FORMAT_RGBA8:
 		br_img.convert(Image.FORMAT_RGBA8)
@@ -1769,14 +1801,11 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				ap_quad.pause()
 			if sk_quad != null:
 				sk_quad.force_update_all_bone_transforms()
-			var chest_q0: Vector3 = _bone_world_pos(mc_quad, "Chest", Vector3(0.0, 0.92, 0.15))
-			var pelv_q0: Vector3 = _bone_world_pos(mc_quad, "Pelvis", Vector3(0.0, 0.90, -0.25))
-			var macro_q_focus: Vector3 = chest_q0.lerp(pelv_q0, 0.45) - Vector3(0.0, 0.08, 0.0)
 			var backdrop_qa: RoyalStageBackdrop = ctx_quad.get("backdrop", null) as RoyalStageBackdrop
-			cam_quad.fov = 28.0
-			_frame_mount_macro(ctx_quad, mc_quad, macro_q_focus, 3.10, 4.0)
-			var qlock_br_xform: Transform3D = cam_quad.global_transform
-			var qlock_br_fov: float = cam_quad.fov
+			var br_anim_union: AABB = _compute_world_visual_aabb(mc_quad)
+			var qlock_br: Dictionary = _lock_camera_from_aabb(ctx_quad, mc_quad, br_anim_union, 8.0, 1.15, 16.0 / 9.0, 15.5, false, 26.0)
+			var qlock_br_xform: Transform3D = qlock_br["transform"] as Transform3D
+			var qlock_br_fov: float = float(qlock_br["fov"])
 
 			var quad_dir: String = abs_out_dir.path_join("video_frames").path_join("%s_%s_quad" % [mid, cname])
 			DirAccess.make_dir_recursive_absolute(quad_dir)
@@ -1814,12 +1843,12 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_bl["dist"]), float(qlock_bl["center_y"]), 145.0)
 				await process_frame
 				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 1)
-				# BR: Macro Underbelly/Girth/Wings Close-Up
+				# BR: Full Combined Mount + Rider Crown-to-Hoof Framing
 				anchor_quad.rotation_degrees = Vector3(0.0, 245.0, 0.0)
 				cam_quad.global_transform = qlock_br_xform
 				cam_quad.fov = qlock_br_fov
 				if backdrop_qa != null:
-					backdrop_qa.update_camera_framing(cam_quad, 3.10, macro_q_focus.y, 145.0)
+					backdrop_qa.update_camera_framing(cam_quad, float(qlock_br["dist"]), float(qlock_br["center_y"]), 145.0)
 				await process_frame
 				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 1, 1)
 				_draw_quad_dividers(quad_img)

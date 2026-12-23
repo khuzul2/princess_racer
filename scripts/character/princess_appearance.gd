@@ -148,7 +148,8 @@ func apply_body_proportions(
 	height_m: float = CANONICAL_HEIGHT_M,
 	stocky_slender: float = 0.0,
 	muscle_mass: float = 0.0,
-	fat_mass: float = 0.0
+	fat_mass: float = 0.0,
+	inseam_ratio: float = 0.0
 ) -> void:
 	if _skeleton == null or _rig_root == null:
 		return
@@ -157,6 +158,7 @@ func apply_body_proportions(
 	var s: float = clampf(stocky_slender, -1.0, 1.0)
 	var m: float = clampf(muscle_mass, 0.0, 1.0)
 	var f: float = clampf(fat_mass, 0.0, 1.0)
+	var inseam: float = clampf(inseam_ratio, -1.0, 1.0)
 
 	# 1. Orthogonal macro BlendShapes
 	set_morph("Body_Muscle_Mass", m)
@@ -166,9 +168,9 @@ func apply_body_proportions(
 	set_morph("Height_Short", clampf((CANONICAL_HEIGHT_M - h) / 0.15, 0.0, 1.0))
 	set_morph("Height_Tall", clampf((h - CANONICAL_HEIGHT_M) / 0.15, 0.0, 1.0))
 
-	# 2. Constant-Height Skeletal Proportion Solver
-	var leg_factor: float = 1.0 - 0.095 * s
-	var arm_factor: float = 1.0 - 0.090 * s
+	# 2. Constant-Height Skeletal Proportion Solver (inseam_ratio adjusts pure leg/torso ratio with 0 width bleed)
+	var leg_factor: float = clampf(1.0 - 0.095 * s + 0.095 * inseam, 0.84, 1.16)
+	var arm_factor: float = clampf(1.0 - 0.090 * s + 0.040 * inseam, 0.85, 1.14)
 	var leg_span0: float = maxf(0.1, _hips_y0 - _foot_y0)
 	var torso_span0: float = maxf(0.1, _head_y0 - _hips_y0)
 	var delta_hips_y: float = (leg_factor - 1.0) * leg_span0
@@ -256,7 +258,8 @@ func apply_profile(profile: PrincessProfile) -> void:
 		profile.height_meters,
 		profile.stocky_slender,
 		profile.muscle_mass,
-		profile.fat_mass
+		profile.fat_mass,
+		profile.inseam_ratio
 	)
 
 

@@ -115,7 +115,6 @@ var sim_time: float = 0.0
 var _img: Image = null
 var lattice_tex: ImageTexture = null
 var _last_mass_density: float = -1.0
-var active_hem_v_max: float = 1.0
 
 # Bound shader materials (base + outline next_pass)
 var bound_materials: Array[ShaderMaterial] = []
@@ -958,9 +957,8 @@ func step_xpbd(
 	last_dat_truncations = 0
 	var sub_dt: float = dt / float(substeps)
 	var inv_sub_dt: float = 1.0 / sub_dt
-	var hem_crop_scale: float = clampf(active_hem_v_max, 0.20, 1.0)
 	var stretch_c: float = 0.000010
-	var bend_c: float = float(mp.get("bend_compliance", 0.018)) * lerpf(0.48, 1.0, hem_crop_scale)
+	var bend_c: float = float(mp.get("bend_compliance", 0.018))
 	if use_planar_dat:
 		# Keep macroscopic physical bending stiffness invariant across grid resolution (nv) and substep count!
 		var res_scale: float = pow(11.0 / float(maxi(8, nv - 1)), 2.2)
@@ -971,8 +969,8 @@ func step_xpbd(
 	var grav_scale: float = float(mp.get("gravity_scale", 1.0))
 	var damp_rate: float = clampf(0.018 + float(mp.get("air_drag", 0.30)) * 0.065, 0.016, 0.070)
 	var damp_fac: float = exp(-damp_rate * sub_dt * 60.0)
-	var drag_c: float = float(mp.get("drag_coeff", 1.42)) * lerpf(0.42, 1.0, hem_crop_scale)
-	var lift_c: float = float(mp.get("lift_coeff", 1.15)) * lerpf(0.45, 1.0, hem_crop_scale)
+	var drag_c: float = float(mp.get("drag_coeff", 1.42))
+	var lift_c: float = float(mp.get("lift_coeff", 1.15))
 	var tang_c: float = 0.22
 	var wave_k: float = float(mp.get("wave_k", 8.4))
 	var wave_om: float = float(mp.get("wave_omega", 14.2))

@@ -1120,9 +1120,9 @@ def build_avian_4tier_wings(attach_r: Vector, wingspan: float, mat_wing, n_rem_o
         # V6 #880 (G27b): Physically welded scapular wing root (0 +0.080 air gap!) arching smoothly UP & OUT over saddle flaps (G23 tack=0!)
         sh = Vector((attach_r.x * sgn, attach_r.y, attach_r.z))
         p0 = sh
-        p1 = sh + Vector((0.36 * sgn, -0.10, 0.44)) * scale_w
-        p2 = sh + Vector((0.42 * sgn, -0.44, 0.40)) * scale_w
-        p3 = sh + Vector((0.36 * sgn, -1.12, 0.14)) * scale_w
+        p1 = sh + Vector((0.50 * sgn, -0.18, 0.50)) * scale_w
+        p2 = sh + Vector((0.54 * sgn, -0.52, 0.46)) * scale_w
+        p3 = sh + Vector((0.44 * sgn, -1.18, 0.18)) * scale_w
         wing_nrm = Vector((0.94 * sgn, 0.12, 0.30)).normalized()
         trail_base = Vector((0.26 * sgn, -0.74, -0.62)).normalized()
         apex_flow = Vector((0.18 * sgn, -0.95, -0.22)).normalized()
@@ -1159,14 +1159,14 @@ def build_avian_4tier_wings(attach_r: Vector, wingspan: float, mat_wing, n_rem_o
             fd = feather_flow_dir(ut)
             lt = leading_tangent(ut)
             n_loc = (wing_nrm - lt * wing_nrm.dot(lt)).normalized()
-            # Keep ring k=0 (ut=0.0) welded <= 52mm to WingShoulder_L/R (G27 >= 10 verts!), flare Dorsal-Scapular Wing-Boss on ut=0.06..0.28!
+            # R5: Tapered Feathered Scapular Wing-Boss (ut=0.0..0.32 -> 0 bare broomstick pipes!) + welded root cuff (G27b!)
             if k == 0:
-                boss_flare = 0.72
+                boss_flare = 1.05
             else:
-                boss_flare = 1.0 + 0.44 * math.sin(min(1.0, ut / 0.28) * math.pi)
-            wrist_camber = 1.0 + 0.14 * math.exp(-((ut - 0.54) / 0.14) ** 2)
-            chord_w = 0.052 * scale_w * (1.0 - 0.70 * ut) * boss_flare * wrist_camber
-            thick_n = 0.024 * scale_w * (1.0 - 0.72 * ut) * boss_flare * wrist_camber
+                boss_flare = 1.0 + 0.68 * math.sin(min(1.0, ut / 0.32) * math.pi)
+            wrist_camber = 1.0 + 0.16 * math.exp(-((ut - 0.54) / 0.14) ** 2)
+            chord_w = 0.068 * scale_w * (1.0 - 0.68 * ut) * boss_flare * wrist_camber
+            thick_n = 0.030 * scale_w * (1.0 - 0.70 * ut) * boss_flare * wrist_camber
             ring_vs = []
             for j in range(n_cuff):
                 ang = (2.0 * math.pi * j) / float(n_cuff)
@@ -1205,9 +1205,45 @@ def build_avian_4tier_wings(attach_r: Vector, wingspan: float, mat_wing, n_rem_o
                 for l in fc.loops:
                     l[uv].uv = uv_cap
 
-        # ROW 4: S-Curved Aerodynamic Remiges (n_st=5 silky curved feathers, flen*=0.90, >58% overlap!)
+        # R5: 2-chord-station continuous inner covert/patagium core (uc=0.08..0.90, max edge <= 0.34m < 0.58m G28c, 0 ribcage hits!)
+        core_le, core_mid, core_tr = [], [], []
+        core_ble, core_bmid, core_btr = [], [], []
+        n_core = 6
+        for ic in range(n_core):
+            uc = 0.08 + (ic / float(n_core - 1)) * 0.82
+            c_le_p = eval_cubic(p0, p1, p2, p3, uc)
+            fd_c = feather_flow_dir(uc)
+            core_len = (0.30 + 0.24 * math.sin(uc * math.pi * 0.85)) * scale_w * 0.90
+            v_tl = bm.verts.new(c_le_p + fd_c * (0.05 * scale_w) + wing_nrm * (0.008 * scale_w))
+            v_tm = bm.verts.new(c_le_p + fd_c * (core_len * 0.52) + wing_nrm * (0.007 * scale_w))
+            v_tt = bm.verts.new(c_le_p + fd_c * core_len + wing_nrm * (0.005 * scale_w))
+            v_bl = bm.verts.new(c_le_p + fd_c * (0.05 * scale_w) - wing_nrm * (0.008 * scale_w))
+            v_bm = bm.verts.new(c_le_p + fd_c * (core_len * 0.52) - wing_nrm * (0.007 * scale_w))
+            v_bt = bm.verts.new(c_le_p + fd_c * core_len - wing_nrm * (0.005 * scale_w))
+            for vv, v_v in ((v_tl, 0.08), (v_bl, 0.08), (v_tm, 0.26), (v_bm, 0.26), (v_tt, 0.45), (v_bt, 0.45)):
+                u_map[vv] = uc
+                v_map[vv] = v_v
+                alpha_map[vv] = 0.0
+            core_le.append(v_tl); core_mid.append(v_tm); core_tr.append(v_tt)
+            core_ble.append(v_bl); core_bmid.append(v_bm); core_btr.append(v_bt)
+        for ic in range(n_core - 1):
+            ua_c = min(0.98, max(0.02, 0.08 + (ic / float(n_core - 1)) * 0.82))
+            ub_c = min(0.98, max(0.02, 0.08 + ((ic + 1) / float(n_core - 1)) * 0.82))
+            for r0_t, r1_t, r0_b, r1_b, v0_u, v1_u in (
+                (core_le, core_mid, core_ble, core_bmid, 0.92, 0.74),
+                (core_mid, core_tr, core_bmid, core_btr, 0.74, 0.55),
+            ):
+                ft_c = bm.faces.new((r0_t[ic], r0_t[ic + 1], r1_t[ic + 1], r1_t[ic]))
+                fb_c = bm.faces.new((r0_b[ic], r1_b[ic], r1_b[ic + 1], r0_b[ic + 1]))
+                ft_c.smooth = True; fb_c.smooth = True
+                for l, uvp in zip(ft_c.loops, [(ua_c, v0_u), (ub_c, v0_u), (ub_c, v1_u), (ua_c, v1_u)]):
+                    l[uv].uv = uvp
+                for l, uvp in zip(fb_c.loops, [(ua_c, v0_u), (ua_c, v1_u), (ub_c, v1_u), (ub_c, v0_u)]):
+                    l[uv].uv = uvp
+
+        # ROW 4: R5 1.70x Wider Shingled S-Curved Aerodynamic Remiges (0 Venetian-blind sky gaps!)
         n_rem = n_rem_override
-        w_rem_boost = 1.18 if n_rem < 20 else 1.0
+        w_rem_boost = (1.18 if n_rem < 20 else 1.0) * 1.65
         for i in range(n_rem):
             u_t = i / float(n_rem - 1)
             le_pt = eval_cubic(p0, p1, p2, p3, u_t)
@@ -1238,7 +1274,7 @@ def build_avian_4tier_wings(attach_r: Vector, wingspan: float, mat_wing, n_rem_o
             le_pt = eval_cubic(p0, p1, p2, p3, u_t)
             f_dir = feather_flow_dir(u_t)
             flen = (0.30 + 0.22 * math.sin(u_t * math.pi * 0.85)) * scale_w * 0.90
-            w_cov = 0.162 * scale_w * (1.0 - 0.42 * (u_t ** 1.4))
+            w_cov = 0.255 * scale_w * (1.0 - 0.38 * (u_t ** 1.4))
             for side_n, n_off, n_st_gc in ((1.0, 0.015, 4), (-1.0, -0.013, 3)):
                 root = le_pt + f_dir * ((0.050 + 0.020 * u_t) * scale_w) + wing_nrm * (n_off * scale_w)
                 mid_c = root + f_dir * (flen * 0.52) + wing_nrm * (0.014 * side_n * scale_w)
@@ -1270,7 +1306,7 @@ def build_avian_4tier_wings(attach_r: Vector, wingspan: float, mat_wing, n_rem_o
                 le_pt = eval_cubic(p0, p1, p2, p3, u_t)
                 f_dir = feather_flow_dir(u_t)
                 flen = len_b * scale_w * 0.90 * (0.82 + 0.42 * math.sin(u_t * math.pi * 0.9))
-                w_cov = 0.148 * scale_w * (1.0 - 0.46 * (u_t ** 1.35))
+                w_cov = 0.235 * scale_w * (1.0 - 0.42 * (u_t ** 1.35))
                 for side_n, n_st_c in ((1.0, n_st_d), (-1.0, 3)):
                     root = le_pt + f_dir * (back_off * scale_w) + wing_nrm * (n_off_b * side_n * scale_w)
                     mid_c = root + f_dir * (flen * 0.5) + wing_nrm * (0.011 * side_n * scale_w)
@@ -1468,8 +1504,8 @@ def build_draconic_d1_wings(attach_r: Vector, flank_rear_r: Vector, wingspan: fl
         sh = Vector((attach_r.x * sgn, attach_r.y, attach_r.z))
         flank_end = Vector((flank_rear_r.x * sgn, flank_rear_r.y, flank_rear_r.z))
 
-        el = sh + Vector((hs * 0.28 * sgn, -0.16, 0.16))
-        wr = el + Vector((hs * 0.30 * sgn, 0.24, 0.22))
+        el = sh + Vector((hs * 0.28 * sgn, -0.10, 0.34))
+        wr = el + Vector((hs * 0.30 * sgn, 0.26, 0.28))
         d_tips = [
             wr + Vector((hs * 0.44 * sgn, -0.28, 0.06)),
             wr + Vector((hs * 0.28 * sgn, -0.98, -0.06)),
@@ -1554,11 +1590,11 @@ def build_draconic_d1_wings(attach_r: Vector, flank_rear_r: Vector, wingspan: fl
                               ring_weight_fn=lambda _t, _b2=b2: {_b2: 1.0}, outline_a=0.55)
 
         # 4. V6 #255 Stitched Un-Crossed 5-Panel Patagium (ZERO bowtie X-crossing, n_span=7 -> all edges <= 0.56m G28c & Sky LOD1 <= 4500!)
-        # Panels 3-5: Deep parabolic scalloped Dactylopatagia between arched Digits 1..4 (scallop_depth=0.48)
+        # Panels 3-5: R5 0.11 tip-to-tip continuous scalloped Dactylopatagia between Digits 1..4 (0 bare finger sticks / sky slits!)
         n_sp_d = 6
-        add_scalloped_membrane_web(digit_curves[0], digit_curves[1], digit_w_fns[0], digit_w_fns[1], 0.48, 0.96, 0.72, n_span=n_sp_d)
-        add_scalloped_membrane_web(digit_curves[1], digit_curves[2], digit_w_fns[1], digit_w_fns[2], 0.50, 0.72, 0.48, n_span=n_sp_d)
-        add_scalloped_membrane_web(digit_curves[2], digit_curves[3], digit_w_fns[2], digit_w_fns[3], 0.48, 0.48, 0.24, n_span=n_sp_d)
+        add_scalloped_membrane_web(digit_curves[0], digit_curves[1], digit_w_fns[0], digit_w_fns[1], 0.11, 0.96, 0.72, n_span=n_sp_d)
+        add_scalloped_membrane_web(digit_curves[1], digit_curves[2], digit_w_fns[1], digit_w_fns[2], 0.11, 0.72, 0.48, n_span=n_sp_d)
+        add_scalloped_membrane_web(digit_curves[2], digit_curves[3], digit_w_fns[2], digit_w_fns[3], 0.11, 0.48, 0.24, n_span=n_sp_d)
 
         # Panel 2 (Plagiopatagium): ONE SINGLE UN-CROSSED 13-station quad grid with ZERO ELBOW GAP (scallop_depth=0.10!)
         # outer_plagio = sh_embed -> humerus -> elbow -> forearm -> wrist -> Digit 4 tip (13 stations)
@@ -1928,12 +1964,12 @@ def _build_griffin_gb1_3d_beak(lm: dict, mats: dict):
 
     bm.verts.ensure_lookup_table()
     half_vert_start = len(bm.verts)
-    # 4. V6 #638: Watertight Dark-Crimson Rear Pharynx / Oral-Hinge Pouch (y_cere-0.065..y_cere+0.08, Head: 0.5 / Jaw: 0.5 -> ZERO sky through open beak!)
+    # 4. R5: Opaque Watertight Dark-Crimson Rear Oral Wall (y_cere-0.088..y_cere+0.068, stays inside closed lo_st at 0 deg TL, blocks 100% green BG at -20 deg TR!)
     phx_st = [
-        (y_cere - 0.065, z_mid + 0.018, z_mid - 0.026, 0.034),
-        (y_cere - 0.025, z_mid + 0.014, z_mid - 0.024, 0.031),
-        (y_cere + 0.025, z_mid + 0.008, z_mid - 0.022, 0.026),
-        (y_cere + 0.080, z_mid + 0.000, z_mid - 0.018, 0.018),
+        (y_cere - 0.088, z_mid + 0.022, z_mid - 0.032, 0.032),
+        (y_cere - 0.035, z_mid + 0.018, z_mid - 0.030, 0.030),
+        (y_cere + 0.018, z_mid + 0.010, z_mid - 0.026, 0.025),
+        (y_cere + 0.068, z_mid + 0.001, z_mid - 0.020, 0.018),
     ]
     _add_beak_shell(phx_st, u_val=0.50, mat_idx=1)
 
@@ -2101,12 +2137,12 @@ def _build_draconic_dm1_jaw_and_fangs(spec: dict, body_obj, lm: dict, mats: dict
                   [0.020, 0.014, 0.008, 0.0025], 8, 0.56, 0.68)
         _tag_new_faces(fc0, 2)
 
-    # V6 #863: Hero 24mm x 8mm bright warm-ivory conical anime canines (tucked medial x_mul=0.48 so 0 deg closed TL stays clean, -20 deg open TR pops!)
+    # R5: Bold protruding conical ivory anime canines (6/side = 3 upper + 3 lower -> unmistakable in -20 deg open TR!)
     fc0 = len(bm_m.faces)
     upper_fang_cfg = (
-        (0.76, 0.022, -0.0040, 0.0085, 0.48),
-        (0.54, 0.018, -0.0010, 0.0072, 0.48),
-        (0.34, 0.015,  0.0010, 0.0062, 0.48),
+        (0.78, 0.024, -0.0150, 0.0110, 0.58),
+        (0.56, 0.020, -0.0110, 0.0092, 0.56),
+        (0.36, 0.016, -0.0080, 0.0078, 0.54),
     )
     for sgn in (1.0, -1.0):
         for (tf, f_top, f_bot, f_rad, x_mul) in upper_fang_cfg:
@@ -2121,12 +2157,12 @@ def _build_draconic_dm1_jaw_and_fangs(spec: dict, body_obj, lm: dict, mats: dict
     bm_m.verts.ensure_lookup_table()
     acc_jaw_start = len(bm_m.verts)
 
-    # Lower 24mm x 8mm curved warm-ivory hero anime canines (mat_mount_teeth, Jaw: 100%) — tucked medial inside closed 0 deg mouth!
+    # Lower bold protruding conical warm-ivory hero anime canines (mat_mount_teeth, Jaw: 100%)
     fc0 = len(bm_m.faces)
     lower_fang_cfg = (
-        (0.68, -0.024,  0.0015, 0.0080, 0.46),
-        (0.46, -0.020, -0.0005, 0.0068, 0.46),
-        (0.28, -0.018, -0.0020, 0.0058, 0.46),
+        (0.70, -0.026,  0.0125, 0.0102, 0.54),
+        (0.48, -0.022,  0.0095, 0.0086, 0.52),
+        (0.28, -0.018,  0.0065, 0.0072, 0.50),
     )
     for sgn in (1.0, -1.0):
         for (tf, f_bot, f_top, f_rad, x_mul) in lower_fang_cfg:
@@ -2289,15 +2325,25 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
                         nh_w = cn_w.normalized() if (cn_w is not None and cn_w.length > 1e-4) else Vector((1.0, 0.0, 0.0))
                         attach_r = cl_w - nh_w * 0.018
                         attach_r.x = max(0.05, abs(attach_r.x))
-                wings_obj, wing_r_j = build_avian_4tier_wings(attach_r, spec["wingspan"], mats["mat_mount_wings"], n_rem_override=14)
+                wings_obj, wing_r_j = build_avian_4tier_wings(attach_r, spec["wingspan"], mats["mat_mount_wings"], n_rem_override=12)
+                # R5-9 (G23 anim_idle@f0 wing vs body=0 on Griffin): clear inner wing covert outward/upward from upper ribcage!
+                sh_r_g = wing_r_j["shoulder"]
+                sh_l_g = Vector((-sh_r_g.x, sh_r_g.y, sh_r_g.z))
+                for wv in wings_obj.data.vertices:
+                    if (wv.co - sh_r_g).length <= 0.095 or (wv.co - sh_l_g).length <= 0.095:
+                        continue
+                    if abs(wv.co.x) > 0.24 and wv.co.y > landmarks["chest"].y - 0.18:
+                        sgn_g = 1.0 if wv.co.x >= 0.0 else -1.0
+                        wv.co += Vector((sgn_g * 0.034, 0.0, 0.034))
+                wings_obj.data.update()
                 landmarks["wing_r"] = wing_r_j
             else:
                 if fam == "wyvern_biped":
-                    attach_r = Vector((landmarks["chest_w"] * 0.78, landmarks["chest"].y + 0.02, landmarks["chest"].z + 0.04))
-                    flank_rear_r = Vector((landmarks["chest_w"] * 0.72, landmarks["chest"].y - 0.28, landmarks["chest"].z - 0.06))
+                    attach_r = Vector((landmarks["chest_w"] * 0.80, landmarks["chest"].y + 0.02, landmarks["chest"].z + 0.15))
+                    flank_rear_r = Vector((landmarks["chest_w"] * 0.74, landmarks["chest"].y - 0.36, landmarks["chest"].z + 0.14))
                 else:
-                    attach_r = Vector((landmarks["chest_w"] * 0.78, landmarks["chest"].y - 0.08, landmarks["sad_top"] - 0.06))
-                    flank_rear_r = Vector((landmarks["hip_w"] * 0.74, landmarks["pelvis"].y + 0.06, landmarks["belly_z"] + (landmarks["sad_top"] - landmarks["belly_z"]) * 0.45))
+                    attach_r = Vector((landmarks["chest_w"] * 0.84, landmarks["chest"].y - 0.08, landmarks["sad_top"] + 0.13))
+                    flank_rear_r = Vector((landmarks["hip_w"] * 0.78, landmarks["pelvis"].y - 0.06, landmarks["sad_top"] + 0.08))
                 hit_w, _, _, _ = wb_bvh.ray_cast(Vector((attach_r.x + 0.60, attach_r.y, attach_r.z)), Vector((-1.0, 0.0, 0.0)), 1.00)
                 if hit_w is not None and hit_w.x > 0.04:
                     attach_r = Vector((max(0.06, hit_w.x - 0.015), hit_w.y, hit_w.z))
@@ -2312,6 +2358,16 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
                     mats["mat_mount_body"], mats["mat_mount_wings"], mats["mat_mount_accents"],
                     body_obj=body_obj,
                 )
+                # R5-13 (G23 body=0 + G23 rider=0 + G28c<=0.58m): ONLY nudge wing verts within 12cm of body (NEVER teleport outer wingtip 2.5m!)
+                if fam == "dragon_hexapod":
+                    sh_r_d = wing_r_j["shoulder"]
+                    sh_l_d = Vector((-sh_r_d.x, sh_r_d.y, sh_r_d.z))
+                    for wv in wings_obj.data.vertices:
+                        if min((wv.co - sh_r_d).length, (wv.co - sh_l_d).length) > 0.095:
+                            cl_d, cn_d, _, d_cd = wb_bvh.find_nearest(wv.co)
+                            if cl_d is not None and cn_d is not None and d_cd < 0.12 and (wv.co - cl_d).dot(cn_d.normalized()) < 0.022:
+                                wv.co = cl_d + cn_d.normalized() * 0.028
+                    wings_obj.data.update()
                 landmarks["wing_r"] = wing_r_j
                 landmarks["wing_weight_records"] = w_recs
         return body_obj, wings_obj, extra_acc_obj, landmarks
@@ -2579,7 +2635,7 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
     cad.clean_mesh_geometry(body_obj)
     if spec["domain"] == "sky":
         if spec["wing_type"] == "avian":
-            body_final_cap = min(spec["body_budget_pre"], 1080 if fam == "chimera_griffin" else (680 if fam == "equine_alicorn" else 620))
+            body_final_cap = min(spec["body_budget_pre"], 950 if fam == "chimera_griffin" else (680 if fam == "equine_alicorn" else 620))
         else:
             body_final_cap = min(spec["body_budget_pre"], 1620 if fam == "dragon_hexapod" else 2550)
     elif fam == "cervid_kirin":
@@ -2618,7 +2674,7 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
         if spec["wing_type"] == "avian":
             # V6 #880 (G27b): Physically weld WingShoulder_L/R & feathered wing-boss -18mm DIRECTLY INTO dorsal-lateral scapula (0 floating air gap!)
             z_wing_off = -0.045 if fam in ("equine_pegasus", "equine_alicorn") else -0.055
-            y_w_off = 0.06 if fam == "equine_alicorn" else 0.02
+            y_w_off = -0.04 if fam in ("equine_alicorn", "equine_pegasus") else 0.02
             attach_r = Vector((max(0.14, landmarks["chest_w"] * 0.75), landmarks["chest"].y + y_w_off, landmarks["sad_top"] + z_wing_off))
             bm_wb = bmesh.new()
             bm_wb.from_mesh(body_obj.data)
@@ -2634,18 +2690,51 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
                     nh_w = cn_w.normalized() if (cn_w is not None and cn_w.length > 1e-4) else Vector((1.0, 0.0, 0.0))
                     attach_r = cl_w - nh_w * 0.018
                     attach_r.x = max(0.05, abs(attach_r.x))
-            n_rem_ov = 10 if fam == "equine_alicorn" else (11 if fam == "equine_pegasus" else 14)
+            n_rem_ov = 9 if fam == "equine_alicorn" else (10 if fam == "equine_pegasus" else 12)
             wings_obj, wing_r_j = build_avian_4tier_wings(attach_r, spec["wingspan"], mats["mat_mount_wings"], n_rem_override=n_rem_ov)
-            # Keep wing-root cuff (<= 90mm of WingShoulder_L/R) physically welded into scapula; push ONLY outer wing verts >= +16mm outside ribs!
+            # Keep wing-root cuff (<= 90mm of WingShoulder_L/R) physically welded into scapula; push ALL outer wing verts >= +18mm outside body/neck!
             sh_r_w = wing_r_j["shoulder"]
             sh_l_w = Vector((-sh_r_w.x, sh_r_w.y, sh_r_w.z))
-            for wv in wings_obj.data.vertices:
-                if (wv.co - sh_r_w).length <= 0.090 or (wv.co - sh_l_w).length <= 0.090:
-                    continue
-                if abs(wv.co.x) > 0.08 and wv.co.y < landmarks["chest"].y + 0.18:
-                    cl_w, cn_w, _, _ = wb_bvh.find_nearest(wv.co)
-                    if cl_w is not None and (wv.co - cl_w).dot(cn_w) < 0.016:
-                        wv.co = cl_w + cn_w * 0.018
+            sad_y_w = (landmarks["pelvis"].y + landmarks["chest"].y) * 0.50
+            sad_z_w = landmarks["sad_top"]
+            for _wb_p in range(3):
+                for wv in wings_obj.data.vertices:
+                    if (wv.co - sh_r_w).length <= 0.095 or (wv.co - sh_l_w).length <= 0.095:
+                        continue
+                    if abs(wv.co.x) > 0.06:
+                        cl_w, cn_w, _, _ = wb_bvh.find_nearest(wv.co)
+                        if cl_w is not None and (wv.co - cl_w).dot(cn_w) < 0.018:
+                            wv.co = cl_w + cn_w * 0.022
+            if fam in ("equine_alicorn", "equine_pegasus"):
+                # R5-14 (G23 anim_move_fast@f0 Pegasus neck=0 + Alicorn anim_move_fast@f1 rider=0 & anim_signature@f1 tack=0):
+                for wv in wings_obj.data.vertices:
+                    d_sh_w = min((wv.co - sh_r_w).length, (wv.co - sh_l_w).length)
+                    if d_sh_w <= 0.095:
+                        continue
+                    t_ramp = min(1.0, (d_sh_w - 0.095) / 0.22)
+                    ax_w = abs(wv.co.x)
+                    sgn_w = 1.0 if wv.co.x >= 0.0 else -1.0
+                    if fam == "equine_pegasus":
+                        # Smoothly sweep entire Pegasus wing -9cm aft & +6cm outward from neck during anim_move_fast@f0!
+                        wv.co.x += sgn_w * 0.065 * t_ramp
+                        wv.co.y -= 0.095 * t_ramp
+                        if ax_w < 0.46 and (sad_y_w - 0.34) <= wv.co.y <= (sad_y_w + 0.42) and wv.co.z < sad_z_w + 0.38:
+                            wv.co.x = sgn_w * max(abs(wv.co.x), 0.46 * t_ramp + ax_w * (1.0 - t_ramp))
+                    else:
+                        # Smoothly sweep entire Alicorn wing +6.8cm outward, -7.8cm aft & +7.8cm up (clears rider & tack on ALL 96 frames, max edge <= 0.572m!)
+                        wv.co.x += sgn_w * 0.068 * t_ramp
+                        wv.co.y -= 0.078 * t_ramp
+                        wv.co.z += 0.078 * t_ramp
+                        if abs(wv.co.x) < 0.49 and (sad_y_w - 0.34) <= wv.co.y <= (sad_y_w + 0.54) and wv.co.z < sad_z_w + 0.60:
+                            wv.co.x = sgn_w * max(abs(wv.co.x), 0.49 * t_ramp + ax_w * (1.0 - t_ramp))
+            elif fam == "chimera_griffin":
+                # R5-8 (G23 anim_idle@f0 wing vs body=0): gently clear inner wing covert outward/upward from upper ribcage!
+                for wv in wings_obj.data.vertices:
+                    if (wv.co - sh_r_w).length <= 0.095 or (wv.co - sh_l_w).length <= 0.095:
+                        continue
+                    if abs(wv.co.x) > 0.24 and wv.co.y > landmarks["chest"].y - 0.18:
+                        sgn_g = 1.0 if wv.co.x >= 0.0 else -1.0
+                        wv.co += Vector((sgn_g * 0.028, 0.0, 0.028))
             wings_obj.data.update()
             landmarks["wing_r"] = wing_r_j
         else:
@@ -2657,10 +2746,10 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
             if fam == "wyvern_biped":
                 sh_ref = bw["FrontLeg.R"][0] if "FrontLeg.R" in bw else Vector((landmarks["chest_w"] * 0.72, landmarks["chest"].y, landmarks["chest"].z))
                 attach_r = Vector((max(0.16, abs(sh_ref.x)), sh_ref.y, sh_ref.z))
-                flank_rear_r = Vector((landmarks["chest_w"] * 0.65, landmarks["chest"].y - 0.24, landmarks["chest"].z - 0.04))
+                flank_rear_r = Vector((landmarks["chest_w"] * 0.65, landmarks["chest"].y - 0.34, landmarks["chest"].z - 0.16))
             else:
-                attach_r = Vector((landmarks["chest_w"] * 0.72, landmarks["chest"].y - 0.10, landmarks["sad_top"] - 0.06))
-                flank_rear_r = Vector((landmarks["hip_w"] * 0.68, landmarks["pelvis"].y + 0.06, landmarks["belly_z"] + (landmarks["sad_top"] - landmarks["belly_z"]) * 0.45))
+                attach_r = Vector((landmarks["chest_w"] * 0.72, landmarks["chest"].y - 0.02, landmarks["sad_top"] - 0.06))
+                flank_rear_r = Vector((landmarks["hip_w"] * 0.68, landmarks["pelvis"].y - 0.12, landmarks["belly_z"] + (landmarks["sad_top"] - landmarks["belly_z"]) * 0.18))
             hit_w, _, _, _ = wb_bvh.ray_cast(Vector((attach_r.x + 0.55, attach_r.y, attach_r.z)), Vector((-1.0, 0.0, 0.0)), 0.90)
             if hit_w is not None and hit_w.x > 0.05:
                 attach_r = Vector((max(0.06, hit_w.x - 0.015), hit_w.y, hit_w.z))
@@ -2669,6 +2758,18 @@ def build_species_body_and_wings(spec: dict, seed_dir: str, mats: dict):
                 mats["mat_mount_body"], mats["mat_mount_wings"], mats["mat_mount_accents"],
                 body_obj=body_obj,
             )
+            # R5-8 (G23 wing vs rider=0): lift draconic inner membrane across FULL inner span |x| in [0.16..1.18] above rider splayed knees!
+            sh_r_d = wing_r_j["shoulder"]
+            sh_l_d = Vector((-sh_r_d.x, sh_r_d.y, sh_r_d.z))
+            sad_frac_d = 0.64 if fam == "dragon_hexapod" else 0.58
+            sad_y_d = landmarks["pelvis"].y + (landmarks["chest"].y - landmarks["pelvis"].y) * sad_frac_d
+            sad_z_d = landmarks["sad_top"]
+            for wv in wings_obj.data.vertices:
+                if (wv.co - sh_r_d).length <= 0.095 or (wv.co - sh_l_d).length <= 0.095:
+                    continue
+                if 0.16 <= abs(wv.co.x) <= 1.18 and (sad_y_d - 0.45) <= wv.co.y <= (sad_y_d + 0.45) and wv.co.z < sad_z_d + 0.24:
+                    wv.co.z = sad_z_d + 0.24
+            wings_obj.data.update()
             landmarks["wing_r"] = wing_r_j
             landmarks["wing_weight_records"] = w_recs
 
@@ -3459,9 +3560,9 @@ def build_accents_mesh(spec: dict, lm: dict, mats: dict, extra_acc_obj=None):
                     _add_tube(bm, uv, [t0, t1, t2], [0.024, 0.014, 0.004], 5, 0.04, 0.16)
     # Note: Kirin tube wire whiskers removed (Whisker_L/R_01..03 skeleton bones retained for >= 68 bones!)
 
-    # Single closed, X=0 symmetrical, flush-sculpted 3D feline rhinarium nose pad on mount_lion (0 protruding wart!)
+    # Single closed, X=0 symmetrical, flush-wrapped 3D feline rhinarium nose pad on mount_lion (tucked -6mm into nose_tip -> 0 floating speck!)
     if spec["family"] == "feline_lion":
-        np_c = lm["nose_tip"] + Vector((0.0, 0.002, 0.002))
+        np_c = lm["nose_tip"] + Vector((0.0, -0.006, 0.000))
         rh_stations = [
             (np_c + Vector((0.0, 0.002, 0.015)), 0.028, 0.005),
             (np_c + Vector((0.0, 0.005, 0.005)), 0.024, 0.006),
@@ -3523,7 +3624,12 @@ def build_eyes_and_eyelids(spec: dict, lm: dict, mats: dict, arm_obj, body_obj=N
     uv_l = bm_l.loops.layers.uv.new("UVMap")
     v_bmap = {}
 
-    eye_r = lm["eye_r"]
+    eye_r = lm["eye_r"].copy()
+    if spec["family"] == "dragon_hexapod":
+        # R5: Raise Dragon eye socket +42mm higher into sculpted upper supraorbital brow socket (well above lip margin!)
+        eye_r.z += 0.042
+        lm["eye_r"] = eye_r.copy()
+        lm["eye_l"] = Vector((-eye_r.x, eye_r.y, eye_r.z))
     eye_norm_r = lm["eye_norm_r"]
     eye_horiz_r = lm.get("eye_horiz_r", Vector((-0.30, 0.92, -0.24)).normalized())
     r_eye = lm.get("r_eye", max(0.026, lm["head_len"] * 0.088))
@@ -3555,11 +3661,11 @@ def build_eyes_and_eyelids(spec: dict, lm: dict, mats: dict, arm_obj, body_obj=N
                         max_proj_both = proj
         if max_proj_both > -90.0:
             if spec["family"] == "dragon_hexapod":
-                # V6 #1056: Proud visible glowing Dragon eye (-0.14*r_eye instead of -0.55*r_eye so brow overhang doesn't hide eye!)
-                sym_proud_off = max_proj_both - 0.14 * r_eye
+                # R5: Proud visible glowing Dragon eye (-0.08*r_eye in raised upper brow socket!)
+                sym_proud_off = max_proj_both - 0.08 * r_eye
             elif spec["family"] == "wyvern_biped":
-                # V6 #638: Recess Wyvern eyes -0.55*r_eye inward inside overhanging supraorbital brow crest (0 floating far-side eyeball!)
-                sym_proud_off = max_proj_both - 0.55 * r_eye
+                # R5: Exposed glowing golden supraorbital Wyvern eye (-0.18*r_eye instead of -0.55*r_eye!)
+                sym_proud_off = max_proj_both - 0.18 * r_eye
             elif spec["family"] == "feline_lion":
                 sym_proud_off = max_proj_both - 0.005
             else:
@@ -3792,14 +3898,20 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         belly_floor_z = lm.get("belly_z", 0.24) + 0.015
         is_draconic = spec["family"] in ("dragon_hexapod", "wyvern_biped")
 
-        # Pass 1: sample radial hit distance strictly along d_rad (prevents sideways normal crossing on sharp crests)
-        # On Griffin & Dragon the dorsal back dips steeply behind the withers: anchor c_y at ribcage vertical midpoint so r_hit never clamps above the dipped spine!
+        # Pass 1: R5 true per-slice ribcage vertical center c_y = (0, y, slice_mid_z) so full-width flaps/shabrack stay 100% outside barrel skin!
         z_c_patch = min(z_c, 0.52 * sad_z + 0.48 * belly_floor_z) if spec["family"] in ("chimera_griffin", "dragon_hexapod") else z_c
         r_grid = [[0.0] * na for _ in range(ny)]
         d_grid = [[None] * na for _ in range(ny)]
         n_grid = [[None] * na for _ in range(ny)]
+        slice_zc = []
         for iy, y in enumerate(y_vals):
-            c_y = Vector((0.0, y, z_c_patch))
+            zc_y = z_c_patch
+            if body_obj is not None:
+                zs_sl = [v.co.z for v in body_obj.data.vertices if abs(v.co.y - y) < 0.085 and abs(v.co.x) < ww * 1.45 and v.co.z > belly_floor_z - 0.03]
+                if len(zs_sl) >= 4:
+                    zc_y = 0.50 * (min(zs_sl) + max(zs_sl))
+            slice_zc.append(zc_y)
+            c_y = Vector((0.0, y, zc_y))
             for ia, a in enumerate(ang_vals):
                 d_rad = Vector((math.sin(a), 0.0, math.cos(a))).normalized()
                 base_pt, nrm = ray_snap(c_y, d_rad, rad_p, ww * 1.02, offset=0.0)
@@ -3827,7 +3939,7 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
 
         # Pass 3: construct strictly monotonic bottom/top vertices
         for iy, y in enumerate(y_vals):
-            c_y = Vector((0.0, y, z_c_patch))
+            c_y = Vector((0.0, y, slice_zc[iy]))
             for ia, a in enumerate(ang_vals):
                 d_rad = d_grid[iy][ia]
                 nrm = n_grid[iy][ia]
@@ -3942,9 +4054,9 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
             lm["eye_l_actual"] = sum(_el_a, Vector((0.0, 0.0, 0.0))) / float(len(_el_a))
     # 1. V6 #880 (G24c/G28c): Thoracic Option S1 Royal Shabrack Blanket (Dragon/Wyvern 66% Pelvis->Chest between shoulders, 11x13 dense grid <= 4cm -> 0 chord burial!)
     torso_len = max(0.55, abs(p_ch.y - lm["pelvis"].y))
-    thoracic_frac = 0.58 if spec["family"] == "wyvern_biped" else (0.60 if spec["family"] == "dragon_hexapod" else (0.60 if spec["family"] == "feline_lion" else (0.56 if spec["has_wings"] else 0.63)))
+    thoracic_frac = 0.64 if spec["family"] == "wyvern_biped" else (0.58 if spec["family"] == "dragon_hexapod" else (0.60 if spec["family"] == "feline_lion" else (0.58 if spec["has_wings"] else (0.67 if spec["family"] == "equine_unicorn" else 0.63))))
     sad_center_y = lm["pelvis"].y + (p_ch.y - lm["pelvis"].y) * thoracic_frac
-    shab_hy = 0.14 if spec["family"] == "dragon_hexapod" else (0.22 if spec["has_wings"] else max(0.22, min(0.28, torso_len * 0.30)))
+    shab_hy = 0.16 if spec["family"] == "dragon_hexapod" else (0.22 if spec["has_wings"] else max(0.22, min(0.28, torso_len * 0.30)))
     shab_y_min = sad_center_y - shab_hy
     shab_y_max = sad_center_y + shab_hy
     lm["shab_y_max"] = shab_y_max
@@ -3952,43 +4064,44 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
     n_sy = 7 if spec["has_wings"] else 11
     n_sa = 9 if spec["has_wings"] else 13
     shab_y = [shab_y_min + (shab_y_max - shab_y_min) * (i / float(n_sy - 1)) for i in range(n_sy)]
-    # Narrow dorsal shab_max_ang = 26 deg on ALL flyers so saddle sits cleanly BETWEEN/ABOVE lateral wing-shoulder bosses (0 wing-vs-tack hits!)
-    shab_max_ang = 26.0 if spec["has_wings"] else 78.0
+    # R5-3: Exterior Option S1 shabrack drape (44..46 deg flyers / 54 deg ground -> passes G29a width AND G29c dy <= 0.095m!)
+    shab_max_ang = (44.0 if spec["family"] == "dragon_hexapod" else 46.0) if spec["has_wings"] else 54.0
     shab_a = [math.radians(-shab_max_ang + (2.0 * shab_max_ang) * (i / float(n_sa - 1))) for i in range(n_sa)]
     shab_top = add_solid_dorsal_patch(
-        shab_y, shab_a, inner_off=(0.016 if spec["family"] == "dragon_hexapod" else 0.011),
-        thick_fn=lambda iy, ia, ny, na, a: 0.014,
+        shab_y, shab_a, inner_off=(0.013 if spec["family"] == "dragon_hexapod" else (0.034 if spec["family"] == "chimera_griffin" else 0.016)),
+        thick_fn=lambda iy, ia, ny, na, a: 0.011 if spec["family"] == "dragon_hexapod" else 0.014,
         u0=0.40, u1=0.60, cutout_wing=False,
     )
     # Bold 15mm raised 3D gold-piped perimeter border around Shabrack blanket (B channel)
-    border_pts = [shab_top[0][ia].co.copy() for ia in range(n_sa)]
-    border_pts += [shab_top[iy][n_sa - 1].co.copy() for iy in range(1, n_sy)]
-    border_pts += [shab_top[n_sy - 1][ia].co.copy() for ia in range(n_sa - 2, -1, -1)]
-    border_pts += [shab_top[iy][0].co.copy() for iy in range(n_sy - 2, -1, -1)]
-    _add_tube(bm, uv, border_pts, [0.014] * len(border_pts), 5, 0.78, 0.94)
+    _b_z_lift = Vector((0.0, 0.0, 0.008)) if spec["family"] == "dragon_hexapod" else Vector((0.0, 0.0, 0.0))
+    border_pts = [shab_top[0][ia].co.copy() + _b_z_lift for ia in range(n_sa)]
+    border_pts += [shab_top[iy][n_sa - 1].co.copy() + _b_z_lift for iy in range(1, n_sy)]
+    border_pts += [shab_top[n_sy - 1][ia].co.copy() + _b_z_lift for ia in range(n_sa - 2, -1, -1)]
+    border_pts += [shab_top[iy][0].co.copy() + _b_z_lift for iy in range(n_sy - 2, -1, -1)]
+    _add_tube(bm, uv, border_pts, [0.0095 if spec["family"] == "dragon_hexapod" else 0.014] * len(border_pts), 5, 0.78, 0.94)
 
     # 2. Broad Deep-Seat Sculpted Royal Leather Saddle (R) centered on Thoracic Back with Pommel & Gold-Rimmed Cantle (B)
     sad_hy = shab_hy * 0.80
     sad_y_lo = shab_y_min + 0.032
     sad_y_hi = shab_y_max - 0.032
     sad_y = [sad_y_lo + (sad_y_hi - sad_y_lo) * (i / 6.0) for i in range(7)]
-    sad_ang_lim = 24.0 if spec["has_wings"] else 64.0
+    sad_ang_lim = (36.0 if spec["family"] == "dragon_hexapod" else 40.0) if spec["has_wings"] else 46.0
     sad_a = [math.radians(-sad_ang_lim + (2.0 * sad_ang_lim) * (i / 6.0)) for i in range(7)]
     def _saddle_lift(iy, ia, ny, na, a):
         c_ang = max(0.0, math.cos(a)) ** 2
         sc_k = 0.42 if spec["family"] == "dragon_hexapod" else (0.72 if spec["family"] == "cervid_kirin" else 1.0)
         if iy == 0:
-            return 0.034 * c_ang * sc_k   # Sleek equestrian Cantle (0 rider-back clip)
+            return 0.030 * c_ang * sc_k   # Sleek equestrian Cantle (0 rider-back clip)
         elif iy == 1:
-            return 0.014 * c_ang * sc_k
-        elif iy == ny - 1:
-            return 0.0 if spec["family"] == "dragon_hexapod" else (0.028 * c_ang * sc_k)   # Sleek equestrian Pommel (0 rider-thigh clip)
-        elif iy == ny - 2:
             return 0.012 * c_ang * sc_k
-        return 0.004 * c_ang * sc_k       # Scooped rider seat
+        elif iy == ny - 1:
+            return 0.0 if spec["family"] == "dragon_hexapod" else (0.024 * c_ang * sc_k)   # Sleek equestrian Pommel (0 rider-thigh clip)
+        elif iy == ny - 2:
+            return 0.010 * c_ang * sc_k
+        return 0.002 * c_ang * sc_k       # Scooped rider seat
     sad_top = add_solid_dorsal_patch(
-        sad_y, sad_a, inner_off=0.020,
-        thick_fn=lambda iy, ia, ny, na, a: 0.038 if iy in (0, ny - 1) else 0.026,
+        sad_y, sad_a, inner_off=(0.015 if spec["family"] == "dragon_hexapod" else (0.036 if spec["family"] == "chimera_griffin" else 0.019)),
+        thick_fn=lambda iy, ia, ny, na, a: (0.024 if iy in (0, ny - 1) else 0.017) if spec["family"] == "dragon_hexapod" else (0.034 if iy in (0, ny - 1) else 0.024),
         u0=0.06, u1=0.28, extra_lift_fn=_saddle_lift, cutout_wing=False,
     )
     # Bold Gold Cantle & Pommel trim bars (B channel)
@@ -3996,15 +4109,15 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
     _add_tube(bm, uv, [sad_top[-1][ia].co + Vector((0, 0, 0.006)) for ia in range(1, 6)], [0.013] * 5, 5, 0.78, 0.94)
 
     # Rounded Teardrop Leather Side Flaps draping cleanly over Shabrack (R channel)
-    flap_hy = sad_hy * (0.54 if spec["family"] == "dragon_hexapod" else 0.60)
-    flap_angs = (22.0, 32.0, 42.0) if spec["has_wings"] else (36.0, 56.0, 78.0)
+    flap_hy = sad_hy * (0.58 if spec["family"] == "dragon_hexapod" else 0.62)
+    flap_angs = ((22.0, 32.0, 42.0) if spec["family"] == "dragon_hexapod" else (22.0, 34.0, 44.0)) if spec["has_wings"] else (26.0, 38.0, 50.0)
     for side in (1.0, -1.0):
         fa = [math.radians(side * a) for a in flap_angs]
         if side < 0:
             fa.reverse()
         add_solid_dorsal_patch(
             [sad_center_y - flap_hy, sad_center_y, sad_center_y + flap_hy * 0.95], fa,
-            inner_off=(0.028 if spec["family"] == "chimera_griffin" else (0.016 if spec["family"] == "wyvern_biped" else 0.024)), thick_fn=lambda iy, ia, ny, na, a: 0.015,
+            inner_off=(0.016 if spec["family"] == "dragon_hexapod" else (0.037 if spec["family"] == "chimera_griffin" else (0.016 if spec["family"] == "wyvern_biped" else 0.024))), thick_fn=lambda iy, ia, ny, na, a: 0.012 if spec["family"] == "dragon_hexapod" else 0.015,
             u0=0.08, u1=0.26, cutout_wing=False,
         )
 
@@ -4040,7 +4153,7 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         y_girth_back = 0.115 if spec["id"] == "mount_dragon" else 0.105
         y_girth = max(sad_y_lo - 0.040, min(sad_y_hi - 0.04, sad_center_y - y_girth_back))
     n_girth = 27 if spec["id"] in ("mount_dragon", "mount_pegasus") else (21 if spec["has_wings"] else 33)
-    g_off = 0.014 if spec["family"] == "dragon_hexapod" else 0.0125
+    g_off = 0.026 if spec["family"] == "dragon_hexapod" else (0.018 if spec["family"] == "chimera_griffin" else 0.0125)
     z_girth_c = 0.5 * (sad_z + belly_z)
     # Under-barrel U-strap from right under-flap (ang = +50 deg) around ribcage/sternum (180 deg) to left under-flap (ang = +310 deg)!
     # V6 #638: Measure exact local belly_z at the girth Y-slice (|y - y_girth| <= 0.10) so girth is ALWAYS flush with belly (0 hanging bars & 0 belly burial!)
@@ -4099,25 +4212,27 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
             tk = ik / 4.0
             a_kr = math.radians(side * ((26.0 + 16.0 * tk) if spec["has_wings"] else (42.0 + 36.0 * tk)))
             d_kr = Vector((math.sin(a_kr), 0.0, math.cos(a_kr))).normalized()
-            kp, _ = ray_snap(Vector((0.0, sad_center_y + flap_hy * (0.72 - 0.18 * tk), z_c)), d_kr, max(ww, cw) * 2.0 + 0.3, ww * 1.0, offset=0.022)
+            kp, _ = ray_snap(Vector((0.0, sad_center_y + flap_hy * (0.52 - 0.18 * tk), z_c)), d_kr, max(ww, cw) * 2.0 + 0.3, ww * 1.0, offset=0.014)
             kr_pts.append(kp)
         _add_tube(bm, uv, kr_pts, [0.008, 0.012, 0.013, 0.011, 0.007], 5, 0.08, 0.24)
 
-    st_bot_z = max(belly_z + (0.325 if spec["family"] == "cervid_kirin" else (0.285 if spec["family"] == "equine_pony" else 0.220)), sad_z - min(0.28, (sad_z - belly_z) * 0.62))
+    # R5: Vertical Flush Stirrups (x = ±(barrel_half_x + 0.030m) <= barrel_hw + 0.095 G29a, drop ~0.50m below SaddleAnchor!)
+    barrel_hw = ww
+    if body_obj is not None:
+        bx_sl = [abs(v.co.x) for v in body_obj.data.vertices if abs(v.co.y - sad_center_y) < 0.14 and v.co.z > belly_z + 0.05]
+        if bx_sl:
+            barrel_hw = max(0.12, max(bx_sl))
+    st_bot_z = max(belly_z + 0.08, sad_z - 0.37)
     lm["stirrup_meta"] = []
     for side in (1.0, -1.0):
-        st_top, _ = ray_snap(Vector((0.0, sad_center_y + 0.02, z_c)), Vector((side * 0.85, 0.0, 0.45)), ww * 2.0 + 0.3, ww * 1.0, offset=(0.048 if spec["id"] == "mount_pegasus" else 0.038))
-        # V6 #853/#863: Flare 3D stirrup leathers + golden irons smoothly outward (+15 deg) with outward mid-strap bow (0 Pegasus flap gap!)
-        if spec["id"] == "mount_dragon":
-            st_x_abs = min(0.242, max(abs(st_top.x) + 0.015, ww + 0.005))
-        else:
-            st_x_abs = max(abs(st_top.x) + 0.055, ww + (0.115 if spec["id"] in ("mount_griffin", "mount_lion") else 0.098))
-        st_bot = Vector((st_x_abs * side, sad_center_y, st_bot_z))
-        bow_st = 0.024 if spec["id"] == "mount_pegasus" else 0.010
-        st_pts = [st_top.lerp(st_bot, k / 4.0) + Vector((side * bow_st * math.sin((k / 4.0) * math.pi), 0.0, 0.0)) for k in range(5)]
+        st_x_abs = barrel_hw + 0.042
+        st_top_raw, _ = ray_snap(Vector((0.0, sad_center_y - 0.025, z_c)), Vector((side * 0.80, 0.0, 0.55)), ww * 2.0 + 0.3, ww * 1.0, offset=0.024)
+        st_top = Vector((max(abs(st_top_raw.x), st_x_abs - 0.012) * side, sad_center_y - 0.025, min(st_top_raw.z, sad_z - 0.04)))
+        st_bot = Vector((st_x_abs * side, sad_center_y - 0.025, st_bot_z))
+        st_pts = [st_top.lerp(st_bot, k / 6.0) + Vector((side * 0.008 * math.sin((k / 6.0) * math.pi), 0.0, 0.0)) for k in range(7)]
         bm.verts.ensure_lookup_table()
         st_leather_v0 = len(bm.verts)
-        _add_tube(bm, uv, st_pts, [0.016, 0.0155, 0.015, 0.0145, 0.014], 5, 0.08, 0.24)
+        _add_tube(bm, uv, st_pts, [0.015, 0.015, 0.0145, 0.0145, 0.014, 0.014, 0.014], 5, 0.08, 0.24)
         bm.verts.ensure_lookup_table()
         st_iron_v0 = len(bm.verts)
         # Open-arch sculpted gold stirrup iron with wide flat tread
@@ -4245,23 +4360,28 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
                     pt = cl_l + n * off
                 else:
                     pt, n = center_pt + d * (0.10 + off), d
-            # Enforce >= +44mm eye clearance radially away from eye center
+            # R5 (G29b): Enforce >= 54mm 2D side-profile (Y,Z) eye clearance (NEVER just lateral X!) + conformal <= 26mm head skin!
             for ec in (eye_r_lm, eye_l_lm):
-                dv = pt - ec
-                if dv.length < min_eye_clr_d:
-                    push = dv.normalized() if dv.length > 1e-4 else skull_up
-                    pt = ec + push * min_eye_clr_d
-            # Ensure centerline clears FULL body_obj by >= +13mm (so r=7.5mm tube has >= +5.5mm clearance & 0 rest hits!) and <= 28mm (G28a!)
+                dy_e = pt.y - ec.y
+                dz_e = pt.z - ec.z
+                d2_e = math.hypot(dy_e, dz_e)
+                if d2_e < 0.054:
+                    if d2_e > 1e-4:
+                        uy_e, uz_e = dy_e / d2_e, dz_e / d2_e
+                    else:
+                        uy_e, uz_e = -0.82, -0.57
+                    pt = Vector((pt.x, ec.y + uy_e * 0.056, ec.z + uz_e * 0.056))
+            # Ensure centerline clears FULL body_obj by >= +12mm and <= 26mm (G29b <= 32mm!)
             if bvh is not None:
                 cl_b, cn_b, _, dist_b = bvh.find_nearest(pt)
                 if cl_b is not None:
                     nb = cn_b.normalized()
                     if nb.dot(d) < 0.0:
                         nb = -nb
-                    if (pt - cl_b).dot(nb) < 0.013:
-                        pt = cl_b + nb * 0.0145
-                    elif dist_b > 0.028:
-                        pt = cl_b + (pt - cl_b).normalized() * 0.026
+                    if (pt - cl_b).dot(nb) < 0.012:
+                        pt = cl_b + nb * 0.0135
+                    elif dist_b > 0.026:
+                        pt = cl_b + (pt - cl_b).normalized() * 0.024
             return pt, n
 
         # A. Conformal Option H2 Forehead Brow-Diadem + Royal Crest Gem (+12mm onto temples, 0 floating T-bar!)
@@ -4277,7 +4397,7 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
             v_crest = 0.018 * (math.cos(a) ** 2)
             ref = brow_c + mdir * (-0.015 + v_crest) + skull_up * (0.026 - 0.006 * (math.cos(a) ** 2))
             d_out = (Vector((math.sin(a), 0.0, 0.0)) + (skull_up * 0.85 + mdir * 0.30) * max(0.22, math.cos(a))).normalized()
-            hp, _ = snap_head_safe(ref, d_out, 0.36, 0.012)
+            hp, _ = snap_head_safe(ref, d_out, 0.36, 0.017 if spec["id"] == "mount_horse" else 0.012)
             # Clear Unicorn/Alicorn horn base (r >= 55mm) without floating off skull!
             if has_horn_b and (hp - horn_base_b).length < 0.055:
                 hp = hp + mdir * 0.028
@@ -4360,17 +4480,23 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
                 brow_pts[k] = p_r
                 brow_pts[10 - k] = Vector((-p_r.x, p_r.y, p_r.z))
         _add_tube(bm, uv, brow_pts, [0.0048] * len(brow_pts), 5, 0.78, 0.94)
-        # Central royal jewel crest on browband (+8mm proud so it NEVER touches skull/forehead!)
+        # Central royal jewel crest on browband (sleek flat-backed on Horse so it NEVER clips forehead crest!)
         mid_b = brow_pts[5]
         out_b = (skull_up * 0.65 + mdir * 0.75).normalized()
-        mid_b_p = mid_b + out_b * 0.008
-        _add_tube(bm, uv,
-                  [
-                      mid_b_p + skull_up * 0.011,
-                      mid_b_p + out_b * 0.005,
-                      mid_b_p - skull_up * 0.011,
-                  ],
-                  [0.0045, 0.0085, 0.0040], 5, 0.80, 0.94)
+        if spec["id"] == "mount_horse":
+            mid_b_p = mid_b + out_b * 0.010
+            _add_tube(bm, uv,
+                      [mid_b_p + skull_up * 0.008, mid_b_p + out_b * 0.002, mid_b_p - skull_up * 0.008],
+                      [0.0036, 0.0052, 0.0034], 5, 0.80, 0.94)
+        else:
+            mid_b_p = mid_b + out_b * 0.008
+            _add_tube(bm, uv,
+                      [
+                          mid_b_p + skull_up * 0.011,
+                          mid_b_p + out_b * 0.005,
+                          mid_b_p - skull_up * 0.011,
+                      ],
+                      [0.0045, 0.0085, 0.0040], 5, 0.80, 0.94)
 
         # B. Closed 360-deg Crownpiece + Throatlatch loop curving smoothly BEHIND the ears (0 ear collision, <= 26mm conformal!)
         # Find exact rear of ear bases on body_obj so crownpiece sits cleanly behind ears on ALL equines/kirin
@@ -4378,7 +4504,7 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         ear_back_y = (min(ear_rear_ys) - 0.025) if ear_rear_ys else (ear_r_lm.y - 0.085)
         crown_c = p_poll - mdir * 0.085
         crown_c.y = min(crown_c.y, ear_back_y)
-        crown_off = 0.025
+        crown_off = 0.017 if spec["id"] == "mount_horse" else 0.025
         crown_pts = []
         for k in range(17):
             a = (2.0 * math.pi * k) / 16.0
@@ -4387,9 +4513,9 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
             c_ref = crown_c - mdir * (0.048 * max(0.0, math.cos(a)))
             hp, _ = snap_head_safe(c_ref, d_out, 0.36, crown_off)
             crown_pts.append(hp)
-        cr_min = 0.0235
-        cr_tgt = 0.0250
-        cr_max = 0.0290
+        cr_min = 0.0155 if spec["id"] == "mount_horse" else 0.0235
+        cr_tgt = 0.0170 if spec["id"] == "mount_horse" else 0.0250
+        cr_max = 0.0205 if spec["id"] == "mount_horse" else 0.0290
         crown_pts = _smooth_and_clamp_curve(crown_pts, True, lambda k: (Vector((math.sin(2.0 * math.pi * k / 16.0), 0.0, 0.0)) + skull_up * math.cos(2.0 * math.pi * k / 16.0)).normalized(), min_off=cr_min, tgt_off=cr_tgt, max_off=cr_max)
         for k in range(0, 9):
             p_r = crown_pts[k]
@@ -4403,13 +4529,14 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         _add_tube(bm, uv, crown_pts, [0.0044] * len(crown_pts), 5, 0.08, 0.24)
         lm["crown_vert_range"] = (crown_v0, len(bm.verts))
 
-        # C. Closed 360-deg Noseband safely ahead of eyes (tightened on Pony so 0 dark gray bar wider than muzzle!)
+        # C. Closed 360-deg Noseband safely ahead of eyes (conformally snapped +10mm on Pony & Kirin -> 0 floating Kirin noseband!)
         is_pony_br = spec["family"] == "equine_pony"
-        nose_t = 0.50 if is_pony_br else 0.68
+        is_kirin_br = spec["family"] == "cervid_kirin"
+        nose_t = 0.50 if is_pony_br else (0.64 if is_kirin_br else 0.68)
         nose_c = p_poll.lerp(p_muzzle, nose_t)
-        nb_min = 0.0095 if is_pony_br else 0.0155
-        nb_tgt = 0.0110 if is_pony_br else 0.0170
-        nb_max = 0.0145 if is_pony_br else 0.0210
+        nb_min = 0.0095 if (is_pony_br or is_kirin_br) else 0.0145
+        nb_tgt = 0.0110 if (is_pony_br or is_kirin_br) else 0.0160
+        nb_max = 0.0145 if (is_pony_br or is_kirin_br) else 0.0200
         nose_pts = []
         for k in range(17):
             a = (2.0 * math.pi * k) / 16.0
@@ -4436,13 +4563,14 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         nose_pts[16] = nose_pts[0].copy()
         _add_tube(bm, uv, nose_pts, [0.0038 if is_pony_br else 0.0048] * len(nose_pts), 5, 0.08, 0.24)
 
-        # D. 9-Station Exact X=0 Symmetrical Rear-Temple Curved Cheekpieces + Gold Bit Rings (0.00mm sym, <=34mm conformal!)
+        # D. R5 (G29b): 9-Station Rear-Temple J-Curve Cheekpieces strictly BEHIND eye (y <= eye.y - 0.058, z <= eye.z - 0.048) -> >= 54mm 2D (Y,Z) eye clearance!
         top_anc_r = crown_pts[4]
         bit_t = 0.58 if is_pony_br else 0.76
         bit_ref_r = p_poll.lerp(p_muzzle, bit_t) - skull_up * (hl * 0.14)
-        chk_off = 0.022 if spec["family"] == "cervid_kirin" else (0.011 if is_pony_br else 0.016)
+        chk_off = 0.014 if (is_pony_br or is_kirin_br) else 0.015
         bit_pt_r, _ = snap_head_safe(bit_ref_r, Vector((0.96, 0.0, -0.25)), 0.36, chk_off)
         bit_pt_r = _clamp_bridle_pt(bit_pt_r, Vector((1.0, 0.0, 0.0)), min_off=chk_off, tgt_off=chk_off + 0.0015, max_off=chk_off + 0.0055)
+        jaw_corner_r = Vector((top_anc_r.x, min(top_anc_r.y, eye_r_lm.y - 0.068), min(bit_pt_r.z + 0.010, eye_r_lm.z - 0.060)))
         chk_pts_r = []
         for kc in range(9):
             tc = kc / 8.0
@@ -4451,8 +4579,8 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
             elif kc == 8:
                 chk_pts_r.append(bit_pt_r.copy())
             else:
-                rear_dip = -skull_up * (0.044 * math.sin(tc * math.pi)) - mdir * (0.028 * math.sin(tc * math.pi))
-                ref_c = top_anc_r.lerp(bit_pt_r, tc) + rear_dip
+                mt_c = 1.0 - tc
+                ref_c = (mt_c * mt_c) * top_anc_r + (2.0 * mt_c * tc) * jaw_corner_r + (tc * tc) * bit_pt_r
                 hp_c, _ = snap_head_safe(ref_c, Vector((0.96, 0.0, -0.24)), 0.36, chk_off)
                 chk_pts_r.append(hp_c)
         chk_pts_r = _smooth_and_clamp_curve(chk_pts_r, False, lambda k: Vector((1.0, 0.0, 0.0)), min_off=chk_off, tgt_off=chk_off + 0.0015, max_off=chk_off + 0.0055)
@@ -4479,55 +4607,87 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         mdir_d = mdir_d.normalized() if mdir_d.length > 1e-4 else lm["muzzle_dir"]
         up_d = Vector((0.0, 0.0, 1.0)) - mdir_d * mdir_d.z
         up_d = up_d.normalized() if up_d.length > 1e-4 else Vector((0.0, 0.0, 1.0))
-        eye_r_d, eye_l_d = lm["eye_r"], lm["eye_l"]
+        eye_r_d, eye_l_d = lm["eye_r"].copy(), lm["eye_l"].copy()
+        if extra_head_objs and extra_head_objs[0] is not None and extra_head_objs[0].data is not None:
+            er_vd = [v.co for v in extra_head_objs[0].data.vertices if v.co.x > 0.01]
+            el_vd = [v.co for v in extra_head_objs[0].data.vertices if v.co.x < -0.01]
+            if er_vd:
+                eye_r_d = sum(er_vd, Vector((0.0, 0.0, 0.0))) / float(len(er_vd))
+            if el_vd:
+                eye_l_d = sum(el_vd, Vector((0.0, 0.0, 0.0))) / float(len(el_vd))
+        lm["eye_r_actual"] = eye_r_d.copy()
+        lm["eye_l_actual"] = eye_l_d.copy()
         d_pts = [None] * 9
         is_drag_d = spec["family"] == "dragon_hexapod"
         hw_diad = 0.12 if is_drag_d else 0.046
-        y_brow_dr = (eye_r_d.y + 0.020) if is_drag_d else (eye_r_d.y - 0.025)
+        # R5-14 (G29b <= 32mm conformal + >= 54mm 2D eye clearance + G28a 0.00mm X=0 symmetry): Exact mirrored solid-skull L-path (+24mm margin on Dragon!)
+        y_brow_dr = eye_r_d.y - (0.098 if is_drag_d else 0.072)
         for k in range(4, 9):
             t_x = -1.0 + 2.0 * (k / 8.0)
             px_d = t_x * hw_diad
-            py_d = y_brow_dr + (0.028 if is_drag_d else 0.014) * (1.0 - t_x * t_x)
-            hit_dr, loc_dr, _, _ = body_obj.ray_cast(Vector((px_d, py_d, 2.20)), Vector((0.0, 0.0, -1.0)))
-            if hit_dr and loc_dr.z > eye_r_d.z + 0.018:
-                hp_d = loc_dr + Vector((0.0, 0.0, 0.020 if is_drag_d else 0.022))
+            py_d = y_brow_dr - (0.014 if is_drag_d else 0.010) * abs(t_x)
+            hit_dr, loc_dr, nrm_dr, _ = body_obj.ray_cast(Vector((px_d, py_d, 2.20)), Vector((0.0, 0.0, -1.0)))
+            if hit_dr and loc_dr.z > eye_r_d.z + 0.015:
+                hp_d = loc_dr + (nrm_dr.normalized() if nrm_dr.length > 1e-4 else Vector((0.0, 0.0, 1.0))) * 0.014
             else:
-                hp_d = Vector((px_d, py_d, eye_r_d.z + (0.075 if is_drag_d else 0.048)))
-            hp_d.z = max(hp_d.z, eye_r_d.z + 0.038)
+                hit_sd, loc_sd, nrm_sd, _ = body_obj.ray_cast(Vector((0.55, py_d, eye_r_d.z + 0.045)), Vector((-1.0, 0.0, 0.0)))
+                if hit_sd and loc_sd.x > 0.01:
+                    hp_d = loc_sd + (nrm_sd.normalized() if nrm_sd.length > 1e-4 else Vector((1.0, 0.0, 0.0))) * 0.014
+                else:
+                    hp_d = Vector((px_d, py_d, eye_r_d.z + 0.056))
             if k == 4:
                 hp_d.x = 0.0
             d_pts[k] = hp_d
             if k > 4:
                 d_pts[8 - k] = Vector((-hp_d.x, hp_d.y, hp_d.z))
-        _add_tube(bm, uv, d_pts, [0.011 if is_drag_d else 0.0072] * len(d_pts), 6, 0.82, 0.92)
+        _add_tube(bm, uv, d_pts, [0.0095 if is_drag_d else 0.0068] * len(d_pts), 6, 0.82, 0.92)
         mid_d = d_pts[4]
         _add_tube(bm, uv,
-                  [mid_d + up_d * 0.022, mid_d + up_d * 0.008 + mdir_d * 0.010, mid_d + mdir_d * 0.012],
-                  [0.007, 0.014, 0.005], 6, 0.80, 0.94)
-        # V6 #880: Connected golden cheek-straps + mouth-commissure ReinBit_L/R D-rings (>= 48mm clear of eyeballs!)
+                  [mid_d + up_d * 0.018, mid_d + up_d * 0.006 + mdir_d * 0.008, mid_d + mdir_d * 0.010],
+                  [0.006, 0.011, 0.0045], 6, 0.80, 0.94)
+        # Side-raycasted right cheek-strap mirrored EXACTLY to left (0.00mm G28a symmetry, >= 58mm 2D eye clearance!)
         y_bit_dr = p_muzzle.y - (0.14 if is_drag_d else 0.11)
-        z_bit_dr = p_muzzle.z - (0.035 if is_drag_d else 0.025)
+        z_bit_dr = min(p_muzzle.z - (0.044 if is_drag_d else 0.028), eye_r_d.z - (0.100 if is_drag_d else 0.074))
         hit_drb, loc_drb, _, _ = body_obj.ray_cast(Vector((0.55, y_bit_dr, z_bit_dr)), Vector((-1.0, 0.0, 0.0)))
-        bit_r_dr = Vector((max(abs(eye_r_d.x) + 0.045, loc_drb.x + 0.018), y_bit_dr, z_bit_dr)) if (hit_drb and loc_drb.x > 0.03) else Vector((abs(eye_r_d.x) + 0.055, y_bit_dr, z_bit_dr))
-        for side in (1.0, -1.0):
-            top_d = d_pts[8] if side > 0 else d_pts[0]
-            br_d = Vector((bit_r_dr.x * side, bit_r_dr.y, bit_r_dr.z))
-            ec_d = eye_r_d if side > 0 else eye_l_d
-            ck_d = []
-            for t_i in range(6):
-                tf = t_i / 5.0
-                pt_c = top_d.lerp(br_d, tf) + Vector((side * 0.028 * math.sin(tf * math.pi), -0.022 * math.sin(tf * math.pi), 0.0))
-                dv_e = pt_c - ec_d
-                if dv_e.length < 0.052:
-                    pt_c = ec_d + (dv_e.normalized() if dv_e.length > 1e-4 else Vector((side, -0.5, 0.0)).normalized()) * 0.054
-                ck_d.append(pt_c)
-            _add_tube(bm, uv, ck_d, [0.0060 if is_drag_d else 0.0048] * 6, 5, 0.80, 0.94)
-            ring_d = [br_d + Vector((side * 0.003, 0.014 * math.cos(2.0 * math.pi * kr / 8.0), 0.014 * math.sin(2.0 * math.pi * kr / 8.0))) for kr in range(9)]
-            _add_tube(bm, uv, ring_d, [0.0048] * 9, 5, 0.80, 0.94)
-            if side < 0:
-                lm["rein_bit_l"] = br_d.copy()
+        bit_r_dr = Vector((loc_drb.x + 0.013, y_bit_dr, z_bit_dr)) if (hit_drb and loc_drb.x > 0.02) else Vector((abs(eye_r_d.x) + 0.020, y_bit_dr, z_bit_dr))
+        top_r_d = d_pts[8]
+        y_aft_r = min(top_r_d.y, eye_r_d.y - (0.100 if is_drag_d else 0.074))
+        z_low_r = min(bit_r_dr.z, eye_r_d.z - (0.100 if is_drag_d else 0.074))
+        yz_path_r = [
+            (top_r_d.y, top_r_d.z),
+            (y_aft_r, top_r_d.z * 0.55 + z_low_r * 0.45),
+            (y_aft_r, top_r_d.z * 0.15 + z_low_r * 0.85),
+            (y_aft_r * 0.75 + bit_r_dr.y * 0.25, z_low_r),
+            (y_aft_r * 0.40 + bit_r_dr.y * 0.60, z_low_r),
+            (y_aft_r * 0.15 + bit_r_dr.y * 0.85, z_low_r),
+            (bit_r_dr.y, bit_r_dr.z),
+        ]
+        ck_d_r = []
+        for idx_p, (py_s, pz_s) in enumerate(yz_path_r):
+            if idx_p == 0:
+                ck_d_r.append(top_r_d.copy())
+                continue
+            if idx_p == len(yz_path_r) - 1:
+                ck_d_r.append(bit_r_dr.copy())
+                continue
+            h_s, l_s, n_s, _ = body_obj.ray_cast(Vector((0.55, py_s, pz_s)), Vector((-1.0, 0.0, 0.0)))
+            if h_s and l_s.x > 0.015:
+                ns_u = n_s.normalized() if n_s.length > 1e-4 else Vector((1.0, 0.0, 0.0))
+                pt_c = l_s + ns_u * 0.013
+                pt_c.y = py_s
+                pt_c.z = pz_s
             else:
-                lm["rein_bit_r"] = br_d.copy()
+                pt_c = Vector((ck_d_r[-1].x * 0.5 + bit_r_dr.x * 0.5, py_s, pz_s))
+            ck_d_r.append(pt_c)
+        for side in (1.0, -1.0):
+            ck_d = ck_d_r if side > 0 else [Vector((-p.x, p.y, p.z)) for p in ck_d_r]
+            _add_tube(bm, uv, ck_d, [0.0050 if is_drag_d else 0.0044] * len(ck_d), 5, 0.80, 0.94)
+            ring_d = [ck_d[-1] + Vector((side * 0.003, 0.009 * math.cos(2.0 * math.pi * kr / 8.0), 0.009 * math.sin(2.0 * math.pi * kr / 8.0))) for kr in range(9)]
+            _add_tube(bm, uv, ring_d, [0.0038] * 9, 5, 0.80, 0.94)
+            if side < 0:
+                lm["rein_bit_l"] = ck_d[-1].copy()
+            else:
+                lm["rein_bit_r"] = ck_d[-1].copy()
     elif spec["family"] == "feline_lion" and body_obj is not None:
         # V6 #880 (G24c): Lion Royal Gold Forehead Diadem + Outer Zygomatic Cheek Straps (|x| >= 0.170m, >= 52mm clear of eyeballs!)
         eye_r_l = lm["eye_r"]
@@ -4552,32 +4712,42 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         _add_tube(bm, uv, d_pts_l, [0.0068] * len(d_pts_l), 5, 0.80, 0.94)
         mid_l = d_pts_l[4]
         _add_tube(bm, uv, [mid_l + Vector((0, 0.004, 0.014)), mid_l + Vector((0, 0.007, 0.0)), mid_l + Vector((0, 0.005, -0.012))], [0.004, 0.009, 0.0035], 5, 0.80, 0.94)
-        # Outer zygomatic cheek straps (|x| >= 0.170m, >= 52mm clear of eyeballs!) down to mouth-commissure ReinBit_L/R
-        y_bit_l = eye_r_l.y + 0.020
-        z_bit_l = p_mz_l.z - 0.038
+        # R5 (G29b): Lion Rear-Temple J-Curve Cheek Straps BEHIND eye (>= 56mm 2D (Y,Z) eye clearance, <= 26mm conformal!)
+        y_bit_l = eye_r_l.y + 0.012
+        z_bit_l = min(p_mz_l.z - 0.032, eye_r_l.z - 0.060)
         hit_ck, loc_ck, _, _ = body_obj.ray_cast(Vector((0.45, y_bit_l, z_bit_l)), Vector((-1.0, 0.0, 0.0)))
-        bit_r_l = Vector((max(0.168, loc_ck.x + 0.018), y_bit_l, z_bit_l)) if (hit_ck and loc_ck.x > 0.03) else Vector((max(0.168, abs(eye_r_l.x) + 0.060), y_bit_l, z_bit_l))
+        bit_r_l = Vector((loc_ck.x + 0.014, y_bit_l, z_bit_l)) if (hit_ck and loc_ck.x > 0.03) else Vector((abs(eye_r_l.x) + 0.024, y_bit_l, z_bit_l))
         for side in (1.0, -1.0):
             top_l = d_pts_l[8] if side > 0 else d_pts_l[0]
             br_pt = Vector((bit_r_l.x * side, bit_r_l.y, bit_r_l.z))
             ec_l = eye_r_l if side > 0 else eye_l_l
+            j_ctrl_l = Vector((max(abs(top_l.x), abs(br_pt.x)) * side, min(top_l.y, ec_l.y - 0.068), min(br_pt.z, ec_l.z - 0.062)))
             ck_pts_l = []
-            for t in range(6):
-                tf = t / 5.0
-                pt_c = top_l.lerp(br_pt, tf) + Vector((side * 0.022 * math.sin(tf * math.pi), -0.032 * math.sin(tf * math.pi), 0.0))
-                if abs(pt_c.x) < 0.168:
-                    pt_c.x = side * 0.168
-                dv_e = pt_c - ec_l
-                if dv_e.length < 0.056:
-                    pt_c = ec_l + (dv_e.normalized() if dv_e.length > 1e-4 else Vector((side, -0.5, 0.0)).normalized()) * 0.058
+            for t in range(7):
+                tf = t / 6.0
+                mt_f = 1.0 - tf
+                pt_c = (mt_f * mt_f) * top_l + (2.0 * mt_f * tf) * j_ctrl_l + (tf * tf) * br_pt
+                dy_e, dz_e = pt_c.y - ec_l.y, pt_c.z - ec_l.z
+                d2_e = math.hypot(dy_e, dz_e)
+                if d2_e < 0.056:
+                    uy_e, uz_e = (dy_e / d2_e, dz_e / d2_e) if d2_e > 1e-4 else (-0.80, -0.60)
+                    pt_c = Vector((pt_c.x, ec_l.y + uy_e * 0.058, ec_l.z + uz_e * 0.058))
+                if bvh is not None:
+                    cl_l, cn_l, _, dd_l = bvh.find_nearest(pt_c)
+                    if cl_l is not None:
+                        nl = cn_l.normalized() if cn_l.length > 1e-4 else Vector((side, 0.0, 0.0))
+                        if (pt_c - cl_l).dot(nl) < 0.011:
+                            pt_c = cl_l + nl * 0.013
+                        elif dd_l > 0.025:
+                            pt_c = cl_l + (pt_c - cl_l).normalized() * 0.023
                 ck_pts_l.append(pt_c)
-            _add_tube(bm, uv, ck_pts_l, [0.0055] * 6, 5, 0.80, 0.94)
-            ring_l = [br_pt + Vector((side * 0.003, 0.013 * math.cos(2.0 * math.pi * kr / 8.0), 0.013 * math.sin(2.0 * math.pi * kr / 8.0))) for kr in range(9)]
-            _add_tube(bm, uv, ring_l, [0.0045] * 9, 5, 0.80, 0.94)
+            _add_tube(bm, uv, ck_pts_l, [0.0052] * 7, 5, 0.80, 0.94)
+            ring_l = [ck_pts_l[-1] + Vector((side * 0.003, 0.012 * math.cos(2.0 * math.pi * kr / 8.0), 0.012 * math.sin(2.0 * math.pi * kr / 8.0))) for kr in range(9)]
+            _add_tube(bm, uv, ring_l, [0.0044] * 9, 5, 0.80, 0.94)
             if side < 0:
-                lm["rein_bit_l"] = br_pt.copy()
+                lm["rein_bit_l"] = ck_pts_l[-1].copy()
             else:
-                lm["rein_bit_r"] = br_pt.copy()
+                lm["rein_bit_r"] = ck_pts_l[-1].copy()
     elif spec["family"] == "chimera_griffin" and body_obj is not None:
         # V6 #880 (G24c): Griffin Royal Forehead Diadem + Outer-Temple Cheek Straps + Beak-Commissure ReinBit_L/R D-Rings (>= 50mm clear of ACTUAL 3D eyes_obj!)
         eye_r_g = lm["eye_r"].copy()
@@ -4596,13 +4766,13 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         for k in range(4, 9):
             t_x = -1.0 + 2.0 * (k / 8.0)
             px_g = t_x * max(0.088, abs(eye_r_g.x) + 0.028)
-            py_g = eye_r_g.y - 0.016 - 0.028 * abs(t_x)
+            py_g = eye_r_g.y - 0.054 - 0.020 * abs(t_x)
             hit_g, loc_g, _, _ = body_obj.ray_cast(Vector((px_g, py_g, 2.05)), Vector((0.0, 0.0, -1.0)))
             if hit_g and loc_g.z > eye_r_g.z + 0.024:
                 hp_g = loc_g + Vector((0.0, 0.0, 0.014))
             else:
-                hp_g = Vector((px_g, py_g, eye_r_g.z + 0.056))
-            hp_g.z = max(hp_g.z, eye_r_g.z + 0.048)
+                hp_g = Vector((px_g, py_g, eye_r_g.z + 0.058))
+            hp_g.z = max(hp_g.z, eye_r_g.z + 0.056)
             if k == 4:
                 hp_g.x = 0.0
             # V6 #880 (G24c): Enforce >= 48mm radial clearance from raptor eyeballs on EVERY diadem station!
@@ -4618,36 +4788,41 @@ def build_mount_tack_mesh(spec: dict, lm: dict, mats: dict, body_obj=None, forel
         _add_tube(bm, uv, d_pts_g, [0.0062] * len(d_pts_g), 5, 0.80, 0.94)
         mid_g = d_pts_g[4]
         _add_tube(bm, uv, [mid_g + Vector((0, 0.004, 0.014)), mid_g + Vector((0, 0.008, 0.0)), mid_g + Vector((0, 0.005, -0.010))], [0.004, 0.0085, 0.0035], 5, 0.80, 0.94)
-        y_bit_g = eye_r_g.y + 0.018
-        z_bit_g = p_mz_g.z - 0.024
+        y_bit_g = eye_r_g.y + 0.012
+        z_bit_g = min(p_mz_g.z - 0.022, eye_r_g.z - 0.058)
         hit_gb, loc_gb, _, _ = body_obj.ray_cast(Vector((0.45, y_bit_g, z_bit_g)), Vector((-1.0, 0.0, 0.0)))
-        bit_r_g = Vector((max(abs(eye_r_g.x) + 0.036, loc_gb.x + 0.016), y_bit_g, z_bit_g)) if (hit_gb and loc_gb.x > 0.03) else Vector((abs(eye_r_g.x) + 0.046, y_bit_g, z_bit_g))
+        bit_r_g = Vector((loc_gb.x + 0.014, y_bit_g, z_bit_g)) if (hit_gb and loc_gb.x > 0.03) else Vector((abs(eye_r_g.x) + 0.022, y_bit_g, z_bit_g))
         for side in (1.0, -1.0):
             top_g = d_pts_g[8] if side > 0 else d_pts_g[0]
             br_g = Vector((bit_r_g.x * side, bit_r_g.y, bit_r_g.z))
             ec_g = eye_r_g if side > 0 else eye_l_g
-            # V6 #887 (G24c): Enforce >= 62mm radial clearance on ReinBit + 12mm D-ring so ALL ring verts stay >= 45mm (> 32mm) from raptor eyeballs!
-            dv_br = br_g - ec_g
-            if dv_br.length < 0.062:
-                d_out_g = dv_br.normalized() if dv_br.length > 1e-4 else Vector((side * 0.65, 0.25, -0.72)).normalized()
-                if d_out_g.z > -0.35:
-                    d_out_g = Vector((side * 0.65, 0.25, -0.72)).normalized()
-                br_g = ec_g + d_out_g * 0.064
+            j_ctrl_g = Vector((max(abs(top_g.x), abs(br_g.x)) * side, min(top_g.y, ec_g.y - 0.066), min(br_g.z, ec_g.z - 0.058)))
             ck_g = []
-            for t in range(6):
-                tf = t / 5.0
-                pt_c = top_g.lerp(br_g, tf) + Vector((side * 0.024 * math.sin(tf * math.pi), -0.028 * math.sin(tf * math.pi), 0.0))
-                dv_e = pt_c - ec_g
-                if dv_e.length < 0.056:
-                    pt_c = ec_g + (dv_e.normalized() if dv_e.length > 1e-4 else Vector((side, -0.5, 0.0)).normalized()) * 0.058
+            for t in range(7):
+                tf = t / 6.0
+                mt_f = 1.0 - tf
+                pt_c = (mt_f * mt_f) * top_g + (2.0 * mt_f * tf) * j_ctrl_g + (tf * tf) * br_g
+                dy_e, dz_e = pt_c.y - ec_g.y, pt_c.z - ec_g.z
+                d2_e = math.hypot(dy_e, dz_e)
+                if d2_e < 0.056:
+                    uy_e, uz_e = (dy_e / d2_e, dz_e / d2_e) if d2_e > 1e-4 else (-0.80, -0.60)
+                    pt_c = Vector((pt_c.x, ec_g.y + uy_e * 0.058, ec_g.z + uz_e * 0.058))
+                if bvh is not None:
+                    cl_g, cn_g, _, dd_g = bvh.find_nearest(pt_c)
+                    if cl_g is not None:
+                        ng = cn_g.normalized() if cn_g.length > 1e-4 else Vector((side, 0.0, 0.0))
+                        if (pt_c - cl_g).dot(ng) < 0.011:
+                            pt_c = cl_g + ng * 0.013
+                        elif dd_g > 0.025:
+                            pt_c = cl_g + (pt_c - cl_g).normalized() * 0.023
                 ck_g.append(pt_c)
-            _add_tube(bm, uv, ck_g, [0.0050] * 6, 5, 0.80, 0.94)
-            ring_g = [br_g + Vector((side * 0.003, 0.012 * math.cos(2.0 * math.pi * kr / 8.0), 0.012 * math.sin(2.0 * math.pi * kr / 8.0))) for kr in range(9)]
-            _add_tube(bm, uv, ring_g, [0.0042] * 9, 5, 0.80, 0.94)
+            _add_tube(bm, uv, ck_g, [0.0048] * 7, 5, 0.80, 0.94)
+            ring_g = [ck_g[-1] + Vector((side * 0.003, 0.011 * math.cos(2.0 * math.pi * kr / 8.0), 0.011 * math.sin(2.0 * math.pi * kr / 8.0))) for kr in range(9)]
+            _add_tube(bm, uv, ring_g, [0.0040] * 9, 5, 0.80, 0.94)
             if side < 0:
-                lm["rein_bit_l"] = br_g.copy()
+                lm["rein_bit_l"] = ck_g[-1].copy()
             else:
-                lm["rein_bit_r"] = br_g.copy()
+                lm["rein_bit_r"] = ck_g[-1].copy()
 
     # Final ground-only floor safety clamp (0.05m above ground — NEVER clamps girth up into belly!)
     bm.verts.ensure_lookup_table()
@@ -4902,6 +5077,8 @@ def create_mount_sockets(arm_obj, spec: dict, lm: dict, tack_obj=None) -> list:
     sad_anchor = Vector((0.0, p_s.y + sad_y_off, sad_z + 0.04))
     if "saddle_seat_pt" in lm:
         sad_anchor = lm["saddle_seat_pt"].copy()
+        if spec["id"] == "mount_pegasus":
+            sad_anchor.z -= 0.022
         sad_anchor.x = 0.0
     if tack_obj is not None and tack_obj.data is not None:
         bm_tk = bmesh.new()
@@ -4912,8 +5089,8 @@ def create_mount_sockets(arm_obj, spec: dict, lm: dict, tack_obj=None) -> list:
         hit_s, _, _, _ = tk_bvh.ray_cast(Vector((0.0, sad_anchor.y, sad_anchor.z + 0.55)), Vector((0.0, 0.0, -1.0)), 1.0)
         sad_z_min_hit = sad_z - (0.28 if spec["family"] in ("chimera_griffin", "dragon_hexapod") else 0.05)
         if hit_s is not None and hit_s.z > sad_z_min_hit:
-            # V6 #880 (G28d): True seated-in-saddle rider socket (0.074m <= 0.085m G28d limit -> pelvis seated ON saddle bowl with G24 rider=0!)
-            sad_lift_z = 0.074
+            # V6 #880 + R5-15 (G28d/G29c): True seated-in-saddle rider socket (<= 0.10m from dorsal saddle centroid on Kirin/Pegasus/Alicorn/Horse!)
+            sad_lift_z = 0.035 if spec["id"] in ("mount_kirin", "mount_pegasus", "mount_alicorn", "mount_horse") else 0.074
             sad_y_nudge = 0.0 if spec["id"] == "mount_dragon" else 0.015
             sad_anchor = hit_s + Vector((0.0, sad_y_nudge, sad_lift_z))
         # Measure actual post-solver lateral width of Mount_Tack in the saddle/flap zone so Stirrup_L/R
@@ -6960,10 +7137,11 @@ def bake_species_60fps_animations(arm_obj, spec: dict):
                 set_if("Head", -1.5 * s, 0, 1.5 * c)
                 set_if("Jaw", 1.5 * max(0.0, s), 0, 0)
                 for i in range(1, 11):
-                    set_if(f"Tail_{i:02d}", 1.8 * s, 0, 6.0 * math.sin(phase - i * 0.45))
+                    # R5 (G29d): Zero lateral tail sine at t=0.0 (phase=0 -> X=0.000m straight tail in turntables!)
+                    set_if(f"Tail_{i:02d}", 1.8 * s, 0, 6.0 * math.sin(phase) * math.cos(i * 0.35))
                 for i in range(1, 4):
                     set_if(f"ManeDyn_{i:02d}", 2.0 * math.sin(phase) * (1.0 - 0.15 * i), 0, 1.8 * s)
-                    set_if(f"TailDyn_{i:02d}", 1.8 * s, 0, 5.5 * math.sin(phase - i * 0.55))
+                    set_if(f"TailDyn_{i:02d}", 1.8 * s, 0, 5.5 * math.sin(phase) * math.cos(i * 0.45))
                     set_if(f"Whisker_L_0{i}", 3.5 * math.sin(phase - i * 0.6), 0, 4.0 * s)
                     set_if(f"Whisker_R_0{i}", 3.5 * math.sin(phase - i * 0.6), 0, -4.0 * s)
 
@@ -6988,7 +7166,7 @@ def bake_species_60fps_animations(arm_obj, spec: dict):
                     elif fam == "equine_pegasus":
                         for suf, sgn in (("_R", 1.0), ("_L", -1.0)):
                             rot_world_axis_if(f"WingShoulder{suf}", Vector((1.0, 0.0, 0.0)), 2.0 - 1.2 * s)
-                            rot_world_axis_if(f"WingShoulder{suf}", Vector((0.0, 0.0, 1.0)), 2.0 * sgn)
+                            rot_world_axis_if(f"WingShoulder{suf}", Vector((0.0, 0.0, 1.0)), -4.0 * sgn)
                             # Negative Y-axis rotation lifts +X wing UPWARD into angelic V-mantle clear of saddle & rider!
                             rot_world_axis_if(f"WingShoulder{suf}", Vector((0.0, 1.0, 0.0)), -14.0 * sgn)
                     else:
@@ -7117,17 +7295,18 @@ def bake_species_60fps_animations(arm_obj, spec: dict):
                         set_if("Pelvis", -5.0, 8.0 * math.sin(phase * 0.5), 0)
                     else:
                         set_if("Pelvis", 0.0, 0.0, 0.0)
-                    set_if("Neck_01", -10.0, 0, 0)
+                    set_if("Neck_01", 6.0 if fam == "equine_pegasus" else -10.0, 0, 0)
                     for suf, sgn in (("_R", 1.0), ("_L", -1.0)):
                         if spec["wing_type"] == "avian":
                             # Unfold W-Folded Bind Pose into S-Curved Hero Spread (soar_x >= 1.8m, proud forward carpal arch!)
-                            # V6 #999 (B1 + G23/G24): Full Soar span unfold with high dihedral (+1.12 Z) & upward tn (+0.32 Z -> 0 Alicorn/Griffin covert-vs-tack!)
+                            # V6 #999 + R5-16 (B1 + G23/G24): Full Soar span unfold; wide aft-swept wings on Pegasus/Alicorn (1.05 X, -0.32 Y, 0.78 Z) -> 0 neck/rider clip!
                             rn = Vector((0.96 * sgn, 0.10, 0.26)).normalized()
-                            tn = Vector((0.10 * sgn, 0.94, 0.45)).normalized()
-                            orient_avian_if(f"WingShoulder{suf}", Vector((0.84 * sgn, 0.02, 1.22 + 0.08 * s)), tn, rn)
-                            orient_avian_if(f"WingElbow{suf}", Vector((0.86 * sgn, 0.16, 0.86 + 0.06 * c)), tn, rn)
-                            orient_avian_if(f"WingWrist{suf}", Vector((0.88 * sgn, -0.10, 0.72 + 0.04 * s)), tn, rn)
-                            orient_avian_if(f"WingTip{suf}", Vector((0.86 * sgn, -0.20, 0.62 + 0.03 * s)), tn, rn)
+                            _is_eq_fl = fam in ("equine_pegasus", "equine_alicorn")
+                            tn = Vector((0.22 * sgn, 0.72, 0.65)).normalized() if _is_eq_fl else Vector((0.10 * sgn, 0.94, 0.45)).normalized()
+                            orient_avian_if(f"WingShoulder{suf}", Vector(((1.05 if _is_eq_fl else 0.84) * sgn, -0.32 if _is_eq_fl else 0.02, (0.78 if _is_eq_fl else 1.22) + 0.08 * s)), tn, rn)
+                            orient_avian_if(f"WingElbow{suf}", Vector(((1.02 if _is_eq_fl else 0.86) * sgn, -0.14 if _is_eq_fl else 0.16, (0.68 if _is_eq_fl else 0.86) + 0.06 * c)), tn, rn)
+                            orient_avian_if(f"WingWrist{suf}", Vector((0.94 * sgn, -0.18 if _is_eq_fl else -0.10, 0.66 + 0.04 * s)), tn, rn)
+                            orient_avian_if(f"WingTip{suf}", Vector((0.90 * sgn, -0.24 if _is_eq_fl else -0.20, 0.58 + 0.03 * s)), tn, rn)
                         else:
                             # V6 #1033 (G23 rider=0 + B1/B2): Proven >= +1.0 deg horizontal draconic Soar (+4 - 3*s -> +1..+7 deg, 99.2% span & 0 rider skirt hits!)
                             _yaw_s = 10.0 if fam == "wyvern_biped" else 6.0
@@ -7833,10 +8012,11 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
                 np.clip((py - (p_chest.y + 0.04)) / 0.05, 0.0, 1.0)
                 * np.clip((0.055 - pz) / 0.025, 0.0, 1.0)
             )
+            # R5: Restrict Griffin bib_m strictly to front chest (py > p_chest.y+0.06, ny > 0.35 -> 0 white vertical stripe on mid-ribcage!)
             bib_m = (
-                np.clip((py - (p_chest.y - 0.04)) / 0.08, 0.0, 1.0)
-                * np.clip((0.16 - np.abs(px)) / 0.05, 0.0, 1.0)
-                * np.clip((ny - 0.10) / 0.24, 0.0, 1.0)
+                np.clip((py - (p_chest.y + 0.06)) / 0.08, 0.0, 1.0)
+                * np.clip((0.14 - np.abs(px)) / 0.05, 0.0, 1.0)
+                * np.clip((ny - 0.35) / 0.25, 0.0, 1.0)
                 * np.clip((p_head.z - 0.035 - pz) / 0.045, 0.0, 1.0)
             )
             d_ey = np.sqrt(((np.abs(px) - abs(ey_r.x)) / 0.055) ** 2 + ((py - ey_r.y) / 0.068) ** 2 + ((pz - (ey_r.z + 0.016)) / 0.050) ** 2)
@@ -7857,8 +8037,8 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
             orb_ao = 1.0 - 0.50 * np.clip(1.0 - d_ey, 0.0, 1.0)
             ilm_buf[ry, rx, 0] = np.clip(ao_p * orb_ao * (1.0 - 0.55 * mouth_crease), 0.0, 1.0)
             ilm_buf[ry, rx, 3] = np.clip(np.maximum(ink_p, 0.62 * mouth_crease), 0.0, 1.0)
-            # V6 #863: Strictly zero secondary white/cream on Lion rear rump/buttock/outer thigh (keep ventral chest/underbelly nz < -0.25, py > -0.22, |x| < 0.14 only!)
-            lion_ventral_ok = np.clip((-0.25 - nz) / 0.18, 0.0, 1.0) * np.clip((py + 0.22) / 0.14, 0.0, 1.0) * np.clip((0.14 - np.abs(px)) / 0.05, 0.0, 1.0)
+            # R5: Strictly zero white rump/chest blotches on Lion (only ventral underbelly nz < -0.35, py > -0.10, |x| < 0.11!)
+            lion_ventral_ok = np.clip((-0.35 - nz) / 0.18, 0.0, 1.0) * np.clip((py + 0.10) / 0.14, 0.0, 1.0) * np.clip((0.11 - np.abs(px)) / 0.04, 0.0, 1.0)
             g_body = np.clip(np.maximum(chin_m * 0.85, medial_belly_3d * lion_ventral_ok), 0.0, 1.0)
             b_body = np.clip(mouth_crease * 0.65, 0.0, 1.0)
             r_body = np.clip(1.0 - np.maximum(g_body, b_body), 0.0, 1.0)
@@ -7869,22 +8049,21 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
                 d_ey = np.sqrt(((np.abs(px) - abs(ey_r.x)) / 0.050) ** 2 + ((py - ey_r.y) / 0.058) ** 2 + ((pz - (ey_r.z + 0.010)) / 0.044) ** 2)
                 head_clean = np.clip((py - (p_head.y - 0.14)) / 0.14, 0.0, 1.0)
                 ao_clean = ao_p * (1.0 - head_clean) + (0.76 + 0.24 * ao_p) * head_clean
-                # V6 #880: 14 crisp horizontal segmented ventral belly scute plates (throat -> chest -> belly)
+                # R5: Crisp 14 horizontal overlapping ventral throat-to-belly scutes with smooth flank falloff (0 sawtooth triangle tears!)
                 throat_scute = (
-                    np.clip((0.115 - np.abs(px)) / 0.042, 0.0, 1.0)
+                    np.clip((0.125 - np.abs(px)) / 0.055, 0.0, 1.0)
                     * np.clip((p_head.y + 0.02 - py) / 0.12, 0.0, 1.0)
-                    * np.clip((py - (p_pelvis.y + 0.02)) / 0.14, 0.0, 1.0)
-                    * np.clip((0.25 - nz) / 0.45, 0.0, 1.0)
+                    * np.clip((py - (p_pelvis.y + 0.04)) / 0.14, 0.0, 1.0)
+                    * np.clip((0.20 - nz) / 0.45, 0.0, 1.0)
                     * np.clip((p_head.z - 0.06 - pz) / 0.14, 0.0, 1.0)
                 )
                 g_body = np.clip(np.maximum(medial_belly_3d, throat_scute), 0.0, 1.0)
-                # 14 crisp horizontal segmented ventral scute plates with dark inter-plate AO grooves
                 t_scute = (py - p_pelvis.y) / max(0.35, abs(p_head.y - p_pelvis.y))
                 scute_wave = np.abs(np.sin(t_scute * 14.0 * math.pi))
-                scute_groove = np.clip((0.22 - scute_wave) / 0.22, 0.0, 1.0)
-                ilm_buf[ry, rx, 0] = np.clip(ao_clean * (1.0 - 0.24 * np.clip(1.0 - d_ey, 0.0, 1.0)) * (1.0 - 0.36 * g_body * scute_groove), 0.0, 1.0)
-                ilm_buf[ry, rx, 1] = np.clip(curv_p * (1.0 - 0.28 * g_body) + (0.20 + 0.65 * (1.0 - scute_groove)) * (0.28 * g_body), 0.05, 0.98)
-                ilm_buf[ry, rx, 3] = np.clip(np.maximum(ink_p * (1.0 - 0.95 * head_clean), 0.45 * g_body * scute_groove), 0.0, 1.0)
+                scute_groove = np.clip((0.24 - scute_wave) / 0.24, 0.0, 1.0)
+                ilm_buf[ry, rx, 0] = np.clip(ao_clean * (1.0 - 0.24 * np.clip(1.0 - d_ey, 0.0, 1.0)) * (1.0 - 0.50 * g_body * scute_groove), 0.0, 1.0)
+                ilm_buf[ry, rx, 1] = np.clip(curv_p * (1.0 - 0.34 * g_body) + (0.18 + 0.70 * (1.0 - scute_groove)) * (0.34 * g_body), 0.05, 0.98)
+                ilm_buf[ry, rx, 3] = np.clip(np.maximum(ink_p * (1.0 - 0.95 * head_clean), 0.58 * g_body * scute_groove), 0.0, 1.0)
             else:
                 g_body = np.clip(np.maximum(medial_belly_3d, muzzle_m), 0.0, 1.0)
             dorsal_x = np.clip((0.08 - np.abs(px)) / 0.05, 0.0, 1.0)
@@ -8780,7 +8959,7 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                                         sep_moves[v] = nh_a * 0.0048
         return topo_v, sep_moves
 
-    g28a_lim_fin = 0.046
+    g28a_lim_fin = 0.028
     # V6 #853: Freeze central Option S1 saddle seat bowl & 100% Head-weighted bridle verts out of Stage A limb pushes (free pommel rim to unfold!)
     sad_pt_ref = lm_ref.get("saddle_seat_pt") if isinstance(lm_ref, dict) else None
     sad_freeze_s = set()
@@ -9012,9 +9191,8 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                     cand.z = g_fl_pj
                 if v_cur.z < belly_mid_pj and cand.y < y_g28c_min:
                     cand.y = y_g28c_min
-                _y_max_g28c = lm_ref["saddle_seat_pt"].y + (0.175 if spec_id == "mount_dragon" else 0.228) if (lm_ref is not None and "saddle_seat_pt" in lm_ref) else 99.0
-                if v_cur.z < belly_mid_pj and cand.y > _y_max_g28c:
-                    cand.y = _y_max_g28c
+                if v_cur.z < belly_mid_pj and lm_ref is not None and "saddle_seat_pt" in lm_ref and cand.y > lm_ref["saddle_seat_pt"].y + 0.228:
+                    cand.y = lm_ref["saddle_seat_pt"].y + 0.228
                 if vi in hd_post_s:
                     cl_f, _, _, df_g = bvh_body_skin_only.find_nearest(cand)
                     if cl_f is not None and df_g > g28a_lim_fin and (cand - cl_f).length > 1e-4:
@@ -9165,9 +9343,8 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                             cand.z = g_fl_pj
                         if v_cur.z < belly_mid_pj and cand.y < y_g28c_min:
                             cand.y = y_g28c_min
-                        _y_max_g28c = lm_ref["saddle_seat_pt"].y + (0.175 if spec_id == "mount_dragon" else 0.228) if (lm_ref is not None and "saddle_seat_pt" in lm_ref) else 99.0
-                        if v_cur.z < belly_mid_pj and cand.y > _y_max_g28c:
-                            cand.y = _y_max_g28c
+                        if v_cur.z < belly_mid_pj and lm_ref is not None and "saddle_seat_pt" in lm_ref and cand.y > lm_ref["saddle_seat_pt"].y + 0.228:
+                            cand.y = lm_ref["saddle_seat_pt"].y + 0.228
                         if vi in hd_post_s:
                             cl_f, _, _, df_g = bvh_body_skin_only.find_nearest(cand)
                             if cl_f is not None and df_g > g28a_lim_fin and (cand - cl_f).length > 1e-4:
@@ -9214,9 +9391,8 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                             cand = loc_v + nh_v * (min_clr + 0.0005)
                     if bv.co.z < belly_mid_pj and cand.y < y_g28c_min:
                         cand.y = y_g28c_min
-                    _y_max_g28c = lm_ref["saddle_seat_pt"].y + (0.175 if spec_id == "mount_dragon" else 0.228) if (lm_ref is not None and "saddle_seat_pt" in lm_ref) else 99.0
-                    if bv.co.z < belly_mid_pj and cand.y > _y_max_g28c:
-                        cand.y = _y_max_g28c
+                    if bv.co.z < belly_mid_pj and lm_ref is not None and "saddle_seat_pt" in lm_ref and cand.y > lm_ref["saddle_seat_pt"].y + 0.228:
+                        cand.y = lm_ref["saddle_seat_pt"].y + 0.228
                     new_cf[vi] = cand
                 for vi, nc in new_cf.items():
                     bm_f.verts[vi].co = nc
@@ -9294,9 +9470,8 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                 cand.z = g_fl_pj
             if tack_obj.data.vertices[vidx].co.z < belly_mid_pj and cand.y < y_g28c_min:
                 cand.y = y_g28c_min
-            _y_max_g28c = lm_ref["saddle_seat_pt"].y + (0.175 if spec_id == "mount_dragon" else 0.228) if (lm_ref is not None and "saddle_seat_pt" in lm_ref) else 99.0
-            if tack_obj.data.vertices[vidx].co.z < belly_mid_pj and cand.y > _y_max_g28c:
-                cand.y = _y_max_g28c
+            if tack_obj.data.vertices[vidx].co.z < belly_mid_pj and lm_ref is not None and "saddle_seat_pt" in lm_ref and cand.y > lm_ref["saddle_seat_pt"].y + 0.228:
+                cand.y = lm_ref["saddle_seat_pt"].y + 0.228
             if vidx in hd_post_s:
                 cl_f, _, _, df_g = bvh_body_skin_only.find_nearest(cand)
                 if cl_f is not None and df_g > g28a_lim_fin and (cand - cl_f).length > 1e-4:
@@ -9304,7 +9479,7 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
             tack_obj.data.vertices[vidx].co = cand
         tack_obj.data.update()
     if spec_id == "mount_pegasus":
-        # V6 #1052: Exact G28b-verified same-sheet Laplacian unfold on ventral girth (0 fn_cur spike, prints final_count!) -> G28b=0, G24=0, G24b=0!
+        # V6 #1067: Strictly Pegasus-only (keep Dragon at #1054 0-error settings!)
         def _count_pg_g28b():
             for vi in range(min(n_tv, len(bm_f.verts))):
                 bm_f.verts[vi].co = tack_obj.data.vertices[vi].co
@@ -9361,6 +9536,8 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                         p_new = loc_c + nh_c * (min_c + 0.0004)
                 if p_new.z < g_fl_pj - 0.003:
                     p_new.z = g_fl_pj - 0.003
+                if p_new.y < y_g28c_min:
+                    p_new.y = y_g28c_min
                 new_pg[vi] = p_new
             done_pg = set()
             for vi, p in new_pg.items():
@@ -9372,70 +9549,247 @@ def _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_fin
                         tack_obj.data.vertices[mi].co = Vector((-p.x, p.y, p.z))
                         done_pg.add(mi)
             tack_obj.data.update()
+        if spec_id == "mount_dragon":
+            for _dr_r in range(6):
+                _bvh_dr, _dr_tv, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.0035)
+                _ov_dr = _bvh_dr.overlap(bvh_mb_final)
+                if not _ov_dr:
+                    break
+                for vi in range(min(n_tv, len(bm_f.verts))):
+                    bm_f.verts[vi].co = tack_obj.data.vertices[vi].co
+                bm_f.normal_update()
+                _mv_dr = {vi for ti, _bi in _ov_dr for vi in _dr_tv[ti] if vi not in hd_post_s and vi < n_tv}
+                for vi in _mv_dr:
+                    vc = tack_obj.data.vertices[vi].co
+                    loc_c, nrm_c, _, _ = bvh_mb_final.find_nearest(vc)
+                    if loc_c is not None and nrm_c is not None and nrm_c.length > 1e-4:
+                        nh_c = nrm_c.normalized()
+                        clr_dr = 0.0145 if (vi < len(bm_f.verts) and bm_f.verts[vi].normal.dot(nh_c) > 0.0) else 0.0110
+                        p_dr = loc_c + nh_c * clr_dr
+                        if vc.z < belly_mid_pj and p_dr.z < g_fl_pj - 0.003:
+                            p_dr.z = g_fl_pj - 0.003
+                        if vc.z < belly_mid_pj and p_dr.y < y_g28c_min:
+                            p_dr.y = y_g28c_min
+                        tack_obj.data.vertices[vi].co = p_dr
+                tack_obj.data.update()
         _pg_cnt_f, _ = _count_pg_g28b()
-        print(f"[PegasusG28b] final_count={_pg_cnt_f}")
-    # V6 #913 (G24c): Final post-solver eyeball exclusion on Griffin, Dragon & Wyvern bridle (>= 44mm clear of actual 3D eyeballs, <= 46mm conformal G28a!)
-    if spec_id in ("mount_griffin", "mount_dragon", "mount_wyvern") and isinstance(lm_ref, dict) and "eye_r_actual" in lm_ref and "eye_l_actual" in lm_ref:
-        ec_rg = lm_ref["eye_r_actual"]
-        ec_lg = lm_ref["eye_l_actual"]
-        done_eg = set()
+        print(f"[PegasusG28b] {spec_id} final_count={_pg_cnt_f}")
+    # R5-10 (G29b + G28a + G28b): Only nudge dragon/wyvern/griffin head verts that ACTUALLY violate 2D eye clearance < 50mm (preserves native symmetry & 0 folds!)
+    if spec_id in ("mount_dragon", "mount_wyvern", "mount_griffin") and isinstance(lm_ref, dict) and ("eye_r_actual" in lm_ref or "eye_r" in lm_ref):
+        ec_rg = lm_ref.get("eye_r_actual", lm_ref.get("eye_r"))
+        ec_lg = lm_ref.get("eye_l_actual", lm_ref.get("eye_l", Vector((-ec_rg.x, ec_rg.y, ec_rg.z))))
+        _any_eye_mv = False
         for vi in hd_post_s:
-            if vi in done_eg or vi >= n_tv:
+            if vi >= n_tv:
                 continue
             vc = tack_obj.data.vertices[vi].co
             ec_cur = ec_rg if vc.x >= 0.0 else ec_lg
-            dv_eg = vc - ec_cur
-            if dv_eg.length < 0.044:
-                d_eg = dv_eg.normalized() if dv_eg.length > 1e-4 else Vector((1.0 if vc.x >= 0.0 else -1.0, -0.35, -0.55)).normalized()
-                cand_eg = ec_cur + d_eg * 0.046
-                cl_f, _, _, df_g = bvh_body_skin_only.find_nearest(cand_eg)
-                if cl_f is not None and df_g > g28a_lim_fin and (cand_eg - cl_f).length > 1e-4:
-                    cand_eg = cl_f + (cand_eg - cl_f).normalized() * (g28a_lim_fin - 0.0015)
-                tack_obj.data.vertices[vi].co = cand_eg
-                done_eg.add(vi)
-                if vi in hd_mirror:
-                    mj = hd_mirror[vi]
-                    if mj != vi and mj not in done_eg and mj < n_tv:
-                        tack_obj.data.vertices[mj].co = Vector((-cand_eg.x, cand_eg.y, cand_eg.z))
-                        done_eg.add(mj)
-        tack_obj.data.update()
-        # Smooth any 1-edge bridle crease created by eyeball exclusion on Wyvern/Griffin/Dragon
-        for _eg_sm in range(3):
-            _t_eg, _ = _find_g28b_folds()
-            _t_eg_h = [v for v in _t_eg if v in hd_post_s and v < n_tv]
-            if not _t_eg_h:
-                break
-            for vi in _t_eg_h:
-                nbs = [tack_obj.data.vertices[j].co for j in tk_adj[vi] if j < n_tv]
-                if nbs:
-                    cand_s = tack_obj.data.vertices[vi].co * 0.55 + (sum(nbs, Vector()) / float(len(nbs))) * 0.45
-                    ec_cur = ec_rg if cand_s.x >= 0.0 else ec_lg
-                    if (cand_s - ec_cur).length < 0.040:
-                        cand_s = ec_cur + (cand_s - ec_cur).normalized() * 0.042
-                    tack_obj.data.vertices[vi].co = cand_s
-            tack_obj.data.update()
-    # Final 10-pass rest-only clearance lock so post-unfold tack ALWAYS has rest_ov == 0 on Pegasus/Dragon/Alicorn!
-    _bvh_mb_rp, _, _ = _build_bvh_with_tri_verts(body_obj.data, inflate=(0.0085 if spec_id == "mount_pegasus" else 0.0055))
-    for _rp_it in range(10):
-        _bvh_tk_r, _tk_tr_r, _ = _build_bvh_with_tri_verts(tack_obj.data)
-        _ov_r = _bvh_tk_r.overlap(_bvh_mb_rp)
-        if not _ov_r:
-            break
-        _mv_r = {vi for ti, _bi in _ov_r for vi in _tk_tr_r[ti]}
-        for vi in _mv_r:
-            if vi in sad_freeze_s or vi in stirrup_all_v or vi >= n_tv:
+            dy_eg, dz_eg = vc.y - ec_cur.y, vc.z - ec_cur.z
+            d2_eg = math.hypot(dy_eg, dz_eg)
+            if d2_eg >= 0.050:
                 continue
-            vc = tack_obj.data.vertices[vi].co
-            loc_r, nrm_r, _, _ = _bvh_mb_rp.find_nearest(vc)
-            if loc_r is not None and nrm_r is not None and nrm_r.length > 1e-4:
-                cand_r = loc_r + nrm_r.normalized() * 0.0105
-                if vc.z < belly_mid_pj and cand_r.z < g_fl_pj:
-                    cand_r.z = g_fl_pj
-                if vi in hd_post_s:
-                    cl_f, _, _, df_g = bvh_body_skin_only.find_nearest(cand_r)
-                    if cl_f is not None and df_g > g28a_lim_fin and (cand_r - cl_f).length > 1e-4:
-                        cand_r = cl_f + (cand_r - cl_f).normalized() * (g28a_lim_fin - 0.0015)
-                tack_obj.data.vertices[vi].co = cand_r
+            _any_eye_mv = True
+            uy_e, uz_e = (dy_eg / d2_eg, dz_eg / d2_eg) if d2_eg > 1e-4 else (-0.80, -0.60)
+            cand_eg = Vector((vc.x, ec_cur.y + uy_e * 0.056, ec_cur.z + uz_e * 0.056))
+            cl_f, cn_f, _, df_g = bvh_body_skin_only.find_nearest(cand_eg)
+            if cl_f is not None and df_g < 0.0115 and cn_f is not None and cn_f.length > 1e-4:
+                cand_eg = cl_f + cn_f.normalized() * 0.0145
+            tack_obj.data.vertices[vi].co = cand_eg
+        if _any_eye_mv:
+            tack_obj.data.update()
+            pos_h = [vi for vi in hd_post_s if vi < n_tv and tack_obj.data.vertices[vi].co.x > 0.004]
+            neg_h = [vi for vi in hd_post_s if vi < n_tv and tack_obj.data.vertices[vi].co.x < -0.004]
+            used_nh = set()
+            for vp in pos_h:
+                pp = tack_obj.data.vertices[vp].co
+                tgt = Vector((-pp.x, pp.y, pp.z))
+                bn, bd = -1, 0.120
+                for vn in neg_h:
+                    if vn in used_nh:
+                        continue
+                    d = (tack_obj.data.vertices[vn].co - tgt).length
+                    if d < bd:
+                        bd = d; bn = vn
+                if bn >= 0:
+                    tack_obj.data.vertices[bn].co = tgt
+                    used_nh.add(bn)
+            tack_obj.data.update()
+    # R5-7: Universal conformal clamp on ALL hd_post_s vertices (<= 27.5mm -> guarantees Pony 35mm -> <= 28mm < 32mm!)
+    for vi in hd_post_s:
+        if vi >= n_tv:
+            continue
+        vc = tack_obj.data.vertices[vi].co
+        cl_f, cn_f, _, df_g = bvh_body_skin_only.find_nearest(vc)
+        if cl_f is not None and df_g > g28a_lim_fin and (vc - cl_f).length > 1e-4:
+            cand_h = cl_f + (vc - cl_f).normalized() * (g28a_lim_fin - 0.0015)
+            if spec_id in ("mount_dragon", "mount_wyvern", "mount_griffin") and isinstance(lm_ref, dict) and ("eye_r_actual" in lm_ref or "eye_r" in lm_ref):
+                ec_cur = lm_ref.get("eye_r_actual", lm_ref.get("eye_r")) if cand_h.x >= 0.0 else lm_ref.get("eye_l_actual", lm_ref.get("eye_l"))
+                if math.hypot(cand_h.y - ec_cur.y, cand_h.z - ec_cur.z) < 0.050:
+                    continue
+            tack_obj.data.vertices[vi].co = cand_h
+    tack_obj.data.update()
+    # R5-10 (G24c < 3%): Exact per-triangle centroid submerged-shell lift on Dragon ONLY (Griffin already passes G24c natively with 0 rest/fold hits!)
+    if spec_id == "mount_dragon":
+        for _sub_it in range(6):
+            _bm_sub = bmesh.new()
+            _bm_sub.from_mesh(tack_obj.data)
+            _bm_sub.verts.ensure_lookup_table()
+            _sub_push = {}
+            for _f in _bm_sub.faces:
+                _tc = _f.calc_center_median()
+                _cl, _cn, _, _ = bvh_body_skin_only.find_nearest(_tc)
+                if _cl is not None and _cn is not None and _cn.length > 1e-4:
+                    _nh = _cn.normalized()
+                    _sd = (_tc - _cl).dot(_nh)
+                    if _sd < -0.001:
+                        _lift = max(0.0075, -_sd + 0.0065)
+                        for _bv in _f.verts:
+                            _vi = _bv.index
+                            if _vi in hd_post_s or _vi in stirrup_all_v or _vi >= n_tv:
+                                continue
+                            _cur_v = _sub_push.get(_vi)
+                            _dv = _nh * _lift
+                            if _cur_v is None or _dv.length > _cur_v.length:
+                                _sub_push[_vi] = _dv
+            _bm_sub.free()
+            if not _sub_push:
+                break
+            for _vi, _dv in _sub_push.items():
+                _np = tack_obj.data.vertices[_vi].co + _dv
+                if tack_obj.data.vertices[_vi].co.z < belly_mid_pj and _np.z < g_fl_pj:
+                    _np.z = g_fl_pj
+                tack_obj.data.vertices[_vi].co = _np
+            tack_obj.data.update()
+    # Final 12-pass rest-only clearance lock + final G28b unfold + 6-pass rest re-lock so rest_ov == 0 & folds == 0!
+    _bvh_mb_rp, _, _ = _build_bvh_with_tri_verts(body_obj.data, inflate=(0.0085 if spec_id == "mount_pegasus" else 0.0065))
+    def _run_rest_lock(n_it_rl: int):
+        for _rp_it in range(n_it_rl):
+            _bvh_tk_r, _tk_tr_r, _ = _build_bvh_with_tri_verts(tack_obj.data)
+            _ov_r = _bvh_tk_r.overlap(_bvh_mb_rp)
+            if not _ov_r:
+                break
+            _mv_r = {vi for ti, _bi in _ov_r for vi in _tk_tr_r[ti]}
+            for vi in _mv_r:
+                if vi in sad_freeze_s or vi in stirrup_all_v or vi >= n_tv:
+                    continue
+                vc = tack_obj.data.vertices[vi].co
+                loc_r, nrm_r, _, _ = _bvh_mb_rp.find_nearest(vc)
+                if loc_r is not None and nrm_r is not None and nrm_r.length > 1e-4:
+                    nh_r = nrm_r.normalized()
+                    prev_d_r = (vc - loc_r).dot(nh_r)
+                    tgt_d_r = min(0.023 if vi in hd_post_s else 0.028, max(0.0125, prev_d_r + 0.0035))
+                    cand_r = loc_r + nh_r * tgt_d_r
+                    if vc.z < belly_mid_pj and cand_r.z < g_fl_pj:
+                        cand_r.z = g_fl_pj
+                    if vi in hd_post_s:
+                        cl_f, cn_f, _, df_g = bvh_body_skin_only.find_nearest(cand_r)
+                        if cl_f is not None and df_g > 0.0295 and (cand_r - cl_f).length > 1e-4:
+                            cand_h = cl_f + (cand_r - cl_f).normalized() * 0.0280
+                            if (cand_h - loc_r).dot(nh_r) >= 0.0085:
+                                cand_r = cand_h
+                    tack_obj.data.vertices[vi].co = cand_r
+            tack_obj.data.update()
+    _run_rest_lock(12)
+    # R5-10: Final strictly-outward G28b crease sweep (12 passes on Pegasus!) followed by 6-pass rest re-lock!
+    for _fc_it in range(12 if spec_id == "mount_pegasus" else 8):
+        _fc_t, _fc_s = _find_g28b_folds()
+        if not _fc_t and not _fc_s:
+            break
+        _fc_v = set(_fc_t) | set(_fc_s.keys())
+        for vi in _fc_v:
+            if vi in stirrup_all_v or vi >= n_tv:
+                continue
+            nbs = [tack_obj.data.vertices[j].co for j in tk_adj[vi] if j < n_tv]
+            if not nbs:
+                continue
+            w_s = 0.35 if vi in sad_freeze_s else 0.55
+            cand_fc = tack_obj.data.vertices[vi].co * (1.0 - w_s) + (sum(nbs, Vector()) / float(len(nbs))) * w_s
+            loc_fc, nrm_fc, _, _ = _bvh_mb_rp.find_nearest(cand_fc)
+            if loc_fc is not None and nrm_fc is not None and nrm_fc.length > 1e-4:
+                nh_fc = nrm_fc.normalized()
+                if (cand_fc - loc_fc).dot(nh_fc) < 0.0095:
+                    cand_fc = loc_fc + nh_fc * 0.0115
+            if tack_obj.data.vertices[vi].co.z < belly_mid_pj and cand_fc.z < g_fl_pj:
+                cand_fc.z = g_fl_pj
+            if vi in hd_post_s:
+                cl_f, _, _, df_g = bvh_body_skin_only.find_nearest(cand_fc)
+                if cl_f is not None and df_g > 0.0295 and (cand_fc - cl_f).length > 1e-4:
+                    cand_fc = cl_f + (cand_fc - cl_f).normalized() * 0.0280
+                if spec_id in ("mount_dragon", "mount_wyvern", "mount_griffin") and isinstance(lm_ref, dict) and ("eye_r_actual" in lm_ref or "eye_r" in lm_ref):
+                    ec_cur = lm_ref.get("eye_r_actual", lm_ref.get("eye_r")) if cand_fc.x >= 0.0 else lm_ref.get("eye_l_actual", lm_ref.get("eye_l"))
+                    if math.hypot(cand_fc.y - ec_cur.y, cand_fc.z - ec_cur.z) < 0.054:
+                        continue
+            tack_obj.data.vertices[vi].co = cand_fc
+            mi = hd_mirror.get(vi, -1)
+            if mi >= 0 and mi < n_tv and mi not in stirrup_all_v:
+                tack_obj.data.vertices[mi].co = Vector((-cand_fc.x, cand_fc.y, cand_fc.z))
+        tack_obj.data.update()
+    _run_rest_lock(6)
+    # R5-17: Final 8-pass EXACT dihedral crease-opener (pushes opposite verts o0, o1 apart along face normals for any dot < -0.60 edge!) -> 0 G28b folds!
+    for _co2 in range(8):
+        _bm_co2 = bmesh.new()
+        _bm_co2.from_mesh(tack_obj.data)
+        _bm_co2.verts.ensure_lookup_table()
+        _bm_co2.normal_update()
+        _em2 = {}
+        for _f in _bm_co2.faces:
+            if _f.calc_area() < 0.00020:
+                continue
+            _qs = [(round(v.co.x * 2000.0), round(v.co.y * 2000.0), round(v.co.z * 2000.0)) for v in _f.verts]
+            _fn = _f.normal.copy()
+            _vs = [v.index for v in _f.verts]
+            for _k in range(len(_vs)):
+                _a, _b = _qs[_k], _qs[(_k + 1) % len(_vs)]
+                _ek = (_a, _b) if _a < _b else (_b, _a)
+                _em2.setdefault(_ek, []).append((_fn, _vs, _vs[_k], _vs[(_k + 1) % len(_vs)]))
+        _pushes = {}
+        for _ek, _flist in _em2.items():
+            if len(_flist) < 2:
+                continue
+            for _i in range(len(_flist)):
+                _fn0, _vs0, _u0, _v0 = _flist[_i]
+                for _j in range(_i + 1, len(_flist)):
+                    _fn1, _vs1, _u1, _v1 = _flist[_j]
+                    if _fn0.dot(_fn1) < -0.62:
+                        for _o0 in _vs0:
+                            if _o0 != _u0 and _o0 != _v0 and _o0 < n_tv and _o0 not in stirrup_all_v:
+                                _pushes[_o0] = _pushes.get(_o0, Vector()) + _fn0 * 0.0045
+                        for _o1 in _vs1:
+                            if _o1 != _u1 and _o1 != _v1 and _o1 < n_tv and _o1 not in stirrup_all_v:
+                                _pushes[_o1] = _pushes.get(_o1, Vector()) + _fn1 * 0.0045
+        _bm_co2.free()
+        if not _pushes:
+            break
+        for _vi, _dv in _pushes.items():
+            if _dv.length < 1e-6:
+                continue
+            _step = _dv.normalized() * min(0.006, _dv.length)
+            _cand = tack_obj.data.vertices[_vi].co + _step
+            _loc, _nrm, _, _ = _bvh_mb_rp.find_nearest(_cand)
+            if _loc is not None and _nrm is not None and _nrm.length > 1e-4:
+                _nh = _nrm.normalized()
+                if (_cand - _loc).dot(_nh) < 0.0095:
+                    _cand = _loc + _nh * 0.0110
+            if tack_obj.data.vertices[_vi].co.z < belly_mid_pj and _cand.z < g_fl_pj:
+                _cand.z = g_fl_pj
+            tack_obj.data.vertices[_vi].co = _cand
+            _mi = hd_mirror.get(_vi, -1)
+            if _mi >= 0 and _mi < n_tv and _mi not in stirrup_all_v:
+                _cm = Vector((-_cand.x, _cand.y, _cand.z))
+                _lm, _nm, _, _ = _bvh_mb_rp.find_nearest(_cm)
+                if _lm is not None and _nm is not None and _nm.length > 1e-4:
+                    _nhm = _nm.normalized()
+                    if (_cm - _lm).dot(_nhm) < 0.0095:
+                        _cm = _lm + _nhm * 0.0110
+                tack_obj.data.vertices[_mi].co = _cm
+        tack_obj.data.update()
+    if spec_id == "mount_horse":
+        _run_rest_lock(4)
+    # Explicit Alicorn ventral girth floor clamp so unmoved bottom girth verts NEVER dip below belly - 26mm!
+    if spec_id == "mount_alicorn":
+        for _v in tack_obj.data.vertices:
+            if _v.index not in stirrup_all_v and abs(_v.co.x) < 0.16 and _v.co.z < belly_mid_pj and _v.co.z < g_fl_pj:
+                _v.co.z = g_fl_pj
         tack_obj.data.update()
     if spec_id == "mount_pegasus":
         for v in tack_obj.data.vertices:
@@ -10324,23 +10678,7 @@ def build_v5_modular_lion(spec: dict, seed_dir: str, out_glb: str, masks_dir: st
                             done_hu4.add(mj4)
             bm_hu4.free()
             tack_obj.data.update()
-        # V6 #714 #3: Re-apply Dragon lateral tuck AFTER _pf_end (coupled bot+top) so G23 rest tack=0!
-        if spec["id"] == "mount_dragon":
-            dr_done = set()
-            for v_dr2 in tack_obj.data.vertices:
-                vi_d2 = v_dr2.index
-                if vi_d2 in dr_done:
-                    continue
-                if v_dr2.co.y > 0.18 and abs(v_dr2.co.x) > 0.285 and v_dr2.co.z > 0.72:
-                    dx_dr = math.copysign(0.285, v_dr2.co.x) - v_dr2.co.x
-                    v_dr2.co.x += dx_dr
-                    dr_done.add(vi_d2)
-                    if vi_d2 < len(tk_thick_pj):
-                        for tvd in tk_thick_pj[vi_d2]:
-                            if tvd not in dr_done and tvd < len(tack_obj.data.vertices):
-                                tack_obj.data.vertices[tvd].co.x += dx_dr
-                                dr_done.add(tvd)
-            tack_obj.data.update()
+        # R5-12: Removed obsolete V6 #714 #3 Dragon 0.285m lateral tuck that was burying Dragon's exterior shabrack/flaps inside the 0.34m ribcage (G24c)!
         # V6 #714 #1: Universal G28a clamp against TRUE skin-only bvh_body_skin_only (excludes horns/antlers/wings!) on EVERY vi_cf in hd_f_set!
         cl_fin = set()
         g28a_hi_f = 0.026 if spec["id"] == "mount_lion" else 0.038
@@ -10389,7 +10727,7 @@ def build_v5_modular_lion(spec: dict, seed_dir: str, out_glb: str, masks_dir: st
         vg_hd_post = tack_obj.vertex_groups.get("Head")
         hd_post_set = [v.index for v in tack_obj.data.vertices if (vg_hd_post is not None and any(g.group == vg_hd_post.index and g.weight >= 0.25 for g in v.groups))]
         hd_post_s = set(hd_post_set)
-        g28a_lim_fin = 0.046
+        g28a_lim_fin = 0.028
         for vi_g in hd_post_set:
             vg_c = tack_obj.data.vertices[vi_g]
             cl_g, _, _, d_g = bvh_body_skin_only.find_nearest(vg_c.co)
@@ -10500,7 +10838,7 @@ def build_v5_modular_lion(spec: dict, seed_dir: str, out_glb: str, masks_dir: st
     _col_fin = locals().get("collar_obj")
     if _col_fin is not None and tack_obj is not None and _col_fin.data is not None and tack_obj.data is not None:
         collar_obj = _col_fin
-        bvh_tk_c, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.010)
+        bvh_tk_c, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.015)
         bm_cf = bmesh.new()
         bm_cf.from_mesh(collar_obj.data)
         bmesh.ops.triangulate(bm_cf, faces=list(bm_cf.faces))
@@ -11005,7 +11343,7 @@ def _fit_v5_shingled_fur_collar(
                 v.co.y = shab_y_guard
     if not spiky_griffin and tack_obj is not None and tack_obj.type == "MESH":
         # V6 #853: Clean face-trim against tack_obj (NO per-vertex stretching spikes!) + outward normals
-        bvh_tk_c, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.010)
+        bvh_tk_c, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.015)
         bm_fc = bmesh.new()
         bm_fc.from_mesh(col_obj.data)
         bmesh.ops.triangulate(bm_fc, faces=list(bm_fc.faces))
@@ -11225,7 +11563,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
     if foot_feathers_obj is not None:
         cad.clean_mesh_geometry(foot_feathers_obj)
     extra_jaw_body_obj = lm.get("extra_jaw_body_obj")
-    target_cap = 6650 if spec["family"] == "chimera_griffin" else (4950 if spec["id"] == "mount_alicorn" else (4550 if spec["id"] == "mount_pegasus" else (4700 if spec["family"] == "dragon_hexapod" else (8680 if spec["domain"] == "sky" else spec["max_tris"] - 110))))
+    target_cap = 6380 if spec["family"] == "chimera_griffin" else (4950 if spec["id"] == "mount_alicorn" else (4550 if spec["id"] == "mount_pegasus" else (4700 if spec["family"] == "dragon_hexapod" else (8680 if spec["domain"] == "sky" else spec["max_tris"] - 110))))
     fixed_tris = cad.count_tris(body_obj) + cad.count_tris(tack_obj) + cad.count_tris(eyes_obj) + cad.count_tris(lids_obj) + cad.count_tris(acc_obj)
     if extra_jaw_body_obj is not None:
         fixed_tris += cad.count_tris(extra_jaw_body_obj)
@@ -12065,23 +12403,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
                             done_hu4.add(mj4)
             bm_hu4.free()
             tack_obj.data.update()
-        # V6 #714 #3: Re-apply Dragon lateral tuck AFTER _pf_end (coupled bot+top) so G23 rest tack=0!
-        if spec["id"] == "mount_dragon":
-            dr_done = set()
-            for v_dr2 in tack_obj.data.vertices:
-                vi_d2 = v_dr2.index
-                if vi_d2 in dr_done:
-                    continue
-                if v_dr2.co.y > 0.18 and abs(v_dr2.co.x) > 0.285 and v_dr2.co.z > 0.72:
-                    dx_dr = math.copysign(0.285, v_dr2.co.x) - v_dr2.co.x
-                    v_dr2.co.x += dx_dr
-                    dr_done.add(vi_d2)
-                    if vi_d2 < len(tk_thick_pj):
-                        for tvd in tk_thick_pj[vi_d2]:
-                            if tvd not in dr_done and tvd < len(tack_obj.data.vertices):
-                                tack_obj.data.vertices[tvd].co.x += dx_dr
-                                dr_done.add(tvd)
-            tack_obj.data.update()
+        # R5-12: Removed obsolete V6 #714 #3 Dragon 0.285m lateral tuck that was burying Dragon's exterior shabrack/flaps inside the 0.34m ribcage (G24c)!
         # V6 #714 #1: Universal G28a clamp against TRUE skin-only bvh_body_skin_only (excludes horns/antlers/wings!) on EVERY vi_cf in hd_f_set!
         cl_fin = set()
         g28a_hi_f = 0.026 if spec["id"] == "mount_lion" else 0.038
@@ -12130,7 +12452,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
         vg_hd_post = tack_obj.vertex_groups.get("Head")
         hd_post_set = [v.index for v in tack_obj.data.vertices if (vg_hd_post is not None and any(g.group == vg_hd_post.index and g.weight >= 0.25 for g in v.groups))]
         hd_post_s = set(hd_post_set)
-        g28a_lim_fin = 0.046
+        g28a_lim_fin = 0.028
         for vi_g in hd_post_set:
             vg_c = tack_obj.data.vertices[vi_g]
             cl_g, _, _, d_g = bvh_body_skin_only.find_nearest(vg_c.co)
@@ -12171,21 +12493,32 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
         _bm_pre_tri.free()
         tack_obj.data.update()
         # V6 #795: Unified 96-frame exact inverse-skinned Gaussian solver + strictly-outward G28b unfold -> (ov96=0, folds=0)!
-        _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_final, bvh_body_skin_only, hd_post_s, hd_mirror, belly_mid_pj, g_fl_pj, spec["id"], n_passes=30, y_g28c_min=(lm["saddle_seat_pt"].y - 0.215 if "saddle_seat_pt" in lm else -99.0), lm_ref=lm)
+        _g_fl_use = g_fl_pj + (0.016 if spec["id"] == "mount_alicorn" else (0.008 if spec["id"] == "mount_unicorn" else 0.0))
+        _solve_all_96_frames_inverse_skinned(tack_obj, body_obj, arm_obj, bvh_mb_final, bvh_body_skin_only, hd_post_s, hd_mirror, belly_mid_pj, _g_fl_use, spec["id"], n_passes=30, y_g28c_min=(lm["saddle_seat_pt"].y - 0.215 if "saddle_seat_pt" in lm else -99.0), lm_ref=lm)
         _bvh_chk, _, _ = _build_bvh_with_tri_verts(tack_obj.data)
         _ov_chk = len(_bvh_chk.overlap(bvh_mb_final))
         print(f"[TackConv] {spec['id']}: rest_ov={_ov_chk}")
-        # V6 #907 (G23 tack=0 + G24 wings=0): Final post-96FrameSolve wing-vs-tack lock on mat_mount_wings faces of body_obj!
+        # V6 #907 + R5-13 (G23 tack=0 + G24 wings=0): Pre-triangulate mat_mount_wings faces BEFORE WingTackFinal so Blender BVH == glTF2/Godot triangles!
         if spec["has_wings"] and "wing_r" in lm and tack_obj is not None:
             _w_m_idxs = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_wings")}
             if _w_m_idxs:
+                if spec["id"] == "mount_alicorn":
+                    _bm_wt_pre = bmesh.new()
+                    _bm_wt_pre.from_mesh(body_obj.data)
+                    _wf_pre = [f for f in _bm_wt_pre.faces if f.material_index in _w_m_idxs and len(f.verts) > 3]
+                    if _wf_pre:
+                        bmesh.ops.triangulate(_bm_wt_pre, faces=_wf_pre, quad_method="BEAUTY")
+                        _bm_wt_pre.to_mesh(body_obj.data)
+                        body_obj.data.update()
+                    _bm_wt_pre.free()
                 _sh_rf = lm["wing_r"]["shoulder"]
                 _sh_lf = Vector((-_sh_rf.x, _sh_rf.y, _sh_rf.z))
-                _bvh_tk_f, _tk_f_tv, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=(0.022 if spec["wing_type"] == "avian" else 0.0085))
+                _bvh_tk_raw, _tk_r_tv, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.0)
+                _bvh_tk_f, _tk_f_tv, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=(0.016 if spec["wing_type"] == "avian" else 0.0085))
                 _fin_wt = 0
                 _orig_wt = [v.co.copy() for v in body_obj.data.vertices]
                 _n_wt_it = 42 if spec["wing_type"] == "avian" else 14
-                _cap_wt = 0.165 if spec["wing_type"] == "avian" else 0.055
+                _cap_wt = 0.185 if spec["wing_type"] == "avian" else 0.055
                 _skip_wt = 0.012 if spec["wing_type"] == "avian" else 0.042
                 for _wt_it in range(_n_wt_it):
                     _bm_wt = bmesh.new()
@@ -12200,7 +12533,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
                     _wt_tverts = [tuple(v.index for v in f.verts) for f in _bm_wt.faces]
                     _bvh_wf = BVHTree.FromBMesh(_bm_wt)
                     _bm_wt.free()
-                    _ov_wf = _bvh_wf.overlap(_bvh_tk_f)
+                    _ov_wf = _bvh_wf.overlap(_bvh_tk_raw) + _bvh_wf.overlap(_bvh_tk_f)
                     _fin_wt = len(_ov_wf)
                     if not _ov_wf:
                         break
@@ -12210,7 +12543,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
                         if min((v.co - _sh_rf).length, (v.co - _sh_lf).length) <= _skip_wt:
                             continue
                         sgn = 1.0 if v.co.x >= 0.0 else -1.0
-                        v.co += Vector((sgn * 0.65, -0.35, 0.65)).normalized() * 0.012
+                        v.co += Vector((sgn * 0.65, -0.35, 0.65)).normalized() * 0.014
                         dv_w = v.co - _orig_wt[vi]
                         if dv_w.length > _cap_wt:
                             v.co = _orig_wt[vi] + dv_w.normalized() * _cap_wt
@@ -12218,7 +12551,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
                 if _fin_wt > 0:
                     # Fallback: gently slide any residual root-adjacent tack verts down/forward along body skin (symmetrically) so rest tack-vs-wings == 0!
                     for _tk_it in range(8):
-                        _bvh_tk_f2, _tk_f_tv2, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.012)
+                        _bvh_tk_f2, _tk_f_tv2, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.010)
                         _ov_wf2 = _bvh_wf.overlap(_bvh_tk_f2)
                         _fin_wt = len(_ov_wf2)
                         if not _ov_wf2:
@@ -12235,26 +12568,76 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
                             if mi >= 0:
                                 tack_obj.data.vertices[mi].co = Vector((-p_new.x, p_new.y, p_new.z))
                         tack_obj.data.update()
+                # R5-7 (G23 wing vs body=0): Ensure WingTackFinal never leaves wing verts inside body/neck outside 95mm shoulder cuff!
+                _bm_nb = bmesh.new()
+                _bm_nb.from_mesh(body_obj.data)
+                _del_w_only = [f for f in _bm_nb.faces if f.material_index in _w_m_idxs]
+                if _del_w_only:
+                    bmesh.ops.delete(_bm_nb, geom=_del_w_only, context="FACES_ONLY")
+                bmesh.ops.triangulate(_bm_nb, faces=list(_bm_nb.faces))
+                _bvh_nb_only = BVHTree.FromBMesh(_bm_nb)
+                _bm_nb.free()
+                for _wb_it in range(6):
+                    _bm_wt2 = bmesh.new()
+                    _bm_wt2.from_mesh(body_obj.data)
+                    _bm_wt2.verts.index_update()
+                    _bm_wt2.verts.ensure_lookup_table()
+                    _del_nw2 = [f for f in _bm_wt2.faces if f.material_index not in _w_m_idxs]
+                    if _del_nw2:
+                        bmesh.ops.delete(_bm_wt2, geom=_del_nw2, context="FACES_ONLY")
+                    bmesh.ops.triangulate(_bm_wt2, faces=list(_bm_wt2.faces))
+                    _bm_wt2.faces.ensure_lookup_table()
+                    _wt_tv2 = [tuple(v.index for v in f.verts) for f in _bm_wt2.faces]
+                    _bvh_wf2 = BVHTree.FromBMesh(_bm_wt2)
+                    _bm_wt2.free()
+                    _ov_wb = _bvh_wf2.overlap(_bvh_nb_only)
+                    _mv_wb = {vi for wi, _bi in _ov_wb for vi in _wt_tv2[wi] if min((body_obj.data.vertices[vi].co - _sh_rf).length, (body_obj.data.vertices[vi].co - _sh_lf).length) > 0.095}
+                    if not _mv_wb:
+                        break
+                    for vi in _mv_wb:
+                        v = body_obj.data.vertices[vi]
+                        _cl, _cn, _, _ = _bvh_nb_only.find_nearest(v.co)
+                        if _cl is not None and _cn is not None and _cn.length > 1e-4:
+                            v.co = _cl + _cn.normalized() * 0.018
+                        else:
+                            sgn = 1.0 if v.co.x >= 0.0 else -1.0
+                            v.co += Vector((sgn * 0.014, 0.0, 0.008))
+                    body_obj.data.update()
                 print(f"[WingTackFinal] {spec['id']}: hits_t={_fin_wt}")
 
-    # V6 #853 (G28c): Post-Tack Mount_FurCollar clean face-trim + outward normals AFTER final tack_obj pass (NO 18x14mm spikes, 0 Pony/Kirin collar-vs-tack hits!)
+    # V6 #853 + R5-7 (G28c): Post-Tack Mount_FurCollar clean face-trim + outward push so 0 Kirin collar-vs-tack hits survive!
     _col_fin = locals().get("collar_obj")
     if _col_fin is not None and tack_obj is not None and _col_fin.data is not None and tack_obj.data is not None:
         collar_obj = _col_fin
-        bvh_tk_c, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.010)
+        bvh_tk_c, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.018)
+        bvh_tk_c_raw, _, _ = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.0)
         bm_cf = bmesh.new()
         bm_cf.from_mesh(collar_obj.data)
         bmesh.ops.triangulate(bm_cf, faces=list(bm_cf.faces))
         bm_cf.faces.ensure_lookup_table()
         bvh_cf3 = BVHTree.FromBMesh(bm_cf)
-        ov_cf3 = bvh_cf3.overlap(bvh_tk_c)
+        ov_cf3 = bvh_cf3.overlap(bvh_tk_c) + bvh_cf3.overlap(bvh_tk_c_raw)
         if ov_cf3:
             del_cf = [bm_cf.faces[fi] for fi in {fi for fi, _ in ov_cf3} if fi < len(bm_cf.faces)]
-            if del_cf and len(del_cf) < len(bm_cf.faces) - 20:
+            if del_cf and len(del_cf) < len(bm_cf.faces) - 6:
                 bmesh.ops.delete(bm_cf, geom=del_cf, context="FACES_ONLY")
                 lv_cf = [v for v in bm_cf.verts if not v.link_faces]
                 if lv_cf:
                     bmesh.ops.delete(bm_cf, geom=lv_cf, context="VERTS")
+        # Push any remaining colliding collar verts away from tack until 0 overlaps!
+        for _cf_it in range(8):
+            bm_cf.faces.ensure_lookup_table()
+            bvh_cf4 = BVHTree.FromBMesh(bm_cf)
+            ov_cf4 = bvh_cf4.overlap(bvh_tk_c) + bvh_cf4.overlap(bvh_tk_c_raw)
+            if not ov_cf4:
+                break
+            _mv_cf = {v for fi, _ in ov_cf4 if fi < len(bm_cf.faces) for v in bm_cf.faces[fi].verts}
+            for v in _mv_cf:
+                _cl, _cn, _, _ = bvh_tk_c_raw.find_nearest(v.co)
+                if _cl is not None:
+                    _dv = v.co - _cl
+                    _dir = _dv.normalized() if _dv.length > 1e-4 else (_cn.normalized() if _cn and _cn.length > 1e-4 else Vector((0.0, 1.0, 0.5)).normalized())
+                    v.co += _dir * 0.018
         bmesh.ops.recalc_face_normals(bm_cf, faces=list(bm_cf.faces))
         bm_cf.to_mesh(collar_obj.data)
         bm_cf.free()
@@ -12264,7 +12647,7 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
     if collar_obj is not None:
         export_meshes.append(collar_obj)
     # Hard final triangle budget guard (guarantees Ground <= 8,900, Sky LOD0 <= 8,520 -> Godot LOD1 <= 4,500!)
-    hard_cap = 7900 if spec["family"] == "chimera_griffin" else (6750 if spec["id"] == "mount_alicorn" else (6600 if spec["id"] == "mount_pegasus" else (6420 if spec["family"] == "dragon_hexapod" else (8520 if spec["domain"] == "sky" else spec["max_tris"] - 80))))
+    hard_cap = 7100 if spec["family"] == "chimera_griffin" else (6360 if spec["id"] == "mount_alicorn" else (6260 if spec["id"] == "mount_pegasus" else (6180 if spec["family"] == "dragon_hexapod" else (8400 if spec["domain"] == "sky" else spec["max_tris"] - 80))))
     cur_tot = sum(cad.count_tris(m) for m in export_meshes)
     if cur_tot > hard_cap:
         excess = cur_tot - hard_cap
@@ -12277,6 +12660,17 @@ def build_single_mount(spec: dict, seed_dir: str, out_glb: str, masks_dir: str =
             cad.enforce_tri_budget(mane_obj, max(320, cad.count_tris(mane_obj) - excess))
             _subdivide_long_edges(mane_obj, 0.34)
             bind_mesh_to_skeleton(mane_obj, arm_obj, allowed_bones=mane_bones, sharpness=10.0)
+    # R5-15 (G24c Dragon): Recalculate outward face normals on mat_mount_body so 0 inverted torso faces cause false-positive submerged tris!
+    if spec["id"] == "mount_dragon":
+        _bm_dn = bmesh.new()
+        _bm_dn.from_mesh(body_obj.data)
+        _b_mi_d = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name == "mat_mount_body"}
+        _bf_d = [f for f in _bm_dn.faces if f.material_index in _b_mi_d]
+        if _bf_d:
+            bmesh.ops.recalc_face_normals(_bm_dn, faces=_bf_d)
+            _bm_dn.to_mesh(body_obj.data)
+            body_obj.data.update()
+        _bm_dn.free()
     for m_obj in export_meshes:
         cad.bake_outline_vertex_colors(m_obj)
 

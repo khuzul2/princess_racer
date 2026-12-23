@@ -69,7 +69,7 @@ const SLOT_KEYS: PackedStringArray = [
 @export_range(-0.05, 0.25, 0.002) var hat_brim_y: float = 0.065
 @export var use_matcap: bool = false
 @export var is_sheer: bool = false
-@export_range(0, 5, 1) var pattern_id: int = 0
+@export_range(0, 9, 1) var pattern_id: int = 0
 @export_range(0.0, 2.0, 0.02) var wind_flutter_strength: float = 0.0
 @export_range(0.05, 2.0, 0.05) var float_gravity_scale: float = 1.0
 @export var default_palette: PackedColorArray = PackedColorArray([
@@ -77,8 +77,6 @@ const SLOT_KEYS: PackedStringArray = [
 	Color(0.97, 0.94, 0.89, 1.0),
 	Color(0.92, 0.75, 0.30, 1.0),
 ])
-@export var custom_design_id: StringName = &""
-var custom_design_ref: Resource = null
 
 
 func is_valid() -> bool:

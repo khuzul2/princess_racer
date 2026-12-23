@@ -74,11 +74,16 @@ var _wardrobe_socket_nodes: Dictionary = {} # slot_key -> Array[Node3D]
 var _wardrobe_slot_mats: Dictionary = {} # slot_key -> Array[ShaderMaterial]
 var _wardrobe_spring_simulators: Array[SpringBoneSimulator3D] = []
 var _equipped_wardrobe_ids: Dictionary = {} # slot_key -> StringName
+var _equipped_wardrobe_fabrics: Dictionary = {} # slot_key -> int
 var _socket_transforms_cache: Dictionary = {}
 var _socket_transforms_loaded: bool = false
 var _active_hat_compress: float = 0.0
 var _active_hat_brim_y: float = 0.065
 var _wide_gown_poise_override: bool = false
+var _mannequin_peek_enabled: bool = false
+var _sculpt_hl_bounds: Vector4 = Vector4.ZERO
+var _sculpt_hl_z_mode: float = 0.0
+var _sculpt_hl_color: Color = Color(0.32, 0.92, 0.68, 0.0)
 
 var _face_mats: Array[ShaderMaterial] = []
 var _outline_face_mats: Array[ShaderMaterial] = []
@@ -182,6 +187,49 @@ func set_wide_gown_poise_override(enabled: bool) -> void:
 	_wide_gown_poise_override = enabled
 	if _skeleton != null:
 		_apply_pose_and_idle(0.0)
+
+
+func set_mannequin_peek(enabled: bool) -> void:
+	if _mannequin_peek_enabled == enabled:
+		return
+	_mannequin_peek_enabled = enabled
+	for sk: Variant in _wardrobe_skinned_nodes.keys():
+		var arr: Array = _wardrobe_skinned_nodes[sk] as Array
+		for n: Variant in arr:
+			if n is MeshInstance3D and is_instance_valid(n):
+				(n as MeshInstance3D).visible = not _mannequin_peek_enabled
+	if current_profile != null:
+		_apply_wardrobe_tucks_and_zones(current_profile)
+
+
+func is_mannequin_peek_enabled() -> bool:
+	return _mannequin_peek_enabled
+
+
+func set_sculpt_zone_highlight(bounds: Vector4, z_mode: float, color: Color) -> void:
+	_sculpt_hl_bounds = bounds
+	_sculpt_hl_z_mode = z_mode
+	_sculpt_hl_color = color
+	for bm: ShaderMaterial in _body_mats:
+		if bm != null:
+			bm.set_shader_parameter("sculpt_zone_bounds", _sculpt_hl_bounds)
+			bm.set_shader_parameter("sculpt_zone_z_mode", _sculpt_hl_z_mode)
+			bm.set_shader_parameter("sculpt_zone_color", _sculpt_hl_color)
+	for sk: Variant in _wardrobe_skinned_nodes.keys():
+		if not _wardrobe_slot_mats.has(sk):
+			continue
+		var mats: Array = _wardrobe_slot_mats[sk] as Array
+		for m_v: Variant in mats:
+			if m_v is ShaderMaterial:
+				var sm: ShaderMaterial = m_v as ShaderMaterial
+				if sm.shader != null and sm.shader.resource_path == UBER_SHADER_PATH:
+					sm.set_shader_parameter("sculpt_zone_bounds", _sculpt_hl_bounds)
+					sm.set_shader_parameter("sculpt_zone_z_mode", _sculpt_hl_z_mode)
+					sm.set_shader_parameter("sculpt_zone_color", _sculpt_hl_color)
+
+
+func clear_sculpt_zone_highlight() -> void:
+	set_sculpt_zone_highlight(Vector4.ZERO, 0.0, Color(0.32, 0.92, 0.68, 0.0))
 
 
 func _has_wide_ballgown_equipped() -> bool:
@@ -1277,7 +1325,8 @@ func _sync_material_flutter_scales() -> void:
 		var gdata: GarmentData = wdb.call("get_garment", eq_id) as GarmentData
 		if gdata == null:
 			continue
-		var mp: Dictionary = cfg.get_class_params(int(gdata.fabric_class))
+		var eff_fc: int = current_profile.resolve_effective_fabric(eq_id, gdata) if current_profile != null else int(gdata.fabric_class)
+		var mp: Dictionary = cfg.get_class_params(eff_fc)
 		var fscale: float = float(mp["gpu_flutter_scale"])
 		# Pillar 3: Covered-layer flutter suppression (eliminates blouse-through-corset & legwear-through-skirt flicker)
 		if sk_s == "INNER_TOP" and (has_mid or has_bot or has_out):
@@ -1412,6 +1461,11 @@ func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = 
 			if _equipped_wardrobe_ids.get(sk, &"") != desired:
 				needs_rebuild = true
 				break
+			if not desired.is_empty() and desired != &"none":
+				var gd_chk: GarmentData = wdb.call("get_garment", desired) as GarmentData
+				if gd_chk != null and int(_equipped_wardrobe_fabrics.get(sk, -99)) != profile.resolve_effective_fabric(desired, gd_chk):
+					needs_rebuild = true
+					break
 
 	if needs_rebuild:
 		_clear_all_wardrobe_slots()
@@ -1419,19 +1473,21 @@ func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = 
 			var item_id: StringName = profile.get_equipped_item(sk)
 			_equipped_wardrobe_ids[sk] = item_id
 			if item_id.is_empty() or item_id == &"none":
+				_equipped_wardrobe_fabrics.erase(sk)
 				continue
 			var gdata: GarmentData = wdb.call("get_garment", item_id) as GarmentData
 			if gdata == null or not gdata.is_valid():
 				continue
+			_equipped_wardrobe_fabrics[sk] = profile.resolve_effective_fabric(item_id, gdata)
 			var pal: PackedColorArray = profile.get_slot_palette(sk, gdata.default_palette)
 			if GarmentData.is_socket_slot(gdata.slot):
 				_mount_socket_garment(sk, gdata, pal, profile)
 			else:
-				_mount_skinned_garment(sk, gdata, pal)
+				_mount_skinned_garment(sk, gdata, pal, profile)
 		# Re-apply body proportions & morphs so newly mounted skinned garments match height/morphs immediately
 		appearance.apply_profile(profile)
 	else:
-		# Live-update palettes and socket placement transforms without reloading .glbs
+		# Live-update palettes, patterns/sparkle, and socket placement transforms without reloading .glbs
 		for sk: String in GarmentData.SLOT_KEYS:
 			var item_id: StringName = profile.get_equipped_item(sk)
 			if item_id.is_empty() or item_id == &"none":
@@ -1441,6 +1497,13 @@ func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = 
 				continue
 			var pal: PackedColorArray = profile.get_slot_palette(sk, gdata.default_palette)
 			update_wardrobe_slot_palette(sk, pal)
+			update_wardrobe_slot_style(
+				sk,
+				profile.resolve_effective_pattern(item_id, gdata),
+				profile.resolve_pattern_scale_float(item_id),
+				profile.resolve_item_sparkle(item_id),
+				gdata
+			)
 		_refresh_socket_placements(profile)
 
 	_apply_wardrobe_tucks_and_zones(profile)
@@ -1475,113 +1538,12 @@ func _clear_all_wardrobe_slots() -> void:
 				n3d.queue_free()
 	_wardrobe_socket_nodes.clear()
 	_wardrobe_slot_mats.clear()
+	_equipped_wardrobe_fabrics.clear()
 	_active_hat_compress = 0.0
 	_active_hat_brim_y = 0.065
 
 
 static var _shared_couture_cache: Dictionary = {}
-static var _custom_user_tex_cache: Dictionary = {}
-
-
-static func invalidate_custom_tex_cache(path_prefix: String = "") -> void:
-	if path_prefix.is_empty():
-		_custom_user_tex_cache.clear()
-		return
-	var to_erase: Array[String] = []
-	for k: Variant in _custom_user_tex_cache.keys():
-		var ks: String = String(k)
-		if ks.begins_with(path_prefix):
-			to_erase.append(ks)
-	for ek: String in to_erase:
-		_custom_user_tex_cache.erase(ek)
-
-
-static func load_custom_user_texture(path: String) -> Texture2D:
-	if path.is_empty():
-		return null
-	if _custom_user_tex_cache.has(path):
-		return _custom_user_tex_cache[path] as Texture2D
-	var tex: Texture2D = null
-	if path.begins_with("res://") and ResourceLoader.exists(path):
-		tex = ResourceLoader.load(path) as Texture2D
-	if tex == null:
-		var abs_p: String = ProjectSettings.globalize_path(path) if (path.begins_with("user://") or path.begins_with("res://")) else path
-		if FileAccess.file_exists(abs_p):
-			var img: Image = Image.load_from_file(abs_p)
-			if img != null and not img.is_empty():
-				img.generate_mipmaps()
-				tex = ImageTexture.create_from_image(img)
-	if tex != null:
-		_custom_user_tex_cache[path] = tex
-	return tex
-
-
-static func apply_custom_design_uniforms_to_material(
-	mat: ShaderMaterial,
-	des: CustomGarmentDesign,
-	live_paint_tex: Texture2D = null,
-	live_border_tex: Texture2D = null
-) -> void:
-	if mat == null:
-		return
-	if des == null:
-		mat.set_shader_parameter("use_parametric_cut", false)
-		mat.set_shader_parameter("custom_shape_flare", 0.0)
-		mat.set_shader_parameter("use_custom_uploaded_tex", false)
-		mat.set_shader_parameter("use_custom_paint_overlay", false)
-		if mat.next_pass is ShaderMaterial:
-			var np0: ShaderMaterial = mat.next_pass as ShaderMaterial
-			np0.set_shader_parameter("use_parametric_cut", false)
-			np0.set_shader_parameter("custom_shape_flare", 0.0)
-			np0.set_shader_parameter("use_custom_paint_overlay", false)
-		return
-
-	mat.set_shader_parameter("use_parametric_cut", des.use_parametric_cut)
-	mat.set_shader_parameter("cut_hem_v_max", des.cut_hem_v_max)
-	mat.set_shader_parameter("cut_neckline_v_min", des.cut_neckline_v_min)
-	mat.set_shader_parameter("cut_slit_depth_l", des.cut_slit_depth_l)
-	mat.set_shader_parameter("cut_slit_depth_r", des.cut_slit_depth_r)
-	mat.set_shader_parameter("cut_slit_angle_u", des.cut_slit_angle_u)
-	mat.set_shader_parameter("cut_asymmetry", des.cut_asymmetry)
-	mat.set_shader_parameter("cut_scallop_amp", des.cut_scallop_amp)
-	mat.set_shader_parameter("cut_scallop_freq", des.cut_scallop_freq)
-	mat.set_shader_parameter("cut_edge_trim_width", des.cut_edge_trim_width)
-	mat.set_shader_parameter("custom_shape_flare", des.shape_flare)
-
-	var up_tex: Texture2D = load_custom_user_texture(des.uploaded_tex_path)
-	mat.set_shader_parameter("use_custom_uploaded_tex", up_tex != null and des.uploaded_blend > 0.001)
-	if up_tex != null:
-		mat.set_shader_parameter("custom_uploaded_tex", up_tex)
-		mat.set_shader_parameter("custom_uv_scale", des.uploaded_uv_scale)
-		mat.set_shader_parameter("custom_uv_offset", des.uploaded_uv_offset)
-		mat.set_shader_parameter("custom_uv_rot", deg_to_rad(des.uploaded_uv_rot_deg))
-		mat.set_shader_parameter("custom_uploaded_as_dye_mask", des.uploaded_as_dye_mask)
-		mat.set_shader_parameter("custom_uploaded_blend", des.uploaded_blend)
-
-	var p_tex: Texture2D = live_paint_tex if live_paint_tex != null else load_custom_user_texture(des.baked_overlay_path)
-	var b_tex: Texture2D = live_border_tex if live_border_tex != null else load_custom_user_texture(des.baked_cutout_mask_path)
-	var has_overlay: bool = (p_tex != null or b_tex != null)
-	mat.set_shader_parameter("use_custom_paint_overlay", has_overlay)
-	if p_tex != null:
-		mat.set_shader_parameter("custom_paint_rgba_tex", p_tex)
-	if b_tex != null:
-		mat.set_shader_parameter("custom_cutout_border_tex", b_tex)
-
-	if mat.next_pass is ShaderMaterial:
-		var omat: ShaderMaterial = mat.next_pass as ShaderMaterial
-		omat.set_shader_parameter("use_parametric_cut", des.use_parametric_cut)
-		omat.set_shader_parameter("cut_hem_v_max", des.cut_hem_v_max)
-		omat.set_shader_parameter("cut_neckline_v_min", des.cut_neckline_v_min)
-		omat.set_shader_parameter("cut_slit_depth_l", des.cut_slit_depth_l)
-		omat.set_shader_parameter("cut_slit_depth_r", des.cut_slit_depth_r)
-		omat.set_shader_parameter("cut_slit_angle_u", des.cut_slit_angle_u)
-		omat.set_shader_parameter("cut_asymmetry", des.cut_asymmetry)
-		omat.set_shader_parameter("cut_scallop_amp", des.cut_scallop_amp)
-		omat.set_shader_parameter("cut_scallop_freq", des.cut_scallop_freq)
-		omat.set_shader_parameter("custom_shape_flare", des.shape_flare)
-		omat.set_shader_parameter("use_custom_paint_overlay", b_tex != null)
-		if b_tex != null:
-			omat.set_shader_parameter("custom_cutout_border_tex", b_tex)
 
 
 static func _get_cached_couture_tex(filename: String) -> Texture2D:
@@ -1616,13 +1578,18 @@ static func build_couture_garment_material(
 	twilight_mode: bool = false,
 	hemi_sky: Color = Color(0.95, 0.96, 1.0, 1.0),
 	hemi_ground: Color = Color(0.86, 0.76, 0.72, 1.0),
-	has_mixed_sheer_surfaces: bool = false
+	has_mixed_sheer_surfaces: bool = false,
+	override_fabric_class: int = -1,
+	override_pattern_id: int = -1,
+	pattern_scale: float = 1.0,
+	sparkle_enabled: bool = false
 ) -> ShaderMaterial:
 	var p0: Color = pal[0] if pal.size() > 0 else Color(0.86, 0.22, 0.36, 1.0)
 	var p1: Color = pal[1] if pal.size() > 1 else Color(0.97, 0.94, 0.89, 1.0)
 	var p2: Color = pal[2] if pal.size() > 2 else Color(0.92, 0.75, 0.30, 1.0)
 	var flip_v: bool = not GarmentData.is_socket_slot(gdata.slot)
-	var fclass: int = int(gdata.fabric_class)
+	var fclass: int = clampi(override_fabric_class, 0, 5) if override_fabric_class >= 0 else int(gdata.fabric_class)
+	var pat_id: int = clampi(override_pattern_id, 0, 9) if override_pattern_id >= 0 else clampi(gdata.pattern_id, 0, 9)
 	var id_l: String = String(gdata.id).to_lower()
 	var is_leg_or_shoe: bool = (gdata.slot == GarmentData.GarmentSlot.LEGWEAR or gdata.slot == GarmentData.GarmentSlot.SHOES)
 
@@ -1633,10 +1600,10 @@ static func build_couture_garment_material(
 	var drape_ao: Texture2D = _get_cached_couture_tex("tex_couture_drape_ao.png")
 
 	# Class 5: GLASS_ORGANZA_LACE -> noise-free translucent organza & Chantilly lace shader.
-	# On mixed-surface garments (e.g. mat_cloth bloomers/socks + mat_sheer lace cuffs), keep mat_cloth/mat_metal opaque!
+	# On mixed-surface garments (e.g. mat_cloth bloomers/socks + mat_sheer lace cuffs), keep mat_cloth/mat_metal opaque unless player explicitly selected Fairy Sheer!
 	var use_translucent_pass: bool = is_sheer_hint or (
 		fclass == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
-		and (not has_mixed_sheer_surfaces)
+		and ((not has_mixed_sheer_surfaces) or override_fabric_class == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 		and (not is_metal_hint)
 	)
 	if use_translucent_pass:
@@ -1644,13 +1611,16 @@ static func build_couture_garment_material(
 		if trans_shader != null:
 			var tmat: ShaderMaterial = ShaderMaterial.new()
 			tmat.shader = trans_shader
-			var is_lace: bool = (gdata.pattern_id == 2)
+			var is_lace: bool = (pat_id == 2)
 			tmat.set_shader_parameter("use_uv2_palette", true)
 			tmat.set_shader_parameter("invert_uv2_y", flip_v)
 			tmat.set_shader_parameter("invert_flutter_v", flip_v)
 			tmat.set_shader_parameter("primary_color", p0)
 			tmat.set_shader_parameter("secondary_color", p1)
 			tmat.set_shader_parameter("trim_color", p2)
+			tmat.set_shader_parameter("garment_pattern_id", pat_id)
+			tmat.set_shader_parameter("garment_pattern_scale", pattern_scale)
+			tmat.set_shader_parameter("couture_glint_intensity", 1.18 if sparkle_enabled else 0.0)
 			tmat.set_shader_parameter("is_lace_mode", is_lace)
 			tmat.set_shader_parameter("use_couture_atlas", filigree_tex != null)
 			if filigree_tex != null:
@@ -1679,8 +1649,6 @@ static func build_couture_garment_material(
 			tmat.set_shader_parameter("backlight_rim_color", rim_color)
 			tmat.set_shader_parameter("shadow_depth", clampf(sh_depth, 0.2, 1.2))
 			tmat.set_shader_parameter("shadow_color", sh_color)
-			if gdata.custom_design_ref is CustomGarmentDesign:
-				apply_custom_design_uniforms_to_material(tmat, gdata.custom_design_ref as CustomGarmentDesign)
 			return tmat
 
 	var uber_shader: Shader = ResourceLoader.load(UBER_SHADER_PATH) as Shader
@@ -1693,7 +1661,8 @@ static func build_couture_garment_material(
 	mat.set_shader_parameter("primary_color", p0)
 	mat.set_shader_parameter("secondary_color", p1)
 	mat.set_shader_parameter("trim_color", p2)
-	mat.set_shader_parameter("garment_pattern_id", gdata.pattern_id)
+	mat.set_shader_parameter("garment_pattern_id", pat_id)
+	mat.set_shader_parameter("garment_pattern_scale", pattern_scale)
 	mat.set_shader_parameter("is_sheer_fabric", false)
 	mat.set_shader_parameter("sheer_opacity", 1.0)
 	mat.set_shader_parameter("wind_flutter_strength", gdata.wind_flutter_strength)
@@ -1707,14 +1676,15 @@ static func build_couture_garment_material(
 	mat.set_shader_parameter("use_couture_baked_ao", false)
 	mat.set_shader_parameter("couture_uv_scale", Vector2(1.0, 1.0))
 
-	if fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL) or is_metal_hint or gdata.use_matcap:
+	var use_metal_matcap: bool = (fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL)) or is_metal_hint or (override_fabric_class < 0 and gdata.use_matcap)
+	if use_metal_matcap:
 		# Class 4: FORGED_PLATE_METAL — crisp metallic MatCap gleam + engraved filigree (0 on chainmaille)
 		mat.set_shader_parameter("couture_style", 1)
 		mat.set_shader_parameter("use_matcap", true)
 		mat.set_shader_parameter("matcap_intensity", 0.85)
 		mat.set_shader_parameter("cel_threshold", 0.08)
 		mat.set_shader_parameter("cel_softness", 0.018)
-		mat.set_shader_parameter("couture_filigree_intensity", 0.0 if gdata.pattern_id == 3 else 0.72)
+		mat.set_shader_parameter("couture_filigree_intensity", 0.0 if pat_id == 3 else 0.72)
 		mat.set_shader_parameter("couture_damask_intensity", 0.0)
 		mat.set_shader_parameter("couture_silk_sheen", 0.35)
 		mat.set_shader_parameter("couture_velvet_fuzz", 0.0)
@@ -1785,6 +1755,8 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("couture_ink_intensity", 0.0 if is_leg_or_shoe else 0.20)
 		mat.set_shader_parameter("couture_glint_intensity", 0.0)
 
+	if sparkle_enabled:
+		mat.set_shader_parameter("couture_glint_intensity", 1.25)
 	mat.set_shader_parameter("backlight_rim_intensity", rim_intensity)
 	mat.set_shader_parameter("backlight_rim_color", rim_color)
 	mat.set_shader_parameter("shadow_depth", clampf(sh_depth, 0.35, 0.85))
@@ -1804,13 +1776,28 @@ static func build_couture_garment_material(
 	omat.set_shader_parameter("wind_flutter_strength", gdata.wind_flutter_strength)
 	omat.set_shader_parameter("invert_flutter_v", flip_v)
 	mat.next_pass = omat
-	if gdata.custom_design_ref is CustomGarmentDesign:
-		apply_custom_design_uniforms_to_material(mat, gdata.custom_design_ref as CustomGarmentDesign)
 	return mat
 
 
-func _make_garment_shader_material(gdata: GarmentData, pal: PackedColorArray, is_metal_hint: bool, is_sheer_hint: bool, has_mixed_sheer_surfaces: bool = false) -> ShaderMaterial:
-	return build_couture_garment_material(
+func _make_garment_shader_material(
+	gdata: GarmentData,
+	pal: PackedColorArray,
+	is_metal_hint: bool,
+	is_sheer_hint: bool,
+	has_mixed_sheer_surfaces: bool = false,
+	profile: PrincessProfile = null
+) -> ShaderMaterial:
+	var ov_fab: int = -1
+	var ov_pat: int = -1
+	var pat_sc: float = 1.0
+	var spk: bool = false
+	if profile != null:
+		var st: Dictionary = profile.get_item_style(gdata.id)
+		ov_fab = int(st.get("fabric", -1))
+		ov_pat = int(st.get("pattern", -1))
+		pat_sc = profile.resolve_pattern_scale_float(gdata.id)
+		spk = bool(st.get("sparkle", false))
+	var gmat: ShaderMaterial = build_couture_garment_material(
 		gdata,
 		pal,
 		is_metal_hint,
@@ -1824,11 +1811,20 @@ func _make_garment_shader_material(gdata: GarmentData, pal: PackedColorArray, is
 		_atmo_theatrical_twilight,
 		_atmo_hemi_sky,
 		_atmo_hemi_ground,
-		has_mixed_sheer_surfaces
+		has_mixed_sheer_surfaces,
+		ov_fab,
+		ov_pat,
+		pat_sc,
+		spk
 	)
+	if gmat != null:
+		gmat.set_shader_parameter("sculpt_zone_bounds", _sculpt_hl_bounds)
+		gmat.set_shader_parameter("sculpt_zone_z_mode", _sculpt_hl_z_mode)
+		gmat.set_shader_parameter("sculpt_zone_color", _sculpt_hl_color)
+	return gmat
 
 
-func _apply_garment_materials_to_mesh(mi: MeshInstance3D, gdata: GarmentData, pal: PackedColorArray, out_mats: Array) -> void:
+func _apply_garment_materials_to_mesh(mi: MeshInstance3D, gdata: GarmentData, pal: PackedColorArray, out_mats: Array, profile: PrincessProfile = null) -> void:
 	if mi.mesh == null:
 		return
 	var scount: int = mi.mesh.get_surface_count()
@@ -1847,12 +1843,12 @@ func _apply_garment_materials_to_mesh(mi: MeshInstance3D, gdata: GarmentData, pa
 		var mname: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
 		var is_metal: bool = mname.contains("metal")
 		var is_sheer: bool = mname.contains("sheer")
-		var smat: ShaderMaterial = _make_garment_shader_material(gdata, pal, is_metal, is_sheer, mixed_sheer)
+		var smat: ShaderMaterial = _make_garment_shader_material(gdata, pal, is_metal, is_sheer, mixed_sheer, profile)
 		mi.set_surface_override_material(si, smat)
 		out_mats.append(smat)
 
 
-func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedColorArray) -> void:
+func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedColorArray, profile: PrincessProfile = null) -> void:
 	if not ResourceLoader.exists(gdata.scene_path):
 		return
 	var packed: Resource = ResourceLoader.load(gdata.scene_path)
@@ -1875,10 +1871,11 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			if mi.skin != null:
 				mi.skin = mi.skin.duplicate() as Skin
 			mi.transform = Transform3D.IDENTITY
+			mi.visible = not _mannequin_peek_enabled
 			_skeleton.add_child(mi)
 			mi.skeleton = NodePath("..")
 			appearance.register_garment_mesh(mi)
-			_apply_garment_materials_to_mesh(mi, gdata, pal, mats)
+			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
 	_wardrobe_skinned_nodes[slot_key] = mounted
@@ -1916,7 +1913,7 @@ func _mount_socket_garment(slot_key: String, gdata: GarmentData, pal: PackedColo
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D:
-				_apply_garment_materials_to_mesh(cur as MeshInstance3D, gdata, pal, mats)
+				_apply_garment_materials_to_mesh(cur as MeshInstance3D, gdata, pal, mats, profile)
 			elif cur is Skeleton3D:
 				_wire_socket_item_spring_bones(cur as Skeleton3D, gdata.float_gravity_scale, slot_key)
 			for ch: Node in cur.get_children():
@@ -2038,6 +2035,37 @@ func update_wardrobe_slot_palette(slot_key: String, pal: PackedColorArray) -> vo
 				(smat.next_pass as ShaderMaterial).set_shader_parameter("outline_color", pal[0].darkened(0.68))
 
 
+func update_wardrobe_slot_style(
+	slot_key: String,
+	pattern_id: int,
+	pattern_scale: float,
+	sparkle_enabled: bool,
+	gdata: GarmentData = null
+) -> void:
+	if not _wardrobe_slot_mats.has(slot_key):
+		return
+	var id_l: String = String(gdata.id).to_lower() if gdata != null else ""
+	var is_arcane: bool = id_l.contains("arcane") or id_l.contains("starlight") or id_l.contains("celestial")
+	var fclass: int = int(_equipped_wardrobe_fabrics.get(slot_key, int(gdata.fabric_class) if gdata != null else 0))
+	var base_glint: float = 0.0
+	if fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL):
+		base_glint = 0.35
+	elif fclass == int(GarmentData.FabricMaterialClass.ROYAL_BROCADE):
+		base_glint = 0.12
+	elif fclass == int(GarmentData.FabricMaterialClass.PLUSH_VELVET_DRAPE):
+		base_glint = 0.95 if is_arcane else 0.15
+	var glint_val: float = 1.25 if sparkle_enabled else base_glint
+	var mats: Array = _wardrobe_slot_mats[slot_key] as Array
+	for m: Variant in mats:
+		if m is ShaderMaterial:
+			var smat: ShaderMaterial = m as ShaderMaterial
+			smat.set_shader_parameter("garment_pattern_id", clampi(pattern_id, 0, 9))
+			smat.set_shader_parameter("garment_pattern_scale", pattern_scale)
+			smat.set_shader_parameter("couture_glint_intensity", glint_val)
+			if smat.shader != null and smat.shader.resource_path == CLOTH_TRANSLUCENT_SHADER_PATH:
+				smat.set_shader_parameter("is_lace_mode", pattern_id == 2)
+
+
 func _is_slot_equipped(profile: PrincessProfile, slot_key: String) -> bool:
 	var item_id: StringName = profile.get_equipped_item(slot_key)
 	return (not item_id.is_empty()) and (item_id != &"none")
@@ -2091,8 +2119,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var bustle_pad: float = 0.0
 	var has_bloomers: bool = false
 	var bot_has_skirt_chains: bool = false
-	var skirt_crop_v: float = 1.0
-	var outer_crop_v: float = 1.0
 
 	var has_inner_top: bool = _is_slot_equipped(profile, "INNER_TOP")
 	var inner_id: StringName = profile.get_equipped_item("INNER_TOP")
@@ -2129,7 +2155,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 			var gdata: GarmentData = wdb.call("get_garment", item_id) as GarmentData
 			if gdata == null:
 				continue
-			var item_zones: int = gdata.hidden_body_zones
+			var eff_slot_fc: int = profile.resolve_effective_fabric(item_id, gdata)
+			var item_zones: int = 0 if eff_slot_fc == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE) else gdata.hidden_body_zones
 			# Sleeveless / halter / one-arm tops expose bare armpits/shoulders -> never cull Zone 1 (bit 0) skin!
 			if (
 				item_id == &"inner_04a_duelist_sleeveless_knit"
@@ -2146,65 +2173,45 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 						active_chains.append(ch)
 				if sk == "BOTTOM":
 					bot_has_skirt_chains = true
-					skirt_fclass = int(gdata.fabric_class)
+					skirt_fclass = eff_slot_fc
 					skirt_radii = gdata.skirt_shell_radii
 					bustle_pad = gdata.rear_bustle_pad
 					has_bloomers = true
-					if gdata.custom_design_ref is CustomGarmentDesign:
-						var cdes_b: CustomGarmentDesign = gdata.custom_design_ref as CustomGarmentDesign
-						if cdes_b.use_parametric_cut:
-							skirt_crop_v = cdes_b.cut_hem_v_max
-							if skirt_crop_v < 0.72:
-								has_bloomers = false
 				elif sk == "OUTER_COAT":
 					# Pillar 4: Always assign OUTER_COAT's own fabric_class to _outer_lattice (whether Cape_* OR Skirt_*)!
-					cape_fclass = int(gdata.fabric_class)
-					if gdata.custom_design_ref is CustomGarmentDesign:
-						var cdes_o: CustomGarmentDesign = gdata.custom_design_ref as CustomGarmentDesign
-						if cdes_o.use_parametric_cut:
-							outer_crop_v = cdes_o.cut_hem_v_max
+					cape_fclass = eff_slot_fc
 					var uses_skirt_only: bool = false
 					for ch2: String in gdata.active_cloth_chains:
 						if ch2.begins_with("Skirt_"):
 							uses_skirt_only = true
 					if uses_skirt_only and not bot_has_skirt_chains:
-						skirt_fclass = int(gdata.fabric_class)
-						skirt_crop_v = outer_crop_v
+						skirt_fclass = cape_fclass
 			if sk == "HAT":
 				_active_hat_compress = maxf(_active_hat_compress, gdata.hat_crown_compress)
 				_active_hat_brim_y = gdata.hat_brim_y
 
-	set_hidden_body_zones(combined_zones)
+	set_hidden_body_zones(0 if _mannequin_peek_enabled else combined_zones)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
 		_layered_cloth_mod.set_meta("logic_enabled", _layered_cloth_mod.active)
 		_bind_continuum_cloth_meshes()
-		_layered_cloth_mod.set_custom_hem_crops(skirt_crop_v, outer_crop_v)
 	_enforce_spring_bone_budget()
 	_apply_pose_and_idle(0.0)
 	_sync_material_flutter_scales()
 
-	# Hide painted starter bandeau/shorts on Princess_Body whenever an opaque outer top or bottom is worn
-	var eff_under_top: int = -1 if (has_inner_top or has_sealed_mid) else profile.under_top_style
-	var eff_under_bot: int = -1 if has_bottom else profile.under_bottom_style
-	var cdes_top: CustomGarmentDesign = null
-	var cdes_bot: CustomGarmentDesign = null
-	if wdb != null and wdb.has_method("get_custom_design"):
-		if not has_inner_top and not has_sealed_mid and not profile.custom_lingerie_top_id.is_empty():
-			cdes_top = wdb.call("get_custom_design", profile.custom_lingerie_top_id) as CustomGarmentDesign
-			if cdes_top != null:
-				eff_under_top = cdes_top.under_base_style
-		if not has_bottom and not profile.custom_lingerie_bottom_id.is_empty():
-			cdes_bot = wdb.call("get_custom_design", profile.custom_lingerie_bottom_id) as CustomGarmentDesign
-			if cdes_bot != null:
-				eff_under_bot = cdes_bot.under_base_style
+	# Hide painted starter bandeau/shorts on Princess_Body whenever an opaque outer top or bottom is worn (unless Mannequin Peek or Fairy Sheer is active)
+	var inner_opaque: bool = has_inner_top and (int(_equipped_wardrobe_fabrics.get("INNER_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
+	var mid_opaque: bool = has_sealed_mid and (int(_equipped_wardrobe_fabrics.get("MID_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
+	var bot_opaque: bool = has_bottom and (int(_equipped_wardrobe_fabrics.get("BOTTOM", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
+	var hide_top_under: bool = (inner_opaque or mid_opaque) and (not _mannequin_peek_enabled)
+	var hide_bot_under: bool = bot_opaque and (not _mannequin_peek_enabled)
+	var eff_under_top: int = -1 if hide_top_under else profile.under_top_style
+	var eff_under_bot: int = -1 if hide_bot_under else profile.under_bottom_style
 
 	for bm: ShaderMaterial in _body_mats:
 		bm.set_shader_parameter("under_top_style", eff_under_top)
 		bm.set_shader_parameter("under_bottom_style", eff_under_bot)
-		_bind_lingerie_overlay_to_body_mat(bm, true, cdes_top, null, null)
-		_bind_lingerie_overlay_to_body_mat(bm, false, cdes_bot, null, null)
 	for obm: ShaderMaterial in _outline_body_mats:
 		obm.set_shader_parameter("under_top_style", eff_under_top)
 		obm.set_shader_parameter("under_bottom_style", eff_under_bot)
@@ -2232,80 +2239,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)
 	_sync_layer_contact_bands(profile, has_mid_top, mid_id, has_bottom, outer_id)
-
-
-func _bind_lingerie_overlay_to_body_mat(
-	bm: ShaderMaterial,
-	is_top: bool,
-	des: CustomGarmentDesign,
-	live_paint_tex: Texture2D = null,
-	live_border_tex: Texture2D = null
-) -> void:
-	if bm == null:
-		return
-	var flag_param: String = "use_custom_lingerie_top" if is_top else "use_custom_lingerie_bottom"
-	var rgba_param: String = "custom_lingerie_top_rgba" if is_top else "custom_lingerie_bot_rgba"
-	var bord_param: String = "custom_lingerie_top_border" if is_top else "custom_lingerie_bot_border"
-	if des == null:
-		bm.set_shader_parameter(flag_param, false)
-		return
-	var p_tex: Texture2D = live_paint_tex if live_paint_tex != null else load_custom_user_texture(des.baked_overlay_path)
-	var b_tex: Texture2D = live_border_tex if live_border_tex != null else load_custom_user_texture(des.baked_cutout_mask_path)
-	var active: bool = (p_tex != null or b_tex != null)
-	bm.set_shader_parameter(flag_param, active)
-	if p_tex != null:
-		bm.set_shader_parameter(rgba_param, p_tex)
-	if b_tex != null:
-		bm.set_shader_parameter(bord_param, b_tex)
-	if des.palette.size() >= 3:
-		if is_top:
-			bm.set_shader_parameter("under_top_primary", des.palette[0])
-			bm.set_shader_parameter("under_top_trim", des.palette[2])
-		else:
-			bm.set_shader_parameter("under_bottom_primary", des.palette[0])
-			bm.set_shader_parameter("under_bottom_trim", des.palette[2])
-
-
-func apply_live_couture_slot_preview(
-	slot_key: String,
-	des: CustomGarmentDesign,
-	live_paint_tex: Texture2D = null,
-	live_border_tex: Texture2D = null
-) -> void:
-	if not _wardrobe_slot_mats.has(slot_key):
-		return
-	var mats: Array = _wardrobe_slot_mats[slot_key] as Array
-	for m: Variant in mats:
-		if m is ShaderMaterial:
-			var sm: ShaderMaterial = m as ShaderMaterial
-			if des != null and des.palette.size() >= 3:
-				sm.set_shader_parameter("primary_color", des.palette[0])
-				sm.set_shader_parameter("secondary_color", des.palette[1])
-				sm.set_shader_parameter("trim_color", des.palette[2])
-				sm.set_shader_parameter("garment_pattern_id", des.pattern_id)
-				if sm.next_pass is ShaderMaterial:
-					(sm.next_pass as ShaderMaterial).set_shader_parameter("outline_color", des.palette[0].darkened(0.68))
-			apply_custom_design_uniforms_to_material(sm, des, live_paint_tex, live_border_tex)
-	if des != null and _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
-		if slot_key == "BOTTOM":
-			_layered_cloth_mod.set_custom_hem_crops(des.cut_hem_v_max if des.use_parametric_cut else 1.0, _layered_cloth_mod._outer_hem_v_max)
-		elif slot_key == "OUTER_COAT":
-			_layered_cloth_mod.set_custom_hem_crops(_layered_cloth_mod._skirt_hem_v_max, des.cut_hem_v_max if des.use_parametric_cut else 1.0)
-
-
-func apply_live_lingerie_preview(
-	is_top: bool,
-	des: CustomGarmentDesign,
-	live_paint_tex: Texture2D = null,
-	live_border_tex: Texture2D = null
-) -> void:
-	for bm: ShaderMaterial in _body_mats:
-		if des != null:
-			bm.set_shader_parameter("under_top_style" if is_top else "under_bottom_style", des.under_base_style)
-		_bind_lingerie_overlay_to_body_mat(bm, is_top, des, live_paint_tex, live_border_tex)
-	for obm: ShaderMaterial in _outline_body_mats:
-		if des != null:
-			obm.set_shader_parameter("under_top_style" if is_top else "under_bottom_style", des.under_base_style)
 
 
 func get_wardrobe_slot_meshes(slot_key: String) -> Array[MeshInstance3D]:

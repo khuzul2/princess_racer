@@ -45,6 +45,16 @@ class RiderSeatedModifier3D:
 	var knee_bend_deg: float = -48.0
 	var knee_counter_roll: float = 0.32
 	var forward_lean_deg: float = 7.0
+	var rig_scale: float = 1.0
+
+	var stirrup_l_node: Node3D = null
+	var stirrup_r_node: Node3D = null
+	var rein_grip_l_node: Node3D = null
+	var rein_grip_r_node: Node3D = null
+	var knee_pole_l_node: Node3D = null
+	var knee_pole_r_node: Node3D = null
+	var elbow_pole_l_node: Node3D = null
+	var elbow_pole_r_node: Node3D = null
 
 	var _cached_skel_id: int = 0
 	var _hips: int = -1
@@ -54,14 +64,98 @@ class RiderSeatedModifier3D:
 	var _r_uleg: int = -1
 	var _l_lleg: int = -1
 	var _r_lleg: int = -1
+	var _l_foot: int = -1
+	var _r_foot: int = -1
 	var _l_uarm: int = -1
 	var _r_uarm: int = -1
 	var _l_larm: int = -1
 	var _r_larm: int = -1
+	var _l_hand: int = -1
+	var _r_hand: int = -1
 	var _l_fingers: PackedInt32Array = PackedInt32Array()
 	var _r_fingers: PackedInt32Array = PackedInt32Array()
 	var _l_thumbs: PackedInt32Array = PackedInt32Array()
 	var _r_thumbs: PackedInt32Array = PackedInt32Array()
+
+	static func _from_to_quat(from_v: Vector3, to_v: Vector3) -> Quaternion:
+		var u: Vector3 = from_v.normalized()
+		var v: Vector3 = to_v.normalized()
+		var d: float = clampf(u.dot(v), -1.0, 1.0)
+		if d > 0.99999:
+			return Quaternion.IDENTITY
+		if d < -0.99999:
+			var ortho: Vector3 = Vector3.RIGHT.cross(u)
+			if ortho.length_squared() < 1e-5:
+				ortho = Vector3.UP.cross(u)
+			return Quaternion(ortho.normalized(), PI)
+		var axis: Vector3 = u.cross(v)
+		var w: float = 1.0 + d
+		return Quaternion(axis.x, axis.y, axis.z, w).normalized()
+
+	static func _solve_two_bone_ik(
+		skel: Skeleton3D,
+		root_i: int,
+		mid_i: int,
+		end_i: int,
+		target_skel: Vector3,
+		pole_skel: Vector3
+	) -> void:
+		if root_i < 0 or mid_i < 0 or end_i < 0:
+			return
+		var gp_root: Transform3D = skel.get_bone_global_pose(root_i)
+		var gp_mid: Transform3D = skel.get_bone_global_pose(mid_i)
+		var gp_end: Transform3D = skel.get_bone_global_pose(end_i)
+		var p_root: Vector3 = gp_root.origin
+		var p_mid: Vector3 = gp_mid.origin
+		var p_end: Vector3 = gp_end.origin
+		var len1: float = p_root.distance_to(p_mid)
+		var len2: float = p_mid.distance_to(p_end)
+		if len1 < 0.005 or len2 < 0.005:
+			return
+		var to_target: Vector3 = target_skel - p_root
+		var raw_d: float = to_target.length()
+		if raw_d < 0.001:
+			return
+		var dir_t: Vector3 = to_target / raw_d
+		var min_d: float = absf(len1 - len2) + 0.004
+		var max_d: float = (len1 + len2) - 0.004
+		var d: float = clampf(raw_d, min_d, max_d)
+		var cos_a: float = clampf((len1 * len1 + d * d - len2 * len2) / (2.0 * len1 * d), -1.0, 1.0)
+		var sin_a: float = sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+		var to_pole: Vector3 = pole_skel - p_root
+		var pole_perp: Vector3 = to_pole - dir_t * to_pole.dot(dir_t)
+		if pole_perp.length_squared() < 1e-6:
+			var cur_bend: Vector3 = (p_mid - p_root) - dir_t * (p_mid - p_root).dot(dir_t)
+			pole_perp = cur_bend if cur_bend.length_squared() > 1e-6 else Vector3.FORWARD
+		pole_perp = pole_perp.normalized()
+		var desired_mid: Vector3 = p_root + (dir_t * cos_a + pole_perp * sin_a) * len1
+		var cur_u_dir: Vector3 = (p_mid - p_root).normalized()
+		var des_u_dir: Vector3 = (desired_mid - p_root).normalized()
+		var dq_root: Quaternion = _from_to_quat(cur_u_dir, des_u_dir)
+		var new_root_gb: Basis = Basis(dq_root) * gp_root.basis
+		var p_root_i: int = skel.get_bone_parent(root_i)
+		var parent_gb: Basis = skel.get_bone_global_pose(p_root_i).basis if p_root_i >= 0 else Basis.IDENTITY
+		var local_root_b: Basis = (parent_gb.inverse() * new_root_gb).orthonormalized()
+		skel.set_bone_pose_rotation(root_i, local_root_b.get_rotation_quaternion().normalized())
+
+		var gp_mid2: Transform3D = skel.get_bone_global_pose(mid_i)
+		var gp_end2: Transform3D = skel.get_bone_global_pose(end_i)
+		var cur_l_dir: Vector3 = (gp_end2.origin - gp_mid2.origin).normalized()
+		var des_l_dir: Vector3 = (target_skel - gp_mid2.origin).normalized()
+		var dq_mid: Quaternion = _from_to_quat(cur_l_dir, des_l_dir)
+		var new_mid_gb: Basis = Basis(dq_mid) * gp_mid2.basis
+		var parent_mid_gb: Basis = skel.get_bone_global_pose(root_i).basis
+		var local_mid_b: Basis = (parent_mid_gb.inverse() * new_mid_gb).orthonormalized()
+		skel.set_bone_pose_rotation(mid_i, local_mid_b.get_rotation_quaternion().normalized())
+
+	static func _level_foot_to_rest(skel: Skeleton3D, foot_i: int) -> void:
+		if foot_i < 0:
+			return
+		var p_foot_i: int = skel.get_bone_parent(foot_i)
+		var parent_gb: Basis = skel.get_bone_global_pose(p_foot_i).basis if p_foot_i >= 0 else Basis.IDENTITY
+		var rest_gb: Basis = skel.get_bone_global_rest(foot_i).basis
+		var local_b: Basis = (parent_gb.inverse() * rest_gb).orthonormalized()
+		skel.set_bone_pose_rotation(foot_i, local_b.get_rotation_quaternion().normalized())
 
 	func _process_modification_with_delta(_delta: float) -> void:
 		var skel: Skeleton3D = get_skeleton()
@@ -76,10 +170,14 @@ class RiderSeatedModifier3D:
 			_r_uleg = skel.find_bone("RightUpperLeg")
 			_l_lleg = skel.find_bone("LeftLowerLeg")
 			_r_lleg = skel.find_bone("RightLowerLeg")
+			_l_foot = skel.find_bone("LeftFoot")
+			_r_foot = skel.find_bone("RightFoot")
 			_l_uarm = skel.find_bone("LeftUpperArm")
 			_r_uarm = skel.find_bone("RightUpperArm")
 			_l_larm = skel.find_bone("LeftLowerArm")
 			_r_larm = skel.find_bone("RightLowerArm")
+			_l_hand = skel.find_bone("LeftHand")
+			_r_hand = skel.find_bone("RightHand")
 			_l_fingers.clear()
 			_r_fingers.clear()
 			_l_thumbs.clear()
@@ -149,6 +247,30 @@ class RiderSeatedModifier3D:
 			skel.set_bone_pose_rotation(lti, (skel.get_bone_rest(lti).basis.get_rotation_quaternion() * q_lt).normalized())
 		for rti: int in _r_thumbs:
 			skel.set_bone_pose_rotation(rti, (skel.get_bone_rest(rti).basis.get_rotation_quaternion() * q_rt).normalized())
+
+		# Exact deterministic Law-of-Cosines 2-Bone Leg-to-Stirrup & Arm-to-Rein IK (works identically in Vulkan & --headless)
+		if skel.is_inside_tree():
+			var inv_skel: Transform3D = skel.global_transform.affine_inverse()
+			var skel_back_ws: Vector3 = skel.global_transform.basis.z.normalized()
+			var up_off_ws: Vector3 = Vector3(0.0, 0.104 * rig_scale, 0.0) + skel_back_ws * (0.022 * rig_scale)
+			if stirrup_l_node != null and is_instance_valid(stirrup_l_node) and stirrup_l_node.is_inside_tree():
+				var st_l_t: Vector3 = inv_skel * (stirrup_l_node.global_position + up_off_ws)
+				var kp_l: Vector3 = (inv_skel * knee_pole_l_node.global_position) if (knee_pole_l_node != null and is_instance_valid(knee_pole_l_node) and knee_pole_l_node.is_inside_tree()) else (st_l_t + Vector3(-0.18, 0.25, -0.45))
+				_solve_two_bone_ik(skel, _l_uleg, _l_lleg, _l_foot, st_l_t, kp_l)
+				_level_foot_to_rest(skel, _l_foot)
+			if stirrup_r_node != null and is_instance_valid(stirrup_r_node) and stirrup_r_node.is_inside_tree():
+				var st_r_t: Vector3 = inv_skel * (stirrup_r_node.global_position + up_off_ws)
+				var kp_r: Vector3 = (inv_skel * knee_pole_r_node.global_position) if (knee_pole_r_node != null and is_instance_valid(knee_pole_r_node) and knee_pole_r_node.is_inside_tree()) else (st_r_t + Vector3(0.18, 0.25, -0.45))
+				_solve_two_bone_ik(skel, _r_uleg, _r_lleg, _r_foot, st_r_t, kp_r)
+				_level_foot_to_rest(skel, _r_foot)
+			if rein_grip_l_node != null and is_instance_valid(rein_grip_l_node) and rein_grip_l_node.is_inside_tree():
+				var rg_l_t: Vector3 = inv_skel * rein_grip_l_node.global_position
+				var ep_l: Vector3 = (inv_skel * elbow_pole_l_node.global_position) if (elbow_pole_l_node != null and is_instance_valid(elbow_pole_l_node) and elbow_pole_l_node.is_inside_tree()) else (rg_l_t + Vector3(-0.28, -0.10, 0.35))
+				_solve_two_bone_ik(skel, _l_uarm, _l_larm, _l_hand, rg_l_t, ep_l)
+			if rein_grip_r_node != null and is_instance_valid(rein_grip_r_node) and rein_grip_r_node.is_inside_tree():
+				var rg_r_t: Vector3 = inv_skel * rein_grip_r_node.global_position
+				var ep_r: Vector3 = (inv_skel * elbow_pole_r_node.global_position) if (elbow_pole_r_node != null and is_instance_valid(elbow_pole_r_node) and elbow_pole_r_node.is_inside_tree()) else (rg_r_t + Vector3(0.28, -0.10, 0.35))
+				_solve_two_bone_ik(skel, _r_uarm, _r_larm, _r_hand, rg_r_t, ep_r)
 
 
 var _mount_data: MountData = null
@@ -1119,7 +1241,22 @@ func _sync_mount_spring_guards() -> void:
 			continue
 		var a_ws: Vector3 = skel_xf * (_skeleton.get_bone_global_pose(ai).origin + (g["a_off"] as Vector3))
 		var b_ws: Vector3 = skel_xf * (_skeleton.get_bone_global_pose(bi).origin + (g["b_off"] as Vector3))
-		PrincessCharacter._position_world_capsule_guard(cap, a_ws, b_ws, float(g["r"]))
+		_position_mount_capsule_guard(cap, a_ws, b_ws, float(g["r"]))
+
+
+static func _position_mount_capsule_guard(cap: SpringBoneCollisionCapsule3D, a_ws: Vector3, b_ws: Vector3, r_ws: float) -> void:
+	if cap == null or not is_instance_valid(cap) or not cap.is_inside_tree():
+		return
+	var mid: Vector3 = (a_ws + b_ws) * 0.5
+	var axis: Vector3 = b_ws - a_ws
+	var seg_len: float = axis.length()
+	cap.radius = maxf(0.02, r_ws)
+	cap.height = maxf(cap.radius * 2.0 + 0.01, seg_len + cap.radius * 2.0)
+	var up_dir: Vector3 = (axis / seg_len) if seg_len > 0.001 else Vector3.UP
+	var ref_v: Vector3 = Vector3.RIGHT if absf(up_dir.dot(Vector3.UP)) > 0.95 else Vector3.UP
+	var x_axis: Vector3 = ref_v.cross(up_dir).normalized()
+	var z_axis: Vector3 = x_axis.cross(up_dir).normalized()
+	cap.global_transform = Transform3D(Basis(x_axis, up_dir, z_axis), mid)
 
 
 func _configure_animations() -> void:
@@ -1291,15 +1428,16 @@ func _attach_rider_ik() -> void:
 	r_skel.add_child(_rider_seated_mod)
 
 	# Facing -Z in _rider_mount_root space: Left = -X, Right = +X, Forward = -Z, Back = +Z
-	var knee_pole_x: float = maxf(0.32, stirrup_span * 0.56)
+	# Splay knee poles cleanly outward (+X/-X) so analytical 2-bone IK knees ride OUTSIDE full-width Option S1 saddle flaps while boots stay flat on Stirrup_L/R!
+	var knee_pole_x: float = maxf(0.56, stirrup_span * 1.05)
 	var knee_pole_l: Marker3D = Marker3D.new()
 	knee_pole_l.name = "KneePole_L"
-	knee_pole_l.position = Vector3(-knee_pole_x, -0.14, -0.54)
+	knee_pole_l.position = Vector3(-knee_pole_x, -0.10, -0.34)
 	_rider_mount_root.add_child(knee_pole_l)
 
 	var knee_pole_r: Marker3D = Marker3D.new()
 	knee_pole_r.name = "KneePole_R"
-	knee_pole_r.position = Vector3(knee_pole_x, -0.14, -0.54)
+	knee_pole_r.position = Vector3(knee_pole_x, -0.10, -0.34)
 	_rider_mount_root.add_child(knee_pole_r)
 
 	var elbow_pole_l: Marker3D = Marker3D.new()
@@ -1312,77 +1450,32 @@ func _attach_rider_ik() -> void:
 	elbow_pole_r.position = Vector3(0.34, 0.16, 0.28)
 	_rider_mount_root.add_child(elbow_pole_r)
 
-	# Natural equestrian rein-grip targets ahead of saddle pommel (~25-30% toward ReinBit_L/R)
+	# Natural lowered waist/pommel equestrian rein-grip targets
 	_rein_grip_l = Marker3D.new()
 	_rein_grip_l.name = "ReinGrip_L"
-	_rein_grip_l.position = Vector3(-0.17, 0.25, -0.34)
+	_rein_grip_l.position = Vector3(-0.17, 0.16, -0.30)
 	_rider_mount_root.add_child(_rein_grip_l)
 
 	_rein_grip_r = Marker3D.new()
 	_rein_grip_r.name = "ReinGrip_R"
-	_rein_grip_r.position = Vector3(0.17, 0.25, -0.34)
+	_rein_grip_r.position = Vector3(0.17, 0.16, -0.30)
 	_rider_mount_root.add_child(_rein_grip_r)
 	_update_rider_rein_grips()
 
-	var ik_entries: Array[Dictionary] = []
-	if _stirrup_l != null:
-		var st_tread_l: Marker3D = _stirrup_l.get_node_or_null("StirrupTreadTarget_L") as Marker3D
-		if st_tread_l == null:
-			st_tread_l = Marker3D.new()
-			st_tread_l.name = "StirrupTreadTarget_L"
-			st_tread_l.position = Vector3(0.0, 0.032, 0.025)
-			_stirrup_l.add_child(st_tread_l)
-		else:
-			st_tread_l.position = Vector3(0.0, 0.032, 0.025)
-		ik_entries.append({
-			"root": "LeftUpperLeg", "mid": "LeftLowerLeg", "end": "LeftFoot",
-			"target": st_tread_l, "pole": knee_pole_l,
-		})
-	if _stirrup_r != null:
-		var st_tread_r: Marker3D = _stirrup_r.get_node_or_null("StirrupTreadTarget_R") as Marker3D
-		if st_tread_r == null:
-			st_tread_r = Marker3D.new()
-			st_tread_r.name = "StirrupTreadTarget_R"
-			st_tread_r.position = Vector3(0.0, 0.032, 0.025)
-			_stirrup_r.add_child(st_tread_r)
-		else:
-			st_tread_r.position = Vector3(0.0, 0.032, 0.025)
-		ik_entries.append({
-			"root": "RightUpperLeg", "mid": "RightLowerLeg", "end": "RightFoot",
-			"target": st_tread_r, "pole": knee_pole_r,
-		})
-	if _rein_grip_l != null:
-		ik_entries.append({
-			"root": "LeftUpperArm", "mid": "LeftLowerArm", "end": "LeftHand",
-			"target": _rein_grip_l, "pole": elbow_pole_l,
-		})
-	if _rein_grip_r != null:
-		ik_entries.append({
-			"root": "RightUpperArm", "mid": "RightLowerArm", "end": "RightHand",
-			"target": _rein_grip_r, "pole": elbow_pole_r,
-		})
+	# Wire analytical 2-bone leg-to-stirrup & arm-to-rein IK targets directly into RiderSeatedModifier3D
+	var rig_scale_ik: float = _rider_char.get_rig_root().scale.y if (_rider_char != null and _rider_char.get_rig_root() != null) else 1.0
+	_rider_seated_mod.rig_scale = rig_scale_ik
+	_rider_seated_mod.stirrup_l_node = _stirrup_l
+	_rider_seated_mod.stirrup_r_node = _stirrup_r
+	_rider_seated_mod.rein_grip_l_node = _rein_grip_l
+	_rider_seated_mod.rein_grip_r_node = _rein_grip_r
+	_rider_seated_mod.knee_pole_l_node = knee_pole_l
+	_rider_seated_mod.knee_pole_r_node = knee_pole_r
+	_rider_seated_mod.elbow_pole_l_node = elbow_pole_l
+	_rider_seated_mod.elbow_pole_r_node = elbow_pole_r
+	_rider_ik = null
 
-	if ik_entries.is_empty():
-		return
-
-	_rider_ik = TwoBoneIK3D.new()
-	_rider_ik.name = "RiderTwoBoneIK3D"
-	r_skel.add_child(_rider_ik)
-	_rider_ik.set_setting_count(ik_entries.size())
-	_rider_ik.influence = 0.98
-
-	for i: int in range(ik_entries.size()):
-		var e: Dictionary = ik_entries[i]
-		var target_node: Node3D = e["target"] as Node3D
-		var pole_node: Node3D = e["pole"] as Node3D
-		_rider_ik.set_root_bone_name(i, String(e["root"]))
-		_rider_ik.set_middle_bone_name(i, String(e["mid"]))
-		_rider_ik.set_end_bone_name(i, String(e["end"]))
-		_rider_ik.set_use_virtual_end(i, false)
-		_rider_ik.set_target_node(i, _rider_ik.get_path_to(target_node))
-		_rider_ik.set_pole_node(i, _rider_ik.get_path_to(pole_node))
-
-	# Phase C2 (Alt M2): Ensure cloth & hair SkeletonModifier3D nodes evaluate AFTER RiderSeatedModifier3D & RiderTwoBoneIK3D
+	# Phase C2 (Alt M2): Ensure cloth & hair SkeletonModifier3D nodes evaluate AFTER RiderSeatedModifier3D
 	var lcm: LayeredClothPhysicsModifier3D = _rider_char.get_layered_cloth_modifier()
 	if lcm != null and is_instance_valid(lcm) and lcm.get_parent() == r_skel:
 		r_skel.move_child(lcm, r_skel.get_child_count() - 1)
@@ -1412,8 +1505,10 @@ func _update_rider_rein_grips() -> void:
 	if _rider_mount_root == null or not _rider_mount_root.is_inside_tree():
 		return
 	var rig_scale: float = _rider_char.get_rig_root().scale.y if (_rider_char != null and _rider_char.get_rig_root() != null) else 1.0
-	var base_l: Vector3 = Vector3(-0.17, 0.25, -0.34) * rig_scale
-	var base_r: Vector3 = Vector3(0.17, 0.25, -0.34) * rig_scale
+	if _rider_seated_mod != null and is_instance_valid(_rider_seated_mod):
+		_rider_seated_mod.rig_scale = rig_scale
+	var base_l: Vector3 = Vector3(-0.17, 0.16, -0.30) * rig_scale
+	var base_r: Vector3 = Vector3(0.17, 0.16, -0.30) * rig_scale
 	var inv_root: Transform3D = _rider_mount_root.global_transform.affine_inverse()
 	if _rein_grip_l != null and is_instance_valid(_rein_grip_l):
 		if _rein_bit_l != null and _rein_bit_l.is_inside_tree():
@@ -1664,17 +1759,21 @@ func _update_catenary_reins() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if _rein_mat != null:
 		st.set_material(_rein_mat)
-	var is_lion_m: bool = _mount_data != null and String(_mount_data.id).to_lower().contains("lion")
-	var neck_clear_x: float = 0.145 if is_lion_m else 0.036
+	var mid_l: String = String(_mount_data.id).to_lower() if _mount_data != null else ""
+	var neck_clear_x: float = 0.148
+	if mid_l.contains("lion") or mid_l.contains("dragon"):
+		neck_clear_x = 0.195
+	elif mid_l.contains("griffin") or mid_l.contains("wyvern"):
+		neck_clear_x = 0.160
 	var sgn_l: float = -1.0 if (bit_l.x + hand_l.x) < 0.0 else 1.0
 	var sgn_r: float = -sgn_l
 	var p1_l: Vector3 = bit_l.lerp(hand_l, 0.34) + Vector3(sgn_l * neck_clear_x, -0.018, 0.0)
-	var p2_l: Vector3 = bit_l.lerp(hand_l, 0.72) + Vector3(sgn_l * 0.008, -0.022, 0.0)
+	var p2_l: Vector3 = bit_l.lerp(hand_l, 0.72) + Vector3(sgn_l * 0.115, -0.022, 0.0)
 	var p1_r: Vector3 = bit_r.lerp(hand_r, 0.34) + Vector3(sgn_r * neck_clear_x, -0.018, 0.0)
-	var p2_r: Vector3 = bit_r.lerp(hand_r, 0.72) + Vector3(sgn_r * 0.008, -0.022, 0.0)
-	_append_catenary_ribbon(st, bit_l, p1_l, p2_l, hand_l, 0.0052, 0.016)
-	_append_catenary_ribbon(st, bit_r, p1_r, p2_r, hand_r, 0.0052, 0.016)
-	_append_catenary_ribbon(st, hand_l, hand_l.lerp(hand_r, 0.33) + Vector3(0.0, -0.022, 0.0), hand_l.lerp(hand_r, 0.67) + Vector3(0.0, -0.022, 0.0), hand_r, 0.0046, 0.010)
+	var p2_r: Vector3 = bit_r.lerp(hand_r, 0.72) + Vector3(sgn_r * 0.115, -0.022, 0.0)
+	_append_catenary_ribbon(st, bit_l, p1_l, p2_l, hand_l, 0.0072, 0.016)
+	_append_catenary_ribbon(st, bit_r, p1_r, p2_r, hand_r, 0.0072, 0.016)
+	_append_catenary_ribbon(st, hand_l, hand_l.lerp(hand_r, 0.33) + Vector3(0.0, -0.022, 0.0), hand_l.lerp(hand_r, 0.67) + Vector3(0.0, -0.022, 0.0), hand_r, 0.0062, 0.010)
 	st.index()
 	_rein_mesh_inst.mesh = st.commit()
 

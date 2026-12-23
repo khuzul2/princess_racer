@@ -164,6 +164,13 @@ func _run_all() -> void:
 	else:
 		print("[headless_m1_verify] PASS: 100%-field non-clobbering JSON profile round-trip verified.")
 
+	# 5b. Purely Handle-Based Body Shaper: Zero Sliders, 9-Handle Orthogonal Isolation & Mannequin Peek Test
+	var hnd_err: String = await _verify_orthogonal_body_handles_and_zero_sliders()
+	if not hnd_err.is_empty():
+		errors.append(hnd_err)
+	else:
+		print("[headless_m1_verify] PASS: Purely handle-based Body & Skin (0 sliders, 9/9 handles 0.00000 cross-talk, 2D Tone Pad & Mannequin Peek) verified.")
+
 	# 6. Uncapped Vulkan 8-Princess Simultaneous Benchmark (--benchmark)
 	if run_benchmark:
 		var bench_err: String = await _run_eight_princess_benchmark()
@@ -334,6 +341,7 @@ func _verify_json_roundtrip_all_fields() -> String:
 	p1.under_bottom_primary = Color(0.14, 0.12, 0.18, 1.0)
 	p1.under_bottom_trim = Color(0.76, 0.28, 0.44, 1.0)
 	p1.match_bottom_to_top = false
+	p1.inseam_ratio = -0.45
 
 	# Always use a fresh local SaveManager so we NEVER clobber autoload SaveManager.current_profile
 	var sm_script: GDScript = ResourceLoader.load("res://scripts/autoloads/save_manager.gd") as GDScript
@@ -352,8 +360,8 @@ func _verify_json_roundtrip_all_fields() -> String:
 
 	if p2.princess_name != p1.princess_name or not is_equal_approx(p2.height_meters, p1.height_meters):
 		return "Round-trip name/height mismatch."
-	if not is_equal_approx(p2.muscle_mass, p1.muscle_mass) or not is_equal_approx(p2.fat_mass, p1.fat_mass) or not is_equal_approx(p2.stocky_slender, p1.stocky_slender):
-		return "Round-trip macro body parameter mismatch."
+	if not is_equal_approx(p2.muscle_mass, p1.muscle_mass) or not is_equal_approx(p2.fat_mass, p1.fat_mass) or not is_equal_approx(p2.stocky_slender, p1.stocky_slender) or not is_equal_approx(p2.inseam_ratio, p1.inseam_ratio):
+		return "Round-trip macro/inseam body parameter mismatch."
 	if p2.jaw_shape != p1.jaw_shape or p2.iris_style != p1.iris_style or p2.brow_style != p1.brow_style or p2.lash_style != p1.lash_style or p2.mole_selector != p1.mole_selector or p2.match_brow_to_hair != p1.match_brow_to_hair:
 		return "Round-trip style/toggle mismatch."
 	if p2.eye_lash_style != p1.eye_lash_style or p2.mouth_style != p1.mouth_style or p2.nose_style != p1.nose_style or p2.blush_style != p1.blush_style or p2.freckle_pattern != p1.freckle_pattern or p2.ui_theme_id != p1.ui_theme_id:
@@ -396,6 +404,189 @@ func _verify_json_roundtrip_all_fields() -> String:
 		if not is_equal_approx(p2.get_morph(mname), p1.get_morph(mname)):
 			return "Round-trip morph mismatch on %s (got %.3f expected %.3f)." % [mname, p2.get_morph(mname), p1.get_morph(mname)]
 
+	return ""
+
+
+func _count_hsliders_recursive(node: Node) -> int:
+	if node == null:
+		return 0
+	var cnt: int = 1 if (node is HSlider) else 0
+	for ch: Node in node.get_children():
+		cnt += _count_hsliders_recursive(ch)
+	return cnt
+
+
+func _snapshot_all_body_params(cc: Node) -> Dictionary:
+	var out: Dictionary = {}
+	var order: PackedStringArray = [
+		"muscle_mass", "fat_mass", "height_meters", "inseam_ratio",
+		"Body_Shoulder_Width", "Body_Arm_Tone", "Body_Bust_Size",
+		"__bipolar_waist__", "Body_Hip_Width", "Body_Glute_Volume", "Body_Thigh_Fullness",
+	]
+	for k: String in order:
+		out[k] = float(cc.call("get_body_handle_param_value", k))
+	var prof: PrincessProfile = cc.get("profile") as PrincessProfile
+	out["stocky_slender"] = prof.stocky_slender if prof != null else 0.0
+	return out
+
+
+func _verify_orthogonal_body_handles_and_zero_sliders() -> String:
+	var cc_scene: PackedScene = ResourceLoader.load("res://scenes/ui/character_creator.tscn") as PackedScene
+	if cc_scene == null:
+		return "Could not load character_creator.tscn for body handle audit."
+	var cc: Node = cc_scene.instantiate()
+	get_root().add_child(cc)
+	await process_frame
+	await process_frame
+
+	cc.call("select_persona_section", 0, 0)
+	await process_frame
+
+	# 1. Verify ZERO HSlider bars inside Persona -> Body & Skin left panel
+	var content_vb: Control = cc.get("_content_vb") as Control
+	var slider_cnt: int = _count_hsliders_recursive(content_vb)
+	if slider_cnt != 0:
+		cc.queue_free()
+		await process_frame
+		return "Body & Skin must be 100%% handle-based (0 HSliders), found %d HSlider(s)." % slider_cnt
+
+	# 2. Verify all 9 3D handles modify EXCLUSIVELY their own single parameter (both + and - directions, 0.00000 cross-talk)
+	cc.set("_turntable_yaw_deg", 216.0)
+	cc.set("_turntable_yaw_target", 216.0)
+	cc.call("snap_camera_immediate")
+	cc.call("_ensure_sculpt_basis_cached")
+	cc.call("_update_sculpt_3d_overlay")
+
+	var handle_cases: Array[Array] = [
+		["crown_height", "height_meters", Vector2(0.0, -55.0), Vector2(0.0, 55.0)],
+		["inseam_ratio", "inseam_ratio", Vector2(0.0, -55.0), Vector2(0.0, 55.0)],
+		["shoulder_l", "Body_Shoulder_Width", Vector2(-50.0, 0.0), Vector2(45.0, 0.0)],
+		["arm_l", "Body_Arm_Tone", Vector2(-48.0, 0.0), Vector2(42.0, 0.0)],
+		["bust_l", "Body_Bust_Size", Vector2(-48.0, 0.0), Vector2(42.0, 0.0)],
+		["waist_l", "__bipolar_waist__", Vector2(-55.0, 0.0), Vector2(55.0, 0.0)],
+		["hip_l", "Body_Hip_Width", Vector2(-50.0, 0.0), Vector2(45.0, 0.0)],
+		["glute_l", "Body_Glute_Volume", Vector2(48.0, 0.0), Vector2(-42.0, 0.0)],
+		["thigh_l", "Body_Thigh_Fullness", Vector2(-55.0, 0.0), Vector2(50.0, 0.0)],
+	]
+
+	var lms: Array = cc.get("_sculpt_landmarks") as Array
+	var id_map: Dictionary = cc.get("_sculpt_id_to_idx") as Dictionary
+
+	for hc: Array in handle_cases:
+		var hid: String = String(hc[0])
+		var target_key: String = String(hc[1])
+		if not id_map.has(hid):
+			cc.queue_free()
+			await process_frame
+			return "Missing 3D body handle landmark '%s'." % hid
+
+		# Seed non-zero baseline across multiple fields to ensure existing values are never clobbered
+		var prof_seed: PrincessProfile = PrincessProfile.new()
+		prof_seed.height_meters = 1.65
+		prof_seed.inseam_ratio = 0.15
+		prof_seed.muscle_mass = 0.25
+		prof_seed.fat_mass = 0.20
+		prof_seed.set_morph("Body_Bust_Size", 0.20)
+		prof_seed.set_bipolar_waist(-0.25)
+		prof_seed.set_morph("Body_Hip_Width", 0.15)
+		cc.set("profile", prof_seed)
+		cc.call("_apply_profile_to_princess", false)
+		cc.call("_update_sculpt_3d_overlay")
+
+		var lm_d: Dictionary = lms[int(id_map[hid])] as Dictionary
+		var ax_d: Vector2 = lm_d.get("drag_axis", Vector2.RIGHT) as Vector2
+		if ax_d.length_squared() < 0.001:
+			ax_d = Vector2(0.0, -1.0)
+		ax_d = ax_d.normalized()
+
+		var before: Dictionary = _snapshot_all_body_params(cc)
+
+		# Positive excursion along handle's own drag_axis
+		cc.call("drag_body_handle_from_to", hid, Vector2(900.0, 500.0), Vector2(900.0, 500.0) + ax_d * 60.0)
+		var after_pos: Dictionary = _snapshot_all_body_params(cc)
+		if float(after_pos[target_key]) <= float(before[target_key]) + 0.01:
+			cc.queue_free()
+			await process_frame
+			return "Handle '%s' positive drag failed to increase '%s' (before=%.4f after=%.4f)." % [
+				hid, target_key, float(before[target_key]), float(after_pos[target_key])
+			]
+		for k_chk: Variant in before.keys():
+			var ks: String = String(k_chk)
+			if ks != target_key and absf(float(after_pos[ks]) - float(before[ks])) > 1.0e-6:
+				cc.queue_free()
+				await process_frame
+				return "Cross-parameter leakage on '%s' (+drag): mutated '%s' from %.5f to %.5f!" % [
+					hid, ks, float(before[ks]), float(after_pos[ks])
+				]
+
+		# Negative (slimming/decreasing) excursion along -drag_axis
+		cc.call("drag_body_handle_from_to", hid, Vector2(900.0, 500.0), Vector2(900.0, 500.0) - ax_d * 85.0)
+		var after_neg: Dictionary = _snapshot_all_body_params(cc)
+		if float(after_neg[target_key]) >= float(before[target_key]) - 0.01:
+			cc.queue_free()
+			await process_frame
+			return "Handle '%s' inward/negative drag failed to decrease '%s' below baseline (baseline=%.4f after=%.4f)." % [
+				hid, target_key, float(before[target_key]), float(after_neg[target_key])
+			]
+		for k_chk2: Variant in before.keys():
+			var ks2: String = String(k_chk2)
+			if ks2 != target_key and absf(float(after_neg[ks2]) - float(before[ks2])) > 1.0e-6:
+				cc.queue_free()
+				await process_frame
+				return "Cross-parameter leakage on '%s' (-drag): mutated '%s' from %.5f to %.5f!" % [
+					hid, ks2, float(before[ks2]), float(after_neg[ks2])
+				]
+
+	# 3. Verify path-independent exact round-trip reversibility (0 ratchet drift even after clamping)
+	var before_rt: float = float(cc.call("get_body_handle_param_value", "Body_Thigh_Fullness"))
+	var thigh_ax: Vector2 = ((lms[int(id_map["thigh_l"])] as Dictionary).get("drag_axis", Vector2.LEFT) as Vector2).normalized()
+	var p_Origin: Vector2 = Vector2(920.0, 620.0)
+	cc.call("_begin_body_handle_drag", "thigh_l", p_Origin)
+	cc.call("_update_body_handle_drag", p_Origin + thigh_ax * 380.0) # far past +1.0 clamp
+	cc.call("_update_body_handle_drag", p_Origin - thigh_ax * 380.0) # far past -0.35 clamp
+	cc.call("_update_body_handle_drag", p_Origin) # back to exact start
+	cc.set("_sculpt_dragging_id", "")
+	cc.set("_body_drag_param_key", "")
+	var after_rt: float = float(cc.call("get_body_handle_param_value", "Body_Thigh_Fullness"))
+	if absf(after_rt - before_rt) > 1.0e-5:
+		cc.queue_free()
+		await process_frame
+		return "Ratchet drift detected on Thigh handle round-trip: start=%.6f end=%.6f." % [before_rt, after_rt]
+
+	# 4. Verify 2D Body Tone Jewel Pad isolation (only muscle_mass & fat_mass change)
+	var snap_pre_tone: Dictionary = _snapshot_all_body_params(cc)
+	cc.call("set_tone_pad_values", 0.72, 0.44)
+	var snap_post_tone: Dictionary = _snapshot_all_body_params(cc)
+	if not is_equal_approx(float(snap_post_tone["muscle_mass"]), 0.72) or not is_equal_approx(float(snap_post_tone["fat_mass"]), 0.44):
+		cc.queue_free()
+		await process_frame
+		return "2D Body Tone Pad failed to apply (muscle=0.72, fat=0.44)."
+	for kt: Variant in snap_pre_tone.keys():
+		var kts: String = String(kt)
+		if kts != "muscle_mass" and kts != "fat_mass" and absf(float(snap_post_tone[kts]) - float(snap_pre_tone[kts])) > 1.0e-6:
+			cc.queue_free()
+			await process_frame
+			return "2D Body Tone Pad leaked into regional parameter '%s'!" % kts
+
+	# 5. Verify manual 1-click [ Mannequin Peek ] hides wardrobe & unculls body skin, then auto-restores on tab switch
+	var prof_m: PrincessProfile = cc.get("profile") as PrincessProfile
+	prof_m.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
+	prof_m.set_equipped_item("BOTTOM", &"bottom_01a_highlow_ballgown_skirt")
+	cc.call("_apply_profile_to_princess", false)
+	var pc_m: PrincessCharacter = cc.call("get_princess") as PrincessCharacter
+	cc.call("set_mannequin_peek_enabled", true)
+	if not bool(cc.call("is_mannequin_peek_enabled")) or not pc_m.is_mannequin_peek_enabled():
+		cc.queue_free()
+		await process_frame
+		return "Mannequin Peek failed to activate on PrincessCharacter."
+	cc.call("select_main_mode", 1) # Switch to Wardrobe -> must auto-restore outfit visibility
+	if bool(cc.call("is_mannequin_peek_enabled")) or pc_m.is_mannequin_peek_enabled():
+		cc.queue_free()
+		await process_frame
+		return "Mannequin Peek failed to auto-disable when switching to Wardrobe tab."
+
+	cc.queue_free()
+	await process_frame
 	return ""
 
 

@@ -1732,9 +1732,24 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 	var rider_grid_g23: Dictionary = {}
 	var stirrup_excl: PackedVector3Array = PackedVector3Array()
 	var rider_hips_rest_y_mc: float = -999.0
+	var saddle_bone_idx: int = -1
+	var saddle_local_in_bone: Transform3D = Transform3D.IDENTITY
+	if saddle_node != null:
+		var ba_node: BoneAttachment3D = saddle_node as BoneAttachment3D
+		if ba_node == null and saddle_node.get_parent() is BoneAttachment3D:
+			ba_node = saddle_node.get_parent() as BoneAttachment3D
+		if ba_node != null and not String(ba_node.bone_name).is_empty():
+			saddle_bone_idx = skel.find_bone(String(ba_node.bone_name))
+		if saddle_bone_idx < 0:
+			for cand_sb: String in ["Spine_02", "Spine2", "Spine_03", "Chest"]:
+				var cbi: int = skel.find_bone(cand_sb)
+				if cbi >= 0:
+					saddle_bone_idx = cbi
+					break
+		if saddle_bone_idx >= 0:
+			saddle_local_in_bone = (skel.global_transform * skel.get_bone_global_pose(saddle_bone_idx)).affine_inverse() * saddle_node.global_transform
 	if rider_char != null and rider_skel != null and saddle_node != null:
-		# Reset rider skeleton to clean rest pose before applying deterministic RiderSeatedModifier3D
-		# so GPU continuum cloth / wall-clock IK frames never inject non-deterministic bone drift under --headless.
+		# Reset rider skeleton to clean rest pose before applying deterministic RiderSeatedModifier3D (incl. analytical 2-bone IK)
 		rider_skel.reset_bone_poses()
 		var smod: Node = rider_skel.get_node_or_null("RiderSeatedModifier3D")
 		if smod != null and smod.has_method("_process_modification_with_delta"):
@@ -1743,9 +1758,22 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 		var r_hips_i: int = rider_skel.find_bone("Hips")
 		if r_hips_i >= 0:
 			rider_hips_rest_y_mc = (inv_mc * (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_hips_i).origin)).y
+		# G29d (Part 1): Rider Boot-on-Stirrup vertical alignment ([+0.070..+0.140 m] above Stirrup_L/R global Y)
+		var r_lf_i: int = rider_skel.find_bone("LeftFoot")
+		var r_rf_i: int = rider_skel.find_bone("RightFoot")
+		var st_l_n: Node3D = mc.find_child("Stirrup_L", true, false) as Node3D
+		var st_r_n: Node3D = mc.find_child("Stirrup_R", true, false) as Node3D
+		if r_lf_i >= 0 and st_l_n != null:
+			var dy_l: float = (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_lf_i).origin).y - st_l_n.global_position.y
+			if dy_l < 0.070 or dy_l > 0.140:
+				findings.append("G29d FAIL: %s rider LeftFoot Y offset %+.3fm above Stirrup_L outside [+0.070..+0.140m]." % [id_str, dy_l])
+		if r_rf_i >= 0 and st_r_n != null:
+			var dy_r: float = (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_rf_i).origin).y - st_r_n.global_position.y
+			if dy_r < 0.070 or dy_r > 0.140:
+				findings.append("G29d FAIL: %s rider RightFoot Y offset %+.3fm above Stirrup_R outside [+0.070..+0.140m]." % [id_str, dy_r])
 		var inv_saddle: Transform3D = saddle_node.global_transform.affine_inverse()
 		var rider_surfs: Array[Dictionary] = []
-		var rider_skirt_surfs: Array[Dictionary] = []
+		var rider_garment_surfs_g23: Array[Dictionary] = []
 		var cloth_cage_bones: Dictionary = {}
 		for bi: int in range(rider_skel.get_bone_count()):
 			var bnl: String = rider_skel.get_bone_name(bi).to_lower()
@@ -1755,47 +1783,52 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			if rmi.mesh == null or not rmi.visible:
 				continue
 			var rnl: String = rmi.name.to_lower()
+			# Skip only hair/eyelash/brow/eye meshes; include ALL visible body/face/garments/shoes in G23 rider_grid_g23!
+			if rnl.contains("hair") or rnl.contains("bangs") or rnl.contains("scalp") or rnl.contains("eyelash") or rnl.contains("brow"):
+				continue
 			if rnl.contains("body") or rnl.contains("face"):
 				for s: int in range(rmi.mesh.get_surface_count()):
 					var smat: Material = rmi.get_active_material(s)
+					var rsc: Dictionary = _extract_mesh_surface_cache(rmi, s, rider_skel)
+					if rsc.is_empty():
+						continue
+					var is_gpu_cloth: bool = false
 					if smat is ShaderMaterial:
 						var sh_mat: ShaderMaterial = smat as ShaderMaterial
 						var cl_blend: Variant = sh_mat.get_shader_parameter("cloth_lattice_blend")
 						if cl_blend is float and float(cl_blend) > 0.01:
-							continue
-					var rsc: Dictionary = _extract_mesh_surface_cache(rmi, s, rider_skel)
-					if not rsc.is_empty():
-						# Exclude any GPU-displaced Skirt_*/Cape_* cloth-cage surface from G24
-						var is_cloth_surf: bool = false
-						if bool(rsc["is_skinned"]) and not cloth_cage_bones.is_empty():
-							var bind_to_skel: PackedInt32Array = rsc["bind_to_skel"] as PackedInt32Array
-							var rbones: PackedInt32Array = rsc["bones"] as PackedInt32Array
-							var rweights: PackedFloat32Array = rsc["weights"] as PackedFloat32Array
-							var rstride: int = int(rsc["stride"])
-							var rverts: PackedVector3Array = rsc["verts"] as PackedVector3Array
-							var cloth_v_cnt: int = 0
-							for vi: int in range(rverts.size()):
-								var cw: float = 0.0
-								var b0: int = vi * rstride
-								for k: int in range(rstride):
-									var w: float = rweights[b0 + k]
-									if w > 0.0001:
-										var bi2: int = rbones[b0 + k]
-										if bi2 >= 0 and bi2 < bind_to_skel.size() and cloth_cage_bones.has(bind_to_skel[bi2]):
-											cw += w
-								if cw >= 0.25:
-									cloth_v_cnt += 1
-							if rverts.size() > 0 and float(cloth_v_cnt) / float(rverts.size()) >= 0.25:
-								is_cloth_surf = true
-						if not is_cloth_surf:
-							rider_surfs.append(rsc)
-						else:
-							rider_skirt_surfs.append(rsc)
-			elif rnl.contains("bottom_") or rnl.contains("skirt") or rnl.contains("skort"):
+							is_gpu_cloth = true
+					var is_cloth_surf: bool = is_gpu_cloth
+					if (not is_cloth_surf) and bool(rsc["is_skinned"]) and not cloth_cage_bones.is_empty():
+						var bind_to_skel: PackedInt32Array = rsc["bind_to_skel"] as PackedInt32Array
+						var rbones: PackedInt32Array = rsc["bones"] as PackedInt32Array
+						var rweights: PackedFloat32Array = rsc["weights"] as PackedFloat32Array
+						var rstride: int = int(rsc["stride"])
+						var rverts: PackedVector3Array = rsc["verts"] as PackedVector3Array
+						var cloth_v_cnt: int = 0
+						for vi: int in range(rverts.size()):
+							var cw: float = 0.0
+							var b0: int = vi * rstride
+							for k: int in range(rstride):
+								var w: float = rweights[b0 + k]
+								if w > 0.0001:
+									var bi2: int = rbones[b0 + k]
+									if bi2 >= 0 and bi2 < bind_to_skel.size() and cloth_cage_bones.has(bind_to_skel[bi2]):
+										cw += w
+							if cw >= 0.25:
+								cloth_v_cnt += 1
+						if rverts.size() > 0 and float(cloth_v_cnt) / float(rverts.size()) >= 0.25:
+							is_cloth_surf = true
+					if not is_cloth_surf:
+						rider_surfs.append(rsc)
+					else:
+						rider_garment_surfs_g23.append(rsc)
+			else:
+				# All equipped garments (INNER_TOP, MID_TOP, OUTER_COAT, BOTTOM, SHOES) -> included in G23 wing-vs-rider check!
 				for s: int in range(rmi.mesh.get_surface_count()):
 					var rsc2: Dictionary = _extract_mesh_surface_cache(rmi, s, rider_skel)
 					if not rsc2.is_empty():
-						rider_skirt_surfs.append(rsc2)
+						rider_garment_surfs_g23.append(rsc2)
 		stirrup_excl.clear()
 		for st_name: String in ["Stirrup_L", "Stirrup_R"]:
 			var st_n: Node3D = mc.find_child(st_name, true, false) as Node3D
@@ -1809,8 +1842,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 		var rider_tris_saddle: PackedVector3Array = _collect_skinned_tris(rider_surfs, rider_skel, inv_saddle, g24_contact_excl, 0.135)
 		rider_grid = _build_tri_grid(rider_tris_saddle, 0.12)
 		var rider_tris_g23: PackedVector3Array = _collect_skinned_tris(rider_surfs, rider_skel, inv_saddle, stirrup_excl, 0.125)
-		if not rider_skirt_surfs.is_empty():
-			rider_tris_g23.append_array(_collect_skinned_tris(rider_skirt_surfs, rider_skel, inv_saddle))
+		if not rider_garment_surfs_g23.is_empty():
+			rider_tris_g23.append_array(_collect_skinned_tris(rider_garment_surfs_g23, rider_skel, inv_saddle))
 		rider_grid_g23 = _build_tri_grid(rider_tris_g23, 0.12)
 
 	var wsh_l: int = skel.find_bone("WingShoulder_L")
@@ -1850,7 +1883,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 		var tack_tris: PackedVector3Array = _collect_skinned_tris(tack_surfs, skel, inv_mc) if (not g23_failed or not g24_hit_failed or not g24_bar_failed) else PackedVector3Array()
 		var body_grid: Dictionary = _build_tri_grid(body_tris, 0.12) if (not g23_failed or not g24_hit_failed) else {}
 
-		var mc_to_saddle: Transform3D = (saddle_node.global_transform.affine_inverse() * mc.global_transform) if saddle_node != null else Transform3D.IDENTITY
+		var live_saddle_xf: Transform3D = (skel.global_transform * skel.get_bone_global_pose(saddle_bone_idx) * saddle_local_in_bone) if saddle_bone_idx >= 0 else (saddle_node.global_transform if saddle_node != null else Transform3D.IDENTITY)
+		var mc_to_saddle: Transform3D = (live_saddle_xf.affine_inverse() * mc.global_transform) if saddle_node != null else Transform3D.IDENTITY
 
 		var cuff_centers: PackedVector3Array = PackedVector3Array()
 		if wsh_l >= 0:
@@ -2336,11 +2370,12 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				bucket.append(p)
 				body_pt_grid[ck] = bucket
 
-		# G28a + G24c: Conformal Symmetrical Bridle (>= 12 Head-weighted verts, <= 48mm from Mount_Body, >= 32mm from eyes, X=0 p95 <= 6mm)
+		# G28a + G24c + G29b: Conformal Symmetrical Bridle (>= 12 Head-weighted verts, <= 32mm from Mount_Body, >= 44mm 2D (Y,Z) profile eye clearance, X=0 p95 <= 6mm)
 		var body_rest_tris: PackedVector3Array = _collect_skinned_tris(body_surfs, skel, inv_mc)
 		var body_tri_grid: Dictionary = _build_tri_grid(body_rest_tris, 0.08)
 		if g28_head_i >= 0 and not body_rest_pts.is_empty():
 			var head_tack_pts: PackedVector3Array = PackedVector3Array()
+			var head_tack_tri_samples: PackedVector3Array = PackedVector3Array()
 			for ts: Dictionary in tack_surfs:
 				if not bool(ts["is_skinned"]):
 					continue
@@ -2349,6 +2384,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var tbones: PackedInt32Array = ts["bones"] as PackedInt32Array
 				var tweights: PackedFloat32Array = ts["weights"] as PackedFloat32Array
 				var tstride: int = int(ts["stride"])
+				var is_head_v: PackedByteArray = PackedByteArray()
+				is_head_v.resize(tsv.size())
 				for vi: int in range(tsv.size()):
 					var hw: float = 0.0
 					var b0: int = vi * tstride
@@ -2359,12 +2396,26 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 							if bi2 >= 0 and bi2 < bind_to_skel.size() and bind_to_skel[bi2] == g28_head_i:
 								hw += w
 					if hw >= 0.45:
+						is_head_v[vi] = 1
 						head_tack_pts.append(tsv[vi])
+				var tidx: PackedInt32Array = ts["indices"] as PackedInt32Array
+				for ti: int in range(tidx.size() / 3):
+					var i0: int = tidx[ti * 3]
+					var i1: int = tidx[ti * 3 + 1]
+					var i2: int = tidx[ti * 3 + 2]
+					if (int(is_head_v[i0]) + int(is_head_v[i1]) + int(is_head_v[i2])) >= 2:
+						var p0: Vector3 = tsv[i0]
+						var p1: Vector3 = tsv[i1]
+						var p2: Vector3 = tsv[i2]
+						head_tack_tri_samples.append((p0 + p1 + p2) * (1.0 / 3.0))
+						head_tack_tri_samples.append((p0 + p1) * 0.5)
+						head_tack_tri_samples.append((p1 + p2) * 0.5)
+						head_tack_tri_samples.append((p2 + p0) * 0.5)
 
 			if head_tack_pts.size() < 12:
 				findings.append("G24c FAIL: %s missing conformal bridle (only %d Head-weighted Mount_Tack verts; need >= 12)." % [id_str, head_tack_pts.size()])
 			else:
-				# Compute left & right eyeball centroids from eye_surfs for >= 32 mm eyeball-bridle clearance
+				# Compute left & right eyeball centroids from eye_surfs for >= 32 mm 3D & >= 44 mm 2D (Y,Z) profile eye clearance
 				var eye_l_sum: Vector3 = Vector3.ZERO
 				var eye_r_sum: Vector3 = Vector3.ZERO
 				var eye_l_cnt: int = 0
@@ -2388,6 +2439,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var worst_bridle_p: Vector3 = Vector3.ZERO
 				var min_eye_d: float = 999.0
 				var worst_eye_p: Vector3 = Vector3.ZERO
+				var min_eye_2d_d: float = 999.0
+				var worst_eye_2d_p: Vector3 = Vector3.ZERO
 				var sym_dists: Array[float] = []
 				var bt_cells: Dictionary = body_tri_grid["grid"] as Dictionary
 				var bt_csz: float = float(body_tri_grid["cell_sz"])
@@ -2407,7 +2460,7 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 										var d2: float = _point_to_tri_dist_sq(hp, body_rest_tris[i3], body_rest_tris[i3 + 1], body_rest_tris[i3 + 2])
 										if d2 < best_d2:
 											best_d2 = d2
-					if best_d2 > 0.002304:
+					if best_d2 > 0.001024:
 						for ti: int in range(body_rest_tris.size() / 3):
 							var i3: int = ti * 3
 							var d2: float = _point_to_tri_dist_sq(hp, body_rest_tris[i3], body_rest_tris[i3 + 1], body_rest_tris[i3 + 2])
@@ -2432,10 +2485,19 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 							best_s2 = s2
 					sym_dists.append(sqrt(best_s2))
 
-				if max_bridle_d > 0.048:
-					findings.append("G28a FAIL: %s non-conformal bridle vertex %.1fmm > 48.0mm from Mount_Body surface @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, max_bridle_d * 1000.0, worst_bridle_p.x, -worst_bridle_p.z, worst_bridle_p.y])
+				for hsp: Vector3 in head_tack_tri_samples:
+					for ec: Vector3 in eye_centers:
+						var ed2d: float = Vector2(hsp.y - ec.y, hsp.z - ec.z).length()
+						if ed2d < min_eye_2d_d:
+							min_eye_2d_d = ed2d
+							worst_eye_2d_p = hsp
+
+				if max_bridle_d > 0.032:
+					findings.append("G29b FAIL: %s non-conformal bridle vertex %.1fmm > 32.0mm from Mount_Body surface @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, max_bridle_d * 1000.0, worst_bridle_p.x, -worst_bridle_p.z, worst_bridle_p.y])
 				if not eye_centers.is_empty() and min_eye_d < 0.032:
 					findings.append("G24c FAIL: %s bridle vertex %.1fmm < 32.0mm from eyeball centroid @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, min_eye_d * 1000.0, worst_eye_p.x, -worst_eye_p.z, worst_eye_p.y])
+				if not eye_centers.is_empty() and min_eye_2d_d < 0.044:
+					findings.append("G29b FAIL: %s bridle 2D (Y,Z) profile eye clearance %.1fmm < 44.0mm @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, min_eye_2d_d * 1000.0, worst_eye_2d_p.x, -worst_eye_2d_p.z, worst_eye_2d_p.y])
 				sym_dists.sort()
 				var p95_idx: int = clampi(int(round(float(sym_dists.size() - 1) * 0.95)), 0, sym_dists.size() - 1)
 				var sym_p95: float = sym_dists[p95_idx]
@@ -2531,19 +2593,27 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					var chp: Vector3 = c_hit_p[0]
 					findings.append("G28c FAIL: %s Mount_FurCollar vs Mount_Tack triangle intersection at rest (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, c_hits, chp.x, -chp.z, chp.y])
 
-		# G24c: Zero-Submerged Tack (< 5% centroids > 3mm inside Mount_Body) & Visible Ventral Heart-Girth (>= 6 tris outside)
+		# G24c + G29a: Zero-Submerged Tack (< 3% centroids > 3mm inside Mount_Body with global brute-force fallback) & Exterior Flap/Stirrup Continuity
+		var tack_submerged: PackedByteArray = PackedByteArray()
+		tack_submerged.resize(n_tt)
 		if n_tt > 0 and not body_rest_tris.is_empty():
 			var bt_cells2: Dictionary = body_tri_grid["grid"] as Dictionary
 			var bt_csz2: float = float(body_tri_grid["cell_sz"])
 			var n_bt_r: int = body_rest_tris.size() / 3
 			var b_tri_nrms: PackedVector3Array = PackedVector3Array()
+			var b_tri_ctrs: PackedVector3Array = PackedVector3Array()
 			b_tri_nrms.resize(n_bt_r)
+			b_tri_ctrs.resize(n_bt_r)
 			for bti: int in range(n_bt_r):
 				var bi3: int = bti * 3
+				var bp0: Vector3 = body_rest_tris[bi3]
+				var bp1: Vector3 = body_rest_tris[bi3 + 1]
+				var bp2: Vector3 = body_rest_tris[bi3 + 2]
 				# Godot front faces are clockwise (CW), so (p2 - p0) x (p1 - p0) is the true outward normal!
-				var bcr: Vector3 = (body_rest_tris[bi3 + 2] - body_rest_tris[bi3]).cross(body_rest_tris[bi3 + 1] - body_rest_tris[bi3])
+				var bcr: Vector3 = (bp2 - bp0).cross(bp1 - bp0)
 				var blen: float = bcr.length()
 				b_tri_nrms[bti] = (bcr / blen) if blen > 1e-8 else Vector3.UP
+				b_tri_ctrs[bti] = (bp0 + bp1 + bp2) * (1.0 / 3.0)
 			var submerged_cnt: int = 0
 			var visible_girth_cnt: int = 0
 			for ti: int in range(n_tt):
@@ -2568,19 +2638,39 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 										best_d2 = d2
 										best_pt = cpt
 										best_nrm = b_tri_nrms[bti]
+				# Global fallback (exact 2-stage centroid-bound scan) removes the 12cm grid cutoff blind spot for deeply buried shabracks/flaps!
+				if best_d2 > 0.0144:
+					var best_c2: float = best_d2
+					for bti: int in range(n_bt_r):
+						var cd2: float = tc.distance_squared_to(b_tri_ctrs[bti])
+						if cd2 < best_c2:
+							best_c2 = cd2
+					var cand_r: float = sqrt(best_c2) + 0.30
+					var cand_r2: float = cand_r * cand_r
+					for bti: int in range(n_bt_r):
+						if tc.distance_squared_to(b_tri_ctrs[bti]) > cand_r2:
+							continue
+						var bi3: int = bti * 3
+						var cpt: Vector3 = _point_to_tri_closest_pt(tc, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
+						var d2: float = tc.distance_squared_to(cpt)
+						if d2 < best_d2:
+							best_d2 = d2
+							best_pt = cpt
+							best_nrm = b_tri_nrms[bti]
 				var is_submerged: bool = false
 				if best_d2 < 1e8 and (tc - best_pt).dot(best_nrm) < -0.003:
 					submerged_cnt += 1
 					is_submerged = true
+					tack_submerged[ti] = 1
 				if (not is_submerged) and absf(tc.x) < 0.08 and tc.y < g28_spine_mid_y:
 					visible_girth_cnt += 1
 			var sub_ratio: float = float(submerged_cnt) / float(n_tt)
-			if sub_ratio >= 0.05:
-				findings.append("G24c FAIL: %s Mount_Tack submerged inside Mount_Body (%.1f%% = %d/%d tris > 3mm inside; need < 5%%)." % [id_str, sub_ratio * 100.0, submerged_cnt, n_tt])
+			if sub_ratio >= 0.03:
+				findings.append("G24c FAIL: %s Mount_Tack submerged inside Mount_Body (%.1f%% = %d/%d tris > 3mm inside; need < 3%%)." % [id_str, sub_ratio * 100.0, submerged_cnt, n_tt])
 			if visible_girth_cnt < 6:
 				findings.append("G24c FAIL: %s ventral heart-girth buried/invisible (only %d visible tris with |x|<0.08, y<spine_mid; need >= 6)." % [id_str, visible_girth_cnt])
 
-		# G28c: Thoracic Saddle Placement ([54%..82%] Dragon/Wyvern, [32%..78%] others), Under-Flap Heart-Girth & G28d Seated Rider Height
+		# G28c, G28d, G29a & G29c: Thoracic Saddle Placement, Exterior Flap/Stirrup Width, Saddle-Mesh Co-Location & Seated Rider Height
 		if saddle_node != null and pelv_i >= 0 and chest_i >= 0:
 			var p_pelv_g: Vector3 = g28_sk_to_mc * skel.get_bone_global_pose(pelv_i).origin
 			var p_ch_g: Vector3 = g28_sk_to_mc * skel.get_bone_global_pose(chest_i).origin
@@ -2592,6 +2682,49 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var sad_frac: float = (sad_p.z - p_pelv_g.z) / pc_dz
 				if sad_frac < sad_lo or sad_frac > sad_hi:
 					findings.append("G28c FAIL: %s SaddleAnchor thoracic placement %.1f%% outside [%.0f%%..%.0f%%] Pelvis->Chest." % [id_str, sad_frac * 100.0, sad_lo * 100.0, sad_hi * 100.0])
+			var barrel_half_w: float = 0.0
+			for bp: Vector3 in body_rest_pts:
+				if absf(bp.z - sad_p.z) <= 0.28 and bp.y > g28_belly_y + 0.05 and bp.y < sad_p.y:
+					barrel_half_w = maxf(barrel_half_w, absf(bp.x))
+			var st_l_node_mc: Node3D = mc.find_child("Stirrup_L", true, false) as Node3D
+			var st_r_node_mc: Node3D = mc.find_child("Stirrup_R", true, false) as Node3D
+			var st_min_y: float = sad_p.y - 0.50
+			if st_l_node_mc != null and st_r_node_mc != null:
+				var stl_mc: Vector3 = inv_mc * st_l_node_mc.global_position
+				var str_mc: Vector3 = inv_mc * st_r_node_mc.global_position
+				st_min_y = minf(stl_mc.y, str_mc.y)
+				if barrel_half_w > 0.08:
+					if absf(str_mc.x) > barrel_half_w + 0.095:
+						findings.append("G29a FAIL: %s Stirrup_R lateral flare |x|=%.3fm > barrel_half_w(%.3fm) + 0.095m." % [id_str, absf(str_mc.x), barrel_half_w])
+					if absf(stl_mc.x) > barrel_half_w + 0.095:
+						findings.append("G29a FAIL: %s Stirrup_L lateral flare |x|=%.3fm > barrel_half_w(%.3fm) + 0.095m." % [id_str, absf(stl_mc.x), barrel_half_w])
+			var ext_saddle_half_w: float = 0.0
+			var ext_stirrup_strap_cnt: int = 0
+			var dorsal_sad_sum: Vector3 = Vector3.ZERO
+			var dorsal_sad_cnt: int = 0
+			var torso_z_lo: float = minf(p_pelv_g.z, p_ch_g.z) - 0.12
+			var torso_z_hi: float = maxf(p_pelv_g.z, p_ch_g.z) + 0.12
+			for ti: int in range(n_tt):
+				if tack_submerged[ti] == 1:
+					continue
+				var tc: Vector3 = tri_ctrs[ti]
+				if absf(tc.z - sad_p.z) <= 0.30 and tc.y >= g28_spine_mid_y - 0.16:
+					ext_saddle_half_w = maxf(ext_saddle_half_w, absf(tc.x))
+				if absf(tc.z - sad_p.z) <= 0.28 and absf(tc.x) >= 0.14 and tc.y < sad_p.y - 0.04 and tc.y > st_min_y + 0.02:
+					ext_stirrup_strap_cnt += 1
+				if tc.y > sad_p.y - 0.16 and absf(tc.x) < 0.22 and tc.z >= torso_z_lo and tc.z <= torso_z_hi:
+					dorsal_sad_sum += tc
+					dorsal_sad_cnt += 1
+			if barrel_half_w > 0.08 and ext_saddle_half_w < 0.56 * barrel_half_w:
+				findings.append("G29a FAIL: %s exterior saddle/shabrack half-width %.3fm < 0.56 * barrel_half_w(%.3fm)." % [id_str, ext_saddle_half_w, barrel_half_w])
+			if ext_stirrup_strap_cnt < 6:
+				findings.append("G29a FAIL: %s exterior stirrup-strap tris=%d < 6 between saddle_y and Stirrup_L/R.y." % [id_str, ext_stirrup_strap_cnt])
+			if dorsal_sad_cnt < 12:
+				findings.append("G29c FAIL: %s missing dorsal saddle seat near SaddleAnchor (only %d tris with y>sad_y-0.16, |x|<0.22; need >= 12)." % [id_str, dorsal_sad_cnt])
+			else:
+				var dorsal_sad_ctr: Vector3 = dorsal_sad_sum / float(dorsal_sad_cnt)
+				if absf(dorsal_sad_ctr.z - sad_p.z) > 0.085 or absf(dorsal_sad_ctr.y - sad_p.y) > 0.10:
+					findings.append("G29c FAIL: %s dorsal saddle mesh centroid disconnected from SaddleAnchor (dz=%.3fm > 0.085m or dy=%.3fm > 0.10m)." % [id_str, absf(dorsal_sad_ctr.z - sad_p.z), absf(dorsal_sad_ctr.y - sad_p.y)])
 			var worst_g_dz: float = 0.0
 			var worst_gp: Vector3 = Vector3.ZERO
 			var seat_top_y: float = -999.0
@@ -2609,6 +2742,26 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				findings.append("G28d FAIL: %s levitating SaddleAnchor +%.1fmm > 85.0mm above dorsal saddle seat (sad_y=%.3f, seat_y=%.3f)." % [id_str, (sad_p.y - seat_top_y) * 1000.0, sad_p.y, seat_top_y])
 			if seat_top_y > -900.0 and rider_hips_rest_y_mc > -900.0 and (rider_hips_rest_y_mc - seat_top_y) > 0.155:
 				findings.append("G28d FAIL: %s levitating rider Hips +%.1fmm > 155.0mm above dorsal saddle seat (hips_y=%.3f, seat_y=%.3f)." % [id_str, (rider_hips_rest_y_mc - seat_top_y) * 1000.0, rider_hips_rest_y_mc, seat_top_y])
+
+	# G29d (Part 2): Straight Tail at anim_idle t = 0.0 (|x| <= 0.010 m for all Tail_* bones)
+	if ap.has_animation("anim_idle"):
+		ap.play("anim_idle", 0.0)
+		ap.seek(0.0, true)
+		skel.force_update_all_bone_transforms()
+		var t0_sk_to_mc: Transform3D = inv_mc * skel.global_transform
+		var worst_tail_x: float = 0.0
+		var worst_tail_b: String = ""
+		for bi: int in range(skel.get_bone_count()):
+			var bname: String = skel.get_bone_name(bi)
+			if bname.begins_with("Tail_"):
+				var tx: float = absf((t0_sk_to_mc * skel.get_bone_global_pose(bi).origin).x)
+				if tx > worst_tail_x:
+					worst_tail_x = tx
+					worst_tail_b = bname
+		if worst_tail_x > 0.010:
+			findings.append("G29d FAIL: %s Tail bone '%s' lateral offset %.1fmm > 10.0mm at anim_idle t=0.0." % [id_str, worst_tail_b, worst_tail_x * 1000.0])
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
 
 	# G28c(a): Wing Integrity — every rest-pose wing triangle edge <= 0.58 m (0 guillotine scaffolding wires)
 	if md.has_wings and not wing_surfs.is_empty():
