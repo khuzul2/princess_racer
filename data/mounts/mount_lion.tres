@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="MountData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/mount_data.gd" id="1_mount_data"]
+
+[resource]
+script = ExtResource("1_mount_data")
+id = &"mount_lion"
+display_name = "Sun-Mane Royal Lion"
+subtitle = "Solar Sovereign · Elite Sovereign Terrestrial"
+domain = 0
+tier = 1
+scene_path = "res://assets/mounts/ground/mount_lion.glb"
+body_mask_path = "res://assets/mounts/masks/mount_lion_body_mask.png"
+wing_mask_path = ""
+accent_mask_path = "res://assets/mounts/masks/mount_lion_accent_mask.png"
+has_wings = false
+wingspan_m = 0.0
+ignores_heavy_armor_penalty = true
+stat_speed = 0.90
+stat_drift = 0.82
+stat_hp = 0.96
+stat_armor_cap = 0.96
+label_body = "Golden Fur Coat"
+label_secondary = "Chest & Muzzle"
+label_mane = "Sun-Crest Mane & Tuft"
+label_wings = "Wings"
+label_accents = "Claws & Crown Crest"
+default_config = {
+"accent_primary": Color(0.28, 0.14, 0.10, 1),
+"accent_secondary": Color(0.96, 0.78, 0.30, 1),
+"body_primary": Color(0.86, 0.56, 0.24, 1),
+"body_secondary": Color(0.96, 0.88, 0.74, 1),
+"body_trim": Color(0.32, 0.14, 0.10, 1),
+"eye_bottom": Color(1, 0.68, 0.14, 1),
+"eye_top": Color(0.26, 0.10, 0.02, 1),
+"iris_style": 2,
+"mane_root": Color(0.46, 0.21, 0.08, 1),
+"mane_tip": Color(1, 0.90, 0.56, 1),
+"pattern_color": Color(0.72, 0.42, 0.18, 1),
+"pattern_intensity": 0.0,
+"pattern_style": 0,
+"show_tack": true,
+"tack_primary": Color(0.62, 0.12, 0.20, 1),
+"tack_secondary": Color(0.24, 0.12, 0.18, 1),
+"tack_trim": Color(0.98, 0.84, 0.40, 1),
+"wing_primary": Color(0.92, 0.70, 0.38, 1),
+"wing_secondary": Color(0.98, 0.88, 0.68, 1),
+"wing_tips": Color(0.98, 0.78, 0.32, 1)
+}

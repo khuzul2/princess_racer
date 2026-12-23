@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_xkt3g"]
+
+[resource]
+script = ExtResource("1_xkt3g")
+id = &"shoe_02a_valkyrie_winged_sabatons"
+display_name = "Valkyrie Winged Sabatons"
+slot = 6
+sort_order = 30
+scene_path = "res://assets/characters/garments/shoes/shoe_02a_valkyrie_winged_sabatons.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_02a_valkyrie_winged_sabatons.png"
+hidden_body_zones = 64
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 4
+use_matcap = true
+default_palette = PackedColorArray(0.8627451, 0.8901961, 0.93333334, 1, 0.47843137, 0.5294118, 0.6, 1, 0.9098039, 0.77254903, 0.3529412, 1)

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_h2ud5"]
+
+[resource]
+script = ExtResource("1_h2ud5")
+id = &"crown_01b_gothic_high_spire"
+display_name = "Gothic High-Spire Crown"
+slot = 8
+sort_order = 20
+scene_path = "res://assets/characters/accessories/crowns/crown_01b_gothic_high_spire.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_01b_gothic_high_spire.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8745098, 0.72156864, 0.3372549, 1, 0.72156864, 0.101960786, 0.21960784, 1, 0.95686275, 0.93333334, 0.95686275, 1)

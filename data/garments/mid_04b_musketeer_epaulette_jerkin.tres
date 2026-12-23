@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_cuqsn"]
+
+[resource]
+script = ExtResource("1_cuqsn")
+id = &"mid_04b_musketeer_epaulette_jerkin"
+display_name = "Musketeer Epaulette Jerkin"
+slot = 1
+sort_order = 40
+scene_path = "res://assets/characters/garments/layer2_mid/mid_04b_musketeer_epaulette_jerkin.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_04b_musketeer_epaulette_jerkin.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 4
+wind_flutter_strength = 0.12
+default_palette = PackedColorArray(0.11372549, 0.20784314, 0.34117648, 1, 0.65882355, 0.85490197, 0.8627451, 1, 0.9019608, 0.75686276, 0.3529412, 1)

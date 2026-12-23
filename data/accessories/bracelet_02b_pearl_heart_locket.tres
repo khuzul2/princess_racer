@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_litif"]
+
+[resource]
+script = ExtResource("1_litif")
+id = &"bracelet_02b_pearl_heart_locket"
+display_name = "Pearl Heart Locket"
+slot = 11
+sort_order = 40
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_02b_pearl_heart_locket.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_02b_pearl_heart_locket.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.98039216, 0.9647059, 0.9411765, 1, 0.8, 0.1254902, 0.27450982, 1, 0.9098039, 0.7607843, 0.3764706, 1)

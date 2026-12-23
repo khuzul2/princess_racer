@@ -40,9 +40,13 @@ description: >-
   godot --headless --script res://tools/headless_fit_test.gd
   godot --headless --script res://tools/headless_uv_mask_audit.gd
   ```
-- **Visual Render Parity Check (when GPU viewport renders are needed):**
-  Note: `--headless` uses the Dummy rendering driver (no 3D pixels). To capture actual Forward+ AgX toon-shaded screenshots/contact sheets via Godot CLI without manual UI interaction, omit `--headless` and run a self-quitting capture scene/script:
+- **Headless Mount Audit (`G1–G26` Zero-Tolerance Symmetry, Clean-UV, Exact Triangle-Triangle Wing/Tack/Limb Clipping, Zero-Bounce & Facial Anatomy Gates):**
   ```powershell
-  godot --rendering-driver vulkan res://scenes/tools/visual_capture.tscn -- --quit-after-capture
+  godot --headless --script res://tools/headless_mount_audit.gd
   ```
-  (Or render deterministic Workbench/EEVEE orthographic turnaround previews from `base_princess_cage.blend` during Sprint 0.1 geometry review.)
+- **Visual Render Parity, Fixed-Timestep `60 FPS` `.mp4` Video Capture + Mandatory 16-Frame Filmstrips & Worst-Clearance Macros (Gates B & C):**
+  Note: `--headless` uses the Dummy rendering driver (no 3D pixels). Gate B turntables MUST lock camera `pos`/`center`/`fov` at Frame 0 with pose frozen (`t = 0.0`, `MountAliveModifier3D` paused); Gate C animations step at fixed `dt = 1/60 s`, and every `.mp4` MUST emit paired `*_filmstrip_16f.png` and `*_min_clearance_macro.png` sheets for `asset-step-auditor`:
+  ```powershell
+  godot --rendering-driver vulkan --script res://tools/render_mount_cards_and_sheets.gd -- --mode=all --out-dir=test_output
+  ffmpeg -y -framerate 60 -i "test_output/video_frames/%04d.png" -c:v libx264 -pix_fmt yuv420p -crf 17 "test_output/mount_review.mp4"
+  ```

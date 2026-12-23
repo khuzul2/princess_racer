@@ -1,10 +1,13 @@
 # AGENTS.md — Princess Combat Racer Execution Contract
 
 ## 1. Studio Operating Mode & Core Loop
-You operate inside a multi-agent **Princess Combat Racer** game studio on a **Godot 4.6+ (`4.7-stable` active local CLI)** repository (`Forward+`, built-in Jolt Physics, AgX tonemapping, `godot-vrm`) paired with headless **Blender 5.3** (`C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`). Every sprint must follow a strict **Plan → Author → Headless Validate → Visual Render Parity Check → Sprint Review** loop:
+You operate inside a multi-agent **Princess Combat Racer** game studio on a **Godot 4.6+ (`4.7-stable` active local CLI)** repository (`Forward+`, built-in Jolt Physics, AgX tonemapping, `godot-vrm`) paired with headless **Blender 5.3** (`C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`). Every sprint and visual iteration must follow a strict **Research Anime Styles → Propose & Render Visual Alternatives → Human Selection → Author → Headless Validate → Visual Render Parity Check → Sprint Review** loop:
 1. Read `implementation-plan.md` for the active Sprint scope and Exit Criteria.
-2. Cross-reference `architecture.md`, `game-design.md`, `storyboard.md`, and `docs/AI_AGENT_ASSET_GUIDE.md` (never read deprecated files in `_archive_v1/`).
-3. Verify all edits via headless Godot CLI (`godot --headless --quit` / headless test harnesses), Blender CLI (`blender --background --python ...`), and Vulkan Forward+ contact-sheet captures (`res://tools/visual_render_capture.gd`) before marking any sprint task complete.
+2. Cross-reference `architecture.md`, `game-design.md`, `storyboard.md`, `docs/UI_STYLE_GUIDE.md`, and `docs/AI_AGENT_ASSET_GUIDE.md` (never read deprecated files in `_archive_v1/`).
+3. **Anime Aesthetics Research & Pre-Implementation Visual Alternatives (Core Rule):** Before planning or building **anything that creates or changes visuals** (character features, hairstyles, garments, mounts, shaders, lighting, UI/UX, tracks, or props), the Director MUST:
+   * Research authentic Anime / stylized 3D cel-shaded visual conventions first to ensure deep domain understanding.
+   * Propose multiple concrete design options and **generate/render visual reference images & side-by-side alternatives** (`image-generator` / Nano-Banana concept sheets and/or engine preview renders) **BEFORE implementing**, so the human can visually compare, pick, and give feedback first.
+4. Verify all edits via headless Godot CLI (`godot --headless --quit` / headless test harnesses), Blender CLI (`blender --background --python ...`), and Vulkan Forward+ contact-sheet captures (`res://tools/visual_render_capture.gd`) before marking any sprint task complete.
 
 ---
 
@@ -23,22 +26,37 @@ res://
 │   │   ├── princess_base/
 │   │   │   ├── raw_seed/                     # Open-licensed VRM 1.0 / CC0 anime base seed (.vrm / .blend)
 │   │   │   ├── base_princess_cage.blend      # Frozen master authoring cage generated in Sprint 0.1
-│   │   │   ├── base_princess.glb             # Canonical ~14k–16k quad, 99-bone, 19-BlendShape rig
-│   │   │   └── masks/                        # Canonical UV masks baked in Sprint 0.2
+│   │   │   ├── base_princess.glb             # Canonical ~14k–16k quad, 99-bone, 42-BlendShape rig
+│   │   │   └── masks/                        # 12 canonical linear UV masks & atlases (Sprint 0.2 + M1)
 │   │   │       ├── tex_face_sdf.png          # Face Shadow Signed Distance Field map (linear)
 │   │   │       ├── tex_face_makeup_rgba.png  # R: Blush, G: Eyeshadow/Lash, B: Lip, A: Freckles/Mole
-│   │   │       └── tex_body_zones_mask.png   # 7-zone quantized body occlusion ID map (nearest/linear)
-│   │   ├── hair/                             # 3-slot modular hair (.glb + .tres)
-│   │   └── garments/                         # Fitted outfits & armor (.glb + .tres)
+│   │   │       ├── tex_body_zones_mask.png   # 7-zone quantized body occlusion ID map (nearest/linear)
+│   │   │       ├── tex_body_skin_mask.png    # Modesty skin-tint mask (linear)
+│   │   │       ├── tex_body_clean_skin.png   # Clean neutral body skin base
+│   │   │       ├── tex_iris_mask_rgba.png    # 4-style RGBA jewel-iris mask
+│   │   │       ├── tex_brow_styles_rgba.png  # 4-style vector eyebrow mask
+│   │   │       ├── tex_face_features_atlas.png # Nose, blush & lash detail atlas
+│   │   │       ├── tex_lip_detail_rgba.png   # Gloss & lip contour mask
+│   │   │       ├── tex_hair_strand_flow_rgba.png # Hair strand anisotropic flow/sheen mask
+│   │   │       ├── tex_under_tops_atlas.png  # 4x2 selectable upper undergarment atlas
+│   │   │       └── tex_under_bottoms_atlas.png # 4x2 selectable lower undergarment atlas
+│   │   ├── hair/                             # 3-slot modular hair (.glb + .tres, 42 modules)
+│   │   ├── garments/                         # 57 concentric-shell skinned garments & shoes (.glb)
+│   │   └── accessories/                      # 50 socket-attached hats & royal jewelry (.glb)
 │   ├── mounts/
-│   │   └── mount_base/                       # Canonical quadruped rig & tack sockets
+│   │   ├── mount_base/                       # Canonical terrestrial & winged base rigs + tack sockets
+│   │   ├── ground/                           # Ground Division variants: Pony, Unicorn, Warhorse, Alicorn
+│   │   └── sky/                              # Sky Division variants: Pegasus, Griffin, Wyvern, Dragon
 │   ├── weapons/
 │   ├── rivals_and_princes/
 │   ├── mobs_and_obstacles/
 │   └── tracks/
 ├── data/                                     # .tres Resource definitions (WardrobeItem, MountStats, etc.)
+├── docs/
+│   ├── AI_AGENT_ASSET_GUIDE.md               # 3D sourcing, Blender & UV mask contracts
+│   └── UI_STYLE_GUIDE.md                     # Canonical Refined Royal Glass (Style 1) & Royal Heraldry UI/UX design system
 ├── scenes/
-│   ├── ui/
+│   ├── ui/                                   # Screens, painted 9-slice art/ chrome kit, cards/ & fonts/
 │   ├── entities/
 │   ├── hub/
 │   └── tracks/
@@ -53,20 +71,35 @@ res://
 │   ├── combat/
 │   └── ui/
 ├── shaders/
-│   ├── anime_toon_uber.gdshader              # Master Anime Toon Uber-Shader
-│   └── anime_eye_brow_stencil.gdshader       # Transparent stencil-read brow/lash pass
+│   ├── anime_toon_uber.gdshader              # Master Anime Toon Uber-Shader (UV2 palette, SDF, wings, aero)
+│   ├── anime_toon_outline.gdshader           # Inverted-hull vertex-color outline next_pass
+│   ├── anime_eye_brow_stencil.gdshader       # Transparent stencil-read brow/lash pass
+│   ├── anime_hair_bangs_stencil.gdshader     # Opaque hair-bangs stencil-write pass
+│   ├── anime_eye_iris.gdshader               # 4-style jewel-iris shader
+│   ├── anime_eye_sclera.gdshader             # Anime sclera shading pass
+│   ├── anime_eyelash.gdshader                # Stylized eyelash shader
+│   ├── anime_screen_crease.gdshader          # Screen-space anime crease overlay
+│   ├── anime_stage_floor.gdshader            # 8-World Royal Stage textured floor shader
+│   └── anime_stage_water.gdshader            # 8-World reflective water & lantern shader
 └── tools/
     ├── anime_import_postprocess.gd           # EditorScenePostImport pipeline script
+    ├── generate_wardrobe_resources.gd        # Generates 107 GarmentData .tres & 4x MSAA 3D cards
     ├── headless_fit_test.gd                  # Headless morph + animation clip & NaN validator
-    ├── headless_uv_mask_audit.gd             # Verifies UV mask coverage, linearity & channel packing
+    ├── headless_m1_verify.gd                 # Milestone 1 hair/morph/profile/8-racer Vulkan validator
+    ├── headless_m2_verify.gd                 # Milestone 2 107-item clipping/spring/JSON/8-racer validator
+    ├── headless_mount_audit.gd               # Milestone 3 10-mount skeleton/anim/budget validator
+    ├── headless_uv_mask_audit.gd             # Verifies 12 canonical UV masks & linear import settings
+    ├── render_mount_cards_and_sheets.gd      # Vulkan Forward+ 10-mount portrait & turnaround renderer
+    ├── verify_shaders.gd                     # Vulkan Forward+ shader compilation harness
     ├── visual_render_capture.gd              # Self-quitting Vulkan Forward+ contact-sheet renderer
     └── blender_mcp/                          # Deterministic Blender Python pipeline scripts ONLY
-        ├── bootstrap_canonical_princess.py   # Sprint 0.1: VRM/CC0 seed -> 99-bone + 19-morph base_princess.glb
-        ├── bake_canonical_uv_masks.py        # Sprint 0.2: Bakes SDF, RGBA Makeup & 7-Zone Body UV masks
+        ├── bootstrap_canonical_princess.py   # Sprint 0.1: VRM/CC0 seed -> 99-bone + 42-morph base_princess.glb
+        ├── bake_canonical_uv_masks.py        # Sprint 0.2: Bakes 12 canonical linear UV masks & atlases
+        ├── bootstrap_canonical_mounts.py     # Sprint 3.1/9.2: CC0 seeds -> 10 canonical Ground & Sky mounts
         ├── clean_and_decimate.py             # Topology cleanup, decimation & UV island packing
-        ├── fit_garment_to_princess.py        # Surface-deform + weight transfer + cloth cage binding
+        ├── fit_garment_to_princess.py        # 57 concentric-shell skinned garments/shoes + BVH clearance + morph/cage binding
         ├── rig_accessory_chain.py            # Deterministic bone-chain generator for hair/plumes/tack
-        └── bake_socket_transforms.py         # Grip/holster/saddle attachment transform baker
+        └── bake_socket_transforms.py         # Socket attachment transform baker + 50 socket hats & royal accessories
 ```
 
 ---
@@ -78,10 +111,28 @@ res://
 4. **Frozen Master Skeleton Invariant:** Once `base_princess.glb` passes **Milestone 0 (`Sprint 0.1`)**, its 99-bone hierarchy (`55 VRM 1.0 humanoid bones + 44 Canonical Cloth Cage bones`), bone rest axes, and UV0 layout are **FROZEN**. No downstream garment, hair module, or animation sprint may rename, reparent, or alter rest poses on those 99 bones.
 5. **Instance-Local `Skin` Duplication:** Before mutating bind poses for height scaling (`1.48 m – 1.78 m`), scripts MUST call `mesh_instance.skin = mesh_instance.skin.duplicate()` so 8-racer scenes never corrupt shared `Skin` resources.
 6. **Hair Height & Cranium Seam Invariant:** Hair modules attach to the `Head` bone (`HairRoot`) and inherit height translation automatically — **never** apply `Height_Short` / `Height_Tall` BlendShapes to hair meshes. All `Face_*` BlendShapes must freeze vertices above the temple/cranium seam (`weight = 0.0`) so `Hair_Scalp` caps never clip.
-7. **Canonical Rig Sourcing & Bootstrap Rule (Amended):**
-   * **Prohibited:** Generating `base_princess.glb` or `mount_base.glb` via text/image-to-3D generative meshes (`Tripo MCP`) or freehand LLM vertex-by-vertex modeling. Generative 3D meshes lack quad animation loops, separated eye/mouth geometry, and clean UV islands.
-   * **Authorized Agentic Bootstrap (`Milestone 0`):** AI agents ARE authorized to build `base_princess.glb` and its canonical UV masks in **Milestone 0** exclusively by running the deterministic Blender pipeline (`tools/blender_mcp/bootstrap_canonical_princess.py` and `tools/blender_mcp/bake_canonical_uv_masks.py`) on a clean, open-licensed VRM 1.0 / CC0 anime humanoid seed mesh (`assets/characters/princess_base/raw_seed/seed_vroid_v1.vrm` or headless VRoid/MakeHuman-anime CC0 template) and verifying output against `docs/reference_art/01_characters_and_outfits/` via headless multi-angle renders.
-8. **Deterministic Blender MCP Script Allowlist:** Agents invoking Blender (`blender --background` or Blender MCP) are restricted to the 6 deterministic, version-controlled scripts in `tools/blender_mcp/`. Ad-hoc interactive modeling or untracked one-off mesh mutations are forbidden.
+7. **Canonical Rig Sourcing, Modular Separation & Enforced Hard-Gated Video-Audited 3D Asset/Animation Pipeline (Amended V6):**
+   * **Prohibited:**
+     - Freehand LLM vertex-by-vertex procedural creature-face sculpting, or severed multi-seed "Franken-mesh" head/body splicing (e.g., chopping an eagle head onto a wolf torso without unified topology).
+     - Fusing modular secondary parts (manes, hairstyles, fur collars, saddles/tack) into a creature's `Head/Body` mesh. **Every mount's `Mane` / `Fur Collar` / `Tail Plume` and `Tack` MUST be built as separate clean meshes over a 100% watertight, bilaterally symmetrical (`X = 0`) bare `Head/Body` mesh** (`0` cavities when bare).
+     - Keeping raw Tripo fragmented Voronoi triangle-soup UVs or baked studio lighting in albedo textures (causes geometric patchwork triangle shards after decimation/ILM baking). All 3D bodies MUST receive clean seam-unwrapped symmetrical UVs before baking 3D `ILM` / region masks.
+     - Independent distance-only `Mount_Tack` skinning that diverges from `Mount_Body` ribcage deformation: girth, breastplate, shabrack pad, and lower saddle skirts MUST receive **barycentric surface-transferred weights** from the underlying `Mount_Body` (`0` torso limb-weight bleed, `0` dynamic girth/underbelly clipping across all animation frames).
+   * **Four Non-Negotiable Pipeline Pillars & Strict Stop-Gates (Enforced on EVERY New or Rebuilt Model & Animation):**
+     1. **Pillar 1 — Human Review of ALL Reference Materials (`Hard Gate A — NO MODELING BEFORE REFERENCE APPROVAL`):**
+        * Gather real-world anatomical & locomotion reference videos/biomechanical breakdowns (footfall sequences, spine flexion, avian downstroke/flexed-wrist upstroke & primary feather flex) AND generate clean **orthographic multiview studio turnaround sheets** (`Front`, `Left Side`, `Back`, `3/4` — bare body separated from modular mane/tack) + **Nano Banana movement/keyframe reference sheets** (`stance → liftoff → swing → touchdown` / `power downstroke → wrist-fold upstroke`).
+        * Independent `asset-step-auditor` critiques all gathered/generated references first; then **execution MUST STOP for Human Gate A Review**. **Zero 3D modeling (`Tripo MCP` or `Blender`) is permitted before the human approves the reference package.**
+     2. **Pillar 2 — Dedicated Independent Agent Double-Check Against Approved References (`asset-step-auditor`, ZERO Authoring Tools + Mandatory 16-Frame Filmstrips & Worst-Clearance Macros):**
+        * Every reference package, every 3D model multi-angle `.mp4` turntable video, and every animation multi-angle `.mp4` video MUST be audited independently by `asset-step-auditor` (`tools: [read_file]` ONLY — zero access to Tripo MCP, Blender, Godot CLI, Nano Banana, shell, or file writes), directly comparing the rendered `.mp4` videos, **mandatory 16-frame uniform filmstrip PNGs (`*_filmstrip_16f.png`)**, and **mandatory worst-clearance macro diagnostic PNGs (`*_min_clearance_macro.png` for underbelly girth-vs-forelegs, folded/flapping wings-vs-barrel, and profile/3-quarter head/mouth/beak/eyes)** against the Gate-A-approved references (`0` aliased/skipped frames!). Any sub-criterion `< 9.0/10` or `> 0` clipping/bounce/anatomy defects forces immediate `REJECTED_ITERATE` before anything reaches the human.
+     3. **Pillar 3 — Human Multi-Angle High-Quality `.mp4` Video Review of EVERY Model (`Hard Gate B — NO ANIMATIONS BEFORE MODEL APPROVAL`):**
+        * After `tripo_multiview_to_model` / `tripo_remesh_model` and Blender 5.3 refinement (strict `X = 0` bilateral symmetry, clean non-Voronoi UVs, welded exterior scapular wing-boss roots & continuous stitched patagium membranes, flush heart-girth conformal tack routed strictly outside 60-frame 4-limb swept volumes with 100% barycentric weights, distinct 3D keratin eagle beaks, and articulated 3D anime draconic jaws/mouths), every asset MUST first pass **automated zero-tolerance headless gates `G23–G26`** (`G23`: exact Moller-Trumbore 3D triangle-triangle `0`-intersection wing-vs-body/saddle/rider across rest + 60 frames; `G24`: exact 3D triangle-triangle `0`-intersection `Mount_Tack`-vs-torso/ALL-4-limbs/wings/rider across rest + 60 frames; `G25`: locked Frame-0 camera + frozen-pose turntable `0.000 mm` vertical drift & planted-foot `<= 1.5 mm` `anim_idle` ground lock with `0` whole-body `Pelvis` elevator bobbing; `G26`: articulated `Jaw` lower mandible/oral cavity/fangs on Dragon & Wyvern + physically separate 3D hooked keratin beak & supraorbital eyes on Griffin).
+        * Render **high-quality deterministic fixed-timestep (`dt = 1/60 s`) `60 FPS` `4× MSAA` Vulkan Forward+ `.mp4` turntable & close-up inspection videos** (camera `pos`/`center`/`fov` locked at Frame 0, pose frozen at `t = 0.0`, accompanied by `_filmstrip_16f.png` & `_min_clearance_macro.png`).
+        * After independent `asset-step-auditor` sign-off on both `.mp4` and filmstrip/macro proofs, **execution MUST STOP for Human Gate B Model Video Review**. **Zero animation authoring is permitted before the human approves the 3D model.**
+     4. **Pillar 4 — Biomechanical Animation Authoring, Kinematic Forward-Gait Proof & Human Multi-Angle `.mp4` Video Review (`Hard Gate C`):**
+        * Author all animations (`Idle` with IK/counter-flexed planted feet & zero whole-body elevator bobbing, `Trot`/`Hover`, `Gallop`/`Soar`, `Rear`/`Dive`) in Blender 5.3 directly from Gate A's locomotion video & Nano Banana movement references (including 2-D `(u_span, v_chord)` feather-bone flex & flexed-wrist recovery upstrokes on winged mounts).
+        * Pass **automated headless kinematic gait-direction & 60-frame exact triangle-triangle clipping gates (`G19, G21–G25`)** (`d(foot_forward)/dt < 0` during ground stance and `> 0` during aerial swing so backwards moonwalking is mathematically impossible, planted feet `<= 1.5 mm` in `Idle`, `0` wing-through-body triangle intersections, and `0` limb/torso/rider-through-tack triangle intersections across all 60 frames of every clip).
+        * Render **high-quality fixed-timestep multi-angle `60 FPS` `.mp4` animation videos + 16-frame filmstrips + worst-clearance macros** (`Side Profile`, `Front 3/4`, `Rear 3/4`, `Close-Up Saddle/Girth/Wings`, bare & with clothed rider) for **every animation on every model**, earn independent `asset-step-auditor` sign-off, and **STOP for Human Gate C Animation Video Review** before marking the asset complete.
+8. **Deterministic Blender MCP Script Allowlist:** Agents invoking Blender (`blender --background` or Blender MCP) are restricted to the 7 deterministic, version-controlled scripts in `tools/blender_mcp/`. Ad-hoc interactive modeling or untracked one-off mesh mutations are forbidden.
+9. **UI/UX Coherence & Unified Configurator Rendering/Lighting Parity Lock (`docs/UI_STYLE_GUIDE.md` — `Style 1: Refined Royal Glass`):** Every menu, title screen (`Main Menu`), configurator (`Royal Persona` and `Royal Stables`), Royal Hub overlay, Championship Cup board, modal, and in-race HUD MUST adhere to `docs/UI_STYLE_GUIDE.md` and `res://scripts/ui/royal_atelier_theme_builder.gd` (**`Style 1 — Refined Royal Glass`**: translucent frosted obsidian-plum glass `GLASS_PANEL_BG = Color(0.10, 0.07, 0.13, 0.86)`, `1 px` champagne-gold hairlines, `3 px` gold-underline sub-tabs, flat circular color dots with `2 px` offset gold active selection rings, emerald glass primary CTAs, heraldic crests/icons in `res://scenes/ui/art/`, `Cinzel-Bold` display titles + sentence-case `Nunito-SemiBold` UI labels, real `4× MSAA` 3D stages/cards, and full 4-state `normal/hover/pressed/focus` gamepad navigation). Heavy stretched parchment chrome and bare untextured default/gray programmer-art `StyleBoxFlat` placeholder menus are forbidden. Furthermore, **`Royal Persona` and `Royal Stables` MUST share the unified `[ ← Back ] + [ Royal Persona | Royal Stables ]` symmetric 3-sub-tab shell (`Persona | Wardrobe | Armory [Soon]` and `Mount | Accessories | Armory [Soon]`), and all rendering techniques, shader lighting styles, Royal World / Atmosphere presets, quiet single-row top-right Stage Bar controls, and the 3-tab right-side `Studio ▾` drawer (`Lighting | Wind & Cloth | Graphics`) MUST ALWAYS match 1:1 from a single shared source of truth (`RoyalStageBackdrop` / `RoyalAtmosphereRig` + `GraphicsManager` + `anime_toon_uber.gdshader`)** — never allow UI styling, lighting presets, wind/cloth presets, or render controls to drift across screens.
 
 ---
 
@@ -103,6 +154,7 @@ res://
 ### 6.1 Model-Pinned Studio Roster (`/swarm` Orchestration)
 * **Main Director, Coordinator & Final Auditor (`Gemini Carbon (High)`):** Owns sprint planning, visual reference distillation, task slicing, human taste-gate communication, and final milestone sign-off.
 * **Coding & Tech-Art Workhorses (`Neon (Medium)` — `godot-workhorse`, `tech-art-workhorse`):** Execute focused GDScript, shader, UI, and deterministic Blender 5.3 (`tools/blender_mcp/*.py`) authoring + headless CLI validation loops.
+* **Independent 3D Asset & Animation Step Auditor (`Neon (Extra High)` / `inherit` — `asset-step-auditor`, ZERO Authoring Tools):** Strictly read-only (`tools: [read_file]` only — zero access to Tripo MCP, Blender, Godot CLI, Nano Banana 3, or file writes). Invoked **after every individual step (`Steps 1–6`)** of the 3D Modeling & Animation Pipeline to judge visual/anatomical/fur/animation quality objectively and drive iterations.
 * **Sprint Technical Reviewer (`Neon (Extra High)` — `sprint-reviewer`):** Audits every completed Sprint diff against `AGENTS.md` and `architecture.md` invariants (static typing, `Skin.duplicate()`, Forward+ stencil transparent pass, 99-bone freeze, `< 16.6 ms` 8-racer budget) before a Sprint closes.
 * **Independent Milestone Auditor (`Claude Opus 5.5 (High)` — `milestone-auditor`):** Invoked **strictly once at the end of each Milestone** in cold context to re-run all validators, verify every Exit Criterion, inspect rendered contact sheets against `docs/reference_art/`, and issue an independent `APPROVED | REJECTED` verdict.
 
@@ -112,7 +164,21 @@ res://
 3. **Compact Handoffs:** Workhorses and reviewers must report in `< 40 lines` (files touched, key metrics, validator exit codes, actionable blockers) rather than pasting raw terminal logs.
 4. **On-Demand Swarm Lifecycle:** Spawn only the workers needed for the active wave; keep idle workers asleep (`waiting` on the board = zero token cost) and wake `milestone-auditor` (`Claude Opus 5.5 (High)`) solely at Milestone completion.
 
-### 6.3 Mandatory Human Taste & Asset Review Gates
-Autonomous execution MUST pause and present rendered multi-angle contact sheets to the user for interactive taste & art-direction review at:
-1. **Taste Gate 0 (`Milestone 0` — Base Princess Rig, Proportions & UV Masks):** Present orthographic/3-quarter turnaround renders of `base_princess.glb` across neutral proportions, morph extremes, and cel-shaded Face SDF light sweeps. **Do not freeze the 99-bone Master Skeleton until the human approves the base princess look.**
-2. **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after `Neon (Extra High)` review and `Claude Opus 5.5 (High)` Milestone 1 audit.
+### 6.3 Mandatory Pre-Implementation Visual Alternatives & Human Taste Gates
+1. **Standing Visual-First Rule (Every Visual Feature or Change):**
+   * **Research First:** Always research authentic Anime / 3D cel-shaded visual styles, topology conventions, and art direction before proposing visual designs or fixes.
+   * **Propose & Render Alternatives Before Building:** Never jump straight to implementing a single unreviewed visual choice. For **every** task that affects visuals, generate reference sheets and rendered visual alternatives (`image-generator` / Nano-Banana concept boards and/or prototype engine renders) during planning so the human can pick options and give art-direction feedback **before** workhorses execute implementation.
+   * **Verify Visually After Building:** Always render multi-angle / close-up contact sheets of every completed visual change so visual parity against the approved reference is proven.
+2. **Milestone Human Taste & Asset Review Gates:** Autonomous execution MUST pause and present rendered multi-angle contact sheets to the user for interactive taste & art-direction review at:
+   * **Taste Gate 0 (`Milestone 0` — Base Princess Rig, Proportions & UV Masks):** Present orthographic/3-quarter turnaround renders of `base_princess.glb` across neutral proportions, morph extremes, and cel-shaded Face SDF light sweeps. **Do not freeze the 99-bone Master Skeleton until the human approves the base princess look.**
+   * **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after `Neon (Extra High)` review and `Claude Opus 5.5 (High)` Milestone 1 audit.
+   * **Taste Gate 2 (`Milestone 9` — Sky-Wing Division Flying Mounts):** Present multi-angle `60 FPS` `.mp4` videos and contact sheets of `mount_winged_base.glb` across the core Flying Trio (**Pegasus, Griffin, Wyvern**) and higher-tier **Dragon** showing full wingspan power-downstroke / flexed-wrist recovery upstroke, primary feather flex, wall-clearance inside-wing tuck, high-speed dive fold, and backlit wing membrane/pinion shading before Sky-Cup track integration.
+3. **Hard Per-Asset 3-Gate Video Pipeline Lock (`Gate A: References` → `Gate B: 3D Model Videos` → `Gate C: Animation Videos`):**
+   * Autonomous multi-step execution from concept straight to finished animated `.glb` without intermediate human approval is **FORBIDDEN**. Agents MUST pause for human approval at **Gate A** (all found & Nano-Banana-generated anatomy + movement reference sheets), **Gate B** (multi-angle `60 FPS` `.mp4` 3D model turntable & close-up videos, after `asset-step-auditor` approval and BEFORE any animation work), and **Gate C** (multi-angle `60 FPS` `.mp4` animation videos for every clip on every model, after kinematic forward-gait validation + `asset-step-auditor` video approval).
+
+---
+
+## 7. Tracked Open Cross-Thread Tasks & R&D Holds
+1. **OPEN TASK [HOLD — Pending Princess Hair Shading & Wind/Movement Physics R&D Thread]:**
+   * **Scope:** High-craft anime fur, manes, chest ruffs, and tail plumes across the 10-mount roster — **especially the `Sun-Mane Royal Lion`'s mane (`Mount_Mane`)**.
+   * **Rule:** A dedicated R&D analysis on realistic anime hair rendering, strand breakup, and natural movement/wind physics for the Princesses is currently underway in a separate conversation thread. Keep all mount manes/collars/tail-plumes cleanly modular (`Mount_Mane` / `Mount_FurCollar` separate from `Mount_Body` with `ManeDyn_*` / `TailDyn_*` spring chains intact), **do NOT spend cycles inventing ad-hoc interim fur shader hacks**, and immediately port the approved Princess hair rendering & wind-dynamics architecture onto all mount manes/fur once that thread concludes.

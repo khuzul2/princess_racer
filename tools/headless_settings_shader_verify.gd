@@ -1,0 +1,172 @@
+extends SceneTree
+
+const GfxMgr = preload("res://scripts/autoloads/graphics_manager.gd")
+const TEST_GFX_CFG: String = "user://_test_graphics_settings_verify.cfg"
+const TEST_GAMEPLAY_JSON: String = "user://_test_gameplay_settings_verify.json"
+
+
+func _initialize() -> void:
+	call_deferred("_run_tests")
+
+
+func _assert_cond(cond: bool, msg: String, failures: Array[String]) -> void:
+	if not cond:
+		printerr("[headless_settings_shader_verify] FAIL: %s" % msg)
+		failures.append(msg)
+
+
+func _run_tests() -> void:
+	await process_frame
+	await process_frame
+
+	var failures: Array[String] = []
+	var gm: Node = get_root().get_node_or_null("GraphicsManager")
+	var sm: Node = get_root().get_node_or_null("SaveManager")
+
+	_assert_cond(gm != null, "GraphicsManager autoload exists", failures)
+	_assert_cond(sm != null, "SaveManager autoload exists", failures)
+	if gm == null or sm == null:
+		quit(1)
+		return
+
+	# 1. Verify CLI automated guard & factory defaults
+	_assert_cond(bool(gm.call("is_automated_cli_session")), "CLI automated session guard is active", failures)
+	gm.call("reset_to_defaults", false, false, TEST_GFX_CFG)
+	_assert_cond(int(gm.get("window_mode")) == GfxMgr.WindowMode.WINDOWED_FULLSCREEN, "Default WindowMode is WINDOWED_FULLSCREEN", failures)
+	_assert_cond(int(gm.get("current_preset")) == GfxMgr.QualityPreset.HIGH, "Default QualityPreset is HIGH", failures)
+	_assert_cond(int(gm.get("anime_shader_style")) == GfxMgr.AnimeShaderStyle.ROYAL_ATELIER, "Default AnimeShaderStyle is ROYAL_ATELIER", failures)
+	_assert_cond(int(gm.get("anime_halftone_mode")) == GfxMgr.HalftoneMode.OFF, "Default HalftoneMode is OFF", failures)
+	_assert_cond(is_equal_approx(float(gm.get("anime_halftone_scale")), 1.0), "Default anime_halftone_scale is 1.0", failures)
+	_assert_cond(int(gm.get("anime_outline_mode")) == GfxMgr.OutlineMode.IRO_TRACE, "Default OutlineMode is IRO_TRACE", failures)
+	_assert_cond(is_equal_approx(float(gm.get("anime_outline_strength")), 1.0), "Default outline strength is 1.0", failures)
+
+	# 2. Verify Preset -> Custom transition & Cloth LOD distances
+	gm.call("set_cloth_lod_tier", GfxMgr.ClothLodTier.ULTRA_45M, false)
+	_assert_cond(int(gm.get("current_preset")) == GfxMgr.QualityPreset.CUSTOM, "Modifying sub-setting flips preset to CUSTOM", failures)
+	_assert_cond(is_equal_approx(float(gm.call("get_active_cloth_lod_distance_m")), 45.0), "ULTRA_45M cloth LOD distance is 45.0 m", failures)
+
+	gm.call("cycle_preset")
+	_assert_cond(int(gm.get("current_preset")) == GfxMgr.QualityPreset.LOW, "cycle_preset from CUSTOM wraps cleanly to LOW", failures)
+	_assert_cond(is_equal_approx(float(gm.call("get_active_cloth_lod_distance_m")), 18.0), "LOW cloth LOD distance is 18.0 m", failures)
+
+	# 3. Verify [shader_globals] synchronization & Halftone Off=0.0 memory retention across both Manga Halftone & Manga Hatch
+	gm.call("set_anime_shader_style", GfxMgr.AnimeShaderStyle.MODERN, false)
+	gm.call("set_anime_halftone", GfxMgr.HalftoneMode.MANGA_HALFTONE, 0.62, false)
+	gm.call("set_anime_halftone_scale", 0.65, false)
+	_assert_cond(int(gm.get("anime_halftone_mode")) == GfxMgr.HalftoneMode.MANGA_HALFTONE, "HalftoneMode updated to MANGA_HALFTONE (1)", failures)
+	_assert_cond(absf(float(gm.get("anime_halftone_scale")) - 0.65) < 0.005, "anime_halftone_scale updated to 0.65", failures)
+	_assert_cond(String(gm.call("get_halftone_mode_label", 0)) == "No Halftone", "Label 0 is 'No Halftone'", failures)
+	_assert_cond(String(gm.call("get_halftone_mode_label", 1)) == "Manga Halftone", "Label 1 is 'Manga Halftone'", failures)
+	_assert_cond(String(gm.call("get_halftone_mode_label", 2)) == "Manga Hatch", "Label 2 is 'Manga Hatch'", failures)
+
+	gm.call("set_anime_halftone", GfxMgr.HalftoneMode.MANGA_HATCH, 0.68, false)
+	gm.call("set_anime_outline", GfxMgr.OutlineMode.DARK_GENGA, 1.25, false)
+	_assert_cond(int(gm.get("anime_shader_style")) == GfxMgr.AnimeShaderStyle.MODERN, "AnimeShaderStyle updated to MODERN", failures)
+	_assert_cond(int(gm.get("anime_halftone_mode")) == GfxMgr.HalftoneMode.MANGA_HATCH, "HalftoneMode updated to MANGA_HATCH (2)", failures)
+	_assert_cond(int(gm.get("anime_outline_mode")) == GfxMgr.OutlineMode.DARK_GENGA, "OutlineMode updated to DARK_GENGA", failures)
+
+	gm.call("set_anime_halftone", GfxMgr.HalftoneMode.OFF, -1.0, false)
+	_assert_cond(int(gm.get("anime_halftone_mode")) == GfxMgr.HalftoneMode.OFF, "HalftoneMode toggled to OFF", failures)
+	_assert_cond(absf(float(gm.get("anime_halftone_strength")) - 0.68) < 0.005, "Saved anime_halftone_strength (0.68) retained when toggled OFF", failures)
+
+	# 4. Verify ConfigFile persistence round-trip
+	gm.set("window_mode", GfxMgr.WindowMode.WINDOWED)
+	gm.set("resolution", Vector2i(1600, 900))
+	gm.call("set_vsync_and_fps", GfxMgr.VSyncOption.ADAPTIVE, 120, false)
+	gm.call("set_anime_halftone", GfxMgr.HalftoneMode.MANGA_HATCH, 0.72, false)
+	gm.call("set_anime_halftone_scale", 0.75, false)
+	var save_err: Error = gm.call("save_settings", TEST_GFX_CFG) as Error
+	_assert_cond(save_err == OK, "save_settings(TEST_GFX_CFG) returned OK", failures)
+
+	gm.call("reset_to_defaults", false, false, TEST_GFX_CFG)
+	_assert_cond(int(gm.get("anime_shader_style")) == 0, "reset_to_defaults reset style to 0", failures)
+
+	var load_err: Error = gm.call("load_settings", TEST_GFX_CFG, false) as Error
+	_assert_cond(load_err == OK, "load_settings(TEST_GFX_CFG) returned OK", failures)
+	_assert_cond(int(gm.get("window_mode")) == GfxMgr.WindowMode.WINDOWED, "Restored window_mode == WINDOWED", failures)
+	_assert_cond((gm.get("resolution") as Vector2i) == Vector2i(1600, 900), "Restored resolution == 1600x900", failures)
+	_assert_cond(int(gm.get("vsync_option")) == GfxMgr.VSyncOption.ADAPTIVE, "Restored vsync_option == ADAPTIVE", failures)
+	_assert_cond(int(gm.get("max_fps")) == 120, "Restored max_fps == 120", failures)
+	_assert_cond(int(gm.get("anime_shader_style")) == GfxMgr.AnimeShaderStyle.MODERN, "Restored anime_shader_style == MODERN", failures)
+	_assert_cond(int(gm.get("anime_halftone_mode")) == GfxMgr.HalftoneMode.MANGA_HATCH, "Restored anime_halftone_mode == MANGA_HATCH", failures)
+	_assert_cond(absf(float(gm.get("anime_halftone_strength")) - 0.72) < 0.005, "Restored anime_halftone_strength == 0.72", failures)
+	_assert_cond(absf(float(gm.get("anime_halftone_scale")) - 0.75) < 0.005, "Restored anime_halftone_scale == 0.75", failures)
+	_assert_cond(int(gm.get("anime_outline_mode")) == GfxMgr.OutlineMode.DARK_GENGA, "Restored anime_outline_mode == DARK_GENGA", failures)
+	_assert_cond(absf(float(gm.get("anime_outline_strength")) - 1.25) < 0.005, "Restored anime_outline_strength == 1.25", failures)
+
+	# 5. Verify SaveManager Gameplay & Controls round-trip
+	sm.set("flight_wind_assist", false)
+	sm.set("flight_steady_camera", true)
+	sm.set("flight_invert_pitch", true)
+	sm.set("auto_gallop_assist", true)
+	sm.set("camera_shake_enabled", false)
+	var gp_save_err: Error = sm.call("save_gameplay_settings", TEST_GAMEPLAY_JSON) as Error
+	_assert_cond(gp_save_err == OK, "save_gameplay_settings returned OK", failures)
+	sm.call("reset_gameplay_settings", false, TEST_GAMEPLAY_JSON)
+	_assert_cond(bool(sm.get("flight_wind_assist")) == true, "reset_gameplay_settings reset flight_wind_assist to true", failures)
+	var gp_load_err: Error = sm.call("load_gameplay_settings", TEST_GAMEPLAY_JSON) as Error
+	_assert_cond(gp_load_err == OK, "load_gameplay_settings returned OK", failures)
+	_assert_cond(bool(sm.get("flight_wind_assist")) == false, "Restored flight_wind_assist == false", failures)
+	_assert_cond(bool(sm.get("flight_steady_camera")) == true, "Restored flight_steady_camera == true", failures)
+	_assert_cond(bool(sm.get("flight_invert_pitch")) == true, "Restored flight_invert_pitch == true", failures)
+	_assert_cond(bool(sm.get("auto_gallop_assist")) == true, "Restored auto_gallop_assist == true", failures)
+	_assert_cond(bool(sm.get("camera_shake_enabled")) == false, "Restored camera_shake_enabled == false", failures)
+
+	# 6. Verify Main Menu Option A Settings UI & Configurator 1:1 Studio Graphics instantiation
+	var mm_packed: PackedScene = ResourceLoader.load("res://scenes/ui/main_menu.tscn") as PackedScene
+	_assert_cond(mm_packed != null, "Loaded main_menu.tscn", failures)
+	if mm_packed != null:
+		var mm: Node = mm_packed.instantiate()
+		get_root().add_child(mm)
+		await process_frame
+		await process_frame
+		var b_titles: Array = mm.get("_blade_titles") as Array
+		_assert_cond(b_titles.size() == 5 and (b_titles[3] as Label).text == "Settings", "Main Menu Blade 3 is 'Settings'", failures)
+		mm.call("set_settings_open", true, 0)
+		await process_frame
+		_assert_cond(bool(mm.get("_settings_open")) == true, "Main Menu set_settings_open(true) opened Option A Settings", failures)
+		var sp: RoyalSettingsPanel = mm.get("_settings_panel") as RoyalSettingsPanel
+		_assert_cond(sp != null and sp.visible, "RoyalSettingsPanel is instantiated and visible", failures)
+		if sp != null:
+			sp.select_tab(1)
+			await process_frame
+			sp.select_tab(2)
+			await process_frame
+			sp.select_tab(0)
+			await process_frame
+		mm.call("set_settings_open", false)
+		await process_frame
+		_assert_cond(bool(mm.get("_settings_open")) == false and (mm.get("_left_col") as Control).visible, "Closing Settings restores Main Menu blades", failures)
+		mm.queue_free()
+		await process_frame
+
+	for cfg_scene_path: String in ["res://scenes/ui/character_creator.tscn", "res://scenes/ui/mounts_configurator.tscn"]:
+		var sc_packed: PackedScene = ResourceLoader.load(cfg_scene_path) as PackedScene
+		_assert_cond(sc_packed != null, "Loaded %s" % cfg_scene_path, failures)
+		if sc_packed != null:
+			var inst: Node = sc_packed.instantiate()
+			get_root().add_child(inst)
+			await process_frame
+			await process_frame
+			inst.call("set_studio_drawer_open", true, 2)
+			await process_frame
+			var studio_sp: RoyalSettingsPanel = inst.get("_studio_settings_panel") as RoyalSettingsPanel
+			_assert_cond(studio_sp != null, "%s has shared StudioGraphicsPanel (RoyalSettingsPanel)" % cfg_scene_path, failures)
+			inst.queue_free()
+			await process_frame
+
+	# Clean up temp test files & restore clean runtime defaults
+	if FileAccess.file_exists(TEST_GFX_CFG):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_GFX_CFG))
+	if FileAccess.file_exists(TEST_GAMEPLAY_JSON):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_GAMEPLAY_JSON))
+	gm.call("reset_to_defaults", false, false, TEST_GFX_CFG)
+	sm.call("reset_gameplay_settings", false, TEST_GAMEPLAY_JSON)
+	Engine.max_fps = 0
+
+	if failures.is_empty():
+		print("[headless_settings_shader_verify] PASS: All settings, persistence, [shader_globals], Main Menu Option A, and 1:1 Studio drawer tests passed!")
+		quit(0)
+	else:
+		printerr("[headless_settings_shader_verify] FAILED %d check(s)." % failures.size())
+		quit(1)

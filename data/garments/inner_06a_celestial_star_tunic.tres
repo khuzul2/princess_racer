@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ct4r5"]
+
+[resource]
+script = ExtResource("1_ct4r5")
+id = &"inner_06a_celestial_star_tunic"
+display_name = "Celestial Star-Mesh Tunic"
+sort_order = 70
+scene_path = "res://assets/characters/garments/layer1_inner/inner_06a_celestial_star_tunic.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_06a_celestial_star_tunic.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+tuck_torso_waist = true
+tuck_sleeves = true
+is_sheer = true
+wind_flutter_strength = 0.3
+float_gravity_scale = 0.85
+default_palette = PackedColorArray(0.16470589, 0.15686275, 0.34901962, 1, 0.5568628, 0.60784316, 1, 1, 0.9607843, 0.84313726, 0.43137255, 1)

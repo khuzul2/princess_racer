@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_dmsyd"]
+
+[resource]
+script = ExtResource("1_dmsyd")
+id = &"eyewear_01b_alchemist_round_chains"
+display_name = "Alchemist Round Glasses"
+slot = 9
+sort_order = 20
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_01b_alchemist_round_chains.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_01b_alchemist_round_chains.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+wind_flutter_strength = 0.35
+default_palette = PackedColorArray(0.84705883, 0.68235296, 0.30588236, 1, 0.8039216, 0.9098039, 0.972549, 1, 0.95686275, 0.83137256, 0.47843137, 1)

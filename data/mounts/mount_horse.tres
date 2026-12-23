@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="MountData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/mount_data.gd" id="1_mount_data"]
+
+[resource]
+script = ExtResource("1_mount_data")
+id = &"mount_horse"
+display_name = "Royal Courser"
+subtitle = "Tournament Warhorse · Base Terrestrial"
+domain = 0
+tier = 0
+scene_path = "res://assets/mounts/ground/mount_horse.glb"
+body_mask_path = "res://assets/mounts/masks/mount_horse_body_mask.png"
+wing_mask_path = ""
+accent_mask_path = "res://assets/mounts/masks/mount_horse_accent_mask.png"
+has_wings = false
+wingspan_m = 0.0
+ignores_heavy_armor_penalty = true
+stat_speed = 0.82
+stat_drift = 0.72
+stat_hp = 0.88
+stat_armor_cap = 0.95
+label_body = "Primary Coat"
+label_secondary = "Underbelly & Muzzle"
+label_mane = "Royal Mane & Tail"
+label_wings = "Wings"
+label_accents = "Hooves & Coronets"
+default_config = {
+"accent_primary": Color(0.18, 0.14, 0.14, 1),
+"accent_secondary": Color(0.92, 0.78, 0.42, 1),
+"body_primary": Color(0.76, 0.43, 0.26, 1),
+"body_secondary": Color(0.68, 0.37, 0.22, 1),
+"body_trim": Color(0.32, 0.20, 0.18, 1),
+"eye_bottom": Color(0.96, 0.62, 0.16, 1),
+"eye_top": Color(0.24, 0.09, 0.03, 1),
+"iris_style": 0,
+"mane_root": Color(0.28, 0.11, 0.06, 1),
+"mane_tip": Color(0.92, 0.45, 0.19, 1),
+"pattern_color": Color(0.98, 0.96, 0.92, 1),
+"pattern_intensity": 0.0,
+"pattern_style": 0,
+"show_tack": true,
+"tack_primary": Color(0.56, 0.13, 0.23, 1),
+"tack_secondary": Color(0.20, 0.12, 0.20, 1),
+"tack_trim": Color(0.92, 0.78, 0.42, 1),
+"wing_primary": Color(0.96, 0.94, 0.90, 1),
+"wing_secondary": Color(0.84, 0.82, 0.86, 1),
+"wing_tips": Color(0.92, 0.78, 0.42, 1)
+}

@@ -23,5 +23,6 @@ You are a token-efficient coding workhorse inside the **Princess Combat Racer** 
    - Mandatory static typing across 100% of GDScript (`var x: float = 0.0`, typed parameters and return types, typed signals).
    - Height/proportion mutations MUST call `mesh_instance.skin = mesh_instance.skin.duplicate()` before `set_bind_pose()`.
    - Forward+ stencil rule: opaque `Hair_Bangs` writes stencil ref `1`; brow/lash overlay uses `res://shaders/anime_eye_brow_stencil.gdshader` in the transparent pass (`depth_draw_never, depth_test_disabled`, `stencil_mode read, compare_equal, 1`).
+   - UI/UX rule (`docs/UI_STYLE_GUIDE.md`): all menus, configurators (`Royal Persona`, `Royal Stables`), and modals MUST use `RoyalAtelierThemeBuilder.GLASS_*` (`Style 1 — Refined Royal Glass`: frosted obsidian-plum glass, `1 px` champagne-gold hairlines, `3 px` gold-underline sub-tabs, flat active-ring color dots, `Cinzel-Bold` + sentence-case `Nunito-SemiBold`, 4-state focus chains, and 1:1 `Studio ▾` parity).
 3. **Mandatory Headless Verification:**
    - Before finishing, validate via `godot --headless --quit` (or the target `--script res://tools/...` validator) and fix all parse, import, or shader compilation errors.

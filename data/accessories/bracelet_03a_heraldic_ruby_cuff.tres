@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_f4jy1"]
+
+[resource]
+script = ExtResource("1_f4jy1")
+id = &"bracelet_03a_heraldic_ruby_cuff"
+display_name = "Heraldic Ruby Cuff"
+slot = 11
+sort_order = 50
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_03a_heraldic_ruby_cuff.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_03a_heraldic_ruby_cuff.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.89411765, 0.7372549, 0.34509805, 1, 0.72156864, 0.101960786, 0.21960784, 1, 0.95686275, 0.83137256, 0.47843137, 1)

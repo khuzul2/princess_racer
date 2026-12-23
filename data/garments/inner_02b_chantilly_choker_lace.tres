@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_sjuts"]
+
+[resource]
+script = ExtResource("1_sjuts")
+id = &"inner_02b_chantilly_choker_lace"
+display_name = "Chantilly Choker Lace Top"
+sort_order = 30
+scene_path = "res://assets/characters/garments/layer1_inner/inner_02b_chantilly_choker_lace.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_02b_chantilly_choker_lace.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+tuck_torso_waist = true
+tuck_sleeves = true
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.42
+float_gravity_scale = 0.9
+default_palette = PackedColorArray(0.98039216, 0.9647059, 0.9490196, 1, 0.9098039, 0.84313726, 0.8745098, 1, 0.83137256, 0.6862745, 0.21568628, 1)

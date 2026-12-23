@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_vudxj"]
+
+[resource]
+script = ExtResource("1_vudxj")
+id = &"crown_03a_elven_laurel_circlet"
+display_name = "Elven Laurel Circlet"
+slot = 8
+sort_order = 50
+scene_path = "res://assets/characters/accessories/crowns/crown_03a_elven_laurel_circlet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_03a_elven_laurel_circlet.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8862745, 0.7372549, 0.3529412, 1, 0.13333334, 0.61960787, 0.38431373, 1, 0.9490196, 0.83137256, 0.4745098, 1)

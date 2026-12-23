@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_wru12"]
+
+[resource]
+script = ExtResource("1_wru12")
+id = &"mid_05a_arcane_starlight_bustier"
+display_name = "Arcane Starlight Bustier"
+slot = 1
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer2_mid/mid_05a_arcane_starlight_bustier.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_05a_arcane_starlight_bustier.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+layer_tier = 4
+wind_flutter_strength = 0.4
+float_gravity_scale = 0.95
+default_palette = PackedColorArray(0.19215687, 0.105882354, 0.30588236, 1, 0.42745098, 0.25882354, 0.6392157, 1, 0.9607843, 0.84313726, 0.43137255, 1)

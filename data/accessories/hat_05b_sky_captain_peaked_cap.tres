@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_dkkka"]
+
+[resource]
+script = ExtResource("1_dkkka")
+id = &"hat_05b_sky_captain_peaked_cap"
+display_name = "Sky-Captain Officer Cap"
+slot = 7
+sort_order = 60
+scene_path = "res://assets/characters/garments/layer6_hats/hat_05b_sky_captain_peaked_cap.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_05b_sky_captain_peaked_cap.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_crown_compress = 0.7
+hat_brim_y = 0.116
+use_matcap = true
+wind_flutter_strength = 0.55
+default_palette = PackedColorArray(0.95686275, 0.9490196, 0.9411765, 1, 0.11764706, 0.16862746, 0.3019608, 1, 0.9019608, 0.7529412, 0.36862746, 1)

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_4fuy3"]
+
+[resource]
+script = ExtResource("1_4fuy3")
+id = &"outer_05b_woodland_swallowtail_capelet"
+display_name = "Woodland Swallowtail Capelet"
+slot = 2
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer3_outer/outer_05b_woodland_swallowtail_capelet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_05b_woodland_swallowtail_capelet.png"
+active_cloth_chains = PackedStringArray("Cape_L", "Cape_C", "Cape_R")
+fabric_class = 2
+layer_tier = 5
+wind_flutter_strength = 0.72
+float_gravity_scale = 0.9
+default_palette = PackedColorArray(0.16862746, 0.34901962, 0.2509804, 1, 0.78431374, 0.60784316, 0.23529412, 1, 0.9490196, 0.8235294, 0.44705883, 1)

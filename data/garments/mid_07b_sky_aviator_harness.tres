@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_sbdfb"]
+
+[resource]
+script = ExtResource("1_sbdfb")
+id = &"mid_07b_sky_aviator_harness"
+display_name = "Sky Aviator Wing Harness"
+slot = 1
+sort_order = 70
+scene_path = "res://assets/characters/garments/layer2_mid/mid_07b_sky_aviator_harness.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_07b_sky_aviator_harness.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+wind_flutter_strength = 0.05
+default_palette = PackedColorArray(0.36078432, 0.22745098, 0.12941177, 1, 0.54901963, 0.34509805, 0.19607843, 1, 0.8784314, 0.7058824, 0.2901961, 1)

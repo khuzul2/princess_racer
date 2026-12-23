@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ib6yh"]
+
+[resource]
+script = ExtResource("1_ib6yh")
+id = &"bottom_06a_armored_tasset_skirt"
+display_name = "Armored Tasset Skirt"
+slot = 3
+sort_order = 60
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_06a_armored_tasset_skirt.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_06a_armored_tasset_skirt.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 4
+layer_tier = 3
+skirt_shell_radii = Vector4(0.2141, 0.3056, 0.2773, 0.2863)
+rear_bustle_pad = 0.0953
+use_matcap = true
+wind_flutter_strength = 0.42
+default_palette = PackedColorArray(0.5411765, 0.08235294, 0.16078432, 1, 0.8392157, 0.8666667, 0.9098039, 1, 0.9098039, 0.77254903, 0.3529412, 1)

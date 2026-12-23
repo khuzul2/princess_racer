@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_x027s"]
+
+[resource]
+script = ExtResource("1_x027s")
+id = &"shoe_02b_paladin_heeled_halfgreaves"
+display_name = "Paladin Heeled Half-Greaves"
+slot = 6
+sort_order = 40
+scene_path = "res://assets/characters/garments/shoes/shoe_02b_paladin_heeled_halfgreaves.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_02b_paladin_heeled_halfgreaves.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 4
+use_matcap = true
+default_palette = PackedColorArray(0.9607843, 0.9490196, 0.92156863, 1, 0.61960787, 0.12156863, 0.21176471, 1, 0.9098039, 0.77254903, 0.3529412, 1)

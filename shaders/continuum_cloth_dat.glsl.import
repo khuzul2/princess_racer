@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://sq5ybhvf4ibx"
+path="res://.godot/imported/continuum_cloth_dat.glsl-31175c563cabe60a46c05d7a14e23b69.res"
+
+[deps]
+
+source_file="res://shaders/continuum_cloth_dat.glsl"
+dest_files=["res://.godot/imported/continuum_cloth_dat.glsl-31175c563cabe60a46c05d7a14e23b69.res"]
+
+[params]
+

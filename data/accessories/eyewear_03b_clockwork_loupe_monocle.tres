@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_4wtri"]
+
+[resource]
+script = ExtResource("1_4wtri")
+id = &"eyewear_03b_clockwork_loupe_monocle"
+display_name = "Clockwork Loupe Monocle"
+slot = 9
+sort_order = 60
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_03b_clockwork_loupe_monocle.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_03b_clockwork_loupe_monocle.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.76862746, 0.5882353, 0.25882354, 1, 0.61960787, 0.9098039, 0.78431374, 1, 0.9098039, 0.76862746, 0.40784314, 1)

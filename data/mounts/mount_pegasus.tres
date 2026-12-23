@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="MountData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/mount_data.gd" id="1_mount_data"]
+
+[resource]
+script = ExtResource("1_mount_data")
+id = &"mount_pegasus"
+display_name = "Celestial Pegasus"
+subtitle = "Skydancer Steed · Base Flying"
+domain = 1
+tier = 0
+scene_path = "res://assets/mounts/sky/mount_pegasus.glb"
+body_mask_path = "res://assets/mounts/masks/mount_pegasus_body_mask.png"
+wing_mask_path = "res://assets/mounts/masks/mount_pegasus_wing_mask.png"
+accent_mask_path = "res://assets/mounts/masks/mount_pegasus_accent_mask.png"
+has_wings = true
+wingspan_m = 4.2
+ignores_heavy_armor_penalty = false
+stat_speed = 0.84
+stat_drift = 0.94
+stat_hp = 0.64
+stat_armor_cap = 0.56
+label_body = "Celestial Coat"
+label_secondary = "Underbelly & Muzzle"
+label_mane = "Cloud-Silk Mane & Tail"
+label_wings = "Feathered Wings"
+label_accents = "Hooves & Pinion Bands"
+default_config = {
+"accent_primary": Color(0.78, 0.84, 0.94, 1),
+"accent_secondary": Color(0.96, 0.84, 0.46, 1),
+"body_primary": Color(0.96, 0.97, 1, 1),
+"body_secondary": Color(0.86, 0.92, 0.99, 1),
+"body_trim": Color(0.72, 0.84, 0.98, 1),
+"eye_bottom": Color(0.24, 0.64, 0.98, 1),
+"eye_top": Color(0.04, 0.10, 0.42, 1),
+"iris_style": 1,
+"mane_root": Color(0.36, 0.66, 0.96, 1),
+"mane_tip": Color(0.92, 0.97, 1, 1),
+"pattern_color": Color(0.84, 0.92, 1, 1),
+"pattern_intensity": 0.0,
+"pattern_style": 0,
+"show_tack": true,
+"tack_primary": Color(0.14, 0.32, 0.68, 1),
+"tack_secondary": Color(0.20, 0.44, 0.80, 1),
+"tack_trim": Color(0.96, 0.85, 0.48, 1),
+"wing_primary": Color(0.98, 0.98, 1, 1),
+"wing_secondary": Color(0.76, 0.88, 1, 1),
+"wing_tips": Color(0.96, 0.86, 0.52, 1)
+}

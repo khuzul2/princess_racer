@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="ClothMaterialPhysicsConfig" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/cloth_material_physics_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")

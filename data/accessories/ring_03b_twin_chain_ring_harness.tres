@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_31urq"]
+
+[resource]
+script = ExtResource("1_31urq")
+id = &"ring_03b_twin_chain_ring_harness"
+display_name = "Twin Chain Ring Harness"
+slot = 12
+sort_order = 60
+scene_path = "res://assets/characters/accessories/rings/ring_03b_twin_chain_ring_harness.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/ring_03b_twin_chain_ring_harness.png"
+socket_id = &"ring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9019608, 0.74509805, 0.3529412, 1, 0.76862746, 0.1254902, 0.26666668, 1, 0.95686275, 0.8392157, 0.5019608, 1)

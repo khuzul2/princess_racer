@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_6doyu"]
+
+[resource]
+script = ExtResource("1_6doyu")
+id = &"leg_03b_goldpiped_velvet_tights"
+display_name = "Gold-Piped Velvet Tights"
+slot = 4
+sort_order = 30
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_03b_goldpiped_velvet_tights.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_03b_goldpiped_velvet_tights.png"
+hidden_body_zones = 100
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+default_palette = PackedColorArray(0.16862746, 0.105882354, 0.23921569, 1, 0.28235295, 0.1764706, 0.4, 1, 0.9019608, 0.75686276, 0.3529412, 1)

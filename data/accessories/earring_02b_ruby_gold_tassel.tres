@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_jbc58"]
+
+[resource]
+script = ExtResource("1_jbc58")
+id = &"earring_02b_ruby_gold_tassel"
+display_name = "Ruby Gold Tassel"
+slot = 10
+sort_order = 40
+scene_path = "res://assets/characters/accessories/earrings/earring_02b_ruby_gold_tassel.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/earring_02b_ruby_gold_tassel.png"
+socket_id = &"earring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+wind_flutter_strength = 0.45
+default_palette = PackedColorArray(0.8862745, 0.72156864, 0.32941177, 1, 0.76862746, 0.10980392, 0.23529412, 1, 0.9490196, 0.8235294, 0.4627451, 1)

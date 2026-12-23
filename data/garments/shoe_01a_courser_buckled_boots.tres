@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_bja5n"]
+
+[resource]
+script = ExtResource("1_bja5n")
+id = &"shoe_01a_courser_buckled_boots"
+display_name = "Courser Buckled Riding Boots"
+slot = 6
+sort_order = 10
+scene_path = "res://assets/characters/garments/shoes/shoe_01a_courser_buckled_boots.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_01a_courser_buckled_boots.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+default_palette = PackedColorArray(0.3019608, 0.18039216, 0.11764706, 1, 0.47058824, 0.28235295, 0.18431373, 1, 0.83137256, 0.65882355, 0.2627451, 1)

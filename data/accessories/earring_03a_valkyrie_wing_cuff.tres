@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_6rv45"]
+
+[resource]
+script = ExtResource("1_6rv45")
+id = &"earring_03a_valkyrie_wing_cuff"
+display_name = "Valkyrie Wing Cuff"
+slot = 10
+sort_order = 50
+scene_path = "res://assets/characters/accessories/earrings/earring_03a_valkyrie_wing_cuff.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/earring_03a_valkyrie_wing_cuff.png"
+socket_id = &"earring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9019608, 0.7529412, 0.36862746, 1, 0.78431374, 0.1254902, 0.25882354, 1, 1, 0.95686275, 0.8, 1)

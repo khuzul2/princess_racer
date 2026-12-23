@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_su3jm"]
+
+[resource]
+script = ExtResource("1_su3jm")
+id = &"mid_01a_royal_brocade_corset"
+display_name = "Royal Brocade Corset"
+slot = 1
+sort_order = 10
+scene_path = "res://assets/characters/garments/layer2_mid/mid_01a_royal_brocade_corset.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_01a_royal_brocade_corset.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 4
+wind_flutter_strength = 0.1
+default_palette = PackedColorArray(0.41960785, 0.07058824, 0.16470589, 1, 0.61960787, 0.16470589, 0.2784314, 1, 0.9019608, 0.75686276, 0.3529412, 1)

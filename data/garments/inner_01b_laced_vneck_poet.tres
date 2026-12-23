@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_lyqx8"]
+
+[resource]
+script = ExtResource("1_lyqx8")
+id = &"inner_01b_laced_vneck_poet"
+display_name = "Laced V-Neck Poet Shirt"
+sort_order = 20
+scene_path = "res://assets/characters/garments/layer1_inner/inner_01b_laced_vneck_poet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_01b_laced_vneck_poet.png"
+hidden_body_zones = 3
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.25
+default_palette = PackedColorArray(0.95686275, 0.9372549, 0.9019608, 1, 0.8509804, 0.7647059, 0.6392157, 1, 0.78431374, 0.6156863, 0.32941177, 1)

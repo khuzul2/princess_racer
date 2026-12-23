@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_1u0xx"]
+
+[resource]
+script = ExtResource("1_1u0xx")
+id = &"outer_03b_cropped_matador_bolero"
+display_name = "Cropped Matador Bolero"
+slot = 2
+sort_order = 30
+scene_path = "res://assets/characters/garments/layer3_outer/outer_03b_cropped_matador_bolero.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_03b_cropped_matador_bolero.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 5
+wind_flutter_strength = 0.32
+default_palette = PackedColorArray(0.12156863, 0.101960786, 0.18039216, 1, 0.5411765, 0.10980392, 0.2, 1, 0.9019608, 0.75686276, 0.3529412, 1)

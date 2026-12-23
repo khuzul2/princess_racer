@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_hgkk4"]
+
+[resource]
+script = ExtResource("1_hgkk4")
+id = &"mid_08b_gothic_lace_corset"
+display_name = "Gothic Lace Victorian Corset"
+slot = 1
+sort_order = 80
+scene_path = "res://assets/characters/garments/layer2_mid/mid_08b_gothic_lace_corset.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_08b_gothic_lace_corset.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+layer_tier = 4
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.3
+default_palette = PackedColorArray(0.13333334, 0.09803922, 0.14901961, 1, 0.2901961, 0.14509805, 0.27058825, 1, 0.83137256, 0.6862745, 0.21568628, 1)

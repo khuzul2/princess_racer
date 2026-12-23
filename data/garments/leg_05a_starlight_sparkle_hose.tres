@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_fm2a8"]
+
+[resource]
+script = ExtResource("1_fm2a8")
+id = &"leg_05a_starlight_sparkle_hose"
+display_name = "Starlight Sparkle Tulle Hose"
+slot = 4
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_05a_starlight_sparkle_hose.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_05a_starlight_sparkle_hose.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+is_sheer = true
+wind_flutter_strength = 0.05
+default_palette = PackedColorArray(0.18039216, 0.14901961, 0.32941177, 1, 0.5686275, 0.6392157, 1, 1, 0.9607843, 0.84313726, 0.43137255, 1)

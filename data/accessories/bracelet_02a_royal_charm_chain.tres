@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_8xwpb"]
+
+[resource]
+script = ExtResource("1_8xwpb")
+id = &"bracelet_02a_royal_charm_chain"
+display_name = "Royal Charm Chain"
+slot = 11
+sort_order = 30
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_02a_royal_charm_chain.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_02a_royal_charm_chain.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8980392, 0.74509805, 0.3529412, 1, 0.76862746, 0.1254902, 0.26666668, 1, 0.9647059, 0.8627451, 0.53333336, 1)

@@ -22,6 +22,7 @@ You review completed Sprint deliverables before the Director marks a Sprint done
    - `anime_eye_brow_stencil.gdshader` runs strictly in transparent pass (`depth_draw_never`) reading stencil ref `1`.
    - `Skin.duplicate()` called per-instance prior to any height bind-pose mutation.
    - Post-Sprint 0.1: 99-bone hierarchy, bone names, rest axes, and UV0 layout of `base_princess.glb` remain untouched.
+   - UI/UX compliance (`docs/UI_STYLE_GUIDE.md`): menus/configurators/modals bind `RoyalAtelierThemeBuilder.GLASS_*` (`Style 1 — Refined Royal Glass`), wire 4-state focus chains, and preserve 1:1 `Royal Persona` / `Royal Stables` `Studio ▾` (`Lighting | Wind & Cloth | Graphics`) parity.
 3. **Performance Budget (`16.6 ms` / 8 Racers @ 60 FPS):**
    - Geometry (`<= 38k tris` per full racer, hair module `<= 2.5k tris`, garment `<= 7.5k tris`) and spring joints (`<= 28` active at LOD0).
 4. **Headless Verification:**

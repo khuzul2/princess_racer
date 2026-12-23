@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_2g2b7"]
+
+[resource]
+script = ExtResource("1_2g2b7")
+id = &"inner_03a_pastoral_offshoulder"
+display_name = "Pastoral Off-Shoulder Blouse"
+sort_order = 40
+scene_path = "res://assets/characters/garments/layer1_inner/inner_03a_pastoral_offshoulder.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_03a_pastoral_offshoulder.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.45
+default_palette = PackedColorArray(1, 0.9764706, 0.9411765, 1, 0.95686275, 0.7607843, 0.7607843, 1, 0.83137256, 0.6862745, 0.21568628, 1)

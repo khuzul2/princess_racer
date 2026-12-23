@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_psu4w"]
+
+[resource]
+script = ExtResource("1_psu4w")
+id = &"glove_08b_aristocrat_bow_gloves"
+display_name = "Aristocrat Bow Court Gloves"
+slot = 5
+sort_order = 80
+scene_path = "res://assets/characters/garments/layer5b_gloves/glove_08b_aristocrat_bow_gloves.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/glove_08b_aristocrat_bow_gloves.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 2
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.2
+default_palette = PackedColorArray(0.98039216, 0.9607843, 0.9411765, 1, 0.9098039, 0.77254903, 0.83137256, 1, 0.83137256, 0.6862745, 0.21568628, 1)

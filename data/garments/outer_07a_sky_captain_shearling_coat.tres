@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_fqy27"]
+
+[resource]
+script = ExtResource("1_fqy27")
+id = &"outer_07a_sky_captain_shearling_coat"
+display_name = "Sky Captain Shearling Coat"
+slot = 2
+sort_order = 70
+scene_path = "res://assets/characters/garments/layer3_outer/outer_07a_sky_captain_shearling_coat.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_07a_sky_captain_shearling_coat.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 3
+layer_tier = 5
+wind_flutter_strength = 0.58
+default_palette = PackedColorArray(0.2901961, 0.18431373, 0.13333334, 1, 0.9372549, 0.8980392, 0.8352941, 1, 0.83137256, 0.65882355, 0.2627451, 1)

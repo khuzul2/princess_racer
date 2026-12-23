@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_pclpg"]
+
+[resource]
+script = ExtResource("1_pclpg")
+id = &"inner_04a_duelist_sleeveless_knit"
+display_name = "Duelist Sleeveless Mock-Neck"
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer1_inner/inner_04a_duelist_sleeveless_knit.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_04a_duelist_sleeveless_knit.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+tuck_torso_waist = true
+wind_flutter_strength = 0.1
+default_palette = PackedColorArray(0.16470589, 0.14117648, 0.21960784, 1, 0.2901961, 0.24313726, 0.3882353, 1, 0.83137256, 0.6862745, 0.21568628, 1)

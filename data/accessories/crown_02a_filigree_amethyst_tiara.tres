@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_17oib"]
+
+[resource]
+script = ExtResource("1_17oib")
+id = &"crown_02a_filigree_amethyst_tiara"
+display_name = "Filigree Amethyst Tiara"
+slot = 8
+sort_order = 30
+scene_path = "res://assets/characters/accessories/crowns/crown_02a_filigree_amethyst_tiara.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_02a_filigree_amethyst_tiara.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9098039, 0.76862746, 0.4, 1, 0.54509807, 0.25882354, 0.76862746, 1, 0.98039216, 0.9647059, 1, 1)

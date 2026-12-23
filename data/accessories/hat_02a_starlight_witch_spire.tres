@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_rv30s"]
+
+[resource]
+script = ExtResource("1_rv30s")
+id = &"hat_02a_starlight_witch_spire"
+display_name = "Starlight Witch Spire Hat"
+slot = 7
+sort_order = 20
+scene_path = "res://assets/characters/garments/layer6_hats/hat_02a_starlight_witch_spire.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_02a_starlight_witch_spire.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_crown_compress = 0.7
+hat_brim_y = 0.115
+use_matcap = true
+wind_flutter_strength = 0.72
+default_palette = PackedColorArray(0.16078432, 0.1254902, 0.27058825, 1, 0.36078432, 0.23921569, 0.6, 1, 0.9411765, 0.8117647, 0.44705883, 1)

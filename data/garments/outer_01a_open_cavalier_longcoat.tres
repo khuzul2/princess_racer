@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_uofyl"]
+
+[resource]
+script = ExtResource("1_uofyl")
+id = &"outer_01a_open_cavalier_longcoat"
+display_name = "Open Cavalier Longcoat"
+slot = 2
+sort_order = 10
+scene_path = "res://assets/characters/garments/layer3_outer/outer_01a_open_cavalier_longcoat.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_01a_open_cavalier_longcoat.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 2
+layer_tier = 5
+wind_flutter_strength = 0.65
+default_palette = PackedColorArray(0.43137255, 0.078431375, 0.13725491, 1, 0.16470589, 0.07058824, 0.11372549, 1, 0.9019608, 0.75686276, 0.3529412, 1)

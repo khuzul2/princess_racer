@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_emf1h"]
+
+[resource]
+script = ExtResource("1_emf1h")
+id = &"bottom_07b_arcane_ombre_handkerchief"
+display_name = "Arcane Ombre Handkerchief"
+slot = 3
+sort_order = 70
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_07b_arcane_ombre_handkerchief.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_07b_arcane_ombre_handkerchief.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 5
+layer_tier = 3
+skirt_shell_radii = Vector4(0.2329, 0.3145, 0.3947, 0.409)
+rear_bustle_pad = 0.12
+is_sheer = true
+wind_flutter_strength = 0.82
+float_gravity_scale = 0.65
+default_palette = PackedColorArray(0.23137255, 0.14117648, 0.41960785, 1, 0.6039216, 0.41960785, 1, 1, 0.9607843, 0.84313726, 0.43137255, 1)

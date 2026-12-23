@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_mtbff"]
+
+[resource]
+script = ExtResource("1_mtbff")
+id = &"crown_03b_floral_ribbon_wreath"
+display_name = "Floral Ribbon Wreath"
+slot = 8
+sort_order = 60
+scene_path = "res://assets/characters/accessories/crowns/crown_03b_floral_ribbon_wreath.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_03b_floral_ribbon_wreath.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 5
+hat_brim_y = 0.085
+wind_flutter_strength = 0.78
+default_palette = PackedColorArray(0.30588236, 0.50980395, 0.32941177, 1, 0.9490196, 0.6117647, 0.72156864, 1, 1, 0.9411765, 0.8392157, 1)

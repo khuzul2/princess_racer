@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_2xyuk"]
+
+[resource]
+script = ExtResource("1_2xyuk")
+id = &"hat_06a_winged_valkyrie_casque"
+display_name = "Winged Valkyrie Casque"
+slot = 7
+sort_order = 70
+scene_path = "res://assets/characters/garments/layer6_hats/hat_06a_winged_valkyrie_casque.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_06a_winged_valkyrie_casque.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_crown_compress = 0.75
+hat_brim_y = 0.102
+use_matcap = true
+wind_flutter_strength = 0.45
+default_palette = PackedColorArray(0.84705883, 0.87058824, 0.9098039, 1, 0.98039216, 0.972549, 0.9607843, 1, 0.8980392, 0.7411765, 0.34509805, 1)

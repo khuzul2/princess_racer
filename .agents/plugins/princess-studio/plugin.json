@@ -1,6 +1,6 @@
 {
   "name": "princess-studio",
   "displayName": "Princess Combat Racer Studio",
-  "version": "1.0.0",
-  "description": "Multi-agent game development studio roster and pipelines for Princess Combat Racer (Director, Godot & Tech-Art Workhorses, Sprint Reviewer, Independent Milestone Auditor)."
+  "version": "1.1.0",
+  "description": "Multi-agent game development studio roster and enforced 6-step Nano Banana 3 -> Tripo MCP -> Blender 5.3 pipeline with independent tool-less Asset Step Auditor for Princess Combat Racer."
 }

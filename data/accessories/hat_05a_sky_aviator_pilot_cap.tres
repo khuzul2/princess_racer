@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_xhhdg"]
+
+[resource]
+script = ExtResource("1_xhhdg")
+id = &"hat_05a_sky_aviator_pilot_cap"
+display_name = "Sky-Regatta Aviator Cap"
+slot = 7
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer6_hats/hat_05a_sky_aviator_pilot_cap.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_05a_sky_aviator_pilot_cap.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_crown_compress = 0.85
+hat_brim_y = 0.098
+use_matcap = true
+wind_flutter_strength = 0.5
+default_palette = PackedColorArray(0.36862746, 0.21960784, 0.14117648, 1, 0.9490196, 0.8980392, 0.8117647, 1, 0.7882353, 0.6039216, 0.28235295, 1)

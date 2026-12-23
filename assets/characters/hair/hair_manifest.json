@@ -1,0 +1,905 @@
+{
+  "module_count": 42,
+  "archetypes": [
+    "straight",
+    "wavy",
+    "ringlets",
+    "afro_puffs",
+    "twin_tails",
+    "royal_braids",
+    "buzz_cut",
+    "side_undercut",
+    "valkyrie_crest",
+    "wild_spikes",
+    "wolf_shag",
+    "high_plume_tail",
+    "odango_undercut",
+    "clean_shaved"
+  ],
+  "slots": [
+    "scalp",
+    "bangs",
+    "back"
+  ],
+  "max_tris_budget": 2500,
+  "max_bangs_spring_bones": 6,
+  "max_back_spring_bones": 12,
+  "max_combined_spring_bones": 18,
+  "modules": [
+    {
+      "file": "scalp_straight.glb",
+      "archetype": "straight",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_straight.glb",
+      "archetype": "straight",
+      "slot": "bangs",
+      "tris": 2226,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_straight.glb",
+      "archetype": "straight",
+      "slot": "back",
+      "tris": 2366,
+      "total_bones": 13,
+      "spring_bone_count": 12,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_C_04",
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_L_04",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03",
+        "HairDyn_Back_R_04"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_wavy.glb",
+      "archetype": "wavy",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_wavy.glb",
+      "archetype": "wavy",
+      "slot": "bangs",
+      "tris": 2448,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_L_03",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02",
+        "HairDyn_Bangs_R_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_wavy.glb",
+      "archetype": "wavy",
+      "slot": "back",
+      "tris": 2366,
+      "total_bones": 13,
+      "spring_bone_count": 12,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_C_04",
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_L_04",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03",
+        "HairDyn_Back_R_04"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_ringlets.glb",
+      "archetype": "ringlets",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_ringlets.glb",
+      "archetype": "ringlets",
+      "slot": "bangs",
+      "tris": 2260,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_ringlets.glb",
+      "archetype": "ringlets",
+      "slot": "back",
+      "tris": 2390,
+      "total_bones": 13,
+      "spring_bone_count": 12,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_C_04",
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_L_04",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03",
+        "HairDyn_Back_R_04"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_afro_puffs.glb",
+      "archetype": "afro_puffs",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_afro_puffs.glb",
+      "archetype": "afro_puffs",
+      "slot": "bangs",
+      "tris": 2148,
+      "total_bones": 5,
+      "spring_bone_count": 4,
+      "spring_bones": [
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_afro_puffs.glb",
+      "archetype": "afro_puffs",
+      "slot": "back",
+      "tris": 1472,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03"
+      ],
+      "materials": [
+        "mat_hair",
+        "mat_hair_accessory"
+      ],
+      "has_accessory_material": true,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_twin_tails.glb",
+      "archetype": "twin_tails",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_twin_tails.glb",
+      "archetype": "twin_tails",
+      "slot": "bangs",
+      "tris": 2228,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_twin_tails.glb",
+      "archetype": "twin_tails",
+      "slot": "back",
+      "tris": 2344,
+      "total_bones": 9,
+      "spring_bone_count": 8,
+      "spring_bones": [
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_L_04",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03",
+        "HairDyn_Back_R_04"
+      ],
+      "materials": [
+        "mat_hair",
+        "mat_hair_accessory"
+      ],
+      "has_accessory_material": true,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_royal_braids.glb",
+      "archetype": "royal_braids",
+      "slot": "scalp",
+      "tris": 2214,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_royal_braids.glb",
+      "archetype": "royal_braids",
+      "slot": "bangs",
+      "tris": 2228,
+      "total_bones": 5,
+      "spring_bone_count": 4,
+      "spring_bones": [
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_royal_braids.glb",
+      "archetype": "royal_braids",
+      "slot": "back",
+      "tris": 2340,
+      "total_bones": 33,
+      "spring_bone_count": 10,
+      "spring_bones": [
+        "HairDyn_BraidL_01",
+        "HairDyn_BraidL_02",
+        "HairDyn_BraidL_03",
+        "HairDyn_BraidL_04",
+        "HairDyn_BraidL_05",
+        "HairDyn_BraidR_01",
+        "HairDyn_BraidR_02",
+        "HairDyn_BraidR_03",
+        "HairDyn_BraidR_04",
+        "HairDyn_BraidR_05"
+      ],
+      "materials": [
+        "mat_hair",
+        "mat_hair_accessory"
+      ],
+      "has_accessory_material": true,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_buzz_cut.glb",
+      "archetype": "buzz_cut",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_buzz_cut.glb",
+      "archetype": "buzz_cut",
+      "slot": "bangs",
+      "tris": 350,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_buzz_cut.glb",
+      "archetype": "buzz_cut",
+      "slot": "back",
+      "tris": 406,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_side_undercut.glb",
+      "archetype": "side_undercut",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair",
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_side_undercut.glb",
+      "archetype": "side_undercut",
+      "slot": "bangs",
+      "tris": 1432,
+      "total_bones": 4,
+      "spring_bone_count": 3,
+      "spring_bones": [
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02",
+        "HairDyn_Bangs_R_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_side_undercut.glb",
+      "archetype": "side_undercut",
+      "slot": "back",
+      "tris": 1908,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_valkyrie_crest.glb",
+      "archetype": "valkyrie_crest",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair",
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_valkyrie_crest.glb",
+      "archetype": "valkyrie_crest",
+      "slot": "bangs",
+      "tris": 954,
+      "total_bones": 4,
+      "spring_bone_count": 3,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_C_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_valkyrie_crest.glb",
+      "archetype": "valkyrie_crest",
+      "slot": "back",
+      "tris": 1962,
+      "total_bones": 6,
+      "spring_bone_count": 5,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_C_04",
+        "HairDyn_Back_C_05"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_wild_spikes.glb",
+      "archetype": "wild_spikes",
+      "slot": "scalp",
+      "tris": 2012,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_wild_spikes.glb",
+      "archetype": "wild_spikes",
+      "slot": "bangs",
+      "tris": 1330,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_wild_spikes.glb",
+      "archetype": "wild_spikes",
+      "slot": "back",
+      "tris": 1870,
+      "total_bones": 10,
+      "spring_bone_count": 9,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_wolf_shag.glb",
+      "archetype": "wolf_shag",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_wolf_shag.glb",
+      "archetype": "wolf_shag",
+      "slot": "bangs",
+      "tris": 1988,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_wolf_shag.glb",
+      "archetype": "wolf_shag",
+      "slot": "back",
+      "tris": 2016,
+      "total_bones": 10,
+      "spring_bone_count": 9,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_high_plume_tail.glb",
+      "archetype": "high_plume_tail",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair",
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_high_plume_tail.glb",
+      "archetype": "high_plume_tail",
+      "slot": "bangs",
+      "tris": 1432,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Bangs_L_01",
+        "HairDyn_Bangs_L_02",
+        "HairDyn_Bangs_L_03",
+        "HairDyn_Bangs_R_01",
+        "HairDyn_Bangs_R_02",
+        "HairDyn_Bangs_R_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_high_plume_tail.glb",
+      "archetype": "high_plume_tail",
+      "slot": "back",
+      "tris": 2024,
+      "total_bones": 10,
+      "spring_bone_count": 9,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02",
+        "HairDyn_Back_C_03",
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03"
+      ],
+      "materials": [
+        "mat_hair",
+        "mat_hair_accessory"
+      ],
+      "has_accessory_material": true,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_odango_undercut.glb",
+      "archetype": "odango_undercut",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair",
+        "mat_hair_stubble"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_odango_undercut.glb",
+      "archetype": "odango_undercut",
+      "slot": "bangs",
+      "tris": 1110,
+      "total_bones": 3,
+      "spring_bone_count": 2,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_odango_undercut.glb",
+      "archetype": "odango_undercut",
+      "slot": "back",
+      "tris": 2324,
+      "total_bones": 9,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "HairDyn_Back_L_01",
+        "HairDyn_Back_L_02",
+        "HairDyn_Back_L_03",
+        "HairDyn_Back_R_01",
+        "HairDyn_Back_R_02",
+        "HairDyn_Back_R_03"
+      ],
+      "materials": [
+        "mat_hair",
+        "mat_hair_accessory"
+      ],
+      "has_accessory_material": true,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "scalp_clean_shaved.glb",
+      "archetype": "clean_shaved",
+      "slot": "scalp",
+      "tris": 2028,
+      "total_bones": 0,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_hair_bare"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "bangs_clean_shaved.glb",
+      "archetype": "clean_shaved",
+      "slot": "bangs",
+      "tris": 398,
+      "total_bones": 4,
+      "spring_bone_count": 3,
+      "spring_bones": [
+        "HairDyn_Bangs_C_01",
+        "HairDyn_Bangs_C_02",
+        "HairDyn_Bangs_C_03"
+      ],
+      "materials": [
+        "mat_hair"
+      ],
+      "has_accessory_material": false,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    },
+    {
+      "file": "back_clean_shaved.glb",
+      "archetype": "clean_shaved",
+      "slot": "back",
+      "tris": 834,
+      "total_bones": 3,
+      "spring_bone_count": 2,
+      "spring_bones": [
+        "HairDyn_Back_C_01",
+        "HairDyn_Back_C_02"
+      ],
+      "materials": [
+        "mat_hair",
+        "mat_hair_accessory"
+      ],
+      "has_accessory_material": true,
+      "has_color_outline": true,
+      "cranium_penetrations": 0,
+      "nan_count": 0
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "mounts": [
+    {
+      "id": "mount_pony",
+      "seed": "quaternius_donkey.glb",
+      "domain": "ground",
+      "tris": 8968,
+      "budget": 9000,
+      "bones": 62,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_horse",
+      "seed": "m2m_horse.glb",
+      "domain": "ground",
+      "tris": 8967,
+      "budget": 9000,
+      "bones": 62,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_unicorn",
+      "seed": "quaternius_horse.glb",
+      "domain": "ground",
+      "tris": 8968,
+      "budget": 9000,
+      "bones": 62,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_kirin",
+      "seed": "quaternius_stag.glb",
+      "domain": "ground",
+      "tris": 8968,
+      "budget": 9000,
+      "bones": 68,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_lion",
+      "seed": "tripo_v6_lion_bare_quad.glb",
+      "domain": "ground",
+      "tris": 8899,
+      "budget": 9000,
+      "bones": 68,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_pegasus",
+      "seed": "m2m_horse.glb",
+      "domain": "sky",
+      "tris": 7602,
+      "budget": 11000,
+      "bones": 84,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_griffin",
+      "seed": "tripo_v6_griffin_unified_quad.glb",
+      "domain": "sky",
+      "tris": 8698,
+      "budget": 11000,
+      "bones": 90,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_wyvern",
+      "seed": "tripo_v6_wyvern_biped_quad.glb",
+      "domain": "sky",
+      "tris": 7942,
+      "budget": 11000,
+      "bones": 80,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_alicorn",
+      "seed": "quaternius_horse.glb",
+      "domain": "sky",
+      "tris": 7667,
+      "budget": 11000,
+      "bones": 84,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    },
+    {
+      "id": "mount_dragon",
+      "seed": "tripo_v6_dragon_hexapod_quad.glb",
+      "domain": "sky",
+      "tris": 8048,
+      "budget": 11000,
+      "bones": 98,
+      "sockets": 7,
+      "animations": 4,
+      "nans": 0
+    }
+  ]
+}

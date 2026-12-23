@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ip7l2"]
+
+[resource]
+script = ExtResource("1_ip7l2")
+id = &"mid_06b_highland_buckled_tartan"
+display_name = "Highland Tartan Bodice"
+slot = 1
+sort_order = 60
+scene_path = "res://assets/characters/garments/layer2_mid/mid_06b_highland_buckled_tartan.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_06b_highland_buckled_tartan.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 4
+pattern_id = 1
+wind_flutter_strength = 0.1
+default_palette = PackedColorArray(0.49803922, 0.11372549, 0.16862746, 1, 0.14901961, 0.27450982, 0.23137255, 1, 0.83137256, 0.6862745, 0.21568628, 1)

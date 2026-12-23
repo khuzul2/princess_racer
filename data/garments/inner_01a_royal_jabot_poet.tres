@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_d0vqx"]
+
+[resource]
+script = ExtResource("1_d0vqx")
+id = &"inner_01a_royal_jabot_poet"
+display_name = "Royal Jabot Poet Shirt"
+sort_order = 10
+scene_path = "res://assets/characters/garments/layer1_inner/inner_01a_royal_jabot_poet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_01a_royal_jabot_poet.png"
+hidden_body_zones = 3
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.35
+default_palette = PackedColorArray(0.96862745, 0.9490196, 0.9098039, 1, 0.92156863, 0.84705883, 0.74509805, 1, 0.83137256, 0.6862745, 0.21568628, 1)

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_42ybf"]
+
+[resource]
+script = ExtResource("1_42ybf")
+id = &"leg_04b_ribbed_anklewamer_tights"
+display_name = "Ribbed Ankle-Warmer Tights"
+slot = 4
+sort_order = 40
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_04b_ribbed_anklewamer_tights.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_04b_ribbed_anklewamer_tights.png"
+hidden_body_zones = 100
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+default_palette = PackedColorArray(0.16470589, 0.15686275, 0.2, 1, 0.9490196, 0.91764706, 0.8784314, 1, 0.78431374, 0.60784316, 0.23529412, 1)

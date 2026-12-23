@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ypwt2"]
+
+[resource]
+script = ExtResource("1_ypwt2")
+id = &"glove_06a_ermine_velvet_gloves"
+display_name = "Ermine-Cuff Velvet Gloves"
+slot = 5
+sort_order = 60
+scene_path = "res://assets/characters/garments/layer5b_gloves/glove_06a_ermine_velvet_gloves.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/glove_06a_ermine_velvet_gloves.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+layer_tier = 2
+pattern_id = 5
+default_palette = PackedColorArray(0.47843137, 0.0627451, 0.14509805, 1, 0.98039216, 0.9647059, 0.93333334, 1, 0.9019608, 0.75686276, 0.3529412, 1)

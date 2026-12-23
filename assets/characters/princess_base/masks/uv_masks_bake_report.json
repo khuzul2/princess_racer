@@ -1,0 +1,358 @@
+{
+  "resolution": 2048,
+  "tex_face_sdf": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_face_sdf.png",
+    "bilateral_asym_err": 0.000401
+  },
+  "tex_face_makeup_rgba": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_face_makeup_rgba.png",
+    "freckle_count": 235,
+    "freckle_px": 4875,
+    "mole_px": 84,
+    "blush_below_nose_px": 0,
+    "beauty_mark_uvs": {
+      "under_left_eye": {
+        "gltf_u": 0.66146,
+        "gltf_v": 0.60528
+      },
+      "under_right_eye": {
+        "gltf_u": 0.34099,
+        "gltf_v": 0.60528
+      },
+      "right_lower_lip": {
+        "gltf_u": 0.44846,
+        "gltf_v": 0.78065
+      },
+      "left_cheekbone": {
+        "gltf_u": 0.68295,
+        "gltf_v": 0.64485
+      }
+    }
+  },
+  "tex_lip_detail_rgba": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_lip_detail_rgba.png",
+    "width": 4096,
+    "height": 2048,
+    "tile_w": 1024,
+    "tile_h": 1024,
+    "gltf_uv_window": {
+      "u_min": 0.36,
+      "u_max": 0.64,
+      "v_min": 0.66,
+      "v_max": 0.86
+    },
+    "styles": {
+      "classic_line": {
+        "tile": 0,
+        "slit_ink_px": 3146,
+        "sdf_core_px": 13869,
+        "fang_px": 0
+      },
+      "sweet_smile": {
+        "tile": 1,
+        "slit_ink_px": 6180,
+        "sdf_core_px": 14364,
+        "fang_px": 0
+      },
+      "playful_cat": {
+        "tile": 2,
+        "slit_ink_px": 4792,
+        "sdf_core_px": 13454,
+        "fang_px": 0
+      },
+      "ojou_rosebud": {
+        "tile": 3,
+        "slit_ink_px": 2183,
+        "sdf_core_px": 11657,
+        "fang_px": 0
+      },
+      "rival_smirk": {
+        "tile": 4,
+        "slit_ink_px": 3918,
+        "sdf_core_px": 14325,
+        "fang_px": 0
+      },
+      "soft_pout": {
+        "tile": 5,
+        "slit_ink_px": 5422,
+        "sdf_core_px": 15656,
+        "fang_px": 0
+      },
+      "cute_fang": {
+        "tile": 6,
+        "slit_ink_px": 4334,
+        "sdf_core_px": 13548,
+        "fang_px": 950
+      },
+      "glossy_plump": {
+        "tile": 7,
+        "slit_ink_px": 3699,
+        "sdf_core_px": 16471,
+        "fang_px": 0
+      }
+    }
+  },
+  "tex_face_features_atlas": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_face_features_atlas.png",
+    "width": 4096,
+    "height": 4096,
+    "tile_w": 1024,
+    "tile_h": 2048,
+    "gltf_uv_window": {
+      "u_min": 0.18,
+      "u_max": 0.82,
+      "v_min": 0.34,
+      "v_max": 0.82
+    },
+    "tiles": {
+      "tile_0": {
+        "nose_shadow_px": 422,
+        "nose_ink_px": 89,
+        "lash_liner_px": 4806,
+        "blush_px": 161045
+      },
+      "tile_1": {
+        "nose_shadow_px": 465,
+        "nose_ink_px": 139,
+        "lash_liner_px": 4944,
+        "blush_px": 210175
+      },
+      "tile_2": {
+        "nose_shadow_px": 612,
+        "nose_ink_px": 151,
+        "lash_liner_px": 5883,
+        "blush_px": 120589
+      },
+      "tile_3": {
+        "nose_shadow_px": 613,
+        "nose_ink_px": 167,
+        "lash_liner_px": 4444,
+        "blush_px": 86417
+      },
+      "tile_4": {
+        "nose_shadow_px": 788,
+        "nose_ink_px": 220,
+        "lash_liner_px": 6014,
+        "blush_px": 3546
+      },
+      "tile_5": {
+        "nose_shadow_px": 699,
+        "nose_ink_px": 136,
+        "lash_liner_px": 6800,
+        "blush_px": 13658
+      },
+      "tile_6": {
+        "nose_shadow_px": 2066485,
+        "nose_ink_px": 0,
+        "lash_liner_px": 9344,
+        "blush_px": 23008
+      },
+      "tile_7": {
+        "nose_shadow_px": 0,
+        "nose_ink_px": 0,
+        "lash_liner_px": 7400,
+        "blush_px": 403970
+      }
+    }
+  },
+  "tex_body_zones_mask": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_body_zones_mask.png",
+    "invalid_px": 0,
+    "zone_counts": {
+      "0": 1145688,
+      "1": 621706,
+      "2": 163451,
+      "3": 285520,
+      "4": 366014,
+      "5": 387883,
+      "6": 392100,
+      "7": 831942
+    }
+  },
+  "tex_body_skin_mask": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_body_skin_mask.png",
+    "skin_px": 3241930,
+    "garment_px": 915483
+  },
+  "tex_body_clean_skin": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_body_clean_skin.png",
+    "resolution": 2048,
+    "base_rgb_u8": [
+      245,
+      237,
+      232
+    ]
+  },
+  "tex_iris_mask_rgba": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_iris_mask_rgba.png",
+    "resolution": 1024,
+    "active_iris_px": 425696,
+    "gltf_uv_bounds": {
+      "left": {
+        "u_min": 0.59606,
+        "u_max": 0.90337,
+        "v_min": 0.17207,
+        "v_max": 0.8133,
+        "cu": 0.74972,
+        "cv": 0.49268,
+        "ru": 0.15365,
+        "rv": 0.32062
+      },
+      "right": {
+        "u_min": 0.09663,
+        "u_max": 0.40394,
+        "v_min": 0.17207,
+        "v_max": 0.8133,
+        "cu": 0.25028,
+        "cv": 0.49268,
+        "ru": 0.15365,
+        "rv": 0.32062
+      }
+    }
+  },
+  "tex_brow_styles_rgba": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_brow_styles_rgba.png",
+    "resolution": 2048,
+    "gltf_uv_bounds": {
+      "left": {
+        "u_min": 0.53933,
+        "u_max": 0.68539,
+        "v_min": 0.3913,
+        "v_max": 0.43967,
+        "u_center": 0.61236,
+        "v_center": 0.41549,
+        "u_half_w": 0.07303,
+        "v_half_h": 0.02418
+      },
+      "right": {
+        "u_min": 0.31705,
+        "u_max": 0.46312,
+        "v_min": 0.3913,
+        "v_max": 0.43967,
+        "u_center": 0.39008,
+        "v_center": 0.41549,
+        "u_half_w": 0.07303,
+        "v_half_h": 0.02418
+      }
+    },
+    "style0_royal_px": 16761,
+    "style1_thick_cute_px": 29989,
+    "style2_high_arch_px": 13766,
+    "style3_straight_confident_px": 21969
+  },
+  "tex_hair_strand_flow_rgba": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_hair_strand_flow_rgba.png",
+    "resolution": 1024,
+    "strand_ink_px": 33367
+  },
+  "tex_under_tops_atlas": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_under_tops_atlas.png",
+    "width": 4096,
+    "height": 2048,
+    "styles": {
+      "royal_ribbed_camisole": {
+        "tile": 0,
+        "opaque_px": 136785,
+        "lace_px": 7122,
+        "trim_px": 14365
+      },
+      "athletic_racerback_tank": {
+        "tile": 1,
+        "opaque_px": 125590,
+        "lace_px": 3100,
+        "trim_px": 12793
+      },
+      "corset_bodice_tank": {
+        "tile": 2,
+        "opaque_px": 141443,
+        "lace_px": 2823,
+        "trim_px": 8393
+      },
+      "ruffled_empire_slip_tank": {
+        "tile": 3,
+        "opaque_px": 142251,
+        "lace_px": 8237,
+        "trim_px": 14414
+      },
+      "classic_lace_bralette": {
+        "tile": 4,
+        "opaque_px": 40011,
+        "lace_px": 6140,
+        "trim_px": 9801
+      },
+      "sporty_cross_strap_crop": {
+        "tile": 5,
+        "opaque_px": 62975,
+        "lace_px": 2022,
+        "trim_px": 16334
+      },
+      "royal_bandeau_wrap": {
+        "tile": 6,
+        "opaque_px": 44859,
+        "lace_px": 1089,
+        "trim_px": 6964
+      },
+      "halter_lace_bustier": {
+        "tile": 7,
+        "opaque_px": 52594,
+        "lace_px": 2929,
+        "trim_px": 12062
+      }
+    }
+  },
+  "tex_under_bottoms_atlas": {
+    "path": "c:\\dev\\princess_racer\\assets\\characters\\princess_base\\masks\\tex_under_bottoms_atlas.png",
+    "width": 4096,
+    "height": 2048,
+    "styles": {
+      "tailored_boyshorts": {
+        "tile": 0,
+        "opaque_px": 85670,
+        "lace_px": 934,
+        "trim_px": 12259
+      },
+      "royal_lace_bloomers": {
+        "tile": 1,
+        "opaque_px": 101395,
+        "lace_px": 6338,
+        "trim_px": 14213
+      },
+      "high_waist_bike_shorts": {
+        "tile": 2,
+        "opaque_px": 145573,
+        "lace_px": 940,
+        "trim_px": 22796
+      },
+      "split_hem_dolphin_shorts": {
+        "tile": 3,
+        "opaque_px": 86538,
+        "lace_px": 951,
+        "trim_px": 11240
+      },
+      "classic_royal_bikini_briefs": {
+        "tile": 4,
+        "opaque_px": 53380,
+        "lace_px": 978,
+        "trim_px": 6876
+      },
+      "scalloped_lace_hipster": {
+        "tile": 5,
+        "opaque_px": 50209,
+        "lace_px": 9866,
+        "trim_px": 14100
+      },
+      "side_tie_ribbon_briefs": {
+        "tile": 6,
+        "opaque_px": 43779,
+        "lace_px": 1011,
+        "trim_px": 3897
+      },
+      "high_waist_vintage_culotte": {
+        "tile": 7,
+        "opaque_px": 95307,
+        "lace_px": 977,
+        "trim_px": 13121
+      }
+    }
+  }
+}

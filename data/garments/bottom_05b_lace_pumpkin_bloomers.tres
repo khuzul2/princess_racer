@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ajai3"]
+
+[resource]
+script = ExtResource("1_ajai3")
+id = &"bottom_05b_lace_pumpkin_bloomers"
+display_name = "Lace Pumpkin Bloomers"
+slot = 3
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_05b_lace_pumpkin_bloomers.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_05b_lace_pumpkin_bloomers.png"
+hidden_body_zones = 4
+active_cloth_chains = PackedStringArray()
+layer_tier = 3
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.45
+float_gravity_scale = 0.95
+default_palette = PackedColorArray(1, 0.972549, 0.9607843, 1, 0.9490196, 0.84313726, 0.8901961, 1, 0.9019608, 0.75686276, 0.3529412, 1)

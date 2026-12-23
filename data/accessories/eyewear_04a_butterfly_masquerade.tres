@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_4kqxf"]
+
+[resource]
+script = ExtResource("1_4kqxf")
+id = &"eyewear_04a_butterfly_masquerade"
+display_name = "Butterfly Masquerade Mask"
+slot = 9
+sort_order = 70
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_04a_butterfly_masquerade.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_04a_butterfly_masquerade.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.8980392, 0.74509805, 0.36078432, 1, 0.6431373, 0.14117648, 0.30588236, 1, 1, 0.9490196, 0.8, 1)

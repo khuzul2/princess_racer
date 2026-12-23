@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_0js1c"]
+
+[resource]
+script = ExtResource("1_0js1c")
+id = &"glove_05b_sheer_ruffle_wristlets"
+display_name = "Sheer Ruffle Bell Wristlets"
+slot = 5
+sort_order = 50
+scene_path = "res://assets/characters/garments/layer5b_gloves/glove_05b_sheer_ruffle_wristlets.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/glove_05b_sheer_ruffle_wristlets.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 2
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.45
+float_gravity_scale = 0.9
+default_palette = PackedColorArray(1, 0.972549, 0.98039216, 1, 0.9490196, 0.7764706, 0.8627451, 1, 0.9019608, 0.75686276, 0.3529412, 1)

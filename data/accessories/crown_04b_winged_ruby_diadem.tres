@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_o1dtk"]
+
+[resource]
+script = ExtResource("1_o1dtk")
+id = &"crown_04b_winged_ruby_diadem"
+display_name = "Winged Ruby Diadem"
+slot = 8
+sort_order = 80
+scene_path = "res://assets/characters/accessories/crowns/crown_04b_winged_ruby_diadem.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_04b_winged_ruby_diadem.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9019608, 0.74509805, 0.34509805, 1, 0.78431374, 0.10980392, 0.24313726, 1, 1, 0.9490196, 0.78431374, 1)

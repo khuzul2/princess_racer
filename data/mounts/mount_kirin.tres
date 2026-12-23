@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="MountData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/mount_data.gd" id="1_mount_data"]
+
+[resource]
+script = ExtResource("1_mount_data")
+id = &"mount_kirin"
+display_name = "Celestial Kirin"
+subtitle = "Jade Dragon-Stag · Elite Sovereign Terrestrial"
+domain = 0
+tier = 1
+scene_path = "res://assets/mounts/ground/mount_kirin.glb"
+body_mask_path = "res://assets/mounts/masks/mount_kirin_body_mask.png"
+wing_mask_path = ""
+accent_mask_path = "res://assets/mounts/masks/mount_kirin_accent_mask.png"
+has_wings = false
+wingspan_m = 0.0
+ignores_heavy_armor_penalty = false
+stat_speed = 0.94
+stat_drift = 0.92
+stat_hp = 0.82
+stat_armor_cap = 0.78
+label_body = "Celestial Scales & Coat"
+label_secondary = "Underbelly & Flank"
+label_mane = "Cloud-Flame Mane & Tail"
+label_wings = "Wings"
+label_accents = "Cloven Hooves & Antlers"
+default_config = {
+"accent_primary": Color(0.22, 0.28, 0.26, 1),
+"accent_secondary": Color(0.98, 0.84, 0.42, 1),
+"body_primary": Color(0.24, 0.66, 0.58, 1),
+"body_secondary": Color(0.94, 0.96, 0.88, 1),
+"body_trim": Color(0.92, 0.78, 0.40, 1),
+"eye_bottom": Color(0.98, 0.84, 0.36, 1),
+"eye_top": Color(0.14, 0.46, 0.38, 1),
+"iris_style": 4,
+"mane_root": Color(0.22, 0.62, 0.58, 1),
+"mane_tip": Color(0.76, 0.98, 0.90, 1),
+"pattern_color": Color(0.96, 0.86, 0.48, 1),
+"pattern_intensity": 0.0,
+"pattern_style": 0,
+"show_tack": true,
+"tack_primary": Color(0.14, 0.42, 0.38, 1),
+"tack_secondary": Color(0.68, 0.18, 0.28, 1),
+"tack_trim": Color(0.96, 0.84, 0.44, 1),
+"wing_primary": Color(0.32, 0.74, 0.66, 1),
+"wing_secondary": Color(0.92, 0.95, 0.88, 1),
+"wing_tips": Color(0.98, 0.86, 0.46, 1)
+}

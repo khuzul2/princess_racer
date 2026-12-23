@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ta3nm"]
+
+[resource]
+script = ExtResource("1_ta3nm")
+id = &"hat_03b_renaissance_slashed_tam"
+display_name = "Renaissance Noble Tam"
+slot = 7
+sort_order = 30
+scene_path = "res://assets/characters/garments/layer6_hats/hat_03b_renaissance_slashed_tam.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_03b_renaissance_slashed_tam.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_crown_compress = 0.55
+hat_brim_y = 0.118
+use_matcap = true
+wind_flutter_strength = 0.55
+default_palette = PackedColorArray(0.47058824, 0.09411765, 0.17254902, 1, 0.9490196, 0.9019608, 0.8156863, 1, 0.8745098, 0.7294118, 0.36078432, 1)

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_smjca"]
+
+[resource]
+script = ExtResource("1_smjca")
+id = &"shoe_03a_court_ribbon_heels"
+display_name = "Court Ribbon Ballet Heels"
+slot = 6
+sort_order = 50
+scene_path = "res://assets/characters/garments/shoes/shoe_03a_court_ribbon_heels.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_03a_court_ribbon_heels.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 4
+wind_flutter_strength = 0.15
+default_palette = PackedColorArray(0.9490196, 0.8627451, 0.89411765, 1, 0.5411765, 0.10980392, 0.2, 1, 0.9019608, 0.75686276, 0.3529412, 1)

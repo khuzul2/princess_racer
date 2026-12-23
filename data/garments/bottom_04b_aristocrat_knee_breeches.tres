@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_22trs"]
+
+[resource]
+script = ExtResource("1_22trs")
+id = &"bottom_04b_aristocrat_knee_breeches"
+display_name = "Aristocrat Knee-Breeches"
+slot = 3
+sort_order = 40
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_04b_aristocrat_knee_breeches.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_04b_aristocrat_knee_breeches.png"
+hidden_body_zones = 36
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 3
+tuck_lower_cuff = true
+wind_flutter_strength = 0.08
+default_palette = PackedColorArray(0.9490196, 0.91764706, 0.8745098, 1, 0.78431374, 0.72156864, 0.6039216, 1, 0.83137256, 0.6862745, 0.21568628, 1)

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_q5yfw"]
+
+[resource]
+script = ExtResource("1_q5yfw")
+id = &"crown_02b_winged_swan_tiara"
+display_name = "Winged Swan Tiara"
+slot = 8
+sort_order = 40
+scene_path = "res://assets/characters/accessories/crowns/crown_02b_winged_swan_tiara.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_02b_winged_swan_tiara.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8666667, 0.89411765, 0.9411765, 1, 0.98039216, 0.9843137, 0.99215686, 1, 0.68235296, 0.89411765, 1, 1)

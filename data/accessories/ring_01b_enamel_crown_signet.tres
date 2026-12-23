@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_jjldd"]
+
+[resource]
+script = ExtResource("1_jjldd")
+id = &"ring_01b_enamel_crown_signet"
+display_name = "Enamel Crown Signet"
+slot = 12
+sort_order = 20
+scene_path = "res://assets/characters/accessories/rings/ring_01b_enamel_crown_signet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/ring_01b_enamel_crown_signet.png"
+socket_id = &"ring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.89411765, 0.7372549, 0.34509805, 1, 0.72156864, 0.101960786, 0.21960784, 1, 1, 0.9490196, 0.74509805, 1)

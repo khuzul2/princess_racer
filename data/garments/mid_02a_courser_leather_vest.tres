@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_q46es"]
+
+[resource]
+script = ExtResource("1_q46es")
+id = &"mid_02a_courser_leather_vest"
+display_name = "Courser Buckled Leather Vest"
+slot = 1
+sort_order = 20
+scene_path = "res://assets/characters/garments/layer2_mid/mid_02a_courser_leather_vest.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_02a_courser_leather_vest.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+wind_flutter_strength = 0.08
+default_palette = PackedColorArray(0.30980393, 0.19607843, 0.13333334, 1, 0.48235294, 0.30980393, 0.20392157, 1, 0.83137256, 0.65882355, 0.2627451, 1)

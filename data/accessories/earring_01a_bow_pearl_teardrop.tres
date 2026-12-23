@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_6v2ie"]
+
+[resource]
+script = ExtResource("1_6v2ie")
+id = &"earring_01a_bow_pearl_teardrop"
+display_name = "Bow Pearl Teardrop"
+slot = 10
+sort_order = 10
+scene_path = "res://assets/characters/accessories/earrings/earring_01a_bow_pearl_teardrop.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/earring_01a_bow_pearl_teardrop.png"
+socket_id = &"earring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8980392, 0.74509805, 0.36078432, 1, 0.98039216, 0.9647059, 0.9411765, 1, 0.95686275, 0.83137256, 0.47843137, 1)

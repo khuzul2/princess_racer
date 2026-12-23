@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_7bxnu"]
+
+[resource]
+script = ExtResource("1_7bxnu")
+id = &"bottom_08a_swashbuckler_sash_trousers"
+display_name = "Swashbuckler Sash Trousers"
+slot = 3
+sort_order = 80
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_08a_swashbuckler_sash_trousers.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_08a_swashbuckler_sash_trousers.png"
+hidden_body_zones = 36
+active_cloth_chains = PackedStringArray("Skirt_FL", "Skirt_FR")
+layer_tier = 3
+skirt_shell_radii = Vector4(0.1599, 0.2069, 0.2304, 0.232)
+rear_bustle_pad = 0.0567
+tuck_lower_cuff = true
+wind_flutter_strength = 0.58
+default_palette = PackedColorArray(0.15686275, 0.14901961, 0.20392157, 1, 0.61960787, 0.12156863, 0.21176471, 1, 0.9019608, 0.75686276, 0.3529412, 1)

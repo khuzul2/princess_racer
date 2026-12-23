@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_jlxvs"]
+
+[resource]
+script = ExtResource("1_jlxvs")
+id = &"earring_02a_starlight_chandelier"
+display_name = "Starlight Chandelier"
+slot = 10
+sort_order = 30
+scene_path = "res://assets/characters/accessories/earrings/earring_02a_starlight_chandelier.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/earring_02a_starlight_chandelier.png"
+socket_id = &"earring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9019608, 0.7607843, 0.38431373, 1, 0.6117647, 0.89411765, 1, 1, 1, 0.9490196, 0.69803923, 1)

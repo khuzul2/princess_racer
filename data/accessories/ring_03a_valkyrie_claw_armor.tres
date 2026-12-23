@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_85fr5"]
+
+[resource]
+script = ExtResource("1_85fr5")
+id = &"ring_03a_valkyrie_claw_armor"
+display_name = "Valkyrie Claw Armor"
+slot = 12
+sort_order = 50
+scene_path = "res://assets/characters/accessories/rings/ring_03a_valkyrie_claw_armor.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/ring_03a_valkyrie_claw_armor.png"
+socket_id = &"ring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.84705883, 0.8784314, 0.9254902, 1, 0.72156864, 0.76862746, 0.84705883, 1, 0.9019608, 0.74509805, 0.3529412, 1)

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_s3iby"]
+
+[resource]
+script = ExtResource("1_s3iby")
+id = &"inner_05b_knight_flared_doublet"
+display_name = "Knight Arming Doublet"
+sort_order = 60
+scene_path = "res://assets/characters/garments/layer1_inner/inner_05b_knight_flared_doublet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_05b_knight_flared_doublet.png"
+hidden_body_zones = 3
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+tuck_torso_waist = true
+tuck_sleeves = true
+pattern_id = 4
+wind_flutter_strength = 0.12
+default_palette = PackedColorArray(0.47843137, 0.11764706, 0.18039216, 1, 0.9411765, 0.9019608, 0.8235294, 1, 0.83137256, 0.6862745, 0.21568628, 1)

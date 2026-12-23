@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_xb8a8"]
+
+[resource]
+script = ExtResource("1_xb8a8")
+id = &"eyewear_01a_scholar_halfrim"
+display_name = "Scholar Half-Rim Spectacles"
+slot = 9
+sort_order = 10
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_01a_scholar_halfrim.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_01a_scholar_halfrim.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.8745098, 0.72156864, 0.34509805, 1, 0.8392157, 0.93333334, 1, 1, 0.95686275, 0.8862745, 0.65882355, 1)

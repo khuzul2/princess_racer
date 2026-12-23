@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_bq2mt"]
+
+[resource]
+script = ExtResource("1_bq2mt")
+id = &"bracelet_01a_triple_gold_bangles"
+display_name = "Triple Gold Bangles"
+slot = 11
+sort_order = 10
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_01a_triple_gold_bangles.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_01a_triple_gold_bangles.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9019608, 0.74509805, 0.3529412, 1, 0.9411765, 0.8235294, 0.5176471, 1, 0.84705883, 0.6431373, 0.28235295, 1)

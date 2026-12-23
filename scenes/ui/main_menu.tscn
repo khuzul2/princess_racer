@@ -1,0 +1,174 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_main_menu_script"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_Travertine"]
+albedo_color = Color(0.88, 0.82, 0.75, 1)
+roughness = 0.56
+
+[sub_resource type="StandardMaterial3D" id="Mat_TravertineDark"]
+albedo_color = Color(0.74, 0.67, 0.60, 1)
+roughness = 0.62
+
+[sub_resource type="StandardMaterial3D" id="Mat_GoldTrim"]
+albedo_color = Color(0.90, 0.73, 0.35, 1)
+metallic = 0.80
+roughness = 0.24
+
+[sub_resource type="StandardMaterial3D" id="Mat_MagicRingPrincess"]
+albedo_color = Color(1.0, 0.86, 0.56, 1)
+emission_enabled = true
+emission = Color(1.0, 0.78, 0.42, 1)
+emission_energy_multiplier = 1.55
+roughness = 0.25
+
+[sub_resource type="StandardMaterial3D" id="Mat_MagicRingGround"]
+albedo_color = Color(0.98, 0.76, 0.34, 1)
+emission_enabled = true
+emission = Color(0.96, 0.68, 0.24, 1)
+emission_energy_multiplier = 1.45
+roughness = 0.25
+
+[sub_resource type="StandardMaterial3D" id="Mat_MagicRingSky"]
+albedo_color = Color(0.58, 0.86, 1.0, 1)
+emission_enabled = true
+emission = Color(0.46, 0.80, 1.0, 1)
+emission_energy_multiplier = 1.65
+roughness = 0.22
+
+[sub_resource type="CylinderMesh" id="Mesh_PedestalBase"]
+top_radius = 0.74
+bottom_radius = 0.80
+height = 0.06
+radial_segments = 48
+
+[sub_resource type="CylinderMesh" id="Mesh_PedestalTop"]
+top_radius = 0.62
+bottom_radius = 0.66
+height = 0.05
+radial_segments = 48
+
+[sub_resource type="TorusMesh" id="Mesh_RingPrincess"]
+inner_radius = 0.64
+outer_radius = 0.71
+rings = 48
+ring_segments = 12
+
+[sub_resource type="CylinderMesh" id="Mesh_MountPlinthGround"]
+top_radius = 0.90
+bottom_radius = 0.96
+height = 0.06
+radial_segments = 48
+
+[sub_resource type="TorusMesh" id="Mesh_RingGround"]
+inner_radius = 0.87
+outer_radius = 0.94
+rings = 48
+ring_segments = 12
+
+[sub_resource type="CylinderMesh" id="Mesh_MountPlinthSky"]
+top_radius = 0.94
+bottom_radius = 1.02
+height = 0.22
+radial_segments = 48
+
+[sub_resource type="TorusMesh" id="Mesh_RingSky"]
+inner_radius = 0.90
+outer_radius = 0.98
+rings = 48
+ring_segments = 12
+
+[node name="MainMenuStage" type="Node3D"]
+script = ExtResource("1_main_menu_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+unique_name_in_owner = true
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(0.766044, -0.371572, 0.524519, 0, 0.816035, 0.578003, -0.642788, -0.442776, 0.625119, 0, 5.2, 3.0)
+light_color = Color(1, 0.95, 0.86, 1)
+light_energy = 0.96
+shadow_enabled = true
+shadow_bias = 0.025
+shadow_normal_bias = 1.1
+shadow_blur = 1.35
+
+[node name="StageRimGlow" type="OmniLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 2.35, -1.75)
+light_color = Color(1, 0.92, 0.82, 1)
+light_energy = 0.45
+omni_range = 8.5
+
+[node name="Camera3D" type="Camera3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, 0, 1.26, 4.72)
+fov = 30.0
+near = 0.1
+far = 120.0
+
+[node name="CourtyardArchitecture" type="Node3D" parent="."]
+unique_name_in_owner = true
+
+[node name="PrincessPedestalBase" type="MeshInstance3D" parent="CourtyardArchitecture"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0.55)
+mesh = SubResource("Mesh_PedestalBase")
+surface_material_override/0 = SubResource("Mat_GoldTrim")
+
+[node name="PrincessPedestalTop" type="MeshInstance3D" parent="CourtyardArchitecture"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, 0.55)
+mesh = SubResource("Mesh_PedestalTop")
+surface_material_override/0 = SubResource("Mat_Travertine")
+
+[node name="PrincessMagicRing" type="MeshInstance3D" parent="CourtyardArchitecture"]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.082, 0.55)
+mesh = SubResource("Mesh_RingPrincess")
+surface_material_override/0 = SubResource("Mat_MagicRingPrincess")
+
+[node name="GroundMountPlinth" type="MeshInstance3D" parent="CourtyardArchitecture"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.24, 0.03, -1.25)
+mesh = SubResource("Mesh_MountPlinthGround")
+surface_material_override/0 = SubResource("Mat_TravertineDark")
+
+[node name="GroundMountRing" type="MeshInstance3D" parent="CourtyardArchitecture"]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.24, 0.062, -1.25)
+mesh = SubResource("Mesh_RingGround")
+surface_material_override/0 = SubResource("Mat_MagicRingGround")
+
+[node name="SkyMountPlinth" type="MeshInstance3D" parent="CourtyardArchitecture"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.28, 0.11, -1.42)
+mesh = SubResource("Mesh_MountPlinthSky")
+surface_material_override/0 = SubResource("Mat_TravertineDark")
+
+[node name="SkyMountRing" type="MeshInstance3D" parent="CourtyardArchitecture"]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.28, 0.222, -1.42)
+mesh = SubResource("Mesh_RingSky")
+surface_material_override/0 = SubResource("Mat_MagicRingSky")
+
+[node name="PrincessStageAnchor" type="Node3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(-0.970296, 0, -0.241922, 0, 1, 0, 0.241922, 0, -0.970296, 0, 0.085, 0.55)
+
+[node name="PreferredGroundMountAnchor" type="Node3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(0.913545, 0, 0.406737, 0, 1, 0, -0.406737, 0, 0.913545, -1.24, 0.06, -1.25)
+
+[node name="PreferredSkyMountAnchor" type="Node3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(0.913545, 0, -0.406737, 0, 1, 0, 0.406737, 0, 0.913545, 1.28, 0.22, -1.42)
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="RootControl" type="Control" parent="CanvasLayer"]
+unique_name_in_owner = true
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_c0hmc"]
+
+[resource]
+script = ExtResource("1_c0hmc")
+id = &"shoe_01b_brocade_laced_tallboots"
+display_name = "Brocade Laced Tall Boots"
+slot = 6
+sort_order = 20
+scene_path = "res://assets/characters/garments/shoes/shoe_01b_brocade_laced_tallboots.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_01b_brocade_laced_tallboots.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 4
+wind_flutter_strength = 0.15
+default_palette = PackedColorArray(0.41960785, 0.07058824, 0.16470589, 1, 0.18039216, 0.08235294, 0.1254902, 1, 0.9019608, 0.75686276, 0.3529412, 1)

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_3pdqh"]
+
+[resource]
+script = ExtResource("1_3pdqh")
+id = &"shoe_03b_jewel_maryjane_pumps"
+display_name = "Jewel Mary-Jane Pumps"
+slot = 6
+sort_order = 60
+scene_path = "res://assets/characters/garments/shoes/shoe_03b_jewel_maryjane_pumps.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_03b_jewel_maryjane_pumps.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 4
+default_palette = PackedColorArray(0.14901961, 0.10980392, 0.18039216, 1, 0.47843137, 0.11764706, 0.22745098, 1, 0.9019608, 0.75686276, 0.3529412, 1)

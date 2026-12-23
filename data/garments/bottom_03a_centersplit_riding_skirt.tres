@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_tkcne"]
+
+[resource]
+script = ExtResource("1_tkcne")
+id = &"bottom_03a_centersplit_riding_skirt"
+display_name = "Center-Split Riding Skirt"
+slot = 3
+sort_order = 30
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_03a_centersplit_riding_skirt.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_03a_centersplit_riding_skirt.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 2
+layer_tier = 3
+skirt_shell_radii = Vector4(0.2176, 0.3044, 0.3824, 0.3964)
+rear_bustle_pad = 0.0966
+wind_flutter_strength = 0.68
+default_palette = PackedColorArray(0.23137255, 0.11372549, 0.21176471, 1, 0.41568628, 0.18039216, 0.32156864, 1, 0.9019608, 0.75686276, 0.3529412, 1)

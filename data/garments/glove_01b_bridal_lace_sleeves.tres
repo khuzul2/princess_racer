@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_3hw42"]
+
+[resource]
+script = ExtResource("1_3hw42")
+id = &"glove_01b_bridal_lace_sleeves"
+display_name = "Bridal Lace Fingerless Gloves"
+slot = 5
+sort_order = 10
+scene_path = "res://assets/characters/garments/layer5b_gloves/glove_01b_bridal_lace_sleeves.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/glove_01b_bridal_lace_sleeves.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 2
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.12
+default_palette = PackedColorArray(0.98039216, 0.9647059, 0.9490196, 1, 0.92156863, 0.8627451, 0.89411765, 1, 0.9019608, 0.75686276, 0.3529412, 1)

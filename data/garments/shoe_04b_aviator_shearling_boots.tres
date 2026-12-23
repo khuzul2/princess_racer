@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_w6hfd"]
+
+[resource]
+script = ExtResource("1_w6hfd")
+id = &"shoe_04b_aviator_shearling_boots"
+display_name = "Aviator Shearling Boots"
+slot = 6
+sort_order = 80
+scene_path = "res://assets/characters/garments/shoes/shoe_04b_aviator_shearling_boots.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_04b_aviator_shearling_boots.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+default_palette = PackedColorArray(0.32156864, 0.20392157, 0.14117648, 1, 0.9372549, 0.9019608, 0.84705883, 1, 0.83137256, 0.65882355, 0.2627451, 1)

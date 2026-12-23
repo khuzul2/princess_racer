@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_vgelm"]
+
+[resource]
+script = ExtResource("1_vgelm")
+id = &"bracelet_04a_silk_rose_corsage"
+display_name = "Silk Rose Corsage"
+slot = 11
+sort_order = 70
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_04a_silk_rose_corsage.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_04a_silk_rose_corsage.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 5
+hat_brim_y = 0.085
+wind_flutter_strength = 0.65
+default_palette = PackedColorArray(0.95686275, 0.93333334, 0.9490196, 1, 0.83137256, 0.16470589, 0.32941177, 1, 0.9019608, 0.7529412, 0.3764706, 1)

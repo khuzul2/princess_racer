@@ -1,7 +1,7 @@
 # Game Design Document: Royal Dash (Working Title)
 
 ## 1. High-Concept Pitch
-A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whiplash* × *Road Rash*) where customizable Princesses ride evolving fantasy mounts—from nimble Ponies to armored Warhorses, Unicorns, Pegasi, and Alicorns—through dramatic, obstacle-filled fantasy gauntlets to out-race, out-fight, and out-smart Rival Princesses and snatch a captive Prince at the finish line.
+A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whiplash* × *Road Rash*, with *Above the Forgotten Kingdom*-inspired aerial racing) where customizable Princesses ride fantasy mounts across two distinct championship divisions—charging across **Ground Races** on nimble Ponies, armored Warhorses, Unicorns, and mythic Alicorns, then unlocking **Sky Races** to soar through cloud kingdoms and valley gorges atop Pegasi, Griffins, armored Wyverns, and higher-tier Sovereign Dragons—to out-race, out-fight, and out-smart Rival Princesses and snatch a captive Prince at the finish line.
 
 ## 2. Core Design Pillars
 1. **Immediate Kinetic Joy:** Every second on the track offers tactile feedback—drifting, jumping, swinging weapons, bashing rivals, and smashing through monsters—amplified by flowing anime hair/dresses and crisp combat hit-stop.
@@ -15,85 +15,114 @@ A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whip
 ## 3. Core Gameplay Loop & Economy
 
 ### The Loop
-1. **Prep (Royal Stables & Dressing Room):** Customize Princess appearance (hair, skin, eyes, makeup, body proportions), equip Weapon/Armor loadout, train/accessorize a Mount, and assign 1 collected Prince as an active passive perk.
-2. **Race (3-Act Point-to-Point Gauntlet):** Race against 7 Rival Princesses through a Prince-themed track filled with hazards, destructible shortcuts, and hostile mobs.
+1. **Prep (Royal Stables, High Eyrie & Dressing Room):** Customize Princess appearance (hair, skin, eyes, makeup, body proportions), equip Weapon/Armor loadout, maintain dual equipped mounts (**1 Ground Mount + 1 Sky Mount**), and assign 1 collected Prince as an active passive perk.
+2. **Race (3-Act Point-to-Point Ground or Sky Gauntlet):** Enter either a **Ground Race** (Terrestrial Division) or an unlockable **Sky Race** (Sky-Wing Division) against 7 Rival Princesses through a Prince-themed course filled with hazards, shortcuts, Wind-Bell rings, and hostile mobs.
 3. **Snatch & Reward:**
-   * **1st Place:** Physically scoop up the Prince at the finish line, adding him to the **Royal Courtyard** collection, unlocking his passive boon, and opening new Cups/tracks.
+   * **1st Place:** Physically scoop up the Prince during the Act 3 climax (from a runaway Gilded Carriage on Ground tracks or a Royal Sky-Galleon / Floating Belfry on Sky tracks), adding him to the **Royal Courtyard** collection, unlocking his passive boon, and opening new Cups/tracks.
    * **Any Finish (1st–8th):** Earn **Royal Ribbons** and **Star Oats** so even a tough loss visibly strengthens the player for a rematch.
 
+### Strict Ground vs. Sky Division Separation & Unlock Progression
+* **Separate Race Divisions (10-Mount Roster):** **Ground Races** and **Sky Races** are strictly separate competitive modes. Terrestrial Mounts (`Pony`, `Horse`, `Unicorn` + Elite `Celestial Kirin`, `Sun-Mane Royal Lion`) compete exclusively in Ground Races; Flying Mounts (`Pegasus`, `Griffin`, `Wyvern` + Elite `Alicorn`, `Sovereign Dragon`) compete exclusively in Sky Races.
+* **Unlocking Sky Races (The Royal Wing License):**
+  * All Sky Races begin locked behind the **Sky-Wing Division Gate** (*"Requires an Unlocked Flying Mount"*).
+  * Earning the **Royal Wing License**—either by winning Track G2 (*Ironcrest Citadel*) **or** reaching the High Eyrie **Star Oats** milestone (guaranteeing zero progression dead-ends)—invites the player to the **High Eyrie Sky-Dock** to freely **choose 1 starter Flying Mount** from the core trio: **Pegasus**, **Griffin**, or **Wyvern**.
+  * Unlocking that first Flying Mount immediately unlocks the **Sky-Wing Regatta Cup**; the remaining two core flyers are unlocked via **Star Oats** and Prince rescues.
+* **Higher-Tier Sovereign Prestige Mounts:** Each division culminates in two iconic Elite Sovereign mounts: **Celestial Kirin** & **Sun-Mane Royal Lion** for Ground Races and **Alicorn** & **Sovereign Dragon** (*The Reedcrown Sovereign*) for Sky Races.
+
 ### Currencies
-* **Royal Ribbons:** Earned from race finishes, rival knockdowns, and stunts. Spent on Princess outfits, hairstyles, weapons, armors, and cosmetic mount flair.
-* **Star Oats:** Earned from racing and slaying track mobs. Spent in the Stables to level up Mounts (Rank 1 → 5), increasing their Max HP, Attack Damage, and unlocking visual evolutions.
-* **Collected Princes (Meta-Progression):** Unlock higher Championship Cups, master mounts (Alicorn), and equippable passive perks.
+* **Royal Ribbons:** Earned from race finishes, rival knockdowns, Wind-Bell chains, and stunts. Spent on Princess outfits, hairstyles, weapons, armors, and cosmetic mount flair.
+* **Star Oats:** Earned from racing and slaying track mobs. Spent in the Stables and High Eyrie to unlock mounts and level them up (Rank 1 → 5), increasing Max HP, Attack Damage, and visual evolutions.
+* **Collected Princes (Meta-Progression):** Unlock higher Championship Cups, equippable passive perks, and Master-Tier Sovereign mounts (**Alicorn** & **Dragon**).
 
 ---
 
 ## 4. Dual Health System & Combat (*Road Rash* Core)
 
-### Dual HP Bars & Anti-DNF Recovery
+### Dual HP Bars & Anti-DNF Recovery (Ground & Mid-Air Safe)
 * **Princess HP (Rider Vitality & Poise):** Damaged by rival weapons, spells, and overhead traps.
-  * *At 0 HP (**The Tumble**):* Slapstick somersault off the saddle. The mount loops back to scoop her up (2.5s time penalty), resetting Princess HP to 60% and halving current Power Charge.
-* **Mount HP (Stamina & Armor):** Damaged by ground hazards, mount kicks/slams, and wall/heavy-mob collisions.
-  * *At 0 HP (**Winded**):* Mount drops to a dizzy trot for 3 seconds (no boost/jump/mount attacks) before recovering to 60% HP.
-* **Push-Forward Sustain:** Slaying track mobs drops magnetized pickups directly into the player's lane:
+  * *At 0 HP on Ground (**The Tumble**):* Slapstick somersault off the saddle. The mount loops back to scoop her up (2.5s time penalty), resetting Princess HP to 60% and halving current Power Charge.
+  * *At 0 HP in Sky Races (**Aerial Swoop-Catch**):* Slapstick pop upward out of the saddle slowed by a magical Parasol/Ribbon flutter while her Flying Mount loops underneath to catch her smoothly back onto the saddle (2.5s speed penalty, zero fall-to-death DNF).
+* **Mount HP (Stamina & Armor):** Damaged by hazards, mount kicks/slams/talons, and wall/heavy-mob collisions.
+  * *At 0 HP on Ground (**Winded**):* Mount drops to a dizzy trot for 3 seconds (no boost/jump/mount attacks) before recovering to 60% HP.
+  * *At 0 HP in Sky Races (**Gliding Catch-Breath**):* Mount enters an auto-leveled shallow recovery glide for 3 seconds (no wingbeat climb, boost, or mount attacks) cushioned above the track's safety floor/cloud-deck before recovering to 60% HP.
+* **Push-Forward Sustain:** Slaying track mobs and chaining **Wind-Bell Rings** (in Sky Races) feeds sustain directly into the player's lane:
   * **Pink Hearts** → Restore Princess HP.
-  * **Golden Apples** → Restore Mount HP.
+  * **Golden Apples / Wind-Bell Harmonics** → Restore Mount HP & Stamina.
 
 ### Princess Weapons
-Uses **Auto-Flank Targeting** (automatically swings toward the nearest enemy on the left, right, or front; directional stick overrides).
+Uses **Auto-Flank Targeting** (planar left/right/front lock-on in Ground Races; 3D ellipsoidal pitch+yaw cone lock-on in Sky Races; directional stick overrides).
 * **Tap Attack:** Fast light strike (interrupts windups, clears fodder mobs).
 * **Hold Attack:** Charged heavy strike (shatters shields, massive lateral knockback).
 * **Weapon Clash:** Simultaneous rival swings lock blades with sparks and push both mounts apart.
 
-| Weapon Class | Range & Arc | Mechanical Identity | Best Mount Pairing |
+| Weapon Class | Range & Arc | Mechanical Identity | Best Mount Pairing (Ground / Sky) |
 | :--- | :--- | :--- | :--- |
-| **Sword / Saber** | Close, wide side arc | Fast combos; widest Parry window to deflect strikes/spells | Pony, Unicorn |
-| **Jousting Lance** | Long, narrow forward cone | **Velocity Scaling:** Massive bonus damage while boosting/charging; high Poise damage | Warhorse, Pegasus (dive) |
-| **Magic Wand / Staff** | Medium-long ranged lock-on | Elemental bolts (Ice/Fire/Lightning) using a fast-recharging Mana Pip bar | Unicorn, Pegasus |
-| **Flail / Morning Star** | Medium sweeping side arc | Slow windup, **Armor-Piercing**, huge knockback into walls/hazards | Warhorse |
-| **Battle Parasol / Fan** | Short cone + active block | Holding attack raises a Directional Shield that reflects projectiles | Pony, Alicorn |
+| **Sword / Saber** | Close, wide side arc | Fast combos; widest Parry window to deflect strikes/spells | Pony, Unicorn / Griffin |
+| **Jousting Lance** | Long, narrow forward cone | **Velocity Scaling:** Massive bonus damage while boosting or diving; high Poise damage | Warhorse / Pegasus (dive), Wyvern, Dragon |
+| **Magic Wand / Staff** | Medium-long ranged lock-on | Elemental bolts (Ice/Fire/Lightning) using a fast-recharging Mana Pip bar | Unicorn / Pegasus, Dragon |
+| **Flail / Morning Star** | Medium sweeping side arc | Slow windup, **Armor-Piercing**, huge knockback into walls/hazards | Warhorse / Wyvern, Dragon |
+| **Battle Parasol / Fan** | Short cone + active block | Holding attack raises a Directional Shield that reflects projectiles | Pony, Alicorn / Griffin, Pegasus |
 
 ### Armor Classes & Carry Weight
 Every Mount has a **Weight Capacity**. Equipping armor heavier than the mount's comfort tier trades agility for survivability:
-* **Light (Silk / Enchanted):** Low HP, high Magic/Curse resist, low Poise. Zero weight penalty; +10% Pegasus glide & trick speed.
-* **Medium (Brigandine / Riding):** Balanced HP, defense, and Poise. Neutral on Horses/Unicorns; minor jump penalty on Pegasus.
-* **Heavy (Royal Plate):** High HP, high physical reduction, high Poise. Slows Ponies and weakens Pegasus glide; **Warhorses ignore the penalty**.
+* **Light (Silk / Enchanted):** Low HP, high Magic/Curse resist, low Poise. Zero weight penalty; `+10%` Pegasus climb, glide & trick speed.
+* **Medium (Brigandine / Riding):** Balanced HP, defense, and Poise. Neutral on Coursers/Unicorns and **Griffins**; minor climb penalty on Pegasus.
+* **Heavy (Royal Plate):** High HP, high physical reduction, high Poise. Slows Ponies and weakens Pegasus/Griffin climb; **Warhorses (Ground) and Wyverns & Dragons (Sky) ignore the penalty**.
 
 ### Track Item Crates (Tactical Consumables Only)
 With proper weapons equipped, item crates only grant tactical tools: **Rose Briar Traps**, **Healing Potions**, **Temporary Weapon Enchants** (e.g., Flaming Blade for 10s), and **Comeback Boosts**.
 
 ---
 
-## 5. Mount Classes, Combat & Tack
+## 5. Mount Divisions, Combat & Tack
 
-Mounts are active combat partners with their own **HP Pool**, **Primary Attack** (short cooldown), and **Signature Class Attack** (charged meter).
+Mounts are active combat partners with their own **HP Pool**, **Primary Attack** (short cooldown), and **Signature Class Attack** (charged meter), organized into two strictly separate racing divisions:
 
-| Mount Class | Mount HP | Handling Profile | Primary Attack | Signature Attack | Track Synergy |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Pony** *(Starter)* | Low | Tiny hitbox, tightest drift, instant acceleration | **Double Back-Kick:** Blasts tailgaters backward | **Nimble Vault:** Double-jump with landing shockwave | Tight corridors, trap-heavy dungeons |
-| **Warhorse** | Very High | Heavy weight, high top speed, wide drift | **Iron Shoulder-Slam:** Heavy lateral shove | **Trample Charge:** Unstoppable bulldozer through barriers & mobs | Siege hills, destructible shortcuts |
-| **Unicorn** | Medium | Balanced speed/handling, fast meter charge | **Horn Gore:** Shield-piercing forward thrust | **Prismatic Blink:** 30m teleport damaging phased enemies | Magic arenas, wizard beams |
-| **Pegasus** | Low-Med | Light weight, high jump arc, low ram resist | **Wing Buffet:** Sideways gale shoving flanks & deflecting shots | **Sky-Dive Strike:** Swooping dive-bomb from a glide | Cloud kingdoms, vertical gaps |
-| **Alicorn** *(Master)* | Med-High | Hybrid Unicorn/Pegasus; fragile if cornered | **Starlight Kick:** Arcane rear-kick leaving a damage trail | **Nova Glide:** Glide firing auto-tracking mini-bolts | Master Cups & remix tracks |
+### 5.1 Ground Division — Terrestrial Mounts (`5 Mounts`: 3 Base + 2 Elite)
 
-### Mount Tack Slots (All Transmog-Enabled)
-1. **Horseshoes:** Terrain grip + Kick/Trample damage modifiers.
-2. **Saddle:** Drift responsiveness + Rider Stability (reduces Poise damage).
+| Mount Class | Tier | Mount HP | Handling Profile | Primary Attack | Signature Attack | Track Synergy |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Pony** *(Royal Palfrey)* | Base Core | Low | Tiny hitbox, tightest drift, instant acceleration | **Double Back-Kick:** Blasts tailgaters backward | **Nimble Vault:** Double-jump with landing shockwave | Tight village lanes, hedge slaloms |
+| **Horse** *(Royal Courser)* | Base Core | High | Balanced heavy weight, strong top speed, reliable drift; ignores Heavy Armor | **Iron Shoulder-Slam:** Heavy lateral shove | **Trample Charge:** Unstoppable bulldozer through barriers & mobs | Siege viaducts, destructible shortcuts |
+| **Unicorn** *(Starhorn Courser)* | Base Core | Medium | Balanced speed/handling, fast meter charge | **Horn Gore:** Shield-piercing forward thrust | **Prismatic Blink:** 30m phase-dash damaging enemies | Gothic spires, arcane beam hazards |
+| **Celestial Kirin** *(Jade Dragon-Stag)* | **Elite Sovereign** | Med-High | Supreme agile drift + radiant cloud-step grip over hazards | **Antler Tempest:** Sweeping jade lightning arc | **Cloud-Flame Stampede:** High-speed radiant barrier + tracking spirit sparks | Master Ground Cups & mystical shortcuts |
+| **Sun-Mane Royal Lion** *(Solar Sovereign)* | **Elite Sovereign** | Very High | Explosive burst acceleration, fierce poise; ignores Heavy Armor | **Rending Pounce:** Crushing feline claw swipe | **Solar Roar Blitz:** Shockwave roar staggering rivals + blazing sprint | Siege viaducts & combat brawls |
+
+### 5.2 Sky-Wing Division — Flying Mounts (`5 Mounts`: 3 Base + 2 Elite — Unlocked via Royal Wing License)
+*Players choose **Pegasus**, **Griffin**, or **Wyvern** as their first Flying Mount upon unlocking the Sky-Wing Division; **Alicorn** and **Sovereign Dragon** are the Elite Sovereign unlocks.*
+
+| Flying Mount | Tier | Mount HP | Flight & Energy Profile | Primary Attack | Signature Attack | Sky Track Synergy |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Pegasus** *(Celestial Skydancer)* | Base Core | Low-Med | Highest climb rate, rapid wingbeat cadence, tightest air-brake turn, narrowest wing-tuck | **Gale Wing-Buffet:** Wide lateral gust shoving flankers off Wind Roads & deflecting shots | **Valkyrie Sky-Dive:** Folds feathered wings into an arrow dive with velocity-scaled shockwave | Floating marble arches, vertical thermals |
+| **Griffin** *(Suncrest Raptor)* | Base Core | Medium | Crisp roll-snap reversals, high mid-air clash poise, **Thermal Pounce** surge out of Sky-Drifts | **Talon Raking Swoop:** Diagonal claw slash draining *Winded* stamina & tilting rival bank | **Raptor Screech & Pounce:** Forward sonic slow cone + homing aerial lunge onto leader | Forest canopy gorges, tight canyon slaloms |
+| **Wyvern** *(Stormscale Bruiser)* | Base Core | High | Heavy 2-legged draconic flyer; high dive momentum, ignores **Heavy Armor** penalty, wide wake | **Barbed Tail-Lash:** Sweeping venomous tail-vane smash clearing flankers & tailgaters | **Stormscale Blitz:** Armored corkscrew barrel-roll smashing sky-barriers & scattering rivals | Tempest viaducts, heavy mob blockades |
+| **Alicorn** *(Astral Winged Sovereign)* | **Elite Sovereign** | Med-High | Supreme radiant sky-hybrid; effortless climb + prismatic wingbeat acceleration | **Starlight Horn-Lance:** Piercing forward astral beam | **Celestial Ascension:** Radiant starlight vortex shielding rider & boosting ring chains | Master Sky Cups & high-altitude speedways |
+| **Sovereign Dragon** *(Reedcrown Sovereign)* | **Elite Sovereign** | Very High | Four-legged royal dragon; supreme terminal dive speed, undulating spine lead/trail, ignores **Heavy Armor** | **Cinder Breath / Tail-Vane Sweep:** Forward flame-cone burst or heavy tail-fin slam | **Sovereign Ember Jet:** 3.5s draconic afterburner jet-stream leaving a scorching slipstream wake | Master Sky Cups, Sea of Clouds & Storm Eyries |
+
+### Mount Tack Slots (All Transmog-Enabled Across Both Divisions)
+1. **Horseshoes (Ground) / Pinion & Wing-Claw Bands (Sky):** Terrain grip or wingbeat climb efficiency + Kick/Talon/Tail damage modifiers.
+2. **Saddle:** Ground Drift / Aerial Sky-Drift responsiveness + Rider Stability (reduces Poise damage).
 3. **Barding / Chamfron:** Boosts Mount Max HP + frontal ramming spikes or magic reflection.
-4. **Mane, Tail & Flair:** Pure cosmetic customization (braids, dyes, wing patterns, horn crystals, gallop trails).
+4. **Mane, Wings, Tail & Flair:** Pure cosmetic customization (braids, dyes, feathered/membrane wing patterns, crown horns, gallop & wingtip vortex trails).
 
 ---
 
-## 6. Controls & Accessibility
+## 6. Controls, Aerial Flight Feel & Accessibility
 
-Designed to fit cleanly on a single Switch Joy-Con or standard gamepad (4 core actions):
-* **Left Stick:** Steer (and optional weapon aim override).
-* **Button A (Jump / Drift):** Tap to Jump/Stunt Trick; hold in turns to Drift-Gallop (Blue → Pink → Gold boost tiers).
+Designed to fit cleanly on a single Switch Joy-Con or standard gamepad (4 core actions across both divisions):
+* **Left Stick:**
+  * *Ground Races:* Steer Left/Right (and optional weapon aim override).
+  * *Sky Races:* Bank Left/Right + Pitch Climb/Dive (diving trades altitude for surge speed and folds wings; pulling up spends kinetic speed for lift).
+* **Button A (Jump & Drift on Ground / Leap, Wingbeat & Sky-Drift in Air):**
+  * *Ground Races:* Tap to Jump/Stunt Trick; hold in turns to Drift-Gallop (Blue → Pink → Gold boost tiers).
+  * *Sky Races:* Press on the starting cliff ledge for a **Ceremonial Leap Boost**; tap in flight for a **Powered Wingbeat**; **hold while banking** to flare tail vanes/feathers into an **Air-Brake "Sky-Drift"** (`+40%` tighter turn radius, charging Blue → Pink → Gold vortex boosts along wingtip wakes).
+  * *Low-Altitude "Skim Rush":* Flying within `4–10 m` of rooftops, rivers, or cloud-decks triggers visible ground wakes, turn-panned stereo wind rush, and `+15%` faster Sky-Drift boost charging.
 * **Button X (Princess Weapon):** Tap for light attack; hold for heavy charged strike / Parasol block.
-* **Button B (Mount Attack):** Primary mount kick/slam/buffet (triggers Signature Attack when meter is full, or mapped to `R` for advanced players).
+* **Button B (Mount Attack):** Primary mount kick/slam/buffet/talon/breath (triggers Signature Attack when meter is full, or mapped to `R` for advanced players).
 
 ### Independent Per-Player Assists (Split-Screen Friendly)
-* **Auto-Gallop:** Automatic forward acceleration.
-* **Magic Guardrails:** Gentle steering nudge away from bottomless pits.
-* **Smart Drift:** Auto-initiates drift on sharp corners.
-* **Combat Assist:** Widens parry windows, enables soft-lock on Wands, and speeds up post-Tumble recovery.
+* **Auto-Gallop / Cruise Throttle:** Automatic forward ground acceleration and baseline aerial cruise thrust.
+* **Magic Guardrails (Ground) & Predictive Terrain/Wing Envelope (Sky):** Gentle steering nudge away from pits on ground; curved-arc terrain look-ahead, gate-lintel ducking, and automatic inside-wing wall tucking in flight so players never snag or hard-crash on scenery.
+* **Wind-Road Assist (Sky Races — *ATFK*-Inspired):** Near the golden Wind-Bell mote trail, easing off the stick smoothly trims heading, altitude, and speed along the 3D route; **any manual bank, climb, dive, or wingbeat immediately takes 100% authority** for shortcuts or combat.
+* **Smart Drift & Steady Horizon Camera:** Optional auto-drift on sharp turns, per-player `Invert Flight Pitch`, and `Steady Horizon` camera leveling (`calm` mode) for motion-comfort in split-screen.
+* **Combat Assist:** Widens parry windows, enables soft-lock on Wands/Bows, and speeds up post-Tumble recovery.

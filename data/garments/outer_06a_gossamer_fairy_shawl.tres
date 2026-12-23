@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_syh21"]
+
+[resource]
+script = ExtResource("1_syh21")
+id = &"outer_06a_gossamer_fairy_shawl"
+display_name = "Gossamer Fairy-Wing Shawl"
+slot = 2
+sort_order = 60
+scene_path = "res://assets/characters/garments/layer3_outer/outer_06a_gossamer_fairy_shawl.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_06a_gossamer_fairy_shawl.png"
+active_cloth_chains = PackedStringArray("Cape_L", "Cape_C", "Cape_R")
+fabric_class = 5
+layer_tier = 5
+is_sheer = true
+wind_flutter_strength = 0.92
+float_gravity_scale = 0.25
+default_palette = PackedColorArray(0.78431374, 0.90588236, 1, 1, 0.9607843, 0.72156864, 0.9019608, 1, 1, 0.9490196, 0.69803923, 1)

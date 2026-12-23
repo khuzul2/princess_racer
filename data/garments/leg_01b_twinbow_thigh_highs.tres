@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_2buiv"]
+
+[resource]
+script = ExtResource("1_2buiv")
+id = &"leg_01b_twinbow_thigh_highs"
+display_name = "Twin-Bow Silk Thigh-Highs"
+slot = 4
+sort_order = 10
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_01b_twinbow_thigh_highs.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_01b_twinbow_thigh_highs.png"
+active_cloth_chains = PackedStringArray()
+wind_flutter_strength = 0.15
+default_palette = PackedColorArray(0.98039216, 0.9529412, 0.91764706, 1, 0.91764706, 0.84313726, 0.77254903, 1, 0.70980394, 0.16862746, 0.28627452, 1)

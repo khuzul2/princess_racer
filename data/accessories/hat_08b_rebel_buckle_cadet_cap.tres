@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_6lk28"]
+
+[resource]
+script = ExtResource("1_6lk28")
+id = &"hat_08b_rebel_buckle_cadet_cap"
+display_name = "Rebel Buckle Cadet Cap"
+slot = 7
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer6_hats/hat_08b_rebel_buckle_cadet_cap.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_08b_rebel_buckle_cadet_cap.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_crown_compress = 0.72
+hat_brim_y = 0.112
+use_matcap = true
+wind_flutter_strength = 0.55
+default_palette = PackedColorArray(0.13333334, 0.1254902, 0.14901961, 1, 0.54901963, 0.11764706, 0.19607843, 1, 0.83137256, 0.84705883, 0.8784314, 1)

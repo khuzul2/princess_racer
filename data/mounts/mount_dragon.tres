@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="MountData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/mount_data.gd" id="1_mount_data"]
+
+[resource]
+script = ExtResource("1_mount_data")
+id = &"mount_dragon"
+display_name = "Sovereign Dragon"
+subtitle = "Reedcrown Sovereign · Elite Sovereign Flying"
+domain = 1
+tier = 1
+scene_path = "res://assets/mounts/sky/mount_dragon.glb"
+body_mask_path = "res://assets/mounts/masks/mount_dragon_body_mask.png"
+wing_mask_path = "res://assets/mounts/masks/mount_dragon_wing_mask.png"
+accent_mask_path = "res://assets/mounts/masks/mount_dragon_accent_mask.png"
+has_wings = true
+wingspan_m = 5.4
+ignores_heavy_armor_penalty = true
+stat_speed = 0.98
+stat_drift = 0.84
+stat_hp = 0.98
+stat_armor_cap = 0.98
+label_body = "Royal Crimson Scales"
+label_secondary = "Gilded Belly Scutes"
+label_mane = "Dorsal Spines & Tail Fin"
+label_wings = "Sovereign Membrane Wings"
+label_accents = "Claws & Crown Horns"
+default_config = {
+"accent_primary": Color(0.24, 0.18, 0.18, 1),
+"accent_secondary": Color(0.98, 0.84, 0.42, 1),
+"body_primary": Color(0.66, 0.14, 0.22, 1),
+"body_secondary": Color(0.94, 0.80, 0.50, 1),
+"body_trim": Color(0.36, 0.08, 0.14, 1),
+"eye_bottom": Color(1, 0.84, 0.26, 1),
+"eye_top": Color(0.76, 0.16, 0.10, 1),
+"iris_style": 2,
+"mane_root": Color(0.42, 0.10, 0.16, 1),
+"mane_tip": Color(0.98, 0.78, 0.34, 1),
+"pattern_color": Color(0.96, 0.76, 0.32, 1),
+"pattern_intensity": 0.0,
+"pattern_style": 0,
+"show_tack": true,
+"tack_primary": Color(0.18, 0.10, 0.16, 1),
+"tack_secondary": Color(0.28, 0.16, 0.24, 1),
+"tack_trim": Color(0.98, 0.84, 0.42, 1),
+"wing_primary": Color(0.56, 0.12, 0.20, 1),
+"wing_secondary": Color(0.92, 0.42, 0.20, 1),
+"wing_tips": Color(0.98, 0.82, 0.38, 1)
+}

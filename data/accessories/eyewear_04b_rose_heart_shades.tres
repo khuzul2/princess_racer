@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_qypy5"]
+
+[resource]
+script = ExtResource("1_qypy5")
+id = &"eyewear_04b_rose_heart_shades"
+display_name = "Rose Heart Shades"
+slot = 9
+sort_order = 80
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_04b_rose_heart_shades.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_04b_rose_heart_shades.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.9098039, 0.7607843, 0.41568628, 1, 0.9098039, 0.34509805, 0.53333336, 1, 0.98039216, 0.9607843, 0.9411765, 1)

@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="MountData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/mount_data.gd" id="1_mount_data"]
+
+[resource]
+script = ExtResource("1_mount_data")
+id = &"mount_pony"
+display_name = "Royal Pony"
+subtitle = "Nimble Palfrey · Base Terrestrial"
+domain = 0
+tier = 0
+scene_path = "res://assets/mounts/ground/mount_pony.glb"
+body_mask_path = "res://assets/mounts/masks/mount_pony_body_mask.png"
+wing_mask_path = ""
+accent_mask_path = "res://assets/mounts/masks/mount_pony_accent_mask.png"
+has_wings = false
+wingspan_m = 0.0
+ignores_heavy_armor_penalty = false
+stat_speed = 0.62
+stat_drift = 0.96
+stat_hp = 0.54
+stat_armor_cap = 0.42
+label_body = "Primary Coat"
+label_secondary = "Muzzle & Fetlocks"
+label_mane = "Fluffy Mane & Tail"
+label_wings = "Wings"
+label_accents = "Hooves & Ribbons"
+default_config = {
+"accent_primary": Color(0.28, 0.20, 0.18, 1),
+"accent_secondary": Color(0.95, 0.78, 0.44, 1),
+"body_primary": Color(0.94, 0.80, 0.64, 1),
+"body_secondary": Color(0.99, 0.95, 0.89, 1),
+"body_trim": Color(0.84, 0.65, 0.46, 1),
+"eye_bottom": Color(0.56, 0.84, 0.46, 1),
+"eye_top": Color(0.18, 0.42, 0.24, 1),
+"iris_style": 1,
+"mane_root": Color(0.96, 0.88, 0.74, 1),
+"mane_tip": Color(1, 0.97, 0.92, 1),
+"pattern_color": Color(1, 0.98, 0.94, 1),
+"pattern_intensity": 0.0,
+"pattern_style": 0,
+"show_tack": true,
+"tack_primary": Color(0.76, 0.22, 0.40, 1),
+"tack_secondary": Color(0.98, 0.92, 0.88, 1),
+"tack_trim": Color(0.94, 0.80, 0.44, 1),
+"wing_primary": Color(0.98, 0.95, 0.90, 1),
+"wing_secondary": Color(0.92, 0.86, 0.82, 1),
+"wing_tips": Color(0.94, 0.80, 0.44, 1)
+}

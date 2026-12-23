@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ij71e"]
+
+[resource]
+script = ExtResource("1_ij71e")
+id = &"inner_08b_rebel_bandage_blouse"
+display_name = "Rebel Bandage Wrap Top"
+sort_order = 90
+scene_path = "res://assets/characters/garments/layer1_inner/inner_08b_rebel_bandage_blouse.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_08b_rebel_bandage_blouse.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.15
+default_palette = PackedColorArray(0.16862746, 0.16078432, 0.1882353, 1, 0.49019608, 0.13725491, 0.21568628, 1, 0.78431374, 0.60784316, 0.23529412, 1)

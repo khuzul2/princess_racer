@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_ko8us"]
+
+[resource]
+script = ExtResource("1_ko8us")
+id = &"bracelet_01b_coiled_laurel_armlet"
+display_name = "Coiled Laurel Armlet"
+slot = 11
+sort_order = 20
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_01b_coiled_laurel_armlet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_01b_coiled_laurel_armlet.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8862745, 0.7294118, 0.3372549, 1, 0.78431374, 0.61960787, 0.26666668, 1, 0.95686275, 0.8392157, 0.4862745, 1)

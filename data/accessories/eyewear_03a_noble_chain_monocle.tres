@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_cucxl"]
+
+[resource]
+script = ExtResource("1_cucxl")
+id = &"eyewear_03a_noble_chain_monocle"
+display_name = "Noble Chain Monocle"
+slot = 9
+sort_order = 50
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_03a_noble_chain_monocle.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_03a_noble_chain_monocle.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+wind_flutter_strength = 0.4
+default_palette = PackedColorArray(0.8862745, 0.7372549, 0.3529412, 1, 0.8627451, 0.9411765, 1, 1, 0.9607843, 0.8509804, 0.5176471, 1)

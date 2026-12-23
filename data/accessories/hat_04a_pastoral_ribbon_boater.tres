@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_r8y5k"]
+
+[resource]
+script = ExtResource("1_r8y5k")
+id = &"hat_04a_pastoral_ribbon_boater"
+display_name = "Pastoral Ribbon Sunhat"
+slot = 7
+sort_order = 40
+scene_path = "res://assets/characters/garments/layer6_hats/hat_04a_pastoral_ribbon_boater.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_04a_pastoral_ribbon_boater.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 5
+hat_crown_compress = 0.6
+hat_brim_y = 0.118
+wind_flutter_strength = 0.85
+default_palette = PackedColorArray(0.9098039, 0.8235294, 0.6509804, 1, 0.23137255, 0.4392157, 0.72156864, 1, 0.8509804, 0.65882355, 0.30588236, 1)

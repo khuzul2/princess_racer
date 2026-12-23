@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_732ac"]
+
+[resource]
+script = ExtResource("1_732ac")
+id = &"leg_08a_knight_maille_chausses"
+display_name = "Knight Chainmaille Chausses"
+slot = 4
+sort_order = 80
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_08a_knight_maille_chausses.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_08a_knight_maille_chausses.png"
+hidden_body_zones = 100
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+use_matcap = true
+pattern_id = 3
+default_palette = PackedColorArray(0.72156864, 0.7607843, 0.81960785, 1, 0.47058824, 0.5176471, 0.5882353, 1, 0.9019608, 0.75686276, 0.3529412, 1)

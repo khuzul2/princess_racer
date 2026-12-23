@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_6o5y3"]
+
+[resource]
+script = ExtResource("1_6o5y3")
+id = &"outer_04a_courser_splittail_duster"
+display_name = "Courser Split-Tail Duster"
+slot = 2
+sort_order = 40
+scene_path = "res://assets/characters/garments/layer3_outer/outer_04a_courser_splittail_duster.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_04a_courser_splittail_duster.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 3
+layer_tier = 5
+wind_flutter_strength = 0.68
+default_palette = PackedColorArray(0.23137255, 0.3019608, 0.23137255, 1, 0.36862746, 0.23921569, 0.15686275, 1, 0.83137256, 0.65882355, 0.2627451, 1)

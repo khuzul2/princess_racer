@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_eejh2"]
+
+[resource]
+script = ExtResource("1_eejh2")
+id = &"crown_04a_mini_tilted_coronet"
+display_name = "Mini Tilted Coronet"
+slot = 8
+sort_order = 70
+scene_path = "res://assets/characters/accessories/crowns/crown_04a_mini_tilted_coronet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_04a_mini_tilted_coronet.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.91764706, 0.76862746, 0.3764706, 1, 0.78431374, 0.14117648, 0.2901961, 1, 0.98039216, 0.9647059, 0.9411765, 1)

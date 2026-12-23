@@ -1,0 +1,206 @@
+extends Node
+
+const PROFILE_PATH: String = "user://princess_profile.json"
+const MOUNTS_PROFILE_PATH: String = "user://mounts_profile.json"
+const GAMEPLAY_SETTINGS_PATH: String = "user://gameplay_settings.json"
+
+signal profile_saved(profile: PrincessProfile)
+signal profile_loaded(profile: PrincessProfile)
+signal mounts_profile_saved(profile: MountsProfile)
+signal mounts_profile_loaded(profile: MountsProfile)
+signal gameplay_settings_changed()
+
+var current_profile: PrincessProfile = PrincessProfile.new()
+var current_mounts_profile: MountsProfile = MountsProfile.new()
+var active_atmosphere_id: String = "royal_rose_garden"
+
+# Gameplay, Flight & Accessibility Settings (architecture.md §6)
+var flight_wind_assist: bool = true
+var flight_steady_camera: bool = false
+var flight_invert_pitch: bool = false
+var auto_gallop_assist: bool = false
+var camera_shake_enabled: bool = true
+
+
+func _ready() -> void:
+	if has_saved_profile():
+		current_profile = load_profile()
+	else:
+		current_profile = PrincessProfile.new()
+	if current_profile != null and not current_profile.preferred_atmosphere_id.is_empty():
+		active_atmosphere_id = current_profile.preferred_atmosphere_id
+
+	if has_saved_mounts_profile():
+		current_mounts_profile = load_mounts_profile()
+	else:
+		current_mounts_profile = MountsProfile.new()
+
+	load_gameplay_settings()
+
+
+func has_saved_profile(path: String = PROFILE_PATH) -> bool:
+	return FileAccess.file_exists(path)
+
+
+func save_profile(profile: PrincessProfile = current_profile, path: String = PROFILE_PATH) -> Error:
+	if profile == null:
+		return ERR_INVALID_PARAMETER
+	if profile == current_profile and not active_atmosphere_id.is_empty():
+		profile.preferred_atmosphere_id = active_atmosphere_id
+	current_profile = profile
+	var json_text: String = JSON.stringify(profile.to_dict(), "\t")
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(json_text)
+	file.close()
+	profile_saved.emit(current_profile)
+	return OK
+
+
+func load_profile(path: String = PROFILE_PATH) -> PrincessProfile:
+	if not FileAccess.file_exists(path):
+		current_profile = PrincessProfile.new()
+		profile_loaded.emit(current_profile)
+		return current_profile
+
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		current_profile = PrincessProfile.new()
+		profile_loaded.emit(current_profile)
+		return current_profile
+
+	var text: String = file.get_as_text()
+	file.close()
+
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		current_profile = PrincessProfile.from_dict(parsed as Dictionary)
+	else:
+		push_warning("SaveManager: Failed to parse %s; falling back to default PrincessProfile." % path)
+		current_profile = PrincessProfile.new()
+
+	if current_profile != null and not current_profile.preferred_atmosphere_id.is_empty():
+		active_atmosphere_id = current_profile.preferred_atmosphere_id
+	profile_loaded.emit(current_profile)
+	return current_profile
+
+
+func set_active_atmosphere_id(atmo_id: String) -> void:
+	var clean: String = atmo_id.strip_edges()
+	if clean.is_empty():
+		return
+	active_atmosphere_id = clean
+	if current_profile != null:
+		current_profile.preferred_atmosphere_id = clean
+
+
+func reset_profile() -> PrincessProfile:
+	current_profile = PrincessProfile.new()
+	if current_profile != null and not current_profile.preferred_atmosphere_id.is_empty():
+		active_atmosphere_id = current_profile.preferred_atmosphere_id
+	profile_loaded.emit(current_profile)
+	return current_profile
+
+
+func has_saved_mounts_profile(path: String = MOUNTS_PROFILE_PATH) -> bool:
+	return FileAccess.file_exists(path)
+
+
+func save_mounts_profile(profile: MountsProfile = current_mounts_profile, path: String = MOUNTS_PROFILE_PATH) -> Error:
+	if profile == null:
+		return ERR_INVALID_PARAMETER
+	current_mounts_profile = profile
+	var json_text: String = JSON.stringify(profile.to_dict(), "\t")
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(json_text)
+	file.close()
+	mounts_profile_saved.emit(current_mounts_profile)
+	return OK
+
+
+func load_mounts_profile(path: String = MOUNTS_PROFILE_PATH) -> MountsProfile:
+	if not FileAccess.file_exists(path):
+		current_mounts_profile = MountsProfile.new()
+		mounts_profile_loaded.emit(current_mounts_profile)
+		return current_mounts_profile
+
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		current_mounts_profile = MountsProfile.new()
+		mounts_profile_loaded.emit(current_mounts_profile)
+		return current_mounts_profile
+
+	var text: String = file.get_as_text()
+	file.close()
+
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		current_mounts_profile = MountsProfile.from_dict(parsed as Dictionary)
+	else:
+		push_warning("SaveManager: Failed to parse %s; falling back to default MountsProfile." % path)
+		current_mounts_profile = MountsProfile.new()
+
+	mounts_profile_loaded.emit(current_mounts_profile)
+	return current_mounts_profile
+
+
+func reset_mounts_profile() -> MountsProfile:
+	current_mounts_profile = MountsProfile.new()
+	mounts_profile_loaded.emit(current_mounts_profile)
+	return current_mounts_profile
+
+
+func has_unlocked_flying_mount() -> bool:
+	return current_mounts_profile != null and not current_mounts_profile.unlocked_flying_mount_ids.is_empty()
+
+
+func save_gameplay_settings(path: String = GAMEPLAY_SETTINGS_PATH) -> Error:
+	var data: Dictionary = {
+		"flight_wind_assist": flight_wind_assist,
+		"flight_steady_camera": flight_steady_camera,
+		"flight_invert_pitch": flight_invert_pitch,
+		"auto_gallop_assist": auto_gallop_assist,
+		"camera_shake_enabled": camera_shake_enabled,
+	}
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify(data, "\t"))
+	file.close()
+	gameplay_settings_changed.emit()
+	return OK
+
+
+func load_gameplay_settings(path: String = GAMEPLAY_SETTINGS_PATH) -> Error:
+	if not FileAccess.file_exists(path):
+		return ERR_FILE_NOT_FOUND
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return FileAccess.get_open_error()
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if parsed is Dictionary:
+		var d: Dictionary = parsed as Dictionary
+		flight_wind_assist = bool(d.get("flight_wind_assist", true))
+		flight_steady_camera = bool(d.get("flight_steady_camera", false))
+		flight_invert_pitch = bool(d.get("flight_invert_pitch", false))
+		auto_gallop_assist = bool(d.get("auto_gallop_assist", false))
+		camera_shake_enabled = bool(d.get("camera_shake_enabled", true))
+		gameplay_settings_changed.emit()
+		return OK
+	return ERR_PARSE_ERROR
+
+
+func reset_gameplay_settings(save_now: bool = true, path: String = GAMEPLAY_SETTINGS_PATH) -> void:
+	flight_wind_assist = true
+	flight_steady_camera = false
+	flight_invert_pitch = false
+	auto_gallop_assist = false
+	camera_shake_enabled = true
+	if save_now:
+		save_gameplay_settings(path)
+	else:
+		gameplay_settings_changed.emit()

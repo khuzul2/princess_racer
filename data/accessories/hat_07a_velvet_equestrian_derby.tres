@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_f1a4g"]
+
+[resource]
+script = ExtResource("1_f1a4g")
+id = &"hat_07a_velvet_equestrian_derby"
+display_name = "Velvet Equestrian Cap"
+slot = 7
+sort_order = 80
+scene_path = "res://assets/characters/garments/layer6_hats/hat_07a_velvet_equestrian_derby.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_07a_velvet_equestrian_derby.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+layer_tier = 5
+hat_crown_compress = 0.78
+hat_brim_y = 0.11
+wind_flutter_strength = 0.5
+default_palette = PackedColorArray(0.11764706, 0.10980392, 0.14901961, 1, 0.61960787, 0.12156863, 0.22745098, 1, 0.8862745, 0.7294118, 0.36078432, 1)

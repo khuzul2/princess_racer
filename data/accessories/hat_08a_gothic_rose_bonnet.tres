@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_2vxbb"]
+
+[resource]
+script = ExtResource("1_2vxbb")
+id = &"hat_08a_gothic_rose_bonnet"
+display_name = "Gothic Rose Half-Bonnet"
+slot = 7
+sort_order = 90
+scene_path = "res://assets/characters/garments/layer6_hats/hat_08a_gothic_rose_bonnet.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_08a_gothic_rose_bonnet.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_crown_compress = 0.25
+hat_brim_y = 0.128
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.75
+default_palette = PackedColorArray(0.11764706, 0.09411765, 0.14117648, 1, 0.65882355, 0.10980392, 0.21960784, 1, 0.9411765, 0.9098039, 0.9254902, 1)

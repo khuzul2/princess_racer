@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_anfj7"]
+
+[resource]
+script = ExtResource("1_anfj7")
+id = &"earring_03b_sword_rose_climber"
+display_name = "Sword Rose Climber"
+slot = 10
+sort_order = 60
+scene_path = "res://assets/characters/accessories/earrings/earring_03b_sword_rose_climber.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/earring_03b_sword_rose_climber.png"
+socket_id = &"earring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.8627451, 0.89411765, 0.9411765, 1, 0.74509805, 0.11764706, 0.2509804, 1, 0.9098039, 0.76862746, 0.3764706, 1)

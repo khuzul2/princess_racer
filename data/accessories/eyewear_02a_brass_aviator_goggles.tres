@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_wekdq"]
+
+[resource]
+script = ExtResource("1_wekdq")
+id = &"eyewear_02a_brass_aviator_goggles"
+display_name = "Brass Aviator Goggles"
+slot = 9
+sort_order = 30
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_02a_brass_aviator_goggles.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_02a_brass_aviator_goggles.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.36078432, 0.21176471, 0.13333334, 1, 0.9098039, 0.6509804, 0.21960784, 1, 0.8392157, 0.65882355, 0.30588236, 1)
