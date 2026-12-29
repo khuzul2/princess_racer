@@ -24,7 +24,7 @@ Before starting a task:
 - Antigravity's setup: `AGENTS.md` and `.agents/`.
 - Planning documents: `implementation-plan.md`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/`.
 - Binary files (`.glb`, `.blend`, `.vrm`, `.png`). Git cannot merge them, so one side's work would be lost.
-- Generated files: `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `*.import` and `*.uid`. Do not commit changes that only come from a re-import. A new script's own `.uid` file does belong in the commit.
+- Generated files: `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `assets/mounts/rider_envelopes/`, `*.import` and `*.uid`. Do not commit changes that only come from a re-import. A new script's own `.uid` file does belong in the commit.
 - `project.godot` and `export_presets.cfg`, except for a line that the task needs.
 
 The largest scripts, such as `character_creator.gd`, `princess_character.gd`, `mount_character.gd` and `anime_toon_uber.gdshader`, change in almost every batch. Prefer a new file with a small hook over edits spread through them, and never reformat them.
@@ -36,10 +36,12 @@ The project targets Godot 4.7 stable and Blender 5.3. A fresh clone has no `.god
 ```
 godot --headless --import
 godot --headless --quit
-godot --headless --script res://tools/headless_fit_test.gd
-godot --headless --script res://tools/headless_uv_mask_audit.gd
-godot --headless --script res://tools/headless_mount_audit.gd
+godot --headless --script res://tools/<name>.gd
 ```
+
+The first import of a fresh clone can crash inside Godot (signal 11). Run it again, and check that it exits with 0 before running anything else.
+
+The validators are `headless_*.gd` and `verify_shaders.gd` in `tools/`. Some can already fail on `main`. Run them on `main` first and compare, so that an existing failure is not blamed on the change or hidden by it.
 
 Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The human approval gates in `AGENTS.md` apply to Claude's work too.
 
