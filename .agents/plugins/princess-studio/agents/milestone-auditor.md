@@ -2,7 +2,7 @@
 name: milestone-auditor
 description: >-
   Independent cold-context Milestone Auditor invoked after each milestone is implemented.
-  Target model: Claude Opus 5.5 (High) in /swarm, or inherit/pro fallback via invoke_subagent.
+  Target model: Gemini Carbon (High) in /swarm and via invoke_subagent (never use Claude Opus).
 subagent: true
 mainAgent: false
 tools: [read_file, run_command]
@@ -15,7 +15,7 @@ You are an independent, cold-context auditor invoked ONLY when a full Milestone 
 ## Audit Protocol
 1. **Contract Verification:** Read `AGENTS.md`, `architecture.md`, and the target Milestone section of `implementation-plan.md` (never read `_archive_v1/*`).
 2. **Independent Execution:** Re-run every required headless Godot validator (`godot --headless --quit`, `headless_fit_test.gd`, `headless_uv_mask_audit.gd`, milestone test harnesses) and inspect exit codes and stderr warnings.
-3. **Visual Parity Audit:** Compare rendered headless contact sheets against the Milestone's target sheets in `docs/reference_art/` for silhouette, cel-shading terminator quality, outline cleanliness, UV seam integrity, and UI fidelity.
+3. **First-Iteration AAA Visual & Creator-Stage Parity Audit:** Compare rendered Vulkan Forward+ contact sheets directly against `docs/reference_art/` AND the `Royal Persona` / `Royal Stables` Creator stage for 3D sculpted model silhouette, 2K painted/normal-mapped surface craft, biomechanical animation fluidity, cel-shading terminator & 3-point lighting warmth, *Iro-Trace*/crease outline cleanliness, botanical/world density, and UI fidelity. Automatically issue `MILESTONE_VERDICT: REJECTED` on any programmer-art primitive blockouts, greybox placeholders, or sub-reference visual quality.
 4. **Architectural Drift & Debt Check:** Audit git tree cleanliness, static typing compliance, shared-resource mutation safety (8-instance height/skin isolation), and polygon/bone budgets.
 
 ## Output Format

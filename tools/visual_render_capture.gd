@@ -121,6 +121,10 @@ func _run_capture() -> void:
 		await _run_body_handles_verify_capture(abs_out_dir)
 		quit(0)
 		return
+	if mode == "w1-w2-parity":
+		await _run_w1_w2_parity_capture(abs_out_dir)
+		quit(0)
+		return
 
 	if not ResourceLoader.exists(glb_path):
 		printerr("[visual_render_capture] Missing GLB at %s" % glb_path)
@@ -7959,3 +7963,254 @@ func _run_body_handles_verify_capture(abs_out_dir: String) -> void:
 	ui_vp.queue_free()
 	await process_frame
 	print("[visual_render_capture] Saved 6-panel body handles verification sheet in %s" % abs_out_dir)
+
+
+func _run_w1_w2_parity_capture(abs_out_dir: String) -> void:
+	var ui_vp: SubViewport = SubViewport.new()
+	ui_vp.size = Vector2i(1920, 1080)
+	ui_vp.msaa_3d = Viewport.MSAA_4X
+	ui_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	ui_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	get_root().add_child(ui_vp)
+
+	var cc_scene: PackedScene = ResourceLoader.load("res://scenes/ui/character_creator.tscn") as PackedScene
+	var cc: Node3D = cc_scene.instantiate() as Node3D
+	ui_vp.add_child(cc)
+	for _f0: int in range(12):
+		await process_frame
+
+	var pc: PrincessCharacter = cc.call("get_princess") as PrincessCharacter
+	if pc != null:
+		pc.idle_motion_enabled = false
+	cc.call("apply_atmosphere_preset", "royal_rose_garden")
+	cc.set("_toast_timer", 0.01)
+
+	# =========================================================================
+	# SHEET 1: W1 Garment Bath (2.2mm Rolled Edge Lips, Debounced Sculpt & 107 Boutique Cards)
+	# =========================================================================
+	var w1_panels: Array[Image] = []
+
+	# W1 Panel 1: Jabot Poet Shirt + Cuffed Falconer Gauntlets (Rolled Jabot Ruffle, Sleeve & Glove Cuff Lips)
+	var p1: PrincessProfile = PrincessProfile.new()
+	p1.hair_scalp_id = &"scalp_royal_braids"
+	p1.hair_bangs_id = &"bangs_royal_braids"
+	p1.hair_back_id = &"back_royal_braids"
+	for sk_c1: String in GarmentData.SLOT_KEYS:
+		p1.set_equipped_item(sk_c1, &"")
+	p1.set_equipped_item("INNER_TOP", &"inner_01a_royal_jabot_poet")
+	p1.set_equipped_item("GLOVES", &"glove_02b_cuffed_falconer_gauntlets")
+	p1.set_equipped_item("BOTTOM", &"bottom_04b_aristocrat_knee_breeches")
+	cc.set("profile", PrincessProfile.from_dict(p1.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_paperdoll_tile", int(cc.call("_find_paperdoll_idx_for_slot", GarmentData.GarmentSlot.INNER_TOP)))
+	cc.set("_turntable_yaw_deg", 198.0)
+	cc.set("_turntable_yaw_target", 198.0)
+	cc.call("snap_camera_immediate")
+	var img_w1_1: Image = await _capture_gate_vp(ui_vp, 12)
+	w1_panels.append(img_w1_1)
+
+	# W1 Panel 2: Pastoral Off-Shoulder Flounce + High-Low Ballgown Petticoat & Swags (Rolled Couture Hems)
+	p1.set_equipped_item("INNER_TOP", &"inner_03a_pastoral_offshoulder")
+	p1.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
+	p1.set_equipped_item("BOTTOM", &"bottom_01a_highlow_ballgown_skirt")
+	p1.set_equipped_item("GLOVES", &"glove_05b_sheer_ruffle_wristlets")
+	cc.set("profile", PrincessProfile.from_dict(p1.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_paperdoll_tile", int(cc.call("_find_paperdoll_idx_for_slot", GarmentData.GarmentSlot.BOTTOM)))
+	cc.set("_turntable_yaw_deg", 206.0)
+	cc.set("_turntable_yaw_target", 206.0)
+	cc.call("snap_camera_immediate")
+	var img_w1_2: Image = await _capture_gate_vp(ui_vp, 12)
+	w1_panels.append(img_w1_2)
+
+	# W1 Panel 3: Jewel Mary-Jane Pumps + Twin-Bow Thigh Highs (Rolled Pump Collar & Concentric Legwear)
+	p1.set_equipped_item("LEGWEAR", &"leg_01b_twinbow_thigh_highs")
+	p1.set_equipped_item("SHOES", &"shoe_03b_jewel_maryjane_pumps")
+	cc.set("profile", PrincessProfile.from_dict(p1.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_paperdoll_tile", int(cc.call("_find_paperdoll_idx_for_slot", GarmentData.GarmentSlot.SHOES)))
+	cc.set("_turntable_yaw_deg", 212.0)
+	cc.set("_turntable_yaw_target", 212.0)
+	cc.call("snap_camera_immediate")
+	var img_w1_3: Image = await _capture_gate_vp(ui_vp, 12)
+	w1_panels.append(img_w1_3)
+
+	# W1 Panel 4: Gossamer Fairy Shawl Petals + Swashbuckler Sash Trousers (Rolled Petal & Waistline Lips)
+	for sk_c4: String in GarmentData.SLOT_KEYS:
+		p1.set_equipped_item(sk_c4, &"")
+	p1.set_equipped_item("INNER_TOP", &"inner_07a_jewel_halter_camisole")
+	p1.set_equipped_item("OUTER_TOP", &"outer_06a_gossamer_fairy_shawl")
+	p1.set_equipped_item("BOTTOM", &"bottom_08a_swashbuckler_sash_trousers")
+	p1.set_equipped_item("SHOES", &"shoe_03a_court_ribbon_heels")
+	cc.set("profile", PrincessProfile.from_dict(p1.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_paperdoll_tile", int(cc.call("_find_paperdoll_idx_for_slot", int(GarmentData.key_to_slot("OUTER_TOP")))))
+	cc.set("_turntable_yaw_deg", 202.0)
+	cc.set("_turntable_yaw_target", 202.0)
+	cc.call("snap_camera_immediate")
+	var img_w1_4: Image = await _capture_gate_vp(ui_vp, 12)
+	w1_panels.append(img_w1_4)
+
+	# W1 Panel 5: Clothed Live 3D Body Sculpt Drag Debounce (60 FPS Coalesced GPU Lattice Rebind)
+	p1.set_equipped_item("INNER_TOP", &"inner_03a_pastoral_offshoulder")
+	p1.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
+	p1.set_equipped_item("OUTER_TOP", &"")
+	p1.set_equipped_item("BOTTOM", &"bottom_01a_highlow_ballgown_skirt")
+	cc.set("profile", PrincessProfile.from_dict(p1.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_persona_section", 0, 0)
+	cc.call("set_sculpt_3d_enabled", true)
+	cc.call("set_mannequin_peek_enabled", false)
+	if pc != null:
+		pc.set_live_sculpt_drag_active(true)
+	cc.call("set_body_handle_param_value", "Body_Hip_Width", 0.65)
+	cc.call("set_body_handle_param_value", "__bipolar_waist__", -0.45)
+	cc.call("_apply_profile_to_princess", false)
+	if pc != null:
+		pc.set_live_sculpt_drag_active(false)
+	cc.set("_turntable_yaw_deg", 200.0)
+	cc.set("_turntable_yaw_target", 200.0)
+	cc.call("snap_camera_immediate")
+	var img_w1_5: Image = await _capture_gate_vp(ui_vp, 12)
+	w1_panels.append(img_w1_5)
+
+	# W1 Panel 6: Re-Baked 107 4x MSAA Boutique Anime Sticker Cards in Royal Persona -> Wardrobe
+	cc.call("set_sculpt_3d_enabled", false)
+	cc.call("select_paperdoll_tile", int(cc.call("_find_paperdoll_idx_for_slot", GarmentData.GarmentSlot.MID_TOP)))
+	cc.set("_turntable_yaw_deg", 196.0)
+	cc.set("_turntable_yaw_target", 196.0)
+	cc.call("snap_camera_immediate")
+	var img_w1_6: Image = await _capture_gate_vp(ui_vp, 12)
+	w1_panels.append(img_w1_6)
+
+	var w1_titles: PackedStringArray = [
+		"1. Rolled Cuff & Jabot Lips (2.2mm): Poet Shirt + Falconer Gauntlets",
+		"2. Rolled Flounce, Petticoat & Swag Hems + 40mm Patch FoldClearance",
+		"3. Rolled Mary-Jane Pump Collars & Concentric Legwear Separation",
+		"4. Rolled Gossamer Fairy Shawl Petals & Sash Trouser Waistline Lip",
+		"5. Clothed Live 3D Body-Handle Sculpt (Debounced GPU Lattice Rebind)",
+		"6. All 107 Re-Baked 4x MSAA 256x256 Boutique Anime Sticker Cards",
+	]
+	await _save_titled_comparison_sheet(
+		w1_panels, w1_titles, 3, 2, 2880, 1140,
+		abs_out_dir.path_join("w1_garment_bath_and_cards_parity.png")
+	)
+
+	# =========================================================================
+	# SHEET 2: W2 Alt HR2 Unified Hair Shaders, 4 Accent Streak Modes & Rotational Whip Physics
+	# =========================================================================
+	var w2_panels: Array[Image] = []
+	var hp: PrincessProfile = PrincessProfile.new()
+	hp.hair_scalp_id = &"scalp_wavy"
+	hp.hair_bangs_id = &"bangs_wavy"
+	hp.hair_back_id = &"back_wavy"
+	hp.hair_root_color = Color(0.36, 0.20, 0.12, 1.0)
+	hp.hair_tip_color = Color(0.88, 0.66, 0.36, 1.0)
+	hp.hair_trim_color = Color(0.88, 0.20, 0.44, 1.0)
+	hp.hair_accent_mode = 0
+	for sk_h: String in GarmentData.SLOT_KEYS:
+		hp.set_equipped_item(sk_h, &"")
+	hp.set_equipped_item("INNER_TOP", &"inner_03a_pastoral_offshoulder")
+	hp.set_equipped_item("BOTTOM", &"bottom_02b_boxpleat_laced_skort")
+
+	# W2 Panel 1: Alt HR2 Seamless Bangs/Scalp/Back Parity + Head-Space M-Ridge Crown Flecks (Mode 0: Off)
+	cc.set("profile", PrincessProfile.from_dict(hp.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_persona_section", 3, 0)
+	cc.call("set_camera_preset", "face")
+	cc.set("_turntable_yaw_deg", 196.0)
+	cc.set("_turntable_yaw_target", 196.0)
+	cc.call("snap_camera_immediate")
+	var img_w2_1: Image = await _capture_gate_vp(ui_vp, 12)
+	w2_panels.append(img_w2_1)
+
+	# W2 Panel 2: Accent Streaks Mode 1 — Ombre Tips (Rose-Crimson Gradient Tips)
+	hp.hair_accent_mode = 1
+	hp.hair_trim_color = Color(0.90, 0.18, 0.46, 1.0)
+	cc.set("profile", PrincessProfile.from_dict(hp.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("_sync_ui_from_profile")
+	cc.set("_turntable_yaw_deg", 206.0)
+	cc.set("_turntable_yaw_target", 206.0)
+	cc.call("snap_camera_immediate")
+	var img_w2_2: Image = await _capture_gate_vp(ui_vp, 12)
+	w2_panels.append(img_w2_2)
+
+	# W2 Panel 3: Accent Streaks Mode 2 — Inner Peekaboo (CUSTOM0.z Under-Layer Island Dye)
+	hp.hair_accent_mode = 2
+	hp.hair_trim_color = Color(0.24, 0.78, 0.94, 1.0)
+	cc.set("profile", PrincessProfile.from_dict(hp.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("_sync_ui_from_profile")
+	cc.set("_turntable_yaw_deg", 220.0)
+	cc.set("_turntable_yaw_target", 220.0)
+	cc.call("snap_camera_immediate")
+	var img_w2_3: Image = await _capture_gate_vp(ui_vp, 12)
+	w2_panels.append(img_w2_3)
+
+	# W2 Panel 4: Accent Streaks Mode 3 — Side Locks (CUSTOM0.w Temple/Cheek Framing Streaks)
+	hp.hair_accent_mode = 3
+	hp.hair_trim_color = Color(0.92, 0.24, 0.38, 1.0)
+	cc.set("profile", PrincessProfile.from_dict(hp.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("_sync_ui_from_profile")
+	cc.set("_turntable_yaw_deg", 190.0)
+	cc.set("_turntable_yaw_target", 190.0)
+	cc.call("snap_camera_immediate")
+	var img_w2_4: Image = await _capture_gate_vp(ui_vp, 12)
+	w2_panels.append(img_w2_4)
+
+	# W2 Panel 5: Turntable Rotational Whip & Clavicle-Shoulder Sliding (0 m/s Calm Wind + 5.2 rad/s Spin!)
+	hp.hair_scalp_id = &"scalp_straight"
+	hp.hair_bangs_id = &"bangs_straight"
+	hp.hair_back_id = &"back_straight"
+	hp.hair_accent_mode = 1
+	cc.set("profile", PrincessProfile.from_dict(hp.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("set_camera_preset", "torso")
+	cc.call("snap_camera_immediate")
+	var yaw_sim: float = 140.0
+	for _spin_f: int in range(22):
+		yaw_sim += rad_to_deg(5.2 * (1.0 / 60.0))
+		cc.set("_turntable_yaw_deg", yaw_sim)
+		cc.set("_turntable_yaw_target", yaw_sim)
+		if pc != null:
+			pc.rotation_degrees.y = yaw_sim
+		await process_frame
+	var img_w2_5: Image = await _capture_gate_vp(ui_vp, 2)
+	w2_panels.append(img_w2_5)
+
+	# W2 Panel 6: Royal Persona -> Hair UI ("Style 1: Refined Royal Glass" Accent Streaks 4-Pill Selector)
+	hp.hair_scalp_id = &"scalp_wavy"
+	hp.hair_bangs_id = &"bangs_wavy"
+	hp.hair_back_id = &"back_wavy"
+	hp.hair_accent_mode = 3
+	cc.set("profile", PrincessProfile.from_dict(hp.to_dict()))
+	cc.call("_apply_profile_to_princess", true)
+	cc.call("select_persona_section", 3, 0)
+	cc.set("_turntable_yaw_deg", 198.0)
+	cc.set("_turntable_yaw_target", 198.0)
+	if pc != null:
+		pc.rotation_degrees.y = 198.0
+	cc.call("snap_camera_immediate")
+	cc.call("_sync_ui_from_profile")
+	var img_w2_6: Image = await _capture_gate_vp(ui_vp, 14)
+	w2_panels.append(img_w2_6)
+
+	var w2_titles: PackedStringArray = [
+		"1. Alt HR2 Unified Bangs/Scalp/Back + Head-Space M-Ridge Crown Flecks",
+		"2. Accent Streaks [1: Ombre Tips] — Gradient Tip Dye via hair_trim_color",
+		"3. Accent Streaks [2: Peekaboo] — Connected-Island Under-Layer Dye",
+		"4. Accent Streaks [3: Side Locks] — Temple & Cheek-Framing Ribbon Dye",
+		"5. Turntable Spin Whip (5.2 rad/s, 0 Wind) + Clavicle-Shoulder Sliding",
+		"6. Royal Persona Hair UI: Style 1 Refined Glass 4-Pill Streak Selector",
+	]
+	await _save_titled_comparison_sheet(
+		w2_panels, w2_titles, 3, 2, 2880, 1140,
+		abs_out_dir.path_join("w2_hair_hr2_and_physics_parity.png")
+	)
+
+	cc.queue_free()
+	ui_vp.queue_free()
+	await process_frame
+	print("[visual_render_capture] Saved W1 & W2 parity verification sheets in %s" % abs_out_dir)

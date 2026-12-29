@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_sqxka"]
+
+[resource]
+script = ExtResource("1_sqxka")
+id = &"bottom_09b_belted_aline_micromini"
+display_name = "Belted A-Line Micro-Mini"
+slot = 3
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_09b_belted_aline_micromini.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_09b_belted_aline_micromini.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 3
+layer_tier = 3
+skirt_shell_radii = Vector4(0.1595, 0.192, 0.2148, 0.2266)
+rear_bustle_pad = 0.0903
+wind_flutter_strength = 0.36
+default_palette = PackedColorArray(0.14117648, 0.11764706, 0.17254902, 1, 0.5568628, 0.11764706, 0.25882354, 1, 0.9019608, 0.75686276, 0.3529412, 1)

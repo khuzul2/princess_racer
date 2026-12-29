@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_afoaw"]
+
+[resource]
+script = ExtResource("1_afoaw")
+id = &"mid_09a_underbust_leather_cincher"
+display_name = "Underbust Leather Cincher"
+slot = 1
+sort_order = 90
+scene_path = "res://assets/characters/garments/layer2_mid/mid_09a_underbust_leather_cincher.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_09a_underbust_leather_cincher.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+wind_flutter_strength = 0.04
+default_palette = PackedColorArray(0.16862746, 0.11372549, 0.14117648, 1, 0.36078432, 0.20392157, 0.25882354, 1, 0.9019608, 0.75686276, 0.3529412, 1)

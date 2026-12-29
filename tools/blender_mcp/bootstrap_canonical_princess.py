@@ -195,10 +195,12 @@ def parse_args():
         argv = argv[argv.index("--") + 1 :]
     else:
         argv = []
-    parser = argparse.ArgumentParser(description="Bootstrap Canonical Base Princess Rig")
-    parser.add_argument("--seed", required=True, help="Path to CC0 VRM seed")
-    parser.add_argument("--out-blend", required=True, help="Output base_princess_cage.blend")
-    parser.add_argument("--out-glb", required=True, help="Output base_princess.glb")
+    parser = argparse.ArgumentParser(description="Bootstrap Canonical Base Princess Rig & Standalone Animation Library")
+    parser.add_argument("--seed", default="assets/characters/princess_base/raw_seed/seed_vroid_v1.vrm", help="Path to CC0 VRM seed")
+    parser.add_argument("--out-blend", default="assets/characters/princess_base/base_princess_cage.blend", help="Output/Input base_princess_cage.blend")
+    parser.add_argument("--out-glb", default="assets/characters/princess_base/base_princess.glb", help="Output base_princess.glb")
+    parser.add_argument("--build-animations", action="store_true", help="Build standalone 22-clip 60 FPS princess_animations.glb from read-only base_princess_cage.blend")
+    parser.add_argument("--out-anim-glb", default="assets/characters/princess_base/princess_animations.glb", help="Output princess_animations.glb path")
     return parser.parse_args(argv)
 
 
@@ -2097,8 +2099,1614 @@ def verify_reimport_glb(glb_path):
     }
 
 
+# ---------------------------------------------------------------------------
+# V10 Phase 2 (Gate C) — Standalone 22-Clip 60 FPS Biomechanical & Combat
+# Animation Library Builder (READ-ONLY on base_princess_cage.blend; 0 bytes
+# touched on frozen base_princess.glb!)
+# ---------------------------------------------------------------------------
+
+def _sha256_of_file(path: str) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().upper()
+
+
+def _make_ortho_frame(ax1: Vector, ax2_hint: Vector) -> Matrix:
+    """Return 3x3 proper rotation Matrix with column 0 = ax1.normalized(), column 1 orthogonalized from ax2_hint."""
+    u = ax1.normalized()
+    v = ax2_hint - u * ax2_hint.dot(u)
+    if v.length < 1e-6:
+        fb = Vector((1.0, 0.0, 0.0)) if abs(u.x) < 0.8 else Vector((0.0, 1.0, 0.0))
+        v = fb - u * fb.dot(u)
+    v.normalize()
+    w = u.cross(v).normalized()
+    m = Matrix.Identity(3)
+    m[0][0], m[1][0], m[2][0] = u.x, u.y, u.z
+    m[0][1], m[1][1], m[2][1] = v.x, v.y, v.z
+    m[0][2], m[1][2], m[2][2] = w.x, w.y, w.z
+    return m
+
+
+def _make_weapon_frame(x_edge_aim: Vector, z_shaft_blade: Vector) -> Matrix:
+    """Return 3x3 proper rotation Matrix matching _measure_palm_weapon_socket: col 2 = z_shaft_blade, col 0 = x_edge_aim."""
+    z_ax = z_shaft_blade.normalized()
+    x_ax = x_edge_aim - z_ax * x_edge_aim.dot(z_ax)
+    if x_ax.length < 1e-6:
+        fb = Vector((0.0, 1.0, 0.0)) if abs(z_ax.y) < 0.8 else Vector((1.0, 0.0, 0.0))
+        x_ax = fb - z_ax * fb.dot(z_ax)
+    x_ax.normalize()
+    y_ax = z_ax.cross(x_ax).normalized()
+    x_ax = y_ax.cross(z_ax).normalized()
+    m = Matrix.Identity(3)
+    m[0][0], m[1][0], m[2][0] = x_ax.x, x_ax.y, x_ax.z
+    m[0][1], m[1][1], m[2][1] = y_ax.x, y_ax.y, y_ax.z
+    m[0][2], m[1][2], m[2][2] = z_ax.x, z_ax.y, z_ax.z
+    return m
+
+
+def _solve_2bone_ik_dirs(p_root: Vector, len1: float, len2: float, p_target: Vector, p_pole: Vector):
+    """Exact Law-of-Cosines 2-Bone IK returning (dir1, dir2, p_mid, hinge_axis)."""
+    to_t = p_target - p_root
+    raw_d = to_t.length
+    if raw_d < 1e-4:
+        to_t = Vector((0.0, 0.0, -1.0))
+        raw_d = 1e-4
+    dir_t = to_t / raw_d
+    min_d = abs(len1 - len2) + 0.005
+    max_d = (len1 + len2) - 0.004
+    d = max(min_d, min(max_d, raw_d))
+    cos_a = max(-1.0, min(1.0, (len1 * len1 + d * d - len2 * len2) / (2.0 * len1 * d)))
+    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+    to_p = p_pole - p_root
+    pole_perp = to_p - dir_t * to_p.dot(dir_t)
+    if pole_perp.length < 1e-5:
+        fb = Vector((0.0, 1.0, 0.0)) if abs(dir_t.y) < 0.85 else Vector((1.0, 0.0, 0.0))
+        pole_perp = fb - dir_t * fb.dot(dir_t)
+    pole_perp.normalize()
+    p_mid = p_root + (dir_t * cos_a + pole_perp * sin_a) * len1
+    dir1 = (p_mid - p_root).normalized()
+    dir2 = (p_target - p_mid).normalized()
+    hinge_ax = dir1.cross(pole_perp)
+    if hinge_ax.length < 1e-5:
+        hinge_ax = Vector((1.0, 0.0, 0.0))
+    else:
+        hinge_ax.normalize()
+    return dir1, dir2, p_mid, hinge_ax
+
+
+def _rot_axes(right_v: Vector, fwd_v: Vector, up_v: Vector, pitch_deg: float, roll_deg: float, yaw_deg: float) -> Matrix:
+    """Anatomical character-space 3x3 rotation: +pitch leans FORWARD around RIGHT? Check right-hand rule:
+    Wait: if RIGHT = +X, FWD = +Y, UP = +Z, then RIGHT.cross(FWD) = UP (+Z), UP.cross(RIGHT) = FWD (+Y),
+    so rotating UP (+Z) toward FWD (+Y) around RIGHT (+X) by angle theta: R_x(-theta) @ [0,0,1] = [0, sin(theta), cos(theta)]!
+    We compute explicitly via Quaternion(axis, angle) with exact dot-product sign check so +pitch ALWAYS tilts UP toward FWD,
+    +roll tilts UP toward RIGHT, and +yaw turns FWD toward LEFT!"""
+    from mathutils import Quaternion
+    # Verify exact sign so +pitch tilts UP -> FWD:
+    q_p_test = Quaternion(right_v, math.radians(10.0))
+    p_sgn = 1.0 if (q_p_test @ up_v).dot(fwd_v) > 0.0 else -1.0
+    q_r_test = Quaternion(fwd_v, math.radians(10.0))
+    r_sgn = 1.0 if (q_r_test @ up_v).dot(right_v) > 0.0 else -1.0
+    q_y_test = Quaternion(up_v, math.radians(10.0))
+    left_v = -right_v
+    y_sgn = 1.0 if (q_y_test @ fwd_v).dot(left_v) > 0.0 else -1.0
+
+    qp = Quaternion(right_v, math.radians(pitch_deg * p_sgn))
+    qr = Quaternion(fwd_v, math.radians(roll_deg * r_sgn))
+    qy = Quaternion(up_v, math.radians(yaw_deg * y_sgn))
+    return (qy @ qr @ qp).to_matrix()
+
+
+def _hermite01(t: float) -> float:
+    u = max(0.0, min(1.0, t))
+    return u * u * (3.0 - 2.0 * u)
+
+
+def build_princess_animations_glb(cage_blend_path: str, out_anim_glb: str, frozen_base_glb: str) -> None:
+    """
+    Authors all 22 60-FPS biomechanical locomotion, agility, and dismounted/mounted combat clips
+    in pure Armature world space (eliminating VRoid skewed-arm twist, enforcing 55% forearm supination
+    distribution, planted-foot G25 <= 1.5mm lock, and G19 negative stance foot velocity) and exports
+    standalone res://assets/characters/princess_base/princess_animations.glb.
+    """
+    from mathutils import Quaternion
+    from mathutils.bvhtree import BVHTree
+
+    assert os.path.isfile(cage_blend_path), f"Missing cage blend: {cage_blend_path}"
+    assert os.path.isfile(frozen_base_glb), f"Missing frozen base_princess.glb: {frozen_base_glb}"
+    sha_before = _sha256_of_file(frozen_base_glb)
+    EXPECTED_SHA = "C310044C27F52B6295A27B16997FAE0A93624811C4F38FF26E84CC82942C215B"
+    assert sha_before == EXPECTED_SHA, f"Pre-check failed: base_princess.glb SHA-256={sha_before} != {EXPECTED_SHA}"
+
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(cage_blend_path))
+    bpy.context.scene.render.fps = 60
+    bpy.context.scene.render.fps_base = 1.0
+
+    arm_obj = bpy.data.objects.get("PrincessArmature") or next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+    body_obj = bpy.data.objects.get("Princess_Body")
+    assert arm_obj is not None and body_obj is not None, "Missing PrincessArmature or Princess_Body in cage blend"
+
+    # Build torso clearance BVH in Armature local space so arm/hand targets never clip bodice/corset
+    arm_inv = arm_obj.matrix_world.inverted()
+    b_mw = arm_inv @ body_obj.matrix_world
+    t_verts = [b_mw @ v.co for v in body_obj.data.vertices]
+    t_tris = []
+    for poly in body_obj.data.polygons:
+        pv = poly.vertices
+        c = sum((t_verts[vi] for vi in pv), Vector()) / float(len(pv))
+        if 0.68 <= c.z <= 1.38 and abs(c.x) <= 0.185:
+            for k in range(1, len(pv) - 1):
+                t_tris.append((pv[0], pv[k], pv[k + 1]))
+    torso_bvh = BVHTree.FromPolygons(t_verts, t_tris) if t_tris else None
+
+    def push_outside_torso(pt: Vector, min_clear: float = 0.056) -> Vector:
+        if torso_bvh is None or pt.z < 0.70 or pt.z > 1.38:
+            return pt
+        loc, nrm, _, dist = torso_bvh.find_nearest(pt)
+        if loc is not None and nrm is not None and dist < 0.14:
+            out_n = Vector((nrm.x, nrm.y, 0.0))
+            if out_n.length < 1e-4:
+                out_n = Vector((pt.x, pt.y, 0.0))
+            if out_n.length > 1e-4:
+                out_n.normalize()
+                signed = (pt - loc).dot(out_n)
+                if signed < min_clear:
+                    return loc + out_n * min_clear + Vector((0.0, 0.0, pt.z - loc.z))
+        return pt
+
+    # Topological bone ordering + exact rest matrices
+    topo_bones = []
+    def _dfs_bone(b):
+        topo_bones.append(b.name)
+        for ch in b.children:
+            _dfs_bone(ch)
+    for rb in arm_obj.data.bones:
+        if rb.parent is None:
+            _dfs_bone(rb)
+
+    R_mat = {bn: arm_obj.data.bones[bn].matrix_local.copy() for bn in topo_bones}
+    R_rot = {bn: R_mat[bn].to_3x3() for bn in topo_bones}
+    H_pos = {bn: R_mat[bn].translation.copy() for bn in topo_bones}
+    parent_map = {bn: (arm_obj.data.bones[bn].parent.name if arm_obj.data.bones[bn].parent else None) for bn in topo_bones}
+    rel_rest = {}
+    for bn in topo_bones:
+        pn = parent_map[bn]
+        rel_rest[bn] = (R_mat[pn].inverted() @ R_mat[bn]) if pn else R_mat[bn].copy()
+
+    fwd_y = 1.0 if H_pos["LeftToes"].y > H_pos["LeftFoot"].y else -1.0
+    left_x = -1.0 if H_pos["LeftUpperArm"].x < 0.0 else 1.0
+    FWD = Vector((0.0, fwd_y, 0.0))
+    UP = Vector((0.0, 0.0, 1.0))
+    LEFT = Vector((left_x, 0.0, 0.0))
+    RIGHT = -LEFT
+
+    thigh_len = (H_pos["LeftLowerLeg"] - H_pos["LeftUpperLeg"]).length
+    shin_len = (H_pos["LeftFoot"] - H_pos["LeftLowerLeg"]).length
+    ankle_rest_z = H_pos["LeftFoot"].z
+    hip_stance_x = abs(H_pos["LeftUpperLeg"].x)
+    uarm_len = (H_pos["LeftLowerArm"] - H_pos["LeftUpperArm"]).length
+    larm_len = (H_pos["LeftHand"] - H_pos["LeftLowerArm"]).length
+
+    # Rest anatomical frames for legs, arms, and weapon hands (100% skew-proof!)
+    leg_u_rest_f = {}
+    leg_l_rest_f = {}
+    arm_u_rest_f = {}
+    arm_l_rest_f = {}
+    hand_w_rest_f = {}
+    finger_curl_sign = {}
+
+    for side_name, s_vec in (("Left", LEFT), ("Right", RIGHT)):
+        du_leg = (H_pos[f"{side_name}LowerLeg"] - H_pos[f"{side_name}UpperLeg"]).normalized()
+        dl_leg = (H_pos[f"{side_name}Foot"] - H_pos[f"{side_name}LowerLeg"]).normalized()
+        leg_hinge = du_leg.cross(FWD).normalized()
+        leg_u_rest_f[side_name] = _make_ortho_frame(du_leg, leg_hinge)
+        leg_l_rest_f[side_name] = _make_ortho_frame(dl_leg, leg_hinge)
+
+        du_arm = (H_pos[f"{side_name}LowerArm"] - H_pos[f"{side_name}UpperArm"]).normalized()
+        dl_arm = (H_pos[f"{side_name}Hand"] - H_pos[f"{side_name}LowerArm"]).normalized()
+        arm_pole_rest = (-FWD * 0.75 - UP * 0.50 + s_vec * 0.35).normalized()
+        arm_hinge = du_arm.cross(arm_pole_rest - du_arm * arm_pole_rest.dot(du_arm)).normalized()
+        arm_u_rest_f[side_name] = _make_ortho_frame(du_arm, arm_hinge)
+
+        v_along = (H_pos[f"{side_name}MiddleProximal"] - H_pos[f"{side_name}Hand"]).normalized()
+        v_radial = (H_pos[f"{side_name}IndexProximal"] - H_pos[f"{side_name}LittleProximal"]).normalized()
+        hand_w_rest_f[side_name] = _make_weapon_frame(v_along, v_radial)
+        arm_l_rest_f[side_name] = _make_ortho_frame(dl_arm, v_radial)
+
+        # Auto-detect finger inward palmar flexion sign around local Z (same proven formula as Gate B!)
+        mp_bn = f"{side_name}MiddleProximal"
+        md_bn = f"{side_name}MiddleDistal"
+        b_mp = R_rot[mp_bn]
+        d_f = H_pos[md_bn] - H_pos[mp_bn]
+        local_df = b_mp.inverted() @ d_f
+        pos_z = (b_mp @ (Euler((0.0, 0.0, math.radians(45.0)), "XYZ").to_matrix() @ local_df)).z
+        neg_z = (b_mp @ (Euler((0.0, 0.0, math.radians(-45.0)), "XYZ").to_matrix() @ local_df)).z
+        finger_curl_sign[side_name] = 1.0 if pos_z < neg_z else -1.0
+
+    def solve_full_pose(spec: dict) -> tuple:
+        """
+        Given a clean high-level world-space biomechanical keyframe `spec`, returns:
+          (local_quats: dict[bn -> Quaternion], hips_local_loc: Vector, posed_world_mat: dict[bn -> Matrix4])
+        """
+        W_rot = {bn: Matrix.Identity(3) for bn in topo_bones}
+        hips_ws = H_pos["Hips"] + spec.get("hips_offset", Vector((0.0, 0.0, 0.0)))
+
+        # 1. Pelvis & 4-segment anatomical spine distribution
+        hp_p, hp_r, hp_y = spec.get("hips_pry", (0.0, 0.0, 0.0))
+        W_hips = _rot_axes(RIGHT, FWD, UP, hp_p, hp_r, hp_y)
+        if "hips_extra_rot" in spec:
+            W_hips = spec["hips_extra_rot"] @ W_hips
+        W_rot["Hips"] = W_hips
+
+        sp_p, sp_r, sp_y = spec.get("torso_pry", (0.0, 0.0, 0.0))
+        # Distribute torso lean & twist smoothly across Spine (30%), Chest (38%), UpperChest (32%)
+        W_spine = _rot_axes(RIGHT, FWD, UP, hp_p + sp_p * 0.30, hp_r * 0.65 + sp_r * 0.30, hp_y * 0.55 + sp_y * 0.30)
+        W_chest = _rot_axes(RIGHT, FWD, UP, hp_p + sp_p * 0.68, hp_r * 0.35 + sp_r * 0.68, hp_y * 0.20 + sp_y * 0.68)
+        W_uchest = _rot_axes(RIGHT, FWD, UP, hp_p + sp_p * 1.00, sp_r * 1.00, sp_y * 1.00)
+        if "hips_extra_rot" in spec:
+            ex = spec["hips_extra_rot"]
+            W_spine = ex @ W_spine
+            W_chest = ex @ W_chest
+            W_uchest = ex @ W_uchest
+        W_rot["Spine"] = W_spine
+        W_rot["Chest"] = W_chest
+        W_rot["UpperChest"] = W_uchest
+
+        hd_p, hd_r, hd_y = spec.get("head_pry", (0.0, 0.0, 0.0))
+        # Horizon-stabilized Neck (45% blend from UpperChest -> Head, or explicit neck_pry_override for tight tucked rolls!) & Head
+        if "neck_pry_override" in spec:
+            nk_p, nk_r, nk_y = spec["neck_pry_override"]
+        else:
+            nk_p = (hp_p + sp_p) * 0.45 + hd_p * 0.55
+            nk_r = sp_r * 0.45 + hd_r * 0.55
+            nk_y = sp_y * 0.45 + hd_y * 0.55
+        W_neck = _rot_axes(RIGHT, FWD, UP, nk_p, nk_r, nk_y)
+        W_head = _rot_axes(RIGHT, FWD, UP, hd_p, hd_r, hd_y)
+        if "hips_extra_rot" in spec:
+            ex = spec["hips_extra_rot"]
+            W_neck = ex @ W_neck
+            W_head = ex @ W_head
+        W_rot["Neck"] = W_neck
+        W_rot["Head"] = W_head
+
+        # Forward-propagate Hips -> Spine -> Chest -> UpperChest -> Shoulders & Hip sockets first!
+        P_mat = {}
+        local_q = {}
+        hips_loc = Vector((0.0, 0.0, 0.0))
+
+        def _commit_bone(bn: str, custom_B: Matrix = None, is_hips: bool = False):
+            pn = parent_map[bn]
+            M0 = (P_mat[pn] @ rel_rest[bn]) if pn else rel_rest[bn].copy()
+            B_des = custom_B if custom_B is not None else (W_rot[bn] @ R_rot[bn])
+            q_loc = (M0.to_3x3().inverted() @ B_des).to_quaternion().normalized()
+            local_q[bn] = q_loc
+            if is_hips:
+                nonlocal hips_loc
+                hips_loc = M0.to_3x3().inverted() @ (hips_ws - M0.translation)
+                P_mat[bn] = Matrix.Translation(hips_ws) @ B_des.to_4x4()
+            else:
+                P_mat[bn] = Matrix.Translation(M0.translation) @ B_des.to_4x4()
+
+        _commit_bone("Hips", is_hips=True)
+        for t_bn in ("Spine", "Chest", "UpperChest", "Neck", "Head", "Eye_L", "Eye_R", "Jaw"):
+            if t_bn in R_mat:
+                if t_bn in ("Eye_L", "Eye_R", "Jaw"):
+                    W_rot[t_bn] = W_rot["Head"]
+                _commit_bone(t_bn)
+
+        # 2. Solve Left & Right Legs via World-Space 2-Bone IK + Foot/Toes Pitch
+        for side_name, s_vec, k_pre in (("Left", LEFT, "l"), ("Right", RIGHT, "r")):
+            ul_bn = f"{side_name}UpperLeg"
+            ll_bn = f"{side_name}LowerLeg"
+            ft_bn = f"{side_name}Foot"
+            to_bn = f"{side_name}Toes"
+            p_hip = (P_mat["Hips"] @ rel_rest[ul_bn]).translation
+
+            ank_ws = spec.get(f"{k_pre}_ankle_ws", Vector((H_pos[ft_bn].x, H_pos[ft_bn].y, ankle_rest_z)))
+            knee_pole = spec.get(
+                f"{k_pre}_knee_pole_ws",
+                p_hip.lerp(ank_ws, 0.50) + (W_hips @ (FWD * 0.48 + s_vec * 0.045)),
+            )
+            d1, d2, _, leg_h_ax = _solve_2bone_ik_dirs(p_hip, thigh_len, shin_len, ank_ws, knee_pole)
+            # Ensure knee hinge normal matches rest sign (+RIGHT/+LEFT) so thigh never flips 180 deg!
+            ref_h = W_hips @ (du_leg_h := leg_u_rest_f[side_name].col[1].copy())
+            if leg_h_ax.dot(ref_h) < 0.0:
+                leg_h_ax = -leg_h_ax
+            F_ul = _make_ortho_frame(d1, leg_h_ax)
+            F_ll = _make_ortho_frame(d2, leg_h_ax)
+            _commit_bone(ul_bn, custom_B=(F_ul @ leg_u_rest_f[side_name].inverted() @ R_rot[ul_bn]))
+            _commit_bone(ll_bn, custom_B=(F_ll @ leg_l_rest_f[side_name].inverted() @ R_rot[ll_bn]))
+
+            ft_p, ft_r, ft_y = spec.get(f"{k_pre}_foot_pry", (0.0, 0.0, 0.0))
+            W_ft = _rot_axes(RIGHT, FWD, UP, ft_p, ft_r, ft_y)
+            if "hips_extra_rot" in spec:
+                W_ft = spec["hips_extra_rot"] @ W_ft
+            _commit_bone(ft_bn, custom_B=(W_ft @ R_rot[ft_bn]))
+
+            toe_bend = spec.get(f"{k_pre}_toe_pitch", 0.0)
+            W_toe = _rot_axes(RIGHT, FWD, UP, ft_p + toe_bend, ft_r, ft_y)
+            if "hips_extra_rot" in spec:
+                W_toe = spec["hips_extra_rot"] @ W_toe
+            _commit_bone(to_bn, custom_B=(W_toe @ R_rot[to_bn]))
+
+        # 3. Solve Shoulders (16% natural scapular rhythm), UpperArm/LowerArm 2-Bone IK (55% forearm supination!), Hand & Fingers
+        for side_name, s_vec, k_pre in (("Left", LEFT, "l"), ("Right", RIGHT, "r")):
+            sh_bn = f"{side_name}Shoulder"
+            ua_bn = f"{side_name}UpperArm"
+            la_bn = f"{side_name}LowerArm"
+            hd_bn = f"{side_name}Hand"
+
+            p_sh_base = (P_mat["UpperChest"] @ rel_rest[sh_bn]).translation
+            raw_hand_ws = spec.get(
+                f"{k_pre}_hand_ws",
+                p_sh_base + s_vec * 0.14 - UP * 0.46 + FWD * 0.06,
+            )
+            if spec.get("enforce_torso_clear", True):
+                hand_ws = push_outside_torso(raw_hand_ws, 0.058)
+            else:
+                hand_ws = raw_hand_ws
+
+            # Subtle 5% scapular micro-rhythm so poet puff-sleeve shoulder seams stay 100% watertight with UpperChest yoke!
+            to_h = (hand_ws - p_sh_base)
+            sh_elev = max(-3.0, min(5.5, math.degrees(math.atan2(to_h.z + 0.25, max(0.15, abs(to_h.x) + abs(to_h.y)))) * 0.06))
+            sh_prot = max(-3.5, min(4.5, (to_h.dot(FWD)) * 6.5))
+            sgn_lr = 1.0 if side_name == "Left" else -1.0
+            W_sh = W_uchest @ _rot_axes(RIGHT, FWD, UP, 0.0, -sgn_lr * sh_elev, -sgn_lr * sh_prot)
+            _commit_bone(sh_bn, custom_B=(W_sh @ R_rot[sh_bn]))
+
+            p_ua = (P_mat[sh_bn] @ rel_rest[ua_bn]).translation
+            default_elb_pole = p_ua + (W_uchest @ (-FWD * 0.44 - UP * 0.34 + s_vec * 0.30))
+            elb_pole = spec.get(f"{k_pre}_elbow_pole_ws", default_elb_pole)
+            if spec.get("enforce_torso_clear", True):
+                elb_pole = push_outside_torso(elb_pole, 0.062)
+
+            d_ua, d_la, _, arm_h_ax = _solve_2bone_ik_dirs(p_ua, uarm_len, larm_len, hand_ws, elb_pole)
+            ref_ah = W_uchest @ arm_u_rest_f[side_name].col[1].copy()
+            if arm_h_ax.dot(ref_ah) < 0.0:
+                arm_h_ax = -arm_h_ax
+            F_ua = _make_ortho_frame(d_ua, arm_h_ax)
+            _commit_bone(ua_bn, custom_B=(F_ua @ arm_u_rest_f[side_name].inverted() @ R_rot[ua_bn]))
+
+            # Hand weapon/anatomical frame:
+            # Default natural sagittal hand: v_along (+X_w) follows forearm d_la; v_radial (+Z_w thumb/index side) points UP-forward!
+            if f"{k_pre}_weapon_xz" in spec:
+                wx, wz = spec[f"{k_pre}_weapon_xz"]
+                F_hw = _make_weapon_frame(wx, wz)
+            else:
+                # Natural relaxed running/idle hand with AAA wrist follow-through lag (successive breaking of joints!)
+                medial_in = -(W_uchest @ s_vec)  # Palm faces inward toward body sagittal midline!
+                rad_up = medial_in.cross(d_la) if side_name == "Right" else d_la.cross(medial_in)
+                if rad_up.dot(W_uchest @ UP) < 0.0:
+                    rad_up = -rad_up
+                w_lag_deg = float(spec.get(f"{k_pre}_wrist_lag_deg", 0.0))
+                if abs(w_lag_deg) > 0.05:
+                    q_wlag = Quaternion(medial_in.normalized(), math.radians(w_lag_deg * (1.0 if side_name == "Left" else -1.0)))
+                    d_hand = (q_wlag.to_matrix() @ d_la).normalized()
+                    rad_h = (q_wlag.to_matrix() @ rad_up).normalized()
+                    F_hw = _make_weapon_frame(d_hand, rad_h)
+                else:
+                    F_hw = _make_weapon_frame(d_la, rad_up)
+
+            # Distribute 55% of wrist radial/supination twist smoothly along LowerArm so wrist NEVER candy-wrappers!
+            hand_rad_ws = F_hw.col[2].copy()
+            elbow_rad_ws = (F_ua @ arm_u_rest_f[side_name].inverted() @ arm_l_rest_f[side_name]).col[1].copy()
+            blended_la_rad = (elbow_rad_ws * 0.45 + hand_rad_ws * 0.55)
+            if blended_la_rad.length < 1e-4:
+                blended_la_rad = hand_rad_ws
+            F_la = _make_ortho_frame(d_la, blended_la_rad)
+            _commit_bone(la_bn, custom_B=(F_la @ arm_l_rest_f[side_name].inverted() @ R_rot[la_bn]))
+            _commit_bone(hd_bn, custom_B=(F_hw @ hand_w_rest_f[side_name].inverted() @ R_rot[hd_bn]))
+
+            # Fingers: smooth anatomical curl (cascade on unarmed; firm grip on weapons)
+            grip_k = float(spec.get(f"{k_pre}_grip", 0.30))
+            csgn = finger_curl_sign[side_name]
+            B_hd_posed = P_mat[hd_bn].to_3x3() @ R_rot[hd_bn].inverted()
+            f_cascade = {"Index": 0.86, "Middle": 0.96, "Ring": 1.04, "Little": 1.12}
+            for f_grp in ("Index", "Middle", "Ring", "Little"):
+                cas = 1.0 if grip_k > 0.72 else f_cascade[f_grp]
+                for seg_n, base_deg in (("Proximal", 52.0), ("Intermediate", 64.0), ("Distal", 40.0)):
+                    fbn = f"{side_name}{f_grp}{seg_n}"
+                    if fbn in R_mat:
+                        pn_f = parent_map[fbn]
+                        M0_f = P_mat[pn_f] @ rel_rest[fbn]
+                        cq = Quaternion(Vector((0.0, 0.0, 1.0)), math.radians(csgn * base_deg * grip_k * cas))
+                        local_q[fbn] = cq
+                        B_f = M0_f.to_3x3() @ cq.to_matrix()
+                        P_mat[fbn] = Matrix.Translation(M0_f.translation) @ B_f.to_4x4()
+
+            for t_seg, t_deg in (("Metacarpal", 14.0), ("Proximal", 24.0), ("Intermediate", 26.0), ("Distal", 20.0)):
+                tbn = f"{side_name}Thumb{t_seg}"
+                if tbn in R_mat:
+                    pn_t = parent_map[tbn]
+                    M0_t = P_mat[pn_t] @ rel_rest[tbn]
+                    tq = Quaternion(Vector((0.0, 1.0, 0.0)), math.radians(-csgn * t_deg * grip_k))
+                    local_q[tbn] = tq
+                    B_t = M0_t.to_3x3() @ tq.to_matrix()
+                    P_mat[tbn] = Matrix.Translation(M0_t.translation) @ B_t.to_4x4()
+
+        # 4. Remaining Cloth Cage bones stay at clean rest identity (driven dynamically by GPU Planar-DAT cloth at runtime!)
+        for bn in topo_bones:
+            if bn not in P_mat:
+                pn = parent_map[bn]
+                M0_c = (P_mat[pn] @ rel_rest[bn]) if pn else rel_rest[bn].copy()
+                local_q[bn] = Quaternion((1.0, 0.0, 0.0, 0.0))
+                P_mat[bn] = M0_c
+
+        return local_q, hips_loc, P_mat
+
+    # -----------------------------------------------------------------------
+    # Public-Domain CMU Mocap BVH Kinematics Extractor (120 Hz Optical Mocap)
+    # Extracts normalized real-human stride-phase curves (weight-acceptance stance knee cushion,
+    # Trendelenburg lateral CoM transfer, pelvic obliquity, chest counter-rotation & arm phase lag)
+    # from assets/characters/princess_base/raw_seed/mocap_bvh/*.bvh!
+    # -----------------------------------------------------------------------
+    def _parse_bvh_mocap_cycle(bvh_path: str, n_bins: int = 64) -> dict:
+        if not os.path.isfile(bvh_path):
+            return {}
+        lines = open(bvh_path, "r", encoding="utf-8", errors="ignore").read().splitlines()
+        mi = lines.index("MOTION")
+        joints = []
+        stack = []
+        ch_cursor = 0
+        for raw_l in lines[:mi]:
+            s = raw_l.strip()
+            if s.startswith(("ROOT ", "JOINT ")):
+                jname = s.split()[1]
+                parent_idx = stack[-1] if stack else -1
+                j_idx = len(joints)
+                joints.append({"name": jname, "parent": parent_idx, "offset": Vector((0.0, 0.0, 0.0)), "channels": [], "ch0": ch_cursor})
+                stack.append(j_idx)
+            elif s.startswith("End Site"):
+                stack.append(-2)
+            elif s.startswith("OFFSET ") and stack and stack[-1] >= 0:
+                ps = s.split()
+                joints[stack[-1]]["offset"] = Vector((float(ps[1]), float(ps[2]), float(ps[3])))
+            elif s.startswith("CHANNELS ") and stack and stack[-1] >= 0:
+                ps = s.split()
+                nc = int(ps[1])
+                joints[stack[-1]]["channels"] = ps[2:2 + nc]
+                joints[stack[-1]]["ch0"] = ch_cursor
+                ch_cursor += nc
+            elif s == "}":
+                if stack:
+                    stack.pop()
+
+        frames_data = []
+        for raw_f in lines[mi + 3:]:
+            st = raw_f.strip()
+            if not st:
+                continue
+            vals = [float(x) for x in st.split()]
+            if len(vals) >= ch_cursor:
+                frames_data.append(vals)
+        if len(frames_data) < 40:
+            return {}
+
+        j_by_name = {j["name"]: idx for idx, j in enumerate(joints)}
+        if not all(k in j_by_name for k in ("Hips", "LeftAnkle", "RightAnkle", "LeftWrist", "RightWrist")):
+            return {}
+
+        # Measure BVH skeleton leg height to convert CMU inch-ish units cleanly to meters (target hip height ~ 0.85 m)
+        hip_h_raw = abs(joints[j_by_name["LeftHip"]]["offset"].y) + abs(joints[j_by_name["LeftKnee"]]["offset"].y) + abs(joints[j_by_name["LeftAnkle"]]["offset"].y)
+        unit_scale = 0.85 / max(1.0, hip_h_raw)
+
+        def _fk_frame(vals):
+            pos_w = [Vector((0.0, 0.0, 0.0))] * len(joints)
+            rot_w = [Matrix.Identity(3)] * len(joints)
+            for idx, j in enumerate(joints):
+                c0 = j["ch0"]
+                loc = j["offset"].copy()
+                R = Matrix.Identity(3)
+                for k, ch in enumerate(j["channels"]):
+                    v = vals[c0 + k]
+                    if ch == "Xposition":
+                        loc.x = v
+                    elif ch == "Yposition":
+                        loc.y = v
+                    elif ch == "Zposition":
+                        loc.z = v
+                    elif ch == "Xrotation":
+                        R = R @ Matrix.Rotation(math.radians(v), 3, "X")
+                    elif ch == "Yrotation":
+                        R = R @ Matrix.Rotation(math.radians(v), 3, "Y")
+                    elif ch == "Zrotation":
+                        R = R @ Matrix.Rotation(math.radians(v), 3, "Z")
+                pi = j["parent"]
+                if pi < 0:
+                    pos_w[idx] = loc
+                    rot_w[idx] = R
+                else:
+                    pos_w[idx] = pos_w[pi] + (rot_w[pi] @ loc)
+                    rot_w[idx] = rot_w[pi] @ R
+            return pos_w, rot_w
+
+        # Evaluate mid-clip frames to find 1 crisp left-foot-strike -> next-left-foot-strike steady-state stride cycle!
+        f_lo = max(3, int(len(frames_data) * 0.04))
+        f_hi = min(len(frames_data) - 3, int(len(frames_data) * 0.96))
+        la_fwd_rel = []
+        hips_ys = []
+        hips_xs = []
+        la_ys = []
+        lh_fwds = []
+        rh_fwds = []
+        hips_rolls = []
+        hips_yaws = []
+        chest_yaws = []
+
+        # Determine dominant horizontal travel direction in XZ plane (CMU BVH is Y-up)
+        p_start, _ = _fk_frame(frames_data[f_lo])
+        p_end, _ = _fk_frame(frames_data[f_hi - 1])
+        travel_xz = Vector((p_end[0].x - p_start[0].x, 0.0, p_end[0].z - p_start[0].z))
+        if travel_xz.length < 1e-3:
+            travel_xz = Vector((0.0, 0.0, 1.0))
+        fwd_bvh = travel_xz.normalized()
+        right_bvh = Vector((0.0, 1.0, 0.0)).cross(fwd_bvh).normalized()
+
+        i_la = j_by_name["LeftAnkle"]
+        i_lw = j_by_name["LeftWrist"]
+        i_rw = j_by_name["RightWrist"]
+        i_ch = j_by_name.get("Chest2", j_by_name.get("Chest", 0))
+
+        for fi in range(f_lo, f_hi):
+            pw, rw = _fk_frame(frames_data[fi])
+            hp = pw[0]
+            la_rel = pw[i_la] - hp
+            lw_rel = pw[i_lw] - hp
+            rw_rel = pw[i_rw] - hp
+            la_fwd_rel.append(la_rel.dot(fwd_bvh) * unit_scale)
+            la_ys.append(pw[i_la].y * unit_scale)
+            hips_ys.append(hp.y * unit_scale)
+            hips_xs.append(hp.dot(right_bvh) * unit_scale)
+            lh_fwds.append(lw_rel.dot(fwd_bvh) * unit_scale)
+            rh_fwds.append(rw_rel.dot(fwd_bvh) * unit_scale)
+            # Extract pelvic obliquity (roll) & yaw relative to travel frame
+            hx = rw[0] @ Vector((1.0, 0.0, 0.0))
+            cx = rw[i_ch] @ Vector((1.0, 0.0, 0.0))
+            hips_rolls.append(math.degrees(math.asin(max(-1.0, min(1.0, hx.y)))))
+            hips_yaws.append(math.degrees(math.atan2(hx.dot(fwd_bvh), max(1e-4, abs(hx.dot(right_bvh))))))
+            chest_yaws.append(math.degrees(math.atan2(cx.dot(fwd_bvh), max(1e-4, abs(cx.dot(right_bvh))))))
+
+        # Detect local maxima of LeftAnkle forward reach (= Left Foot Strike!) separated by >= 22 frames (120 Hz)
+        peaks = []
+        for k in range(2, len(la_fwd_rel) - 2):
+            if la_fwd_rel[k] > 0.10 and la_fwd_rel[k] == max(la_fwd_rel[k - 2:k + 3]):
+                if not peaks or (k - peaks[-1]) >= 22:
+                    peaks.append(k)
+        if len(peaks) < 2:
+            return {}
+        # Pick the cleanest mid-clip stride pair
+        pi_mid = max(0, (len(peaks) - 2) // 2)
+        a_k, b_k = peaks[pi_mid], peaks[pi_mid + 1]
+        span_k = b_k - a_k
+        if span_k < 22 or span_k > 190:
+            return {}
+
+        def _resample_cyclic(arr, mean_zero: bool = True):
+            raw = []
+            for bi in range(n_bins):
+                fk = a_k + (bi / float(n_bins)) * span_k
+                i0 = int(math.floor(fk))
+                i1 = min(len(arr) - 1, i0 + 1)
+                fr = fk - i0
+                raw.append(arr[i0] * (1.0 - fr) + arr[i1] * fr)
+            # Linear detrend so start == end smoothly for seamless cyclic looping!
+            drift = raw[-1] - raw[0]
+            out = [raw[i] - drift * (i / float(n_bins)) for i in range(n_bins)]
+            if mean_zero:
+                m = sum(out) / float(n_bins)
+                out = [v - m for v in out]
+            return out
+
+        def _normalize_curve(arr):
+            pk = max(1e-4, max(abs(v) for v in arr))
+            return [v / pk for v in arr]
+
+        return {
+            "cycle_sec": span_k / 120.0,
+            "bob_z_norm": _normalize_curve(_resample_cyclic(hips_ys, True)),
+            "lat_sway_norm": _normalize_curve(_resample_cyclic(hips_xs, True)),
+            "hips_roll_norm": _normalize_curve(_resample_cyclic(hips_rolls, True)),
+            "hips_yaw_norm": _normalize_curve(_resample_cyclic(hips_yaws, True)),
+            "chest_yaw_norm": _normalize_curve(_resample_cyclic(chest_yaws, True)),
+            "lh_fwd_norm": _normalize_curve(_resample_cyclic(lh_fwds, True)),
+            "rh_fwd_norm": _normalize_curve(_resample_cyclic(rh_fwds, True)),
+        }
+
+    def _sample_cyc_lut(lut: list, u: float, fallback: float) -> float:
+        if not lut:
+            return fallback
+        n = len(lut)
+        x = (u % 1.0) * n
+        i0 = int(math.floor(x)) % n
+        i1 = (i0 + 1) % n
+        fr = x - math.floor(x)
+        return lut[i0] * (1.0 - fr) + lut[i1] * fr
+
+    mocap_dir = os.path.join(os.path.dirname(os.path.abspath(cage_blend_path)), "raw_seed", "mocap_bvh")
+    cmu_walk = _parse_bvh_mocap_cycle(os.path.join(mocap_dir, "cmu_02_01_walk.bvh"))
+    cmu_run = _parse_bvh_mocap_cycle(os.path.join(mocap_dir, "cmu_02_03_run.bvh"))
+    cmu_sprint = _parse_bvh_mocap_cycle(os.path.join(mocap_dir, "cmu_09_01_sprint.bvh"))
+    print(f"[CMU-Mocap] Loaded Public-Domain 120Hz BVH cycles: walk={bool(cmu_walk)}, run={bool(cmu_run)}, sprint={bool(cmu_sprint)}")
+
+    # -----------------------------------------------------------------------
+    # Biomechanical Gait Trajectory Helper (Walk / Run / Sprint)
+    # Guarantees Gate G19: dy_ankle/dt < 0 strictly across ground stance [0..u_st]
+    # and dy_ankle/dt > 0 across aerial recovery swing [u_st..1.0]!
+    # -----------------------------------------------------------------------
+    def _sample_gait_limb(u_raw: float, u_stance: float, fwd_reach: float, aft_push: float,
+                          swing_lift_z: float, stance_heel_rise: float, lat_x: float, side_vec: Vector):
+        u = u_raw % 1.0
+        if u < u_stance:
+            # Ground Stance: strictly monotonic backward sweep from +fwd_reach -> -aft_push!
+            ts = u / u_stance
+            s_prog = 0.88 * ts + 0.12 * (ts * ts * (3.0 - 2.0 * ts))
+            y_off = fwd_reach + (-aft_push - fwd_reach) * s_prog
+            # Heel-strike cushion -> flat midstance -> progressive ball-of-foot push-off (58..100%)
+            push_t = _hermite01((ts - 0.56) / 0.44) if ts > 0.56 else 0.0
+            z_ank = ankle_rest_z + stance_heel_rise * push_t
+            if ts < 0.18:
+                fp = 15.0 * (1.0 - _hermite01(ts / 0.18))
+                tp = 0.0
+            elif ts < 0.56:
+                fp = 0.0
+                tp = 0.0
+            else:
+                fp = -28.0 * push_t
+                tp = 26.0 * push_t
+        else:
+            # Aerial Swing: smooth forward sweep from -aft_push -> +fwd_reach with athletic hamstring heel-fold!
+            tw = (u - u_stance) / (1.0 - u_stance)
+            y_off = -aft_push + (fwd_reach - (-aft_push)) * _hermite01(tw)
+            lift_bell = (math.sin(tw * math.pi) ** 1.12) * (1.0 + 0.30 * math.sin((1.0 - tw) * math.pi * 0.5))
+            z_ank = ankle_rest_z + swing_lift_z * min(1.0, lift_bell)
+            fp = -28.0 * (1.0 - _hermite01(min(1.0, tw / 0.40))) + 15.0 * _hermite01(max(0.0, (tw - 0.56) / 0.44))
+            tp = 0.0
+
+        ank_pos = side_vec * lat_x + FWD * y_off + UP * z_ank
+        return ank_pos, fp, tp
+
+    # -----------------------------------------------------------------------
+    # 24-Clip Frame Evaluators (t in [0.0 .. 1.0])
+    # -----------------------------------------------------------------------
+    sh_z = H_pos["LeftUpperArm"].z
+    hip_z = H_pos["Hips"].z
+
+    def eval_clip_spec(clip_name: str, t: float) -> dict:
+        ph = 2.0 * math.pi * t
+        s = math.sin(ph)
+        c = math.cos(ph)
+
+        # 1. IDLE POISE (2.00 s cyclic — G25: 0.000 mm planted feet, <= 1.0 mm Hips Z, soft organic breathing!)
+        if clip_name == "anim_idle_poise":
+            breath = math.sin(ph)
+            breath_lag = math.sin(ph - 0.45)
+            return {
+                "hips_offset": RIGHT * (0.004 * math.sin(ph)) + UP * (-0.005),
+                "hips_pry": (0.8, 1.5, -3.2),
+                "torso_pry": (1.2 + 1.5 * breath, -1.2, 3.2 + 0.9 * math.cos(ph)),
+                "head_pry": (-0.7 * breath_lag, 0.8 * math.sin(ph - 0.3), 1.6 * math.cos(ph - 0.3)),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.012) + FWD * 0.018 + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.014) - FWD * 0.016 + UP * ankle_rest_z,
+                "l_foot_pry": (0.0, 0.0, 5.0),
+                "r_foot_pry": (0.0, 0.0, -6.0),
+                "l_hand_ws": LEFT * (0.205 + 0.005 * breath_lag) + FWD * 0.055 + UP * (hip_z - 0.035 + 0.006 * breath_lag),
+                "r_hand_ws": RIGHT * (0.205 + 0.005 * breath_lag) + FWD * 0.045 + UP * (hip_z - 0.040 + 0.006 * breath_lag),
+                "l_wrist_lag_deg": 4.0 * math.cos(ph - 0.5),
+                "r_wrist_lag_deg": -4.0 * math.cos(ph - 0.5),
+                "l_grip": 0.28,
+                "r_grip": 0.28,
+            }
+
+        # 2. WALK (1.00 s cyclic @ 2.0 m/s — CMU 02_01 Mocap + 18-deg Weight-Acceptance Stance Knee Cushion + Traveling Wrist Lag!)
+        if clip_name == "anim_walk":
+            l_ank, l_fp, l_tp = _sample_gait_limb(t, 0.60, 0.30, 0.28, 0.135, 0.060, hip_stance_x - 0.004, LEFT)
+            r_ank, r_fp, r_tp = _sample_gait_limb(t + 0.5, 0.60, 0.30, 0.28, 0.135, 0.060, hip_stance_x - 0.004, RIGHT)
+            # Double-peak stance knee shock-absorption: CoM cushions DOWN right at loading response (t~0.11 & 0.61 -> 18 deg knee flex!)
+            # Blended 55% real CMU 02_01 BVH vertical curve + 45% analytical loading-response harmonic (never locking into straight peg-leg!)
+            mocap_bob = _sample_cyc_lut(cmu_walk.get("bob_z_norm", []), t, -math.cos(2.0 * ph - 0.55))
+            cushion_dip = -0.015 * (math.exp(-(((t - 0.12) % 1.0) / 0.09) ** 2) + math.exp(-(((t - 0.62) % 1.0) / 0.09) ** 2))
+            bob_z = -0.034 + 0.015 * (0.55 * mocap_bob + 0.45 * math.sin(2.0 * ph - 0.72)) + cushion_dip
+            mocap_lat = _sample_cyc_lut(cmu_walk.get("lat_sway_norm", []), t, -math.cos(ph - 0.35))
+            lat_sway = 0.024 * (0.55 * mocap_lat - 0.45 * math.cos(ph - 0.42))
+            # Contrapposto pelvic obliquity drop + counter-rotating spine cascade
+            pel_roll = 4.6 * (0.50 * _sample_cyc_lut(cmu_walk.get("hips_roll_norm", []), t, math.cos(ph - 0.35)) + 0.50 * math.cos(ph - 0.35))
+            arm_l_sw = 0.55 * _sample_cyc_lut(cmu_walk.get("lh_fwd_norm", []), t, -math.cos(ph - 0.26)) - 0.45 * math.cos(ph - 0.26)
+            arm_r_sw = 0.55 * _sample_cyc_lut(cmu_walk.get("rh_fwd_norm", []), t, math.cos(ph - 0.26)) + 0.45 * math.cos(ph - 0.26)
+            # Traveling wrist follow-through lag (derivative of arm swing -> hands trail forearm acceleration smoothly!)
+            l_wlag = 11.5 * math.sin(ph - 0.48)
+            r_wlag = -11.5 * math.sin(ph - 0.48)
+            return {
+                "hips_offset": RIGHT * lat_sway + UP * bob_z,
+                "hips_pry": (3.2 + 1.4 * math.sin(2.0 * ph - 0.5), pel_roll, -6.4 * math.cos(ph - 0.12)),
+                "torso_pry": (3.2 - 1.2 * math.sin(2.0 * ph - 0.9), -pel_roll * 0.78, 6.6 * math.cos(ph - 0.34)),
+                "head_pry": (0.6, -pel_roll * 0.12, 0.5 * math.cos(ph - 0.55)),  # Horizon-stabilized gaze!
+                "l_ankle_ws": l_ank, "l_foot_pry": (l_fp, 0.0, 2.5), "l_toe_pitch": l_tp,
+                "r_ankle_ws": r_ank, "r_foot_pry": (r_fp, 0.0, -2.5), "r_toe_pitch": r_tp,
+                "l_hand_ws": LEFT * (0.200 - 0.016 * max(0.0, arm_l_sw)) + FWD * (0.19 * arm_l_sw + 0.055) + UP * (hip_z - 0.025 + 0.052 * (arm_l_sw * arm_l_sw)),
+                "r_hand_ws": RIGHT * (0.200 - 0.016 * max(0.0, arm_r_sw)) + FWD * (0.19 * arm_r_sw + 0.055) + UP * (hip_z - 0.025 + 0.052 * (arm_r_sw * arm_r_sw)),
+                "l_elbow_pole_ws": LEFT * 0.24 - FWD * (0.24 - 0.08 * arm_l_sw) + UP * (hip_z - 0.08),
+                "r_elbow_pole_ws": RIGHT * 0.24 - FWD * (0.24 - 0.08 * arm_r_sw) + UP * (hip_z - 0.08),
+                "l_wrist_lag_deg": l_wlag, "r_wrist_lag_deg": r_wlag,
+                "l_grip": 0.26, "r_grip": 0.26,
+            }
+
+        # 3. RUN (0.70 s cyclic @ 4.6 m/s — CMU 02_03 Mocap + Athletic 22-deg Stance Knee Cushion + Elliptical Arm Pump!)
+        if clip_name == "anim_run":
+            l_ank, l_fp, l_tp = _sample_gait_limb(t, 0.40, 0.35, 0.41, 0.33, 0.090, hip_stance_x - 0.004, LEFT)
+            r_ank, r_fp, r_tp = _sample_gait_limb(t + 0.5, 0.40, 0.35, 0.41, 0.33, 0.090, hip_stance_x - 0.004, RIGHT)
+            mocap_bob_r = _sample_cyc_lut(cmu_run.get("bob_z_norm", []), t, math.sin(2.0 * ph - 0.75))
+            # True running shock-absorption dip at stance loading (t~0.14 & 0.64) -> crisp 22-deg knee flex cushion!
+            bob_z = -0.058 + 0.036 * (0.55 * mocap_bob_r + 0.45 * math.sin(2.0 * ph - 0.85))
+            mocap_lat_r = _sample_cyc_lut(cmu_run.get("lat_sway_norm", []), t, -math.cos(ph - 0.30))
+            lat_sway = 0.018 * (0.55 * mocap_lat_r - 0.45 * math.cos(ph - 0.35))
+            arm_ph = math.cos(ph - 0.32)  # 18-deg natural spinal->shoulder phase cascade!
+            arm_vel = math.sin(ph - 0.32)
+            l_fwd = -0.22 * arm_ph + 0.115
+            r_fwd = 0.22 * arm_ph + 0.115
+            # Elliptical pumping arc (higher on forward upswing, dipping slightly through hip-pocket recovery)
+            l_up = (hip_z + 0.015) + (0.125 * max(0.0, -arm_ph)) - (0.038 * max(0.0, arm_ph)) + 0.018 * arm_vel
+            r_up = (hip_z + 0.015) + (0.125 * max(0.0, arm_ph)) - (0.038 * max(0.0, -arm_ph)) - 0.018 * arm_vel
+            return {
+                "hips_offset": RIGHT * lat_sway + UP * bob_z,
+                "hips_pry": (7.0 + 2.2 * math.sin(2.0 * ph - 0.7), 4.2 * math.cos(ph - 0.28), -8.2 * math.cos(ph - 0.10)),
+                "torso_pry": (10.5 - 1.8 * math.sin(2.0 * ph - 1.1), -3.4 * math.cos(ph - 0.32), 9.0 * arm_ph),
+                "head_pry": (1.8, -0.5 * math.cos(ph - 0.4), 0.8 * arm_ph),
+                "l_ankle_ws": l_ank, "l_foot_pry": (l_fp, 0.0, 1.5), "l_toe_pitch": l_tp,
+                "r_ankle_ws": r_ank, "r_foot_pry": (r_fp, 0.0, -1.5), "r_toe_pitch": r_tp,
+                "l_hand_ws": LEFT * (0.202 - 0.038 * max(0.0, -arm_ph)) + FWD * l_fwd + UP * l_up,
+                "r_hand_ws": RIGHT * (0.202 - 0.038 * max(0.0, arm_ph)) + FWD * r_fwd + UP * r_up,
+                "l_elbow_pole_ws": LEFT * 0.23 - FWD * (0.30 + 0.08 * arm_ph) + UP * (hip_z - 0.10),
+                "r_elbow_pole_ws": RIGHT * 0.23 - FWD * (0.30 - 0.08 * arm_ph) + UP * (hip_z - 0.10),
+                "l_wrist_lag_deg": 13.0 * arm_vel, "r_wrist_lag_deg": -13.0 * arm_vel,
+                "l_grip": 0.44, "r_grip": 0.44,
+            }
+
+        # 4. SPRINT (0.50 s cyclic @ 7.6 m/s Hold SHIFT — CMU 09_01 Mocap + Deep Athletic Cushion + Cheek-to-Pocket Drive!)
+        if clip_name == "anim_sprint":
+            l_ank, l_fp, l_tp = _sample_gait_limb(t, 0.34, 0.45, 0.51, 0.46, 0.110, hip_stance_x - 0.002, LEFT)
+            r_ank, r_fp, r_tp = _sample_gait_limb(t + 0.5, 0.34, 0.45, 0.51, 0.46, 0.110, hip_stance_x - 0.002, RIGHT)
+            mocap_bob_s = _sample_cyc_lut(cmu_sprint.get("bob_z_norm", []), t, math.sin(2.0 * ph - 0.65))
+            bob_z = -0.078 + 0.044 * (0.55 * mocap_bob_s + 0.45 * math.sin(2.0 * ph - 0.72))
+            arm_ph = math.cos(ph - 0.28)
+            arm_vel = math.sin(ph - 0.28)
+            l_fwd = -0.29 * arm_ph + 0.135
+            r_fwd = 0.29 * arm_ph + 0.135
+            l_up = (hip_z + 0.025) + (0.185 * max(0.0, -arm_ph)) - (0.048 * max(0.0, arm_ph)) + 0.022 * arm_vel
+            r_up = (hip_z + 0.025) + (0.185 * max(0.0, arm_ph)) - (0.048 * max(0.0, -arm_ph)) - 0.022 * arm_vel
+            return {
+                "hips_offset": RIGHT * (-0.016 * math.cos(ph - 0.28)) + UP * bob_z,
+                "hips_pry": (11.5 + 2.5 * math.sin(2.0 * ph - 0.6), 4.8 * math.cos(ph - 0.25), -11.0 * math.cos(ph - 0.08)),
+                "torso_pry": (21.5 - 2.0 * math.sin(2.0 * ph - 1.0), -3.8 * math.cos(ph - 0.30), 12.2 * arm_ph),
+                "head_pry": (3.2, -0.6 * math.cos(ph - 0.4), 1.0 * arm_ph),
+                "l_ankle_ws": l_ank, "l_foot_pry": (l_fp, 0.0, 1.0), "l_toe_pitch": l_tp,
+                "r_ankle_ws": r_ank, "r_foot_pry": (r_fp, 0.0, -1.0), "r_toe_pitch": r_tp,
+                "l_hand_ws": LEFT * (0.208 - 0.046 * max(0.0, -arm_ph)) + FWD * l_fwd + UP * l_up,
+                "r_hand_ws": RIGHT * (0.208 - 0.046 * max(0.0, arm_ph)) + FWD * r_fwd + UP * r_up,
+                "l_elbow_pole_ws": LEFT * 0.24 - FWD * (0.36 + 0.09 * arm_ph) + UP * (hip_z - 0.12),
+                "r_elbow_pole_ws": RIGHT * 0.24 - FWD * (0.36 - 0.09 * arm_ph) + UP * (hip_z - 0.12),
+                "l_wrist_lag_deg": 15.0 * arm_vel, "r_wrist_lag_deg": -15.0 * arm_vel,
+                "l_grip": 0.58, "r_grip": 0.58,
+            }
+
+        # 5. JUMP PHASE 1 — ANTICIPATION COIL (10 frames = 0.167 s: dynamic spring coil & rear arm load!)
+        if clip_name == "anim_jump_anticipation":
+            coil = math.sin(_hermite01(t) * math.pi * 0.5)
+            return {
+                "hips_offset": UP * (-0.150 * coil) - FWD * (0.040 * coil),
+                "hips_pry": (10.5 * coil, 0.0, 0.0),
+                "torso_pry": (19.0 * coil, 0.0, 0.0),
+                "head_pry": (1.5 * coil, 0.0, 0.0),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.016) + FWD * 0.045 + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.016) - FWD * 0.035 + UP * ankle_rest_z,
+                "l_hand_ws": LEFT * 0.225 - FWD * (0.26 * coil) + UP * (hip_z - 0.03 + 0.05 * coil),
+                "r_hand_ws": RIGHT * 0.225 - FWD * (0.26 * coil) + UP * (hip_z - 0.03 + 0.05 * coil),
+                "l_wrist_lag_deg": -12.0 * coil, "r_wrist_lag_deg": 12.0 * coil,
+                "l_grip": 0.40, "r_grip": 0.40,
+            }
+
+        # 6. JUMP PHASE 2 & 3 — FLUID ATHLETIC TAKEOFF & NATURAL ARCING APEX (0 Frozen T-Wing Scarecrow Arms!)
+        if clip_name == "anim_jump_takeoff_apex":
+            if t < 0.26:
+                # Explosive triple-extension drive: arms swing naturally FORWARD-UP (athletic sprinter leap, NOT stiff sideways T-pose!)
+                u_ext = _hermite01(t / 0.26)
+                return {
+                    "hips_offset": UP * (-0.125 * (1.0 - u_ext) + 0.055 * u_ext),
+                    "hips_pry": (10.0 * (1.0 - u_ext) - 4.0 * u_ext, 1.5 * u_ext, -5.5 * u_ext),
+                    "torso_pry": (18.0 * (1.0 - u_ext) - 3.5 * u_ext, -1.5 * u_ext, 7.5 * u_ext),
+                    "head_pry": (-2.5 * u_ext, 0.0, 1.5 * u_ext),
+                    "l_ankle_ws": LEFT * (hip_stance_x + 0.018) + FWD * (0.04 + 0.22 * u_ext) + UP * (ankle_rest_z + 0.26 * u_ext),
+                    "r_ankle_ws": RIGHT * (hip_stance_x + 0.018) - FWD * (0.03 + 0.20 * u_ext) + UP * (ankle_rest_z + 0.08 * u_ext),
+                    "l_foot_pry": (-18.0 * u_ext, 0.0, 2.0),
+                    "r_foot_pry": (-32.0 * u_ext, 0.0, -2.0),
+                    "l_hand_ws": LEFT * (0.22 + 0.06 * u_ext) + FWD * (-0.24 * (1.0 - u_ext) + 0.28 * u_ext) + UP * (hip_z * (1.0 - u_ext) + (sh_z - 0.03) * u_ext),
+                    "r_hand_ws": RIGHT * (0.22 + 0.08 * u_ext) + FWD * (-0.24 * (1.0 - u_ext) + 0.02 * u_ext) + UP * (hip_z * (1.0 - u_ext) + (hip_z + 0.14) * u_ext),
+                    "l_elbow_pole_ws": LEFT * 0.28 - FWD * 0.26 + UP * (hip_z - 0.02),
+                    "r_elbow_pole_ws": RIGHT * 0.30 - FWD * 0.32 + UP * (hip_z - 0.06),
+                    "l_wrist_lag_deg": 14.0 * u_ext, "r_wrist_lag_deg": -10.0 * u_ext,
+                    "l_grip": 0.26, "r_grip": 0.26,
+                }
+            else:
+                # Continuous fluid airborne arc: lead knee cycles smoothly forward-down into landing prep while arms float organically down & softly outward!
+                u_ap = (t - 0.26) / 0.74
+                u_s = _hermite01(u_ap)
+                tuck = math.sin(u_s * math.pi * 0.88)
+                prep = _hermite01(max(0.0, (u_ap - 0.55) / 0.45))
+                return {
+                    "hips_offset": UP * (0.055 * (1.0 - 0.65 * u_s)),
+                    "hips_pry": (-3.0 * tuck + 5.5 * prep, 2.2 * tuck, -7.0 * tuck * (1.0 - 0.6 * prep)),
+                    "torso_pry": (-3.0 * tuck + 8.5 * prep, -2.2 * tuck, 8.0 * tuck * (1.0 - 0.6 * prep)),
+                    "head_pry": (-2.0 * (1.0 - u_s) + 2.5 * prep, 0.0, 2.0 * tuck),
+                    "l_ankle_ws": LEFT * (hip_stance_x + 0.018) + FWD * (0.26 - 0.16 * prep + 0.05 * tuck) + UP * (ankle_rest_z + 0.26 * (1.0 - 0.65 * prep) + 0.16 * tuck),
+                    "r_ankle_ws": RIGHT * (hip_stance_x + 0.018) - FWD * (0.22 * (1.0 - 0.72 * prep) + 0.05 * tuck) + UP * (ankle_rest_z + 0.12 * (1.0 - 0.75 * prep) + 0.10 * tuck),
+                    "l_foot_pry": (-16.0 * (1.0 - prep) + 6.0 * prep, 0.0, 2.5),
+                    "r_foot_pry": (-30.0 * (1.0 - prep) - 4.0 * prep, 0.0, -2.5),
+                    "l_hand_ws": LEFT * (0.28 + 0.05 * tuck - 0.05 * prep) + FWD * (0.28 * (1.0 - u_s) + 0.12 * prep) + UP * ((sh_z - 0.03) * (1.0 - u_s) + (hip_z + 0.04) * u_s),
+                    "r_hand_ws": RIGHT * (0.30 + 0.05 * tuck - 0.06 * prep) + FWD * (0.02 + 0.14 * u_s) + UP * ((hip_z + 0.14) * (1.0 - u_s) + (hip_z + 0.02) * u_s),
+                    "l_elbow_pole_ws": LEFT * 0.32 - FWD * 0.26 + UP * (hip_z - 0.04),
+                    "r_elbow_pole_ws": RIGHT * 0.32 - FWD * 0.28 + UP * (hip_z - 0.06),
+                    "l_wrist_lag_deg": -10.0 * math.sin(u_s * math.pi), "r_wrist_lag_deg": 10.0 * math.sin(u_s * math.pi),
+                    "l_grip": 0.24, "r_grip": 0.24,
+                }
+
+        # 7. JUMP PHASE 4 — SHOCK-ABSORBING LANDING & RECOVERY (16 frames = 0.267 s)
+        if clip_name == "anim_jump_land_recover":
+            # Smooth shock-absorbing cushion peaking at t=0.42 (-12.5 cm), rebounding fluidly into run!
+            if t < 0.42:
+                c_amt = _hermite01(t / 0.42)
+            else:
+                c_amt = 1.0 - _hermite01((t - 0.42) / 0.58)
+            return {
+                "hips_offset": UP * (-0.125 * c_amt),
+                "hips_pry": (9.5 * c_amt, 0.0, -2.5 * c_amt),
+                "torso_pry": (16.5 * c_amt, 0.0, 2.5 * c_amt),
+                "head_pry": (3.0 * c_amt, 0.0, 0.0),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.020) + FWD * (0.07 * c_amt + 0.015) + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.020) - FWD * (0.05 * c_amt + 0.015) + UP * ankle_rest_z,
+                "l_hand_ws": LEFT * (0.21 + 0.10 * c_amt) + FWD * (0.05 + 0.18 * c_amt) + UP * (hip_z - 0.03 + 0.12 * c_amt),
+                "r_hand_ws": RIGHT * (0.21 + 0.10 * c_amt) + FWD * (0.05 + 0.14 * c_amt) + UP * (hip_z - 0.03 + 0.10 * c_amt),
+                "l_grip": 0.34, "r_grip": 0.34,
+            }
+
+        # 8. COMBAT DODGE-ROLL (36 frames = 0.60 s, ALT / Gamepad B — Grounded Parkour Diagonal Shoulder-to-Hip Roll!)
+        if clip_name == "anim_dodge_roll":
+            # Smooth progressive dive-in (0..0.24 = 8.6 frames -> zero vertical Hips snap!) ->
+            # grounded shoulder-to-hip roll tangentially on Z = +0.014 m -> smooth athletic recovery!
+            if t < 0.24:
+                u0 = _hermite01(t / 0.24)
+                pitch_360 = 54.0 * u0
+                tuck = u0 * 0.90
+                hz = hip_z - (hip_z - 0.38) * u0
+                ground_lock_w = u0 * u0
+            elif t < 0.74:
+                ur = _hermite01((t - 0.24) / 0.50)
+                pitch_360 = 54.0 + 270.0 * ur
+                tuck = 0.90 + 0.10 * math.sin(ur * math.pi)
+                hz = 0.38
+                ground_lock_w = 1.0
+            else:
+                u2 = _hermite01((t - 0.74) / 0.26)
+                pitch_360 = 324.0 + 36.0 * u2
+                tuck = 0.90 * (1.0 - u2)
+                hz = 0.42 + (hip_z - 0.42) * u2
+                ground_lock_w = (1.0 - u2) * (1.0 - u2)
+
+            roll_mat = _rot_axes(RIGHT, FWD, UP, pitch_360, 26.0 * tuck, -12.0 * tuck)
+            hips_cur = Vector((H_pos["Hips"].x, H_pos["Hips"].y, hz))
+            # Tightly tucked shins & protective hands defined in rotating body frame
+            l_ank_local = LEFT * (hip_stance_x + 0.025) + FWD * (0.04 + 0.24 * tuck) + UP * (-(hip_z - ankle_rest_z) * (1.0 - 0.70 * tuck))
+            r_ank_local = RIGHT * (hip_stance_x + 0.025) + FWD * (0.00 + 0.20 * tuck) + UP * (-(hip_z - ankle_rest_z) * (1.0 - 0.66 * tuck))
+            l_h_local = LEFT * 0.24 + FWD * (0.08 + 0.22 * tuck) + UP * (-0.02 + 0.22 * tuck)
+            r_h_local = RIGHT * 0.25 + FWD * (0.10 + 0.22 * tuck) + UP * (0.00 + 0.24 * tuck)
+            l_ank_ws = hips_cur + (roll_mat @ l_ank_local)
+            r_ank_ws = hips_cur + (roll_mat @ r_ank_local)
+            l_ank_ws.z = max(ankle_rest_z, l_ank_ws.z)
+            r_ank_ws.z = max(ankle_rest_z, r_ank_ws.z)
+            return {
+                "hips_offset": Vector((0.0, 0.0, hz - hip_z)),
+                "hips_extra_rot": roll_mat,
+                "hips_pry": (0.0, 0.0, 0.0),
+                "torso_pry": (54.0 * tuck, -6.0 * tuck, 10.0 * tuck),
+                "neck_pry_override": (74.0 * tuck, -14.0 * tuck, 18.0 * tuck),
+                "head_pry": (92.0 * tuck, -18.0 * tuck, 24.0 * tuck),
+                "roll_ground_contact_weight": ground_lock_w,
+                "l_ankle_ws": l_ank_ws,
+                "r_ankle_ws": r_ank_ws,
+                "l_knee_pole_ws": hips_cur + (roll_mat @ (FWD * 0.48 + LEFT * 0.08 + UP * 0.14)),
+                "r_knee_pole_ws": hips_cur + (roll_mat @ (FWD * 0.48 + RIGHT * 0.08 + UP * 0.14)),
+                "l_hand_ws": hips_cur + (roll_mat @ l_h_local),
+                "r_hand_ws": hips_cur + (roll_mat @ r_h_local),
+                "l_elbow_pole_ws": hips_cur + (roll_mat @ (LEFT * 0.34 - FWD * 0.16 + UP * 0.15)),
+                "r_elbow_pole_ws": hips_cur + (roll_mat @ (RIGHT * 0.34 - FWD * 0.16 + UP * 0.15)),
+                "enforce_torso_clear": False,
+                "l_grip": 0.58, "r_grip": 0.58,
+            }
+
+        # -------------------------------------------------------------------
+        # SWORD COMBAT CLIPS (Wooden Practice Sword on RightHand weapon_grip_r)
+        # -------------------------------------------------------------------
+        if clip_name == "anim_sword_slash_1":
+            # Diagonal High-Right -> Low-Left Royal Cut (windup 0..0.24, slash 0.24..0.54, follow-through & recover 0.54..1.0)
+            if t < 0.24:
+                u = _hermite01(t / 0.24)
+                arc = -0.35 * u
+                env = u
+            elif t < 0.54:
+                u = _hermite01((t - 0.24) / 0.30)
+                arc = -0.35 + 1.35 * u
+                env = 1.0
+            else:
+                u = _hermite01((t - 0.54) / 0.46)
+                arc = 1.00 * (1.0 - u)
+                env = 1.0 - u
+            # Sweep RightHand from high-right (+0.34R, +0.26F, sh_z+0.18) across chest to low-left (+0.10L, +0.44F, hip_z+0.12)
+            s_t = max(-0.35, min(1.0, arc))
+            p_wind = RIGHT * 0.34 + FWD * 0.24 + UP * (sh_z + 0.16)
+            p_mid = RIGHT * 0.06 + FWD * 0.52 + UP * (hip_z + 0.30)
+            p_fin = LEFT * 0.14 + FWD * 0.36 + UP * (hip_z + 0.12)
+            if s_t <= 0.32:
+                k = (s_t + 0.35) / 0.67
+                rh = p_wind.lerp(p_mid, k)
+            else:
+                k = (s_t - 0.32) / 0.68
+                rh = p_mid.lerp(p_fin, k)
+            guard_rh = RIGHT * 0.24 + FWD * 0.32 + UP * (hip_z + 0.16)
+            rh = guard_rh.lerp(rh, env)
+            # Blade tip (+Z_w) radiates outward along slash cone; cutting edge (+X_w) leads diagonal down-left tangent!
+            blade_z = (RIGHT * (0.65 - 1.35 * max(0.0, s_t)) + FWD * 0.72 + UP * (0.75 - 1.15 * max(0.0, s_t))).normalized()
+            guard_z = (FWD * 0.68 + UP * 0.72 + RIGHT * 0.12).normalized()
+            wz = guard_z.lerp(blade_z, env).normalized()
+            wx = (LEFT * 0.76 - UP * 0.58 + FWD * 0.25).normalized() if env > 0.15 else FWD
+            yaw_body = (-24.0 + 52.0 * max(0.0, s_t)) * env
+            return {
+                "hips_offset": UP * (-0.045 * env) + FWD * (0.04 * env),
+                "hips_pry": (4.0 * env, 0.0, yaw_body * 0.45),
+                "torso_pry": (9.0 * env, -3.0 * env, yaw_body),
+                "head_pry": (2.0 * env, 0.0, 4.0 * env),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.04) + FWD * (0.10 * env + 0.02) + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.04) - FWD * (0.08 * env + 0.02) + UP * ankle_rest_z,
+                "r_hand_ws": rh,
+                "r_weapon_xz": (wx, wz),
+                "l_hand_ws": LEFT * (0.24 + 0.08 * env) - FWD * (0.08 * env - 0.06) + UP * (hip_z + 0.06 + 0.08 * env),
+                "r_grip": 0.92, "l_grip": 0.40,
+            }
+
+        if clip_name == "anim_sword_slash_2":
+            # Reverse Backhand Low-Left -> High-Right Rising Cut!
+            if t < 0.22:
+                u = _hermite01(t / 0.22)
+                arc = u * 0.0
+                env = u
+            elif t < 0.54:
+                u = _hermite01((t - 0.22) / 0.32)
+                arc = u
+                env = 1.0
+            else:
+                u = _hermite01((t - 0.54) / 0.46)
+                arc = 1.0
+                env = 1.0 - u
+            p_start = LEFT * 0.14 + FWD * 0.34 + UP * (hip_z + 0.12)
+            p_apex = RIGHT * 0.10 + FWD * 0.52 + UP * (hip_z + 0.32)
+            p_end = RIGHT * 0.38 + FWD * 0.28 + UP * (sh_z + 0.14)
+            rh_cut = p_start.lerp(p_apex, arc * 2.0) if arc < 0.5 else p_apex.lerp(p_end, (arc - 0.5) * 2.0)
+            guard_rh = RIGHT * 0.24 + FWD * 0.32 + UP * (hip_z + 0.16)
+            rh = guard_rh.lerp(rh_cut, env)
+            blade_z = (LEFT * (0.70 - 1.45 * arc) + FWD * 0.74 + UP * (-0.25 + 0.95 * arc)).normalized()
+            guard_z = (FWD * 0.68 + UP * 0.72 + RIGHT * 0.12).normalized()
+            wz = guard_z.lerp(blade_z, env).normalized()
+            wx = (RIGHT * 0.80 + UP * 0.48 + FWD * 0.25).normalized() if env > 0.15 else FWD
+            yaw_body = (26.0 - 58.0 * arc) * env
+            return {
+                "hips_offset": UP * (-0.05 * env) + FWD * (0.05 * env),
+                "hips_pry": (5.0 * env, 0.0, yaw_body * 0.45),
+                "torso_pry": (8.0 * env, 3.0 * env, yaw_body),
+                "head_pry": (1.5 * env, 0.0, -3.0 * env),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.04) - FWD * (0.06 * env) + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.04) + FWD * (0.12 * env + 0.02) + UP * ankle_rest_z,
+                "r_hand_ws": rh,
+                "r_weapon_xz": (wx, wz),
+                "l_hand_ws": LEFT * 0.30 - FWD * (0.12 * env) + UP * (hip_z + 0.12),
+                "r_grip": 0.92, "l_grip": 0.42,
+            }
+
+        if clip_name == "anim_sword_slash_3":
+            # Advancing Royal Overhead-Diagonal Cleave Finisher!
+            if t < 0.28:
+                u = _hermite01(t / 0.28)
+                slash = 0.0
+                env = u
+            elif t < 0.56:
+                slash = _hermite01((t - 0.28) / 0.28)
+                env = 1.0
+            else:
+                slash = 1.0
+                env = 1.0 - _hermite01((t - 0.56) / 0.44)
+            p_high = RIGHT * 0.18 + FWD * 0.16 + UP * (sh_z + 0.26)
+            p_mid = RIGHT * 0.08 + FWD * 0.54 + UP * (hip_z + 0.36)
+            p_low = LEFT * 0.08 + FWD * 0.44 + UP * (hip_z - 0.02)
+            rh_c = p_high.lerp(p_mid, slash * 2.0) if slash < 0.5 else p_mid.lerp(p_low, (slash - 0.5) * 2.0)
+            guard_rh = RIGHT * 0.24 + FWD * 0.32 + UP * (hip_z + 0.16)
+            rh = guard_rh.lerp(rh_c, env)
+            blade_z = (FWD * (0.45 + 0.55 * math.sin(slash * math.pi)) + UP * (0.88 - 1.45 * slash) + RIGHT * (0.20 - 0.45 * slash)).normalized()
+            guard_z = (FWD * 0.68 + UP * 0.72 + RIGHT * 0.12).normalized()
+            wz = guard_z.lerp(blade_z, env).normalized()
+            wx = (FWD * 0.65 - UP * 0.72 + LEFT * 0.22).normalized() if env > 0.15 else FWD
+            lunge = env * (0.35 + 0.65 * slash)
+            return {
+                "hips_offset": UP * (-0.085 * lunge) + FWD * (0.10 * lunge),
+                "hips_pry": (7.0 * lunge, 0.0, (-14.0 + 34.0 * slash) * env * 0.5),
+                "torso_pry": (14.0 * lunge, 0.0, (-18.0 + 44.0 * slash) * env),
+                "head_pry": (3.0 * lunge, 0.0, 0.0),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.03) + FWD * (0.20 * lunge + 0.02) + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.03) - FWD * (0.18 * lunge + 0.02) + UP * (ankle_rest_z + 0.03 * lunge),
+                "r_toe_pitch": 18.0 * lunge,
+                "r_hand_ws": rh,
+                "r_weapon_xz": (wx, wz),
+                "l_hand_ws": LEFT * 0.26 - FWD * (0.08 * lunge) + UP * (hip_z + 0.06),
+                "r_grip": 0.94, "l_grip": 0.45,
+            }
+
+        if clip_name == "anim_sword_heavy_lunge":
+            # Fencing Royal Lunge Thrust (RMB — blade extends straight forward +1.25 m reach!)
+            if t < 0.25:
+                coil = _hermite01(t / 0.25)
+                thrust = 0.0
+                env = coil
+            elif t < 0.55:
+                coil = 1.0 - _hermite01((t - 0.25) / 0.30)
+                thrust = _hermite01((t - 0.25) / 0.30)
+                env = 1.0
+            else:
+                coil = 0.0
+                thrust = 1.0 - _hermite01((t - 0.55) / 0.45)
+                env = thrust
+            rh_t = RIGHT * (0.26 * coil + 0.14 * thrust) + FWD * (-0.04 * coil + 0.48 * thrust) + UP * (hip_z + 0.18 + 0.10 * thrust)
+            guard_rh = RIGHT * 0.24 + FWD * 0.32 + UP * (hip_z + 0.16)
+            rh = guard_rh.lerp(rh_t, env)
+            wz = (FWD * 0.68 + UP * 0.72).normalized().lerp((FWD * 0.99 + UP * 0.08).normalized(), max(coil * 0.6, thrust)).normalized()
+            wx = -UP
+            return {
+                "hips_offset": UP * (-0.11 * thrust - 0.04 * coil) + FWD * (0.16 * thrust - 0.04 * coil),
+                "hips_pry": (6.0 * thrust, 0.0, 22.0 * env),
+                "torso_pry": (13.0 * thrust, 0.0, 26.0 * env),
+                "head_pry": (2.0 * thrust, 0.0, 0.0),
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.03) + FWD * (0.26 * thrust + 0.02) + UP * ankle_rest_z,
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.03) - FWD * (0.22 * thrust + 0.02) + UP * (ankle_rest_z + 0.03 * thrust),
+                "l_foot_pry": (0.0, 0.0, 32.0 * env),
+                "r_hand_ws": rh,
+                "r_weapon_xz": (wx, wz),
+                "l_hand_ws": LEFT * (0.24 + 0.06 * thrust) - FWD * (0.10 * thrust) + UP * (hip_z + 0.08 + 0.06 * thrust),
+                "r_grip": 0.94, "l_grip": 0.35,
+            }
+
+        # -------------------------------------------------------------------
+        # MOUNTED SWORD CLIPS (Upper-Body Cavalry Flank Sweeps — LeftHand keeps reins!)
+        # -------------------------------------------------------------------
+        if clip_name in ("anim_mount_sword_sweep_R", "anim_mount_sword_sweep_L"):
+            is_r = (clip_name == "anim_mount_sword_sweep_R")
+            if t < 0.24:
+                u = _hermite01(t / 0.24)
+                sw = 0.0
+                env = u
+            elif t < 0.58:
+                sw = _hermite01((t - 0.24) / 0.34)
+                env = 1.0
+            else:
+                sw = 1.0
+                env = 1.0 - _hermite01((t - 0.58) / 0.42)
+            if is_r:
+                # Sweep cleanly outside mount's right shoulder -> right flank (+0.42m lateral -> 0 mount/wing/tack clip!)
+                p0 = RIGHT * 0.28 + FWD * 0.38 + UP * (sh_z + 0.14)
+                p1 = RIGHT * 0.48 + FWD * 0.18 + UP * (hip_z + 0.18)
+                p2 = RIGHT * 0.38 - FWD * 0.18 + UP * (hip_z + 0.06)
+                wz_c = (RIGHT * 0.78 + FWD * (0.55 - 1.10 * sw) - UP * (0.10 + 0.35 * sw)).normalized()
+                wx_c = (-FWD * 0.85 - UP * 0.45).normalized()
+                yaw_m = (-18.0 - 22.0 * sw) * env
+            else:
+                # Cross-body high-pommel sweep cleanly outside mount's left shoulder/neck (+0.38m left, Z >= hip_z+0.14!)
+                p0 = RIGHT * 0.16 + FWD * 0.30 + UP * (sh_z + 0.18)
+                p1 = LEFT * 0.26 + FWD * 0.40 + UP * (hip_z + 0.28)
+                p2 = LEFT * 0.44 + FWD * 0.04 + UP * (hip_z + 0.14)
+                wz_c = (LEFT * (0.35 + 0.55 * sw) + FWD * (0.75 - 0.85 * sw) + UP * (0.45 - 0.70 * sw)).normalized()
+                wx_c = (LEFT * 0.65 - FWD * 0.65 - UP * 0.35).normalized()
+                yaw_m = (16.0 + 28.0 * sw) * env
+            rh_c = p0.lerp(p1, sw * 2.0) if sw < 0.5 else p1.lerp(p2, (sw - 0.5) * 2.0)
+            guard_rh = RIGHT * 0.24 + FWD * 0.28 + UP * (hip_z + 0.20)
+            return {
+                "torso_pry": (10.0 * env, (6.0 if is_r else -6.0) * env, yaw_m),
+                "head_pry": (3.0 * env, 0.0, yaw_m * 0.55),
+                "r_hand_ws": guard_rh.lerp(rh_c, env),
+                "r_weapon_xz": (wx_c, (FWD * 0.6 + UP * 0.8).normalized().lerp(wz_c, env).normalized()),
+                "l_hand_ws": LEFT * 0.16 + FWD * 0.28 + UP * (hip_z + 0.16),
+                "r_grip": 0.94, "l_grip": 0.85,
+            }
+
+        # -------------------------------------------------------------------
+        # SKY-KNIGHT WING-SAFE FORWARD-QUARTER SWORD STRIKES (Gate P6f: 0 Blade-vs-Wing Hits!)
+        # Strictly inside green forward-quarter saber cleave zone (+18..+48 deg R / -22..-50 deg L),
+        # 100% AHEAD of WingShoulder_L/R across wind-up, slash & recovery, |X| >= 0.42m clear of neck/muzzle!
+        # -------------------------------------------------------------------
+        if clip_name in ("anim_sky_mount_sword_strike_R", "anim_sky_mount_sword_strike_L"):
+            is_r = (clip_name == "anim_sky_mount_sword_strike_R")
+            if t < 0.24:
+                u = _hermite01(t / 0.24)
+                sw = 0.0
+                env = u
+            elif t < 0.58:
+                sw = _hermite01((t - 0.24) / 0.34)
+                env = 1.0
+            else:
+                sw = 1.0
+                env = 1.0 - _hermite01((t - 0.58) / 0.42)
+            # Comfortable within-reach forward-high cavalry guard (+14 cm above Pegasus chest/shoulder & strictly ahead of wings!)
+            guard_rh = RIGHT * 0.32 + FWD * 0.34 + UP * (hip_z + 0.28)
+            guard_z = (FWD * 0.50 + UP * 0.78 + RIGHT * 0.37).normalized()
+            if is_r:
+                # Forward-right rising->diving Valkyrie saber cleave strictly in +18..+46 deg forward cone!
+                p0 = RIGHT * 0.36 + FWD * 0.44 + UP * (sh_z + 0.18)
+                p1 = RIGHT * 0.48 + FWD * 0.56 + UP * (hip_z + 0.32)
+                p2 = RIGHT * 0.42 + FWD * 0.50 + UP * (hip_z + 0.06)
+                wz_c = (FWD * (0.76 + 0.12 * math.sin(sw * math.pi)) + RIGHT * (0.46 + 0.18 * sw) + UP * (0.46 - 0.82 * sw)).normalized()
+                wx_c = (FWD * 0.45 - UP * 0.82 - RIGHT * 0.35).normalized()
+                yaw_m = (-10.0 - 16.0 * sw) * env
+                roll_m = 7.0 * env
+                rh_c = p0.lerp(p1, sw * 2.0) if sw < 0.5 else p1.lerp(p2, (sw - 0.5) * 2.0)
+                rh_final = guard_rh.lerp(rh_c, env)
+                wz_final = guard_z.lerp(wz_c, env).normalized()
+            else:
+                # Cross-neck forward-left diving crescent cut strictly AHEAD of WingShoulder_L & clear of Pegasus poll/ears!
+                p0 = RIGHT * 0.22 + FWD * 0.36 + UP * (sh_z + 0.28)
+                p1 = LEFT * 0.28 + FWD * 0.44 + UP * (sh_z + 0.22)
+                p2 = LEFT * 0.40 + FWD * 0.42 + UP * (hip_z + 0.26)
+                wz_c = (FWD * (0.76 + 0.10 * math.sin(sw * math.pi)) + LEFT * (0.28 + 0.36 * sw) + UP * (0.60 - 0.72 * sw)).normalized()
+                wx_c = (FWD * 0.48 - UP * 0.78 + LEFT * 0.38).normalized()
+                yaw_m = (10.0 + 20.0 * sw) * env
+                roll_m = -7.0 * env
+                rh_c = p0.lerp(p1, sw * 2.0) if sw < 0.5 else p1.lerp(p2, (sw - 0.5) * 2.0)
+                # High over-neck recovery arch during t >= 0.58 so blade never dips across Pegasus neck centerline!
+                rec_arch = math.sin(_hermite01((t - 0.58) / 0.42) * math.pi) if t > 0.58 else 0.0
+                rh_final = guard_rh.lerp(rh_c, env) + UP * (0.24 * rec_arch) - FWD * (0.04 * rec_arch)
+                wz_final = (guard_z.lerp(wz_c, env) + UP * (0.95 * rec_arch) + FWD * (0.30 * rec_arch)).normalized()
+            return {
+                "torso_pry": (14.5 * env, roll_m, yaw_m),
+                "head_pry": (2.5 * env, 0.0, yaw_m * 0.45),
+                "r_hand_ws": rh_final,
+                "r_weapon_xz": (wx_c, wz_final),
+                "l_hand_ws": LEFT * 0.16 + FWD * 0.30 + UP * (hip_z + 0.18),
+                "r_grip": 0.94, "l_grip": 0.85,
+            }
+
+        # -------------------------------------------------------------------
+        # JOUSTING LANCE CLIPS (2.55 m Lance on RightHand weapon_grip_r)
+        # -------------------------------------------------------------------
+        if clip_name == "anim_lance_thrust_combo":
+            # Dismounted 2-part combo: 1) Pinpoint forward thrust (0..0.48), 2) Wide shaft sweep (0.48..1.0)
+            if t < 0.48:
+                ut = t / 0.48
+                p_amt = math.sin(ut * math.pi)
+                rh = RIGHT * 0.22 + FWD * (0.14 + 0.38 * p_amt) + UP * (hip_z + 0.16 + 0.06 * p_amt)
+                wz = (FWD * 0.98 + UP * (0.18 - 0.12 * p_amt)).normalized()
+                lh = rh + wz * 0.38 + LEFT * 0.04
+                yaw_l = 18.0 * p_amt
+            else:
+                us = (t - 0.48) / 0.52
+                sw = math.sin(us * math.pi)
+                ang_sw = (-0.55 + 1.35 * _hermite01(us)) * sw
+                wz = (FWD * math.cos(ang_sw) + LEFT * math.sin(ang_sw) + UP * 0.12).normalized()
+                rh = RIGHT * (0.22 - 0.10 * sw) + FWD * (0.18 + 0.16 * sw) + UP * (hip_z + 0.18)
+                lh = rh + wz * 0.36 + LEFT * 0.03
+                yaw_l = math.degrees(ang_sw) * 0.75
+            return {
+                "hips_offset": UP * (-0.06 * math.sin(t * math.pi)),
+                "hips_pry": (4.0, 0.0, yaw_l * 0.4),
+                "torso_pry": (10.0, 0.0, yaw_l),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.04) + FWD * 0.12 + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.04) - FWD * 0.10 + UP * ankle_rest_z,
+                "r_hand_ws": rh,
+                "r_weapon_xz": (UP, wz),
+                "l_hand_ws": lh,
+                "r_grip": 0.94, "l_grip": 0.86,
+            }
+
+        if clip_name == "anim_lance_charge_thrust":
+            # Dismounted Heavy Advancing Lance Charge Thrust (RMB)
+            if t < 0.28:
+                coil = _hermite01(t / 0.28)
+                thr = 0.0
+            elif t < 0.58:
+                coil = 1.0 - _hermite01((t - 0.28) / 0.30)
+                thr = _hermite01((t - 0.28) / 0.30)
+            else:
+                coil = 0.0
+                thr = 1.0 - _hermite01((t - 0.58) / 0.42)
+            env = max(coil, thr)
+            wz = (FWD * 0.992 + UP * 0.08).normalized()
+            rh = RIGHT * (0.24 - 0.04 * thr) + FWD * (-0.16 * coil + 0.52 * thr + 0.12 * (1.0 - env)) + UP * (hip_z + 0.16 + 0.08 * thr)
+            lh = rh + wz * 0.38 + LEFT * 0.04
+            return {
+                "hips_offset": UP * (-0.10 * thr - 0.04 * coil) + FWD * (0.18 * thr - 0.05 * coil),
+                "hips_pry": (7.0 * thr, 0.0, 20.0 * thr - 12.0 * coil),
+                "torso_pry": (16.0 * thr + 6.0 * coil, 0.0, 26.0 * thr - 16.0 * coil),
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.04) + FWD * (0.22 * thr + 0.06) + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.04) - FWD * (0.20 * thr + 0.06) + UP * (ankle_rest_z + 0.03 * thr),
+                "r_hand_ws": rh,
+                "r_weapon_xz": (UP, wz),
+                "l_hand_ws": lh,
+                "r_grip": 0.95, "l_grip": 0.88,
+            }
+
+        if clip_name == "anim_mount_lance_jab":
+            # Mounted 1-Handed Cavalry Lance Jab (Right-side cavalry carriage cleanly outside horse/Pegasus neck, shoulder & wing root!)
+            jab = math.sin(_hermite01(t / 0.46) * math.pi * 0.5) if t < 0.46 else (1.0 - _hermite01((t - 0.46) / 0.54))
+            coil = math.sin(min(1.0, t / 0.20) * math.pi) * 0.35 if t < 0.20 else 0.0
+            wz = (FWD * 0.985 + UP * (0.115 - 0.045 * jab) + RIGHT * 0.085).normalized()
+            rh = RIGHT * 0.39 + FWD * (0.20 - 0.08 * coil + 0.38 * jab) + UP * (hip_z + 0.26 + 0.05 * jab)
+            return {
+                "torso_pry": (12.0 * jab + 5.0, 4.0 * jab, -14.0 * jab + 6.0 * coil),
+                "head_pry": (2.0 * jab, 0.0, 4.0 * jab),
+                "r_hand_ws": rh,
+                "r_weapon_xz": (UP, wz),
+                "l_hand_ws": LEFT * 0.16 + FWD * 0.28 + UP * (hip_z + 0.16),
+                "r_grip": 0.95, "l_grip": 0.85,
+            }
+
+        if clip_name == "anim_mount_lance_couched_charge":
+            # Mounted Couched Jousting Lance Hold (Right-side tournament carriage clearing mount neck/chest & wing arch cleanly!)
+            br = math.sin(ph)
+            wz = (FWD * 0.988 + UP * (0.095 + 0.008 * br) + RIGHT * 0.070).normalized()
+            rh = RIGHT * 0.345 + FWD * (0.20 + 0.012 * br) + UP * (hip_z + 0.225 + 0.006 * br)
+            return {
+                "torso_pry": (15.5 + 1.0 * br, 4.0, -12.0),
+                "head_pry": (-2.0, 0.0, 10.0),
+                "r_hand_ws": rh,
+                "r_weapon_xz": (UP, wz),
+                "l_hand_ws": LEFT * 0.16 + FWD * 0.28 + UP * (hip_z + 0.16),
+                "r_grip": 0.96, "l_grip": 0.86,
+            }
+
+        # -------------------------------------------------------------------
+        # RECURVE BOW ARCHERY CLIPS (Bow on LeftHand weapon_grip_l, 16 deg cant,
+        # +8 cm lower bowstring clearance, RightHand pulls nock -> cheek anchor!)
+        # -------------------------------------------------------------------
+        if clip_name in ("anim_bow_draw", "anim_bow_aim_hold", "anim_bow_release", "anim_mount_bow_parthian_aim_release"):
+            if clip_name == "anim_bow_draw":
+                draw_u = _hermite01(t)
+                rel_kick = 0.0
+                stance_blend = _hermite01(min(1.0, t * 1.4))
+            elif clip_name == "anim_bow_aim_hold":
+                draw_u = 1.0
+                rel_kick = 0.006 * math.sin(ph)
+                stance_blend = 1.0
+            elif clip_name == "anim_bow_release":
+                draw_u = 1.0 - _hermite01(min(1.0, t / 0.72)) * 0.85
+                rel_kick = math.sin(min(1.0, t / 0.35) * math.pi * 0.5) * (1.0 - _hermite01(max(0.0, (t - 0.35) / 0.65)))
+                stance_blend = 1.0 - 0.35 * _hermite01(max(0.0, (t - 0.55) / 0.45))
+            else:
+                # anim_mount_bow_parthian_aim_release: full draw -> hold -> crisp Parthian release!
+                if t < 0.32:
+                    draw_u = _hermite01(t / 0.32)
+                    rel_kick = 0.0
+                elif t < 0.68:
+                    draw_u = 1.0
+                    rel_kick = 0.0
+                else:
+                    ut_r = (t - 0.68) / 0.32
+                    draw_u = 1.0 - _hermite01(ut_r) * 0.80
+                    rel_kick = math.sin(min(1.0, ut_r * 2.2) * math.pi * 0.5) * (1.0 - _hermite01(ut_r))
+                stance_blend = 1.0
+
+            # Authentic side-on royal archer geometry:
+            # Dismounted uses 16 deg cant; Mounted Yabusame/Parthian keeps Hips at 0 deg yaw (matching RiderSeatedModifier3D 1:1!)
+            # and places 100% of the -34 deg archer shoulder alignment in Spine/Chest/UpperChest with 22 deg cant & exact brass-shelf collinearity!
+            is_mounted_bow = (clip_name == "anim_mount_bow_parthian_aim_release")
+            if is_mounted_bow:
+                # Elevated Sky-Yabusame archery grip clearing soaring Pegasus Option W-A wing arch & neck (0 P6f hits!)
+                lh_bow = LEFT * 0.27 + FWD * 0.57 + UP * (sh_z + 0.13)
+                bow_aim_x = (FWD * 0.995 + UP * 0.095).normalized()
+                bow_cant_z = (UP * 0.966 + RIGHT * 0.259).normalized()  # 15 deg high-clearance sky-cavalry cant!
+                shelf_ws = lh_bow + bow_aim_x * 0.010 + bow_cant_z * 0.064
+                p_nock_brace = shelf_ws - bow_aim_x * 0.17
+                p_cheek_anchor = shelf_ws - bow_aim_x * (0.48 + 0.09 * rel_kick) + RIGHT * (0.04 * rel_kick) + UP * (0.015 * rel_kick)
+                hip_yaw_bow = 0.0
+                torso_yaw_bow = -34.0
+            else:
+                lh_bow = LEFT * (0.15 + 0.02 * stance_blend) + FWD * (0.34 + 0.18 * stance_blend) + UP * (sh_z - 0.08 + 0.09 * stance_blend)
+                bow_aim_x = (FWD * 0.998 + UP * 0.035).normalized()
+                bow_cant_z = (UP * 0.961 + RIGHT * 0.276).normalized()
+                p_nock_brace = lh_bow - bow_aim_x * 0.16 + bow_cant_z * 0.06
+                p_cheek_anchor = RIGHT * (0.08 + 0.06 * rel_kick) + FWD * (0.07 - 0.11 * rel_kick) + UP * (sh_z + 0.045 + 0.02 * rel_kick)
+                hip_yaw_bow = -32.0 * stance_blend
+                torso_yaw_bow = -38.0 * stance_blend
+            rh_draw = p_nock_brace.lerp(p_cheek_anchor, draw_u)
+            rh_elb = RIGHT * 0.42 - FWD * 0.24 + UP * (sh_z + (0.10 if is_mounted_bow else 0.06))
+            return {
+                "hips_offset": UP * (-0.03 * stance_blend),
+                "hips_pry": ((4.5 if is_mounted_bow else 2.0) * stance_blend, 0.0, hip_yaw_bow),
+                "torso_pry": ((5.5 if is_mounted_bow else 4.0) * stance_blend, 0.0, torso_yaw_bow),
+                "head_pry": (1.0, 0.0, 2.0),  # Head stays aimed directly at target!
+                "l_ankle_ws": LEFT * (hip_stance_x + 0.04) + FWD * (0.10 * stance_blend) + UP * ankle_rest_z,
+                "r_ankle_ws": RIGHT * (hip_stance_x + 0.04) - FWD * (0.10 * stance_blend) + UP * ankle_rest_z,
+                "l_hand_ws": lh_bow,
+                "l_weapon_xz": (bow_aim_x, bow_cant_z),
+                "l_elbow_pole_ws": LEFT * 0.36 + FWD * 0.18 + UP * (sh_z - 0.08),
+                "r_hand_ws": rh_draw,
+                "r_elbow_pole_ws": rh_elb,
+                "l_grip": 0.90,
+                "r_grip": 0.84 * (1.0 - 0.45 * rel_kick),
+            }
+
+        raise ValueError(f"Unhandled clip_name: {clip_name}")
+
+    # -----------------------------------------------------------------------
+    # Author & Bake All 22 NLA Actions @ 60 FPS
+    # -----------------------------------------------------------------------
+    CLIP_TABLE = [
+        # (clip_name, duration_frames, is_cyclic)
+        ("anim_idle_poise", 120, True),
+        ("anim_walk", 60, True),
+        ("anim_run", 42, True),
+        ("anim_sprint", 30, True),
+        ("anim_jump_anticipation", 10, False),
+        ("anim_jump_takeoff_apex", 36, False),
+        ("anim_jump_land_recover", 16, False),
+        ("anim_dodge_roll", 36, False),
+        ("anim_sword_slash_1", 28, False),
+        ("anim_sword_slash_2", 28, False),
+        ("anim_sword_slash_3", 36, False),
+        ("anim_sword_heavy_lunge", 38, False),
+        ("anim_mount_sword_sweep_R", 30, False),
+        ("anim_mount_sword_sweep_L", 30, False),
+        ("anim_sky_mount_sword_strike_R", 34, False),
+        ("anim_sky_mount_sword_strike_L", 34, False),
+        ("anim_lance_thrust_combo", 36, False),
+        ("anim_lance_charge_thrust", 40, False),
+        ("anim_mount_lance_jab", 28, False),
+        ("anim_mount_lance_couched_charge", 36, True),
+        ("anim_bow_draw", 22, False),
+        ("anim_bow_aim_hold", 60, True),
+        ("anim_bow_release", 22, False),
+        ("anim_mount_bow_parthian_aim_release", 40, False),
+    ]
+
+    # Remove existing Actions/NLA on temporary cage memory scene
+    if arm_obj.animation_data is None:
+        arm_obj.animation_data_create()
+    adt = arm_obj.animation_data
+    adt.use_nla = False
+    adt.action = None
+    for tr_old in list(adt.nla_tracks):
+        adt.nla_tracks.remove(tr_old)
+
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="POSE")
+    pb_map = arm_obj.pose.bones
+    for pb in pb_map:
+        pb.rotation_mode = "QUATERNION"
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+        pb.scale = (1.0, 1.0, 1.0)
+
+    animated_bones = [bn for bn in topo_bones if not (bn.startswith("Skirt_") or bn.startswith("Cape_"))]
+    audit_metrics = {}
+
+    for clip_name, n_frames, is_cyclic in CLIP_TABLE:
+        act = bpy.data.actions.new(name=clip_name)
+        adt.action = act
+        if hasattr(act, "slots"):
+            if len(act.slots) == 0:
+                sl = act.slots.new(id_type="OBJECT", name=arm_obj.name)
+            else:
+                sl = act.slots[0]
+            adt.action_slot = sl
+
+        first_quats = {}
+        first_hips_loc = None
+        prev_quats = {}
+
+        # Biomechanical QA trackers
+        l_foot_ys = []
+        l_foot_zs = []
+        r_foot_zs = []
+        hips_zs = []
+        head_min_z = 999.0
+        roll_min_contact_z = 999.0
+
+        # Pre-compute & smooth dorsal ground-contact dz_shift for anim_dodge_roll so Hips Z glides smoothly (<= 0.055 m/frame, 0 mid-roll drop!)
+        roll_dz_smooth = [0.0] * (n_frames + 1)
+        if clip_name == "anim_dodge_roll":
+            raw_hips_z = [0.0] * (n_frames + 1)
+            base_hips_z = [0.0] * (n_frames + 1)
+            for fi_p in range(n_frames + 1):
+                t_p = fi_p / float(n_frames)
+                sp_p = eval_clip_spec(clip_name, t_p)
+                _, _, P_p = solve_full_pose(sp_p)
+                hz0 = P_p["Hips"].translation.z
+                base_hips_z[fi_p] = hz0
+                gw_p = float(sp_p.get("roll_ground_contact_weight", 0.0))
+                if gw_p > 0.01:
+                    c_samp = [
+                        P_p["UpperChest"].translation.z - 0.105,
+                        P_p["Chest"].translation.z - 0.110,
+                        P_p["Spine"].translation.z - 0.112,
+                        P_p["Hips"].translation.z - 0.118,
+                        P_p["RightUpperArm"].translation.z - 0.068,
+                        P_p["RightLowerArm"].translation.z - 0.048,
+                        P_p["LeftFoot"].translation.z - ankle_rest_z,
+                        P_p["RightFoot"].translation.z - ankle_rest_z,
+                    ]
+                    dz_g = (0.002 - min(c_samp)) * gw_p
+                    dz_s = max(0.0, 0.198 - (P_p["Head"].translation.z + dz_g))
+                    raw_hips_z[fi_p] = hz0 + dz_g + dz_s
+                else:
+                    raw_hips_z[fi_p] = hz0
+            sm_hz = raw_hips_z[:]
+            for _sm in range(3):
+                nxt = sm_hz[:]
+                for k_s in range(1, n_frames):
+                    nxt[k_s] = 0.25 * sm_hz[k_s - 1] + 0.50 * sm_hz[k_s] + 0.25 * sm_hz[k_s + 1]
+                sm_hz = nxt
+            roll_dz_smooth = [sm_hz[i] - base_hips_z[i] for i in range(n_frames + 1)]
+
+        for fi in range(n_frames + 1):
+            fr = fi + 1
+            t_norm = 0.0 if (is_cyclic and fi == n_frames) else (fi / float(n_frames))
+            spec_cur = eval_clip_spec(clip_name, t_norm)
+            q_map, h_loc, P_ws = solve_full_pose(spec_cur)
+
+            # Grounded Parkour Diagonal Roll Solver: apply smoothly filtered Hips-Z trajectory!
+            if clip_name == "anim_dodge_roll" and abs(roll_dz_smooth[fi]) > 1e-4:
+                dz_shift = roll_dz_smooth[fi]
+                dz_shift += max(0.0, 0.195 - (P_ws["Head"].translation.z + dz_shift))
+                shift_v = UP * dz_shift
+                spec_cur["hips_offset"] = spec_cur["hips_offset"] + shift_v
+                spec_cur["l_ankle_ws"] = spec_cur["l_ankle_ws"] + shift_v
+                spec_cur["r_ankle_ws"] = spec_cur["r_ankle_ws"] + shift_v
+                spec_cur["l_knee_pole_ws"] = spec_cur["l_knee_pole_ws"] + shift_v
+                spec_cur["r_knee_pole_ws"] = spec_cur["r_knee_pole_ws"] + shift_v
+                spec_cur["l_hand_ws"] = spec_cur["l_hand_ws"] + shift_v
+                spec_cur["r_hand_ws"] = spec_cur["r_hand_ws"] + shift_v
+                spec_cur["l_elbow_pole_ws"] = spec_cur["l_elbow_pole_ws"] + shift_v
+                spec_cur["r_elbow_pole_ws"] = spec_cur["r_elbow_pole_ws"] + shift_v
+                q_map, h_loc, P_ws = solve_full_pose(spec_cur)
+                post_low_z = min(
+                    P_ws["UpperChest"].translation.z - 0.105,
+                    P_ws["Chest"].translation.z - 0.110,
+                    P_ws["Spine"].translation.z - 0.112,
+                    P_ws["Hips"].translation.z - 0.118,
+                    P_ws["RightUpperArm"].translation.z - 0.068,
+                )
+                if 0.25 <= t_norm <= 0.65:
+                    roll_min_contact_z = min(roll_min_contact_z, post_low_z)
+
+            l_foot_ys.append(P_ws["LeftFoot"].translation.dot(FWD))
+            l_foot_zs.append(P_ws["LeftFoot"].translation.z)
+            r_foot_zs.append(P_ws["RightFoot"].translation.z)
+            hips_zs.append(P_ws["Hips"].translation.z)
+            head_min_z = min(head_min_z, P_ws["Head"].translation.z)
+
+            if fi == 0:
+                first_quats = {bn: q_map[bn].copy() for bn in animated_bones}
+                first_hips_loc = h_loc.copy()
+
+            for bn in animated_bones:
+                q = first_quats[bn].copy() if (is_cyclic and fi == n_frames) else q_map[bn].copy()
+                if bn in prev_quats and prev_quats[bn].dot(q) < 0.0:
+                    q = -q
+                prev_quats[bn] = q.copy()
+                pb_map[bn].rotation_quaternion = q
+                pb_map[bn].keyframe_insert(data_path="rotation_quaternion", frame=fr)
+
+            eff_h_loc = first_hips_loc.copy() if (is_cyclic and fi == n_frames) else h_loc
+            pb_map["Hips"].location = eff_h_loc
+            pb_map["Hips"].keyframe_insert(data_path="location", frame=fr)
+
+        # Automated Biomechanical Gates right at authoring time!
+        if clip_name == "anim_idle_poise":
+            l_drift_mm = (max(l_foot_zs) - min(l_foot_zs)) * 1000.0
+            r_drift_mm = (max(r_foot_zs) - min(r_foot_zs)) * 1000.0
+            h_drift_mm = (max(hips_zs) - min(hips_zs)) * 1000.0
+            assert l_drift_mm <= 1.5 and r_drift_mm <= 1.5, f"G25 Idle foot drift {l_drift_mm:.3f}/{r_drift_mm:.3f} mm > 1.5 mm!"
+            assert h_drift_mm <= 2.0, f"G25 Idle Hips elevator bounce {h_drift_mm:.3f} mm > 2.0 mm!"
+            audit_metrics[clip_name] = {"frames": n_frames, "l_foot_drift_mm": round(l_drift_mm, 4), "hips_bob_mm": round(h_drift_mm, 4)}
+        elif clip_name in ("anim_walk", "anim_run", "anim_sprint"):
+            u_st = 0.60 if clip_name == "anim_walk" else (0.40 if clip_name == "anim_run" else 0.34)
+            st_end_f = max(2, int(math.floor(n_frames * u_st)) - 1)
+            stance_backward_steps = sum(1 for k in range(st_end_f) if (l_foot_ys[k + 1] - l_foot_ys[k]) < -1e-5)
+            assert stance_backward_steps == st_end_f, (
+                f"G19 FAIL on {clip_name}: stance backward steps {stance_backward_steps}/{st_end_f} (moonwalk risk)!"
+            )
+            audit_metrics[clip_name] = {"frames": n_frames, "g19_stance_steps_ok": f"{stance_backward_steps}/{st_end_f}"}
+        elif clip_name == "anim_dodge_roll":
+            assert head_min_z >= 0.160, f"Dodge-roll Head Z {head_min_z:.3f} m < 0.160 m skull-crown floor clearance!"
+            assert roll_min_contact_z <= 0.065, f"Dodge-roll levitating! Dorsal contact min Z {roll_min_contact_z:.3f} m > 0.065 m!"
+            audit_metrics[clip_name] = {
+                "frames": n_frames,
+                "head_min_z_m": round(head_min_z, 4),
+                "dorsal_roll_contact_z_m": round(roll_min_contact_z, 4),
+            }
+        else:
+            audit_metrics[clip_name] = {"frames": n_frames, "cyclic": is_cyclic}
+
+        tr = adt.nla_tracks.new()
+        tr.name = clip_name
+        strip = tr.strips.new(clip_name, 1, act)
+        strip.name = clip_name
+        if hasattr(strip, "action_slot") and hasattr(act, "slots") and len(act.slots) > 0:
+            strip.action_slot = act.slots[0]
+
+    # Reset live pose and activate NLA tracks for clean glTF multi-clip export
+    adt.action = None
+    adt.use_nla = True
+    for tr in adt.nla_tracks:
+        tr.mute = False
+    for pb in pb_map:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.scene.frame_set(1)
+
+    # Create tiny 1-triangle skinned carrier mesh so glTF exports the exact 99-bone skin + all 22 NLA clips
+    # without duplicating 31k body triangles or BlendShapes!
+    carrier_me = bpy.data.meshes.new("AnimRigCarrier_Mesh")
+    carrier_me.from_pydata([(0.0, 0.0, 0.0), (0.001, 0.0, 0.0), (0.0, 0.001, 0.0)], [], [(0, 1, 2)])
+    carrier_me.update()
+    carrier_obj = bpy.data.objects.new("AnimRigCarrier", carrier_me)
+    bpy.context.collection.objects.link(carrier_obj)
+    carrier_obj.parent = arm_obj
+    vg_h = carrier_obj.vertex_groups.new(name="Hips")
+    vg_h.add([0, 1, 2], 1.0, "REPLACE")
+    mod_a = carrier_obj.modifiers.new(name="Armature", type="ARMATURE")
+    mod_a.object = arm_obj
+
+    clear_selection()
+    arm_obj.select_set(True)
+    carrier_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_anim_glb)), exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=os.path.abspath(out_anim_glb),
+        export_format="GLB",
+        use_selection=True,
+        export_yup=True,
+        export_apply=False,
+        export_skins=True,
+        export_all_influences=False,
+        export_def_bones=False,
+        export_animations=True,
+        export_animation_mode="NLA_TRACKS",
+        export_bake_animation=True,
+        export_anim_slide_to_zero=True,
+        export_materials="NONE",
+    )
+
+    sha_after = _sha256_of_file(frozen_base_glb)
+    assert sha_after == sha_before, f"CRITICAL INVARIANT VIOLATION: base_princess.glb SHA-256 changed! {sha_after}"
+
+    anim_manifest = {
+        "version": 1,
+        "fps": 60,
+        "clip_count": len(CLIP_TABLE),
+        "frozen_base_princess_sha256": sha_after,
+        "clips": audit_metrics,
+    }
+    anim_manifest_path = os.path.join(os.path.dirname(os.path.abspath(out_anim_glb)), "princess_animations_manifest.json")
+    with open(anim_manifest_path, "w", encoding="utf-8") as mf:
+        json.dump(anim_manifest, mf, indent=2)
+    print(f"[PrincessAnimations] PASS: Exported {len(CLIP_TABLE)} 60-FPS clips -> {out_anim_glb} ({os.path.getsize(out_anim_glb) // 1024} KB)")
+    print(f"[PrincessAnimations] Frozen base_princess.glb SHA-256 untouched: {sha_after}")
+
+
 def main():
     args = parse_args()
+    if args.build_animations:
+        build_princess_animations_glb(
+            os.path.abspath(args.out_blend),
+            os.path.abspath(args.out_anim_glb),
+            os.path.abspath(args.out_glb),
+        )
+        return
     seed_path = os.path.abspath(args.seed)
     out_blend = os.path.abspath(args.out_blend)
     out_glb = os.path.abspath(args.out_glb)

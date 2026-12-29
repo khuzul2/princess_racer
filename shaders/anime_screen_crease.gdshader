@@ -12,8 +12,8 @@ uniform sampler2D normal_roughness_texture : hint_normal_roughness_texture, filt
 uniform float line_opacity : hint_range(0.0, 1.0, 0.01) = 0.62;
 uniform float depth_threshold : hint_range(0.005, 0.25, 0.002) = 0.040;
 uniform float normal_threshold : hint_range(0.10, 1.50, 0.02) = 0.44;
-uniform float max_subject_depth : hint_range(2.0, 18.0, 0.2) = 7.2;
-uniform float min_world_y : hint_range(0.0, 0.5, 0.005) = 0.035;
+uniform float max_subject_depth : hint_range(2.0, 45.0, 0.2) = 7.2;
+uniform float min_world_y : hint_range(-50.0, 10.0, 0.005) = 0.035;
 uniform float edge_thickness_px : hint_range(0.5, 2.5, 0.1) = 1.0;
 uniform vec3 ink_tint : source_color = vec3(0.32, 0.22, 0.28);
 uniform vec3 exclude_sphere_ws = vec3(0.0, -99.0, 0.0);
@@ -92,6 +92,11 @@ void fragment() {
 		max(length(n_c - n_l), length(n_c - n_r)),
 		max(length(n_c - n_u), length(n_c - n_d))
 	);
+	// Exclude flat upward-facing ground/road/terrace surfaces at any elevation so road verges never draw 1px depth lines!
+	vec3 world_n = normalize((INV_VIEW_MATRIX * vec4(n_c, 0.0)).xyz);
+	if (world_n.y > 0.82 && norm_diff < 0.38) {
+		discard;
+	}
 	// Suppress normal crease noise on grazing silhouette edges where depth_edge handles it
 	float grazing = clamp(abs(n_c.z), 0.0, 1.0);
 	float eff_norm_th = (g_anime_outline_mode == 3) ? (normal_threshold * 0.66) : ((g_anime_outline_mode == 2) ? (normal_threshold * 0.88) : normal_threshold);

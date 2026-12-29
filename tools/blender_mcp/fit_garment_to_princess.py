@@ -371,8 +371,11 @@ class GarmentBuilder:
         self.uv1 = self.bm.loops.layers.uv.new("UVMap_Palette")
         self.wtag = self.bm.verts.layers.int.new("wtag")
         self.slayer = self.bm.verts.layers.int.new("slayer")
+        self.side_tag = self.bm.verts.layers.int.new("side_tag")
         self.current_slayer = 0
         self.last_slayers = []
+        self.last_sides = []
+        self.has_unilateral_sides = False
         self.rolled_lip_mm = DEFAULT_ROLLED_LIP_MM
         # wtag enum: 0=body, 1=skirt_all, 2=skirt_front_left, 3=skirt_front_right,
         #            4=skirt_back, 5=cape, 6=skirt_fr_sash
@@ -396,6 +399,7 @@ class GarmentBuilder:
         wtag: int = 0,
         smooth_iters: int = 2,
         deform_fn=None,
+        rolled_lip_mm: float = -1.0,
     ):
         """
         Extract matching faces from Princess_Body, push smoothly outward by `offset`,
@@ -464,6 +468,63 @@ class GarmentBuilder:
                         new_pos[v] = ref.push_outside_body(p_sm, max(0.0020, off * 0.96))
                 for v, p in new_pos.items():
                     v.co = p
+
+        eff_lip_mm = self.rolled_lip_mm if rolled_lip_mm < 0.0 else rolled_lip_mm
+        if eff_lip_mm > 0.05:
+            tbm.normal_update()
+            lip_m = eff_lip_mm * 0.001
+            lip_edges = []
+            for e in tbm.edges:
+                if not e.is_boundary or len(e.link_faces) != 1:
+                    continue
+                v0, v1 = e.verts[0], e.verts[1]
+                # Extrude exposed glove forearm/wrist cuffs & outer trouser waistlines; skip INNER_TOP torso necklines & hidden crotch seams
+                is_waist_lip = self.base_offset >= 0.0055
+                ok0 = abs(v0.co.x) <= 0.475 and (abs(v0.co.x) > 0.29 or (is_waist_lip and 0.980 <= v0.co.z <= 1.080))
+                ok1 = abs(v1.co.x) <= 0.475 and (abs(v1.co.x) > 0.29 or (is_waist_lip and 0.980 <= v1.co.z <= 1.080))
+                if ok0 and ok1:
+                    lip_edges.append(e)
+            if lip_edges:
+                vert_nrm = {}
+                vert_tang = {}
+                ordered_pairs = []
+                for e in lip_edges:
+                    f_adj = e.link_faces[0]
+                    fn = f_adj.normal.copy()
+                    fverts = list(f_adj.verts)
+                    nf = len(fverts)
+                    va, vb = e.verts[0], e.verts[1]
+                    for idx_fv in range(nf):
+                        if fverts[idx_fv] == va and fverts[(idx_fv + 1) % nf] == vb:
+                            break
+                        if fverts[idx_fv] == vb and fverts[(idx_fv + 1) % nf] == va:
+                            va, vb = vb, va
+                            break
+                    ed = (vb.co - va.co)
+                    if ed.length > 1e-6:
+                        ed.normalize()
+                    ot = ed.cross(fn)
+                    if ot.length > 1e-6:
+                        ot.normalize()
+                    ordered_pairs.append((va, vb))
+                    for vv in (va, vb):
+                        vert_nrm[vv] = vert_nrm.get(vv, Vector((0.0, 0.0, 0.0))) + fn
+                        vert_tang[vv] = vert_tang.get(vv, Vector((0.0, 0.0, 0.0))) + ot
+                bevel_map = {}
+                ret_map = {}
+                for vv in vert_nrm:
+                    on = vert_nrm[vv].normalized() if vert_nrm[vv].length > 1e-6 else Vector((0.0, 1.0, 0.0))
+                    ot = vert_tang[vv].normalized() if vert_tang[vv].length > 1e-6 else Vector((0.0, 0.0, 1.0))
+                    pb = ref.push_outside_body(vv.co + ot * (lip_m * 0.62) + on * (lip_m * 0.76), max(0.0022, off + lip_m * 0.35))
+                    pr = ref.push_outside_body(vv.co - ot * (lip_m * 0.34) + on * (lip_m * 0.40), max(0.0022, off + lip_m * 0.22))
+                    bevel_map[vv] = tbm.verts.new(pb)
+                    ret_map[vv] = tbm.verts.new(pr)
+                for va, vb in ordered_pairs:
+                    try:
+                        tbm.faces.new([vb, va, bevel_map[va], bevel_map[vb]])
+                        tbm.faces.new([bevel_map[vb], bevel_map[va], ret_map[va], ret_map[vb]])
+                    except ValueError:
+                        pass
 
         # Copy into main bm with UVs & material
         mv_map = {}
@@ -781,7 +842,7 @@ class GarmentBuilder:
                 p = bp + radial * (self.base_offset + extra_off + fl + ruf)
                 row.append(self.ref.push_outside_body(p, self.base_offset + 0.001))
             grid.append(row)
-        lip_ring = self.rolled_lip_mm if flare_bot >= 0.012 else 0.0
+        lip_ring = self.rolled_lip_mm if (flare_bot >= 0.012 and self.base_offset >= 0.0055) else 0.0
         self.add_quad_grid(grid, closed_u=closed, mat=mat, uv2=uv2, uv_y_range=uv_y_range, wtag=wtag, flip_normal=True,
                            rolled_lip_mm=lip_ring, lip_inward=False)
 
@@ -1061,6 +1122,22 @@ class GarmentBuilder:
         self.add_quad_grid(grid, closed_u=True, mat=mat, uv2=uv2, uv2_fn=uv2_fn, uv_y_range=uv_y_range, wtag=0, flip_normal=True,
                            rolled_lip_mm=lip_leg, lip_inward=False)
 
+    def stamp_and_clamp_side_from(self, v_start_idx: int, side: int, min_midline_gap: float = 0.0036):
+        """
+        Tag all bmesh vertices added since `v_start_idx` with `side` (-1 Left, +1 Right)
+        and enforce `|x| >= min_midline_gap` on the proper side of X=0 so clean_mesh_geometry
+        NEVER welds Left and Right footwear across the midline!
+        """
+        self.has_unilateral_sides = True
+        self.bm.verts.ensure_lookup_table()
+        sgn = -1.0 if side < 0 else 1.0
+        tag_val = -1 if side < 0 else 1
+        for vi in range(v_start_idx, len(self.bm.verts)):
+            bv = self.bm.verts[vi]
+            bv[self.side_tag] = tag_val
+            if bv.co.x * sgn < min_midline_gap:
+                bv.co.x = sgn * min_midline_gap
+
     def add_shoe_base(self, side: int, height_z: float = 0.12, heel_h: float = 0.0,
                       mat_upper: str = "mat_cloth", mat_sole: str = "mat_cloth",
                       mary_jane_strap: bool = False, ribbon_laces: bool = False,
@@ -1072,6 +1149,9 @@ class GarmentBuilder:
         - Smooth enclosed domed toe-box & vamp bridging cleanly over all 5 toes (ZERO bare toes!)
         - Open curved instep for court pumps/ballet heels, or smooth tubular shaft for boots.
         """
+        self.has_unilateral_sides = True
+        self.bm.verts.ensure_lookup_table()
+        _v_side_start = len(self.bm.verts)
         ref = self.ref
         sgn = -1.0 if side < 0 else 1.0
         a = ref.leg_l_a if side < 0 else ref.leg_r_a
@@ -1218,7 +1298,9 @@ class GarmentBuilder:
                 return (0.0, 1.0)
             return (0.0, 0.0)
 
-        self.add_quad_grid(vamp_grid, closed_u=True, mat=mat_upper, uv2_fn=vamp_uv2, uv_y_range=(0.0, 0.0))
+        lip_vamp = self.rolled_lip_mm * 0.80 if (mary_jane_strap or height_z <= 0.13) else 0.0
+        self.add_quad_grid(vamp_grid, closed_u=True, mat=mat_upper, uv2_fn=vamp_uv2, uv_y_range=(0.0, 0.0),
+                           rolled_lip_mm=lip_vamp, lip_inward=False)
 
         # Cap the front toe-box top on pumps so zero gap exists above the toes
         if mary_jane_strap:
@@ -1241,7 +1323,7 @@ class GarmentBuilder:
             self.add_leg_tube(
                 0.095, height_z, side, extra_off=0.0042, flare_bot=0.0015,
                 n_u=20, n_v=n_sv, mat=mat_upper,
-                uv2_fn=lambda co, u, v: (0.0, 1.0) if v < 0.12 else (0.0, 0.0),
+                uv2_fn=lambda co, u, v: (0.0, 1.0) if co.z > (height_z - 0.024) else (0.0, 0.0),
                 uv_y_range=(0.0, 0.0),
             )
 
@@ -1308,15 +1390,17 @@ class GarmentBuilder:
                 p1 = Vector((k.x + sgn * (0.045 + 0.048 * tv), k.y + 0.005 - 0.045 * tv, k.z - 0.020 + 0.035 * tv))
                 wing_grid.append([p0, p1])
             self.add_quad_grid(wing_grid, mat="mat_metal", uv2=(0.0, 1.0), uv_y_range=(0.0, 0.0), double_sided=True)
+        self.stamp_and_clamp_side_from(_v_side_start, side, 0.0036)
 
     def finalize_object(self, max_tris: int):
         """Convert bmesh to Blender Object, enforce poly budget, and return mesh_obj + wtag array."""
         me = bpy.data.meshes.new(self.name + "_Mesh")
         self.bm.normal_update()
         self.bm.to_mesh(me)
-        # Preserve wtag & sub_layer_idx per vertex before freeing bm
+        # Preserve wtag, sub_layer_idx & unilateral side_tag per vertex before freeing bm
         wtags = [v[self.wtag] for v in self.bm.verts]
         slayers = [v[self.slayer] for v in self.bm.verts]
+        sides = [v[self.side_tag] for v in self.bm.verts]
         self.bm.free()
 
         # Assign materials in exact order (wire Vertex Color node so Blender 5.3 glTF exports COLOR_0)
@@ -1343,8 +1427,34 @@ class GarmentBuilder:
         if len(obj.data.vertices) == len(slayers):
             sattr = obj.data.attributes.new(name="slayer_attr", type="INT", domain="POINT")
             sattr.data.foreach_set("value", slayers)
+        if len(obj.data.vertices) == len(sides):
+            side_attr = obj.data.attributes.new(name="side_attr", type="INT", domain="POINT")
+            side_attr.data.foreach_set("value", sides)
 
         cad.clean_mesh_geometry(obj)
+
+        # Mark UVMap_Palette (UV2) color-region boundary edges as use_seam=True so BudgetDecimate NEVER creates sawtooth color borders!
+        if "UVMap_Palette" in obj.data.uv_layers:
+            uv2_data = obj.data.uv_layers["UVMap_Palette"].data
+            edge_uv2 = {}
+            seam_eidxs = set()
+            for poly in obj.data.polygons:
+                if poly.loop_total < 3:
+                    continue
+                fc_uv = uv2_data[poly.loop_start].uv
+                u2_key = (round(float(fc_uv.x), 2), round(float(fc_uv.y), 2))
+                for ek in poly.edge_keys:
+                    prev_u2 = edge_uv2.get(ek)
+                    if prev_u2 is None:
+                        edge_uv2[ek] = u2_key
+                    elif prev_u2 != u2_key:
+                        seam_eidxs.add(ek)
+            if seam_eidxs:
+                for edge in obj.data.edges:
+                    v0, v1 = edge.vertices[0], edge.vertices[1]
+                    ek = (v0, v1) if v0 < v1 else (v1, v0)
+                    if ek in seam_eidxs:
+                        edge.use_seam = True
 
         for _ in range(3):
             if cad.count_tris(obj) <= max_tris:
@@ -1368,6 +1478,48 @@ class GarmentBuilder:
         else:
             out_slayers = [0] * len(obj.data.vertices)
         self.last_slayers = out_slayers
+
+        if "side_attr" in obj.data.attributes:
+            side_attr = obj.data.attributes["side_attr"]
+            out_sides = [0] * len(obj.data.vertices)
+            side_attr.data.foreach_get("value", out_sides)
+            obj.data.attributes.remove(side_attr)
+        else:
+            out_sides = [0] * len(obj.data.vertices)
+
+        # Propagate unilateral side (-1 Left / +1 Right) uniformly per connected component post-Decimate
+        # so collapsed vertices never lose their side tag when DECIMATE interpolates INT attributes!
+        if self.has_unilateral_sides and len(obj.data.vertices) > 0:
+            n_ov = len(obj.data.vertices)
+            adj_o = [[] for _ in range(n_ov)]
+            for ed_o in obj.data.edges:
+                a_o, b_o = ed_o.vertices[0], ed_o.vertices[1]
+                adj_o[a_o].append(b_o)
+                adj_o[b_o].append(a_o)
+            seen_o = [False] * n_ov
+            for sv_o in range(n_ov):
+                if seen_o[sv_o]:
+                    continue
+                comp_o = []
+                stk_o = [sv_o]
+                seen_o[sv_o] = True
+                while stk_o:
+                    uv_o = stk_o.pop()
+                    comp_o.append(uv_o)
+                    for nb_o in adj_o[uv_o]:
+                        if not seen_o[nb_o]:
+                            seen_o[nb_o] = True
+                            stk_o.append(nb_o)
+                mean_xo = sum(obj.data.vertices[idx_o].co.x for idx_o in comp_o) / max(1, len(comp_o))
+                c_side = -1 if mean_xo < 0.0 else 1
+                sgn_co = float(c_side)
+                for idx_o in comp_o:
+                    out_sides[idx_o] = c_side
+                    if obj.data.vertices[idx_o].co.x * sgn_co < 0.0025:
+                        obj.data.vertices[idx_o].co.x = sgn_co * 0.0025
+            obj.data.update()
+
+        self.last_sides = out_sides
 
         return obj, out_wtags
 
@@ -1399,8 +1551,13 @@ def assign_99bone_skinning(obj, arm_obj, ref: PrincessRef, wtags, z_waist: float
         weights = {}
 
         if wt == 0:
-            # Transfer exact humanoid bone weights from Princess_Body
-            hits = ref.kd.find_n(co, 4)
+            # Transfer exact humanoid bone weights from Princess_Body (guard separated legs/crotch z < 0.860 against cross-midline bleed!)
+            raw_hits = ref.kd.find_n(co, 12)
+            if co.z < 0.860 and abs(co.x) > 0.0015:
+                same_leg = [h for h in raw_hits if ref.verts[h[1]].x * co.x >= -0.0002]
+                hits = same_leg[:4] if len(same_leg) >= 2 else raw_hits[:4]
+            else:
+                hits = raw_hits[:4]
             acc = {}
             tot_inv = 0.0
             for _, b_idx, dist in hits:
@@ -1729,7 +1886,7 @@ def compute_patch_coherent_fold_clearance(
     return lifts
 
 
-def enforce_body_bvh_clearance(ref: PrincessRef, obj, min_clear: float, wtags=None, slayers=None):
+def enforce_body_bvh_clearance(ref: PrincessRef, obj, min_clear: float, wtags=None, slayers=None, sides=None):
     """
     Phase C1 Patch-Coherent foldClearance + Iterative Welded Body BVH Outward Pushout Pass (post-decimation):
     Lifts pleated/ruffled cloth patches coherently across 40 mm spatial cells first, then guarantees every
@@ -1747,7 +1904,7 @@ def enforce_body_bvh_clearance(ref: PrincessRef, obj, min_clear: float, wtags=No
                 if patch_lifts[i, 0] != 0.0 or patch_lifts[i, 1] != 0.0 or patch_lifts[i, 2] != 0.0:
                     me.vertices[i].co += Vector((float(patch_lifts[i, 0]), float(patch_lifts[i, 1]), float(patch_lifts[i, 2])))
     for _pass in range(2):
-        for v in me.vertices:
+        for vi, v in enumerate(me.vertices):
             if v.co.z < -0.05 or v.co.z > 1.42:
                 continue
             local_clear = min(min_clear, 0.0006) if abs(v.co.x) > 0.50 else min_clear
@@ -1757,6 +1914,17 @@ def enforce_body_bvh_clearance(ref: PrincessRef, obj, min_clear: float, wtags=No
                 if loc is None or (p32 - loc).dot(nrm) >= 0.0:
                     continue
             v.co = _escape_bvh_crease(ref.bvh, p32, local_clear)
+            if sides is not None and vi < len(sides) and sides[vi] != 0:
+                sgn_s = -1.0 if sides[vi] < 0 else 1.0
+                if v.co.x * sgn_s < 0.0022:
+                    v.co.x = sgn_s * 0.0022
+                    loc_s, nrm_s, _, _ = ref.bvh.find_nearest(v.co)
+                    if loc_s is not None and (v.co - loc_s).dot(nrm_s) < 0.0015:
+                        yz_dir = Vector((0.0, nrm_s.y, nrm_s.z))
+                        if yz_dir.length > 1e-4:
+                            yz_dir.normalize()
+                            need_s = 0.0020 - (v.co - loc_s).dot(nrm_s)
+                            v.co += yz_dir * max(0.0015, need_s / max(0.35, yz_dir.dot(nrm_s)))
     me.update()
 
 
@@ -1794,6 +1962,7 @@ def transfer_morphs_and_tucks(
     add_tuck_lower_cuff: bool = False,
     slayers=None,
     wtags=None,
+    sides=None,
 ):
     """
     Transfer all 14 Body+Height Shape Keys via Option P3 Anchor-Locked Harmonic Radial Projection
@@ -1813,7 +1982,8 @@ def transfer_morphs_and_tucks(
     for i in range(n_v):
         p = me.vertices[i].co
         loc, norm, fidx = None, None, None
-        if abs(p.x) < 0.36 and 0.72 <= p.z <= 1.38:
+        wt_i = wtags[i] if (wtags is not None and i < len(wtags)) else 0
+        if abs(p.x) < 0.36 and (0.85 <= p.z <= 1.38 or (0.72 <= p.z < 0.85 and wt_i != 0)):
             yc = 0.015 if p.z > 0.85 else 0.005
             center = Vector((0.0, yc, p.z))
             rad_v = p - center
@@ -1824,8 +1994,17 @@ def transfer_morphs_and_tucks(
                 if h_loc is not None and h_idx is not None and h_idx < len(ref.tris):
                     if abs(h_loc.x) < 0.22 and h_nrm.dot(-ray_d) > 0.10:
                         loc, norm, fidx = h_loc, h_nrm, h_idx
+        if loc is None and wt_i == 0 and 0.695 <= p.z <= 0.895 and p.y < -0.034 and abs(p.x) < 0.054:
+            # Map bridged rear-glute-cleft vertices to the outer glute cheek so they inherit full -Y Body_Glute_Volume expansion!
+            probe_x = math.copysign(0.050, p.x if abs(p.x) > 1e-4 else 1.0)
+            loc, norm, fidx, _ = ref.bvh.find_nearest(Vector((probe_x, p.y, p.z)))
         if loc is None:
             loc, norm, fidx, _ = ref.bvh.find_nearest(p)
+            side_req = sides[i] if (sides is not None and i < len(sides)) else 0
+            if side_req != 0 and loc is not None and (loc.x * side_req < 0.0005):
+                loc, norm, fidx = None, None, None
+            elif wt_i == 0 and p.z < 0.860 and abs(p.x) > 0.0015 and loc is not None and (loc.x * p.x < -0.0002):
+                loc, norm, fidx = None, None, None
         if loc is not None and fidx is not None and fidx < len(ref.tris):
             i0, i1, i2 = ref.tris[fidx]
             w0, w1, w2 = _barycentric_weights(loc, ref.verts[i0], ref.verts[i1], ref.verts[i2])
@@ -1833,7 +2012,16 @@ def transfer_morphs_and_tucks(
             tri_w[i] = (w0, w1, w2)
             body_nrm[i] = norm[:]
         else:
-            hits = ref.kd.find_n(p, 3)
+            raw_kd = ref.kd.find_n(p, 16)
+            side_req = sides[i] if (sides is not None and i < len(sides)) else 0
+            if side_req != 0:
+                same_kd = [h for h in raw_kd if ref.verts[h[1]].x * side_req > 0.0005]
+                hits = same_kd[:3] if len(same_kd) >= 3 else raw_kd[:3]
+            elif wt_i == 0 and p.z < 0.860 and abs(p.x) > 0.0015:
+                same_kd = [h for h in raw_kd if ref.verts[h[1]].x * p.x >= -0.0002]
+                hits = same_kd[:3] if len(same_kd) >= 3 else raw_kd[:3]
+            else:
+                hits = raw_kd[:3]
             for j, (_, bi, _) in enumerate(hits):
                 tri_idx[i, j] = bi
             tri_w[i] = (0.5, 0.3, 0.2)
@@ -2054,7 +2242,8 @@ def transfer_morphs_and_tucks(
         for i in range(n_v):
             if base_co[i, 2] < -0.05 or base_co[i, 2] > 1.42 or (slayers is not None and i < len(slayers) and slayers[i] == 5):
                 continue
-            local_ext_clear = min(ext_clear, 0.0006) if abs(base_co[i, 0]) > 0.50 else ext_clear
+            in_crotch_pinch = (abs(base_co[i, 0]) < 0.014 and -0.015 <= base_co[i, 1] <= 0.045 and 0.800 <= base_co[i, 2] <= 0.842)
+            local_ext_clear = min(ext_clear, 0.0006) if abs(base_co[i, 0]) > 0.50 else (min(ext_clear, 0.0010) if in_crotch_pinch else ext_clear)
             pe_orig = Vector((float(ext_pos[i, 0]), float(ext_pos[i, 1]), float(ext_pos[i, 2])))
             if _pass > 0:
                 if _min_signed_ball(ref.extreme_bvh, pe_orig) >= 0.0002:
@@ -2092,13 +2281,37 @@ def transfer_morphs_and_tucks(
     ext_pos = base_co.copy()
     for em in EXTREME_STACK_MORPHS:
         ext_pos += garment_deltas[em]
+    # Pre-sample MaxStacked outer glute-cheek rear plane y(z) so bridged wtag==0 shorts seats clear both adducted glutes in Royal Idle!
+    ext_glute_y = {}
+    for zk_i in range(69, 91):
+        zk = zk_i * 0.01
+        gys = [
+            v.y for v in ref.extreme_verts
+            if abs(v.z - zk) < 0.015 and 0.032 <= abs(v.x) <= 0.095 and v.y < -0.040
+        ]
+        ext_glute_y[zk_i] = min(gys) if gys else -0.108
     for i in range(n_v):
         if base_co[i, 2] < -0.05 or base_co[i, 2] > 1.42 or (slayers is not None and i < len(slayers) and slayers[i] == 5):
             continue
+        wt_i = wtags[i] if (wtags is not None and i < len(wtags)) else 0
+        if wt_i == 0 and 0.695 <= base_co[i, 2] <= 0.895 and base_co[i, 1] < -0.034 and abs(base_co[i, 0]) < 0.058:
+            zki = max(69, min(90, int(round(float(ext_pos[i, 2]) * 100.0))))
+            req_y = ext_glute_y.get(zki, -0.108) - max(0.0095, min_clear * 1.60)
+            if float(ext_pos[i, 1]) > req_y:
+                dy_need = req_y - float(ext_pos[i, 1])
+                garment_deltas["Body_Glute_Volume"][i, 1] += dy_need * 0.65
+                garment_deltas["Body_Frame_Stocky"][i, 1] += dy_need * 0.35
+                ext_pos[i, 1] = req_y
+        in_crotch_pinch2 = (wt_i == 0 and abs(base_co[i, 0]) < 0.014 and -0.015 <= base_co[i, 1] <= 0.045 and 0.800 <= base_co[i, 2] <= 0.842)
         pe_orig = Vector((float(ext_pos[i, 0]), float(ext_pos[i, 1]), float(ext_pos[i, 2])))
         loc_chk, nrm_chk, _, _ = ref.extreme_bvh.find_nearest(pe_orig)
         if loc_chk is not None and (pe_orig - loc_chk).dot(nrm_chk) < -0.0004:
-            pe = _escape_bvh_crease(ref.extreme_bvh, pe_orig, max(0.0018, min_clear * 0.85))
+            req_clr = 0.0010 if in_crotch_pinch2 else max(0.0018, min_clear * 0.85)
+            pe = _escape_bvh_crease(ref.extreme_bvh, pe_orig, req_clr)
+            for _s in range(2):
+                loc2, nrm2, _, _ = ref.extreme_bvh.find_nearest(pe)
+                if loc2 is not None and (pe - loc2).dot(nrm2) < 0.0004:
+                    pe = loc2 + nrm2 * req_clr
             push_np = np.array((pe - pe_orig)[:], dtype=np.float32)
             garment_deltas["Body_Frame_Stocky"][i] += push_np
 
@@ -2115,10 +2328,8 @@ def transfer_morphs_and_tucks(
             p = Vector(base_co[i])
             x_full = 0.240 if p.z < 1.06 else 0.180
             x_max = 0.280 if p.z < 1.06 else 0.220
-            if 0.70 <= p.z <= 1.215 and abs(p.x) < x_max:
-                if p.z < 0.76:
-                    wz = max(0.0, (p.z - 0.70) / 0.06)
-                elif p.z > 1.190:
+            if 0.68 <= p.z <= 1.215 and abs(p.x) < x_max:
+                if p.z > 1.190:
                     wz = max(0.0, (1.215 - p.z) / 0.025)
                 else:
                     wz = 1.0
@@ -2134,8 +2345,9 @@ def transfer_morphs_and_tucks(
                     continue
                 loc, nrm, _, _ = ref.bvh.find_nearest(p)
                 if loc is not None:
-                    # Tuck covered corset/vest region (z <= 1.215) cleanly to +2.5 mm; leave exposed upper chest (z > 1.215) at 100% clearance!
-                    tuck_clr = 0.0025
+                    # Tuck lower pelvis/waist (z < 0.985) to +0.4..1.8 mm (inside trousers/breeches) & corset region (z <= 1.215) to +2.5 mm!
+                    low_clr = 0.0004 if "inner_11b" in obj.name else 0.0018
+                    tuck_clr = low_clr if p.z < 0.985 else 0.0025
                     tucked = loc + nrm * tuck_clr
                     target[i] = p.lerp(tucked, w * 0.995)[:]
         kb.data.foreach_set("co", target.reshape(-1))
@@ -2153,8 +2365,8 @@ def transfer_morphs_and_tucks(
                 w = wz * wx
                 loc, nrm, _, _ = ref.bvh.find_nearest(p)
                 if loc is not None:
-                    tucked = loc + nrm * 0.0019  # >= +1.9 mm clear of skin, >= 3.1 mm strictly inside BOTTOM (+5.0 mm)
-                    target_wb[i] = p.lerp(tucked, w * 0.99)[:]
+                    tucked = loc + nrm * 0.0019  # strictly inside BOTTOM (+6.0 mm) with 0 morph skin clip!
+                    target_wb[i] = p.lerp(tucked, w * 0.995)[:]
         kb_wb.data.foreach_set("co", target_wb.reshape(-1))
 
     if add_tuck_sleeves:
@@ -2314,7 +2526,8 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                     p = Vector((tu * w, max(bp.y, _couture_bust_peak_y(ref, z) * 0.90 if z > 1.12 else bp.y) + off + 0.012 + 0.012 * tv + y_ruf, z))
                     row.append(p)
                 grid.append(row)
-            gb.add_quad_grid(grid, mat="mat_cloth", uv2=(1.0, 0.0), uv_y_range=(0.0, 0.85), wtag=8)
+            gb.add_quad_grid(grid, mat="mat_cloth", uv2=(1.0, 0.0), uv_y_range=(0.0, 0.85), wtag=8,
+                             rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=False)
         gb.add_gem_or_button(Vector((0.0, 0.088, 1.325)), 0.012, 0.008, 0.014, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
         for side in (-1, 1):
             _add_couture_arm_sleeve(
@@ -2335,14 +2548,14 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
             top_rim_r=0.0024, bot_rim_r=0.0, wtag=8,
         )
         _add_shoulder_yoke_bridge(gb, ref, x_in=0.048, mat="mat_cloth", uv2=(0.0, 0.0), extra_off=0.0010, wtag=8)
-        gb.add_ring_band(1.30, 1.355, extra_off=0.005, n_u=22, n_v=3, mat="mat_cloth", uv2=(1.0, 0.0), flare_bot=0.014, open_front_rad=0.35, wtag=8)
+        gb.add_ring_band(1.30, 1.355, extra_off=0.0042, n_u=22, n_v=3, mat="mat_cloth", uv2=(1.0, 0.0), flare_bot=0.010, open_front_rad=0.35, wtag=8)
         for k in range(4):
             zk = 1.21 + k * 0.024
             bp = ref.torso_ring_radius(zk, math.pi * 0.5)
             w = 0.020 + k * 0.008
-            yp = max(bp.y, _couture_bust_peak_y(ref, zk) * 0.90) + off + 0.008
-            _add_3d_piping_cord(gb, [Vector((-w, yp, zk - 0.008)), Vector((w, yp, zk + 0.008))], radius=0.0018, n_sides=4, mat="mat_cloth", uv2=(0.0, 1.0), wtag=8)
-            _add_3d_piping_cord(gb, [Vector((w, yp, zk - 0.008)), Vector((-w, yp, zk + 0.008))], radius=0.0018, n_sides=4, mat="mat_cloth", uv2=(0.0, 1.0), wtag=8)
+            yp = max(bp.y, _couture_bust_peak_y(ref, zk) * 0.90) + off + 0.0046
+            _add_3d_piping_cord(gb, [Vector((-w, yp, zk - 0.008)), Vector((w, yp, zk + 0.008))], radius=0.0016, n_sides=4, mat="mat_cloth", uv2=(0.0, 1.0), wtag=8)
+            _add_3d_piping_cord(gb, [Vector((w, yp, zk - 0.008)), Vector((-w, yp, zk + 0.008))], radius=0.0016, n_sides=4, mat="mat_cloth", uv2=(0.0, 1.0), wtag=8)
         for side in (-1, 1):
             _add_couture_arm_sleeve(
                 gb, ref, 0.06, 0.94, side, n_u=16, n_v=9,
@@ -2414,6 +2627,7 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                 fl_grid, closed_u=False, mat="mat_cloth",
                 uv2_fn=lambda co, u, v: (0.0, 1.0) if v > 0.84 else (1.0, 0.0),
                 uv_y_range=(0.0, 1.0), wtag=8, double_sided=False, flip_normal=True,
+                rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=False,
             )
         for side in (-1, 1):
             _add_couture_arm_sleeve(
@@ -2513,6 +2727,200 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
         s_l = ref.arm_l_s
         gb.add_box_detail(Vector((s_l.x + 0.038, 0.068, 1.285)), Vector((0.026, 0.012, 0.024)), mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
         _add_couture_arm_sleeve(gb, ref, 0.25, 0.48, 1, n_u=14, n_v=5, mat="mat_cloth", uv2=(1.0, 0.0))
+
+    elif item_id == "inner_09a_cropped_baby_tee":
+        # T1: Fitted ringer cropped baby-tee + contrast crew collar/cuffs/hem + gold chest heart emblem
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: 1.332 - 0.165 * (abs(math.cos(a)) ** 2.2),
+            z_bot_fn=lambda a: 1.055,
+            extra_off=0.0012, n_u=38, n_v=7, sternum_bridge=0.89, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if (v < 0.10 or v > 0.88) else (0.0, 0.0),
+            top_rim_r=0.0024, bot_rim_r=0.0022, rim_uv2=(1.0, 0.0), wtag=8,
+        )
+        _add_shoulder_yoke_bridge(gb, ref, mat="mat_cloth", uv2=(0.0, 0.0), extra_off=0.0010, wtag=8)
+        gb.add_ring_band(1.328, 1.362, extra_off=0.0032, n_u=20, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0), wtag=8)
+        bp_c = ref.torso_ring_radius(1.205, math.pi * 0.5)
+        gb.add_gem_or_button(
+            Vector((0.0, max(bp_c.y, _couture_bust_peak_y(ref, 1.205) * 0.90) + off + 0.006, 1.205)),
+            0.015, 0.006, 0.014, mat="mat_metal", uv2=(0.0, 1.0), wtag=8,
+        )
+        for side in (-1, 1):
+            _add_couture_arm_sleeve(
+                gb, ref, 0.06, 0.28, side, n_u=16, n_v=6,
+                puff_fn=lambda tv: 0.005 * min(1.0, tv / 0.25),
+                uv2_fn=lambda co, u, v: (1.0, 0.0) if v > 0.78 else (0.0, 0.0),
+                allow_full_shoulder=True,
+            )
+
+    elif item_id == "inner_09b_sweetheart_bandeau_crop":
+        # T2: Strapless ruched sweetheart bandeau tube crop + center gold O-ring clasp
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: (1.224 + 0.020 * math.exp(-(((abs(math.cos(a)) - 0.42) / 0.25) ** 2)) * max(0.0, math.sin(a))
+                                - 0.036 * math.exp(-((math.cos(a) / 0.22) ** 2)) * max(0.0, math.sin(a))
+                                - 0.052 * (abs(math.cos(a)) ** 2.0) - 0.028 * max(0.0, -math.sin(a))),
+            z_bot_fn=lambda a: 1.068 + 0.018 * math.exp(-((math.cos(a) / 0.25) ** 2)) * max(0.0, math.sin(a)),
+            extra_off=0.0020, n_u=42, n_v=7, sternum_bridge=0.86, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if (v < 0.11 or v > 0.89) else (0.0, 0.0),
+            top_rim_r=0.0024, bot_rim_r=0.0022, rim_uv2=(1.0, 0.0), smock_amp=0.0022, smock_freq=34, wtag=8,
+        )
+        yc = _couture_bust_peak_y(ref, 1.162) * 0.88 + off + 0.008
+        oring = [
+            Vector((0.016 * math.cos(2.0 * math.pi * k / 12), yc + 0.002, 1.162 + 0.016 * math.sin(2.0 * math.pi * k / 12)))
+            for k in range(12)
+        ]
+        _add_3d_piping_cord(gb, oring, radius=0.0030, closed=True, n_sides=5, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+
+    elif item_id == "inner_10a_cropped_sailor_top":
+        # T3: Anime cropped sailor idol blouse + double-striped square sailor collar + front satin bow (strictly inside MID_TOP/OUTER_COAT!)
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: (1.330 - 0.115 * math.exp(-((math.cos(a) / 0.26) ** 2)) * max(0.0, math.sin(a))) - 0.165 * (abs(math.cos(a)) ** 2.2),
+            z_bot_fn=lambda a: 1.052,
+            extra_off=0.0008, n_u=38, n_v=7, sternum_bridge=0.89, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if v > 0.86 else (0.0, 0.0),
+            top_rim_r=0.0016, bot_rim_r=0.0018, rim_uv2=(0.0, 1.0), wtag=8,
+        )
+        _add_shoulder_yoke_bridge(gb, ref, mat="mat_cloth", uv2=(1.0, 0.0), extra_off=0.0010, wtag=8)
+        # Body-skimming back & shoulder square sailor collar flap (+5.0 mm total -> strictly inside 8 mm vests & 12 mm coats!)
+        col_grid = []
+        for r in range(6):
+            tv = r / 5.0
+            z = 1.336 - 0.125 * tv
+            row = []
+            for c in range(15):
+                tu = (c / 14.0) * 2.0 - 1.0
+                ang = -math.pi * 0.5 + tu * 0.72
+                bp = ref.torso_ring_radius(z, ang)
+                rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+                p = ref.push_outside_body(bp + rad * (off + 0.0020), off + 0.0018)
+                row.append(p)
+            col_grid.append(row)
+        gb.add_quad_grid(
+            col_grid, closed_u=False, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.80 or abs(u - 0.08) < 0.04 or abs(u - 0.92) < 0.04) else (1.0, 0.0),
+            uv_y_range=(0.0, 0.65), wtag=8, double_sided=False, flip_normal=False,
+        )
+        # Sleek front V-lapel sailor collar strips meeting at sternum bow (z=1.174 so Tuck_Torso_Waist tucks 100% under corsets!)
+        for sgn in (-1.0, 1.0):
+            f_pts = [
+                ref.push_outside_body(Vector((sgn * 0.070, 0.045, 1.332)), off + 0.0020),
+                ref.push_outside_body(Vector((sgn * 0.044, _couture_bust_peak_y(ref, 1.25) * 0.89 + 0.003, 1.252)), off + 0.0020),
+                ref.push_outside_body(Vector((sgn * 0.014, _couture_bust_peak_y(ref, 1.18) * 0.89 + 0.003, 1.180)), off + 0.0020),
+            ]
+            _add_3d_piping_cord(gb, f_pts, radius=0.0024, n_sides=4, mat="mat_cloth", uv2=(1.0, 0.0), wtag=8)
+        yb = _couture_bust_peak_y(ref, 1.172) * 0.89 + off + 0.007
+        _add_plush_3d_bow(gb, Vector((0.0, yb, 1.172)), Vector((0.0, 1.0, 0.0)), scale=0.46, style="A",
+                          mat="mat_cloth", uv2=(0.0, 1.0), tail_len=0.040, with_rose=False, wtag=8)
+        for side in (-1, 1):
+            _add_couture_arm_sleeve(
+                gb, ref, 0.06, 0.32, side, n_u=16, n_v=7,
+                puff_fn=lambda tv: 0.010 * math.sin(tv * math.pi) * min(1.0, tv / 0.22),
+                uv2_fn=lambda co, u, v: (1.0, 0.0) if v > 0.76 else (0.0, 0.0),
+                allow_full_shoulder=True,
+            )
+
+    elif item_id == "inner_10b_spaghetti_cropped_cami":
+        # T4: Delicate spaghetti-strap satin cropped camisole + sheer scalloped lace trim & mini bow
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: (1.228 + 0.022 * math.exp(-(((abs(math.cos(a)) - 0.44) / 0.22) ** 2)) * max(0.0, math.sin(a))
+                                - 0.038 * math.exp(-((math.cos(a) / 0.24) ** 2)) * max(0.0, math.sin(a))
+                                - 0.058 * (abs(math.cos(a)) ** 2.0) - 0.028 * max(0.0, -math.sin(a))),
+            z_bot_fn=lambda a: 1.048,
+            extra_off=0.0012, n_u=40, n_v=7, sternum_bridge=0.88, mat="mat_cloth",
+            uv2=(0.0, 0.0), top_rim_r=0.0015, bot_rim_r=0.0, rim_uv2=(1.0, 0.0), wtag=8,
+        )
+        gb.add_ring_band(1.024, 1.052, extra_off=0.0016, n_u=28, n_v=3, mat="mat_sheer", uv2=(1.0, 0.0),
+                         flare_bot=0.0020, ruffle_amp=0.0012, ruffle_freq=16, uv_y_range=(0.80, 1.0), wtag=8)
+        for sgn in (-1.0, 1.0):
+            sp_pts = [
+                Vector((sgn * 0.052, _couture_bust_peak_y(ref, 1.23) * 0.88 + off + 0.002, 1.236)),
+                Vector((sgn * 0.064, 0.050, 1.318)),
+                Vector((sgn * 0.068, 0.004, 1.350)),
+                Vector((sgn * 0.064, -0.056, 1.305)),
+                Vector((sgn * 0.058, -0.083, 1.202)),
+            ]
+            _add_3d_piping_cord(gb, [ref.push_outside_body(p, off + 0.0016) for p in sp_pts],
+                                radius=0.0015, n_sides=4, mat="mat_cloth", uv2=(0.0, 1.0), wtag=8)
+        yb_c = _couture_bust_peak_y(ref, 1.176) * 0.89 + off + 0.005
+        _add_plush_3d_bow(gb, Vector((0.0, yb_c, 1.176)), Vector((0.0, 1.0, 0.0)), scale=0.28, style="A",
+                          mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.018, with_rose=False, wtag=8)
+
+    elif item_id == "inner_11a_tiefront_puff_crop":
+        # T5: Romantic cropped tie-front peasant blouse + short off-shoulder puff sleeves & front ribbon tie
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: (1.228 + 0.016 * math.exp(-(((abs(math.cos(a)) - 0.44) / 0.25) ** 2)) * max(0.0, math.sin(a))
+                                - 0.032 * math.exp(-((math.cos(a) / 0.22) ** 2)) * max(0.0, math.sin(a))
+                                - 0.060 * (abs(math.cos(a)) ** 2.0)),
+            z_bot_fn=lambda a: 1.055 + 0.032 * math.exp(-((math.cos(a) / 0.22) ** 2)) * max(0.0, math.sin(a)),
+            extra_off=0.0016, n_u=42, n_v=7, sternum_bridge=0.87, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if (v < 0.10 or v > 0.88) else (0.0, 0.0),
+            top_rim_r=0.0024, bot_rim_r=0.0022, rim_uv2=(1.0, 0.0), smock_amp=0.0020, smock_freq=32, wtag=8,
+        )
+        yt = _couture_bust_peak_y(ref, 1.10) * 0.86 + off + 0.012
+        _add_plush_3d_bow(gb, Vector((0.0, yt, 1.095)), Vector((0.0, 1.0, 0.0)), scale=0.62, style="B",
+                          mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.056, with_rose=False, wtag=8)
+        for side in (-1, 1):
+            _add_couture_arm_sleeve(
+                gb, ref, 0.285, 0.44, side, n_u=18, n_v=8,
+                puff_fn=lambda tv: 0.028 * (math.sin(tv * math.pi) ** 0.95),
+                mat="mat_cloth",
+                uv2_fn=lambda co, u, v: (1.0, 0.0) if (v < 0.14 or v > 0.84) else (0.0, 0.0),
+                open_cuff_ruffle=0.004,
+            )
+
+    elif item_id == "inner_11b_sidecutout_bodysuit":
+        # T6: High-neck sleeveless aero racing bodysuit / leotard + bilateral side waist cutouts & gold piping
+        # Upper high-neck racer bodice (z=1.08..1.335)
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: 1.335 - 0.175 * (abs(math.cos(a)) ** 1.9),
+            z_bot_fn=lambda a: 1.085 - 0.035 * (math.sin(a) ** 2),
+            extra_off=0.0018, n_u=38, n_v=7, sternum_bridge=0.89, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.88 or (abs(co.x) < 0.016 and co.y > 0.0)) else ((1.0, 0.0) if abs(co.x) > 0.075 else (0.0, 0.0)),
+            top_rim_r=0.0022, bot_rim_r=0.0022, rim_uv2=(0.0, 1.0), wtag=8,
+        )
+        _add_shoulder_yoke_bridge(gb, ref, x_out=0.105, mat="mat_cloth", uv2=(0.0, 0.0), extra_off=0.0012, wtag=8)
+        gb.add_ring_band(1.335, 1.382, extra_off=0.0032, n_u=20, n_v=2, mat="mat_cloth", uv2=(0.0, 1.0), wtag=8)
+        # Front & back vertical torso straps bridging upper bodice to high-cut leotard brief (leaves side waist open!)
+        for front_sgn, a_mid in ((1.0, math.pi * 0.5), (-1.0, -math.pi * 0.5)):
+            br_grid = []
+            for r in range(6):
+                tv = r / 5.0
+                z = 1.075 - 0.195 * tv
+                row = []
+                for c in range(9):
+                    tu = (c / 8.0) - 0.5
+                    ang = a_mid + tu * (0.92 + 0.30 * tv)
+                    bp = ref.torso_ring_radius(z, ang)
+                    rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+                    p = ref.push_outside_body(bp + rad * (off + 0.0016), off + 0.0015)
+                    row.append(p)
+                br_grid.append(row)
+            gb.add_quad_grid(
+                br_grid, closed_u=False, mat="mat_cloth",
+                uv2_fn=lambda co, u, v: (0.0, 1.0) if (u < 0.10 or u > 0.90) else (0.0, 0.0),
+                uv_y_range=(0.2, 0.6), wtag=0, double_sided=False, flip_normal=(front_sgn > 0),
+            )
+        # High-cut French-hip lower leotard brief extracted 1:1 from Princess_Body topology (skips inward-facing glute-cleft wall -> 0 trouser ray-flip & 0 morph pen!)
+        gb.add_body_shell(
+            lambda c, n, p: (
+                0.718 <= c.z <= (0.892 + 0.048 * min(1.0, abs(c.x) / 0.135))
+                and abs(c.x) < 0.165
+                and c.z >= (
+                    0.718
+                    + 0.160 * min(1.0, (abs(c.x) / 0.128) ** 1.55)
+                    + 0.092 * max(0.0, min(1.0, (-c.y - 0.030) / 0.045)) * math.exp(-((c.x / 0.042) ** 2))
+                )
+            ),
+            offset=off + 0.0026,
+            mat="mat_cloth",
+            uv2_fn=lambda co: (0.0, 1.0) if (co.z > (0.875 + 0.045 * min(1.0, abs(co.x) / 0.135)) or co.z < (0.735 + 0.155 * min(1.0, (abs(co.x) / 0.128) ** 1.55))) else (0.0, 0.0),
+            rolled_lip_mm=0.0,
+        )
 
     # =========================================================================
     # LAYER 2: MID_TOP (8 items — ALL Sternum-Bridged Couture Corsets/Vests/Cuirasses, ZERO raw body shells!)
@@ -2689,6 +3097,58 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
         _add_plush_3d_bow(gb, Vector((0.0, max(bp.y, _couture_bust_peak_y(ref, 1.21) * 0.90) + off + 0.011, 1.21)),
                           Vector((0.0, 1.0, 0.0)), scale=0.68, style="B", mat="mat_cloth", uv2=(0.0, 1.0), tail_len=0.042, with_rose=True, wtag=8)
 
+    elif item_id == "mid_09a_underbust_leather_cincher":
+        # M1: Narrow underbust twin-buckle leather waist cincher (leaves bust & shirts 100% uncovered!)
+        grid = _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: (1.092 + 0.022 * math.exp(-((math.cos(a) / 0.22) ** 2)) * max(0.0, math.sin(a))
+                                - 0.018 * math.exp(-(((abs(math.cos(a)) - 0.45) / 0.24) ** 2)) * max(0.0, math.sin(a))),
+            z_bot_fn=lambda a: 0.938 - 0.026 * math.exp(-((math.cos(a) / 0.28) ** 2)) * max(0.0, math.sin(a)),
+            extra_off=0.0020, n_u=40, n_v=6, sternum_bridge=0.0, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (0.0, 1.0) if (v < 0.12 or v > 0.88) else (0.0, 0.0),
+            top_rim_r=0.0024, bot_rim_r=0.0024, wtag=8, armhole_dip=False,
+        )
+        for k in range(6):
+            bc = int((k / 6.0) * 40) % 40
+            pts = [grid[r][bc] + Vector((grid[r][bc].x, grid[r][bc].y, 0.0)).normalized() * 0.0018 for r in range(6)]
+            _add_3d_piping_cord(gb, pts, radius=0.0018, closed=False, n_sides=4, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+        for zk in (0.978, 1.038):
+            gb.add_ring_band(zk - 0.008, zk + 0.008, extra_off=0.0042, n_u=26, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0), wtag=8)
+            bp_b = ref.torso_ring_radius(zk, math.pi * 0.5)
+            gb.add_box_detail(Vector((0.0, bp_b.y + off + 0.009, zk)), Vector((0.024, 0.010, 0.020)), mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+
+    elif item_id == "mid_09b_jeweled_waist_sash":
+        # M2: Draped silk royal hip/waist sash + side bow knot + dangling faceted gem chain swag
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: 1.020 - 0.022 * math.cos(a - 0.35),
+            z_bot_fn=lambda a: 0.922 - 0.028 * math.cos(a - 0.35),
+            extra_off=0.0024, n_u=38, n_v=6, sternum_bridge=0.0, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if int(v * 5.0) % 2 == 1 else (0.0, 0.0),
+            top_rim_r=0.0020, bot_rim_r=0.0020, rim_uv2=(0.0, 1.0), smock_amp=0.0020, smock_freq=18, wtag=8, armhole_dip=False,
+        )
+        # Side hip knot bow + gold brooch on right hip (+X)
+        hip_ang = math.radians(22.0)
+        bp_h = ref.torso_ring_radius(0.945, hip_ang)
+        rad_h = Vector((math.cos(hip_ang), math.sin(hip_ang), 0.0))
+        knot_p = ref.push_outside_body(bp_h + rad_h * (off + 0.012), off + 0.010)
+        _add_plush_3d_bow(gb, knot_p, rad_h, scale=0.68, style="B",
+                          mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.075, with_rose=False, wtag=8)
+        gb.add_gem_or_button(knot_p + rad_h * 0.010, 0.014, 0.008, 0.016, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+        # Draped front gold gem chain swag
+        swag_pts = []
+        for k in range(9):
+            tu = k / 8.0
+            ang_s = math.pi * 0.5 + 0.52 - tu * 1.08
+            z_s = 0.952 - 0.042 * math.sin(tu * math.pi)
+            bps = ref.torso_ring_radius(z_s, ang_s)
+            rads = Vector((math.cos(ang_s), math.sin(ang_s), 0.0))
+            swag_pts.append(ref.push_outside_body(bps + rads * (off + 0.009), off + 0.007))
+        _add_3d_piping_cord(gb, swag_pts, radius=0.0022, closed=False, n_sides=4, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+        for idx_g in (2, 4, 6):
+            gb.add_gem_or_button(swag_pts[idx_g] + Vector((0.0, 0.003, -0.008)), 0.007, 0.005, 0.009,
+                                 mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+
     # =========================================================================
     # LAYER 3: OUTER_COAT (8 items — Open-Front Couture Lofts, Pose-Safe Sleeves & Back-Draped Fairy Wings!)
     # =========================================================================
@@ -2825,6 +3285,7 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                     grid, closed_u=False, mat="mat_sheer",
                     uv2_fn=lambda co, u, v: (0.0, 1.0) if (v >= 0.88 or v <= 0.06) else (0.0, 0.0),
                     uv_y_range=(0.0, 1.0), wtag=5, double_sided=False, flip_normal=(sgn < 0),
+                    rolled_lip_mm=gb.rolled_lip_mm * 0.75, lip_inward=True,
                 )
         gb.add_gem_or_button(clasp_c, 0.016, 0.007, 0.019, mat="mat_metal", uv2=(0.0, 1.0), segs=10, wtag=8)
         gb.add_gem_or_button(clasp_c + Vector((0.0, 0.005, 0.0)), 0.010, 0.006, 0.012, mat="mat_cloth", uv2=(0.0, 0.0), segs=8, wtag=8)
@@ -2870,6 +3331,83 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
         gb.add_dorsal_cape(z_top=z_cape_top, z_bot=z_cape_bot, width_top=0.16, width_bot=0.38, y_back_bot=-0.29,
                            n_u=16, n_v=9, mat="mat_cloth", split_center=True,
                            uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.90 or u < 0.07 or u > 0.93) else (0.0, 0.0))
+
+    elif item_id == "outer_09a_cropped_racing_bomber":
+        # O1: Sporty open-front cropped varsity/racing bomber jacket + ribbed varsity trim & sleeves
+        _add_couture_torso_loft(
+            gb, ref,
+            z_top_fn=lambda a: 1.335 - 0.168 * (abs(math.cos(a)) ** 2.2),
+            z_bot_fn=lambda a: 1.045,
+            extra_off=0.0025, n_u=34, n_v=7, sternum_bridge=0.91, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if v > 0.85 else ((0.0, 1.0) if (u < 0.07 or u > 0.93) else (0.0, 0.0)),
+            top_rim_r=0.0026, bot_rim_r=0.0028, rim_uv2=(1.0, 0.0), open_front_rad=0.42, wtag=8,
+        )
+        _add_shoulder_yoke_bridge(gb, ref, x_in=0.052, x_out=0.132, mat="mat_cloth", uv2=(1.0, 0.0), extra_off=0.0025, wtag=8)
+        gb.add_ring_band(1.332, 1.374, extra_off=0.006, n_u=22, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0), open_front_rad=0.38, wtag=8)
+        for side in (-1, 1):
+            _add_couture_arm_sleeve(
+                gb, ref, 0.06, 0.92, side, n_u=16, n_v=9,
+                puff_fn=lambda tv: 0.015 * math.sin(tv * math.pi * 0.88) * min(1.0, tv / 0.20) if tv < 0.86 else 0.003,
+                uv2_fn=lambda co, u, v: (1.0, 0.0) if (v > 0.85 or v < 0.14) else ((0.0, 1.0) if abs(u - 0.25) < 0.05 else (0.0, 0.0)),
+                allow_full_shoulder=True,
+            )
+
+    elif item_id == "outer_09b_fluffy_fur_boa_stole":
+        # O2: Plush royal gala fur boa shoulder stole + front satin ribbon clasp & twin fluffy chest tails
+        # Routed strictly over trapezius crest & clavicles (|x| <= 0.095 below z=1.352 -> 0 Royal-Idle 24° arm-drop interference!)
+        boa_spine = [
+            Vector((-0.050, 0.125, 1.085)),
+            Vector((-0.064, 0.128, 1.185)),
+            Vector((-0.078, 0.098, 1.285)),
+            Vector((-0.092, 0.018, 1.366)),
+            Vector((-0.076, -0.074, 1.364)),
+            Vector((0.0, -0.096, 1.358)),
+            Vector((0.076, -0.074, 1.364)),
+            Vector((0.092, 0.018, 1.366)),
+            Vector((0.078, 0.098, 1.285)),
+            Vector((0.064, 0.128, 1.185)),
+            Vector((0.050, 0.125, 1.085)),
+        ]
+        # Resample smooth Catmull-Rom boa spine into 24 rings of plump scalloped fur cross-sections
+        m_sp = len(boa_spine) - 1
+        boa_grid = []
+        n_rings, n_sec = 25, 12
+        for ri in range(n_rings):
+            u_s = (ri / (n_rings - 1)) * m_sp
+            idx_s = min(m_sp - 1, int(math.floor(u_s)))
+            f_s = u_s - idx_s
+            p0 = boa_spine[max(0, idx_s - 1)]
+            p1 = boa_spine[idx_s]
+            p2 = boa_spine[min(m_sp, idx_s + 1)]
+            p3 = boa_spine[min(m_sp, idx_s + 2)]
+            c_raw = 0.5 * ((2.0 * p1) + (-p0 + p2) * f_s + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * (f_s * f_s)
+                           + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * (f_s * f_s * f_s))
+            c_pt = ref.push_outside_body(c_raw, off + 0.024)
+            tv = ri / (n_rings - 1)
+            end_taper = math.sin(max(0.08, min(0.92, tv)) * math.pi) ** 0.45
+            r_boa = (0.016 + 0.012 * end_taper) * (1.0 + 0.08 * math.sin(tv * math.pi * 10.0))
+            tang = (p2 - p0).normalized() if (p2 - p0).length > 1e-5 else Vector((1.0, 0.0, 0.0))
+            nrm = tang.cross(Vector((0.0, 0.0, 1.0)))
+            if nrm.length < 1e-4:
+                nrm = tang.cross(Vector((0.0, 1.0, 0.0)))
+            nrm.normalize()
+            binrm = tang.cross(nrm).normalized()
+            ring = []
+            for k in range(n_sec):
+                ka = (2.0 * math.pi * k) / n_sec
+                fluff = 1.0 + 0.08 * math.cos(ka * 5.0 + ri * 0.7)
+                pt = c_pt + (nrm * math.cos(ka) + binrm * math.sin(ka)) * (r_boa * fluff)
+                ring.append(ref.push_outside_body(pt, off + 0.005))
+            boa_grid.append(ring)
+        gb.add_quad_grid(boa_grid, closed_u=True, mat="mat_cloth", uv2=(0.0, 0.0),
+                         uv_y_range=(0.0, 0.35), wtag=8, double_sided=False, flip_normal=False)
+        # Front satin ribbon clasp & bow connecting both sides of the fur stole
+        yc_b = _couture_bust_peak_y(ref, 1.225) * 0.92 + off + 0.020
+        _add_3d_piping_cord(gb, [Vector((-0.056, yc_b - 0.004, 1.228)), Vector((0.0, yc_b, 1.222)), Vector((0.056, yc_b - 0.004, 1.228))],
+                            radius=0.0045, n_sides=4, mat="mat_cloth", uv2=(1.0, 0.0), wtag=8)
+        _add_plush_3d_bow(gb, Vector((0.0, yc_b + 0.005, 1.222)), Vector((0.0, 1.0, 0.0)), scale=0.68, style="B",
+                          mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.062, with_rose=False, wtag=8)
+        gb.add_gem_or_button(Vector((0.0, yc_b + 0.012, 1.224)), 0.011, 0.007, 0.013, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
 
     # =========================================================================
     # LAYER 4: BOTTOM (8 items — Convex Bell-Tulip Cupolas, Modest Bloomers & Crisp UV2 Holding Rows!)
@@ -2949,7 +3487,8 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
         _push_grid_outside_bvh(pet_grid, bloomer_bvh, min_clear=0.0055, skip_rows=1)
         gb.add_quad_grid(pet_grid, closed_u=False, mat="mat_cloth",
                          uv2_fn=lambda co, u, v: (0.0, 1.0) if v >= 0.905 else (1.0, 0.0),
-                         uv_y_range=(0.0, 1.0), wtag=1, double_sided=False, flip_normal=True)
+                         uv_y_range=(0.0, 1.0), wtag=1, double_sided=False, flip_normal=True,
+                         rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=True)
 
         # Layer 2: Front-Window Tulle Flounce ONLY (pi/2 - 0.56 .. pi/2 + 0.56, peeking below open front at z=0.575 m!)
         gb.current_slayer = 2
@@ -3022,7 +3561,8 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
             _push_grid_outside_bvh(sw_grid, bloomer_bvh, min_clear=0.028, skip_rows=1)
             gb.add_quad_grid(sw_grid, closed_u=False, mat="mat_cloth",
                              uv2_fn=lambda co, u, v: (0.0, 1.0) if v >= 0.905 else (1.0, 0.0),
-                             uv_y_range=(0.0, 1.0), wtag=1, double_sided=False, flip_normal=True)
+                             uv_y_range=(0.0, 1.0), wtag=1, double_sided=False, flip_normal=True,
+                             rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=False)
         # Layer 5: 3D hip & rear bustle bows placed +16 mm outside R_sw (zero interference with sw_grid!)
         gb.current_slayer = 5
         for sgn in (-1.0, 1.0):
@@ -3062,70 +3602,59 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                           double_sided=False)
 
     elif item_id == "bottom_04b_aristocrat_knee_breeches":
-        # High-waist gold-buttoned tailored knee-breeches (clean couture pelvis loft + crotch saddle bridge + smooth knee tubes)
-        _add_couture_torso_loft(
+        # High-waist gold-buttoned tailored knee-breeches (unified bifurcated Y-inseam shell from z=0.45..0.985 -> 0 crotch bag & razor-sharp bands!)
+        _add_sculpted_anime_shorts_shell(
             gb, ref,
-            z_top_fn=lambda a: 0.985,
-            z_bot_fn=lambda a: 0.735,
-            extra_off=0.0022, n_u=36, n_v=7, sternum_bridge=0.0, mat="mat_cloth",
-            uv2_fn=lambda co, u, v: (0.0, 1.0) if v < 0.14 else (0.0, 0.0),
-            top_rim_r=0.0, bot_rim_r=0.0, wtag=0,
+            z_top_mid=0.985,
+            z_hem_mid=0.450,
+            extra_off=0.0022,
+            leg_puff_fn=lambda tv, ang, idamp: (0.015 * (math.sin(tv * math.pi) ** 0.85)) * idamp,
+            glute_bridge=0.015,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.946)), Vector((0.0, 0.0, 1.0))),
+                (Vector((0.0, 0.0, 0.488)), Vector((0.0, 0.0, 1.0))),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (0.0, 1.0) if (fc.z > 0.946 or fc.z < 0.488) else (0.0, 0.0),
+            uv_y_range=(0.38, 0.52),
         )
-        _add_crotch_saddle_bridge(gb, ref, off, mat="mat_cloth", uv2=(0.0, 0.0))
         for side in (-1, 1):
-            gb.add_leg_tube(0.45, 0.84, side, extra_off=0.0075, puff_mid=0.012, n_u=24, n_v=7,
-                            uv2_fn=lambda co, u, v: (0.0, 1.0) if v > 0.86 else (0.0, 0.0), uv_y_range=(0.0, 0.15))
             for k in range(3):
-                lc = ref.leg_center(0.48 + k * 0.022, side)
-                gb.add_gem_or_button(Vector((lc.x + side * 0.055, lc.y, 0.48 + k * 0.022)), 0.006, 0.006, 0.006, mat="mat_metal", uv2=(0.0, 1.0), segs=6)
+                zk = 0.478 + k * 0.022
+                lc = ref.leg_center(zk, side)
+                gb.add_gem_or_button(
+                    ref.push_outside_body(Vector((lc.x + side * 0.056, lc.y + 0.004, zk)), off + 0.005),
+                    0.006, 0.006, 0.006, mat="mat_metal", uv2=(0.0, 1.0), segs=6,
+                )
 
     elif item_id == "bottom_05b_lace_pumpkin_bloomers":
-        # Gathered rounded anime pumpkin bloomers: opaque silk waist/pelvis + puffed sinusoidal legs tapering inward at thigh cuff + delicate sheer Chantilly lace cuffs!
-        _add_couture_torso_loft(
+        # Gathered rounded anime pumpkin bloomers (unified bifurcated Y-inseam shell z=0.665..0.960 + sheer Chantilly lace cuffs -> 0 front apron bag!)
+        _add_sculpted_anime_shorts_shell(
             gb, ref,
-            z_top_fn=lambda a: 0.96,
-            z_bot_fn=lambda a: 0.735,
-            extra_off=0.0005, n_u=32, n_v=6, sternum_bridge=0.0, mat="mat_cloth",
-            uv2_fn=lambda co, u, v: (1.0, 0.0) if v < 0.16 else (0.0, 0.0),
-            top_rim_r=0.0, bot_rim_r=0.0, wtag=0,
+            z_top_mid=0.960,
+            z_hem_mid=0.665,
+            extra_off=0.0018,
+            leg_puff_fn=lambda tv, ang, idamp: (
+                (0.030 * (math.sin(tv * math.pi) ** 0.82) + 0.0035 * math.sin(tv * math.pi) * math.sin(ang * 8.0)) * idamp
+            ),
+            glute_bridge=0.016,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.924)), Vector((0.0, 0.0, 1.0))),
+                (Vector((0.0, 0.0, 0.684)), Vector((0.0, 0.0, 1.0))),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (1.0, 0.0) if (fc.z > 0.924 or fc.z < 0.684) else (0.0, 0.0),
+            uv_y_range=(0.38, 0.52),
         )
-        _add_crotch_saddle_bridge(gb, ref, off, mat="mat_cloth", uv2=(0.0, 0.0))
         for side in (-1, 1):
-            # Softly puffed sinusoidal pumpkin leg tubes tapering cleanly back inward to elastic thigh cuff (z=0.67 m)
-            bl_u = 20
-            bl_grid = []
-            for r in range(7):
-                tv = r / 6.0
-                z = 0.84 + (0.67 - 0.84) * tv
-                lc = ref.leg_center(z, side)
-                puff = 0.003 + 0.032 * (math.sin(tv * math.pi) ** 0.90)
-                row = []
-                for c in range(bl_u):
-                    ang = (c / bl_u) * 2.0 * math.pi
-                    rad = Vector((math.cos(ang), math.sin(ang), 0.0))
-                    ray_d = min(0.072, max(0.048, abs(lc.x) - 0.002))
-                    hit, _, _, _ = ref.bvh.ray_cast(lc + rad * ray_d, -rad, ray_d + 0.04)
-                    bp = hit if (hit is not None and (hit.x * side > -0.004)) else (lc + rad * 0.056)
-                    pleat = 0.004 * math.sin(tv * math.pi) * math.sin(ang * 8.0)
-                    inner_damp = 1.0 - 0.88 * max(0.0, -rad.x * side)
-                    p = ref.push_outside_body(bp + rad * (off + (puff + pleat) * inner_damp), off + 0.003)
-                    if p.x * side < 0.004:
-                        p.x = side * 0.004
-                    row.append(p)
-                bl_grid.append(row)
-            gb.add_quad_grid(
-                bl_grid, closed_u=True, mat="mat_cloth",
-                uv2_fn=lambda co, u, v: (1.0, 0.0) if v > 0.88 else (0.0, 0.0),
-                uv_y_range=(0.0, 0.45), wtag=0, double_sided=False, flip_normal=True,
-            )
-            # Delicate 3.5 cm scalloped Chantilly lace ruffle trim at bottom thigh cuff (z=0.635..0.675 m)
+            # Delicate 3.5 cm scalloped Chantilly lace ruffle trim at bottom thigh cuff (z=0.635..0.672 m)
             gb.add_leg_tube(
-                0.635, 0.675, side, extra_off=0.005, flare_bot=0.014, n_u=20, n_v=3,
+                0.635, 0.672, side, extra_off=0.0045, flare_bot=0.014, n_u=20, n_v=3,
                 mat="mat_sheer", uv2=(1.0, 0.0), uv_y_range=(0.82, 1.0),
             )
-            lc_b = ref.leg_center(0.672, side)
+            lc_b = ref.leg_center(0.670, side)
             gb.add_ribbon_bow(
-                Vector((lc_b.x + side * 0.068, lc_b.y + 0.012, 0.672)),
+                ref.push_outside_body(Vector((lc_b.x + side * 0.068, lc_b.y + 0.012, 0.670)), off + 0.006),
                 Vector((float(side), 0.25, 0.0)).normalized(),
                 scale=0.45, mat="mat_cloth", uv2=(0.0, 1.0), tail_len=0.032,
             )
@@ -3177,14 +3706,22 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
         gb.current_slayer = 0
 
     elif item_id == "bottom_08a_swashbuckler_sash_trousers":
-        # High-waist wide-leg palazzo trousers + watertight crotch saddle bridge + bilateral hip waist-sash tails
-        gb.add_body_shell(lambda c, n, p: 0.735 <= c.z <= 1.02 and abs(c.x) < 0.28, mat="mat_cloth",
-                          uv2_fn=lambda co: (1.0, 0.0) if co.z > 0.94 else (0.0, 0.0))
-        _add_crotch_saddle_bridge(gb, ref, off, mat="mat_cloth", uv2=(0.0, 0.0))
-        gb.add_ring_band(0.93, 1.01, extra_off=0.0004, n_u=24, n_v=3, mat="mat_cloth", uv2=(1.0, 0.0))
-        for side in (-1, 1):
-            gb.add_leg_tube(0.11, 0.84, side, extra_off=0.012, flare_bot=0.032, n_u=18, n_v=9,
-                            uv2_fn=lambda co, u, v: (0.0, 1.0) if v > 0.90 else (0.0, 0.0), uv_y_range=(0.0, 0.55))
+        # High-waist wide-leg palazzo trousers (unified bifurcated Y-inseam shell z=0.11..1.01 -> 0 crotch triangle & razor-sharp trim!) + bilateral hip sash tails
+        _add_sculpted_anime_shorts_shell(
+            gb, ref,
+            z_top_mid=1.010,
+            z_hem_mid=0.110,
+            extra_off=0.0022,
+            leg_puff_fn=lambda tv, ang, idamp: (0.010 * (tv ** 0.72) + 0.032 * (tv ** 1.35)) * (0.45 + 0.55 * idamp),
+            glute_bridge=0.015,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.932)), Vector((0.0, 0.0, 1.0))),
+                (Vector((0.0, 0.0, 0.148)), Vector((0.0, 0.0, 1.0))),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (1.0, 0.0) if fc.z > 0.932 else ((0.0, 1.0) if fc.z < 0.148 else (0.0, 0.0)),
+            uv_y_range=(0.38, 0.52),
+        )
         z_waist, z_skirt_bot = 0.90, 0.36
         for sgn_ang, s_len in ((32.0, 0.54), (148.0, 0.34)):
             grid = []
@@ -3203,6 +3740,321 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
             gb.add_quad_grid(grid, mat="mat_cloth", uv2=(1.0, 0.0),
                              uv2_fn=lambda co, u, v: (0.0, 1.0) if v > 0.86 else (1.0, 0.0),
                              uv_y_range=(0.0, 1.0), wtag=1, double_sided=True)
+
+    elif item_id == "bottom_09a_pleated_idol_miniskirt":
+        # B1: High-waist knife-pleated anime idol miniskirt + side gold buckle & twin contrast hem stripes
+        _add_modest_under_bloomers(gb, ref, off, uv2_body=(1.0, 0.0))
+        gb.add_ring_band(0.925, 0.988, extra_off=0.0008, n_u=30, n_v=3, mat="mat_cloth", uv2=(0.0, 0.0))
+        bp_bk = ref.torso_ring_radius(0.955, math.radians(155.0))
+        gb.add_box_detail(bp_bk + Vector((-0.008, 0.006, 0.0)), Vector((0.012, 0.020, 0.022)), mat="mat_metal", uv2=(0.0, 1.0))
+        z_waist, z_skirt_bot = 0.935, 0.675
+        gb.add_skirt_mesh(
+            z_waist=z_waist, z_hem=z_skirt_bot, flare_x=0.095, flare_y=0.095, n_u=40, n_v=6,
+            pleat_amp=0.013, pleat_freq=20,
+            uv2_fn=lambda co, u, v: (1.0, 0.0) if ((0.81 <= v <= 0.86) or (0.905 <= v <= 0.96)) else (0.0, 0.0),
+            double_sided=False,
+        )
+
+    elif item_id == "bottom_09b_belted_aline_micromini":
+        # B2: Sleek wrap-slit A-line micro-miniskirt + diagonal hip belt & gold O-ring clasp (0 crotch bag!)
+        gb.add_ring_band(0.786, 0.895, extra_off=0.0005, n_u=24, n_v=3, mat="mat_cloth", uv2=(1.0, 0.0), wtag=0)
+        gb.add_ring_band(0.915, 0.968, extra_off=0.0012, n_u=30, n_v=2, mat="mat_cloth", uv2=(0.0, 0.0))
+        z_waist, z_skirt_bot = 0.928, 0.702
+        # Custom A-line micro-mini grid with subtle front-right thigh wrap notch (ang ~ 0.32*pi)
+        sk_u = 36
+        sk_grid = []
+        for tv in (0.0, 0.22, 0.50, 0.78, 0.90, 1.0):
+            row = []
+            for c in range(sk_u):
+                ang = (2.0 * math.pi * c) / sk_u
+                da_slit = abs(((ang - math.radians(62.0)) + math.pi) % (2.0 * math.pi) - math.pi)
+                slit_lift = 0.042 * math.exp(-((da_slit / 0.18) ** 2))
+                z_h = z_skirt_bot + slit_lift
+                z = z_waist + (z_h - z_waist) * tv
+                bw = ref.torso_ring_radius(z_waist, ang)
+                bh = ref.torso_ring_radius(0.84, ang)
+                rw = math.hypot(bw.x, bw.y - 0.005)
+                rh = max(rw + 0.010, math.hypot(bh.x, bh.y - 0.005) + 0.012)
+                r_tot = rw + (rh - rw) * min(1.0, tv / 0.45) + off + 0.003 + 0.052 * (tv ** 1.15)
+                p = ref.push_outside_body(Vector((r_tot * math.cos(ang), 0.005 + r_tot * math.sin(ang), z)), off + 0.003)
+                row.append(p)
+            sk_grid.append(row)
+        gb.add_quad_grid(
+            sk_grid, closed_u=True, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (0.0, 1.0) if (v >= 0.90 or abs(u - 0.17) < 0.025) else (0.0, 0.0),
+            uv_y_range=(0.0, 0.85), wtag=1, double_sided=False, flip_normal=True,
+            rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=True,
+        )
+        # Diagonal hip belt + gold O-ring buckle
+        gb.add_ring_band(0.892, 0.922, extra_off=0.0065, n_u=28, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0), wtag=0)
+        bp_or = ref.torso_ring_radius(0.906, math.radians(62.0))
+        oring_m = [
+            bp_or + Vector((0.008, 0.010, 0.0)) + Vector((-math.sin(math.radians(62.0)) * 0.016 * math.cos(2 * math.pi * k / 10),
+                                                          math.cos(math.radians(62.0)) * 0.016 * math.cos(2 * math.pi * k / 10),
+                                                          0.016 * math.sin(2 * math.pi * k / 10)))
+            for k in range(10)
+        ]
+        _add_3d_piping_cord(gb, oring_m, radius=0.0030, closed=True, n_sides=4, mat="mat_metal", uv2=(0.0, 1.0), wtag=0)
+
+    elif item_id == "bottom_10a_tiered_frill_miniskirt":
+        # B3: 3-tier ruffled princess cake miniskirt (single continuous 3-tier stepped cupola + sheer lace bottom ruffle + hip-level bow!)
+        gb.current_slayer = 0
+        bloomer_grids = _add_modest_under_bloomers(gb, ref, off, uv2_body=(1.0, 0.0))
+        bloomer_bvh = _build_grids_bvh([(g, True) for g in bloomer_grids])
+        gb.add_ring_band(0.918, 0.962, extra_off=0.0004, n_u=30, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0))
+        z_waist, z_skirt_bot = 0.926, 0.655
+        gb.current_slayer = 1
+        # Stepped 3-tier cake profile with smooth gluteal-cleft bridging (z_waist=0.926 < 0.94 so 0 corset overlap!)
+        n_u_cake = 38
+        cake_angs = [(2.0 * math.pi * c) / n_u_cake for c in range(n_u_cake)]
+        raw_rw = [math.hypot(ref.torso_ring_radius(0.926, a).x, ref.torso_ring_radius(0.926, a).y - 0.005) for a in cake_angs]
+        raw_rh = [
+            max(raw_rw[i] + 0.014, math.hypot(ref.torso_ring_radius(0.85, a).x, ref.torso_ring_radius(0.85, a).y - 0.005) + 0.016)
+            for i, a in enumerate(cake_angs)
+        ]
+        bridged_rh = [
+            max(
+                raw_rh[i],
+                0.5 * (raw_rh[(i - 2) % n_u_cake] + raw_rh[(i + 2) % n_u_cake]),
+                0.5 * (raw_rh[(i - 3) % n_u_cake] + raw_rh[(i + 3) % n_u_cake]) * 0.99,
+                0.5 * (raw_rh[(i - 4) % n_u_cake] + raw_rh[(i + 4) % n_u_cake]) * 0.97,
+            )
+            for i in range(n_u_cake)
+        ]
+        tier_tvs = [0.0, 0.14, 0.31, 0.35, 0.50, 0.64, 0.68, 0.84, 0.92, 1.0]
+        cake_grid = []
+        for tv in tier_tvs:
+            z = 0.926 + (0.672 - 0.926) * tv
+            hip_t = min(1.0, tv / 0.32)
+            hip_ease = hip_t * hip_t * (3.0 - 2.0 * hip_t)
+            tier_i = 0 if tv < 0.33 else (1 if tv < 0.66 else 2)
+            local_t = (tv / 0.31) if tier_i == 0 else (((tv - 0.35) / 0.29) if tier_i == 1 else ((tv - 0.68) / 0.32))
+            local_t = max(0.0, min(1.0, local_t))
+            step_flare = (0.003 + 0.028 * local_t) if tier_i == 0 else ((0.032 + 0.034 * local_t) if tier_i == 1 else (0.058 + 0.038 * local_t))
+            row = []
+            for c, ang in enumerate(cake_angs):
+                base_r = raw_rw[c] + (bridged_rh[c] - raw_rw[c]) * hip_ease
+                ruf = 0.0075 * (0.15 + 0.85 * local_t) * (tv ** 0.85) * math.sin(ang * (16 + tier_i * 4))
+                rt = base_r + off + step_flare + ruf
+                row.append(ref.push_outside_body(Vector((rt * math.cos(ang), 0.005 + rt * math.sin(ang), z)), off + (0.001 if tv < 0.05 else 0.010)))
+            cake_grid.append(row)
+        _push_grid_outside_bvh(cake_grid, bloomer_bvh, min_clear=0.016, skip_rows=1)
+        gb.add_quad_grid(
+            cake_grid, closed_u=True, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (0.0, 1.0) if (0.30 <= v <= 0.34 or 0.63 <= v <= 0.67 or v >= 0.91) else ((1.0, 0.0) if (0.34 < v < 0.63) else (0.0, 0.0)),
+            uv_y_range=(0.0, 0.92), wtag=1, double_sided=False, flip_normal=True,
+            rolled_lip_mm=gb.rolled_lip_mm * 0.75, lip_inward=True,
+        )
+        # Delicate sheer Chantilly lace ruffle peeking below the 3rd cake tier (z=0.674 -> 0.642, same slayer=1!)
+        lace_grid = []
+        for r in range(3):
+            tv_l = r / 2.0
+            z_l = 0.674 + (0.642 - 0.674) * tv_l
+            row_l = []
+            for c, ang in enumerate(cake_angs):
+                ruf_l = 0.009 * (0.3 + 0.7 * tv_l) * math.sin(ang * 24.0)
+                rt_l = bridged_rh[c] + off + 0.094 + 0.020 * tv_l + ruf_l
+                row_l.append(ref.push_outside_body(Vector((rt_l * math.cos(ang), 0.005 + rt_l * math.sin(ang), z_l)), off + 0.016))
+            lace_grid.append(row_l)
+        _push_grid_outside_bvh(lace_grid, bloomer_bvh, min_clear=0.018, skip_rows=0)
+        gb.add_quad_grid(lace_grid, closed_u=True, mat="mat_sheer", uv2=(1.0, 0.0),
+                         uv_y_range=(0.82, 1.0), wtag=1, double_sided=False, flip_normal=True)
+        gb.current_slayer = 5
+        bp_fb = ref.torso_ring_radius(0.896, math.pi * 0.5)
+        _add_plush_3d_bow(gb, Vector((0.0, bp_fb.y + off + 0.022, 0.896)), Vector((0.0, 1.0, 0.0)),
+                          scale=0.60, style="B", mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.042, with_rose=False, wtag=0)
+        gb.current_slayer = 0
+
+    elif item_id == "bottom_10b_highwaist_minishorts":
+        # B4: Double-buttoned tailored high-waist minishorts + integrated razor-straight turned thigh cuffs (unified bifurcated Y-inseam -> 0 crotch bag!)
+        loops_10b = _add_sculpted_anime_shorts_shell(
+            gb, ref,
+            z_top_mid=0.958,
+            z_hem_mid=0.708,
+            extra_off=0.0024,
+            hem_flare=0.0042,
+            cuff_band_h=0.024,
+            cuff_step_out=0.0022,
+            glute_bridge=0.016,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.928)), Vector((0.0, 0.0, 1.0))),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (1.0, 0.0) if (fc.z > 0.928 or fc.z < 0.732) else (0.0, 0.0),
+            uv_y_range=(0.38, 0.52),
+            return_loops=True,
+        )
+        if loops_10b["waist"]:
+            _add_3d_piping_cord(gb, loops_10b["waist"], radius=0.0012, closed=True, n_sides=4, mat="mat_cloth", uv2=(0.0, 1.0), uv_y=0.45, wtag=0)
+        for sgn in (-1.0, 1.0):
+            for zk in (0.878, 0.914):
+                bp_btn = ref.torso_ring_radius(zk, math.pi * 0.5 - sgn * 0.28)
+                gb.add_gem_or_button(
+                    ref.push_outside_body(bp_btn + Vector((0.0, off + 0.0055, 0.0)), off + 0.0045),
+                    0.006, 0.004, 0.006, mat="mat_metal", uv2=(0.0, 1.0), segs=6, wtag=0,
+                )
+
+    elif item_id == "bottom_11a_cuffed_satin_hotpants":
+        # B5: Sculpted low/mid-rise cuffed satin hotpants + integrated razor-sharp waistband & turned cuffs (unified Y-inseam -> 0 tummy gap & 0 crotch bag!)
+        w_slope_11a = 0.014 / 0.175
+        w_no_11a = Vector((0.0, w_slope_11a, 1.0)).normalized()
+        loops_11a = _add_sculpted_anime_shorts_shell(
+            gb, ref,
+            z_top_mid=0.916,
+            z_hem_mid=0.720,
+            extra_off=0.0024,
+            front_waist_dip=0.014,
+            hem_flare=0.0040,
+            cuff_band_h=0.022,
+            cuff_step_out=0.0022,
+            glute_bridge=0.024,
+            clamp_glute_cheeks=True,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.892)), w_no_11a),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (
+                (1.0, 0.0)
+                if ((fc.z + fc.y * w_slope_11a) > 0.892 or fc.z < 0.742)
+                else (0.0, 0.0)
+            ),
+            uv_y_range=(0.38, 0.52),
+            return_loops=True,
+        )
+        if loops_11a["waist"]:
+            _add_3d_piping_cord(gb, loops_11a["waist"], radius=0.0013, closed=True, n_sides=4, mat="mat_cloth", uv2=(1.0, 0.0), uv_y=0.45, wtag=0)
+        bp_bt = ref.torso_ring_radius(0.892, math.pi * 0.5)
+        gb.add_gem_or_button(
+            ref.push_outside_body(Vector((0.0, bp_bt.y + off + 0.0055, 0.892)), off + 0.0045),
+            0.007, 0.005, 0.007, mat="mat_metal", uv2=(0.0, 1.0), wtag=0,
+        )
+
+    elif item_id == "bottom_11b_dolphin_racing_shorts":
+        # B6: Sporty rounded side-split dolphin sprinter minishorts + razor-sharp white athletic binding & waist bow (0 fringe spikes & 0 crotch bag!)
+        d_arch = 0.052
+        d_slope = d_arch / 0.140
+        loops_11b = _add_sculpted_anime_shorts_shell(
+            gb, ref,
+            z_top_mid=0.930,
+            z_hem_mid=0.718,
+            extra_off=0.0024,
+            dolphin_side_arch=d_arch,
+            dolphin_binding_h=0.017,
+            hem_flare=0.0034,
+            glute_bridge=0.024,
+            clamp_glute_cheeks=True,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.908)), Vector((0.0, 0.0, 1.0))),
+                (Vector((0.0, 0.012, 0.82)), Vector((0.0, 1.0, 0.0))),
+                (Vector((0.0, -0.012, 0.82)), Vector((0.0, 1.0, 0.0))),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (
+                (1.0, 0.0)
+                if (
+                    fc.z > 0.908
+                    or (abs(fc.y) < 0.012 and abs(fc.x) > 0.088)
+                    or fc.z < (0.718 + d_slope * max(0.0, abs(fc.x) - 0.015) + 0.017)
+                )
+                else (0.0, 0.0)
+            ),
+            uv_y_range=(0.38, 0.52),
+            return_loops=True,
+        )
+        if loops_11b["waist"]:
+            _add_3d_piping_cord(gb, loops_11b["waist"], radius=0.0013, closed=True, n_sides=4, mat="mat_cloth", uv2=(1.0, 0.0), uv_y=0.45, wtag=0)
+        bp_dw = ref.torso_ring_radius(0.918, math.pi * 0.5)
+        _add_plush_3d_bow(
+            gb, Vector((0.0, bp_dw.y + off + 0.013, 0.918)), Vector((0.0, 1.0, 0.0)),
+            scale=0.34, style="A", mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.026, with_rose=False, wtag=0,
+        )
+
+    elif item_id == "bottom_12a_sideslit_pencil_skirt":
+        # B7: Sleek body-skimming high-slit pencil midi skirt + draped gold hip chain (waist tucked +2.2mm inside corsets, 0 crotch bag!)
+        gb.add_ring_band(0.935, 0.975, extra_off=0.0014, n_u=30, n_v=2, mat="mat_cloth", uv2=(0.0, 1.0), wtag=0)
+        n_u_p, n_v_p = 38, 7
+        hip_grid = []
+        for r in range(n_v_p):
+            tv_h = r / (n_v_p - 1)
+            z_h = 0.945 + (0.735 - 0.945) * tv_h
+            # Keep z >= 0.885 at +2.2mm (strictly inside MID_TOP corsets!), flare smoothly to +8.5mm below z <= 0.83!
+            t_hip = min(1.0, max(0.0, (0.885 - z_h) / 0.065))
+            extra_h = 0.0022 + 0.0065 * (t_hip * t_hip * (3.0 - 2.0 * t_hip))
+            h_row = []
+            for c in range(n_u_p):
+                ang_h = math.pi * 0.5 + (2.0 * math.pi * c) / n_u_p
+                bp_h = ref.torso_ring_radius(z_h, ang_h)
+                rad_h = Vector((math.cos(ang_h), math.sin(ang_h), 0.0))
+                p_h = ref.push_outside_body(bp_h + rad_h * (off + extra_h), off + extra_h * 0.65)
+                h_row.append(p_h)
+            hip_grid.append(h_row)
+        gb.add_quad_grid(hip_grid, closed_u=True, mat="mat_cloth", uv2=(0.0, 0.0), uv_y_range=(0.0, 0.25), wtag=0, double_sided=False, flip_normal=True)
+        slit_c = math.radians(122.0)
+        slit_half = 0.24
+        p_u = 34
+        p_grid = []
+        for r in range(8):
+            tv = r / 7.0
+            z = 0.745 + (0.455 - 0.745) * tv
+            row = []
+            for c in range(p_u):
+                tu = c / (p_u - 1)
+                ang = (slit_c + slit_half * (0.25 + 0.75 * tv)) + (2.0 * math.pi - 2.0 * slit_half * (0.25 + 0.75 * tv)) * tu
+                bh = ref.torso_ring_radius(0.78, ang)
+                bh_l = ref.torso_ring_radius(0.78, ang - 0.28)
+                bh_r = ref.torso_ring_radius(0.78, ang + 0.28)
+                rh = max(
+                    math.hypot(bh.x, bh.y - 0.005),
+                    0.5 * (math.hypot(bh_l.x, bh_l.y - 0.005) + math.hypot(bh_r.x, bh_r.y - 0.005)),
+                )
+                # Gentle tapered pencil contour (slightly narrower at knee while clearing both legs cleanly!)
+                r_p = rh + off + 0.013 - 0.005 * tv
+                p = ref.push_outside_body(Vector((r_p * math.cos(ang), 0.005 + r_p * math.sin(ang), z)), off + 0.009)
+                row.append(p)
+            p_grid.append(row)
+        gb.add_quad_grid(
+            p_grid, closed_u=False, mat="mat_cloth",
+            uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.90 or u < 0.04 or u > 0.96) else (0.0, 0.0),
+            uv_y_range=(0.25, 0.95), wtag=0, double_sided=True, flip_normal=True,
+            rolled_lip_mm=gb.rolled_lip_mm * 0.75, lip_inward=True,
+        )
+        # Draped gold hip chain bridging across the top of the side slit
+        ch_pts = []
+        for k in range(7):
+            tk = k / 6.0
+            a_k = (slit_c - 0.30) + 0.60 * tk
+            z_k = 0.755 - 0.028 * math.sin(tk * math.pi)
+            bpk = ref.torso_ring_radius(0.78, a_k)
+            rk = math.hypot(bpk.x, bpk.y - 0.005) + off + 0.017
+            ch_pts.append(ref.push_outside_body(Vector((rk * math.cos(a_k), 0.005 + rk * math.sin(a_k), z_k)), off + 0.012))
+        _add_3d_piping_cord(gb, ch_pts, radius=0.0022, closed=False, n_sides=4, mat="mat_metal", uv2=(0.0, 1.0), wtag=0)
+        gb.add_gem_or_button(ch_pts[3] + Vector((0.0, 0.002, -0.008)), 0.007, 0.005, 0.009, mat="mat_metal", uv2=(0.0, 1.0), wtag=0)
+
+    elif item_id == "bottom_12b_sleek_riding_leggings":
+        # B8: Full-length form-fitting high-waist riding leggings + razor-sharp V-waist yoke & gold side-seam piping (single seamless waist-to-ankle shell!)
+        w_slope_12b = 0.016 / 0.175
+        w_no_12b = Vector((0.0, w_slope_12b, 1.0)).normalized()
+        _add_sculpted_anime_shorts_shell(
+            gb, ref,
+            z_top_mid=0.968,
+            z_hem_mid=0.088,
+            extra_off=0.0018,
+            front_waist_dip=0.016,
+            glute_bridge=0.014,
+            color_cut_planes=[
+                (Vector((0.0, 0.0, 0.928)), w_no_12b),
+                (Vector((0.0, 0.0, 0.132)), Vector((0.0, 0.0, 1.0))),
+                (Vector((0.0, 0.012, 0.45)), Vector((0.0, 1.0, 0.0))),
+                (Vector((0.0, -0.012, 0.45)), Vector((0.0, 1.0, 0.0))),
+            ],
+            mat="mat_cloth",
+            uv2_fn=lambda fc, ux, tv: (
+                (1.0, 0.0)
+                if (fc.z + fc.y * w_slope_12b) > 0.928
+                else ((0.0, 1.0) if (fc.z < 0.132 or (abs(fc.y) < 0.012 and abs(fc.x) > 0.046 and fc.z < 0.88)) else (0.0, 0.0))
+            ),
+            uv_y_range=(0.38, 0.52),
+        )
 
     # =========================================================================
     # LAYER 5A: LEGWEAR (8 items — Smooth High-Density Leg Tubes, Clean Silk UV Band 0.38..0.52!)
@@ -3296,6 +4148,40 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                             uv2_fn=lambda co, u, v: (0.0, 1.0) if (abs(co.z - 0.53) < 0.025) else (0.0, 0.0),
                             uv_y_range=(0.38, 0.52))
 
+    elif item_id == "leg_09a_frilly_lace_ankle_socks":
+        # L1: Cute bobby ankle socks + sleek ruffled Chantilly lace cuff (stays 100% inside ankle/tall boots & fitted trousers!)
+        for side in (-1, 1):
+            gb.add_leg_tube(0.02, 0.192, side, extra_off=0.0004, n_u=20, n_v=6,
+                            mat="mat_cloth",
+                            uv2_fn=lambda co, u, v: (0.0, 1.0) if v < 0.14 else (0.0, 0.0),
+                            uv_y_range=(0.38, 0.52))
+            gb.add_leg_tube(0.180, 0.220, side, extra_off=0.0009, n_u=20, n_v=3,
+                            mat="mat_sheer", uv2=(1.0, 0.0), ruffle_top=0.0010, uv_y_range=(0.82, 1.0))
+
+    elif item_id == "leg_09b_diamond_fishnet_tights":
+        # L2: Classic diamond-mesh fishnet stockings + opaque satin thigh welt band (0 pelvis/glute-cleft crease!)
+        for side in (-1, 1):
+            gb.add_leg_tube(0.02, 0.665, side, extra_off=0.0005, n_u=20, n_v=11,
+                            mat="mat_sheer", uv2=(0.0, 0.0), uv_y_range=(0.0, 1.0))
+            gb.add_leg_tube(0.652, 0.692, side, extra_off=0.0010, n_u=20, n_v=3,
+                            mat="mat_cloth",
+                            uv2_fn=lambda co, u, v: (0.0, 1.0) if v < 0.22 else (1.0, 0.0),
+                            uv_y_range=(0.38, 0.48))
+
+    elif item_id == "leg_10a_jeweled_thigh_garter":
+        # L3: Asymmetric single-leg (left thigh, -X) sleek lace & ruby-gem garter (<= 4.2 mm profile clears knee-breeches!)
+        gb.add_leg_tube(0.585, 0.638, -1, extra_off=0.0009, n_u=24, n_v=4,
+                        mat="mat_sheer", uv2=(0.0, 0.0), ruffle_top=0.0010, uv_y_range=(0.80, 1.0))
+        gb.add_leg_tube(0.604, 0.622, -1, extra_off=0.0014, n_u=22, n_v=2,
+                        mat="mat_cloth", uv2=(1.0, 0.0), uv_y_range=(0.38, 0.48))
+        lc_g = ref.leg_center(0.613, -1)
+        out_g = Vector((-0.55, 0.83, 0.0)).normalized()
+        hit_g, _, _, _ = ref.bvh.ray_cast(lc_g + out_g * 0.10, -out_g, 0.12)
+        bp_g = hit_g if hit_g is not None else (lc_g + out_g * 0.068)
+        gem_p = ref.push_outside_body(bp_g + out_g * 0.0016, off + 0.0014)
+        gb.add_ribbon_bow(gem_p, out_g, scale=0.30, mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.020)
+        gb.add_gem_or_button(gem_p + out_g * 0.0018, 0.007, 0.0018, 0.0085, mat="mat_metal", uv2=(0.0, 1.0), wtag=0)
+
     # =========================================================================
     # LAYER 5B: GLOVES (8 items)
     # =========================================================================
@@ -3386,13 +4272,47 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
             c, tang, up, fwd = ref.arm_center_and_frame(0.88, side)
             gb.add_ribbon_bow(c + up * 0.040, up, scale=0.65, mat="mat_cloth", uv2=(0.0, 1.0), tail_len=0.025)
 
+    elif item_id == "glove_09a_satin_opera_gloves":
+        # G1: Formal elbow-length satin evening opera gloves + folded upper-arm cuff & 3 pearl wrist buttons
+        gb.add_body_shell(lambda c, n, p: abs(c.x) > 0.38, mat="mat_cloth", uv2_fn=lambda co: (0.0, 0.0),
+                          deform_fn=lambda co, n: co + n * (0.0025 if (abs(co.x) > 0.45 and abs(n.z) > 0.30) else 0.0))
+        for side in (-1, 1):
+            gb.add_arm_sleeve(
+                0.38, 0.88, side, n_u=16, n_v=8,
+                puff_fn=lambda tv: 0.0045 if tv > 0.14 else 0.0075,
+                mat="mat_cloth",
+                uv2_fn=lambda co, u, v: (1.0, 0.0) if v < 0.14 else (0.0, 0.0),
+                uv_y_range=(0.0, 0.35),
+            )
+            for k in range(3):
+                c_w, tang_w, up_w, fwd_w = ref.arm_center_and_frame(0.80 + k * 0.05, side)
+                btn_p = ref.push_outside_body(c_w + up_w * 0.036, off + 0.004)
+                gb.add_gem_or_button(btn_p, 0.0042, 0.0042, 0.0042, mat="mat_metal", uv2=(0.0, 1.0), segs=6)
+
+    elif item_id == "glove_09b_detached_puff_armwarmers":
+        # G2: Anime idol detached sheer/satin puff forearm sleeves + upper & wrist ribbon cuffs & bows (bare hands!)
+        for side in (-1, 1):
+            gb.add_arm_sleeve(
+                0.46, 0.94, side, n_u=18, n_v=9,
+                puff_fn=lambda tv: 0.005 + 0.024 * (math.sin(tv * math.pi) ** 0.85),
+                mat="mat_sheer",
+                uv2_fn=lambda co, u, v: (1.0, 0.0) if (v < 0.14 or v > 0.86) else (0.0, 0.0),
+                uv_y_range=(0.0, 0.85), open_cuff_ruffle=0.005,
+            )
+            c_top, _, up_t, _ = ref.arm_center_and_frame(0.48, side)
+            _add_plush_3d_bow(gb, ref.push_outside_body(c_top + up_t * 0.046, off + 0.005), up_t,
+                              scale=0.38, style="B", mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.024, with_rose=False, wtag=0)
+
     # =========================================================================
     # FOOTWEAR: SHOES (8 items)
     # =========================================================================
     elif item_id == "shoe_01a_courser_buckled_boots":
         for side in (-1, 1):
-            gb.add_shoe_base(side, height_z=0.44, heel_h=0.022, mat_upper="mat_cloth", buckles=2)
-            gb.add_leg_tube(0.39, 0.45, side, extra_off=0.011, n_u=14, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0))
+            _vs = len(gb.bm.verts)
+            gb.add_shoe_base(side, height_z=0.435, heel_h=0.022, mat_upper="mat_cloth", buckles=2)
+            # Flared cavalier top cuff (+16.5 mm clearance) so tucked knee-breeches (z=0.44m) NEVER poke through under stride knee flexion!
+            gb.add_leg_tube(0.375, 0.458, side, extra_off=0.0165, flare_bot=-0.0055, n_u=18, n_v=3, mat="mat_cloth", uv2=(1.0, 0.0))
+            gb.stamp_and_clamp_side_from(_vs, side, 0.0036)
 
     elif item_id == "shoe_01b_brocade_laced_tallboots":
         for side in (-1, 1):
@@ -3425,6 +4345,138 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
         for side in (-1, 1):
             gb.add_shoe_base(side, height_z=0.24, heel_h=0.020, mat_upper="mat_cloth", shearling_cuff=True, buckles=1)
 
+    elif item_id == "shoe_05a_strappy_stiletto_sandals":
+        # S1: Open-toe high-heel gala sandals + front forefoot strap + heel cup + criss-cross ankle ribbons
+        for side in (-1, 1):
+            _vs = len(gb.bm.verts)
+            fverts = [v for v in ref.verts if v.z < 0.088 and (v.x * side > 0.01)]
+            fy_min, fy_max = min(v.y for v in fverts), max(v.y for v in fverts)
+            fy_mid = 0.5 * (fy_min + fy_max)
+            heel_vs = [v for v in fverts if v.y <= fy_mid]
+            fore_vs = [v for v in fverts if v.y > fy_mid]
+            cx_heel = 0.5 * (min(v.x for v in heel_vs) + max(v.x for v in heel_vs))
+            cx_fore = 0.5 * (min(v.x for v in fore_vs) + max(v.x for v in fore_vs))
+            half_w = max(
+                0.5 * (max(v.x for v in heel_vs) - min(v.x for v in heel_vs)) + 0.011,
+                0.5 * (max(v.x for v in fore_vs) - min(v.x for v in fore_vs)) + 0.013,
+            )
+            y_back, y_front = fy_min - 0.008, fy_max + 0.012
+            foot_len = max(0.16, y_front - y_back)
+            y_mid = 0.5 * (y_back + y_front)
+            n_u = 20
+
+            def _sandal_plan(ang: float, sr: float = 1.0):
+                sy, ca = math.sin(ang), math.cos(ang)
+                tl = 0.5 * (sy + 1.0)
+                cxt = cx_heel + (cx_fore - cx_heel) * tl
+                wp = max(0.70, min(1.05, 0.82 * math.exp(-((tl / 0.24) ** 2)) + 0.72 * math.exp(-(((tl - 0.38) / 0.18) ** 2))
+                                   + 1.03 * math.exp(-(((tl - 0.68) / 0.24) ** 2)) + 0.78 * math.exp(-(((tl - 0.94) / 0.15) ** 2))))
+                return cxt + ca * half_w * wp * sr, y_mid + sy * (foot_len * 0.5) * sr, tl
+
+            # Sleek sandal footbed sole (-0.011..-0.002 m so BVH clearance never lifts sole into bare toes!)
+            s_grid = []
+            for zr, sr in [(-0.012, 0.96), (-0.006, 1.01), (-0.001, 1.00)]:
+                s_grid.append([Vector((_sandal_plan((ci / n_u) * 2 * math.pi, sr)[0],
+                                       _sandal_plan((ci / n_u) * 2 * math.pi, sr)[1], zr)) for ci in range(n_u)])
+            gb.add_quad_grid(s_grid, closed_u=True, mat="mat_cloth", uv2=(0.0, 1.0), uv_y_range=(0.40, 0.45))
+            # Stiletto heel post under rear heel
+            st_grid = []
+            for zh, sr in [(-0.014, 0.34), (-0.007, 0.52), (-0.001, 0.76)]:
+                st_grid.append([Vector((cx_heel + math.cos(2 * math.pi * ci / 10) * (half_w * 0.45 * sr),
+                                        (y_back + 0.016) + math.sin(2 * math.pi * ci / 10) * (0.016 * sr), zh)) for ci in range(10)])
+            gb.add_quad_grid(st_grid, closed_u=True, mat="mat_metal", uv2=(0.0, 1.0), uv_y_range=(0.40, 0.45))
+            # Open-toe forefoot bridge strap (leaves front toes visible!)
+            for dy_s, pal_s in ((-0.006, (0.0, 0.0)), (0.010, (1.0, 0.0))):
+                st_pts = []
+                for k in range(9):
+                    ak = (k / 8.0) * math.pi
+                    sx = cx_fore + math.cos(ak) * (half_w * 1.02)
+                    sy = y_mid + foot_len * 0.16 + dy_s
+                    sz = 0.004 + math.sin(ak) * 0.044
+                    st_pts.append(ref.push_outside_body(Vector((sx, sy, sz)), off + 0.003))
+                _add_3d_piping_cord(gb, st_pts, radius=0.0046, closed=False, n_sides=5, mat="mat_cloth", uv2=pal_s, wtag=0)
+            # Rounded back heel cup
+            hc_grid = []
+            for r in range(4):
+                tv = r / 3.0
+                row = []
+                for c in range(11):
+                    ak = math.pi + (c / 10.0) * math.pi  # rear semicircle
+                    px, py, _ = _sandal_plan(ak, 1.02 - 0.08 * tv)
+                    row.append(ref.push_outside_body(Vector((px, py, 0.002 + 0.072 * tv)), off + 0.0025))
+                hc_grid.append(row)
+            gb.add_quad_grid(hc_grid, closed_u=False, mat="mat_cloth", uv2=(0.0, 0.0), uv_y_range=(0.38, 0.50), double_sided=True)
+            # Criss-cross ankle straps + gold side buckle
+            for r_dir in (-1.0, 1.0):
+                r_pts = []
+                for k in range(14):
+                    tk = k / 13.0
+                    zk = 0.082 + 0.115 * tk
+                    lc = ref.leg_center(zk, side)
+                    ang = math.pi * 0.5 + r_dir * tk * math.pi * 1.55
+                    rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+                    ray_d = min(0.072, max(0.048, abs(lc.x) - 0.002))
+                    hit, _, _, _ = ref.bvh.ray_cast(lc + rad * ray_d, -rad, ray_d + 0.04)
+                    bp = hit if (hit is not None and hit.x * side > -0.005) else (lc + rad * 0.036)
+                    r_pts.append(ref.push_outside_body(bp + rad * (off + 0.003), off + 0.0025))
+                _add_3d_piping_cord(gb, r_pts, radius=0.0028, closed=False, n_sides=4, mat="mat_cloth", uv2=(1.0, 0.0), wtag=0)
+            lc_b = ref.leg_center(0.188, side)
+            gb.add_gem_or_button(ref.push_outside_body(lc_b + Vector((side * 0.045, 0.010, 0.0)), off + 0.005),
+                                 0.007, 0.007, 0.008, mat="mat_metal", uv2=(0.0, 1.0), wtag=0)
+            gb.stamp_and_clamp_side_from(_vs, side, 0.0036)
+
+    elif item_id == "shoe_05b_overknee_thigh_boots":
+        # S2: Sleek heeled cuissardes over-knee thigh boots + V-cut gold-piped thigh cuff & rear tie bow
+        for side in (-1, 1):
+            _vs = len(gb.bm.verts)
+            gb.add_shoe_base(side, height_z=0.555, heel_h=0.036, mat_upper="mat_cloth")
+            gb.add_leg_tube(
+                0.525, 0.585, side, extra_off=0.0068, flare_bot=-0.0015, n_u=20, n_v=4,
+                mat="mat_cloth",
+                uv2_fn=lambda co, u, v: (0.0, 1.0) if co.z > 0.568 else (1.0, 0.0),
+                uv_y_range=(0.0, 0.15), cuff_fold=True,
+            )
+            lc_t = ref.leg_center(0.565, side)
+            bow_p = ref.push_outside_body(lc_t + Vector((0.0, -0.072, 0.0)), off + 0.010)
+            gb.add_ribbon_bow(bow_p, Vector((0.0, -1.0, 0.0)), scale=0.55, mat="mat_cloth", uv2=(0.0, 1.0), tail_len=0.036)
+            gb.stamp_and_clamp_side_from(_vs, side, 0.0036)
+
+    elif item_id == "shoe_06a_platform_ribbon_loafers":
+        # S3: Chunky academy platform loafers + thick contrast lug sole + gold penny bar & front satin bows
+        for side in (-1, 1):
+            _vs = len(gb.bm.verts)
+            gb.add_shoe_base(side, height_z=0.095, heel_h=0.038, mat_upper="mat_cloth", mat_sole="mat_cloth", mary_jane_strap=True)
+            a_f = ref.leg_l_a if side < 0 else ref.leg_r_a
+            bow_p = ref.push_outside_body(Vector((a_f.x, a_f.y + 0.068, 0.076)), off + 0.006)
+            _add_plush_3d_bow(gb, bow_p, Vector((0.0, 0.55, 0.84)).normalized(), scale=0.44, style="B",
+                              mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.024, with_rose=False, wtag=0)
+            gb.stamp_and_clamp_side_from(_vs, side, 0.0036)
+
+    elif item_id == "shoe_06b_winged_racing_sneakers":
+        # S4: Sporty high-top racing sneakers + criss-cross laces + miniature golden Hermes ankle wings
+        for side in (-1, 1):
+            _vs = len(gb.bm.verts)
+            sgn = -1.0 if side < 0 else 1.0
+            gb.add_shoe_base(side, height_z=0.165, heel_h=0.014, mat_upper="mat_cloth", mat_sole="mat_cloth", ribbon_laces=True)
+            # Contrast padded sneaker collar cuff
+            gb.add_leg_tube(0.145, 0.176, side, extra_off=0.0075, n_u=16, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0))
+            # Miniature sculpted golden Hermes wings on outer ankle
+            lc_w = ref.leg_center(0.142, side)
+            for fi in range(3):
+                ft = fi / 2.0
+                w_grid = [
+                    [
+                        ref.push_outside_body(lc_w + Vector((sgn * 0.046, 0.008 - 0.012 * ft, 0.004 - 0.010 * ft)), off + 0.006),
+                        ref.push_outside_body(lc_w + Vector((sgn * 0.046, -0.004 - 0.012 * ft, -0.008 - 0.010 * ft)), off + 0.006),
+                    ],
+                    [
+                        ref.push_outside_body(lc_w + Vector((sgn * (0.068 - 0.006 * ft), -0.048 - 0.016 * ft, 0.036 - 0.012 * ft)), off + 0.008),
+                        ref.push_outside_body(lc_w + Vector((sgn * (0.064 - 0.006 * ft), -0.054 - 0.016 * ft, 0.020 - 0.012 * ft)), off + 0.008),
+                    ],
+                ]
+                gb.add_quad_grid(w_grid, mat="mat_metal", uv2=(0.0, 1.0), uv_y_range=(0.0, 0.2), double_sided=True)
+            gb.stamp_and_clamp_side_from(_vs, side, 0.0036)
+
     else:
         raise ValueError(f"Unknown garment item_id: {item_id}")
 
@@ -3449,6 +4501,9 @@ ACTIVE_CLOTH_CHAINS = {
     "bottom_06a_armored_tasset_skirt": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
     "bottom_07b_arcane_ombre_handkerchief": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
     "bottom_08a_swashbuckler_sash_trousers": ["Skirt_FL", "Skirt_FR"],
+    "bottom_09a_pleated_idol_miniskirt": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
+    "bottom_09b_belted_aline_micromini": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
+    "bottom_10a_tiered_frill_miniskirt": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
 }
 
 # 6 Couture Fabric Material Classes (Option B+C Hybrid):
@@ -3465,7 +4520,13 @@ FABRIC_CLASS_MAP = {
     "inner_06a_celestial_star_tunic": 5,
     "inner_07a_jewel_halter_camisole": 0,
     "inner_08b_rebel_bandage_blouse": 0,
-    # MID_TOP (8)
+    "inner_09a_cropped_baby_tee": 0,
+    "inner_09b_sweetheart_bandeau_crop": 0,
+    "inner_10a_cropped_sailor_top": 0,
+    "inner_10b_spaghetti_cropped_cami": 0,
+    "inner_11a_tiefront_puff_crop": 0,
+    "inner_11b_sidecutout_bodysuit": 3,
+    # MID_TOP (10)
     "mid_01a_royal_brocade_corset": 1,
     "mid_02a_courser_leather_vest": 3,
     "mid_03b_valkyrie_engraved_cuirass": 4,
@@ -3474,7 +4535,9 @@ FABRIC_CLASS_MAP = {
     "mid_06b_highland_buckled_tartan": 1,
     "mid_07b_sky_aviator_harness": 3,
     "mid_08b_gothic_lace_corset": 2,
-    # OUTER_COAT (8)
+    "mid_09a_underbust_leather_cincher": 3,
+    "mid_09b_jeweled_waist_sash": 0,
+    # OUTER_COAT (10)
     "outer_01a_open_cavalier_longcoat": 2,
     "outer_02a_sovereign_ermine_mantle": 2,
     "outer_03b_cropped_matador_bolero": 1,
@@ -3483,7 +4546,9 @@ FABRIC_CLASS_MAP = {
     "outer_06a_gossamer_fairy_shawl": 5,
     "outer_07a_sky_captain_shearling_coat": 3,
     "outer_08a_valkyrie_winged_surcoat": 2,
-    # BOTTOM (8)
+    "outer_09a_cropped_racing_bomber": 3,
+    "outer_09b_fluffy_fur_boa_stole": 2,
+    # BOTTOM (16)
     "bottom_01a_highlow_ballgown_skirt": 1,
     "bottom_02b_boxpleat_laced_skort": 0,
     "bottom_03a_centersplit_riding_skirt": 2,
@@ -3492,7 +4557,15 @@ FABRIC_CLASS_MAP = {
     "bottom_06a_armored_tasset_skirt": 4,
     "bottom_07b_arcane_ombre_handkerchief": 5,
     "bottom_08a_swashbuckler_sash_trousers": 0,
-    # LEGWEAR (8)
+    "bottom_09a_pleated_idol_miniskirt": 0,
+    "bottom_09b_belted_aline_micromini": 3,
+    "bottom_10a_tiered_frill_miniskirt": 0,
+    "bottom_10b_highwaist_minishorts": 1,
+    "bottom_11a_cuffed_satin_hotpants": 0,
+    "bottom_11b_dolphin_racing_shorts": 0,
+    "bottom_12a_sideslit_pencil_skirt": 2,
+    "bottom_12b_sleek_riding_leggings": 3,
+    # LEGWEAR (11)
     "leg_01b_twinbow_thigh_highs": 0,
     "leg_02a_goldclip_garter_hose": 5,
     "leg_03b_goldpiped_velvet_tights": 2,
@@ -3501,7 +4574,10 @@ FABRIC_CLASS_MAP = {
     "leg_06a_rebel_asymmetric_stripes": 0,
     "leg_07b_frilled_lace_kneesocks": 5,
     "leg_08a_knight_maille_chausses": 4,
-    # GLOVES (8)
+    "leg_09a_frilly_lace_ankle_socks": 0,
+    "leg_09b_diamond_fishnet_tights": 5,
+    "leg_10a_jeweled_thigh_garter": 5,
+    # GLOVES (10)
     "glove_01b_bridal_lace_sleeves": 5,
     "glove_02b_cuffed_falconer_gauntlets": 3,
     "glove_03b_valkyrie_demi_gauntlets": 4,
@@ -3510,7 +4586,9 @@ FABRIC_CLASS_MAP = {
     "glove_06a_ermine_velvet_gloves": 2,
     "glove_07a_arcane_rune_wraps": 2,
     "glove_08b_aristocrat_bow_gloves": 1,
-    # SHOES (8)
+    "glove_09a_satin_opera_gloves": 0,
+    "glove_09b_detached_puff_armwarmers": 0,
+    # SHOES (12)
     "shoe_01a_courser_buckled_boots": 3,
     "shoe_01b_brocade_laced_tallboots": 1,
     "shoe_02a_valkyrie_winged_sabatons": 4,
@@ -3519,10 +4597,14 @@ FABRIC_CLASS_MAP = {
     "shoe_03b_jewel_maryjane_pumps": 0,
     "shoe_04a_swashbuckler_buckle_ankles": 3,
     "shoe_04b_aviator_shearling_boots": 3,
+    "shoe_05a_strappy_stiletto_sandals": 0,
+    "shoe_05b_overknee_thigh_boots": 3,
+    "shoe_06a_platform_ribbon_loafers": 3,
+    "shoe_06b_winged_racing_sneakers": 3,
 }
 
 CATALOG = [
-    # Layer 1: INNER_TOP (9)
+    # Layer 1: INNER_TOP (15)
     ("inner_01a_royal_jabot_poet", "Royal Jabot Poet Shirt", "INNER_TOP", 10, 3, True, True, False, False, False, 0, 0.35, 1.0, ["#F7F2E8", "#EBD8BE", "#D4AF37"]),
     ("inner_01b_laced_vneck_poet", "Laced V-Neck Poet Shirt", "INNER_TOP", 20, 3, True, True, False, False, False, 0, 0.25, 1.0, ["#F4EFE6", "#D9C3A3", "#C89D54"]),
     ("inner_02b_chantilly_choker_lace", "Chantilly Choker Lace Top", "INNER_TOP", 30, 0, True, True, False, False, True, 2, 0.42, 0.9, ["#FAF6F2", "#E8D7DF", "#D4AF37"]),
@@ -3532,8 +4614,14 @@ CATALOG = [
     ("inner_06a_celestial_star_tunic", "Celestial Star-Mesh Tunic", "INNER_TOP", 70, 0, True, True, False, False, True, 0, 0.30, 0.85, ["#2A2859", "#8E9BFF", "#F5D76E"]),
     ("inner_07a_jewel_halter_camisole", "Jewel Halter Silk Camisole", "INNER_TOP", 80, 2, True, False, False, False, False, 0, 0.22, 1.0, ["#9B1B30", "#E8B4BC", "#F2C94C"]),
     ("inner_08b_rebel_bandage_blouse", "Rebel Bandage Wrap Top", "INNER_TOP", 90, 2, True, True, False, False, False, 0, 0.15, 1.0, ["#2B2930", "#7D2337", "#C89B3C"]),
+    ("inner_09a_cropped_baby_tee", "Cropped Baby-Tee", "INNER_TOP", 100, 0, True, True, False, False, False, 0, 0.12, 1.0, ["#FAF5F8", "#E63E6D", "#F2C94C"]),
+    ("inner_09b_sweetheart_bandeau_crop", "Sweetheart Bandeau Tube", "INNER_TOP", 110, 0, True, False, False, False, False, 0, 0.10, 1.0, ["#E84A7F", "#FFF5F8", "#E6C15A"]),
+    ("inner_10a_cropped_sailor_top", "Cropped Sailor Idol Top", "INNER_TOP", 120, 0, True, True, False, False, False, 0, 0.32, 1.0, ["#FAF8FC", "#1F3B73", "#E63956"]),
+    ("inner_10b_spaghetti_cropped_cami", "Spaghetti-Strap Cropped Cami", "INNER_TOP", 130, 0, True, False, False, False, True, 2, 0.22, 1.0, ["#FCE4EC", "#FFF9FB", "#E6C15A"]),
+    ("inner_11a_tiefront_puff_crop", "Tie-Front Puff-Sleeve Crop", "INNER_TOP", 140, 0, True, True, False, False, False, 0, 0.35, 1.0, ["#FFF6FA", "#F4A6C1", "#E6C15A"]),
+    ("inner_11b_sidecutout_bodysuit", "Side-Cutout Racing Bodysuit", "INNER_TOP", 150, 0, True, False, False, False, False, 0, 0.05, 1.0, ["#1E1B2E", "#D81E5B", "#F2C94C"]),
 
-    # Layer 2: MID_TOP (8)
+    # Layer 2: MID_TOP (10)
     ("mid_01a_royal_brocade_corset", "Royal Brocade Corset", "MID_TOP", 10, 2, False, False, False, False, False, 0, 0.10, 1.0, ["#6B122A", "#9E2A47", "#E6C15A"]),
     ("mid_02a_courser_leather_vest", "Courser Buckled Leather Vest", "MID_TOP", 20, 2, False, False, False, False, False, 0, 0.08, 1.0, ["#4F3222", "#7B4F34", "#D4A843"]),
     ("mid_03b_valkyrie_engraved_cuirass", "Valkyrie Engraved Cuirass", "MID_TOP", 30, 2, False, False, False, True, False, 0, 0.0, 1.0, ["#D8DEE9", "#8A1C33", "#E8C55A"]),
@@ -3542,8 +4630,10 @@ CATALOG = [
     ("mid_06b_highland_buckled_tartan", "Highland Tartan Bodice", "MID_TOP", 60, 2, False, False, False, False, False, 1, 0.10, 1.0, ["#7F1D2B", "#26463B", "#D4AF37"]),
     ("mid_07b_sky_aviator_harness", "Sky Aviator Wing Harness", "MID_TOP", 70, 0, False, False, False, False, False, 0, 0.05, 1.0, ["#5C3A21", "#8C5832", "#E0B44A"]),
     ("mid_08b_gothic_lace_corset", "Gothic Lace Victorian Corset", "MID_TOP", 80, 2, False, False, False, False, True, 2, 0.30, 1.0, ["#221926", "#4A2545", "#D4AF37"]),
+    ("mid_09a_underbust_leather_cincher", "Underbust Leather Cincher", "MID_TOP", 90, 0, False, False, False, False, False, 0, 0.04, 1.0, ["#2B1D24", "#5C3442", "#E6C15A"]),
+    ("mid_09b_jeweled_waist_sash", "Jeweled Royal Waist Sash", "MID_TOP", 100, 0, False, False, False, False, False, 0, 0.35, 1.0, ["#9E1B42", "#F7D6E0", "#F2C94C"]),
 
-    # Layer 3: OUTER_COAT (8)
+    # Layer 3: OUTER_COAT (10)
     ("outer_01a_open_cavalier_longcoat", "Open Cavalier Longcoat", "OUTER_COAT", 10, 0, False, False, False, False, False, 0, 0.65, 1.0, ["#6E1423", "#2A121D", "#E6C15A"]),
     ("outer_02a_sovereign_ermine_mantle", "Sovereign Ermine Mantle", "OUTER_COAT", 20, 0, False, False, False, False, False, 5, 0.78, 1.0, ["#7A1025", "#FAF6EE", "#E6C15A"]),
     ("outer_03b_cropped_matador_bolero", "Cropped Matador Bolero", "OUTER_COAT", 30, 0, False, False, False, False, False, 0, 0.32, 1.0, ["#1F1A2E", "#8A1C33", "#E6C15A"]),
@@ -3552,8 +4642,10 @@ CATALOG = [
     ("outer_06a_gossamer_fairy_shawl", "Gossamer Fairy-Wing Shawl", "OUTER_COAT", 60, 0, False, False, False, False, True, 0, 0.92, 0.25, ["#C8E7FF", "#F5B8E6", "#FFF2B2"]),
     ("outer_07a_sky_captain_shearling_coat", "Sky Captain Shearling Coat", "OUTER_COAT", 70, 0, False, False, False, False, False, 0, 0.58, 1.0, ["#4A2F22", "#EFE5D5", "#D4A843"]),
     ("outer_08a_valkyrie_winged_surcoat", "Valkyrie Winged Surcoat", "OUTER_COAT", 80, 0, False, False, False, False, False, 0, 0.75, 1.0, ["#8A1529", "#DCE3EE", "#E8C55A"]),
+    ("outer_09a_cropped_racing_bomber", "Cropped Racing Bomber", "OUTER_COAT", 90, 0, False, False, False, False, False, 0, 0.18, 1.0, ["#D81E5B", "#FAF6F8", "#F2C94C"]),
+    ("outer_09b_fluffy_fur_boa_stole", "Fluffy Royal Fur Boa Stole", "OUTER_COAT", 100, 0, False, False, False, False, False, 5, 0.30, 1.0, ["#FFF8FA", "#F4B8CE", "#E6C15A"]),
 
-    # Layer 4: BOTTOM (8)
+    # Layer 4: BOTTOM (16)
     ("bottom_01a_highlow_ballgown_skirt", "High-Low Ballgown Cascade", "BOTTOM", 10, 0, False, False, False, False, False, 0, 0.72, 1.0, ["#8C1832", "#F7E9EE", "#E6C15A"]),
     ("bottom_02b_boxpleat_laced_skort", "Box-Pleat Laced Skort", "BOTTOM", 20, 0, False, False, False, False, False, 0, 0.55, 1.0, ["#222848", "#8A1C33", "#E6C15A"]),
     ("bottom_03a_centersplit_riding_skirt", "Center-Split Riding Skirt", "BOTTOM", 30, 0, False, False, False, False, False, 0, 0.68, 1.0, ["#3B1D36", "#6A2E52", "#E6C15A"]),
@@ -3562,8 +4654,16 @@ CATALOG = [
     ("bottom_06a_armored_tasset_skirt", "Armored Tasset Skirt", "BOTTOM", 60, 0, False, False, False, True, False, 0, 0.42, 1.0, ["#8A1529", "#D6DDE8", "#E8C55A"]),
     ("bottom_07b_arcane_ombre_handkerchief", "Arcane Ombre Handkerchief", "BOTTOM", 70, 0, False, False, False, False, True, 0, 0.82, 0.65, ["#3B246B", "#9A6BFF", "#F5D76E"]),
     ("bottom_08a_swashbuckler_sash_trousers", "Swashbuckler Sash Trousers", "BOTTOM", 80, (1 << 2) | (1 << 5), False, False, True, False, False, 0, 0.58, 1.0, ["#282634", "#9E1F36", "#E6C15A"]),
+    ("bottom_09a_pleated_idol_miniskirt", "Pleated Idol Miniskirt", "BOTTOM", 90, 0, False, False, False, False, False, 0, 0.52, 1.0, ["#1F3B73", "#FAF8FC", "#E6C15A"]),
+    ("bottom_09b_belted_aline_micromini", "Belted A-Line Micro-Mini", "BOTTOM", 100, 0, False, False, False, False, False, 0, 0.36, 1.0, ["#241E2C", "#8E1E42", "#E6C15A"]),
+    ("bottom_10a_tiered_frill_miniskirt", "Tiered Frill Cake Miniskirt", "BOTTOM", 110, 0, False, False, False, False, True, 2, 0.60, 0.95, ["#F7B2C8", "#FFF8FA", "#E6C15A"]),
+    ("bottom_10b_highwaist_minishorts", "Tailored High-Waist Minishorts", "BOTTOM", 120, (1 << 2), False, False, False, False, False, 0, 0.08, 1.0, ["#FAF5EE", "#D9C3B0", "#E6C15A"]),
+    ("bottom_11a_cuffed_satin_hotpants", "Cuffed Satin Hotpants", "BOTTOM", 130, 0, False, False, False, False, False, 0, 0.08, 1.0, ["#C81D4E", "#FFEBF0", "#F2C94C"]),
+    ("bottom_11b_dolphin_racing_shorts", "Sporty Dolphin Racing Shorts", "BOTTOM", 140, 0, False, False, False, False, False, 0, 0.12, 1.0, ["#E63968", "#FFFFFF", "#F2C94C"]),
+    ("bottom_12a_sideslit_pencil_skirt", "Side-Slit Pencil Midi Skirt", "BOTTOM", 150, 0, False, False, False, False, False, 0, 0.25, 1.0, ["#2A1832", "#7A1E48", "#E6C15A"]),
+    ("bottom_12b_sleek_riding_leggings", "Sleek Riding Leggings", "BOTTOM", 160, (1 << 2) | (1 << 5), False, False, True, False, False, 0, 0.0, 1.0, ["#1E1B28", "#3A324D", "#E6C15A"]),
 
-    # Layer 5A: LEGWEAR (8)
+    # Layer 5A: LEGWEAR (11)
     ("leg_01b_twinbow_thigh_highs", "Twin-Bow Silk Thigh-Highs", "LEGWEAR", 10, 0, False, False, False, False, False, 0, 0.15, 1.0, ["#FAF3EA", "#EAD7C5", "#B52B49"]),
     ("leg_02a_goldclip_garter_hose", "Gold-Clip Garter Stockings", "LEGWEAR", 20, 0, False, False, False, False, True, 0, 0.05, 1.0, ["#231D29", "#3B283E", "#E6C15A"]),
     ("leg_03b_goldpiped_velvet_tights", "Gold-Piped Velvet Tights", "LEGWEAR", 30, (1 << 2) | (1 << 5) | (1 << 6), False, False, False, False, False, 0, 0.0, 1.0, ["#2B1B3D", "#482D66", "#E6C15A"]),
@@ -3572,8 +4672,11 @@ CATALOG = [
     ("leg_06a_rebel_asymmetric_stripes", "Rebel Asymmetric Stripes", "LEGWEAR", 60, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#1F1D26", "#9E1F36", "#D4AF37"]),
     ("leg_07b_frilled_lace_kneesocks", "Frilled Lace Knee-Socks", "LEGWEAR", 70, 0, False, False, False, False, True, 2, 0.25, 1.0, ["#FAF7F2", "#F2DCE6", "#D4AF37"]),
     ("leg_08a_knight_maille_chausses", "Knight Chainmaille Chausses", "LEGWEAR", 80, (1 << 2) | (1 << 5) | (1 << 6), False, False, False, True, False, 3, 0.0, 1.0, ["#B8C2D1", "#788496", "#E6C15A"]),
+    ("leg_09a_frilly_lace_ankle_socks", "Frilly Lace Ankle Socks", "LEGWEAR", 90, 0, False, False, False, False, True, 2, 0.22, 1.0, ["#FFF9FB", "#F4BFD1", "#E6C15A"]),
+    ("leg_09b_diamond_fishnet_tights", "Diamond Fishnet Tights", "LEGWEAR", 100, 0, False, False, False, False, True, 4, 0.0, 1.0, ["#1C1622", "#382844", "#E6C15A"]),
+    ("leg_10a_jeweled_thigh_garter", "Jeweled Thigh Garter", "LEGWEAR", 110, 0, False, False, False, False, True, 2, 0.25, 1.0, ["#FFF5F8", "#D81E5B", "#E6C15A"]),
 
-    # Layer 5B: GLOVES (8)
+    # Layer 5B: GLOVES (10)
     ("glove_01b_bridal_lace_sleeves", "Bridal Lace Fingerless Gloves", "GLOVES", 10, 0, False, False, False, False, True, 2, 0.12, 1.0, ["#FAF6F2", "#EBDCE4", "#E6C15A"]),
     ("glove_02b_cuffed_falconer_gauntlets", "Cuffed Falconer Gauntlets", "GLOVES", 20, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#4F3222", "#7D4E32", "#D4A843"]),
     ("glove_03b_valkyrie_demi_gauntlets", "Valkyrie Demi-Gauntlets", "GLOVES", 30, 0, False, False, False, True, False, 0, 0.0, 1.0, ["#D8DEE9", "#5C6675", "#E8C55A"]),
@@ -3582,8 +4685,10 @@ CATALOG = [
     ("glove_06a_ermine_velvet_gloves", "Ermine-Cuff Velvet Gloves", "GLOVES", 60, 0, False, False, False, False, False, 5, 0.0, 1.0, ["#7A1025", "#FAF6EE", "#E6C15A"]),
     ("glove_07a_arcane_rune_wraps", "Arcane Rune Arm-Wraps", "GLOVES", 70, 0, False, False, False, False, False, 0, 0.05, 1.0, ["#311B4E", "#7B52B8", "#F5D76E"]),
     ("glove_08b_aristocrat_bow_gloves", "Aristocrat Bow Court Gloves", "GLOVES", 80, 0, False, False, False, False, True, 2, 0.20, 1.0, ["#FAF5F0", "#E8C5D4", "#D4AF37"]),
+    ("glove_09a_satin_opera_gloves", "Satin Elbow Opera Gloves", "GLOVES", 90, 0, False, False, False, False, False, 0, 0.05, 1.0, ["#FFF7FA", "#F2D4E0", "#E6C15A"]),
+    ("glove_09b_detached_puff_armwarmers", "Detached Puff Arm-Warmers", "GLOVES", 100, 0, False, False, False, False, True, 0, 0.35, 0.95, ["#FCE4EC", "#E84A7F", "#E6C15A"]),
 
-    # Footwear: SHOES (8) — 0-indexed bitmask: Zone 7 (Shins/Ankles/Feet) = 1 << 6 = 64 ONLY on over-knee sabatons
+    # Footwear: SHOES (12) — 0-indexed bitmask: Zone 7 (Shins/Ankles/Feet) = 1 << 6 = 64 ONLY on over-knee sabatons
     ("shoe_01a_courser_buckled_boots", "Courser Buckled Riding Boots", "SHOES", 10, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#4D2E1E", "#78482F", "#D4A843"]),
     ("shoe_01b_brocade_laced_tallboots", "Brocade Laced Tall Boots", "SHOES", 20, 0, False, False, False, False, False, 0, 0.15, 1.0, ["#6B122A", "#2E1520", "#E6C15A"]),
     ("shoe_02a_valkyrie_winged_sabatons", "Valkyrie Winged Sabatons", "SHOES", 30, 1 << 6, False, False, False, True, False, 0, 0.0, 1.0, ["#DCE3EE", "#7A8799", "#E8C55A"]),
@@ -3592,6 +4697,10 @@ CATALOG = [
     ("shoe_03b_jewel_maryjane_pumps", "Jewel Mary-Jane Pumps", "SHOES", 60, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#261C2E", "#7A1E3A", "#E6C15A"]),
     ("shoe_04a_swashbuckler_buckle_ankles", "Swashbuckler Buckle Boots", "SHOES", 70, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#3B261D", "#694230", "#D4A843"]),
     ("shoe_04b_aviator_shearling_boots", "Aviator Shearling Boots", "SHOES", 80, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#523424", "#EFE6D8", "#D4A843"]),
+    ("shoe_05a_strappy_stiletto_sandals", "Strappy Stiletto Sandals", "SHOES", 90, 0, False, False, False, False, False, 0, 0.10, 1.0, ["#E84A7F", "#FCE4EC", "#E6C15A"]),
+    ("shoe_05b_overknee_thigh_boots", "Over-Knee Heeled Thigh Boots", "SHOES", 100, 0, False, False, False, False, False, 0, 0.12, 1.0, ["#221B28", "#7A1E3A", "#E6C15A"]),
+    ("shoe_06a_platform_ribbon_loafers", "Platform Ribbon Loafers", "SHOES", 110, 0, False, False, False, False, False, 0, 0.08, 1.0, ["#281E29", "#F4C2D4", "#E6C15A"]),
+    ("shoe_06b_winged_racing_sneakers", "Winged Racing Sneakers", "SHOES", 120, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#FAF7FA", "#E63968", "#F2C94C"]),
 ]
 
 
@@ -3645,6 +4754,53 @@ def verify_exported_glb(glb_path: str, expected_bones: list, max_tris: int, expe
         if me.shape_keys:
             sk_names = [kb.name for kb in me.shape_keys.key_blocks if kb.name != "Basis"]
 
+        # Footwear Unilateral Topology & Skinning Gate (Gate P2):
+        # Assert 0 connected mesh components bridging Left (x < 0) & Right (x > 0), and 0.0000 cross-foot weights!
+        norm_glb_path = glb_path.replace("\\", "/").lower()
+        if "/shoes/" in norm_glb_path or "/shoe_" in norm_glb_path:
+            n_mv = len(me.vertices)
+            adj = [[] for _ in range(n_mv)]
+            for ed in me.edges:
+                a_i, b_i = ed.vertices[0], ed.vertices[1]
+                adj[a_i].append(b_i)
+                adj[b_i].append(a_i)
+            seen_v = [False] * n_mv
+            comps_lr = []
+            for start_v in range(n_mv):
+                if seen_v[start_v]:
+                    continue
+                comp_vs = []
+                stk = [start_v]
+                seen_v[start_v] = True
+                while stk:
+                    u_v = stk.pop()
+                    comp_vs.append(u_v)
+                    for nb_v in adj[u_v]:
+                        if not seen_v[nb_v]:
+                            seen_v[nb_v] = True
+                            stk.append(nb_v)
+                comps_lr.append(comp_vs)
+            assert len(comps_lr) >= 2, f"{glb_path}: SHOES welded into {len(comps_lr)} single component!"
+            vg_names = {vg.index: vg.name for vg in mobj.vertex_groups}
+            bridged_comps = 0
+            cross_weight_verts = 0
+            for comp_vs in comps_lr:
+                xs_c = [(mw @ me.vertices[vi].co).x for vi in comp_vs]
+                min_x, max_x = min(xs_c), max(xs_c)
+                if min_x < -0.0005 and max_x > 0.0005:
+                    bridged_comps += 1
+                is_left_comp = (sum(xs_c) / len(xs_c)) < 0.0
+                for vi in comp_vs:
+                    for g_elem in me.vertices[vi].groups:
+                        if g_elem.weight <= 1e-5:
+                            continue
+                        gn = vg_names.get(g_elem.group, "")
+                        if is_left_comp and gn.startswith("Right"):
+                            cross_weight_verts += 1
+                        elif (not is_left_comp) and gn.startswith("Left"):
+                            cross_weight_verts += 1
+            assert bridged_comps == 0, f"{glb_path}: {bridged_comps} shoe components bridge Left & Right across X=0!"
+            assert cross_weight_verts == 0, f"{glb_path}: {cross_weight_verts} shoe vertices have cross-foot bone weights!"
         # Neutral + Stacked-Extreme + Tall_Slender BVH penetration audit (> 1.0 mm inside Princess_Body = FAIL)
         if body_bvh is not None:
             for v in me.vertices:
@@ -4569,35 +5725,354 @@ def _add_couture_arm_sleeve(
             p = ref.push_outside_body(p, gb.base_offset + 0.0015)
             row.append(p)
         grid.append(row)
+    lip_cuff = gb.rolled_lip_mm if t_end >= 0.40 else 0.0
     gb.add_quad_grid(
         grid, closed_u=True, mat=mat, uv2=uv2, uv2_fn=uv2_fn,
         uv_y_range=uv_y_range, wtag=0, double_sided=False, flip_normal=True,
+        rolled_lip_mm=lip_cuff, lip_inward=False,
     )
 
 
-def _add_crotch_saddle_bridge(
-    gb: GarmentBuilder, ref: PrincessRef, slot_off: float,
-    mat: str = "mat_cloth", uv2=(0.0, 0.0),
-):
-    """Add an opaque, watertight curved saddle/crotch bridge patch across |x|<=0.055 at z=0.725..0.780 m."""
-    grid = []
-    n_v, n_u = 7, 5
-    for r in range(n_v):
-        tv = r / (n_v - 1)  # 0=front pelvis (+Y) -> 0.5=crotch bottom -> 1=back pelvis (-Y)
-        ang_s = tv * math.pi  # 0 -> pi
-        y = 0.088 * math.cos(ang_s) - 0.005
-        z = 0.778 - 0.052 * math.sin(ang_s)
-        row = []
-        for c in range(n_u):
-            tu = (c / (n_u - 1)) * 2.0 - 1.0
-            x = tu * 0.055
-            p = Vector((x, y, z + 0.008 * (tu * tu) * math.sin(ang_s)))
-            row.append(ref.push_outside_body(p, slot_off + 0.0022))
-        grid.append(row)
-    gb.add_quad_grid(
-        grid, closed_u=False, mat=mat, uv2=uv2,
-        uv_y_range=(0.0, 0.0), wtag=0, double_sided=True,
+def _extract_ordered_boundary_loop(verts_list: list, center_xy: Vector) -> list:
+    """Sort a ring of boundary bmesh vertices monotonically by azimuth around center_xy."""
+    if len(verts_list) < 3:
+        return []
+    pts = [v.co.copy() for v in verts_list]
+    pts.sort(key=lambda p: math.atan2(p.y - center_xy.y, p.x - center_xy.x))
+    # Subsample gently to ~24-32 evenly spaced points so 3D piping cords are ultra-smooth without tiny micro-segments
+    out = [pts[0]]
+    for p in pts[1:]:
+        if (p - out[-1]).length >= 0.014:
+            out.append(p)
+    if len(out) >= 4 and (out[0] - out[-1]).length < 0.010:
+        out.pop()
+    return out if len(out) >= 4 else pts
+
+
+def _add_sculpted_anime_shorts_shell(
+    gb: GarmentBuilder,
+    ref: PrincessRef,
+    z_top_mid: float,
+    z_hem_mid: float,
+    extra_off: float = 0.0022,
+    front_waist_dip: float = 0.0,
+    dolphin_side_arch: float = 0.0,
+    dolphin_binding_h: float = 0.0,
+    hem_flare: float = 0.0,
+    cuff_band_h: float = 0.0,
+    cuff_step_out: float = 0.0,
+    leg_puff_fn=None,
+    glute_bridge: float = 0.015,
+    clamp_glute_cheeks: bool = False,
+    color_cut_planes: list = None,
+    mat: str = "mat_cloth",
+    uv2_fn=None,
+    uv_y_range=(0.38, 0.52),
+    wtag: int = 0,
+    return_loops: bool = False,
+) -> dict:
+    """
+    Build a unified, continuous, bifurcated anime shorts/trousers/leggings shell directly from
+    Princess_Body's pelvis, feminine Y-inseam groin saddle (z ~ 0.785 m), glutes, and legs:
+      - ZERO baggy hanging crotch box / apron!
+      - ZERO hip-to-leg cylinder intersection seams or V-gashes!
+      - Optional clamp_glute_cheeks bridges the full 35mm rear gluteal cleft out to the glute-cheek plane
+        (eliminates hidden_body_zones=0 MaxStacked glute-cleft penetrations!).
+      - Internal color_cut_planes bisect exact holding edges so every UV2 waistband, cuff, dolphin trim & side stripe is razor-sharp!
+    """
+    mi = gb.mat_idx(mat)
+    z_lo_cand = z_hem_mid - 0.045
+    z_hi_cand = z_top_mid + 0.045
+
+    # Pre-sample rear glute-cheek plane y(z) and front groin-gusset plane y(z) across |x| in [0.026..0.085]
+    glute_cheek_y = {}
+    front_groin_y = {}
+    for zk_i in range(69, 91):
+        zk = zk_i * 0.01
+        if clamp_glute_cheeks:
+            g_ys = [
+                v.y for v in ref.verts
+                if abs(v.z - zk) < 0.014 and 0.036 <= abs(v.x) <= 0.088 and v.y < -0.030
+            ]
+            glute_cheek_y[zk_i] = min(g_ys) if g_ys else -0.086
+        if 76 <= zk_i <= 85:
+            f_ys = [
+                v.y for v in ref.verts
+                if abs(v.z - zk) < 0.010 and 0.024 <= abs(v.x) <= 0.052 and v.y > 0.005
+            ]
+            if f_ys:
+                front_groin_y[zk_i] = max(f_ys)
+
+    selected_polys = []
+    used_verts = set()
+    for pi, poly in enumerate(ref.polys):
+        c = ref.poly_centers[pi]
+        if z_lo_cand <= c.z <= z_hi_cand and abs(c.x) < 0.28:
+            selected_polys.append(poly)
+            used_verts.update(poly)
+
+    if not selected_polys:
+        return {"waist": [], "hem_l": [], "hem_r": []}
+
+    tbm = bmesh.new()
+    vmap = {}
+
+    for vi in used_verts:
+        orig = ref.verts[vi]
+        nrm = ref.normals[vi]
+        if extra_off > 0.0021 and z_top_mid <= 0.975:
+            wt_t = min(1.0, max(0.0, (0.895 - orig.z) / 0.045))
+            eff_extra = 0.0020 + (extra_off - 0.0020) * wt_t
+        else:
+            eff_extra = extra_off
+        tot_off = gb.base_offset + eff_extra
+
+        safe_n = nrm.copy()
+        if abs(orig.x) < 0.064 and orig.z < 0.885 and (orig.x * safe_n.x < 0.0):
+            safe_n.x = 0.0
+            if safe_n.length > 1e-5:
+                safe_n.normalize()
+            else:
+                safe_n = Vector((0.0, -1.0 if orig.y < 0.0 else 1.0, -0.25)).normalized()
+
+        co = orig + safe_n * tot_off
+
+        # Smooth tailored front groin gusset ONLY on forward-facing exterior front pubis (nrm.y > 0.55 & orig.y > 0.042 -> never pulls under-crotch arch into pelvis!)
+        if 0.785 <= orig.z <= 0.848 and orig.y > 0.042 and nrm.y > 0.55 and abs(orig.x) < 0.036:
+            zki_f = max(76, min(85, int(round(orig.z * 100.0))))
+            if zki_f in front_groin_y:
+                wx_f = math.exp(-((orig.x / 0.022) ** 2))
+                wz_f = math.sin(max(0.0, min(1.0, (orig.z - 0.785) / 0.063)) * math.pi)
+                target_fy = front_groin_y[zki_f] + tot_off * 0.92
+                if co.y < target_fy:
+                    co.y = co.y + (target_fy - co.y) * (0.65 * wx_f * (wz_f ** 0.65))
+
+        if glute_bridge > 1e-5 and 0.675 <= orig.z <= 0.905 and orig.y < -0.020 and abs(orig.x) < 0.060:
+            wx = math.exp(-((orig.x / 0.034) ** 2))
+            # Plateau wz=1.0 across the full gluteal seat (0.705..0.860), tapering smoothly only at sacrum top & mid-thigh!
+            wz_top = min(1.0, max(0.0, (0.905 - orig.z) / 0.045))
+            wz_bot = min(1.0, max(0.0, (orig.z - 0.675) / 0.030))
+            wz = wz_top * wz_bot
+            wy = min(1.0, max(0.0, (-0.020 - orig.y) / 0.018))
+            co.y -= glute_bridge * wx * wz * wy
+            if clamp_glute_cheeks and 0.695 <= orig.z <= 0.895 and abs(orig.x) < 0.056:
+                zki = max(69, min(90, int(round(orig.z * 100.0))))
+                target_gy = glute_cheek_y.get(zki, -0.086) - tot_off - 0.0030
+                blend_g = min(1.0, wx * 1.20) * wz * wy
+                co.y = co.y * (1.0 - blend_g) + min(co.y, target_gy) * blend_g
+
+        if orig.z < 0.790 and (hem_flare > 1e-5 or leg_puff_fn is not None):
+            side = -1 if orig.x < 0.0 else 1
+            lc = ref.leg_center(orig.z, side)
+            rad_xy = Vector((orig.x - lc.x, orig.y - lc.y, 0.0))
+            rad_dir = rad_xy.normalized() if rad_xy.length > 1e-5 else Vector((float(side), 0.0, 0.0))
+            inner_damp = 1.0 - 0.88 * max(0.0, -rad_dir.x * side)
+            if hem_flare > 1e-5:
+                z_loc_h = z_hem_mid + dolphin_side_arch * max(0.0, (abs(orig.x) - 0.015) / 0.140)
+                t_hem = 1.0 - min(1.0, max(0.0, (orig.z - z_loc_h) / 0.068))
+                co += rad_dir * (hem_flare * (t_hem ** 1.25) * inner_damp)
+            if leg_puff_fn is not None:
+                tv_leg = min(1.0, max(0.0, (0.785 - orig.z) / max(0.05, 0.785 - z_hem_mid)))
+                ang_leg = math.atan2(rad_dir.y, rad_dir.x)
+                co += rad_dir * leg_puff_fn(tv_leg, ang_leg, inner_damp)
+
+        if abs(orig.x) > 0.0015 and (co.x * orig.x < 0.0040 * abs(orig.x)):
+            co.x = math.copysign(0.0040, orig.x)
+
+        bv = tbm.verts.new(co)
+        vmap[vi] = bv
+
+    tbm.verts.ensure_lookup_table()
+    for poly in selected_polys:
+        try:
+            tbm.faces.new([vmap[vi] for vi in poly])
+        except ValueError:
+            pass
+
+    # Pre-decimate long trousers/breeches/leggings BEFORE bisect_plane & color_cut_planes so finalize_object
+    # NEVER runs post-bisection decimation across UV2 waistbands, ankle borders, V-yokes, or racing side stripes!
+    tbm_tris = sum(max(0, len(f.verts) - 2) for f in tbm.faces)
+    if tbm_tris > 2450:
+        tmp_me = bpy.data.meshes.new("_tmp_shorts_predec_me")
+        tbm.normal_update()
+        tbm.to_mesh(tmp_me)
+        tbm.free()
+        tmp_obj = bpy.data.objects.new("_tmp_shorts_predec_obj", tmp_me)
+        bpy.context.collection.objects.link(tmp_obj)
+        cad.clean_mesh_geometry(tmp_obj)
+        cad.enforce_tri_budget(tmp_obj, 2350)
+        tbm = bmesh.new()
+        tbm.from_mesh(tmp_obj.data)
+        bpy.data.objects.remove(tmp_obj, do_unlink=True)
+        bpy.data.meshes.remove(tmp_me, do_unlink=True)
+
+    # 1. Laser-clean top waistline bisection
+    w_slope = (front_waist_dip / 0.175) if abs(front_waist_dip) > 1e-5 else 0.0
+    w_co = Vector((0.0, 0.0, z_top_mid - 0.5 * front_waist_dip))
+    w_no = Vector((0.0, w_slope, 1.0)).normalized()
+    bmesh.ops.bisect_plane(
+        tbm,
+        geom=list(tbm.verts) + list(tbm.edges) + list(tbm.faces),
+        dist=1e-5,
+        plane_co=w_co,
+        plane_no=w_no,
+        clear_outer=True,
+        clear_inner=False,
     )
+
+    # 2. Laser-clean bottom leg-opening bisection(s) + optional dolphin binding holding cut / turned cuff cut
+    if dolphin_side_arch > 1e-5:
+        d_slope = dolphin_side_arch / 0.140
+        for side in (-1, 1):
+            leg_faces = [f for f in tbm.faces if f.calc_center_median().x * side > 0.0 and f.calc_center_median().z < 0.84]
+            leg_edges = list({e for f in leg_faces for e in f.edges})
+            leg_verts = list({v for f in leg_faces for v in f.verts})
+            if leg_faces:
+                d_no = Vector((-side * d_slope, 0.0, 1.0)).normalized()
+                bmesh.ops.bisect_plane(
+                    tbm,
+                    geom=leg_verts + leg_edges + leg_faces,
+                    dist=1e-5,
+                    plane_co=Vector((side * 0.015, 0.0, z_hem_mid)),
+                    plane_no=d_no,
+                    clear_outer=False,
+                    clear_inner=True,
+                )
+                if dolphin_binding_h > 1e-5:
+                    leg_faces2 = [f for f in tbm.faces if f.calc_center_median().x * side > 0.0 and f.calc_center_median().z < 0.84]
+                    leg_edges2 = list({e for f in leg_faces2 for e in f.edges})
+                    leg_verts2 = list({v for f in leg_faces2 for v in f.verts})
+                    if leg_faces2:
+                        bmesh.ops.bisect_plane(
+                            tbm,
+                            geom=leg_verts2 + leg_edges2 + leg_faces2,
+                            dist=1e-5,
+                            plane_co=Vector((side * 0.015, 0.0, z_hem_mid + dolphin_binding_h)),
+                            plane_no=d_no,
+                            clear_outer=False,
+                            clear_inner=False,
+                        )
+    else:
+        bmesh.ops.bisect_plane(
+            tbm,
+            geom=list(tbm.verts) + list(tbm.edges) + list(tbm.faces),
+            dist=1e-5,
+            plane_co=Vector((0.0, 0.0, z_hem_mid)),
+            plane_no=Vector((0.0, 0.0, 1.0)),
+            clear_outer=False,
+            clear_inner=True,
+        )
+        if cuff_band_h > 1e-5:
+            bmesh.ops.bisect_plane(
+                tbm,
+                geom=list(tbm.verts) + list(tbm.edges) + list(tbm.faces),
+                dist=1e-5,
+                plane_co=Vector((0.0, 0.0, z_hem_mid + cuff_band_h)),
+                plane_no=Vector((0.0, 0.0, 1.0)),
+                clear_outer=False,
+                clear_inner=False,
+            )
+
+    # 3. Internal holding cuts along all UV2 color borders (waistbands, ankle hems, V-yokes, side stripes -> 0 sawtooth!)
+    if color_cut_planes:
+        for p_co, p_no in color_cut_planes:
+            p_n = p_no.normalized()
+            if abs(p_n.y) > 0.80:
+                # Vertical front/back side-stripe cut: bisect ONLY outer hip/leg faces (|x| >= 0.042), never the midline crotch slit!
+                c_faces = [f for f in tbm.faces if abs(f.calc_center_median().x) >= 0.042]
+                c_edges = list({e for f in c_faces for e in f.edges})
+                c_verts = list({v for f in c_faces for v in f.verts})
+                c_geom = c_verts + c_edges + c_faces
+            else:
+                c_geom = list(tbm.verts) + list(tbm.edges) + list(tbm.faces)
+            if c_geom:
+                bmesh.ops.bisect_plane(
+                    tbm,
+                    geom=c_geom,
+                    dist=1e-5,
+                    plane_co=p_co,
+                    plane_no=p_n,
+                    clear_outer=False,
+                    clear_inner=False,
+                )
+
+    # 4. Integrated 3D turned thigh cuff step below z_hem_mid + cuff_band_h (0 separate leg_tube intersection!)
+    if cuff_band_h > 1e-5 and cuff_step_out > 1e-5:
+        z_cuff_top = z_hem_mid + cuff_band_h + 0.0005
+        for v in tbm.verts:
+            if v.co.z <= z_cuff_top:
+                side_c = -1 if v.co.x < 0.0 else 1
+                lc_c = ref.leg_center(v.co.z, side_c)
+                rad_c = Vector((v.co.x - lc_c.x, v.co.y - lc_c.y, 0.0))
+                if rad_c.length > 1e-5:
+                    rdir = rad_c.normalized()
+                    idamp_c = 1.0 - 0.75 * max(0.0, -rdir.x * side_c)
+                    v.co += rdir * (cuff_step_out * idamp_c)
+
+    isolated = [v for v in tbm.verts if not v.link_faces]
+    if isolated:
+        bmesh.ops.delete(tbm, geom=isolated, context="VERTS")
+
+    b_verts = [v for v in tbm.verts if v.is_boundary]
+    for _ in range(2):
+        upd = {}
+        for v in b_verts:
+            nbrs = [e.other_vert(v).co for e in v.link_edges if e.is_boundary]
+            if len(nbrs) == 2:
+                p_sm = v.co.lerp((nbrs[0] + nbrs[1]) * 0.5, 0.35)
+                sgn_v = -1.0 if v.co.x < -0.002 else (1.0 if v.co.x > 0.002 else 0.0)
+                p_out = ref.push_outside_body(p_sm, max(0.0024, gb.base_offset + extra_off * 0.85))
+                if sgn_v != 0.0 and p_out.x * sgn_v < 0.0040:
+                    p_out.x = sgn_v * 0.0040
+                upd[v] = p_out
+        for v, p in upd.items():
+            v.co = p
+
+    loops_out = {"waist": [], "hem_l": [], "hem_r": []}
+    if return_loops:
+        waist_vs = [v for v in tbm.verts if v.is_boundary and v.co.z > (z_top_mid - abs(front_waist_dip) - 0.025)]
+        hem_l_vs = [v for v in tbm.verts if v.is_boundary and v not in waist_vs and v.co.x < 0.0]
+        hem_r_vs = [v for v in tbm.verts if v.is_boundary and v not in waist_vs and v.co.x > 0.0]
+        loops_out["waist"] = _extract_ordered_boundary_loop(waist_vs, Vector((0.0, 0.005, 0.0)))
+        lc_l = ref.leg_center(z_hem_mid + 0.02, -1)
+        lc_r = ref.leg_center(z_hem_mid + 0.02, 1)
+        loops_out["hem_l"] = _extract_ordered_boundary_loop(hem_l_vs, Vector((lc_l.x, lc_l.y, 0.0)))
+        loops_out["hem_r"] = _extract_ordered_boundary_loop(hem_r_vs, Vector((lc_r.x, lc_r.y, 0.0)))
+
+    mv_map = {}
+    for tv_v in tbm.verts:
+        mv = gb.bm.verts.new(tv_v.co)
+        mv[gb.wtag] = wtag
+        mv[gb.slayer] = gb.current_slayer
+        mv_map[tv_v] = mv
+
+    z_span = max(0.04, z_top_mid - z_hem_mid)
+    for tf in tbm.faces:
+        try:
+            f = gb.bm.faces.new([mv_map[tv_v] for tv_v in tf.verts])
+            f.material_index = mi
+            f.smooth = True
+            fc = sum((lp.vert.co for lp in f.loops), Vector((0.0, 0.0, 0.0))) / max(1, len(f.loops))
+            ang_f = math.atan2(fc.y, fc.x)
+            ux_f = (ang_f + math.pi) / (2.0 * math.pi)
+            tv_f = max(0.0, min(1.0, (z_top_mid - fc.z) / z_span))
+            if uv2_fn is not None:
+                u2 = uv2_fn(fc, ux_f, tv_f)
+            else:
+                u2 = (0.0, 0.0)
+            u2_const = (max(0.0, min(1.0, u2[0])), max(0.0, min(1.0, u2[1])))
+            for lp in f.loops:
+                co_l = lp.vert.co
+                ux_l = (math.atan2(co_l.y, co_l.x) + math.pi) / (2.0 * math.pi)
+                tv_l = max(0.0, min(1.0, (z_top_mid - co_l.z) / z_span))
+                uy_l = uv_y_range[0] + (uv_y_range[1] - uv_y_range[0]) * tv_l
+                lp[gb.uv0].uv = (ux_l, max(0.0, min(1.0, uy_l)))
+                lp[gb.uv1].uv = u2_const
+        except ValueError:
+            pass
+
+    tbm.free()
+    return loops_out
 
 
 def _build_grids_bvh(grids_with_closed: list):
@@ -4665,21 +6140,20 @@ def _push_grid_outside_bvh(grid: list, bvh, min_clear: float = 0.0055, skip_rows
 
 
 def _add_modest_under_bloomers(gb: GarmentBuilder, ref: PrincessRef, slot_off: float, uv2_body=(1.0, 0.0)):
-    """Add compact, cute body-skinned (wtag=0) ivory ruffled lace bloomers strictly inside z=0.67..0.89 m for Gale-wind modesty!"""
+    """Add compact, body-skinned (wtag=0) bifurcated anime safety bloomers strictly inside z=0.67..0.89 m (0 crotch bag & 0 outer-skirt poke!)"""
     gb.add_ring_band(
-        0.735, 0.890, extra_off=0.0004, n_u=20, n_v=4,
-        mat="mat_cloth", uv2=uv2_body, uv_y_range=(0.38, 0.50), wtag=0, flare_bot=0.004,
+        0.786, 0.890, extra_off=0.0004, n_u=20, n_v=3,
+        mat="mat_cloth", uv2=uv2_body, uv_y_range=(0.38, 0.50), wtag=0, flare_bot=0.002,
     )
-    _add_crotch_saddle_bridge(gb, ref, slot_off, mat="mat_cloth", uv2=uv2_body)
     bl_u = 14
     bl_grids = []
     for side in (-1, 1):
         bl_grid = []
         for r in range(4):
             tv = r / 3.0
-            z = 0.84 + (0.68 - 0.84) * tv
+            z = 0.805 + (0.68 - 0.805) * tv
             lc = ref.leg_center(z, side)
-            puff = 0.005 + 0.012 * math.sin(tv * math.pi)
+            puff = 0.004 + 0.010 * math.sin(tv * math.pi)
             row = []
             for c in range(bl_u):
                 ang = (c / bl_u) * 2.0 * math.pi
@@ -4689,8 +6163,8 @@ def _add_modest_under_bloomers(gb: GarmentBuilder, ref: PrincessRef, slot_off: f
                 bp = hit if (hit is not None and (hit.x * side > -0.004)) else (lc + rad * 0.056)
                 inner_damp = 1.0 - 0.88 * max(0.0, -rad.x * side)
                 p = ref.push_outside_body(bp + rad * (slot_off + puff * inner_damp), slot_off + 0.0025)
-                if p.x * side < 0.004:
-                    p.x = side * 0.004
+                if p.x * side < 0.005:
+                    p.x = side * 0.005
                 row.append(p)
             bl_grid.append(row)
         gb.add_quad_grid(bl_grid, closed_u=True, mat="mat_cloth", uv2=uv2_body,
@@ -4707,6 +6181,7 @@ def _assign_couture_barycentric_skinning(
     obj, arm_obj, ref: PrincessRef, wtags,
     z_waist: float = 0.96, z_skirt_bot: float = 0.28,
     z_cape_top: float = 1.30, z_cape_bot: float = 0.56,
+    sides=None,
 ):
     """
     High-precision 99-bone skinning for couture garments:
@@ -4729,14 +6204,20 @@ def _assign_couture_barycentric_skinning(
         weights = {}
 
         if wt == 0:
-            loc, _, fidx, _ = ref.bvh.find_nearest(co)
-            if loc is not None and fidx is not None and fidx < len(ref.tris):
-                i0, i1, i2 = ref.tris[fidx]
-                bw0, bw1, bw2 = _barycentric_weights(loc, ref.verts[i0], ref.verts[i1], ref.verts[i2])
+            if 0.695 <= co.z <= 0.890 and co.y < -0.034 and abs(co.x) < 0.048:
+                # Smooth bilateral outer-glute-cheek bone weighting across bridged rear seat so Royal Idle leg adduction never twists or dips!
+                w_r = 0.5 + 0.5 * max(-1.0, min(1.0, co.x / 0.042))
                 acc = {}
-                for b_idx, bary in ((i0, bw0), (i1, bw1), (i2, bw2)):
-                    for bn, w in ref.vert_weights[b_idx]:
-                        acc[bn] = acc.get(bn, 0.0) + w * bary
+                for probe_x, side_w in ((-0.048, 1.0 - w_r), (0.048, w_r)):
+                    if side_w <= 1e-4:
+                        continue
+                    p_loc, _, p_fidx, _ = ref.bvh.find_nearest(Vector((probe_x, co.y, co.z)))
+                    if p_loc is not None and p_fidx is not None and p_fidx < len(ref.tris):
+                        i0, i1, i2 = ref.tris[p_fidx]
+                        bw0, bw1, bw2 = _barycentric_weights(p_loc, ref.verts[i0], ref.verts[i1], ref.verts[i2])
+                        for b_idx, bary in ((i0, bw0), (i1, bw1), (i2, bw2)):
+                            for bn, w in ref.vert_weights[b_idx]:
+                                acc[bn] = acc.get(bn, 0.0) + w * bary * side_w
                 top = sorted(acc.items(), key=lambda x: -x[1])[:4]
                 s = sum(w for _, w in top)
                 if s > 1e-6:
@@ -4745,16 +6226,54 @@ def _assign_couture_barycentric_skinning(
                 else:
                     weights["Hips"] = 1.0
             else:
-                hits = ref.kd.find_n(co, 4)
-                acc = {}
-                for _, b_idx, dist in hits:
-                    inv = 1.0 / (dist + 1e-4)
-                    for bn, bw in ref.vert_weights[b_idx]:
-                        acc[bn] = acc.get(bn, 0.0) + bw * inv
-                top = sorted(acc.items(), key=lambda x: -x[1])[:4]
-                s = sum(w for _, w in top) or 1.0
-                for bn, w in top:
-                    weights[bn] = w / s
+                side_req = sides[vi] if (sides is not None and vi < len(sides)) else 0
+                loc, _, fidx, _ = ref.bvh.find_nearest(co)
+                same_side_bvh = True
+                if side_req != 0 and loc is not None and (loc.x * side_req < 0.0005):
+                    same_side_bvh = False
+                elif co.z < 0.860 and abs(co.x) > 0.0015 and loc is not None and (loc.x * co.x < -0.0002):
+                    same_side_bvh = False
+                if same_side_bvh and loc is not None and fidx is not None and fidx < len(ref.tris):
+                    i0, i1, i2 = ref.tris[fidx]
+                    bw0, bw1, bw2 = _barycentric_weights(loc, ref.verts[i0], ref.verts[i1], ref.verts[i2])
+                    acc = {}
+                    for b_idx, bary in ((i0, bw0), (i1, bw1), (i2, bw2)):
+                        for bn, w in ref.vert_weights[b_idx]:
+                            if side_req < 0 and bn.startswith("Right"):
+                                bn = "Left" + bn[5:]
+                            elif side_req > 0 and bn.startswith("Left"):
+                                bn = "Right" + bn[4:]
+                            acc[bn] = acc.get(bn, 0.0) + w * bary
+                    top = sorted(acc.items(), key=lambda x: -x[1])[:4]
+                    s = sum(w for _, w in top)
+                    if s > 1e-6:
+                        for bn, w in top:
+                            weights[bn] = w / s
+                    else:
+                        weights["Hips"] = 1.0
+                else:
+                    raw_hits = ref.kd.find_n(co, 16)
+                    if side_req != 0:
+                        same_leg = [h for h in raw_hits if ref.verts[h[1]].x * side_req > 0.0005]
+                        hits = same_leg[:4] if len(same_leg) >= 2 else raw_hits[:4]
+                    elif co.z < 0.860 and abs(co.x) > 0.0015:
+                        same_leg = [h for h in raw_hits if ref.verts[h[1]].x * co.x >= -0.0002]
+                        hits = same_leg[:4] if len(same_leg) >= 2 else raw_hits[:4]
+                    else:
+                        hits = raw_hits[:4]
+                    acc = {}
+                    for _, b_idx, dist in hits:
+                        inv = 1.0 / (dist + 1e-4)
+                        for bn, bw in ref.vert_weights[b_idx]:
+                            if side_req < 0 and bn.startswith("Right"):
+                                bn = "Left" + bn[5:]
+                            elif side_req > 0 and bn.startswith("Left"):
+                                bn = "Right" + bn[4:]
+                            acc[bn] = acc.get(bn, 0.0) + bw * inv
+                    top = sorted(acc.items(), key=lambda x: -x[1])[:4]
+                    s = sum(w for _, w in top) or 1.0
+                    for bn, w in top:
+                        weights[bn] = w / s
 
         elif wt in (1, 2, 3, 4, 6):
             t_len = max(0.0, min(1.0, (z_waist - co.z) / max(0.08, z_waist - z_skirt_bot)))
@@ -5327,6 +6846,7 @@ def _build_court_rose_item(short_id: str, opt: str, ref: PrincessRef):
                 fl_grid, closed_u=False, mat="mat_cloth",
                 uv2_fn=lambda co, u, v: (0.0, 1.0) if v > 0.84 else (1.0, 0.0),
                 uv_y_range=(0.0, 1.0), wtag=8, double_sided=False, flip_normal=True,
+                rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=False,
             )
 
         # Gathered off-shoulder bishop puff sleeves (start at t=0.24 mid-bicep -> t=0.52 elbow,
@@ -5710,6 +7230,7 @@ def _build_court_rose_item(short_id: str, opt: str, ref: PrincessRef):
                     grid, closed_u=False, mat="mat_sheer",
                     uv2_fn=lambda co, u, v: (0.0, 1.0) if (v >= 0.88 or v <= 0.06) else (0.0, 0.0),
                     uv_y_range=(0.0, 1.0), wtag=5, double_sided=False, flip_normal=(sgn < 0),
+                    rolled_lip_mm=gb.rolled_lip_mm * 0.75, lip_inward=True,
                 )
 
         # Sculpted 3D Faceted Rose-Gem & Gold Filigree Throat Brooch at hollow of throat
@@ -5797,6 +7318,7 @@ def _build_court_rose_item(short_id: str, opt: str, ref: PrincessRef):
         gb = GarmentBuilder(f"court_rose_{opt}_shoe_03a", ref, SLOT_OFFSETS[slot])
 
         for side in (-1, 1):
+            _vs_03a = len(gb.bm.verts)
             # Exact left/right foot bounding box from Princess_Body (z < 0.088 m)
             fverts = [v for v in ref.verts if v.z < 0.088 and (v.x * side > 0.01)]
             fy_min = min(v.y for v in fverts)
@@ -5896,11 +7418,14 @@ def _build_court_rose_item(short_id: str, opt: str, ref: PrincessRef):
                         target_z = rim_z * (1.0 - toe_blend) + dome_h * toe_blend
                         pz = sole_h + (target_z - sole_h) * (tv * (1.0 - toe_blend) + math.sin(tv * math.pi * 0.5) * toe_blend)
                     else:
-                        shrink = 1.0 - 0.10 * tv
+                        shrink = 1.0 - 0.08 * tv
                         px = cx_t + (px_s - cx_t) * shrink
                         py = py_s
                         pz = sole_h + (rim_z - sole_h) * tv
-                    row.append(Vector((px, py, pz)))
+                    p_vamp = Vector((px, py, pz))
+                    if tv > 0.15:
+                        p_vamp = ref.push_outside_body(p_vamp, 0.0068)
+                    row.append(p_vamp)
                 vamp_grid.append(row)
             gb.add_quad_grid(
                 vamp_grid, closed_u=True, mat="mat_cloth",
@@ -5926,44 +7451,63 @@ def _build_court_rose_item(short_id: str, opt: str, ref: PrincessRef):
                     gb._make_face([v_cap, t_verts[k], t_verts[k + 1]],
                                   [(0.5, 0.45)] * 3, mi_c, (0.0, 0.0), None)
 
-            # Dainty curved Mary-Jane instep strap across arch (t_len ~ 0.48)
+            # Dainty curved Mary-Jane instep strap across arch (pushed cleanly outside instep skin/stocking!)
             strap_pts = []
             for k in range(7):
                 u_s = k / 6.0
                 ang_s = u_s * math.pi  # 0 (+X) over top (pi/2) to pi (-X)
-                sx = cx_heel * 0.5 + cx_fore * 0.5 + math.cos(ang_s) * (half_w * 0.88)
-                sz = 0.036 + math.sin(ang_s) * 0.038
-                strap_pts.append(Vector((sx, y_mid + 0.006, sz)))
-            _add_3d_piping_cord(gb, strap_pts, radius=0.0032, closed=False, n_sides=4,
+                sx = cx_heel * 0.5 + cx_fore * 0.5 + math.cos(ang_s) * (half_w * 0.90)
+                sz = 0.038 + math.sin(ang_s) * 0.042
+                strap_pts.append(ref.push_outside_body(Vector((sx, y_mid + 0.006, sz)), 0.0062))
+            _add_3d_piping_cord(gb, strap_pts, radius=0.0028, closed=False, n_sides=4,
                                 mat="mat_cloth", uv2=(1.0, 0.0), uv_y=0.45, wtag=0)
 
-            # Sleek, delicate ankle crisscross satin ribbons (z=0.09..0.19m ONLY!)
-            n_rib = 14 if opt == "A" else 16
+            # Snug ankle-hugging crisscross ballet satin ribbons (z=0.088..0.188m, +3.6 mm tight over stocking, 0 Achilles float!)
+            n_rib = 16
             for r_dir in (-1.0, 1.0):
                 r_pts = []
                 for k in range(n_rib):
                     tk = k / (n_rib - 1)
-                    zk = 0.090 + 0.100 * tk
-                    lc = ref.leg_center(zk, side)
+                    zk = 0.088 + 0.100 * tk
+                    # Compute true flesh centroid of this leg slice at height zk so rays aim directly through Achilles & shin center!
+                    slice_vs = [v for v in ref.verts if abs(v.z - zk) < 0.016 and (v.x * side > 0.005)]
+                    if slice_vs:
+                        lc = Vector((
+                            0.5 * (min(v.x for v in slice_vs) + max(v.x for v in slice_vs)),
+                            0.5 * (min(v.y for v in slice_vs) + max(v.y for v in slice_vs)),
+                            zk,
+                        ))
+                    else:
+                        lc = ref.leg_center(zk, side)
                     ang = math.pi * 0.5 + r_dir * tk * math.pi * 1.45
                     rad = Vector((math.cos(ang), math.sin(ang), 0.0))
-                    ray_d = min(0.072, max(0.048, abs(lc.x) - 0.002))
-                    hit, _, _, _ = ref.bvh.ray_cast(lc + rad * ray_d, -rad, ray_d + 0.04)
-                    bp = hit if (hit is not None and (hit.x * side > -0.005)) else (lc + rad * 0.036)
-                    p = ref.push_outside_body(bp + rad * (SLOT_OFFSETS[slot] + 0.0028), SLOT_OFFSETS[slot] + 0.0022)
+                    ray_d = min(0.068, max(0.046, abs(lc.x) - 0.003))
+                    hit, nrm_h, _, _ = ref.bvh.ray_cast(lc + rad * ray_d, -rad, ray_d + 0.03)
+                    if hit is not None and (hit.x * side > 0.002):
+                        out_n = Vector((nrm_h.x, nrm_h.y, 0.0)).normalized() if math.hypot(nrm_h.x, nrm_h.y) > 0.2 else rad
+                        p = ref.push_outside_body(hit + out_n * 0.0038, 0.0035)
+                    else:
+                        p = ref.push_outside_body(lc + rad * 0.034, 0.0035)
                     r_pts.append(p)
-                _add_3d_piping_cord(gb, r_pts, radius=0.0022, closed=False, n_sides=4,
+                _add_3d_piping_cord(gb, r_pts, radius=0.0020, closed=False, n_sides=4,
                                     mat="mat_cloth", uv2=(1.0, 0.0), uv_y=0.45, wtag=0)
 
-            # Cute 3D Satin Bow at front vamp/strap center + outer ankle ribbon tie
-            _add_plush_3d_bow(gb, Vector((cx_fore, y_mid + foot_len * 0.16, dome_h + 0.006)),
-                              Vector((0.0, 0.45, 0.89)), scale=0.40, style=opt,
-                              mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.022, with_rose=False, wtag=0)
-            lc_top = ref.leg_center(0.190, side)
-            b_dir = Vector((float(side) * 0.65, -0.76, 0.0)).normalized()
-            bp_bow = ref.push_outside_body(lc_top + b_dir * 0.050, SLOT_OFFSETS[slot] + 0.007)
-            _add_plush_3d_bow(gb, bp_bow, b_dir, scale=0.48, style=opt,
-                              mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.036, with_rose=(opt != "A"), wtag=0)
+            # Cute 3D Satin Bow at front vamp/strap center + snug outer ankle ribbon tie
+            _add_plush_3d_bow(gb, ref.push_outside_body(Vector((cx_fore, y_mid + foot_len * 0.16, dome_h + 0.005)), 0.008),
+                              Vector((0.0, 0.45, 0.89)), scale=0.38, style=opt,
+                              mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.020, with_rose=False, wtag=0)
+            slice_top = [v for v in ref.verts if abs(v.z - 0.188) < 0.016 and (v.x * side > 0.005)]
+            lc_top = Vector((
+                0.5 * (min(v.x for v in slice_top) + max(v.x for v in slice_top)),
+                0.5 * (min(v.y for v in slice_top) + max(v.y for v in slice_top)),
+                0.188,
+            )) if slice_top else ref.leg_center(0.188, side)
+            b_dir = Vector((float(side) * 0.94, 0.34, 0.0)).normalized()
+            hit_b, _, _, _ = ref.bvh.ray_cast(lc_top + b_dir * 0.068, -b_dir, 0.085)
+            bp_bow = ref.push_outside_body((hit_b if hit_b is not None else (lc_top + b_dir * 0.035)) + b_dir * 0.0038, 0.0038)
+            _add_plush_3d_bow(gb, bp_bow, b_dir, scale=0.36, style=opt,
+                              mat="mat_cloth", uv2=(1.0, 0.0), tail_len=0.016, with_rose=(opt != "A"), wtag=0)
+            gb.stamp_and_clamp_side_from(_vs_03a, side, 0.0036)
 
         return gb, z_waist, z_skirt_bot, z_cape_top, z_cape_bot, slot, max_tris
 
@@ -6184,12 +7728,25 @@ def main():
 
     # Promote the 5 permanent canonical 2048x2048 linear packed couture atlases to assets/characters/garments/textures/
     tex_dir = os.path.join(out_root, "textures")
-    atlas_paths = generate_couture_atlases(tex_dir, canonical=True)
-    for k, p in atlas_paths.items():
-        assert os.path.isfile(p) and os.path.getsize(p) > 10000, f"Canonical atlas missing or empty: {p}"
-        print(f"[CoutureAtlas] CANONICAL {k:14s} -> {p} ({os.path.getsize(p) // 1024} KB)")
-
     only_set = set(s.strip() for s in args.only.split(",") if s.strip()) if args.only else None
+    expected_atlases = (
+        "tex_couture_filigree_lace_rgba.png",
+        "tex_couture_ilm_ao_rgba.png",
+        "tex_couture_brocade_normal.png",
+        "tex_couture_drape_normal.png",
+        "tex_couture_drape_ao.png",
+    )
+    if only_set is not None and all(
+        os.path.isfile(os.path.join(tex_dir, fn)) and os.path.getsize(os.path.join(tex_dir, fn)) > 10000
+        for fn in expected_atlases
+    ):
+        print(f"[CoutureAtlas] Reusing existing 5 canonical couture atlases in {tex_dir}")
+    else:
+        atlas_paths = generate_couture_atlases(tex_dir, canonical=True)
+        for k, p in atlas_paths.items():
+            assert os.path.isfile(p) and os.path.getsize(p) > 10000, f"Canonical atlas missing or empty: {p}"
+            print(f"[CoutureAtlas] CANONICAL {k:14s} -> {p} ({os.path.getsize(p) // 1024} KB)")
+
     items_to_build = [entry for entry in CATALOG if (only_set is None or entry[0] in only_set)]
     print(f"[GarmentKit] Building {len(items_to_build)}/{len(CATALOG)} Option B+C Hybrid skinned garments from {cage_abs}")
 
@@ -6213,14 +7770,19 @@ def main():
         mesh_obj, wtags = gb.finalize_object(max_tris)
 
         # Post-decimation Patch-Coherent foldClearance + Welded Body BVH Outward Pushout Pass (guarantees 0 neutral clipping!)
-        clear_m = 0.0095 if item_id == "mid_01a_royal_brocade_corset" else (0.0145 if item_id == "outer_06a_gossamer_fairy_shawl" else SLOT_OFFSETS[slot])
-        enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers)
+        # Note: On shoe_03a_court_ribbon_heels, keep delicate ankle satin ribbons snug (+3.4 mm over stocking) instead of 9.6 mm thick boot offset!
+        clear_m = (
+            0.0095 if item_id == "mid_01a_royal_brocade_corset"
+            else (0.0145 if item_id == "outer_06a_gossamer_fairy_shawl"
+                  else (0.0034 if item_id == "shoe_03a_court_ribbon_heels" else SLOT_OFFSETS[slot]))
+        )
+        enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
 
         active_chains = list(ACTIVE_CLOTH_CHAINS.get(item_id, []))
         uses_skirt = any(c.startswith("Skirt_") for c in active_chains)
         uses_cape = any(c.startswith("Cape_") for c in active_chains)
 
-        _assign_couture_barycentric_skinning(mesh_obj, arm_copy, ref, wtags, z_w, z_sb, z_ct, z_cb)
+        _assign_couture_barycentric_skinning(mesh_obj, arm_copy, ref, wtags, z_w, z_sb, z_ct, z_cb, sides=gb.last_sides)
         transfer_morphs_and_tucks(
             mesh_obj, ref,
             min_clear=clear_m,
@@ -6229,6 +7791,7 @@ def main():
             add_tuck_lower_cuff=tuck_cuff,
             slayers=gb.last_slayers,
             wtags=wtags,
+            sides=gb.last_sides,
         )
         enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045)
         verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)
@@ -6236,6 +7799,19 @@ def main():
             mesh_obj, slot, z_w, z_sb, active_chains, ref,
         )
         cad.bake_outline_vertex_colors(mesh_obj, tip_thin_uv_y=0.92, zero_boundary_alpha=False)
+        # Thin inverted-hull outline alpha inside the narrow 8mm inner-thigh groin saddle on bifurcated shorts/trousers!
+        if slot == "BOTTOM" and (not uses_skirt or item_id == "bottom_08a_swashbuckler_sash_trousers") and mesh_obj.data.color_attributes:
+            ca = mesh_obj.data.color_attributes.active_color
+            if ca is not None:
+                mverts = mesh_obj.data.vertices
+                for li, lp in enumerate(mesh_obj.data.loops):
+                    vco = mverts[lp.vertex_index].co
+                    if abs(vco.x) < 0.030 and 0.700 <= vco.z <= 0.822:
+                        tx = abs(vco.x) / 0.030
+                        tz = min(1.0, min(vco.z - 0.700, 0.822 - vco.z) / 0.025)
+                        damp = 1.0 - 0.85 * (1.0 - tx * tx) * tz
+                        c_rgba = ca.data[li].color
+                        ca.data[li].color = (c_rgba[0], c_rgba[1], c_rgba[2], c_rgba[3] * damp)
         mesh_obj.data.validate(verbose=False)
 
         subdir = SLOT_DIRS[slot]

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/weapon_data.gd" id="1_wdata"]
+
+[resource]
+script = ExtResource("1_wdata")
+id = &"wooden_lance"
+display_name = "Royal Wooden Jousting Lance"
+subtitle = "Fluted Ash Tournament Lance & Gilded Vamplate"
+category = 2
+scene_path = "res://assets/weapons/weapon_wooden_jousting_lance.glb"
+socket_id = &"weapon_grip_r"
+reach_meters = 2.45
+base_damage = 42.0
+wind_flutter_strength = 0.72
+default_palette = PackedColorArray(0.8, 0.627, 0.408, 1, 0.643, 0.11, 0.22, 1, 0.91, 0.761, 0.369, 1)

@@ -981,18 +981,25 @@ func step_xpbd(
 	var hem_flutes: float = float(mp.get("hem_flute_count", 5.0))
 	var max_elev_deg: float = float(mp.get("max_elev_deg", 14.0))
 	var body_margin: float = clampf(float(mp.get("shell_thickness_m", 0.012)) + 0.004, 0.007, 0.026)
+	if not is_cylindrical:
+		# Open back capes/mantles need +18 mm clearance over contrapposto stepped-back thighs/calves when worn bare (no under-skirt)!
+		body_margin = maxf(body_margin, 0.034)
 	if use_planar_dat and skirt_barrier != null and skirt_barrier.is_initialized and skirt_barrier != self:
 		body_margin = maxf(body_margin, skirt_barrier.last_body_margin + 0.015)
 	last_body_margin = body_margin
 
-	var wind_spd: float = wind_vec_local.length()
 	var n_cols: int = col_a.size()
 	_last_n_cols = n_cols
+	# Mounted open back capes/mantles gently trail rearward over the saddle cantle & croup even at low trot/hover!
+	var eff_wind_vec: Vector3 = wind_vec_local
+	if (not is_cylindrical) and n_cols > 14:
+		eff_wind_vec = Vector3(eff_wind_vec.x, maxf(eff_wind_vec.y, 0.55), maxf(eff_wind_vec.z, 3.8))
+	var wind_spd: float = eff_wind_vec.length()
 	var g_vec: Vector3 = Vector3(0.0, -9.81 * grav_scale, 0.0)
 	var cloth_len: float = maxf(0.30, y_top - y_bot)
 	var half_rho: float = 0.5 * 1.225 * 0.025
 
-	var w_fwd: Vector3 = (wind_vec_local / wind_spd) if wind_spd > 0.05 else Vector3(0.0, 0.0, 1.0)
+	var w_fwd: Vector3 = (eff_wind_vec / wind_spd) if wind_spd > 0.05 else Vector3(0.0, 0.0, 1.0)
 	var w_right: Vector3 = Vector3.UP.cross(w_fwd)
 	w_right = w_right.normalized() if w_right.length_squared() > 1e-4 else Vector3.RIGHT
 	var w_up: Vector3 = w_fwd.cross(w_right).normalized()
@@ -1034,7 +1041,7 @@ func step_xpbd(
 			is_cylindrical, has_open_front_split, u_cut_l, u_cut_r,
 			substeps, iters, sub_dt, sim_time,
 			alpha_s, alpha_b, -9.81 * grav_scale, damp_fac,
-			wind_vec_local, jump_billow,
+			eff_wind_vec, jump_billow,
 			drag_c, lift_c, wave_k, wave_om,
 			vortex_amp, multi_h, span_tw, cloth_len,
 			hem_rip, hem_flutes, sin_max_elev, body_margin,
@@ -2194,21 +2201,20 @@ func warm_start_mounted_drape(
 					wp.z = hips_xz.y + r_dir.y * rl + z_push
 					wp.y = p_pos[u].y - y_drop
 				else:
-					wp.z += tv * cloth_len * 0.68
-					wp.y = p_pos[u].y - tv * cloth_len * 0.38
+					wp.z += tv * cloth_len * 0.94
+					wp.y = maxf(p_pos[u].y - tv * cloth_len * 0.28, waist_y - 0.08)
 			p_pos[idx] = wp
 			p_prev[idx] = wp
 			p_vel[idx] = Vector3.ZERO
 
-	# Settle downward under gravity with Planar-DAT so fabric drapes onto thighs, saddle valley, and horse flanks
+	# Settle downward under gravity with CPU Planar-DAT (0 mid-frame Vulkan compute loop TDRs!), then upload once to GPU
 	_last_n_cols = col_a.size()
-	if gpu_active and gpu_solver != null and gpu_solver.is_ready:
-		_compute_lattice_frames(p_pos, lat_tu, lat_tv, lat_n)
-		gpu_solver.upload_live_state_from_cpu(n_pts, n_tris, is_cylindrical, _last_n_cols > 14, hips_xz, p_pos, p_vel, lat_n, max_outer_c0w, min_inner_c0w, tri_a, tri_b, tri_c)
 	var prev_dat: bool = use_planar_dat
 	var prev_iters: int = solver_iterations
+	var prev_gpu: bool = gpu_active
 	use_planar_dat = true
 	solver_iterations = maxi(5, prev_iters)
+	gpu_active = false
 	for _ws: int in range(20):
 		step_xpbd(
 			skel,
@@ -2228,14 +2234,17 @@ func warm_start_mounted_drape(
 			2,
 			skirt_barrier
 		)
-	if gpu_active and gpu_solver != null and gpu_solver.is_ready:
-		gpu_solver.zero_velocities_on_gpu()
-	else:
-		for pi_z: int in range(n_pts):
-			p_vel[pi_z] = Vector3.ZERO
-			p_prev[pi_z] = p_pos[pi_z]
+	for pi_z: int in range(n_pts):
+		p_vel[pi_z] = Vector3.ZERO
+		p_prev[pi_z] = p_pos[pi_z]
+	gpu_active = prev_gpu
 	use_planar_dat = prev_dat
 	solver_iterations = prev_iters
+	if gpu_active and gpu_solver != null and gpu_solver.is_ready:
+		_compute_lattice_frames(p_pos, lat_tu, lat_tv, lat_n)
+		gpu_solver.upload_live_state_from_cpu(n_pts, n_tris, is_cylindrical, _last_n_cols > 14, hips_xz, p_pos, p_vel, lat_n, max_outer_c0w, min_inner_c0w, tri_a, tri_b, tri_c)
+		var m_inv_ws: Transform3D = m_parent.affine_inverse()
+		gpu_solver.upload_frame_to_texture_only(nu, nv, m_inv_ws, m_inv_ws.basis.orthonormalized(), p_pos, lat_tu, lat_tv, lat_n)
 	mounted_warm_started = true
 
 

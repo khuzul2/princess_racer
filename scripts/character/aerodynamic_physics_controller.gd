@@ -16,6 +16,7 @@ var wind_strength_mps: float = 0.0
 var wind_horiz_deg: float = 0.0
 var wind_vert_deg: float = 0.0
 var _use_vector_mode: bool = false
+var _ambient_world_wind_mps: Vector3 = Vector3.ZERO
 var _filtered_wind_mps_world: Vector3 = Vector3.ZERO
 
 var _rig_root: Node3D = null
@@ -111,6 +112,10 @@ func get_wind_vector_params() -> Dictionary:
 	}
 
 
+func set_ambient_world_wind_mps(wind_ws: Vector3) -> void:
+	_ambient_world_wind_mps = wind_ws.limit_length(28.0)
+
+
 func trigger_wind_gust(strength: float = 1.6, duration: float = 1.8) -> void:
 	_gust_strength = maxf(_gust_strength, strength)
 	_gust_timer = maxf(_gust_timer, duration)
@@ -162,6 +167,8 @@ func step_aerodynamics(delta: float) -> void:
 			# Gentle organic gust breath (+/- 8%) when wind is active
 			var breath: float = 1.0 + 0.08 * sin(_time_acc * 3.2)
 			target_wind_mps_world = w_dir_ws * (wind_strength_mps * breath)
+		if _ambient_world_wind_mps.length_squared() > 0.0001:
+			target_wind_mps_world = (target_wind_mps_world + _ambient_world_wind_mps).limit_length(28.0)
 		# Smooth 0.28 s air-inertia filtering (snaps cleanly to exact 0.0000 at < 0.005!)
 		var filt_alpha: float = 1.0 - exp(-delta / 0.28)
 		_filtered_wind_mps_world = _filtered_wind_mps_world.lerp(target_wind_mps_world, filt_alpha)
@@ -194,7 +201,12 @@ func step_aerodynamics(delta: float) -> void:
 			wind_world += right_dir_ws * (sin(_time_acc * (6.0 + slip_norm * 10.0)) * 0.26 * slip_norm)
 			wind_world.y += 0.38 * slip_norm
 
-		_filtered_wind_mps_world = wind_world * 6.8
+		var target_legacy_mps: Vector3 = (wind_world * 6.8 + _ambient_world_wind_mps).limit_length(28.0)
+		var filt_l: float = 1.0 - exp(-delta / 0.24)
+		_filtered_wind_mps_world = _filtered_wind_mps_world.lerp(target_legacy_mps, filt_l)
+		if target_legacy_mps.length_squared() < 0.000025 and _filtered_wind_mps_world.length() < 0.005:
+			_filtered_wind_mps_world = Vector3.ZERO
+		wind_world = _filtered_wind_mps_world / 6.8
 
 	# 3. Interactive 0.85s Jump & Billow Arc on _rig_root
 	var jump_force_y: float = 0.0
@@ -240,7 +252,8 @@ func step_aerodynamics(delta: float) -> void:
 	elif _rig_root != null and absf(_rig_root.position.y - _base_rig_y) > 0.0005:
 		_rig_root.position.y = lerpf(_rig_root.position.y, _base_rig_y, minf(1.0, delta * 12.0))
 
-	# 4. Turntable centrifugal whip
+	# 4. Turntable centrifugal whip (propagated to both cloth forcing and hair slipstream)
+	var turntable_hair_slip_ws: Vector3 = Vector3.ZERO
 	if _rig_root != null:
 		var yaw_now: float = _rig_root.global_rotation.y
 		if _has_prev_yaw and delta > 0.0001:
@@ -248,6 +261,7 @@ func step_aerodynamics(delta: float) -> void:
 			var omega: float = clampf(dyaw / delta, -8.0, 8.0)
 			if absf(omega) > 0.05:
 				wind_world += right_dir_ws * (-omega * 0.24)
+				turntable_hair_slip_ws = right_dir_ws * (-omega * 0.55) + back_dir_ws * (absf(omega) * 0.22)
 				jump_billow = maxf(jump_billow, minf(absf(omega) * 0.10, 0.45))
 		_prev_yaw = yaw_now
 		_has_prev_yaw = true
@@ -292,9 +306,10 @@ func step_aerodynamics(delta: float) -> void:
 		_layered_cloth_mod.set_wind_forcing(wind_world, current_jump_billow)
 
 	# 5a-ii. Forward physical m/s 3D wind velocity & jump state to Option H2 + H3 AnimeHairPhysicsModifier3D
+	var hair_wind_ws: Vector3 = _filtered_wind_mps_world + turntable_hair_slip_ws
 	for hmod: AnimeHairPhysicsModifier3D in _hair_physics_mods:
 		if hmod != null and is_instance_valid(hmod):
-			hmod.set_wind_and_jump_state(_filtered_wind_mps_world, _jump_active)
+			hmod.set_wind_and_jump_state(hair_wind_ws, _jump_active)
 
 	# 5b. Radial Outward + Horizontal-Bell Jump Billow per-chain gravity direction on 99-bone Cloth Cage (fallback if active)
 	if _cloth_cage_sim != null and is_instance_valid(_cloth_cage_sim) and _cloth_cage_sim.active:

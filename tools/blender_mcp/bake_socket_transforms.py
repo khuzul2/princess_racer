@@ -67,10 +67,12 @@ def parse_args():
         argv = argv[argv.index("--") + 1 :]
     else:
         argv = []
-    parser = argparse.ArgumentParser(description="Bake socket transforms & build 50 socket headwear/accessory GLBs")
-    parser.add_argument("--build-all", action="store_true", help="Bake socket transforms & build all 50 GLBs")
+    parser = argparse.ArgumentParser(description="Bake socket transforms & build socket headwear/accessory GLBs")
+    parser.add_argument("--build-all", action="store_true", help="Bake socket transforms & build all socket GLBs")
+    parser.add_argument("--build-wooden-weapons", action="store_true", help="Bake 16 sockets + build 6 Royal Wooden Training Weapons, Quiver & Armory Rack GLBs")
     parser.add_argument("--bake-only", action="store_true", help="Only bake socket_transforms.json")
-    parser.add_argument("--filter", default="", help="Optional substring filter on item id for targeted rebuild")
+    parser.add_argument("--filter", default="", help="Optional comma-separated substring filter on item id for targeted rebuild")
+    parser.add_argument("--merge-manifest", action="store_true", help="Merge filtered items into existing manifest_socket_items.json")
     parser.add_argument("--cage-blend", default="assets/characters/princess_base/base_princess_cage.blend")
     parser.add_argument("--project-root", default="")
     return parser.parse_args(argv)
@@ -244,6 +246,119 @@ def extract_landmarks_and_bake_sockets(cage_blend_path: str, out_json_path: str)
     )
     ring_inner_r = ring_r_p80 + 0.0010
 
+    # 6. Neck Choker ("Neck" bone) & Collarbone Pendant ("UpperChest" bone) + Full Body BVH for 0-clip necklaces!
+    body_verts_bl = [body.matrix_world @ v.co for v in body.data.vertices]
+    body_tris_bl = []
+    for poly in body.data.polygons:
+        pv = poly.vertices
+        for k in range(1, len(pv) - 1):
+            body_tris_bl.append((pv[0], pv[k], pv[k + 1]))
+    body_bvh = BVHTree.FromPolygons(body_verts_bl, body_tris_bl)
+
+    neck_head = arm.matrix_world @ arm.data.bones["Neck"].head_local
+    head_head = arm.matrix_world @ arm.data.bones["Head"].head_local
+    z_choker = float(0.54 * neck_head.z + 0.46 * head_head.z)
+    neck_slice = b_w[(np.abs(b_w[:, 2] - z_choker) < 0.014) & (np.abs(b_w[:, 0] - head_x_center) < 0.075) & (np.abs(b_w[:, 1]) < 0.085)]
+    neck_cy = float(neck_slice[:, 1].mean()) if len(neck_slice) else -0.016
+    choker_origin = Vector((head_x_center, neck_cy, z_choker))
+    m_neck_choker = Matrix.Translation(choker_origin)
+
+    pendant_origin = Vector((head_x_center, 0.0, 1.300))
+    m_neck_pendant = Matrix.Translation(pendant_origin)
+
+    def _choker_ring_pt(ang: float, dz: float = 0.0, clear: float = 0.0030) -> Vector:
+        """Sample exact neck skin surface at azimuth ang (pi/2 = +Y front, -pi/2 = -Y back) + clear in m_neck_choker local space."""
+        zc = z_choker + dz
+        rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+        orig = Vector((head_x_center, neck_cy, zc)) + rad * 0.14
+        hit, nrm, _, _ = body_bvh.ray_cast(orig, -rad, 0.14)
+        if hit is not None:
+            pw = hit + rad * clear
+        else:
+            pw = Vector((head_x_center, neck_cy, zc)) + rad * (0.048 + clear)
+        return pw - choker_origin
+
+    def _pendant_drape_pt(ang: float, front_drop: float = 0.052, clear: float = 0.0038) -> Vector:
+        """
+        Sample an anatomical collarbone-draped necklace point at azimuth ang (pi/2 = +Y sternum front,
+        0/pi = right/left clavicle shoulder slope, -pi/2 = -Y nape of neck) in m_neck_pendant local space.
+        """
+        sa = math.sin(ang)  # +1 front sternum .. -1 back nape
+        ca = abs(math.cos(ang))  # 1 at left/right clavicles
+        front_w = max(0.0, sa)
+        back_w = max(0.0, -sa)
+        # Smooth anatomical drape height: nape ~1.352, over inner clavicle ~1.338, dipping to 1.302 - front_drop at sternum!
+        z_target = 1.340 + 0.012 * (back_w ** 1.2) - (0.038 + front_drop) * (front_w ** 1.45) - 0.004 * (ca ** 2)
+        rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+        # Cast inward & slightly downward onto trapezius/clavicle/sternum surface
+        ray_orig = Vector((head_x_center, neck_cy * (1.0 - 0.5 * front_w), z_target + 0.045 * ca)) + rad * 0.22
+        ray_dir = (-rad * 0.22 - Vector((0.0, 0.0, 0.045 * ca))).normalized()
+        hit, nrm, _, _ = body_bvh.ray_cast(ray_orig, ray_dir, 0.26)
+        eff_clear = clear + 0.0052 * (front_w ** 1.15)
+        if hit is not None:
+            out_dir = (nrm + rad * 0.65).normalized()
+            pw = hit + out_dir * eff_clear
+            # Ensure front V-chain bridges smoothly across cleavage hollow & clears Royal Idle chest arch
+            if front_w > 0.60 and pw.y < 0.081:
+                pw.y = max(pw.y, 0.081)
+        else:
+            r_fb = 0.056 + 0.036 * front_w
+            pw = Vector((head_x_center + math.cos(ang) * r_fb, neck_cy + math.sin(ang) * r_fb, z_target))
+        # Push strictly outside body_bvh by >= eff_clear
+        loc, bnrm, _, _ = body_bvh.find_nearest(pw)
+        if loc is not None and (pw - loc).dot(bnrm) < eff_clear:
+            pw = loc + bnrm * eff_clear
+        return pw - pendant_origin
+
+    def _measure_palm_weapon_socket(prefix: str) -> Matrix:
+        p_hand = arm.matrix_world @ arm.data.bones[f"{prefix}Hand"].head_local
+        p_mid = arm.matrix_world @ arm.data.bones[f"{prefix}MiddleProximal"].head_local
+        p_idx = arm.matrix_world @ arm.data.bones[f"{prefix}IndexProximal"].head_local
+        lit_name = f"{prefix}LittleProximal" if f"{prefix}LittleProximal" in arm.data.bones else f"{prefix}PinkyProximal"
+        p_lit = arm.matrix_world @ arm.data.bones[lit_name].head_local
+        v_along = (p_mid - p_hand).normalized()
+        v_radial = (p_idx - p_lit).normalized()
+        cand_n = v_along.cross(v_radial).normalized()
+        # In A-pose, palms face downward (-Z in Blender) and dorsal knuckles face upward (+Z)
+        v_palmar = cand_n if cand_n.z < 0.0 else -cand_n
+        palm_center_probe = (0.5 * (p_idx + p_lit)).lerp(p_hand, 0.24)
+        hit_p, _, _, _ = body_bvh.ray_cast(palm_center_probe + v_palmar * 0.045, -v_palmar, 0.065)
+        skin_pt = hit_p if hit_p is not None else (palm_center_probe + v_palmar * 0.008)
+        grip_origin = skin_pt + v_palmar * 0.0170  # Exact center of 16.5 mm radius wooden grip flush on palm skin!
+        z_ax = v_radial
+        x_ax = (v_along - z_ax * v_along.dot(z_ax)).normalized()
+        y_ax = z_ax.cross(x_ax).normalized()
+        x_ax = y_ax.cross(z_ax).normalized()
+        m_w = Matrix.Identity(4)
+        m_w[0][0], m_w[1][0], m_w[2][0] = x_ax.x, x_ax.y, x_ax.z
+        m_w[0][1], m_w[1][1], m_w[2][1] = y_ax.x, y_ax.y, y_ax.z
+        m_w[0][2], m_w[1][2], m_w[2][2] = z_ax.x, z_ax.y, z_ax.z
+        m_w.translation = grip_origin
+        return m_w
+
+    m_weapon_grip_r = _measure_palm_weapon_socket("Right")
+    m_weapon_grip_l = _measure_palm_weapon_socket("Left")
+
+    sign_right = 1.0 if (arm.matrix_world @ arm.data.bones["RightHand"].head_local).x >= 0.0 else -1.0
+    hips_head = arm.matrix_world @ arm.data.bones["Hips"].head_local
+    quiver_probe = Vector((head_x_center + sign_right * 0.214, -0.176, hips_head.z + 0.015))
+    loc_q, nrm_q, _, _ = body_bvh.find_nearest(quiver_probe)
+    if loc_q is not None and (quiver_probe - loc_q).dot(nrm_q) < 0.095:
+        quiver_probe = loc_q + Vector((sign_right * 0.76, -0.65, 0.0)).normalized() * 0.102
+    # Cant quiver 28 deg backward (-Y_bl) & 22 deg outward so quiver base & feathered arrows clear flared pleated skirts!
+    m_quiver_hip_r = Matrix.Translation(quiver_probe) @ Euler(
+        (math.radians(28.0), math.radians(sign_right * 22.0), 0.0), "XYZ"
+    ).to_matrix().to_4x4()
+
+    uchest_head = arm.matrix_world @ arm.data.bones["UpperChest"].head_local
+    back_probe = Vector((head_x_center, -0.138, uchest_head.z + 0.045))
+    loc_b, nrm_b, _, _ = body_bvh.find_nearest(back_probe)
+    if loc_b is not None and (back_probe - loc_b).dot(nrm_b) < 0.048:
+        back_probe = loc_b + Vector((0.0, -1.0, 0.0)) * 0.052
+    m_back_holster = Matrix.Translation(back_probe) @ Euler(
+        (math.radians(8.0), math.radians(-26.0 * sign_right), 0.0), "XYZ"
+    ).to_matrix().to_4x4()
+
     sockets = {
         "headpiece": _bone_relative_gltf_transform(arm, "Head", m_headpiece),
         "eyewear_eyes": _bone_relative_gltf_transform(arm, "Head", m_eyewear_eyes),
@@ -255,6 +370,12 @@ def extract_landmarks_and_bake_sockets(cage_blend_path: str, out_json_path: str)
         "wrist_r": _bone_relative_gltf_transform(arm, "RightLowerArm", m_wrist_r),
         "ring_l": _bone_relative_gltf_transform(arm, "LeftRingProximal", m_ring_l),
         "ring_r": _bone_relative_gltf_transform(arm, "RightRingProximal", m_ring_r),
+        "neck_choker": _bone_relative_gltf_transform(arm, "Neck", m_neck_choker),
+        "neck_pendant": _bone_relative_gltf_transform(arm, "UpperChest", m_neck_pendant),
+        "weapon_grip_r": _bone_relative_gltf_transform(arm, "RightHand", m_weapon_grip_r),
+        "weapon_grip_l": _bone_relative_gltf_transform(arm, "LeftHand", m_weapon_grip_l),
+        "quiver_hip_r": _bone_relative_gltf_transform(arm, "Hips", m_quiver_hip_r),
+        "back_holster": _bone_relative_gltf_transform(arm, "UpperChest", m_back_holster),
     }
     sockets["wrist_l"]["inner_radius_m"] = round(wrist_inner_r, 5)
     sockets["wrist_r"]["inner_radius_m"] = round(wrist_inner_r, 5)
@@ -287,6 +408,11 @@ def extract_landmarks_and_bake_sockets(cage_blend_path: str, out_json_path: str)
         "wrist_rx": max(0.017, wrist_rx),
         "wrist_ry": max(0.015, wrist_ry),
         "ring_r": max(0.0085, ring_inner_r),
+        "body_bvh": body_bvh,
+        "choker_origin": choker_origin,
+        "pendant_origin": pendant_origin,
+        "choker_ring_pt": _choker_ring_pt,
+        "pendant_drape_pt": _pendant_drape_pt,
     }
     return bvh, center, head_verts_np, landmarks
 
@@ -1180,6 +1306,88 @@ def build_hat_08b_rebel_buckle_cadet_cap(b: SocketMeshBuilder):
                      chain_name=cname, chain_t=0.28)
 
 
+def build_hat_09a_french_ribbon_beret(b: SocketMeshBuilder):
+    """H1: French Ribbon Beret — jauntily tilted wool/velvet beret + gold star badge & fluttering back ribbon bow."""
+    tilt = (math.radians(-7.0), math.radians(14.0), 0.0)
+    ctr = Vector((0.014, -0.004, 0.128))
+    rot = Euler(tilt, "XYZ").to_matrix()
+    # Snug contrast beret headband
+    b.add_lathe([(0.103, -0.008), (0.106, 0.008), (0.105, 0.016)], segs=20, center=ctr, tilt_euler=tilt,
+                rx_scale=0.98, ry_scale=1.04, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY)
+    # Smooth puffed Parisian beret disc + classic little top stem pip
+    beret_prof = [
+        (0.105, 0.014),
+        (0.146, 0.030),
+        (0.156, 0.052),
+        (0.132, 0.072),
+        (0.082, 0.084),
+        (0.024, 0.088),
+        (0.004, 0.089),
+    ]
+    b.add_lathe(beret_prof, segs=24, center=ctr, tilt_euler=tilt, rx_scale=1.02, ry_scale=1.05,
+                mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True)
+    stem_p = ctr + rot @ Vector((0.0, 0.0, 0.088))
+    b.add_tube([stem_p, stem_p + rot @ Vector((0.004, -0.003, 0.016))], [0.0032, 0.0020], segs=5,
+               mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY)
+    # Gleaming gold star emblem on front-left beret brow
+    star_p = ctr + rot @ Vector((-0.098, 0.088, 0.034))
+    b.add_star(star_p, radius=0.016, rot_euler=(0.0, 0.0, math.radians(-35.0)), mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # Rear-side satin bow + twin fluttering ribbon streamers
+    bow_p = ctr + rot @ Vector((-0.018, -0.114, 0.012))
+    b.add_bow(bow_p, rot @ Vector((0, -1, 0)), span=0.054, height=0.022, pal_uv2=PAL_SECONDARY, knot_pal=PAL_TRIM)
+    for side, cname in ((-1.0, "RibbonDyn_L"), (1.0, "RibbonDyn_R")):
+        r_pts = [
+            bow_p + Vector((side * 0.014, -0.004, -0.004)),
+            bow_p + Vector((side * 0.028, -0.026, -0.045)),
+            bow_p + Vector((side * 0.038, -0.040, -0.095)),
+        ]
+        b.add_ribbon_strip(r_pts, [0.013, 0.016, 0.013], mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY,
+                           up_hint=Vector((0, -1, 0.25)), chain_name=cname, n_bones=2)
+
+
+def build_hat_09b_catear_velvet_headband(b: SocketMeshBuilder):
+    """H2: Cat-Ear Velvet Headband — plush anime neko-ear headband + satin bows & jingling golden bells (0 hair squash!)."""
+    # Velvet headband arch sitting snugly on upper hair dome
+    hb_pts = [
+        Vector((0.106 * math.sin(a), -0.006 + 0.012 * math.cos(a), 0.108 + 0.068 * math.cos(a)))
+        for a in np.linspace(-math.radians(82.0), math.radians(82.0), 17)
+    ]
+    b.add_ribbon_strip(hb_pts, 0.015, thickness=0.0045, up_hint=Vector((0, 1, 0)),
+                       mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, flutter_start=0.0, flutter_end=0.0)
+    # Twin 3D plush neko ears + inner pink ear fluff + side bows & swinging golden bells
+    for s, cname in ((-1.0, "BellDyn_L"), (1.0, "BellDyn_R")):
+        ang_e = s * math.radians(38.0)
+        eb = Vector((0.108 * math.sin(ang_e), 0.004, 0.108 + 0.068 * math.cos(ang_e)))
+        out_u = Vector((math.sin(ang_e), 0.08, math.cos(ang_e))).normalized()
+        lat_u = Vector((math.cos(ang_e) * s, 0.0, -math.sin(ang_e) * s)).normalized()
+        fwd_u = Vector((0.0, 1.0, 0.0))
+        # Outer velvet cat ear cone (4 cross-section rings tapering to cute pointed ear tip)
+        ear_rings = []
+        for tv, w_s, d_s in ((0.0, 0.028, 0.014), (0.35, 0.025, 0.013), (0.72, 0.015, 0.009), (1.0, 0.0025, 0.0025)):
+            ec = eb + out_u * (0.056 * tv) + fwd_u * (0.004 * math.sin(tv * math.pi))
+            ring = [
+                ec - lat_u * w_s - fwd_u * (d_s * 0.6),
+                ec - lat_u * (w_s * 0.65) + fwd_u * d_s,
+                ec + fwd_u * (d_s * 0.35),
+                ec + lat_u * (w_s * 0.65) + fwd_u * d_s,
+                ec + lat_u * w_s - fwd_u * (d_s * 0.6),
+                ec - fwd_u * d_s,
+            ]
+            ear_rings.append(ring)
+        b.add_grid(ear_rings, closed_u=True, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True, flip_normal=(s < 0))
+        # Inner pink/secondary ear triangle hollow on front face
+        in_pts = [eb + out_u * 0.008 + fwd_u * 0.010, eb + out_u * 0.044 + fwd_u * 0.008]
+        b.add_ribbon_strip(in_pts, [0.026, 0.005], thickness=0.0035, up_hint=fwd_u,
+                           mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, flutter_start=0.0, flutter_end=0.0)
+        # Cute side ribbon bow + dangling golden neko bell
+        bow_c = eb + lat_u * 0.020 + fwd_u * 0.013
+        b.add_bow(bow_c, fwd_u, up_dir=out_u, span=0.030, height=0.014, pal_uv2=PAL_SECONDARY, knot_pal=PAL_TRIM)
+        b_p0 = bow_c + Vector((0.0, 0.002, -0.003))
+        b_p1 = bow_c + Vector((s * 0.004, 0.003, -0.014))
+        b.register_chain(cname, [b_p0, b_p1], 1)
+        b.add_pearl(b_p1, radius=0.0072, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, chain_name=cname, chain_t=1.0)
+
+
 # ---------------------------------------------------------------------------
 # 4. CROWNS & TIARAS (8 Items in HairRoot space)
 # ---------------------------------------------------------------------------
@@ -1577,6 +1785,41 @@ def build_eyewear_04b_rose_heart_shades(b: SocketMeshBuilder):
     _add_temple_arms(b, x_outer=0.062, y_front=0.007, z_level=0.004, pal_uv2=PAL_PRIMARY)
 
 
+def build_eyewear_05a_cateye_idol_sunglasses(b: SocketMeshBuilder):
+    """E1: Cat-Eye Idol Sunglasses — upswept glossy cat-eye frames + gold star wing-tips & crystal-clear tinted lenses."""
+    b.add_tube([Vector((-0.012, 0.007, 0.002)), Vector((0.0, 0.009, 0.006)), Vector((0.012, 0.007, 0.002))],
+               0.0020, segs=5, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    for s in (-1.0, 1.0):
+        cx = s * 0.037
+        cat_pts = []
+        for k in range(16):
+            a = 2.0 * math.pi * k / 16.0
+            ca, sa = math.cos(a), math.sin(a)
+            outer_wing = max(0.0, ca * s) * max(0.0, sa + 0.15)
+            px = cx + 0.025 * ca + s * 0.010 * (outer_wing ** 1.3)
+            pz = -0.003 + 0.016 * sa + 0.013 * (outer_wing ** 1.4)
+            cat_pts.append(Vector((px, 0.007, pz)))
+        b.add_tube(cat_pts, 0.0028, segs=5, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
+        # Sheer crystal-clear tinted cat-eye lens fill
+        vc = b.bm.verts.new(Vector((cx, 0.0072, -0.002)))
+        b.vert_bind[vc] = (None, 0.0)
+        rv = [b.bm.verts.new(p) for p in cat_pts]
+        for v in rv:
+            b.vert_bind[v] = (None, 0.0)
+        for k in range(len(rv)):
+            for tri in ([vc, rv[k], rv[(k + 1) % len(rv)]], [vc, rv[(k + 1) % len(rv)], rv[k]]):
+                try:
+                    f = b.bm.faces.new(tri)
+                    f.material_index = MAT_SHEER
+                    f.smooth = True
+                    b._set_loop_uvs(f, [0.5, 0.0, 1.0], [0.0, 0.0, 0.0], PAL_SECONDARY)
+                except ValueError:
+                    pass
+        # Tiny gold star charm on upswept outer cat-eye wing corner
+        b.add_star(Vector((cx + s * 0.030, 0.0095, 0.013)), radius=0.0046, pal_uv2=PAL_TRIM)
+    _add_temple_arms(b, x_outer=0.068, y_front=0.006, z_level=0.009, pal_uv2=PAL_PRIMARY, radius=0.0020)
+
+
 # ---------------------------------------------------------------------------
 # 6. EARRINGS (8 Canonical Units in right-earlobe space: origin=(0,0,0), dangle -Z, helix +Z/+X)
 # ---------------------------------------------------------------------------
@@ -1689,6 +1932,42 @@ def build_earring_04b_heraldic_enamel_huggie(b: SocketMeshBuilder):
                for a in np.linspace(0, 2 * math.pi, 14)[:-1]]
         b.add_tube(rim, 0.0014, segs=4, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
     b.add_star(Vector((0.003, 0.0115, -0.008)), radius=0.0045, pal_uv2=PAL_TRIM)
+
+
+def build_earring_05a_classic_gem_studs(b: SocketMeshBuilder):
+    """J1a: Classic Gem Studs — faceted solitaire gem stud in sculpted 4-prong royal gold basket."""
+    # Gold crown basket + 4 prongs gripping the faceted solitaire gem
+    b.add_lathe([(0.0020, -0.002), (0.0056, 0.001), (0.0052, 0.0035)], segs=10,
+                center=Vector((0.002, 0.0, 0.0)), tilt_euler=(0.0, math.radians(90.0), 0.0),
+                mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
+    b.add_gem(Vector((0.0055, 0.0, 0.0)), rx=0.0058, ry=0.0058, rz=0.0048,
+              rot_euler=(0.0, math.radians(90.0), 0.0), gem_pal=PAL_SECONDARY, bezel_pal=PAL_PRIMARY)
+    for k in range(4):
+        ang = math.pi * 0.25 + k * math.pi * 0.5
+        p_pr = Vector((0.0062, 0.0056 * math.cos(ang), 0.0056 * math.sin(ang)))
+        b.add_pearl(p_pr, radius=0.0013, pal_uv2=PAL_TRIM)
+
+
+def build_earring_05b_classic_big_hoops(b: SocketMeshBuilder):
+    """J1b: Classic Big Hoops — sleek oversized polished 38mm anime idol hoops + pavé gem hinge."""
+    # Earlobe pavé gem clasp hinge
+    b.add_gem(Vector((0.003, 0.001, 0.0)), rx=0.0034, ry=0.0034, rz=0.0042, gem_pal=PAL_SECONDARY, bezel_pal=PAL_PRIMARY)
+    pts_dyn = [Vector((0.003, 0.0, -0.002)), Vector((0.003, 0.0, -0.038))]
+    b.register_chain("DropDyn", pts_dyn, 1)
+    r_hoop = 0.019
+    hoop = [
+        Vector((0.0035, r_hoop * math.cos(a), -r_hoop + r_hoop * math.sin(a)))
+        for a in np.linspace(0.0, 2.0 * math.pi, 22)[:-1]
+    ]
+    b.add_tube(hoop, 0.0021, segs=6, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY,
+               chain_name="DropDyn", chain_t_fn=lambda tv, u: max(0.0, min(1.0, (0.002 - (-r_hoop + r_hoop * math.sin(2.0 * math.pi * tv))) / 0.038)))
+    # Subtle inner bevel accent arc at bottom of hoop
+    bot_arc = [
+        Vector((0.0035, (r_hoop - 0.0018) * math.cos(a), -r_hoop + (r_hoop - 0.0018) * math.sin(a)))
+        for a in np.linspace(math.radians(215.0), math.radians(325.0), 8)
+    ]
+    b.add_tube(bot_arc, 0.0010, segs=4, closed_path=False, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM,
+               chain_name="DropDyn", chain_t_fn=lambda tv, u: 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -2097,6 +2376,8 @@ def build_and_export_item(item_spec: dict, bvh: BVHTree, center: Vector, landmar
         fn(builder, landmarks["wrist_rx"], landmarks["wrist_ry"])
     elif slot == "RINGS":
         fn(builder, landmarks["ring_r"])
+    elif slot == "NECKLACE":
+        fn(builder, landmarks)
     else:
         fn(builder)
 
@@ -2141,6 +2422,23 @@ def build_and_export_item(item_spec: dict, bvh: BVHTree, center: Vector, landmar
         rac.enforce_cranium_clearance(bvh, center, mesh_obj, min_offset_m=0.0030)
         penetrations = rac.check_cranium_penetrations(bvh, center, mesh_obj)
         assert penetrations == 0, f"{item_id} has {penetrations} cranium penetrations!"
+    elif slot == "NECKLACE":
+        body_bvh = landmarks["body_bvh"]
+        sock_orig = landmarks["choker_origin"] if item_spec["socket_id"] == "neck_choker" else landmarks["pendant_origin"]
+        for v in mesh_obj.data.vertices:
+            pw = sock_orig + v.co
+            loc, nrm, _, _ = body_bvh.find_nearest(pw)
+            if loc is not None:
+                sd = (pw - loc).dot(nrm)
+                if sd < 0.0022:
+                    v.co = (loc + nrm * 0.0024) - sock_orig
+        mesh_obj.data.update()
+        for v in mesh_obj.data.vertices:
+            pw = sock_orig + v.co
+            loc, nrm, _, _ = body_bvh.find_nearest(pw)
+            if loc is not None and (pw - loc).dot(nrm) < -0.0005:
+                penetrations += 1
+        assert penetrations == 0, f"{item_id} has {penetrations} neck/chest body penetrations!"
 
     if len(mesh_obj.data.vertices) != len(idx_bind):
         idx_bind = {v.index: idx_bind.get(v.index, (None, 0.0)) for v in mesh_obj.data.vertices}
@@ -2235,8 +2533,1164 @@ def build_and_export_item(item_spec: dict, bvh: BVHTree, center: Vector, landmar
 
 
 # ---------------------------------------------------------------------------
-# 10. Canonical 50-Item Registry & Entrypoint
+# 9B. NECKLACES & CHOKERS (6 Items in neck_choker / neck_pendant space)
 # ---------------------------------------------------------------------------
+
+def _project_pendant_drop(lm: dict, local_pt: Vector, min_clear: float = 0.0110) -> Vector:
+    """Project a hanging pendant drop strictly outside the upper-chest slope so it rests on top of skin in Royal Idle."""
+    pw = local_pt + lm["pendant_origin"]
+    loc, bnrm, _, _ = lm["body_bvh"].find_nearest(pw)
+    if loc is not None and (pw - loc).dot(bnrm) < min_clear:
+        pw = loc + bnrm * min_clear
+    if pw.y < 0.086:
+        pw.y = 0.086
+    return pw - lm["pendant_origin"]
+
+
+def build_neck_01a_teardrop_gem_pendant(b: SocketMeshBuilder, lm: dict):
+    """N1: Royal Teardrop Gem Pendant — fine collarbone chain + diamond halo + faceted teardrop ruby/sapphire."""
+    drape = lm["pendant_drape_pt"]
+    chain_pts = [drape(2.0 * math.pi * k / 28.0, front_drop=0.044, clear=0.0042) for k in range(28)]
+    b.add_tube(chain_pts, 0.0016, segs=5, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
+    # Front bail + swinging diamond-halo teardrop gem pendant resting cleanly on upper-chest slope
+    front_v = drape(math.pi * 0.5, front_drop=0.044, clear=0.0048)
+    p_drop = _project_pendant_drop(lm, front_v + Vector((0.0, 0.009, -0.018)), min_clear=0.0115)
+    b.register_chain("PendantDyn", [front_v, p_drop], 1)
+    b.add_tube([front_v, p_drop + Vector((0.0, -0.001, 0.010))], 0.0015, segs=4, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM,
+               chain_name="PendantDyn")
+    # 10-stone diamond halo ring around faceted teardrop center gem
+    for k in range(10):
+        a = 2.0 * math.pi * k / 10.0
+        hp = p_drop + Vector((0.011 * math.cos(a), 0.002, 0.014 * math.sin(a) - 0.002 * abs(math.cos(a))))
+        b.add_pearl(hp, radius=0.0022, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, chain_name="PendantDyn", chain_t=1.0)
+    b.add_gem(p_drop + Vector((0.0, 0.003, 0.0)), rx=0.0085, ry=0.0052, rz=0.0125,
+              gem_pal=PAL_SECONDARY, bezel_pal=PAL_PRIMARY, chain_name="PendantDyn", chain_t=1.0)
+
+
+def build_neck_01b_triplestrand_pearl_choker(b: SocketMeshBuilder, lm: dict):
+    """N2: Triple-Strand Pearl Choker — 3 stacked rows of smooth pearls + oval gem-and-gold center clasp."""
+    ring_fn = lm["choker_ring_pt"]
+    for dz in (-0.0085, 0.0, 0.0085):
+        n_p = 26
+        for k in range(n_p):
+            ang = 2.0 * math.pi * k / n_p
+            # Leave front +/-16 deg clear for the oval sapphire-gold centerpiece clasp
+            da_f = abs(((ang - math.pi * 0.5) + math.pi) % (2.0 * math.pi) - math.pi)
+            if da_f < math.radians(15.0):
+                continue
+            pt = ring_fn(ang, dz=dz, clear=0.0042)
+            b.add_pearl(pt, radius=0.0042, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
+    # Gold side spacer bars
+    for s in (-1.0, 1.0):
+        a_sp = math.pi * 0.5 + s * math.radians(52.0)
+        b.add_tube([ring_fn(a_sp, dz=-0.010, clear=0.0046), ring_fn(a_sp, dz=0.010, clear=0.0046)],
+                   0.0018, segs=4, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # Center oval gem clasp + pearl/gold halo
+    fc = ring_fn(math.pi * 0.5, dz=0.0, clear=0.0058)
+    b.add_gem(fc, rx=0.011, ry=0.0055, rz=0.014, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM)
+    for k in range(8):
+        ak = 2.0 * math.pi * k / 8.0
+        b.add_pearl(fc + Vector((0.013 * math.cos(ak), 0.001, 0.016 * math.sin(ak))),
+                    radius=0.0024, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+
+def build_neck_02a_velvet_cameo_choker(b: SocketMeshBuilder, lm: dict):
+    """N3: Velvet Cameo Ribbon Choker — velvet neck ribbon + gold-framed oval cameo brooch + pearl drop & rear bow."""
+    ring_fn = lm["choker_ring_pt"]
+    n_u = 28
+    band_rings = []
+    for dz in (-0.008, 0.0, 0.008):
+        band_rings.append([ring_fn(2.0 * math.pi * k / n_u, dz=dz, clear=0.0032) for k in range(n_u)])
+    b.add_grid(band_rings, closed_u=True, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY)
+    for dz in (-0.0082, 0.0082):
+        trim_pts = [ring_fn(2.0 * math.pi * k / n_u, dz=dz, clear=0.0038) for k in range(n_u)]
+        b.add_tube(trim_pts, 0.0012, segs=4, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # Front oval cameo brooch + dangling teardrop pearl
+    fc = ring_fn(math.pi * 0.5, dz=0.0, clear=0.0055)
+    b.add_gem(fc, rx=0.0095, ry=0.0048, rz=0.013, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM)
+    p_drop = fc + Vector((0.0, 0.002, -0.019))
+    b.register_chain("DropDyn", [fc, p_drop], 1)
+    b.add_pearl(p_drop, radius=0.0044, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, chain_name="DropDyn", chain_t=1.0)
+    # Cute rear ribbon bow at nape
+    bc = ring_fn(-math.pi * 0.5, dz=0.0, clear=0.0050)
+    b.add_bow(bc, Vector((0, -1, 0)), span=0.034, height=0.015, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, knot_pal=PAL_TRIM)
+
+
+def build_neck_02b_layered_sunburst_chains(b: SocketMeshBuilder, lm: dict):
+    """N4: Layered Sunburst Gold Chains — 3-tier collarbone gold chains + crescent moon & 8-ray sunburst medallion."""
+    drape = lm["pendant_drape_pt"]
+    for drop_m, r_c in ((0.014, 0.0014), (0.040, 0.0015), (0.070, 0.0017)):
+        pts = [drape(2.0 * math.pi * k / 28.0, front_drop=drop_m, clear=0.0038) for k in range(28)]
+        b.add_tube(pts, r_c, segs=5, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
+    # Tier 1 crescent moon charm
+    p_t1 = drape(math.pi * 0.5, front_drop=0.014, clear=0.0055) + Vector((0.0, 0.002, -0.006))
+    cres = [
+        p_t1 + Vector((0.009 * math.cos(a), 0.002, 0.008 * math.sin(a)))
+        for a in np.linspace(math.radians(195.0), math.radians(345.0), 9)
+    ]
+    b.add_tube(cres, [0.0009, 0.0018, 0.0024, 0.0028, 0.0030, 0.0028, 0.0024, 0.0018, 0.0009],
+               segs=4, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # Tier 2 dainty star & side pearl beads
+    p_t2 = drape(math.pi * 0.5, front_drop=0.040, clear=0.0055) + Vector((0.0, 0.002, -0.006))
+    b.add_star(p_t2, radius=0.0065, mat_idx=MAT_METAL, pal_uv2=PAL_SECONDARY)
+    # Tier 3 swinging sunburst medallion + faceted center gem
+    p_t3_top = drape(math.pi * 0.5, front_drop=0.070, clear=0.0055)
+    p_sun = p_t3_top + Vector((0.0, 0.004, -0.015))
+    b.register_chain("CharmDyn", [p_t3_top, p_sun], 1)
+    b.add_star(p_sun, radius=0.0125, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, chain_name="CharmDyn", chain_t=1.0)
+    b.add_gem(p_sun + Vector((0.0, 0.003, 0.0)), rx=0.0055, ry=0.0038, rz=0.0055,
+              gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM, chain_name="CharmDyn", chain_t=1.0)
+
+
+def build_neck_03a_winged_heart_choker(b: SocketMeshBuilder, lm: dict):
+    """N5: Winged Heart Collar Choker — sleek satin/leather collar + gold angel wings & faceted ruby heart."""
+    ring_fn = lm["choker_ring_pt"]
+    n_u = 28
+    band_rings = [
+        [ring_fn(2.0 * math.pi * k / n_u, dz=dz, clear=0.0034) for k in range(n_u)]
+        for dz in (-0.0075, 0.0, 0.0075)
+    ]
+    b.add_grid(band_rings, closed_u=True, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY)
+    for dz in (-0.0076, 0.0076):
+        b.add_tube([ring_fn(2.0 * math.pi * k / n_u, dz=dz, clear=0.0040) for k in range(n_u)],
+                   0.0013, segs=4, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # 4 gold side studs
+    for s in (-1.0, 1.0):
+        for deg in (38.0, 62.0):
+            sp = ring_fn(math.pi * 0.5 + s * math.radians(deg), dz=0.0, clear=0.0048)
+            b.add_pearl(sp, radius=0.0024, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # Front center puffed heart gem + twin sculpted golden angel wings
+    fc = ring_fn(math.pi * 0.5, dz=0.0, clear=0.0062)
+    b.add_heart(fc + Vector((0.0, 0.003, 0.0)), scale=0.0125, mat_idx=MAT_METAL, pal_uv2=PAL_SECONDARY)
+    for s in (-1.0, 1.0):
+        b.add_wing(fc + Vector((s * 0.010, -0.001, 0.001)), s, span=0.032, chord=0.014,
+                   sweep_back=0.014, lift_z=0.015, n_feathers=4, mat_idx=MAT_METAL,
+                   pal_uv2=PAL_TRIM, trim_pal=PAL_TRIM)
+
+
+def build_neck_03b_diamond_riviere_necklace(b: SocketMeshBuilder, lm: dict):
+    """N6: Diamond Rivière Necklace — graduated faceted gala gemstone tennis necklace + center pear drop."""
+    drape = lm["pendant_drape_pt"]
+    base_ring = [drape(2.0 * math.pi * k / 30.0, front_drop=0.036, clear=0.0038) for k in range(30)]
+    b.add_tube(base_ring, 0.0018, segs=5, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_PRIMARY)
+    # 20 graduated faceted gala stones around the collarbone contour
+    n_gems = 20
+    for k in range(n_gems):
+        ang = 2.0 * math.pi * k / n_gems
+        front_w = 0.5 + 0.5 * math.sin(ang)
+        gp = drape(ang, front_drop=0.036, clear=0.0050)
+        sz = 0.0032 + 0.0036 * (front_w ** 1.4)
+        nrm_xy = math.atan2(gp.y, gp.x) - math.pi * 0.5
+        b.add_gem(gp, rx=sz, ry=sz * 0.68, rz=sz * 1.18, rot_euler=(0.0, 0.0, nrm_xy),
+                  gem_pal=PAL_SECONDARY, bezel_pal=PAL_PRIMARY)
+    # Center suspended faceted pear drop finale
+    fc = drape(math.pi * 0.5, front_drop=0.036, clear=0.0055)
+    p_drop = _project_pendant_drop(lm, fc + Vector((0.0, 0.008, -0.017)), min_clear=0.0110)
+    b.register_chain("DropDyn", [fc, p_drop], 1)
+    b.add_gem(p_drop, rx=0.0072, ry=0.0048, rz=0.0110, gem_pal=PAL_TRIM, bezel_pal=PAL_PRIMARY,
+              chain_name="DropDyn", chain_t=1.0)
+
+
+# ---------------------------------------------------------------------------
+# 10. Canonical 61-Item Registry & Entrypoint
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# 10B. ROYAL WOODEN TRAINING WEAPONS, BLUNT ARROW, HIP QUIVER & ARMORY RACK
+#      (Gate B — Sculpted Anime Tournament Kit matching Gate A Sheets #2 & #3)
+#      Blender Authoring Convention (exported with export_yup=True):
+#        +Z_bl -> +Y_gl (blade/shaft/upper-limb vertical axis)
+#        +X_bl -> +X_gl (sword cutting-edge & crossguard width / bow target dir)
+#        +Y_bl -> -Z_gl (flat face normal / lateral thickness)
+# ---------------------------------------------------------------------------
+
+def _transform_builder_verts_from(b: SocketMeshBuilder, v_start: int, mat4: Matrix):
+    b.bm.verts.ensure_lookup_table()
+    for vi in range(v_start, len(b.bm.verts)):
+        b.bm.verts[vi].co = mat4 @ b.bm.verts[vi].co
+
+
+def _add_chamfered_beam(
+    b: SocketMeshBuilder,
+    p0: Vector,
+    p1: Vector,
+    hx: float,
+    hy: float,
+    up_hint: Vector = Vector((0.0, 1.0, 0.0)),
+    mat_idx: int = MAT_CLOTH,
+    pal_uv2=PAL_PRIMARY,
+    chamfer: float = 0.22,
+):
+    """Watertight 8-sided chamfered oak timber beam between p0 and p1 with end caps."""
+    axis = p1 - p0
+    length = axis.length
+    if length < 1e-5:
+        return
+    tang = axis / length
+    side = tang.cross(up_hint)
+    if side.length < 1e-4:
+        side = tang.cross(Vector((1.0, 0.0, 0.0)))
+    side.normalize()
+    up = side.cross(tang).normalized()
+
+    c = max(0.05, min(0.45, chamfer))
+    prof8 = [
+        (hx, hy * (1.0 - c)),
+        (hx * (1.0 - c), hy),
+        (-hx * (1.0 - c), hy),
+        (-hx, hy * (1.0 - c)),
+        (-hx, -hy * (1.0 - c)),
+        (-hx * (1.0 - c), -hy),
+        (hx * (1.0 - c), -hy),
+        (hx, -hy * (1.0 - c)),
+    ]
+    rings = []
+    for t_s, sc in ((0.0, 0.94), (0.02, 1.0), (0.98, 1.0), (1.0, 0.94)):
+        ctr = p0.lerp(p1, t_s)
+        rings.append([ctr + side * (px * sc) + up * (py * sc) for px, py in prof8])
+    b.add_grid(rings, closed_u=True, closed_v=False, mat_idx=mat_idx, pal_uv2=pal_uv2, cap_ends=True)
+
+
+def build_weapon_wooden_practice_sword(b: SocketMeshBuilder, include_tassel_dyn: bool = True):
+    """
+    Royal Wooden Practice Sword (0.94 m total: z = -0.142 m pommel .. +0.798 m safe rounded tip).
+    Palm grip centered at z = 0.000 m (-0.084..+0.082 m) so knuckles & thumb sit +26 mm clear below the gilded crossguard!
+    """
+    dz_s = 0.038  # Center palm grip at z = 0.000 m!
+    # 1. Faceted Gilded-Brass Royal Rose Pommel (z = -0.140 .. -0.086 m)
+    pom_prof = [
+        (0.004, -0.178 + dz_s),
+        (0.020, -0.170 + dz_s),
+        (0.027, -0.154 + dz_s),
+        (0.025, -0.138 + dz_s),
+        (0.017, -0.124 + dz_s),
+    ]
+    b.add_lathe(pom_prof, segs=10, rx_scale=1.12, ry_scale=0.78, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True)
+    for sy in (-1.0, 1.0):
+        b.add_gem(
+            Vector((0.0, sy * 0.018, -0.152 + dz_s)),
+            rx=0.010, ry=0.009, rz=0.005,
+            rot_euler=(math.radians(-90.0 * sy), 0.0, 0.0),
+            mat_idx=MAT_METAL, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM,
+        )
+
+    # Short crimson-and-gold silk pommel tassel (2 dynamic bones)
+    ring_pts = [
+        Vector((0.009 * math.cos(2.0 * math.pi * k / 10), 0.0, (-0.183 + dz_s) + 0.009 * math.sin(2.0 * math.pi * k / 10)))
+        for k in range(10)
+    ]
+    b.add_tube(ring_pts, 0.0022, segs=4, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    tas_pts = [
+        Vector((0.0, 0.0, -0.190 + dz_s)),
+        Vector((-0.010, -0.006, -0.232 + dz_s)),
+        Vector((-0.018, -0.010, -0.278 + dz_s)),
+    ]
+    cname_t = "TasselDyn" if include_tassel_dyn else None
+    if cname_t:
+        b.register_chain(cname_t, tas_pts, 2)
+    b.add_tube(tas_pts, [0.0038, 0.0075, 0.0095], segs=7, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY,
+               flutter_fn=lambda t: 0.75 * t, chain_name=cname_t, cap_ends=True)
+
+    # 2. Ergonomic Oval Crimson-Leather Hilt Grip (z = -0.086 .. +0.086 m, palm centered at z = 0.000 m!)
+    grip_prof = [
+        (0.0165, -0.124 + dz_s),
+        (0.0178, -0.085 + dz_s),
+        (0.0190, -0.038 + dz_s),
+        (0.0186, 0.008 + dz_s),
+        (0.0172, 0.048 + dz_s),
+    ]
+    b.add_lathe(grip_prof, segs=14, rx_scale=1.14, ry_scale=0.86, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, cap_ends=True)
+    spiral_pts = []
+    for k in range(25):
+        tk = k / 24.0
+        ang = tk * 4.5 * 2.0 * math.pi
+        zk = (-0.114 + dz_s) + 0.152 * tk
+        r_b = 0.0182 + 0.0014 * math.sin(tk * math.pi)
+        spiral_pts.append(Vector((r_b * 1.15 * math.cos(ang), r_b * 0.88 * math.sin(ang), zk)))
+    b.add_tube(spiral_pts, 0.0018, segs=4, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+    # 3. Swept S-Curved Gilded-Brass Crossguard + Central Heraldic Escutcheon (z = +0.084 .. +0.122 m)
+    q_pts = []
+    q_rads = []
+    for k in range(15):
+        u = (k / 14.0) * 2.0 - 1.0
+        qx = u * 0.106
+        qz = (0.064 + dz_s) + 0.018 * (abs(u) ** 1.65)
+        q_pts.append(Vector((qx, 0.0, qz)))
+        r_q = 0.0125 * (1.0 - 0.42 * abs(u)) + (0.0045 if abs(u) > 0.86 else 0.0)
+        q_rads.append(r_q)
+    b.add_tube(q_pts, q_rads, segs=8, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, aspect_y=0.72)
+    for sx in (-1.0, 1.0):
+        b.add_pearl(Vector((sx * 0.110, 0.0, 0.084 + dz_s)), radius=0.0105, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    esc_prof = [(0.022, 0.046 + dz_s), (0.032, 0.062 + dz_s), (0.026, 0.084 + dz_s), (0.023, 0.098 + dz_s)]
+    b.add_lathe(esc_prof, segs=8, rx_scale=1.18, ry_scale=0.66, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True)
+    for sy in (-1.0, 1.0):
+        b.add_gem(
+            Vector((0.0, sy * 0.019, 0.066 + dz_s)),
+            rx=0.011, ry=0.013, rz=0.006,
+            rot_euler=(math.radians(-90.0 * sy), 0.0, 0.0),
+            mat_idx=MAT_METAL, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM,
+        )
+
+    # 4. Sculpted Honey-Oak Tournament Practice Blade (z = +0.124 .. +0.798 m)
+    fer_rings = []
+    for zf, wf, tf in ((0.086 + dz_s, 0.0275, 0.0096), (0.097 + dz_s, 0.0280, 0.0098), (0.108 + dz_s, 0.0270, 0.0092)):
+        fer_rings.append([
+            Vector((wf, 0.0, zf)),
+            Vector((wf * 0.52, tf, zf)),
+            Vector((-wf * 0.52, tf, zf)),
+            Vector((-wf, 0.0, zf)),
+            Vector((-wf * 0.52, -tf, zf)),
+            Vector((wf * 0.52, -tf, zf)),
+        ])
+    b.add_grid(fer_rings, closed_u=True, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True)
+
+    z_stations = [z0 + dz_s for z0 in (0.106, 0.180, 0.280, 0.390, 0.500, 0.600, 0.675, 0.722, 0.748, 0.760)]
+    blade_rings = []
+    for zs in z_stations:
+        u_b = (zs - (0.106 + dz_s)) / (0.760 - 0.106)
+        if u_b < 0.80:
+            taper = 1.0 - 0.16 * (u_b / 0.80)
+        else:
+            tip_t = (u_b - 0.80) / 0.20
+            taper = 0.84 * math.sqrt(max(0.02, 1.0 - (tip_t ** 1.85)))
+        hw = 0.0265 * taper
+        ht = 0.0084 * (0.62 + 0.38 * taper)
+        fuller_w = math.sin(max(0.0, min(1.0, (zs - (0.115 + dz_s)) / 0.48)) * math.pi) if zs < (0.595 + dz_s) else 0.0
+        hf = ht * (1.0 - 0.26 * fuller_w)
+        he = max(0.0026, ht * 0.36)
+        ring = [
+            Vector((hw, 0.0, zs)),
+            Vector((hw * 0.92, he, zs)),
+            Vector((hw * 0.38, ht, zs)),
+            Vector((0.0, hf, zs)),
+            Vector((-hw * 0.38, ht, zs)),
+            Vector((-hw * 0.92, he, zs)),
+            Vector((-hw, 0.0, zs)),
+            Vector((-hw * 0.92, -he, zs)),
+            Vector((-hw * 0.38, -ht, zs)),
+            Vector((0.0, -hf, zs)),
+            Vector((hw * 0.38, -ht, zs)),
+            Vector((hw * 0.92, -he, zs)),
+        ]
+        blade_rings.append(ring)
+    b.add_grid(blade_rings, closed_u=True, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True)
+
+    for sy in (-1.0, 1.0):
+        f_pts = [Vector((0.0, sy * (0.0066 - 0.0008 * (k / 6.0)), (0.125 + dz_s) + 0.445 * (k / 6.0))) for k in range(7)]
+        b.add_tube(f_pts, [0.0046, 0.0054, 0.0054, 0.0052, 0.0048, 0.0040, 0.0022],
+                   segs=5, mat_idx=MAT_CLOTH, pal_uv2=PAL_MIX_SEC, aspect_y=0.30)
+
+
+def build_weapon_wooden_jousting_lance(b: SocketMeshBuilder, include_pennant_dyn: bool = True):
+    """
+    Royal Wooden Jousting Lance (2.55 m total: z = -0.580 m counterweight butt .. +1.970 m blunted coronel tip).
+    Recessed crimson-leather palm grip centered at (0,0,0), +14 cm aft of the concave-flared gilded vamplate!
+    """
+    # 1. Brass Butt End-Cap + Heavy Turned-Oak Counterweight Cone (z = -0.580 .. -0.095 m)
+    b.add_lathe(
+        [(0.004, -0.580), (0.022, -0.568), (0.027, -0.535), (0.025, -0.510)],
+        segs=12, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+    )
+    butt_prof = [
+        (0.024, -0.512),
+        (0.036, -0.420),
+        (0.046, -0.290),
+        (0.043, -0.175),
+        (0.028, -0.112),
+        (0.018, -0.095),
+    ]
+    b.add_lathe(butt_prof, segs=14, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True)
+
+    # 2. Recessed Crimson-Leather Hand-Grip + Twin Gilded Grip-Stop Collars (z = -0.095 .. +0.095 m, center z = 0.000!)
+    for zc in (-0.094, 0.094):
+        b.add_lathe(
+            [(0.018, zc - 0.012), (0.026, zc), (0.019, zc + 0.012)],
+            segs=12, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+        )
+    b.add_lathe(
+        [(0.0168, -0.088), (0.0182, -0.040), (0.0186, 0.0), (0.0182, 0.040), (0.0168, 0.088)],
+        segs=12, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, cap_ends=True,
+    )
+
+    # 3. Graceful Concave-Flared Gilded Vamplate Hand-Shield (z = +0.100 .. +0.265 m, max r = 0.128 m at rear skirt!)
+    # Wait: on a real tournament jousting lance, the wide skirt of the vamplate flares BACKWARD toward the fist
+    # (wide base at z=+0.115 m shielding the knuckles, tapering forward like a trumpet cone into the shaft at z=+0.275 m)!
+    vamp_outer = [
+        (0.020, 0.096),
+        (0.026, 0.110),
+        (0.126, 0.122),
+        (0.104, 0.155),
+        (0.074, 0.198),
+        (0.054, 0.242),
+        (0.046, 0.278),
+    ]
+    b.add_lathe(vamp_outer, segs=16, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True)
+    # Rolled brass rim + crimson heraldic enamel band around the flared vamplate bell
+    rim_pts = [Vector((0.127 * math.cos(2.0 * math.pi * k / 18), 0.127 * math.sin(2.0 * math.pi * k / 18), 0.123)) for k in range(18)]
+    b.add_tube(rim_pts, 0.0048, segs=5, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    b.add_lathe([(0.114, 0.136), (0.098, 0.162)], segs=16, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY)
+
+    # 4. 8-Fluted Tapered Ash Jousting Shaft (z = +0.274 .. +1.855 m)
+    def flute_wave(ang, tv):
+        depth = 0.0024 * (1.0 - 0.55 * tv) * math.cos(8.0 * ang)
+        return depth, 0.0
+
+    shaft_prof = []
+    for k in range(11):
+        tv = k / 10.0
+        zs = 0.274 + (1.855 - 0.274) * tv
+        rs = 0.044 * ((1.0 - tv) ** 0.78) + 0.019 * tv
+        shaft_prof.append((rs, zs))
+    b.add_lathe(shaft_prof, segs=16, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, wave_fn=flute_wave, cap_ends=True)
+
+    # Spiral crimson tournament barber-pole ribbon wrap along mid-shaft (z = 0.36 .. 1.48 m)
+    rib_pts = []
+    for k in range(29):
+        tk = k / 28.0
+        zk = 0.36 + 1.12 * tk
+        tv_s = (zk - 0.274) / (1.855 - 0.274)
+        rs = (0.044 * ((1.0 - tv_s) ** 0.78) + 0.019 * tv_s) + 0.0022
+        ang = tk * 3.0 * 2.0 * math.pi
+        rib_pts.append(Vector((rs * math.cos(ang), rs * math.sin(ang), zk)))
+    b.add_ribbon_strip(rib_pts, 0.022, thickness=0.0022, up_hint=Vector((0.0, 0.0, 1.0)),
+                       mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, chain_name=None, n_bones=0,
+                       flutter_start=0.0, flutter_end=0.0)
+
+    # 5. Blunted Brass-Ringed Practice Coronel Tip + Padded Safety Crown (z = +1.852 .. +1.970 m)
+    b.add_lathe(
+        [(0.020, 1.852), (0.027, 1.878), (0.023, 1.902), (0.030, 1.928), (0.025, 1.946)],
+        segs=12, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+    )
+    # Padded crimson leather blunt practice bumper crown at tip
+    b.add_lathe(
+        [(0.024, 1.942), (0.027, 1.955), (0.018, 1.966), (0.004, 1.970)],
+        segs=12, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, cap_ends=True,
+    )
+
+    # 6. Crimson & Gold Swallowtail Tournament Pennant below Coronel (z = +1.79 m, 3 dynamic bones, broadside in X-Z plane!)
+    for zp in (1.745, 1.842):
+        b.add_lathe([(0.022, zp - 0.006), (0.026, zp), (0.022, zp + 0.006)], segs=10, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    pen_pts = [
+        Vector((-0.024, 0.0, 1.794)),
+        Vector((-0.155, 0.014, 1.735)),
+        Vector((-0.295, -0.012, 1.665)),
+        Vector((-0.415, 0.008, 1.602)),
+    ]
+    cname_p = "PennantDyn" if include_pennant_dyn else None
+    b.add_ribbon_strip(
+        pen_pts, [0.096, 0.104, 0.088, 0.068], thickness=0.0032,
+        up_hint=Vector((0.0, 1.0, 0.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY,
+        chain_name=cname_p, n_bones=(3 if include_pennant_dyn else 0),
+        flutter_start=0.05, flutter_end=1.0,
+    )
+    # Crisp gilded swallowtail twin fork tails in the X-Z banner plane
+    for s_fork, dz_f in ((1.0, 0.032), (-1.0, -0.032)):
+        fk_pts = [
+            pen_pts[-1] + Vector((0.015, 0.0, dz_f * 0.55)),
+            pen_pts[-1] + Vector((-0.105, s_fork * 0.006, dz_f * 1.15)),
+        ]
+        b.add_ribbon_strip(
+            fk_pts, [0.032, 0.006], thickness=0.0028, up_hint=Vector((0.0, 1.0, 0.0)),
+            mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, chain_name=cname_p, n_bones=0,
+            flutter_start=0.75, flutter_end=1.0,
+        )
+
+
+def build_weapon_wooden_practice_bow(b: SocketMeshBuilder):
+    """
+    Royal Wooden Practice Recurve Bow (1.18 m vertical span: z = -0.590 m .. +0.590 m).
+    Riser grip at (0,0,0); front belly toward +X (target); taut bowstring at x = -0.158 m (archer draw side).
+    Returns custom bone-binding metadata for 5-bone articulated BowDraw IK rig!
+    """
+    # 1. Sculpted Contoured Riser + Crimson Leather Grip + Brass Arrow-Rest Shelf (z = -0.165 .. +0.175 m)
+    riser_pts = [
+        Vector((0.018, 0.0, -0.165)),
+        Vector((0.010, 0.0, -0.105)),
+        Vector((0.000, 0.0, -0.048)),
+        Vector((0.000, 0.0, 0.048)),
+        Vector((0.010, 0.004, 0.092)),  # Sight window curve above grip & shelf!
+        Vector((0.016, 0.0, 0.132)),
+        Vector((0.024, 0.0, 0.165)),
+    ]
+    b.add_tube(riser_pts, [0.018, 0.019, 0.0175, 0.0175, 0.018, 0.019, 0.018],
+               segs=10, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, aspect_y=1.18)
+    # Wrapped crimson leather palm grip centered squarely at SocketAttachRoot z = 0.000 m (z = -0.050 .. +0.050 m)
+    grip_pts = [Vector((0.0, 0.0, -0.050 + 0.100 * (k / 5.0))) for k in range(6)]
+    b.add_tube(grip_pts, [0.0182, 0.0192, 0.0195, 0.0192, 0.0185, 0.0180],
+               segs=10, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, aspect_y=1.16)
+    for zg in (-0.050, 0.050):
+        b.add_lathe([(0.017, zg - 0.006), (0.021, zg), (0.017, zg + 0.006)],
+                    segs=10, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+    # Gilded brass arrow-rest shelf protruding on the arrow-pass side (+Y_bl = -Z_gl dorsal/sight side, z = +0.062 m cleanly ABOVE index knuckle!)
+    shelf_pts = [
+        Vector((0.004, 0.014, 0.062)),
+        Vector((0.008, 0.030, 0.061)),
+        Vector((0.012, 0.034, 0.069)),
+    ]
+    b.add_tube(shelf_pts, [0.0055, 0.0048, 0.0036], segs=6, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+    # 2. Symmetric Laminated S-Recurve Yew & Ivory Limbs + Gilded Siyah Tips (Upper +Z, Lower -Z)
+    for sgn_z in (1.0, -1.0):
+        # Graceful S-recurve curve: sweeps forward (+X = +0.052 m) at mid-limb, curves back (-X = -0.118 m),
+        # then flicks forward at the stiff gilded recurve siyah ear to nock groove (-0.148, 0, +/-0.575)!
+        limb_ctrl = [
+            (0.024, 0.162, 0.0155, 0.0072),
+            (0.048, 0.245, 0.0148, 0.0066),
+            (0.042, 0.335, 0.0138, 0.0060),
+            (-0.008, 0.422, 0.0125, 0.0054),
+            (-0.088, 0.498, 0.0108, 0.0048),
+            (-0.140, 0.548, 0.0092, 0.0045),
+        ]
+        rings_l = []
+        for lx, lz_abs, hw_y, ht_x in limb_ctrl:
+            lz = sgn_z * lz_abs
+            # Rectangular-oval laminated limb cross section (wide in Y_bl, thin flex thickness in X_bl)
+            ring = [
+                Vector((lx + ht_x, 0.0, lz)),
+                Vector((lx + ht_x * 0.72, hw_y * 0.82, lz)),
+                Vector((lx, hw_y, lz)),
+                Vector((lx - ht_x * 0.72, hw_y * 0.82, lz)),
+                Vector((lx - ht_x, 0.0, lz)),
+                Vector((lx - ht_x * 0.72, -hw_y * 0.82, lz)),
+                Vector((lx, -hw_y, lz)),
+                Vector((lx + ht_x * 0.72, -hw_y * 0.82, lz)),
+            ]
+            rings_l.append(ring)
+        if sgn_z < 0.0:
+            rings_l.reverse()
+        b.add_grid(rings_l, closed_u=True, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True)
+
+        # Gilded brass filigree backing strip along front belly of limb
+        gold_strip = [Vector((lx + ht_x + 0.0014, 0.0, sgn_z * lz_abs)) for lx, lz_abs, _, ht_x in limb_ctrl]
+        b.add_tube(gold_strip, [0.0038, 0.0035, 0.0032, 0.0028, 0.0025, 0.0022],
+                   segs=5, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+        # Stiff gilded recurve siyah tip & string-nock ear (z = +/-0.545 .. +/-0.590 m)
+        siyah_pts = [
+            Vector((-0.138, 0.0, sgn_z * 0.545)),
+            Vector((-0.152, 0.0, sgn_z * 0.574)),  # String nock groove!
+            Vector((-0.136, 0.0, sgn_z * 0.590)),  # Flicked recurve horn tip!
+        ]
+        b.add_tube(siyah_pts, [0.0090, 0.0074, 0.0042], segs=7, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+        b.add_pearl(Vector((-0.150, 0.0, sgn_z * 0.574)), radius=0.0068, mat_idx=MAT_METAL, pal_uv2=PAL_SECONDARY)
+
+    # 3. Taut Braided Bowstring + Crimson/Brass Center Serving & Nocking Bead
+    nock_up = Vector((-0.150, 0.0, 0.574))
+    nock_mid = Vector((-0.158, 0.016, 0.064))  # Aligned with raised arrow-rest shelf z=+0.064!
+    nock_dn = Vector((-0.150, 0.0, -0.574))
+    str_pts = []
+    for k in range(9):
+        str_pts.append(nock_dn.lerp(nock_mid, k / 8.0))
+    for k in range(1, 9):
+        str_pts.append(nock_mid.lerp(nock_up, k / 8.0))
+    b.add_tube(str_pts, 0.0019, segs=5, mat_idx=MAT_CLOTH, pal_uv2=PAL_TRIM)
+    # Center crimson serving wrap + brass nocking bead
+    b.add_tube([nock_mid + Vector((0.0, 0.0, -0.035)), nock_mid + Vector((0.0, 0.0, 0.035))],
+               0.0030, segs=6, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY)
+    b.add_pearl(nock_mid, radius=0.0046, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+
+def build_weapon_wooden_blunt_arrow(b: SocketMeshBuilder, z_offset: float = 0.0):
+    """
+    Royal Wooden Blunt Practice Arrow (0.78 m total: z = 0.000 m brass nock -> z = +0.780 m padded leather blunt head).
+    """
+    # 1. Carved Brass-Collared Nock (z = 0.000 .. 0.024 m)
+    b.add_lathe(
+        [(0.0032, z_offset + 0.000), (0.0056, z_offset + 0.008), (0.0052, z_offset + 0.024)],
+        segs=8, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+    )
+    # 2. Turned Straight Ash Arrow Shaft (z = 0.022 .. 0.720 m)
+    b.add_tube(
+        [Vector((0.0, 0.0, z_offset + 0.022)), Vector((0.0, 0.0, z_offset + 0.370)), Vector((0.0, 0.0, z_offset + 0.720))],
+        [0.0046, 0.0048, 0.0046], segs=7, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    # Cresting paint bands ahead of fletching
+    b.add_lathe([(0.0050, z_offset + 0.172), (0.0050, z_offset + 0.196)], segs=8, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY)
+    b.add_lathe([(0.0051, z_offset + 0.196), (0.0051, z_offset + 0.208)], segs=8, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+    # 3. Three Parabolic Goose-Feather Fletching Vanes spaced 120 deg (z = 0.036 .. 0.164 m)
+    for vi_f in range(3):
+        ang = math.radians(30.0 + 120.0 * vi_f)
+        rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+        tang = Vector((-math.sin(ang), math.cos(ang), 0.0))
+        v_pts = [
+            rad * 0.0045 + Vector((0.0, 0.0, z_offset + 0.036)),
+            rad * 0.0115 + Vector((0.0, 0.0, z_offset + 0.072)),
+            rad * 0.0135 + Vector((0.0, 0.0, z_offset + 0.118)),
+            rad * 0.0075 + Vector((0.0, 0.0, z_offset + 0.152)),
+            rad * 0.0045 + Vector((0.0, 0.0, z_offset + 0.166)),
+        ]
+        pal_v = PAL_TRIM if vi_f == 0 else PAL_SECONDARY  # Gold cock-feather + twin crimson hen-feathers!
+        b.add_ribbon_strip(
+            v_pts, [0.003, 0.014, 0.017, 0.010, 0.002], thickness=0.0014,
+            up_hint=tang, mat_idx=MAT_PLUME, pal_uv2=pal_v,
+            chain_name=None, n_bones=0, flutter_start=0.0, flutter_end=0.0,
+        )
+
+    # 4. Brass Neck Ferrule + Bulbous Stitched Crimson-Leather Padded Blunt Head (z = 0.718 .. 0.780 m)
+    b.add_lathe(
+        [(0.0048, z_offset + 0.718), (0.0085, z_offset + 0.730), (0.0098, z_offset + 0.738)],
+        segs=10, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+    )
+    b.add_lathe(
+        [
+            (0.0096, z_offset + 0.736),
+            (0.0156, z_offset + 0.748),
+            (0.0168, z_offset + 0.762),
+            (0.0132, z_offset + 0.774),
+            (0.0035, z_offset + 0.780),
+        ],
+        segs=10, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, cap_ends=True,
+    )
+
+
+def build_acc_leather_practice_quiver(b: SocketMeshBuilder):
+    """
+    Royal Crimson-Leather Hip Practice Quiver (0.56 m body: z = -0.340 m base .. +0.220 m mouth, stocked with 4 blunt arrows!).
+    """
+    # 1. Oval Stitched Saddle-Leather Quiver Body + Gilded Base Cup & Flared Mouth Trim
+    b.add_lathe(
+        [(0.005, -0.345), (0.036, -0.336), (0.042, -0.295)],
+        segs=14, rx_scale=1.18, ry_scale=0.84, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+    )
+    b.add_lathe(
+        [(0.041, -0.296), (0.045, -0.150), (0.049, 0.020), (0.054, 0.185)],
+        segs=14, rx_scale=1.18, ry_scale=0.84, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True,
+    )
+    # Decorative crimson velvet heraldic cuff + twin gilded belt-ring bands
+    b.add_lathe(
+        [(0.051, 0.055), (0.055, 0.175), (0.060, 0.218)],
+        segs=14, rx_scale=1.19, ry_scale=0.85, mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, cap_ends=True,
+    )
+    for zb, rb in ((-0.165, 0.046), (0.025, 0.050), (0.216, 0.061)):
+        ring = [Vector((rb * 1.20 * math.cos(2.0 * math.pi * k / 16), rb * 0.86 * math.sin(2.0 * math.pi * k / 16), zb)) for k in range(16)]
+        b.add_tube(ring, 0.0038, segs=5, closed_path=True, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM)
+
+    # Belt hanger strap & gold buckle at SocketAttachRoot (0,0,0) + royal gem crest on outer flank
+    strap_pts = [
+        Vector((-0.056, 0.0, 0.025)),
+        Vector((-0.068, 0.014, 0.005)),
+        Vector((-0.056, 0.0, -0.165)),
+    ]
+    b.add_ribbon_strip(strap_pts, 0.022, thickness=0.0035, up_hint=Vector((1.0, 0.0, 0.0)),
+                       mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY, chain_name=None, n_bones=0,
+                       flutter_start=0.0, flutter_end=0.0)
+    b.add_buckle(Vector((-0.069, 0.016, 0.005)), Vector((-1.0, 0.2, 0.0)), w=0.026, h=0.022)
+    b.add_gem(Vector((0.064, 0.0, 0.115)), rx=0.014, ry=0.018, rz=0.007,
+              rot_euler=(0.0, math.radians(90.0), 0.0), mat_idx=MAT_METAL, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM)
+
+    # 4 Stocked Blunt Practice Arrows protruding cleanly from quiver mouth (nocks & fletchings at top z = +0.24..+0.42 m!)
+    arrow_slots = [
+        (-0.026, -0.010, 0.415, (math.radians(3.5), math.radians(-4.0), 0.2)),
+        (-0.006, 0.014, 0.435, (math.radians(-2.5), math.radians(-1.5), 1.1)),
+        (0.016, -0.008, 0.425, (math.radians(2.0), math.radians(3.0), 2.2)),
+        (0.032, 0.010, 0.402, (math.radians(-3.0), math.radians(4.5), 3.0)),
+    ]
+    for ax, ay, top_z, rot_e in arrow_slots:
+        vs = len(b.bm.verts)
+        # Build exposed upper half of arrow (nock at top_z pointing UP, shaft diving 26 cm down into quiver!)
+        # Flip arrow 180 deg around X so feathered nock points UP (+Z) out of the quiver!
+        b.add_lathe(
+            [(0.0030, 0.000), (0.0054, -0.008), (0.0050, -0.022)],
+            segs=7, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+        )
+        b.add_tube([Vector((0.0, 0.0, -0.020)), Vector((0.0, 0.0, -0.270))], 0.0045, segs=6, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY)
+        for vf in range(3):
+            ang_f = math.radians(120.0 * vf)
+            rad_f = Vector((math.cos(ang_f), math.sin(ang_f), 0.0))
+            tang_f = Vector((-math.sin(ang_f), math.cos(ang_f), 0.0))
+            f_pts = [
+                rad_f * 0.0044 + Vector((0.0, 0.0, -0.032)),
+                rad_f * 0.0125 + Vector((0.0, 0.0, -0.088)),
+                rad_f * 0.0044 + Vector((0.0, 0.0, -0.155)),
+            ]
+            b.add_ribbon_strip(
+                f_pts, [0.003, 0.015, 0.003], thickness=0.0014, up_hint=tang_f,
+                mat_idx=MAT_PLUME, pal_uv2=(PAL_TRIM if vf == 0 else PAL_SECONDARY),
+                chain_name=None, n_bones=0, flutter_start=0.0, flutter_end=0.0,
+            )
+        xf = Matrix.Translation(Vector((ax, ay, top_z))) @ Euler(rot_e, "XYZ").to_matrix().to_4x4()
+        _transform_builder_verts_from(b, vs, xf)
+
+
+def build_kit_royal_wooden_armory_rack(b: SocketMeshBuilder):
+    """
+    Royal Wooden Armory Rack Environment Prop (grounded at Z_bl = 0.000 m -> Godot Y = 0.000 m, 1.84 m wide x 0.74 m deep x 1.76 m tall).
+    Watertight chamfered Tudor-oak A-frame trestle rack with gilded brass fittings, crimson velvet weapon rests,
+    and racked display copies of the Wooden Practice Sword, Wooden Jousting Lance, Recurve Bow, and Stocked Quiver!
+    """
+    # 1. Heavy Mortised Oak Base Sleepers & Bottom Tie-Beam (grounded cleanly at Z = 0.000 m)
+    for sx in (-0.76, 0.76):
+        # Foot sleeper (Y = -0.34 .. +0.34 m, Z = 0.00 .. 0.09 m)
+        _add_chamfered_beam(
+            b, Vector((sx, -0.35, 0.045)), Vector((sx, 0.35, 0.045)),
+            hx=0.058, hy=0.045, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+        )
+        # Brass foot end-caps
+        for sy in (-0.35, 0.35):
+            _add_chamfered_beam(
+                b, Vector((sx, sy - 0.018, 0.046)), Vector((sx, sy + 0.018, 0.046)),
+                hx=0.062, hy=0.048, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_METAL, pal_uv2=PAL_TRIM,
+            )
+        # A-frame front & rear inclined oak posts converging at apex Z = 1.24 m
+        _add_chamfered_beam(
+            b, Vector((sx, 0.25, 0.075)), Vector((sx, 0.035, 1.24)),
+            hx=0.044, hy=0.042, up_hint=Vector((1.0, 0.0, 0.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+        )
+        _add_chamfered_beam(
+            b, Vector((sx, -0.25, 0.075)), Vector((sx, -0.035, 1.24)),
+            hx=0.044, hy=0.042, up_hint=Vector((1.0, 0.0, 0.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+        )
+        # Mid-height gothic cross-tie & gilded Tudor rose finial atop each post
+        _add_chamfered_beam(
+            b, Vector((sx, -0.16, 0.58)), Vector((sx, 0.16, 0.58)),
+            hx=0.036, hy=0.034, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+        )
+        b.add_lathe(
+            [(0.056, 1.22), (0.066, 1.26), (0.038, 1.31), (0.052, 1.36), (0.006, 1.42)],
+            segs=10, center=Vector((sx, 0.0, 0.0)), mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+        )
+
+    # 2. Lower Plinth Shelf & Upper Crimson-Velvet Padded Weapon Crossbars (spanning X = -0.84 .. +0.84 m)
+    _add_chamfered_beam(
+        b, Vector((-0.84, 0.02, 0.22)), Vector((0.84, 0.02, 0.22)),
+        hx=0.18, hy=0.032, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    # Wide crimson-velvet butt-rest runner on lower shelf (Y = -0.06 .. +0.18 m, Z = 0.258 m)
+    _add_chamfered_beam(
+        b, Vector((-0.74, 0.06, 0.256)), Vector((0.74, 0.06, 0.256)),
+        hx=0.125, hy=0.012, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_SECONDARY,
+    )
+    # Upper notched display crossbar (Z = 0.98 m, Y = -0.02 m) + extended forward brass J-hooks (reaching Y = +0.24 m!)
+    _add_chamfered_beam(
+        b, Vector((-0.84, -0.02, 0.98)), Vector((0.84, -0.02, 0.98)),
+        hx=0.042, hy=0.044, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    for px in (-0.61, -0.51, -0.24, 0.12, 0.30, 0.56):
+        b.add_tube(
+            [Vector((px, 0.01, 0.98)), Vector((px, 0.21, 0.97)), Vector((px, 0.24, 1.03))],
+            [0.013, 0.011, 0.009], segs=6, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM,
+        )
+
+    # Raised Gothic Header Arch & Royal Heraldic Shield Medallion at Z = 1.34 m (100% ABOVE & CLEAR of all 4 racked weapons!)
+    _add_chamfered_beam(
+        b, Vector((-0.78, -0.03, 1.20)), Vector((0.78, -0.03, 1.20)),
+        hx=0.032, hy=0.034, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    _add_chamfered_beam(
+        b, Vector((-0.24, -0.03, 1.21)), Vector((0.0, -0.03, 1.38)),
+        hx=0.028, hy=0.030, up_hint=Vector((0.0, 1.0, 0.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    _add_chamfered_beam(
+        b, Vector((0.24, -0.03, 1.21)), Vector((0.0, -0.03, 1.38)),
+        hx=0.028, hy=0.030, up_hint=Vector((0.0, 1.0, 0.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    b.add_gem(Vector((0.0, 0.025, 1.33)), rx=0.075, ry=0.092, rz=0.022,
+              rot_euler=(math.radians(-90.0), 0.0, 0.0), mat_idx=MAT_METAL, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM)
+
+    # 3. Four Generously Separated Racked Display Weapons in Front Plane (Y = +0.16..+0.21 m -> 0 beam/medallion intersections!)
+    # (a) Slot 1 (X = -0.56 m): Wooden Practice Sword mounted HILT-UP (rounded tip seated in lower velvet runner at Z=0.27m,
+    #     210 mm gilded crossguard resting atop twin brass J-hooks (-0.61, -0.51) at Z=0.98m, crimson grip & rose pommel up!)
+    vs_sw = len(b.bm.verts)
+    build_weapon_wooden_practice_sword(b, include_tassel_dyn=False)
+    xf_sw = Matrix.Translation(Vector((-0.56, 0.165, 1.055))) @ Euler((math.radians(-2.5), math.radians(180.0), 0.0), "XYZ").to_matrix().to_4x4()
+    _transform_builder_verts_from(b, vs_sw, xf_sw)
+
+    # (b) Slot 2 (X = -0.24 m): Wooden Jousting Lance seated butt-down on velvet plinth, shaft resting in front J-hook (0 beam clip!)
+    vs_ln = len(b.bm.verts)
+    build_weapon_wooden_jousting_lance(b, include_pennant_dyn=False)
+    xf_ln = Matrix.Translation(Vector((-0.24, 0.165, 0.695))) @ Euler((math.radians(-2.5), math.radians(-5.0), 0.0), "XYZ").to_matrix().to_4x4() @ Matrix.Scale(0.75, 4)
+    _transform_builder_verts_from(b, vs_ln, xf_ln)
+
+    # (c) Slot 3 (X = +0.21 m): Wooden Practice Recurve Bow hung diagonally across twin front J-hooks (+0.12, +0.30) at Y=+0.205m (0 rail touch!)
+    vs_bw = len(b.bm.verts)
+    build_weapon_wooden_practice_bow(b)
+    xf_bw = Matrix.Translation(Vector((0.21, 0.205, 0.725))) @ Euler((math.radians(-2.0), math.radians(-34.0), math.radians(-4.0)), "XYZ").to_matrix().to_4x4() @ Matrix.Scale(0.76, 4)
+    _transform_builder_verts_from(b, vs_bw, xf_bw)
+
+    # (d) Slot 4 (X = +0.56 m): Stocked Crimson-Leather Quiver seated base-down on velvet runner at Y=+0.175 m (fletchings top Z=0.92m, +16 cm clear in front of crossbar!)
+    vs_qv = len(b.bm.verts)
+    build_acc_leather_practice_quiver(b)
+    xf_qv = Matrix.Translation(Vector((0.56, 0.175, 0.595))) @ Euler((math.radians(-2.5), math.radians(-4.0), 0.0), "XYZ").to_matrix().to_4x4() @ Matrix.Scale(0.92, 4)
+    _transform_builder_verts_from(b, vs_qv, xf_qv)
+
+
+def build_kit_royal_archery_bullseye(b: SocketMeshBuilder):
+    """
+    Royal Tournament Archery Bullseye Target Stand (grounded at Z_bl = 0.000 m -> Godot Y = 0.000 m, 1.82 m tall).
+    Watertight chamfered Tudor-oak A-frame easel tripod + braided straw target roundel (center Z = 1.24 m, radius = 0.52 m)
+    with raised 3D concentric UV2 heraldic scoring rings (Gold Bullseye, Crimson Inner, Ivory Outer, Oak Rim) & pennant finial!
+    """
+    # 1. Three Mortised Oak Easel Legs grounded cleanly at Z = 0.000 m converging to apex Z = 1.72 m
+    leg_bases = [
+        (Vector((-0.52, 0.24, 0.02)), Vector((-0.06, 0.05, 1.72))),
+        (Vector((0.52, 0.24, 0.02)), Vector((0.06, 0.05, 1.72))),
+        (Vector((0.00, -0.58, 0.02)), Vector((0.00, -0.04, 1.68))),
+    ]
+    for p0, p1 in leg_bases:
+        _add_chamfered_beam(b, p0, p1, hx=0.040, hy=0.038, up_hint=Vector((0.0, 1.0, 0.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY)
+        # Brass ground-shoe cap at Z = 0.000..0.055 m
+        _add_chamfered_beam(
+            b, Vector((p0.x, p0.y, 0.000)), Vector((p0.x, p0.y, 0.058)),
+            hx=0.046, hy=0.046, up_hint=Vector((0.0, 1.0, 0.0)), mat_idx=MAT_METAL, pal_uv2=PAL_TRIM,
+        )
+    # Horizontal oak target-support ledger shelf at Z = 0.68 m + gilded apex finial crown at Z = 1.72..1.84 m
+    _add_chamfered_beam(
+        b, Vector((-0.54, 0.16, 0.68)), Vector((0.54, 0.16, 0.68)),
+        hx=0.042, hy=0.038, up_hint=Vector((0.0, 0.0, 1.0)), mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY,
+    )
+    b.add_lathe(
+        [(0.045, 1.70), (0.058, 1.74), (0.034, 1.79), (0.005, 1.84)],
+        segs=10, center=Vector((0.0, 0.02, 0.0)), mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,
+    )
+
+    # 2. ONE Single Closed Watertight Manifold Straw Roundel + 8mm Bevel-Stepped Concentric Scoring Rings!
+    #    Zero overlapping surfaces (0 Z-fighting flicker) AND zero open boundary edges (100% outward normals!).
+    vs_rd = len(b.bm.verts)
+    fs_rd = len(b.bm.faces)
+    b.add_lathe(
+        [
+            (0.004, 0.000), (0.510, 0.000), (0.525, 0.020), (0.525, 0.095), (0.505, 0.115),
+            (0.490, 0.115), (0.484, 0.123), (0.380, 0.123),
+            (0.374, 0.131), (0.250, 0.131),
+            (0.244, 0.139), (0.120, 0.139),
+            (0.114, 0.148), (0.058, 0.154), (0.004, 0.156),
+        ],
+        segs=24, mat_idx=MAT_CLOTH, pal_uv2=PAL_PRIMARY, cap_ends=True,
+    )
+    b.bm.faces.ensure_lookup_table()
+    # Assign crisp concentric UV2 heraldic ring palettes by radial distance on the front face (z >= 0.114)
+    for fi_r in range(fs_rd, len(b.bm.faces)):
+        face_r = b.bm.faces[fi_r]
+        fc_r = face_r.calc_center_median()
+        if fc_r.z < 0.114:
+            continue
+        r_m = math.hypot(fc_r.x, fc_r.y)
+        if r_m < 0.118:
+            face_r.material_index = MAT_METAL
+            pal_r = PAL_TRIM        # Gleaming Gold Royal Bullseye (+50)
+        elif r_m < 0.247:
+            face_r.material_index = MAT_CLOTH
+            pal_r = PAL_SECONDARY   # Royal Tournament Crimson Inner Ring (+30)
+        elif r_m < 0.377:
+            face_r.material_index = MAT_CLOTH
+            pal_r = PAL_PRIMARY     # Warm Ivory/Straw Middle Ring (+15)
+        elif r_m < 0.487:
+            face_r.material_index = MAT_CLOTH
+            pal_r = PAL_SECONDARY   # Royal Tournament Crimson Outer Ring (+15)
+        else:
+            face_r.material_index = MAT_CLOTH
+            pal_r = PAL_PRIMARY     # Braided Straw Outer Rim
+        sec_w, trim_w = pal_r
+        for lp in face_r.loops:
+            lp[b.uv2_layer].uv = (float(sec_w), 1.0 - float(trim_w))
+    # Rotate roundel so local +Z faces forward (+Y_bl, tilted -7 deg upward) centered at (0, 0.15, 1.22)
+    xf_rd = Matrix.Translation(Vector((0.0, 0.15, 1.22))) @ Euler((math.radians(-83.0), 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+    _transform_builder_verts_from(b, vs_rd, xf_rd)
+
+
+def _rig_custom_recurve_bow(mesh_obj) -> tuple:
+    """
+    Create 6-bone articulated draw skeleton on weapon_wooden_practice_bow:
+      SocketAttachRoot (0,0,0)
+        ├── BowLimb_Upper -> BowTip_Upper
+        ├── BowLimb_Lower -> BowTip_Lower
+        └── BowStringNock (-0.158, 0.016, 0.038)
+    No 'Dyn_' substring so passive SpringBoneSimulator3D never flops the taut bowstring,
+    while PrincessCharacter.set_bow_draw_state() pulls BowStringNock directly to RightHand
+    and flexes BowLimb_Upper / BowLimb_Lower smoothly!
+    """
+    arm_data = bpy.data.armatures.new(f"{mesh_obj.name}_Armature")
+    arm_obj = bpy.data.objects.new(f"{mesh_obj.name}_Rig", arm_data)
+    bpy.context.collection.objects.link(arm_obj)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    arm_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    eb = arm_data.edit_bones
+    b_root = eb.new("SocketAttachRoot")
+    b_root.head = Vector((0.0, 0.0, 0.0))
+    b_root.tail = Vector((0.0, 0.0, 0.08))
+    b_root.use_deform = True
+
+    b_lu = eb.new("BowLimb_Upper")
+    b_lu.head = Vector((0.024, 0.0, 0.165))
+    b_lu.tail = Vector((-0.020, 0.0, 0.420))
+    b_lu.parent = b_root
+    b_lu.use_deform = True
+
+    b_tu = eb.new("BowTip_Upper")
+    b_tu.head = b_lu.tail.copy()
+    b_tu.tail = Vector((-0.150, 0.0, 0.574))
+    b_tu.parent = b_lu
+    b_tu.use_connect = True
+    b_tu.use_deform = True
+
+    b_ll = eb.new("BowLimb_Lower")
+    b_ll.head = Vector((0.024, 0.0, -0.165))
+    b_ll.tail = Vector((-0.020, 0.0, -0.420))
+    b_ll.parent = b_root
+    b_ll.use_deform = True
+
+    b_tl = eb.new("BowTip_Lower")
+    b_tl.head = b_ll.tail.copy()
+    b_tl.tail = Vector((-0.150, 0.0, -0.574))
+    b_tl.parent = b_ll
+    b_tl.use_connect = True
+    b_tl.use_deform = True
+
+    b_nock = eb.new("BowStringNock")
+    b_nock.head = Vector((-0.158, 0.016, 0.064))
+    b_nock.tail = Vector((-0.208, 0.016, 0.064))
+    b_nock.parent = b_root
+    b_nock.use_deform = True
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    vgs = {bn: mesh_obj.vertex_groups.new(name=bn) for bn in ("SocketAttachRoot", "BowLimb_Upper", "BowTip_Upper", "BowLimb_Lower", "BowTip_Lower", "BowStringNock")}
+    for v in mesh_obj.data.vertices:
+        co = v.co
+        # Bowstring vertices live behind x < -0.144 across |z| < 0.576
+        if co.x < -0.144 and abs(co.z) < 0.565 and abs(co.y) < 0.028:
+            t_mid = max(0.0, 1.0 - abs(co.z - 0.064) / 0.536)
+            w_nock = t_mid ** 0.85
+            tip_bn = "BowTip_Upper" if co.z >= 0.064 else "BowTip_Lower"
+            vgs["BowStringNock"].add([v.index], w_nock, "REPLACE")
+            if 1.0 - w_nock > 1e-4:
+                vgs[tip_bn].add([v.index], 1.0 - w_nock, "REPLACE")
+        elif abs(co.z) <= 0.165:
+            vgs["SocketAttachRoot"].add([v.index], 1.0, "REPLACE")
+        elif co.z > 0.165:
+            u = min(1.0, (co.z - 0.165) / (0.580 - 0.165))
+            if u < 0.55:
+                w_l = min(1.0, u / 0.18)
+                vgs["SocketAttachRoot"].add([v.index], 1.0 - w_l, "REPLACE")
+                vgs["BowLimb_Upper"].add([v.index], w_l, "REPLACE")
+            else:
+                w_t = (u - 0.55) / 0.45
+                vgs["BowLimb_Upper"].add([v.index], 1.0 - w_t, "REPLACE")
+                vgs["BowTip_Upper"].add([v.index], w_t, "REPLACE")
+        else:
+            u = min(1.0, (-co.z - 0.165) / (0.580 - 0.165))
+            if u < 0.55:
+                w_l = min(1.0, u / 0.18)
+                vgs["SocketAttachRoot"].add([v.index], 1.0 - w_l, "REPLACE")
+                vgs["BowLimb_Lower"].add([v.index], w_l, "REPLACE")
+            else:
+                w_t = (u - 0.55) / 0.45
+                vgs["BowLimb_Lower"].add([v.index], 1.0 - w_t, "REPLACE")
+                vgs["BowTip_Lower"].add([v.index], w_t, "REPLACE")
+
+    mesh_obj.parent = arm_obj
+    mod = mesh_obj.modifiers.new(name="Armature", type="ARMATURE")
+    mod.object = arm_obj
+    return arm_obj, 0
+
+
+def build_and_export_wooden_weapons(project_root: str) -> list:
+    """Build, clean, rig, bake COLOR_0 outlines, export, and validate all 6 V10 wooden weapons & armory rack GLBs."""
+    weapon_specs = [
+        {
+            "id": "weapon_wooden_practice_sword",
+            "display_name": "Royal Wooden Practice Sword",
+            "rel_dir": "assets/weapons",
+            "socket_id": "weapon_grip_r",
+            "max_tris": 1400,
+            "static_prop": False,
+            "custom_bow_rig": False,
+            "builder": build_weapon_wooden_practice_sword,
+            "default_palette": ["#C68E53", "#8E1D34", "#E6BE5A"],
+        },
+        {
+            "id": "weapon_wooden_jousting_lance",
+            "display_name": "Royal Wooden Jousting Lance",
+            "rel_dir": "assets/weapons",
+            "socket_id": "weapon_grip_r",
+            "max_tris": 1600,
+            "static_prop": False,
+            "custom_bow_rig": False,
+            "builder": build_weapon_wooden_jousting_lance,
+            "default_palette": ["#CCA068", "#A41C38", "#E8C25E"],
+        },
+        {
+            "id": "weapon_wooden_practice_bow",
+            "display_name": "Royal Wooden Practice Recurve Bow",
+            "rel_dir": "assets/weapons",
+            "socket_id": "weapon_grip_l",
+            "max_tris": 1400,
+            "static_prop": False,
+            "custom_bow_rig": True,
+            "builder": build_weapon_wooden_practice_bow,
+            "default_palette": ["#A86E3B", "#8C1C34", "#EAC462"],
+        },
+        {
+            "id": "weapon_wooden_blunt_arrow",
+            "display_name": "Wooden Blunt Practice Arrow",
+            "rel_dir": "assets/weapons",
+            "socket_id": "weapon_grip_r",
+            "max_tris": 420,
+            "static_prop": False,
+            "custom_bow_rig": False,
+            "builder": build_weapon_wooden_blunt_arrow,
+            "default_palette": ["#D6AE78", "#A81E3A", "#E8C25E"],
+        },
+        {
+            "id": "acc_leather_practice_quiver",
+            "display_name": "Royal Leather Practice Quiver",
+            "rel_dir": "assets/weapons",
+            "socket_id": "quiver_hip_r",
+            "max_tris": 900,
+            "static_prop": False,
+            "custom_bow_rig": False,
+            "builder": build_acc_leather_practice_quiver,
+            "default_palette": ["#5E3522", "#9A1C36", "#E6BE5A"],
+        },
+        {
+            "id": "kit_royal_wooden_armory_rack",
+            "display_name": "Royal Wooden Armory Rack",
+            "rel_dir": "assets/tracks/kit",
+            "socket_id": "world_grounded",
+            "max_tris": 2400,
+            "static_prop": True,
+            "custom_bow_rig": False,
+            "builder": build_kit_royal_wooden_armory_rack,
+            "default_palette": ["#9C6B3C", "#941C34", "#E6BE5A"],
+        },
+        {
+            "id": "kit_royal_archery_bullseye",
+            "display_name": "Royal Tournament Archery Bullseye",
+            "rel_dir": "assets/tracks/kit",
+            "socket_id": "world_grounded",
+            "max_tris": 1400,
+            "static_prop": True,
+            "custom_bow_rig": False,
+            "builder": build_kit_royal_archery_bullseye,
+            "default_palette": ["#D8B878", "#A61C38", "#EAC462"],
+        },
+    ]
+
+    results = []
+    for sp in weapon_specs:
+        item_id = sp["id"]
+        max_tris = sp["max_tris"]
+        rel_dir = sp["rel_dir"]
+        out_dir = os.path.join(project_root, rel_dir)
+        os.makedirs(out_dir, exist_ok=True)
+        out_glb = os.path.join(out_dir, f"{item_id}.glb")
+
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        all_mats = create_canonical_materials()
+
+        builder = SocketMeshBuilder()
+        sp["builder"](builder)
+
+        builder.bm.verts.index_update()
+        builder.bm.verts.ensure_lookup_table()
+        idx_bind = {v.index: builder.vert_bind.get(v, (None, 0.0)) for v in builder.bm.verts}
+
+        me = bpy.data.meshes.new(f"{item_id}_Mesh")
+        builder.bm.to_mesh(me)
+        builder.bm.free()
+
+        mesh_obj = bpy.data.objects.new(item_id, me)
+        bpy.context.collection.objects.link(mesh_obj)
+
+        used_mat_ids = sorted({p.material_index for p in me.polygons}) or [0]
+        remap = {}
+        for new_i, old_i in enumerate(used_mat_ids):
+            mesh_obj.data.materials.append(all_mats[old_i])
+            remap[old_i] = new_i
+        for p in me.polygons:
+            p.material_index = remap.get(p.material_index, 0)
+
+        if "UVMap" in me.uv_layers:
+            me.uv_layers.active = me.uv_layers["UVMap"]
+
+        cad.clean_mesh_geometry(mesh_obj)
+        if len(mesh_obj.data.vertices) != len(idx_bind):
+            idx_bind = {v.index: idx_bind.get(v.index, (None, 0.0)) for v in mesh_obj.data.vertices}
+
+        arm_obj = None
+        dyn_count = 0
+        if sp["custom_bow_rig"]:
+            arm_obj, dyn_count = _rig_custom_recurve_bow(mesh_obj)
+        elif not sp["static_prop"]:
+            arm_obj, dyn_count = rig_socket_mesh(mesh_obj, idx_bind, builder.chains)
+
+        tri_cnt = cad.enforce_tri_budget(mesh_obj, max_tris)
+        mesh_obj.data.validate(verbose=False)
+        cad.bake_outline_vertex_colors(mesh_obj, tip_thin_uv_y=0.90, zero_boundary_alpha=False)
+        mesh_obj.data.validate(verbose=False)
+        assert tri_cnt <= max_tris, f"{item_id} tris {tri_cnt} > {max_tris}"
+
+        bpy.ops.export_scene.gltf(
+            filepath=out_glb,
+            export_format="GLB",
+            use_selection=False,
+            export_yup=True,
+            export_apply=False,
+            export_texcoords=True,
+            export_normals=True,
+            export_tangents=True,
+            export_materials="EXPORT",
+            export_vertex_color="ACTIVE",
+            export_skins=(not sp["static_prop"]),
+            export_all_influences=False,
+            export_def_bones=False,
+            export_animations=False,
+        )
+
+        glb_info = inspect_glb_binary(out_glb)
+        assert glb_info["has_uv0"], f"{item_id} missing TEXCOORD_0!"
+        assert glb_info["has_uv1"], f"{item_id} missing TEXCOORD_1 (UV2 palette)!"
+        assert glb_info["has_col0"], f"{item_id} missing COLOR_0 (outline TBN normals)!"
+        for mn in glb_info["gltf_materials"]:
+            assert mn in ALLOWED_MATS, f"{item_id} uses forbidden material '{mn}'!"
+
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=out_glb)
+        re_meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.name.startswith("Icosphere")]
+        re_arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
+        re_tris = sum(cad.count_tris(m) for m in re_meshes)
+        re_nans = sum(cad.check_nan_vertices(m) for m in re_meshes)
+        re_bones = [bn.name for bn in re_arms[0].data.bones] if re_arms else []
+        assert re_nans == 0, f"{item_id} re-import NaNs={re_nans}"
+        assert re_tris <= max_tris, f"{item_id} re-import tris={re_tris} > {max_tris}"
+        if not sp["static_prop"]:
+            assert "SocketAttachRoot" in re_bones, f"{item_id} missing SocketAttachRoot!"
+        if sp["custom_bow_rig"]:
+            for req_b in ("BowLimb_Upper", "BowLimb_Lower", "BowStringNock"):
+                assert req_b in re_bones, f"{item_id} missing articulated bow bone {req_b}!"
+        if sp["static_prop"]:
+            min_z_re = min((m.matrix_world @ v.co).z for m in re_meshes for v in m.data.vertices)
+            assert abs(min_z_re) <= 0.015, f"{item_id} not grounded at Z=0 (min_z={min_z_re:.4f})!"
+
+        print(
+            f"[WoodenWeapons] PASS {item_id:34s}: tris={re_tris:4d}/{max_tris:4d}, "
+            f"bones={len(re_bones):2d}, mats={glb_info['gltf_materials']}"
+        )
+        results.append({
+            "id": item_id,
+            "display_name": sp["display_name"],
+            "scene_path": "res://" + rel_dir.replace("\\", "/") + f"/{item_id}.glb",
+            "socket_id": sp["socket_id"],
+            "static_prop": sp["static_prop"],
+            "default_palette": sp["default_palette"],
+            "tris": re_tris,
+            "bones": re_bones,
+            "materials": glb_info["gltf_materials"],
+        })
+
+    manifest_w = os.path.join(project_root, "data", "weapons", "manifest_training_weapons.json")
+    os.makedirs(os.path.dirname(manifest_w), exist_ok=True)
+    with open(manifest_w, "w", encoding="utf-8") as wf:
+        json.dump({"version": 1, "item_count": len(results), "items": results}, wf, indent=2)
+    print(f"[WoodenWeapons] Wrote manifest ({len(results)} items) -> {manifest_w}")
+    return results
+
 
 def get_50_item_specs() -> list:
     specs = [
@@ -2281,6 +3735,14 @@ def get_50_item_specs() -> list:
          "rel_dir": "assets/characters/garments/layer6_hats", "socket_id": "headpiece", "builder": build_hat_08b_rebel_buckle_cadet_cap,
          "hat_crown_compress": 0.72, "hat_brim_y": 0.112, "wind_flutter_strength": 0.55,
          "default_palette": ["#222026", "#8C1E32", "#D4D8E0"]},
+        {"id": "hat_09a_french_ribbon_beret", "display_name": "French Ribbon Beret", "slot": "HAT", "sort_order": 110,
+         "rel_dir": "assets/characters/garments/layer6_hats", "socket_id": "headpiece", "builder": build_hat_09a_french_ribbon_beret,
+         "hat_crown_compress": 0.55, "hat_brim_y": 0.118, "wind_flutter_strength": 0.60,
+         "default_palette": ["#C81D4E", "#FAF5F8", "#F2C94C"]},
+        {"id": "hat_09b_catear_velvet_headband", "display_name": "Cat-Ear Velvet Headband", "slot": "HAT", "sort_order": 120,
+         "rel_dir": "assets/characters/garments/layer6_hats", "socket_id": "headpiece", "builder": build_hat_09b_catear_velvet_headband,
+         "hat_crown_compress": 0.0, "hat_brim_y": 0.155, "wind_flutter_strength": 0.35,
+         "default_palette": ["#221B28", "#F4A6C1", "#F2C94C"]},
 
         # --- Crowns & Tiaras (8) ---
         {"id": "crown_01a_sovereign_imperial", "display_name": "Sovereign Imperial Crown", "slot": "CROWN", "sort_order": 10,
@@ -2333,6 +3795,9 @@ def get_50_item_specs() -> list:
         {"id": "eyewear_04b_rose_heart_shades", "display_name": "Rose Heart Shades", "slot": "EYEWEAR", "sort_order": 80,
          "rel_dir": "assets/characters/accessories/eyewear", "socket_id": "eyewear_eyes", "builder": build_eyewear_04b_rose_heart_shades,
          "default_palette": ["#E8C26A", "#E85888", "#FAF5F0"]},
+        {"id": "eyewear_05a_cateye_idol_sunglasses", "display_name": "Cat-Eye Idol Sunglasses", "slot": "EYEWEAR", "sort_order": 90,
+         "rel_dir": "assets/characters/accessories/eyewear", "socket_id": "eyewear_eyes", "builder": build_eyewear_05a_cateye_idol_sunglasses,
+         "default_palette": ["#FFF5F8", "#E84A7F", "#F2C94C"]},
 
         # --- Earrings (8, bilateral) ---
         {"id": "earring_01a_bow_pearl_teardrop", "display_name": "Bow Pearl Teardrop", "slot": "EARRINGS", "sort_order": 10,
@@ -2360,6 +3825,13 @@ def get_50_item_specs() -> list:
         {"id": "earring_04b_heraldic_enamel_huggie", "display_name": "Heraldic Enamel Huggie", "slot": "EARRINGS", "sort_order": 80,
          "rel_dir": "assets/characters/accessories/earrings", "socket_id": "earring_r", "bilateral": True,
          "builder": build_earring_04b_heraldic_enamel_huggie, "default_palette": ["#E5BE5A", "#223678", "#F6DA84"]},
+        {"id": "earring_05a_classic_gem_studs", "display_name": "Classic Gem Studs", "slot": "EARRINGS", "sort_order": 90,
+         "rel_dir": "assets/characters/accessories/earrings", "socket_id": "earring_r", "bilateral": True,
+         "builder": build_earring_05a_classic_gem_studs, "default_palette": ["#E8C460", "#E6F4FF", "#FFFFFF"]},
+        {"id": "earring_05b_classic_big_hoops", "display_name": "Classic Big Hoops", "slot": "EARRINGS", "sort_order": 100,
+         "rel_dir": "assets/characters/accessories/earrings", "socket_id": "earring_r", "bilateral": True,
+         "builder": build_earring_05b_classic_big_hoops, "wind_flutter_strength": 0.25,
+         "default_palette": ["#EAC460", "#FAF6FF", "#FFF2B2"]},
 
         # --- Bracelets (8, bilateral) ---
         {"id": "bracelet_01a_triple_gold_bangles", "display_name": "Triple Gold Bangles", "slot": "BRACELETS", "sort_order": 10,
@@ -2414,6 +3886,32 @@ def get_50_item_specs() -> list:
         {"id": "ring_04b_celestial_moon_star_bands", "display_name": "Celestial Moon Star Bands", "slot": "RINGS", "sort_order": 80,
          "rel_dir": "assets/characters/accessories/rings", "socket_id": "ring_r", "bilateral": True,
          "builder": build_ring_04b_celestial_moon_star_bands, "default_palette": ["#E6C05C", "#DCE4F2", "#FFF2B2"]},
+
+        # --- Necklaces & Chokers (6, NEW NECKLACE Slot) ---
+        {"id": "neck_01a_teardrop_gem_pendant", "display_name": "Royal Teardrop Gem Pendant", "slot": "NECKLACE", "sort_order": 10,
+         "rel_dir": "assets/characters/accessories/necklaces", "socket_id": "neck_pendant",
+         "builder": build_neck_01a_teardrop_gem_pendant, "wind_flutter_strength": 0.22,
+         "default_palette": ["#EAC460", "#D01C42", "#F4FAFF"]},
+        {"id": "neck_01b_triplestrand_pearl_choker", "display_name": "Triple-Strand Pearl Choker", "slot": "NECKLACE", "sort_order": 20,
+         "rel_dir": "assets/characters/accessories/necklaces", "socket_id": "neck_choker",
+         "builder": build_neck_01b_triplestrand_pearl_choker,
+         "default_palette": ["#FAF6F0", "#2258C8", "#EAC460"]},
+        {"id": "neck_02a_velvet_cameo_choker", "display_name": "Velvet Cameo Ribbon Choker", "slot": "NECKLACE", "sort_order": 30,
+         "rel_dir": "assets/characters/accessories/necklaces", "socket_id": "neck_choker",
+         "builder": build_neck_02a_velvet_cameo_choker, "wind_flutter_strength": 0.20,
+         "default_palette": ["#241829", "#C82048", "#EAC460"]},
+        {"id": "neck_02b_layered_sunburst_chains", "display_name": "Layered Sunburst Gold Chains", "slot": "NECKLACE", "sort_order": 40,
+         "rel_dir": "assets/characters/accessories/necklaces", "socket_id": "neck_pendant",
+         "builder": build_neck_02b_layered_sunburst_chains, "wind_flutter_strength": 0.25,
+         "default_palette": ["#EAC460", "#FFF2B2", "#F6D878"]},
+        {"id": "neck_03a_winged_heart_choker", "display_name": "Winged Heart Collar Choker", "slot": "NECKLACE", "sort_order": 50,
+         "rel_dir": "assets/characters/accessories/necklaces", "socket_id": "neck_choker",
+         "builder": build_neck_03a_winged_heart_choker,
+         "default_palette": ["#FCE4EC", "#E62E5C", "#EAC460"]},
+        {"id": "neck_03b_diamond_riviere_necklace", "display_name": "Diamond Rivière Necklace", "slot": "NECKLACE", "sort_order": 60,
+         "rel_dir": "assets/characters/accessories/necklaces", "socket_id": "neck_pendant",
+         "builder": build_neck_03b_diamond_riviere_necklace, "wind_flutter_strength": 0.20,
+         "default_palette": ["#E2E8F4", "#F4FAFF", "#AEE4FF"]},
     ]
     return specs
 
@@ -2430,6 +3928,14 @@ def main():
     socket_json_path = os.path.join(project_root, "assets", "characters", "princess_base", "socket_transforms.json")
     bvh, center, _, landmarks = extract_landmarks_and_bake_sockets(cage_blend, socket_json_path)
 
+    if args.build_wooden_weapons:
+        w_res = build_and_export_wooden_weapons(project_root)
+        sha_after_w = sha256_file(base_glb) if os.path.exists(base_glb) else ""
+        assert sha_before == sha_after_w, f"base_princess.glb SHA-256 CHANGED! {sha_before} != {sha_after_w}"
+        print(f"[WoodenWeapons] ALL {len(w_res)} WOODEN WEAPONS & ARMORY RACK PASS! base_princess.glb SHA-256 unchanged: {sha_after_w}")
+        if not args.build_all:
+            return
+
     if args.bake_only and not args.build_all:
         print("[Sockets] --bake-only complete.")
         return
@@ -2438,34 +3944,46 @@ def main():
         print("Pass --build-all (or --bake-only) to execute.")
         return
 
-    specs = get_50_item_specs()
+    all_specs = get_50_item_specs()
+    specs = all_specs
     if args.filter:
-        specs = [s for s in specs if args.filter in s["id"]]
+        tokens = [t.strip() for t in args.filter.split(",") if t.strip()]
+        specs = [s for s in all_specs if any(tok in s["id"] for tok in tokens)]
 
     results = []
     for sp in specs:
         results.append(build_and_export_item(sp, bvh, center, landmarks, project_root))
 
-    if not args.filter:
-        assert len(results) == 50, f"Expected 50 socket items, built {len(results)}"
-        manifest_path = os.path.join(project_root, "data", "accessories", "manifest_socket_items.json")
+    manifest_path = os.path.join(project_root, "data", "accessories", "manifest_socket_items.json")
+    if not args.filter or args.merge_manifest:
+        final_results = list(results)
+        if args.filter and args.merge_manifest and os.path.isfile(manifest_path):
+            with open(manifest_path, "r", encoding="utf-8") as ef:
+                existing = json.load(ef)
+            by_id = {it["id"]: it for it in existing.get("items", []) if isinstance(it, dict) and "id" in it}
+            for it in results:
+                by_id[it["id"]] = it
+            spec_order = [s["id"] for s in all_specs]
+            final_results = [by_id[sid] for sid in spec_order if sid in by_id]
+        if not args.filter:
+            assert len(final_results) == len(all_specs), f"Expected {len(all_specs)} socket items, built {len(final_results)}"
         os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
         slot_counts = {}
-        for r in results:
+        for r in final_results:
             slot_counts[r["slot"]] = slot_counts.get(r["slot"], 0) + 1
         manifest = {
             "version": 1,
-            "item_count": len(results),
+            "item_count": len(final_results),
             "slot_counts": slot_counts,
             "socket_transforms_path": "res://assets/characters/princess_base/socket_transforms.json",
             "max_hat_tris": HAT_MAX_TRIS,
             "max_accessory_tris": ACC_MAX_TRIS,
             "max_dynamic_bones": MAX_DYN_BONES,
-            "items": results,
+            "items": final_results,
         }
         with open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
-        print(f"[Sockets] Wrote manifest ({len(results)} items) -> {manifest_path}")
+        print(f"[Sockets] Wrote manifest ({len(final_results)} items) -> {manifest_path}")
 
     sha_after = sha256_file(base_glb) if os.path.exists(base_glb) else ""
     assert sha_before == sha_after, f"base_princess.glb SHA-256 CHANGED! {sha_before} != {sha_after}"

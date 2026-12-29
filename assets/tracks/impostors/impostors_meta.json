@@ -1,0 +1,37 @@
+{
+	"assets": {
+		"ghibli_oak": {
+			"albedo": "res://assets/tracks/impostors/imp_ghibli_oak_albedo.png",
+			"center": [
+				0.0022,
+				3.8939,
+				0.0098
+			],
+			"normal": "res://assets/tracks/impostors/imp_ghibli_oak_normal.png",
+			"radius": 6.3753
+		},
+		"ghibli_shrub": {
+			"albedo": "res://assets/tracks/impostors/imp_ghibli_shrub_albedo.png",
+			"center": [
+				0.0015,
+				1.0531,
+				0.0067
+			],
+			"normal": "res://assets/tracks/impostors/imp_ghibli_shrub_normal.png",
+			"radius": 3.5326
+		},
+		"sakura_tree": {
+			"albedo": "res://assets/tracks/impostors/imp_sakura_tree_albedo.png",
+			"center": [
+				0.2343,
+				5.032,
+				0.0173
+			],
+			"normal": "res://assets/tracks/impostors/imp_sakura_tree_normal.png",
+			"radius": 10.0667
+		}
+	},
+	"atlas_px": 2048,
+	"cell_px": 256,
+	"grid_n": 8
+}

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/royal_proving_grounds.gd" id="1_proving_grounds_script"]
+
+[node name="RoyalProvingGrounds" type="Node3D"]
+script = ExtResource("1_proving_grounds_script")

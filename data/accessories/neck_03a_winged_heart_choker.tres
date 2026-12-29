@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_fl0jd"]
+
+[resource]
+script = ExtResource("1_fl0jd")
+id = &"neck_03a_winged_heart_choker"
+display_name = "Winged Heart Collar Choker"
+slot = 13
+sort_order = 50
+scene_path = "res://assets/characters/accessories/necklaces/neck_03a_winged_heart_choker.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/neck_03a_winged_heart_choker.png"
+socket_id = &"neck_choker"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.9882353, 0.89411765, 0.9254902, 1, 0.9019608, 0.18039216, 0.36078432, 1, 0.91764706, 0.76862746, 0.3764706, 1)

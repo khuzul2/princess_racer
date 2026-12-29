@@ -9,20 +9,23 @@ uniform bool use_vertex_color_normal = true;
 uniform float min_distance_scale : hint_range(0.2, 2.0, 0.05) = 0.65;
 uniform float max_distance_scale : hint_range(0.5, 4.0, 0.05) = 2.0;
 
-// Optional 7-zone body occlusion culling to match base pass
+// Optional 7-zone body occlusion culling & V12 solid sub-garment micro-shrink to match base pass
 uniform bool use_body_zone_mask = false;
 uniform sampler2D body_zones_tex : filter_nearest, repeat_disable, hint_default_black;
 uniform int hidden_body_zones : hint_range(0, 127, 1) = 0;
+uniform int body_shrink_zones : hint_range(0, 127, 1) = 0;
 
 // Matching 1.2 mm undergarment thickness offset
 uniform bool use_undergarments = false;
 uniform sampler2D under_tops_atlas : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform sampler2D under_bottoms_atlas : filter_linear_mipmap, repeat_disable, hint_default_black;
-uniform int under_top_style : hint_range(-1, 7, 1) = 0;
-uniform int under_bottom_style : hint_range(-1, 7, 1) = 0;
+uniform sampler2D under_bikini_atlas : filter_linear_mipmap, repeat_disable, hint_default_black;
+uniform int under_top_style : hint_range(-1, 8, 1) = 0;
+uniform int under_bottom_style : hint_range(-1, 8, 1) = 0;
 
 // Milestone 2: Matching GPU Aerodynamic Wind, Jump Billow & Hair-Under-Hat Crown Clamp
 uniform bool is_hair = false;
+uniform bool use_seamfree_fur_detail = false;
 uniform bool is_sheer_fabric = false;
 uniform float sheer_opacity : hint_range(0.05, 1.0, 0.01) = 0.58;
 uniform float wind_flutter_strength : hint_range(0.0, 2.0, 0.01) = 0.0;
@@ -30,6 +33,7 @@ uniform float material_flutter_scale : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform int garment_layer_tier : hint_range(0, 5, 1) = 0;
 uniform vec4 occluded_mid_top_profile = vec4(0.0, 0.0, 0.0, 0.0);
 uniform float occluded_mid_top_cup_arch = 0.0;
+uniform float occluded_bottom_max_y = -1.0;
 uniform bool invert_flutter_v = false;
 uniform vec3 aero_wind_local = vec3(0.0, 0.0, 0.0);
 uniform float aero_jump_billow : hint_range(-1.0, 2.0, 0.01) = 0.0;
@@ -73,6 +77,11 @@ vec2 atlas_tile_uv(vec2 base_uv, int idx) {
 	float col_f = float(ci % 4);
 	float row_f = float(ci / 4);
 	return vec2(col_f * 0.25, row_f * 0.5) + clamp(base_uv, vec2(0.001), vec2(0.999)) * vec2(0.25, 0.5);
+}
+
+vec2 bikini_tile_uv(vec2 base_uv, int half_idx) {
+	float h_f = float(clamp(half_idx, 0, 1));
+	return vec2(h_f * 0.5, 0.0) + clamp(base_uv, vec2(0.001), vec2(0.999)) * vec2(0.5, 1.0);
 }
 
 bool is_zone_hidden_at(vec2 uv) {
@@ -140,12 +149,13 @@ vec3 _push_out_capsule(vec3 wp, vec3 ca, vec3 cb, float rad) {
 	float t = (ab2 > 1e-6) ? clamp(dot(wp - ca, ab) / ab2, 0.0, 1.0) : 0.0;
 	vec3 cl = ca + ab * t;
 	vec3 d = wp - cl;
-	float under_w = smoothstep(0.08, -0.18, d.y) * (1.0 - smoothstep(rad * 0.35, rad * 0.95, abs(d.x)));
-	d.y += under_w * 0.20;
 	float dist = length(d);
 	if (dist < rad) {
-		vec3 nrm = (dist > 1e-5) ? (d / dist) : vec3(0.0, 1.0, 0.0);
-		return cl + nrm * rad;
+		float pen = 1.0 - (dist / max(rad, 1e-4));
+		vec3 d_biased = vec3(d.x, d.y + pen * rad * 0.45, d.z);
+		float bl = length(d_biased);
+		vec3 nrm = (bl > 1e-5) ? (d_biased / bl) : vec3(0.0, 1.0, 0.0);
+		return mix(wp, cl + nrm * rad, smoothstep(0.0, 0.18, pen));
 	}
 	return wp;
 }
@@ -186,12 +196,28 @@ void vertex() {
 		vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float cam_dist = distance(CAMERA_POSITION_WORLD, world_pos);
 		float dist_scale = clamp(cam_dist * 0.45, min_distance_scale, max_distance_scale);
-		float mode_width_mult = (g_anime_outline_mode == 3) ? 1.32 : ((g_anime_outline_mode == 2) ? 1.12 : 1.0);
+		// Style 0 + Mode 1 (Iro-Trace): Whisper-delicate Infinity Nikki couture edge trace (zero thick black cartoon marker outlines on horses/characters!)
+		float nikki_trace_scale = (g_anime_shader_style == 0 && g_anime_outline_mode == 1) ? 0.36 : 1.0;
+		float mode_width_mult = (g_anime_outline_mode == 3) ? 1.32 : ((g_anime_outline_mode == 2) ? 1.12 : nikki_trace_scale);
 		float thickness = outline_width * COLOR.a * dist_scale * clamp(g_anime_outline_strength, 0.0, 1.6) * mode_width_mult;
 
+		if (use_body_zone_mask && body_shrink_zones > 0) {
+			int z_vo = int(round(textureLod(body_zones_tex, UV, 0.0).r * 255.0 / 32.0));
+			if (z_vo >= 1 && z_vo <= 6 && ((body_shrink_zones >> (z_vo - 1)) & 1) == 1) {
+				float neck_gate_o = 1.0 - smoothstep(1.29, 1.36, v_local_pos.y);
+				float armpit_band_o = smoothstep(1.08, 1.16, v_local_pos.y) * (1.0 - smoothstep(1.32, 1.38, v_local_pos.y));
+				float armpit_lat_o = smoothstep(0.088, 0.142, abs(v_local_pos.x));
+				float armpit_safe_o = 1.0 - 0.85 * armpit_band_o * armpit_lat_o;
+				VERTEX -= NORMAL * (0.0030 * neck_gate_o * armpit_safe_o);
+			}
+		}
 		if (use_undergarments) {
-			float bot_a = (under_bottom_style >= 0) ? textureLod(under_bottoms_atlas, atlas_tile_uv(UV, under_bottom_style), 0.0).a : 0.0;
-			float top_a = (under_top_style >= 0) ? textureLod(under_tops_atlas, atlas_tile_uv(UV, under_top_style), 0.0).a : 0.0;
+			float bot_a = (under_bottom_style == 8)
+				? textureLod(under_bikini_atlas, bikini_tile_uv(UV, 1), 0.0).a
+				: ((under_bottom_style >= 0) ? textureLod(under_bottoms_atlas, atlas_tile_uv(UV, under_bottom_style), 0.0).a : 0.0);
+			float top_a = (under_top_style == 8)
+				? textureLod(under_bikini_atlas, bikini_tile_uv(UV, 0), 0.0).a
+				: ((under_top_style >= 0) ? textureLod(under_tops_atlas, atlas_tile_uv(UV, under_top_style), 0.0).a : 0.0);
 			VERTEX += NORMAL * (clamp(max(bot_a, top_a), 0.0, 1.0) * 0.0012);
 		}
 		if (is_hair && hat_crown_compress > 0.001) {
@@ -288,17 +314,68 @@ void vertex() {
 			}
 			VERTEX = (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz;
 		}
-		if (is_hair && hair_wave_amp > 0.0001 && CUSTOM0.y > 0.001) {
+		if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 			float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
-			float hw_phi = CUSTOM0.x;
-			float hw_v = clamp(UV.y, 0.0, 1.0);
-			float hw_ph = hair_wave_k * hw_v - hair_wave_omega * hair_wave_time + hw_phi;
-			float hw_s1 = sin(hw_ph);
-			float hw_s2 = cos(hw_ph * 1.55 + hw_phi * 1.7);
 			float hw_wmag = length(hair_wind_local);
 			float hw_env = clamp(hw_wmag / 14.0, 0.0, 1.35) * hw_flex;
-			vec3 hw_lat = normalize(cross(NORMAL, vec3(0.0, 1.0, 0.0)) + vec3(0.0001, 0.0, 0.0));
-			VERTEX += (NORMAL * hw_s1 * 0.68 + hw_lat * hw_s2 * 0.58) * (hair_wave_amp * hw_env);
+			vec3 hw_disp = vec3(0.0);
+			if (use_seamfree_fur_detail) {
+				vec3 fur_rad = normalize(vec3(v_local_pos.x * 1.35, max(0.08, v_local_pos.y - 0.86) * 0.72, 0.0) + vec3(0.0001, 0.0001, 0.0));
+				vec3 fur_lat = normalize(vec3(-fur_rad.y * 0.45, fur_rad.x * 0.45, 0.85));
+				float ph1 = hair_wave_k * (v_local_pos.z * 1.30 - v_local_pos.y * 0.85) - hair_wave_omega * hair_wave_time + v_local_pos.x * 3.8;
+				float ph2 = hair_wave_k * (v_local_pos.y * 1.40 + v_local_pos.z * 0.70) - hair_wave_omega * 1.22 * hair_wave_time - v_local_pos.x * 4.6;
+				float tip_w = smoothstep(0.04, 0.78, hw_flex);
+				hw_disp = (fur_rad * (0.24 + 0.76 * sin(ph1)) * 0.70 + vec3(0.0, sin(ph2), 0.0) * 0.78 + fur_lat * cos(ph2) * 0.50) * (min(hair_wave_amp, 0.042) * clamp(hw_wmag / 12.0, 0.0, 1.35) * tip_w);
+				if (hw_wmag > 0.05) {
+					vec3 hw_wdir = hair_wind_local / max(hw_wmag, 0.001);
+					vec3 fur_bend = hw_wdir * (clamp(hw_wmag / 19.0, 0.0, 1.25) * 0.024 * tip_w);
+					float in_r = dot(fur_bend, fur_rad);
+					if (in_r < 0.0) {
+						fur_bend -= fur_rad * in_r;
+					}
+					fur_bend += fur_rad * (clamp(hw_wmag / 20.0, 0.0, 1.0) * 0.010 * tip_w);
+					hw_disp += fur_bend;
+				}
+				if (abs(aero_jump_billow) > 0.001) {
+					float jb = clamp(aero_jump_billow, -1.05, 1.40);
+					float tier_lag = clamp((1.30 - v_local_pos.y) / 0.85, 0.0, 1.0);
+					float cascade = (hair_wave_time > 0.0001) ? (0.38 * sin(hair_wave_omega * hair_wave_time - tier_lag * 2.15) * abs(jb)) : 0.0;
+					float jb_eff = jb + cascade;
+					vec3 out_lift = (jb_eff >= 0.0)
+						? (fur_rad * 0.024 + vec3(0.0, 0.038, 0.0)) * jb_eff
+						: (fur_rad * 0.006 + vec3(0.0, 0.032, 0.012)) * jb_eff;
+					hw_disp += out_lift * tip_w;
+				}
+				float is_clump = clamp(CUSTOM0.w, 0.0, 1.0);
+				if (is_clump > 0.5) {
+					float cl_phi = CUSTOM0.x;
+					float act_cl = clamp(hw_wmag / 10.5 + abs(aero_jump_billow) * 0.92, 0.0, 1.40);
+					float cl_s1 = sin(hair_wave_omega * hair_wave_time - cl_phi);
+					float cl_s2 = cos(hair_wave_omega * 2.0 * hair_wave_time - cl_phi * 1.37);
+					vec3 peel_dir = normalize(fur_rad * 0.84 + vec3(0.0, 0.42, 0.0));
+					vec3 clump_peel = peel_dir * ((0.012 + 0.024 * max(0.0, cl_s1)) * act_cl);
+					vec3 clump_whip = (fur_rad * (cl_s1 * 0.014) + vec3(0.0, cl_s1 * 0.026, 0.0) + fur_lat * (cl_s2 * 0.016)) * act_cl;
+					hw_disp += (clump_peel + clump_whip) * tip_w;
+				}
+				float rad_proj = dot(hw_disp, fur_rad);
+				if (rad_proj < -0.0020 * tip_w) {
+					hw_disp -= fur_rad * (rad_proj + 0.0020 * tip_w);
+				}
+				float max_d = 0.064;
+				float d_len = length(hw_disp);
+				if (d_len > max_d) {
+					hw_disp *= (max_d / d_len);
+				}
+			} else {
+				float hw_phi = CUSTOM0.x;
+				float hw_v = clamp(UV.y, 0.0, 1.0);
+				float hw_ph = hair_wave_k * hw_v - hair_wave_omega * hair_wave_time + hw_phi;
+				float hw_s1 = sin(hw_ph);
+				float hw_s2 = cos(hw_ph * 1.55 + hw_phi * 1.7);
+				vec3 hw_lat = normalize(cross(NORMAL, vec3(0.0, 1.0, 0.0)) + vec3(0.0001, 0.0, 0.0));
+				hw_disp = (NORMAL * hw_s1 * 0.68 + hw_lat * hw_s2 * 0.58) * (hair_wave_amp * hw_env);
+			}
+			VERTEX += hw_disp;
 		}
 		VERTEX += smooth_n * thickness;
 	}
@@ -313,6 +390,9 @@ void fragment() {
 		if (ign > sheer_opacity * 0.75) {
 			discard;
 		}
+	}
+	if (occluded_bottom_max_y > 0.0 && v_local_pos.y < occluded_bottom_max_y) {
+		discard;
 	}
 	if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
 		float h_sc_occ = clamp(occluded_mid_top_profile.z / 1.116, 0.85, 1.16);
@@ -339,7 +419,10 @@ void fragment() {
 		}
 	}
 	vec3 out_ink = outline_color.rgb;
-	if (g_anime_outline_mode == 2) {
+	if (g_anime_shader_style == 0 && g_anime_outline_mode == 1) {
+		// Soft warm rosewood-sepia couture dye trace instead of dark black marker line
+		out_ink = mix(outline_color.rgb * 1.45 + vec3(0.14, 0.10, 0.12), vec3(0.38, 0.28, 0.30), 0.35);
+	} else if (g_anime_outline_mode == 2) {
 		// Mode 2: Classic Dark Genga Ink (crisp warm espresso-charcoal cel animation ink)
 		out_ink = mix(outline_color.rgb * 0.36, vec3(0.062, 0.040, 0.052), 0.78);
 	} else if (g_anime_outline_mode == 3) {

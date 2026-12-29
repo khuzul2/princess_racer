@@ -118,6 +118,15 @@ func render_garment_sticker_image(
 	var sc_idx: int = int(style_override.get("scale", 1))
 	var pat_sc_f: float = 0.72 if sc_idx <= 0 else (1.42 if sc_idx >= 2 else 1.0)
 	var spk_on: bool = bool(style_override.get("sparkle", false))
+	var jmats_ov: Vector3i = PrincessProfile.resolve_default_jewel_mats(gd)
+	var raw_jm_ov: Variant = style_override.get("jewel_mats", null)
+	if raw_jm_ov is Array and (raw_jm_ov as Array).size() >= 3:
+		var rja_ov: Array = raw_jm_ov as Array
+		jmats_ov = Vector3i(
+			clampi(int(rja_ov[0]), 0, 4) if int(rja_ov[0]) >= 0 else jmats_ov.x,
+			clampi(int(rja_ov[1]), 0, 4) if int(rja_ov[1]) >= 0 else jmats_ov.y,
+			clampi(int(rja_ov[2]), 0, 4) if int(rja_ov[2]) >= 0 else jmats_ov.z
+		)
 
 	for ch_old: Node in _socket_pedestal.get_children():
 		_socket_pedestal.remove_child(ch_old)
@@ -133,12 +142,15 @@ func render_garment_sticker_image(
 		var instances: Array[Node3D] = []
 		var inst_a: Node3D = packed_s.instantiate() as Node3D
 		if inst_a != null:
+			if gd.slot == GarmentData.GarmentSlot.EARRINGS:
+				inst_a.rotation_degrees.y = 58.0
 			_socket_pedestal.add_child(inst_a)
 			instances.append(inst_a)
 		if gd.slot == GarmentData.GarmentSlot.EARRINGS and inst_a != null:
 			var inst_b: Node3D = packed_s.instantiate() as Node3D
 			if inst_b != null:
-				inst_b.scale.x = -1.0
+				PrincessCharacter.apply_positive_winding_mirror_to_node(inst_b)
+				inst_b.rotation_degrees.y = -58.0
 				_socket_pedestal.add_child(inst_b)
 				instances.append(inst_b)
 
@@ -169,7 +181,7 @@ func render_garment_sticker_image(
 								gd, pal, mnm.contains("metal"), mnm.contains("sheer"),
 								0.42, Color(1.0, 0.94, 0.84, 1.0), 0.60, Color(0.76, 0.64, 0.82, 1.0),
 								0.0, 0.0, false, Color(0.95, 0.96, 1.0, 1.0), Color(0.86, 0.76, 0.72, 1.0),
-								mixed_s, ov_fab, ov_pat, pat_sc_f, spk_on
+								mixed_s, ov_fab, ov_pat, pat_sc_f, spk_on, jmats_ov
 							)
 							smat.set_shader_parameter("cel_softness", 0.016)
 							if smat.next_pass is ShaderMaterial:
@@ -206,7 +218,18 @@ func render_garment_sticker_image(
 		var s_center: Vector3 = s_bounds.get_center() if has_sb else Vector3.ZERO
 		var s_max: float = maxf(s_bounds.size.x, maxf(s_bounds.size.y, maxf(s_bounds.size.z, 0.025))) if has_sb else 0.15
 		var s_dist: float = (s_max * 0.68) / tan(deg_to_rad(_cam.fov * 0.5))
-		var s_pitch: float = deg_to_rad(16.0 if gd.slot != GarmentData.GarmentSlot.EYEWEAR else 10.0)
+		var s_pitch: float = deg_to_rad(
+			24.0 if (gd.slot == GarmentData.GarmentSlot.BRACELETS or gd.slot == GarmentData.GarmentSlot.RINGS or gd.slot == GarmentData.GarmentSlot.NECKLACE)
+			else (10.0 if gd.slot == GarmentData.GarmentSlot.EYEWEAR else 16.0)
+		)
+		if gd.slot == GarmentData.GarmentSlot.BRACELETS or gd.slot == GarmentData.GarmentSlot.RINGS:
+			# Tilt bracelets & rings gently so their dorsal gemstones/brooches (-Z_mesh) face the showcase camera!
+			for s_inst: Node3D in instances:
+				s_inst.rotation_degrees.x = 22.0
+		elif gd.slot == GarmentData.GarmentSlot.NECKLACE:
+			# Tilt necklaces & chokers so both the full collar loop and front pendant/cameo gleam toward the camera!
+			for s_inst_n: Node3D in instances:
+				s_inst_n.rotation_degrees.x = 18.0
 		_cam.look_at_from_position(s_center + Vector3(0.0, sin(s_pitch) * s_dist, cos(s_pitch) * s_dist), s_center, Vector3.UP)
 	else:
 		_socket_pedestal.visible = false
@@ -407,14 +430,56 @@ static func post_process_anime_sticker(raw_512: Image) -> Image:
 	return canvas
 
 
-## Generates 14 crisp supersampled 128x128 Champagne-Gold Heraldic Outfit-Slot Silhouette PNGs
-## (matching Option C's top 2x7 Outfit Slot selector tiles when empty).
+## Renders a 256x256 4x MSAA 3D Base Lingerie portrait card (e.g. under_top_8.png / under_bot_8.png).
+func render_lingerie_portrait_card(is_top: bool, style_idx: int) -> Image:
+	ensure_rig_ready()
+	_socket_pedestal.visible = false
+	_princess.visible = true
+
+	var prof: PrincessProfile = PrincessProfile.new()
+	prof.hair_scalp_id = &"scalp_wavy"
+	prof.hair_bangs_id = &"bangs_wavy"
+	prof.hair_back_id = &"back_wavy"
+	for sk_clr: String in GarmentData.SLOT_KEYS:
+		prof.set_equipped_item(sk_clr, &"")
+	prof.under_top_style = style_idx if is_top else -1
+	prof.under_bottom_style = -1 if is_top else style_idx
+	prof.under_top_primary = Color(0.98, 0.80, 0.86, 1.0)
+	prof.under_top_trim = Color(0.86, 0.28, 0.48, 1.0)
+	prof.under_bottom_primary = Color(0.98, 0.80, 0.86, 1.0)
+	prof.under_bottom_trim = Color(0.86, 0.28, 0.48, 1.0)
+	_princess.apply_profile(prof, true)
+	_princess.set_hidden_body_zones(0)
+	for mi_vis: MeshInstance3D in _princess.appearance.get_mesh_instances():
+		mi_vis.visible = true
+	_princess.rotation_degrees = Vector3(0.0, 194.0, 0.0)
+	await get_tree().process_frame
+
+	var center: Vector3 = Vector3(0.0, 1.24 if is_top else 0.84, 0.0)
+	var dist: float = 0.84 if is_top else 0.88
+	var pitch: float = deg_to_rad(8.0)
+	_cam.look_at_from_position(center + Vector3(0.0, sin(pitch) * dist, cos(pitch) * dist), center, Vector3.UP)
+
+	_bake_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var raw_512: Image = _bake_vp.get_texture().get_image()
+	_princess.visible = false
+	if raw_512 == null or raw_512.is_empty():
+		return Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	raw_512.convert(Image.FORMAT_RGBA8)
+	raw_512.resize(256, 256, Image.INTERPOLATE_LANCZOS)
+	return raw_512
+
+
+## Generates 15 crisp supersampled 128x128 Champagne-Gold Heraldic Outfit-Slot Silhouette PNGs
+## (matching Option C's top 5x3 Outfit Slot selector tiles when empty).
 static func bake_all_14_slot_silhouette_icons() -> int:
 	var abs_dir: String = ProjectSettings.globalize_path(SLOTS_ART_DIR)
 	DirAccess.make_dir_recursive_absolute(abs_dir)
 	var keys: PackedStringArray = PackedStringArray([
 		"OUTER_COAT", "MID_TOP", "INNER_TOP", "BOTTOM", "LEGWEAR", "SHOES", "GLOVES",
-		"CROWN", "HAT", "__BASE__", "EYEWEAR", "EARRINGS", "BRACELETS", "RINGS",
+		"CROWN", "HAT", "__BASE__", "EYEWEAR", "EARRINGS", "NECKLACE", "BRACELETS", "RINGS",
 	])
 	var count: int = 0
 	for sk: String in keys:
@@ -513,6 +578,13 @@ static func _eval_slot_sdf(p: Vector2, slot_key: String) -> float:
 			var drop_p: Vector2 = sp - Vector2(0.30, 0.20)
 			var pearl: float = Vector2(drop_p.x * 1.25, drop_p.y * 0.85).length() - 0.22
 			d = minf(minf(stud, link), pearl)
+		"NECKLACE":
+			var chain_c: Vector2 = Vector2(p.x * 0.86, (p.y + 0.34) * 1.05)
+			var chain_ring: float = maxf(absf(chain_c.length() - 0.48) - 0.044, -p.y - 0.38)
+			var bail: float = _sd_segment(p, Vector2(0.0, 0.13), Vector2(0.0, 0.26)) - 0.032
+			var gem_p: Vector2 = p - Vector2(0.0, 0.44)
+			var teardrop: float = Vector2(gem_p.x * 1.32, gem_p.y * (1.18 if gem_p.y < 0.0 else 0.92)).length() - 0.19
+			d = minf(minf(chain_ring, bail), teardrop)
 		"BRACELETS":
 			var ring_o: float = absf((p - Vector2(0.0, 0.04)).length() - 0.44) - 0.10
 			var opening: float = _sd_box(p - Vector2(0.0, 0.48), Vector2(0.16, 0.14))

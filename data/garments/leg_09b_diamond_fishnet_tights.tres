@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_n0bmk"]
+
+[resource]
+script = ExtResource("1_n0bmk")
+id = &"leg_09b_diamond_fishnet_tights"
+display_name = "Diamond Fishnet Tights"
+slot = 4
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_09b_diamond_fishnet_tights.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_09b_diamond_fishnet_tights.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+is_sheer = true
+pattern_id = 4
+default_palette = PackedColorArray(0.10980392, 0.08627451, 0.13333334, 1, 0.21960784, 0.15686275, 0.26666668, 1, 0.9019608, 0.75686276, 0.3529412, 1)

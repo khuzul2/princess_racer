@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_nw5qa"]
+
+[resource]
+script = ExtResource("1_nw5qa")
+id = &"hat_09b_catear_velvet_headband"
+display_name = "Cat-Ear Velvet Headband"
+slot = 7
+sort_order = 120
+scene_path = "res://assets/characters/garments/layer6_hats/hat_09b_catear_velvet_headband.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_09b_catear_velvet_headband.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.155
+use_matcap = true
+wind_flutter_strength = 0.35
+default_palette = PackedColorArray(0.13333334, 0.105882354, 0.15686275, 1, 0.95686275, 0.6509804, 0.75686276, 1, 0.9490196, 0.7882353, 0.29803923, 1)

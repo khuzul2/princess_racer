@@ -5,6 +5,9 @@ const COLOR_KEYS: PackedStringArray = [
 	"body_primary",
 	"body_secondary",
 	"body_trim",
+	"muzzle_color",
+	"paw_tips_color",
+	"fur_collar_color",
 	"pattern_color",
 	"mane_root",
 	"mane_tip",
@@ -24,9 +27,18 @@ const FALLBACK_CONFIG: Dictionary = {
 	"body_primary": Color(0.88, 0.80, 0.72, 1.0),
 	"body_secondary": Color(0.96, 0.93, 0.88, 1.0),
 	"body_trim": Color(0.76, 0.62, 0.48, 1.0),
+	"muzzle_color": Color(0.94, 0.88, 0.82, 1.0),
+	"paw_tips_color": Color(0.28, 0.20, 0.18, 1.0),
+	"fur_collar_color": Color(0.96, 0.92, 0.86, 1.0),
+	"surface_texture": 1,
+	"wing_surface_texture": -1,
+	"texture_relief": 0.68,
 	"pattern_style": 0,
 	"pattern_color": Color(0.98, 0.96, 0.92, 1.0),
 	"pattern_intensity": 0.0,
+	"pattern_scale": 1.0,
+	"wing_pattern_enabled": true,
+	"stocking_height": 0.35,
 	"mane_root": Color(0.28, 0.16, 0.12, 1.0),
 	"mane_tip": Color(0.68, 0.44, 0.24, 1.0),
 	"wing_primary": Color(0.96, 0.94, 0.92, 1.0),
@@ -166,11 +178,23 @@ static func _normalize_config(cfg: Dictionary) -> Dictionary:
 				out[ks] = Color.from_string(String(v), fallback_col)
 			else:
 				out[ks] = FALLBACK_CONFIG.get(ks, Color.WHITE)
+		elif ks == "surface_texture":
+			out[ks] = clampi(int(v), 0, 5)
+		elif ks == "wing_surface_texture":
+			out[ks] = clampi(int(v), -1, 5)
+		elif ks == "texture_relief":
+			out[ks] = clampf(float(v), 0.0, 1.0)
 		elif ks == "pattern_style":
-			out[ks] = clampi(int(v), 0, 3)
+			out[ks] = clampi(int(v), 0, 9)
 		elif ks == "iris_style":
 			out[ks] = clampi(int(v), 0, 5)
 		elif ks == "pattern_intensity":
+			out[ks] = clampf(float(v), 0.0, 1.0)
+		elif ks == "pattern_scale":
+			out[ks] = clampf(float(v), 0.6, 1.6)
+		elif ks == "wing_pattern_enabled":
+			out[ks] = bool(v)
+		elif ks == "stocking_height":
 			out[ks] = clampf(float(v), 0.0, 1.0)
 		elif ks == "show_tack":
 			out[ks] = bool(v)

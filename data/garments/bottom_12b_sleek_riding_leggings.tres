@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_11ak4"]
+
+[resource]
+script = ExtResource("1_11ak4")
+id = &"bottom_12b_sleek_riding_leggings"
+display_name = "Sleek Riding Leggings"
+slot = 3
+sort_order = 160
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_12b_sleek_riding_leggings.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_12b_sleek_riding_leggings.png"
+hidden_body_zones = 36
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 3
+tuck_lower_cuff = true
+default_palette = PackedColorArray(0.11764706, 0.105882354, 0.15686275, 1, 0.22745098, 0.19607843, 0.3019608, 1, 0.9019608, 0.75686276, 0.3529412, 1)

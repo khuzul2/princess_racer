@@ -21,6 +21,7 @@ GraphicsManager="*res://scripts/autoloads/graphics_manager.gd"
 SaveManager="*res://scripts/autoloads/save_manager.gd"
 WardrobeDB="*res://scripts/autoloads/wardrobe_db.gd"
 RaceDirector="*res://scripts/autoloads/race_director.gd"
+WindManager="*res://scripts/autoloads/wind_manager.gd"
 
 [display]
 
@@ -75,4 +76,16 @@ g_anime_outline_mode={
 g_anime_outline_strength={
 "type": "float",
 "value": 1.0
+}
+g_world_wind_vec={
+"type": "vec4",
+"value": Quaternion(0, 0, 0, 0)
+}
+g_world_wind_travel={
+"type": "vec4",
+"value": Quaternion(0, 0, 0, 0)
+}
+g_world_wind_gust={
+"type": "vec4",
+"value": Quaternion(0, 0, 0, 0)
 }

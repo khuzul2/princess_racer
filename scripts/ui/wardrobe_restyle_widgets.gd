@@ -53,6 +53,68 @@ const FUN_PATTERN_OPTIONS: Array[Dictionary] = [
 	{"id": 9, "label": "Stripes"},
 ]
 
+const ROYAL_JEWEL_THEMES: Array[Dictionary] = [
+	{
+		"name": "Ruby & Gold",
+		"short": "Ruby",
+		"colors": [Color(0.95, 0.77, 0.28, 1.0), Color(0.84, 0.10, 0.24, 1.0), Color(1.0, 0.94, 0.80, 1.0)],
+		"mats": [0, 1, 0],
+	},
+	{
+		"name": "Sapphire & Silver",
+		"short": "Sapphire",
+		"colors": [Color(0.84, 0.88, 0.95, 1.0), Color(0.12, 0.38, 0.92, 1.0), Color(0.94, 0.97, 1.0, 1.0)],
+		"mats": [0, 1, 1],
+	},
+	{
+		"name": "Rose Pearl",
+		"short": "Pearl",
+		"colors": [Color(0.92, 0.65, 0.62, 1.0), Color(0.98, 0.95, 0.93, 1.0), Color(0.96, 0.76, 0.82, 1.0)],
+		"mats": [0, 2, 2],
+	},
+	{
+		"name": "Elven Emerald",
+		"short": "Emerald",
+		"colors": [Color(0.90, 0.75, 0.32, 1.0), Color(0.08, 0.72, 0.42, 1.0), Color(0.76, 0.96, 0.82, 1.0)],
+		"mats": [0, 1, 0],
+	},
+	{
+		"name": "Starlight Opal",
+		"short": "Opal",
+		"colors": [Color(0.88, 0.90, 0.98, 1.0), Color(0.86, 0.90, 1.0, 1.0), Color(0.96, 0.84, 0.48, 1.0)],
+		"mats": [0, 3, 1],
+	},
+	{
+		"name": "Gothic Amethyst",
+		"short": "Amethyst",
+		"colors": [Color(0.22, 0.22, 0.28, 1.0), Color(0.58, 0.20, 0.88, 1.0), Color(0.90, 0.78, 0.98, 1.0)],
+		"mats": [0, 1, 4],
+	},
+]
+
+const JEWEL_SWATCHES: Array[Dictionary] = [
+	{"name": "24K Royal Gold", "color": Color(0.95, 0.77, 0.28, 1.0)},
+	{"name": "Rose Gold", "color": Color(0.92, 0.64, 0.60, 1.0)},
+	{"name": "Sterling Silver", "color": Color(0.85, 0.89, 0.95, 1.0)},
+	{"name": "Obsidian Steel", "color": Color(0.20, 0.20, 0.26, 1.0)},
+	{"name": "Pigeon-Blood Ruby", "color": Color(0.84, 0.10, 0.24, 1.0)},
+	{"name": "Royal Sapphire", "color": Color(0.12, 0.38, 0.92, 1.0)},
+	{"name": "Elven Emerald", "color": Color(0.08, 0.72, 0.42, 1.0)},
+	{"name": "Imperial Amethyst", "color": Color(0.58, 0.22, 0.88, 1.0)},
+	{"name": "Pink Tourmaline", "color": Color(0.96, 0.38, 0.66, 1.0)},
+	{"name": "Sunlit Citrine", "color": Color(0.98, 0.72, 0.16, 1.0)},
+	{"name": "Sky Aquamarine", "color": Color(0.32, 0.86, 0.92, 1.0)},
+	{"name": "Moon Pearl Ivory", "color": Color(0.98, 0.95, 0.92, 1.0)},
+]
+
+const JEWEL_FINISH_OPTIONS: Array[Dictionary] = [
+	{"id": 0, "label": "Shiny Metal", "short": "Metal"},
+	{"id": 1, "label": "Faceted Gem", "short": "Gem"},
+	{"id": 2, "label": "Smooth Pearl", "short": "Pearl"},
+	{"id": 3, "label": "Rainbow Opal", "short": "Opal"},
+	{"id": 4, "label": "Glossy Enamel", "short": "Enamel"},
+]
+
 
 class MagicThemePieCanvas extends Control:
 	var c0: Color = Color(0.08, 0.40, 0.27)
@@ -130,6 +192,63 @@ class ClothFeelOrbCanvas extends Control:
 			draw_arc(center, r + 2.6, 0.0, TAU, 44, RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 2.3, true)
 		elif is_hovered:
 			draw_arc(center, r + 2.2, 0.0, TAU, 44, Color(0.96, 0.86, 0.62, 0.65), 1.5, true)
+
+
+class JewelFinishOrbCanvas extends Control:
+	var finish_id: int = 0 # 0=Shiny Metal, 1=Faceted Gem, 2=Smooth Pearl, 3=Rainbow Opal, 4=Glossy Enamel
+	var tint_col: Color = Color(0.84, 0.12, 0.26)
+	var is_active: bool = false
+	var is_hovered: bool = false
+
+	func _draw() -> void:
+		var center: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 4.0
+
+		match finish_id:
+			0: # Shiny Metal — gleaming gold/silver dual-band anime metallic sphere
+				var m_col: Color = Color(0.94, 0.76, 0.28)
+				draw_circle(center, r, m_col.darkened(0.52))
+				draw_circle(center - Vector2(r * 0.12, r * 0.14), r * 0.78, m_col)
+				draw_line(center + Vector2(-r * 0.56, r * 0.16), center + Vector2(r * 0.56, -r * 0.22), m_col.darkened(0.45), 3.2, true)
+				draw_circle(center - Vector2(r * 0.26, r * 0.28), r * 0.30, Color(1.0, 0.99, 0.90))
+			1: # Faceted Gem — octagonal ruby/gem prism with lower caustic glow & crisp star catchlight
+				var g_col: Color = tint_col if tint_col.s > 0.25 else Color(0.86, 0.12, 0.28)
+				_draw_ngon(center, r, 8, g_col.darkened(0.48))
+				_draw_ngon(center + Vector2(0.0, r * 0.12), r * 0.76, 8, g_col.lightened(0.26))
+				_draw_ngon(center, r * 0.54, 8, g_col)
+				draw_circle(center - Vector2(r * 0.26, r * 0.28), r * 0.16, Color.WHITE)
+				draw_line(center - Vector2(r * 0.44, r * 0.28), center - Vector2(r * 0.08, r * 0.28), Color.WHITE, 1.4, true)
+				draw_line(center - Vector2(r * 0.26, r * 0.46), center - Vector2(r * 0.26, r * 0.10), Color.WHITE, 1.4, true)
+			2: # Smooth Pearl — creamy ivory sphere with rose-pink & cyan orient Fresnel halo
+				draw_circle(center, r, Color(0.88, 0.84, 0.86))
+				draw_circle(center - Vector2(r * 0.10, r * 0.12), r * 0.80, Color(0.98, 0.96, 0.94))
+				draw_arc(center, r * 0.82, PI * 0.10, PI * 0.95, 22, Color(1.0, 0.76, 0.88, 0.80), 2.8, true)
+				draw_arc(center, r * 0.82, -PI * 0.90, -PI * 0.10, 22, Color(0.76, 0.96, 1.0, 0.75), 2.4, true)
+				draw_circle(center - Vector2(r * 0.26, r * 0.28), r * 0.20, Color.WHITE)
+			3: # Rainbow Opal — milky cabochon with pastel pink, mint & sky-blue spectral fire
+				draw_circle(center, r, Color(0.86, 0.88, 0.98))
+				draw_circle(center - Vector2(r * 0.20, -r * 0.12), r * 0.52, Color(1.0, 0.72, 0.88, 0.85))
+				draw_circle(center + Vector2(r * 0.22, r * 0.16), r * 0.48, Color(0.66, 0.98, 0.86, 0.85))
+				draw_circle(center + Vector2(r * 0.06, -r * 0.24), r * 0.46, Color(0.68, 0.86, 1.0, 0.85))
+				draw_circle(center - Vector2(r * 0.26, r * 0.26), r * 0.19, Color.WHITE)
+			_: # Glossy Enamel — saturated royal cloisonné sphere with crisp curved white cel ribbon
+				var e_col: Color = tint_col if tint_col.s > 0.20 else Color(0.46, 0.18, 0.76)
+				draw_circle(center, r, e_col.darkened(0.32))
+				draw_circle(center - Vector2(r * 0.08, r * 0.10), r * 0.84, e_col)
+				draw_arc(center, r * 0.66, -PI * 0.82, -PI * 0.26, 18, Color.WHITE, 3.0, true)
+
+		draw_arc(center, r, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, 0.36), 1.1, true)
+		if is_active:
+			draw_arc(center, r + 2.6, 0.0, TAU, 44, RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 2.3, true)
+		elif is_hovered:
+			draw_arc(center, r + 2.2, 0.0, TAU, 44, Color(0.96, 0.86, 0.62, 0.65), 1.5, true)
+
+	func _draw_ngon(c: Vector2, rad: float, sides: int, col: Color) -> void:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i: int in range(sides):
+			var a: float = TAU * float(i) / float(sides) - PI * 0.125
+			pts.append(c + Vector2(cos(a), sin(a)) * rad)
+		draw_colored_polygon(pts, col)
 
 
 class FunPatternTileCanvas extends Control:

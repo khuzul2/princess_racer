@@ -15,6 +15,7 @@ enum GarmentSlot {
 	EARRINGS = 10,
 	BRACELETS = 11,
 	RINGS = 12,
+	NECKLACE = 13,
 }
 
 enum ArmorWeightClass {
@@ -46,6 +47,7 @@ const SLOT_KEYS: PackedStringArray = [
 	"EARRINGS",
 	"BRACELETS",
 	"RINGS",
+	"NECKLACE",
 ]
 
 @export var id: StringName = &""
@@ -105,6 +107,17 @@ static func key_to_slot(key: String) -> GarmentSlot:
 
 static func is_socket_slot(s: GarmentSlot) -> bool:
 	return int(s) >= int(GarmentSlot.HAT)
+
+
+static func is_jewelry_slot(s: GarmentSlot) -> bool:
+	return (
+		s == GarmentSlot.CROWN
+		or s == GarmentSlot.EYEWEAR
+		or s == GarmentSlot.EARRINGS
+		or s == GarmentSlot.BRACELETS
+		or s == GarmentSlot.RINGS
+		or s == GarmentSlot.NECKLACE
+	)
 
 
 static func is_bilateral_slot(s: GarmentSlot) -> bool:

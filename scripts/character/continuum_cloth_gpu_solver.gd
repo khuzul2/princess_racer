@@ -370,8 +370,7 @@ func initialize_for_lattice(
 func update_masses_on_gpu(n_pts: int, p_rest: PackedVector3Array, p_inv_mass: PackedFloat32Array) -> void:
 	if not is_ready or not _static_buf_rid.is_valid():
 		return
-	if _is_queued:
-		flush_pending_dispatches()
+	_cancel_queued_dispatch()
 	var rd: RenderingDevice = RenderingServer.get_rendering_device()
 	if rd == null:
 		return
@@ -404,8 +403,7 @@ func upload_live_state_from_cpu(
 ) -> void:
 	if not is_ready or not live_state_buf_rid.is_valid():
 		return
-	if _is_queued:
-		flush_pending_dispatches()
+	_cancel_queued_dispatch()
 	var rd: RenderingDevice = RenderingServer.get_rendering_device()
 	if rd == null:
 		return
@@ -517,8 +515,7 @@ func upload_frame_to_texture_only(
 ) -> void:
 	if not is_ready or not _lattice_tex_rid.is_valid():
 		return
-	if _is_queued:
-		flush_pending_dispatches()
+	_cancel_queued_dispatch()
 	var rd: RenderingDevice = RenderingServer.get_rendering_device()
 	if rd == null:
 		return
@@ -911,10 +908,17 @@ func _pack_static_topology_bytes(
 	_static_bytes.append_array(_sorted_constraints_bytes)
 
 
+func _cancel_queued_dispatch() -> void:
+	if _is_queued:
+		_pending_wave1.erase(self)
+		_pending_wave2.erase(self)
+		_is_queued = false
+
+
 func zero_velocities_on_gpu() -> void:
 	if not is_ready or not live_state_buf_rid.is_valid():
 		return
-	flush_pending_dispatches()
+	_cancel_queued_dispatch()
 	var rd: RenderingDevice = RenderingServer.get_rendering_device()
 	if rd == null:
 		return

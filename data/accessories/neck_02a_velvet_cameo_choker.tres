@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_i6mks"]
+
+[resource]
+script = ExtResource("1_i6mks")
+id = &"neck_02a_velvet_cameo_choker"
+display_name = "Velvet Cameo Ribbon Choker"
+slot = 13
+sort_order = 30
+scene_path = "res://assets/characters/accessories/necklaces/neck_02a_velvet_cameo_choker.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/neck_02a_velvet_cameo_choker.png"
+socket_id = &"neck_choker"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+wind_flutter_strength = 0.2
+default_palette = PackedColorArray(0.14117648, 0.09411765, 0.16078432, 1, 0.78431374, 0.1254902, 0.28235295, 1, 0.91764706, 0.76862746, 0.3764706, 1)

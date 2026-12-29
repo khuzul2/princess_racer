@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_qtf5k"]
+
+[resource]
+script = ExtResource("1_qtf5k")
+id = &"leg_10a_jeweled_thigh_garter"
+display_name = "Jeweled Thigh Garter"
+slot = 4
+sort_order = 110
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_10a_jeweled_thigh_garter.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_10a_jeweled_thigh_garter.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.25
+default_palette = PackedColorArray(1, 0.9607843, 0.972549, 1, 0.84705883, 0.11764706, 0.35686275, 1, 0.9019608, 0.75686276, 0.3529412, 1)

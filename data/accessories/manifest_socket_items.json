@@ -1,13 +1,14 @@
 {
   "version": 1,
-  "item_count": 50,
+  "item_count": 61,
   "slot_counts": {
-    "HAT": 10,
+    "HAT": 12,
     "CROWN": 8,
-    "EYEWEAR": 8,
-    "EARRINGS": 8,
+    "EYEWEAR": 9,
+    "EARRINGS": 10,
     "BRACELETS": 8,
-    "RINGS": 8
+    "RINGS": 8,
+    "NECKLACE": 6
   },
   "socket_transforms_path": "res://assets/characters/princess_base/socket_transforms.json",
   "max_hat_tris": 1400,
@@ -407,6 +408,82 @@
         "StrapDyn_R_01",
         "StrapDyn_R_02",
         "StrapDyn_R_03"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "hat_09a_french_ribbon_beret",
+      "display_name": "French Ribbon Beret",
+      "slot": "HAT",
+      "sort_order": 110,
+      "scene_path": "res://assets/characters/garments/layer6_hats/hat_09a_french_ribbon_beret.glb",
+      "socket_id": "headpiece",
+      "bilateral": false,
+      "hat_crown_compress": 0.55,
+      "hat_brim_y": 0.118,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.6,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#C81D4E",
+        "#FAF5F8",
+        "#F2C94C"
+      ],
+      "tris": 696,
+      "total_bones": 5,
+      "spring_bone_count": 4,
+      "spring_bones": [
+        "RibbonDyn_L_01",
+        "RibbonDyn_L_02",
+        "RibbonDyn_R_01",
+        "RibbonDyn_R_02"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "hat_09b_catear_velvet_headband",
+      "display_name": "Cat-Ear Velvet Headband",
+      "slot": "HAT",
+      "sort_order": 120,
+      "scene_path": "res://assets/characters/garments/layer6_hats/hat_09b_catear_velvet_headband.glb",
+      "socket_id": "headpiece",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.155,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.35,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#221B28",
+        "#F4A6C1",
+        "#F2C94C"
+      ],
+      "tris": 808,
+      "total_bones": 3,
+      "spring_bone_count": 2,
+      "spring_bones": [
+        "BellDyn_L_01",
+        "BellDyn_R_01"
       ],
       "materials": [
         "mat_cloth",
@@ -974,6 +1051,40 @@
       "cranium_penetrations": 0
     },
     {
+      "id": "eyewear_05a_cateye_idol_sunglasses",
+      "display_name": "Cat-Eye Idol Sunglasses",
+      "slot": "EYEWEAR",
+      "sort_order": 90,
+      "scene_path": "res://assets/characters/accessories/eyewear/eyewear_05a_cateye_idol_sunglasses.glb",
+      "socket_id": "eyewear_eyes",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": true,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#FFF5F8",
+        "#E84A7F",
+        "#F2C94C"
+      ],
+      "tris": 502,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal",
+        "mat_sheer"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
       "id": "earring_01a_bow_pearl_teardrop",
       "display_name": "Bow Pearl Teardrop",
       "slot": "EARRINGS",
@@ -1244,6 +1355,74 @@
       "total_bones": 1,
       "spring_bone_count": 0,
       "spring_bones": [],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "earring_05a_classic_gem_studs",
+      "display_name": "Classic Gem Studs",
+      "slot": "EARRINGS",
+      "sort_order": 90,
+      "scene_path": "res://assets/characters/accessories/earrings/earring_05a_classic_gem_studs.glb",
+      "socket_id": "earring_r",
+      "bilateral": true,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#E8C460",
+        "#E6F4FF",
+        "#FFFFFF"
+      ],
+      "tris": 484,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "earring_05b_classic_big_hoops",
+      "display_name": "Classic Big Hoops",
+      "slot": "EARRINGS",
+      "sort_order": 100,
+      "scene_path": "res://assets/characters/accessories/earrings/earring_05b_classic_big_hoops.glb",
+      "socket_id": "earring_r",
+      "bilateral": true,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.25,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#EAC460",
+        "#FAF6FF",
+        "#FFF2B2"
+      ],
+      "tris": 440,
+      "total_bones": 2,
+      "spring_bone_count": 1,
+      "spring_bones": [
+        "DropDyn_01"
+      ],
       "materials": [
         "mat_metal"
       ],
@@ -1786,6 +1965,214 @@
       "total_bones": 1,
       "spring_bone_count": 0,
       "spring_bones": [],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_01a_teardrop_gem_pendant",
+      "display_name": "Royal Teardrop Gem Pendant",
+      "slot": "NECKLACE",
+      "sort_order": 10,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_01a_teardrop_gem_pendant.glb",
+      "socket_id": "neck_pendant",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.22,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#EAC460",
+        "#D01C42",
+        "#F4FAFF"
+      ],
+      "tris": 720,
+      "total_bones": 2,
+      "spring_bone_count": 1,
+      "spring_bones": [
+        "PendantDyn_01"
+      ],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_01b_triplestrand_pearl_choker",
+      "display_name": "Triple-Strand Pearl Choker",
+      "slot": "NECKLACE",
+      "sort_order": 20,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_01b_triplestrand_pearl_choker.glb",
+      "socket_id": "neck_choker",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#FAF6F0",
+        "#2258C8",
+        "#EAC460"
+      ],
+      "tris": 715,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_02a_velvet_cameo_choker",
+      "display_name": "Velvet Cameo Ribbon Choker",
+      "slot": "NECKLACE",
+      "sort_order": 30,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_02a_velvet_cameo_choker.glb",
+      "socket_id": "neck_choker",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.2,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#241829",
+        "#C82048",
+        "#EAC460"
+      ],
+      "tris": 719,
+      "total_bones": 2,
+      "spring_bone_count": 1,
+      "spring_bones": [
+        "DropDyn_01"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_02b_layered_sunburst_chains",
+      "display_name": "Layered Sunburst Gold Chains",
+      "slot": "NECKLACE",
+      "sort_order": 40,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_02b_layered_sunburst_chains.glb",
+      "socket_id": "neck_pendant",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.25,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#EAC460",
+        "#FFF2B2",
+        "#F6D878"
+      ],
+      "tris": 720,
+      "total_bones": 2,
+      "spring_bone_count": 1,
+      "spring_bones": [
+        "CharmDyn_01"
+      ],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_03a_winged_heart_choker",
+      "display_name": "Winged Heart Collar Choker",
+      "slot": "NECKLACE",
+      "sort_order": 50,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_03a_winged_heart_choker.glb",
+      "socket_id": "neck_choker",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#FCE4EC",
+        "#E62E5C",
+        "#EAC460"
+      ],
+      "tris": 719,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_03b_diamond_riviere_necklace",
+      "display_name": "Diamond Rivi\u00e8re Necklace",
+      "slot": "NECKLACE",
+      "sort_order": 60,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_03b_diamond_riviere_necklace.glb",
+      "socket_id": "neck_pendant",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.2,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#E2E8F4",
+        "#F4FAFF",
+        "#AEE4FF"
+      ],
+      "tris": 720,
+      "total_bones": 2,
+      "spring_bone_count": 1,
+      "spring_bones": [
+        "DropDyn_01"
+      ],
       "materials": [
         "mat_metal"
       ],

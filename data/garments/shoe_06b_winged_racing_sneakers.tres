@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_f3yan"]
+
+[resource]
+script = ExtResource("1_f3yan")
+id = &"shoe_06b_winged_racing_sneakers"
+display_name = "Winged Racing Sneakers"
+slot = 6
+sort_order = 120
+scene_path = "res://assets/characters/garments/shoes/shoe_06b_winged_racing_sneakers.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_06b_winged_racing_sneakers.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+default_palette = PackedColorArray(0.98039216, 0.96862745, 0.98039216, 1, 0.9019608, 0.22352941, 0.40784314, 1, 0.9490196, 0.7882353, 0.29803923, 1)

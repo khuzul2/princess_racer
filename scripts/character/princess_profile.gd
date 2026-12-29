@@ -63,6 +63,7 @@ const CANONICAL_MORPH_NAMES: PackedStringArray = [
 @export var hair_root_color: Color = Color(0.45, 0.25, 0.14, 1.0)
 @export var hair_tip_color: Color = Color(0.86, 0.62, 0.34, 1.0)
 @export var hair_trim_color: Color = Color(0.86, 0.22, 0.36, 1.0)
+@export_range(0, 3, 1) var hair_accent_mode: int = 0
 @export var eye_primary_color: Color = Color(0.28, 0.14, 0.09, 1.0)
 @export var eye_secondary_color: Color = Color(0.84, 0.56, 0.26, 1.0)
 @export_range(0, 5, 1) var iris_style: int = 0
@@ -92,8 +93,8 @@ const CANONICAL_MORPH_NAMES: PackedStringArray = [
 @export_range(0, 1, 1) var ui_theme_id: int = 0
 @export var preferred_atmosphere_id: String = "royal_rose_garden"
 
-@export_range(0, 7, 1) var under_top_style: int = 0
-@export_range(0, 7, 1) var under_bottom_style: int = 0
+@export_range(-1, 8, 1) var under_top_style: int = 0
+@export_range(-1, 8, 1) var under_bottom_style: int = 0
 @export var under_top_primary: Color = Color(0.97, 0.94, 0.92, 1.0)
 @export var under_top_trim: Color = Color(0.88, 0.66, 0.74, 1.0)
 @export var under_bottom_primary: Color = Color(0.97, 0.94, 0.92, 1.0)
@@ -194,13 +195,23 @@ func get_item_style(item_id: StringName) -> Dictionary:
 	var id_s: String = String(item_id)
 	if not id_s.is_empty() and wardrobe_item_styles.has(id_s) and (wardrobe_item_styles[id_s] is Dictionary):
 		var d: Dictionary = wardrobe_item_styles[id_s] as Dictionary
+		var jmats: Array[int] = [-1, -1, -1]
+		var raw_jm: Variant = d.get("jewel_mats", null)
+		if raw_jm is Array and (raw_jm as Array).size() >= 3:
+			var rja: Array = raw_jm as Array
+			jmats = [
+				clampi(int(rja[0]), -1, 4),
+				clampi(int(rja[1]), -1, 4),
+				clampi(int(rja[2]), -1, 4),
+			]
 		return {
 			"fabric": clampi(int(d.get("fabric", -1)), -1, 5),
 			"pattern": clampi(int(d.get("pattern", -1)), -1, 9),
 			"scale": clampi(int(d.get("scale", 1)), 0, 2),
 			"sparkle": bool(d.get("sparkle", false)),
+			"jewel_mats": jmats,
 		}
-	return {"fabric": -1, "pattern": -1, "scale": 1, "sparkle": false}
+	return {"fabric": -1, "pattern": -1, "scale": 1, "sparkle": false, "jewel_mats": [-1, -1, -1]}
 
 
 func set_item_style(item_id: StringName, style_dict: Dictionary) -> void:
@@ -211,15 +222,95 @@ func set_item_style(item_id: StringName, style_dict: Dictionary) -> void:
 	var pat: int = clampi(int(style_dict.get("pattern", -1)), -1, 9)
 	var sc: int = clampi(int(style_dict.get("scale", 1)), 0, 2)
 	var spk: bool = bool(style_dict.get("sparkle", false))
-	if fab == -1 and pat == -1 and sc == 1 and (not spk):
+	var jmats: Array[int] = [-1, -1, -1]
+	var raw_jm: Variant = style_dict.get("jewel_mats", null)
+	if raw_jm is Array and (raw_jm as Array).size() >= 3:
+		var rja: Array = raw_jm as Array
+		jmats = [
+			clampi(int(rja[0]), -1, 4),
+			clampi(int(rja[1]), -1, 4),
+			clampi(int(rja[2]), -1, 4),
+		]
+	var jm_is_def: bool = (jmats[0] == -1 and jmats[1] == -1 and jmats[2] == -1)
+	if fab == -1 and pat == -1 and sc == 1 and (not spk) and jm_is_def:
 		wardrobe_item_styles.erase(id_s)
 	else:
-		wardrobe_item_styles[id_s] = {
+		var entry: Dictionary = {
 			"fabric": fab,
 			"pattern": pat,
 			"scale": sc,
 			"sparkle": spk,
 		}
+		if not jm_is_def:
+			entry["jewel_mats"] = jmats
+		wardrobe_item_styles[id_s] = entry
+
+
+static func resolve_default_jewel_mats(gdata: GarmentData) -> Vector3i:
+	if gdata == null or not GarmentData.is_jewelry_slot(gdata.slot):
+		return Vector3i(0, 1, 0)
+	var id_l: String = String(gdata.id).to_lower()
+	var m0: int = 0 # 0=Shiny Metal, 1=Faceted Gem, 2=Smooth Pearl, 3=Rainbow Opal, 4=Glossy Enamel
+	var m1: int = 1
+	var m2: int = 0
+	if id_l.contains("pearl_heart") or id_l.contains("triplestrand_pearl"):
+		m0 = 2
+	elif id_l.contains("duelist_buckle") or id_l.contains("silk_rose") or id_l.contains("velvet_cameo") or id_l.contains("winged_heart_choker"):
+		m0 = 4
+	if id_l.contains("triplestrand_pearl"):
+		m1 = 1
+	elif id_l.contains("velvet_cameo") or id_l.contains("pearl"):
+		m1 = 2
+	elif id_l.contains("starlight") or id_l.contains("crystal") or id_l.contains("moon"):
+		m1 = 3
+	elif id_l.contains("enamel") or id_l.contains("rose") or id_l.contains("huggie"):
+		m1 = 4
+	if id_l.contains("halo") or id_l.contains("diamond") or id_l.contains("gem_studs") or id_l.contains("riviere"):
+		m2 = 1
+	elif (id_l.contains("pearl") and not id_l.contains("triplestrand_pearl")) or id_l.contains("heart_shades"):
+		m2 = 2
+	return Vector3i(m0, m1, m2)
+
+
+func resolve_effective_jewel_mats(item_id: StringName, gdata: GarmentData) -> Vector3i:
+	var def_m: Vector3i = resolve_default_jewel_mats(gdata)
+	var st: Dictionary = get_item_style(item_id)
+	var raw_jm: Variant = st.get("jewel_mats", null)
+	if raw_jm is Array and (raw_jm as Array).size() >= 3:
+		var rja: Array = raw_jm as Array
+		var j0: int = int(rja[0])
+		var j1: int = int(rja[1])
+		var j2: int = int(rja[2])
+		return Vector3i(
+			clampi(j0, 0, 4) if j0 >= 0 else def_m.x,
+			clampi(j1, 0, 4) if j1 >= 0 else def_m.y,
+			clampi(j2, 0, 4) if j2 >= 0 else def_m.z
+		)
+	return def_m
+
+
+func set_item_jewel_channel_mat(item_id: StringName, channel_idx: int, mat_id: int, gdata: GarmentData) -> void:
+	var eff: Vector3i = resolve_effective_jewel_mats(item_id, gdata)
+	var arr: Array[int] = [eff.x, eff.y, eff.z]
+	arr[clampi(channel_idx, 0, 2)] = clampi(mat_id, 0, 4)
+	set_item_style_field(item_id, "jewel_mats", arr)
+
+
+func sanitize_unknown_wardrobe_items(wdb: Node) -> bool:
+	if wdb == null or not wdb.has_method("get_garment"):
+		return false
+	var gdict: Variant = wdb.get("garments")
+	if gdict is Dictionary and (gdict as Dictionary).is_empty():
+		return false
+	var cleaned: bool = false
+	for sk: String in GarmentData.SLOT_KEYS:
+		var eq_id: StringName = get_equipped_item(sk)
+		if not eq_id.is_empty() and eq_id != &"none":
+			if wdb.call("get_garment", eq_id) == null:
+				equipped_wardrobe[sk] = &""
+				wardrobe_palettes.erase(sk)
+				cleaned = true
+	return cleaned
 
 
 func reset_item_style(item_id: StringName) -> void:
@@ -343,7 +434,9 @@ func to_dict() -> Dictionary:
 	var ser_item_styles: Dictionary = {}
 	for sk_st: Variant in wardrobe_item_styles.keys():
 		var sid_str: String = String(sk_st)
-		ser_item_styles[sid_str] = get_item_style(StringName(sid_str))
+		var raw_d: Variant = wardrobe_item_styles[sk_st]
+		if raw_d is Dictionary:
+			ser_item_styles[sid_str] = (raw_d as Dictionary).duplicate(true)
 	return {
 		"version": 5,
 		"princess_name": princess_name,
@@ -361,6 +454,7 @@ func to_dict() -> Dictionary:
 			"hair_root": hair_root_color.to_html(true),
 			"hair_tip": hair_tip_color.to_html(true),
 			"hair_trim": hair_trim_color.to_html(true),
+			"hair_accent_mode": clampi(hair_accent_mode, 0, 3),
 			"eye_primary": eye_primary_color.to_html(true),
 			"eye_secondary": eye_secondary_color.to_html(true),
 			"iris_style": clampi(iris_style, 0, 5),
@@ -390,8 +484,8 @@ func to_dict() -> Dictionary:
 			"mole_selector": clampi(mole_selector, 0, 5),
 		},
 		"undergarments": {
-			"top_style": clampi(under_top_style, 0, 7),
-			"bottom_style": clampi(under_bottom_style, 0, 7),
+			"top_style": clampi(under_top_style, -1, 8),
+			"bottom_style": clampi(under_bottom_style, -1, 8),
 			"top_primary": under_top_primary.to_html(true),
 			"top_trim": under_top_trim.to_html(true),
 			"bottom_primary": under_bottom_primary.to_html(true),
@@ -454,6 +548,7 @@ static func from_dict(data: Dictionary) -> PrincessProfile:
 		profile.hair_root_color = Color.html(str(colors.get("hair_root", profile.hair_root_color.to_html(true))))
 		profile.hair_tip_color = Color.html(str(colors.get("hair_tip", profile.hair_tip_color.to_html(true))))
 		profile.hair_trim_color = Color.html(str(colors.get("hair_trim", profile.hair_trim_color.to_html(true))))
+		profile.hair_accent_mode = clampi(int(colors.get("hair_accent_mode", profile.hair_accent_mode)), 0, 3)
 		profile.eye_primary_color = Color.html(str(colors.get("eye_primary", profile.eye_primary_color.to_html(true))))
 		profile.eye_secondary_color = Color.html(str(colors.get("eye_secondary", profile.eye_secondary_color.to_html(true))))
 		profile.iris_style = clampi(int(colors.get("iris_style", profile.iris_style)), 0, 5)
@@ -485,8 +580,8 @@ static func from_dict(data: Dictionary) -> PrincessProfile:
 
 	var under: Variant = data.get("undergarments", {})
 	if under is Dictionary:
-		profile.under_top_style = clampi(int(under.get("top_style", profile.under_top_style)), 0, 7)
-		profile.under_bottom_style = clampi(int(under.get("bottom_style", profile.under_bottom_style)), 0, 7)
+		profile.under_top_style = clampi(int(under.get("top_style", profile.under_top_style)), -1, 8)
+		profile.under_bottom_style = clampi(int(under.get("bottom_style", profile.under_bottom_style)), -1, 8)
 		profile.under_top_primary = Color.html(str(under.get("top_primary", profile.under_top_primary.to_html(true))))
 		profile.under_top_trim = Color.html(str(under.get("top_trim", profile.under_top_trim.to_html(true))))
 		profile.under_bottom_primary = Color.html(str(under.get("bottom_primary", profile.under_bottom_primary.to_html(true))))

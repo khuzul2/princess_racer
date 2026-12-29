@@ -43,7 +43,26 @@ var _outline_btns: Array[Button] = []
 var _outline_slider: HSlider = null
 var _outline_val_lbl: Label = null
 
+# V5.1 Optical Lens, Soft Glow, Haze & Gradual Camera-Lens DoF Controls
+var _optical_profile_btns: Array[Button] = []
+var _soft_glow_slider: HSlider = null
+var _soft_glow_val_lbl: Label = null
+var _haze_slider: HSlider = null
+var _haze_val_lbl: Label = null
+var _dof_blur_slider: HSlider = null
+var _dof_blur_val_lbl: Label = null
+var _dof_focus_slider: HSlider = null
+var _dof_focus_val_lbl: Label = null
+var _dof_trans_slider: HSlider = null
+var _dof_trans_val_lbl: Label = null
+
+# World & Stage Rendering Controls (Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
+var _clouds_btns: Array[Button] = []
+var _forest_btns: Array[Button] = []
+var _backdrop_btns: Array[Button] = []
+
 # Gameplay & Controls checkboxes
+var _flight_mode_btns: Array[Button] = []
 var _cb_wind_assist: Button = null
 var _cb_steady_cam: Button = null
 var _cb_invert_pitch: Button = null
@@ -93,7 +112,9 @@ func setup_compact_studio_tab(font_sans: Font) -> void:
 
 
 func grab_initial_focus() -> void:
-	if _win_mode_btns.size() > 0 and is_instance_valid(_win_mode_btns[0]):
+	if _active_tab == 1 and _flight_mode_btns.size() > 0 and is_instance_valid(_flight_mode_btns[0]):
+		_flight_mode_btns[0].grab_focus()
+	elif _win_mode_btns.size() > 0 and is_instance_valid(_win_mode_btns[0]):
 		_win_mode_btns[0].grab_focus()
 	elif _back_btn != null and is_instance_valid(_back_btn):
 		_back_btn.grab_focus()
@@ -123,7 +144,14 @@ func select_tab(idx: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or _is_compact_studio:
+	if not is_visible_in_tree():
+		return
+	if _is_compact_studio:
+		if event is InputEventKey:
+			var ke_c: InputEventKey = event as InputEventKey
+			if ke_c.pressed and not ke_c.echo and ke_c.keycode == KEY_ESCAPE and has_open_dropdown():
+				close_dropdown()
+				get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey:
 		var ke: InputEventKey = event as InputEventKey
@@ -323,7 +351,7 @@ func _build_compact_studio_hierarchy() -> void:
 	vb.add_theme_constant_override("separation", 8)
 	add_child(vb)
 	_populate_graphics_controls(vb, false)
-	custom_minimum_size = Vector2(0, 440)
+	custom_minimum_size = Vector2(0, 620)
 	_build_dropdown_overlay()
 
 
@@ -453,6 +481,106 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 
 	col.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
+	# V5.1 Optical Lens, Pro-Mist Soft Glow, Aerial Haze & Gradual Camera-Lens Blur
+	col.add_child(RoyalAtelierThemeBuilder.make_section_header("Optical Lens & Atmosphere", _font_sans, "Nikki Dream"))
+	var op_grid: GridContainer = GridContainer.new()
+	op_grid.columns = 3
+	op_grid.add_theme_constant_override("h_separation", 5)
+	col.add_child(op_grid)
+	_optical_profile_btns.clear()
+	var op_names: PackedStringArray = PackedStringArray(["Crisp Atelier", "Nikki Dream", "Shinkai Cinema"])
+	for opi: int in range(op_names.size()):
+		var cap_op: int = opi
+		var opb: Button = Button.new()
+		opb.text = op_names[opi]
+		opb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		opb.custom_minimum_size = Vector2(0, 27)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(opb, opi == 1, _font_sans, 11)
+		opb.pressed.connect(func() -> void: _on_select_optical_profile(cap_op))
+		op_grid.add_child(opb)
+		_optical_profile_btns.append(opb)
+
+	var gl_sl: Dictionary = _make_labeled_slider(col, "Soft Glow & Halation", 0.0, 200.0, 2.0, _on_soft_glow_changed)
+	_soft_glow_slider = gl_sl["slider"] as HSlider
+	_soft_glow_val_lbl = gl_sl["value_label"] as Label
+
+	var hz_sl: Dictionary = _make_labeled_slider(col, "Atmospheric Haze", 0.0, 200.0, 2.0, _on_haze_changed)
+	_haze_slider = hz_sl["slider"] as HSlider
+	_haze_val_lbl = hz_sl["value_label"] as Label
+
+	var db_sl: Dictionary = _make_labeled_slider(col, "Distant Lens Blur (DoF)", 0.0, 200.0, 2.0, _on_dof_blur_changed)
+	_dof_blur_slider = db_sl["slider"] as HSlider
+	_dof_blur_val_lbl = db_sl["value_label"] as Label
+
+	var df_sl: Dictionary = _make_labeled_slider(col, "Lens Focus Distance", 12.0, 160.0, 1.0, _on_dof_focus_changed)
+	_dof_focus_slider = df_sl["slider"] as HSlider
+	_dof_focus_val_lbl = df_sl["value_label"] as Label
+
+	var dt_sl: Dictionary = _make_labeled_slider(col, "Blur Transition Span", 80.0, 320.0, 5.0, _on_dof_trans_changed)
+	_dof_trans_slider = dt_sl["slider"] as HSlider
+	_dof_trans_val_lbl = dt_sl["value_label"] as Label
+
+	col.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+
+	# World & Stage Rendering (Sky Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
+	col.add_child(RoyalAtelierThemeBuilder.make_section_header("World & Stage Rendering", _font_sans, "F6 / F7 / F8"))
+
+	col.add_child(_make_row_label("Sky Clouds  [F6]"))
+	var cld_grid: GridContainer = GridContainer.new()
+	cld_grid.columns = 2
+	cld_grid.add_theme_constant_override("h_separation", 5)
+	col.add_child(cld_grid)
+	_clouds_btns.clear()
+	var cld_names: PackedStringArray = PackedStringArray(["Off (2D Sky)", "3D Shinkai Clouds"])
+	for ci_c: int in range(cld_names.size()):
+		var cap_c_on: bool = (ci_c == 1)
+		var cb: Button = Button.new()
+		cb.text = cld_names[ci_c]
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.custom_minimum_size = Vector2(0, 27)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(cb, cap_c_on, _font_sans, 11)
+		cb.pressed.connect(func() -> void: _on_select_volumetric_clouds(cap_c_on))
+		cld_grid.add_child(cb)
+		_clouds_btns.append(cb)
+
+	col.add_child(_make_row_label("Distant Forests  [F7]"))
+	var for_grid: GridContainer = GridContainer.new()
+	for_grid.columns = 3
+	for_grid.add_theme_constant_override("h_separation", 5)
+	col.add_child(for_grid)
+	_forest_btns.clear()
+	var for_names: PackedStringArray = PackedStringArray(["Full 3D", "1× Impostors", "2× Lush Ridges"])
+	for fi_m: int in range(for_names.size()):
+		var cap_fm: int = fi_m
+		var fb: Button = Button.new()
+		fb.text = for_names[fi_m]
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fb.custom_minimum_size = Vector2(0, 27)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(fb, fi_m == 2, _font_sans, 11)
+		fb.pressed.connect(func() -> void: _on_select_distant_forest_mode(cap_fm))
+		for_grid.add_child(fb)
+		_forest_btns.append(fb)
+
+	col.add_child(_make_row_label("Stage Backdrop  [F8]"))
+	var bd_grid: GridContainer = GridContainer.new()
+	bd_grid.columns = 3
+	bd_grid.add_theme_constant_override("h_separation", 5)
+	col.add_child(bd_grid)
+	_backdrop_btns.clear()
+	var bd_names: PackedStringArray = PackedStringArray(["Classic 2D", "2.5D Bokeh (B1)", "Hybrid 3D (B2)"])
+	for bi_m: int in range(bd_names.size()):
+		var cap_bm: int = bi_m
+		var bdb: Button = Button.new()
+		bdb.text = bd_names[bi_m]
+		bdb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bdb.custom_minimum_size = Vector2(0, 27)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(bdb, bi_m == 1, _font_sans, 11)
+		bdb.pressed.connect(func() -> void: _on_select_stage_backdrop_mode(cap_bm))
+		bd_grid.add_child(bdb)
+		_backdrop_btns.append(bdb)
+
+	col.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+
 	# Layer 1: Base Anime Shader Style
 	col.add_child(RoyalAtelierThemeBuilder.make_section_header("Anime Shader Style", _font_sans, "Live Preview"))
 	var st_grid: GridContainer = GridContainer.new()
@@ -529,6 +657,42 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 # Tab 2: Gameplay & Controls (Wired to SaveManager) & Tab 3: Audio [Soon]
 # =============================================================================
 func _populate_gameplay_controls_tab(col: VBoxContainer) -> void:
+	col.add_child(RoyalAtelierThemeBuilder.make_section_header("Sky-Wing Flight Control Style", _font_sans, "Option F1 Default"))
+	var fm_grid: GridContainer = GridContainer.new()
+	fm_grid.columns = 3
+	fm_grid.add_theme_constant_override("h_separation", 6)
+	col.add_child(fm_grid)
+	_flight_mode_btns.clear()
+	var fm_labels: PackedStringArray = PackedStringArray(["Skyriding", "Arcade", "Hybrid"])
+	for fmi: int in range(fm_labels.size()):
+		var cap_fm: int = fmi
+		var fmb: Button = Button.new()
+		fmb.text = fm_labels[fmi]
+		fmb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fmb.custom_minimum_size = Vector2(0, 29)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(fmb, fmi == 0, _font_sans, 11)
+		fmb.pressed.connect(func() -> void:
+			var sm_f: Node = get_node_or_null("/root/SaveManager")
+			if sm_f != null:
+				sm_f.set("flight_control_mode", cap_fm)
+				if sm_f.has_method("save_gameplay_settings"):
+					sm_f.call("save_gameplay_settings")
+			sync_from_managers()
+			toast_requested.emit("Sky-Wing Flight Style: %s" % fm_labels[cap_fm])
+		)
+		fm_grid.add_child(fmb)
+		_flight_mode_btns.append(fmb)
+
+	var fm_hint: Label = Label.new()
+	fm_hint.text = "Skyriding (Default): Mouse guides mount heading & pitch cleanly behind wings (Hold Alt for Free-Look). Arcade: Horizon-locked level flight (Space/Ctrl up/down). Hybrid: Skyriding Cruise + 360° Hover Aim."
+	fm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _font_sans != null:
+		fm_hint.add_theme_font_override("font", _font_sans)
+	fm_hint.add_theme_font_size_override("font_size", 10)
+	fm_hint.add_theme_color_override("font_color", RoyalAtelierThemeBuilder.GLASS_TEXT_MUTED)
+	col.add_child(fm_hint)
+
+	col.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 	col.add_child(RoyalAtelierThemeBuilder.make_section_header("Sky-Wing Flight & Camera Accessibility", _font_sans))
 	_cb_wind_assist = _make_toggle_card(
 		col,
@@ -545,7 +709,7 @@ func _populate_gameplay_controls_tab(col: VBoxContainer) -> void:
 	_cb_invert_pitch = _make_toggle_card(
 		col,
 		"Invert Aerial Flight Pitch",
-		"Pull down/back on stick or W/S to climb and push forward to dive for airspeed.",
+		"Reverses vertical mouse/stick flight pitch direction during Skyriding and Hybrid Cruise.",
 		func(on: bool) -> void: _set_gameplay_flag("flight_invert_pitch", on, "Invert Flight Pitch")
 	)
 
@@ -959,7 +1123,53 @@ func sync_from_managers() -> void:
 		if _outline_val_lbl != null:
 			_outline_val_lbl.text = ("Off" if ol_mode == 0 else "%d%%" % int(ol_str_pct))
 
+		var op_prof: int = int(gm.get("optical_profile"))
+		for opi: int in range(_optical_profile_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_optical_profile_btns[opi], opi == op_prof, _font_sans, 11)
+		var sg_pct: float = roundf(float(gm.get("soft_glow_strength")) * 100.0)
+		var hz_pct: float = roundf(float(gm.get("atmospheric_haze_strength")) * 100.0)
+		var db_pct: float = roundf(float(gm.get("dof_blur_strength")) * 100.0)
+		var df_m: float = roundf(float(gm.get("dof_focus_distance_m")))
+		var dt_m: float = roundf(float(gm.get("dof_transition_span_m")))
+		if _soft_glow_slider != null:
+			_soft_glow_slider.set_value_no_signal(sg_pct)
+		if _soft_glow_val_lbl != null:
+			_soft_glow_val_lbl.text = ("Off" if sg_pct <= 0.5 else "%d%%" % int(sg_pct))
+		if _haze_slider != null:
+			_haze_slider.set_value_no_signal(hz_pct)
+		if _haze_val_lbl != null:
+			_haze_val_lbl.text = ("Off" if hz_pct <= 0.5 else "%d%%" % int(hz_pct))
+		if _dof_blur_slider != null:
+			_dof_blur_slider.set_value_no_signal(db_pct)
+		if _dof_blur_val_lbl != null:
+			_dof_blur_val_lbl.text = ("Off" if db_pct <= 0.5 else "%d%%" % int(db_pct))
+		if _dof_focus_slider != null:
+			_dof_focus_slider.set_value_no_signal(df_m)
+			_dof_focus_slider.editable = (db_pct > 0.5)
+			_dof_focus_slider.modulate = Color(1, 1, 1, 1.0 if db_pct > 0.5 else 0.42)
+		if _dof_focus_val_lbl != null:
+			_dof_focus_val_lbl.text = "%d m" % int(df_m)
+		if _dof_trans_slider != null:
+			_dof_trans_slider.set_value_no_signal(dt_m)
+			_dof_trans_slider.editable = (db_pct > 0.5)
+			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if db_pct > 0.5 else 0.42)
+		if _dof_trans_val_lbl != null:
+			_dof_trans_val_lbl.text = "%d m" % int(dt_m)
+
+		var clouds_on: bool = bool(gm.get("volumetric_clouds_enabled"))
+		for ci_s: int in range(_clouds_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_clouds_btns[ci_s], (ci_s == 1) == clouds_on, _font_sans, 11)
+		var forest_m: int = int(gm.get("distant_forest_mode"))
+		for fi_s: int in range(_forest_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_forest_btns[fi_s], fi_s == forest_m, _font_sans, 11)
+		var bd_m: int = int(gm.get("stage_backdrop_mode"))
+		for bi_s: int in range(_backdrop_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_backdrop_btns[bi_s], bi_s == bd_m, _font_sans, 11)
+
 	if sm != null:
+		var fm_idx: int = clampi(int(sm.get("flight_control_mode")), 0, 2)
+		for fi_s2: int in range(_flight_mode_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_flight_mode_btns[fi_s2], fi_s2 == fm_idx, _font_sans, 11)
 		_sync_toggle_btn(_cb_wind_assist, bool(sm.get("flight_wind_assist")))
 		_sync_toggle_btn(_cb_steady_cam, bool(sm.get("flight_steady_camera")))
 		_sync_toggle_btn(_cb_invert_pitch, bool(sm.get("flight_invert_pitch")))
@@ -1278,6 +1488,75 @@ func _on_outline_strength_changed(val_pct: float) -> void:
 	if cur_mode == 0 and val_pct > 1.0:
 		cur_mode = 1
 	gm.call("set_anime_outline", cur_mode, clampf(val_pct / 100.0, 0.0, 1.5))
+
+
+func _on_select_optical_profile(prof_idx: int) -> void:
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm == null:
+		return
+	gm.call("set_optical_profile", prof_idx)
+	toast_requested.emit("Optical Profile: %s" % String(gm.call("get_optical_profile_label", prof_idx)))
+
+
+func _on_soft_glow_changed(val_pct: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_soft_glow_strength"):
+		gm.call("set_soft_glow_strength", clampf(val_pct / 100.0, 0.0, 2.0))
+
+
+func _on_haze_changed(val_pct: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_atmospheric_haze_strength"):
+		gm.call("set_atmospheric_haze_strength", clampf(val_pct / 100.0, 0.0, 2.0))
+
+
+func _on_dof_blur_changed(val_pct: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_dof_blur_strength"):
+		gm.call("set_dof_blur_strength", clampf(val_pct / 100.0, 0.0, 2.0))
+
+
+func _on_dof_focus_changed(val_m: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_dof_focus_distance_m"):
+		gm.call("set_dof_focus_distance_m", clampf(val_m, 12.0, 160.0))
+
+
+func _on_dof_trans_changed(val_m: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_dof_transition_span_m"):
+		gm.call("set_dof_transition_span_m", clampf(val_m, 80.0, 320.0))
+
+
+func _on_select_volumetric_clouds(enabled: bool) -> void:
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_volumetric_clouds_enabled"):
+		gm.call("set_volumetric_clouds_enabled", enabled)
+	toast_requested.emit("Sky Clouds [F6]: %s" % ("3D Shinkai Clouds ON" if enabled else "Off (2D Sky Dome)"))
+
+
+func _on_select_distant_forest_mode(mode_idx: int) -> void:
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_distant_forest_mode"):
+		gm.call("set_distant_forest_mode", mode_idx)
+		toast_requested.emit("Distant Forests [F7]: %s" % String(gm.call("get_distant_forest_mode_label", mode_idx)))
+
+
+func _on_select_stage_backdrop_mode(mode_idx: int) -> void:
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_stage_backdrop_mode"):
+		gm.call("set_stage_backdrop_mode", mode_idx)
+		toast_requested.emit("Stage Backdrop [F8]: %s" % String(gm.call("get_stage_backdrop_mode_label", mode_idx)))
 
 
 func _set_gameplay_flag(prop_name: String, on: bool, display_label: String) -> void:

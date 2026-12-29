@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_oj6gn"]
+
+[resource]
+script = ExtResource("1_oj6gn")
+id = &"neck_02b_layered_sunburst_chains"
+display_name = "Layered Sunburst Gold Chains"
+slot = 13
+sort_order = 40
+scene_path = "res://assets/characters/accessories/necklaces/neck_02b_layered_sunburst_chains.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/neck_02b_layered_sunburst_chains.png"
+socket_id = &"neck_pendant"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+wind_flutter_strength = 0.25
+default_palette = PackedColorArray(0.91764706, 0.76862746, 0.3764706, 1, 1, 0.9490196, 0.69803923, 1, 0.9647059, 0.84705883, 0.47058824, 1)

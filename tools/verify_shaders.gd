@@ -10,8 +10,21 @@ const SHADERS_TO_VERIFY: PackedStringArray = [
 	"res://shaders/anime_eyelash.gdshader",
 	"res://shaders/anime_stage_floor.gdshader",
 	"res://shaders/anime_stage_water.gdshader",
+	"res://shaders/anime_stage_backdrop_parallax.gdshader",
 	"res://shaders/anime_cloth_translucent.gdshader",
 	"res://shaders/anime_screen_crease.gdshader",
+	"res://shaders/anime_terrain_splat.gdshader",
+	"res://shaders/anime_track_road.gdshader",
+	"res://shaders/anime_foliage_wind.gdshader",
+	"res://shaders/anime_brook_water.gdshader",
+	"res://shaders/anime_waterfall_cascade.gdshader",
+	"res://shaders/anime_wind_ribbon.gdshader",
+	"res://shaders/anime_gaussian_cloud_puff.gdshader",
+	"res://shaders/anime_impostor_octahedral.gdshader",
+	"res://shaders/anime_banner_flag.gdshader",
+	"res://shaders/stylized_pbr_environment.gdshader",
+	"res://shaders/anime_alpine_horizon.gdshader",
+	"res://shaders/anime_boundary_wind_ribbon.gdshader",
 ]
 
 
@@ -33,8 +46,24 @@ func _verify() -> void:
 	var light: DirectionalLight3D = DirectionalLight3D.new()
 	vp.add_child(light)
 
-	var box: BoxMesh = BoxMesh.new()
 	var failed: int = 0
+	var sky_sh: Shader = ResourceLoader.load("res://shaders/anime_sky_panorama.gdshader") as Shader
+	if sky_sh == null or sky_sh.code.is_empty():
+		printerr("[verify_shaders] FAIL: Could not load res://shaders/anime_sky_panorama.gdshader")
+		failed += 1
+	else:
+		var sky_mat: ShaderMaterial = ShaderMaterial.new()
+		sky_mat.shader = sky_sh
+		var sky_res: Sky = Sky.new()
+		sky_res.sky_material = sky_mat
+		var env: Environment = Environment.new()
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky_res
+		var we: WorldEnvironment = WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+
+	var box: BoxMesh = BoxMesh.new()
 	for i: int in range(SHADERS_TO_VERIFY.size()):
 		var path: String = SHADERS_TO_VERIFY[i]
 		var shader: Shader = ResourceLoader.load(path) as Shader

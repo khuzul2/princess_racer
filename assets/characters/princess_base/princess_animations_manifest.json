@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "fps": 60,
+  "clip_count": 24,
+  "frozen_base_princess_sha256": "C310044C27F52B6295A27B16997FAE0A93624811C4F38FF26E84CC82942C215B",
+  "clips": {
+    "anim_idle_poise": {
+      "frames": 120,
+      "l_foot_drift_mm": 0.0231,
+      "hips_bob_mm": 0.0
+    },
+    "anim_walk": {
+      "frames": 60,
+      "g19_stance_steps_ok": "35/35"
+    },
+    "anim_run": {
+      "frames": 42,
+      "g19_stance_steps_ok": "15/15"
+    },
+    "anim_sprint": {
+      "frames": 30,
+      "g19_stance_steps_ok": "9/9"
+    },
+    "anim_jump_anticipation": {
+      "frames": 10,
+      "cyclic": false
+    },
+    "anim_jump_takeoff_apex": {
+      "frames": 36,
+      "cyclic": false
+    },
+    "anim_jump_land_recover": {
+      "frames": 16,
+      "cyclic": false
+    },
+    "anim_dodge_roll": {
+      "frames": 36,
+      "head_min_z_m": 0.195,
+      "dorsal_roll_contact_z_m": 0.0198
+    },
+    "anim_sword_slash_1": {
+      "frames": 28,
+      "cyclic": false
+    },
+    "anim_sword_slash_2": {
+      "frames": 28,
+      "cyclic": false
+    },
+    "anim_sword_slash_3": {
+      "frames": 36,
+      "cyclic": false
+    },
+    "anim_sword_heavy_lunge": {
+      "frames": 38,
+      "cyclic": false
+    },
+    "anim_mount_sword_sweep_R": {
+      "frames": 30,
+      "cyclic": false
+    },
+    "anim_mount_sword_sweep_L": {
+      "frames": 30,
+      "cyclic": false
+    },
+    "anim_sky_mount_sword_strike_R": {
+      "frames": 34,
+      "cyclic": false
+    },
+    "anim_sky_mount_sword_strike_L": {
+      "frames": 34,
+      "cyclic": false
+    },
+    "anim_lance_thrust_combo": {
+      "frames": 36,
+      "cyclic": false
+    },
+    "anim_lance_charge_thrust": {
+      "frames": 40,
+      "cyclic": false
+    },
+    "anim_mount_lance_jab": {
+      "frames": 28,
+      "cyclic": false
+    },
+    "anim_mount_lance_couched_charge": {
+      "frames": 36,
+      "cyclic": true
+    },
+    "anim_bow_draw": {
+      "frames": 22,
+      "cyclic": false
+    },
+    "anim_bow_aim_hold": {
+      "frames": 60,
+      "cyclic": true
+    },
+    "anim_bow_release": {
+      "frames": 22,
+      "cyclic": false
+    },
+    "anim_mount_bow_parthian_aim_release": {
+      "frames": 40,
+      "cyclic": false
+    }
+  }
+}

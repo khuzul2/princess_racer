@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_pt5f5"]
+
+[resource]
+script = ExtResource("1_pt5f5")
+id = &"outer_09b_fluffy_fur_boa_stole"
+display_name = "Fluffy Royal Fur Boa Stole"
+slot = 2
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer3_outer/outer_09b_fluffy_fur_boa_stole.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_09b_fluffy_fur_boa_stole.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 2
+layer_tier = 5
+pattern_id = 5
+wind_flutter_strength = 0.3
+default_palette = PackedColorArray(1, 0.972549, 0.98039216, 1, 0.95686275, 0.72156864, 0.80784315, 1, 0.9019608, 0.75686276, 0.3529412, 1)

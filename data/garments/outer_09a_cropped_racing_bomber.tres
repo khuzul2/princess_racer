@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_3p0ba"]
+
+[resource]
+script = ExtResource("1_3p0ba")
+id = &"outer_09a_cropped_racing_bomber"
+display_name = "Cropped Racing Bomber"
+slot = 2
+sort_order = 90
+scene_path = "res://assets/characters/garments/layer3_outer/outer_09a_cropped_racing_bomber.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/outer_09a_cropped_racing_bomber.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 5
+wind_flutter_strength = 0.18
+default_palette = PackedColorArray(0.84705883, 0.11764706, 0.35686275, 1, 0.98039216, 0.9647059, 0.972549, 1, 0.9490196, 0.7882353, 0.29803923, 1)

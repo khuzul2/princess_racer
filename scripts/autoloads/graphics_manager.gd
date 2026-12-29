@@ -84,6 +84,25 @@ enum OutlineMode {
 	BOLD_COMIC = 3,
 }
 
+enum OpticalProfile {
+	CRISP_ATELIER = 0,
+	NIKKI_DREAM = 1,
+	SHINKAI_CINEMA = 2,
+	CUSTOM = 3,
+}
+
+enum DistantForestMode {
+	FULL_3D_GLB = 0,
+	IMPOSTORS_1X = 1,
+	LUSH_RIDGES_2X = 2,
+}
+
+enum StageBackdropMode {
+	CLASSIC_2D = 0,
+	DEPTH_PARALLAX_B1 = 1,
+	HYBRID_3D_B2 = 2,
+}
+
 signal preset_changed(preset: QualityPreset)
 signal graphics_settings_changed()
 signal display_revert_tick(seconds_left: int)
@@ -130,6 +149,19 @@ var anime_halftone_scale: float = 1.00
 var anime_outline_mode: OutlineMode = OutlineMode.IRO_TRACE
 var anime_outline_strength: float = 1.00
 
+# V5.1 Optical Lens, Pro-Mist Soft Glow & Gradual Aerial Haze State (Option B: Nikki Dream Default)
+var optical_profile: OpticalProfile = OpticalProfile.NIKKI_DREAM
+var soft_glow_strength: float = 1.00
+var atmospheric_haze_strength: float = 1.00
+var dof_blur_strength: float = 1.00
+var dof_focus_distance_m: float = 24.0
+var dof_transition_span_m: float = 165.0
+
+# World & Stage Rendering Settings (Locked Gate Defaults: Clouds ON, Mode Q Lush Impostors, Stage Option B1)
+var volumetric_clouds_enabled: bool = true
+var distant_forest_mode: DistantForestMode = DistantForestMode.LUSH_RIDGES_2X
+var stage_backdrop_mode: StageBackdropMode = StageBackdropMode.DEPTH_PARALLAX_B1
+
 var _tracked_spring_simulators: Array[Node3D] = []
 var _is_cli_automated: bool = false
 
@@ -150,6 +182,7 @@ var _smoothed_ms: float = 16.6
 
 
 func _ready() -> void:
+	RoyalInputBindings.ensure_registered()
 	_is_cli_automated = is_automated_cli_session()
 	if not _is_cli_automated:
 		var native_sz: Vector2i = _get_safe_screen_size(0)
@@ -204,6 +237,7 @@ func is_automated_cli_session() -> bool:
 			or uarg == "--quit-after-capture"
 			or uarg == "--start-creator"
 			or uarg == "--start-mounts"
+			or uarg == "--start-training"
 			or uarg.begins_with("--mode=")
 			or uarg.begins_with("--diag=")
 		):
@@ -294,6 +328,41 @@ func get_outline_mode_label(om: int) -> String:
 	return "Iro-Trace"
 
 
+func get_optical_profile_label(op: int) -> String:
+	match op:
+		OpticalProfile.CRISP_ATELIER:
+			return "Crisp Atelier"
+		OpticalProfile.NIKKI_DREAM:
+			return "Nikki Dream"
+		OpticalProfile.SHINKAI_CINEMA:
+			return "Shinkai Cinema"
+		OpticalProfile.CUSTOM:
+			return "Custom Optics"
+	return "Nikki Dream"
+
+
+func get_distant_forest_mode_label(mode: int) -> String:
+	match mode:
+		DistantForestMode.FULL_3D_GLB:
+			return "Full 3D (.glb)"
+		DistantForestMode.IMPOSTORS_1X:
+			return "1× Impostors"
+		DistantForestMode.LUSH_RIDGES_2X:
+			return "2× Lush Ridges"
+	return "2× Lush Ridges"
+
+
+func get_stage_backdrop_mode_label(mode: int) -> String:
+	match mode:
+		StageBackdropMode.CLASSIC_2D:
+			return "Classic 2D"
+		StageBackdropMode.DEPTH_PARALLAX_B1:
+			return "2.5D Bokeh (B1)"
+		StageBackdropMode.HYBRID_3D_B2:
+			return "Hybrid 3D (B2)"
+	return "2.5D Bokeh (B1)"
+
+
 func get_available_resolutions(screen_idx: int = monitor_index) -> Array[Vector2i]:
 	var native_sz: Vector2i = _get_safe_screen_size(screen_idx)
 	var list: Array[Vector2i] = []
@@ -367,13 +436,20 @@ func _populate_subsettings_from_preset(preset: QualityPreset) -> void:
 			shadow_quality = ShadowQuality.LOW_1024
 			cloth_lod_tier = ClothLodTier.LOW_18M
 			bloom_quality = BloomQuality.OFF
+			optical_profile = OpticalProfile.CUSTOM
+			soft_glow_strength = 0.0
+			atmospheric_haze_strength = 0.65
+			dof_blur_strength = 0.0
+			dof_focus_distance_m = 45.0
+			dof_transition_span_m = 200.0
 		QualityPreset.MEDIUM:
 			aa_mode = AntiAliasingMode.MSAA_2X
 			render_scale_3d = 1.00
 			upscaler_mode = UpscalerMode.BILINEAR
 			shadow_quality = ShadowQuality.MEDIUM_2048
 			cloth_lod_tier = ClothLodTier.MEDIUM_28M
-			bloom_quality = BloomQuality.OFF
+			bloom_quality = BloomQuality.BALANCED
+			_populate_optical_profile_values(OpticalProfile.CRISP_ATELIER)
 		QualityPreset.HIGH:
 			aa_mode = AntiAliasingMode.MSAA_4X_FXAA
 			render_scale_3d = 1.00
@@ -381,6 +457,7 @@ func _populate_subsettings_from_preset(preset: QualityPreset) -> void:
 			shadow_quality = ShadowQuality.HIGH_4096
 			cloth_lod_tier = ClothLodTier.HIGH_35M
 			bloom_quality = BloomQuality.BALANCED
+			_populate_optical_profile_values(OpticalProfile.NIKKI_DREAM)
 		QualityPreset.ULTRA:
 			aa_mode = AntiAliasingMode.MSAA_4X_FXAA
 			render_scale_3d = 1.00
@@ -388,7 +465,33 @@ func _populate_subsettings_from_preset(preset: QualityPreset) -> void:
 			shadow_quality = ShadowQuality.ULTRA_4096_SOFT
 			cloth_lod_tier = ClothLodTier.ULTRA_45M
 			bloom_quality = BloomQuality.CINEMA
+			_populate_optical_profile_values(OpticalProfile.NIKKI_DREAM)
 		QualityPreset.CUSTOM:
+			pass
+
+
+func _populate_optical_profile_values(profile: OpticalProfile) -> void:
+	optical_profile = profile
+	match profile:
+		OpticalProfile.CRISP_ATELIER:
+			soft_glow_strength = 0.60
+			atmospheric_haze_strength = 0.60
+			dof_blur_strength = 0.55
+			dof_focus_distance_m = 45.0
+			dof_transition_span_m = 200.0
+		OpticalProfile.NIKKI_DREAM:
+			soft_glow_strength = 1.00
+			atmospheric_haze_strength = 1.00
+			dof_blur_strength = 1.00
+			dof_focus_distance_m = 24.0
+			dof_transition_span_m = 165.0
+		OpticalProfile.SHINKAI_CINEMA:
+			soft_glow_strength = 1.40
+			atmospheric_haze_strength = 1.40
+			dof_blur_strength = 1.45
+			dof_focus_distance_m = 18.0
+			dof_transition_span_m = 145.0
+		OpticalProfile.CUSTOM:
 			pass
 
 
@@ -519,6 +622,102 @@ func set_anime_outline(mode: OutlineMode, strength: float = -1.0, save_now: bool
 
 
 # =============================================================================
+# V5.1 Optical Lens, Soft Pro-Mist Glow, Aerial Haze & Gradual Camera DoF Mutators
+# =============================================================================
+func set_optical_profile(profile: OpticalProfile, save_now: bool = true) -> void:
+	_populate_optical_profile_values(profile)
+	if soft_glow_strength > 0.01 and bloom_quality == BloomQuality.OFF:
+		bloom_quality = BloomQuality.BALANCED
+	_apply_render_quality_to_engine()
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_soft_glow_strength(val: float, save_now: bool = true) -> void:
+	soft_glow_strength = clampf(val, 0.0, 2.0)
+	if soft_glow_strength > 0.01 and bloom_quality == BloomQuality.OFF:
+		bloom_quality = BloomQuality.BALANCED
+	optical_profile = OpticalProfile.CUSTOM
+	_sync_active_scene_lights_and_environments()
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_atmospheric_haze_strength(val: float, save_now: bool = true) -> void:
+	atmospheric_haze_strength = clampf(val, 0.0, 2.0)
+	optical_profile = OpticalProfile.CUSTOM
+	_sync_active_scene_lights_and_environments()
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_dof_blur_strength(val: float, save_now: bool = true) -> void:
+	dof_blur_strength = clampf(val, 0.0, 2.0)
+	optical_profile = OpticalProfile.CUSTOM
+	configure_dof_quality_on_rendering_server()
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_dof_focus_distance_m(dist_m: float, save_now: bool = true) -> void:
+	dof_focus_distance_m = clampf(dist_m, 12.0, 160.0)
+	optical_profile = OpticalProfile.CUSTOM
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_dof_transition_span_m(span_m: float, save_now: bool = true) -> void:
+	dof_transition_span_m = clampf(span_m, 80.0, 320.0)
+	optical_profile = OpticalProfile.CUSTOM
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+# =============================================================================
+# World & Stage Rendering Mutators (Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
+# =============================================================================
+func set_volumetric_clouds_enabled(enabled: bool, save_now: bool = true) -> void:
+	volumetric_clouds_enabled = enabled
+	_sync_active_scene_lights_and_environments()
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_distant_forest_mode(mode: int, save_now: bool = true) -> void:
+	distant_forest_mode = clampi(mode, 0, 2) as DistantForestMode
+	_sync_active_scene_lights_and_environments()
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_stage_backdrop_mode(mode: int, save_now: bool = true) -> void:
+	stage_backdrop_mode = clampi(mode, 0, 2) as StageBackdropMode
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func configure_dof_quality_on_rendering_server() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	RenderingServer.camera_attributes_set_dof_blur_bokeh_shape(RenderingServer.DOF_BOKEH_CIRCLE)
+	var q: RenderingServer.DOFBlurQuality = (
+		RenderingServer.DOF_BLUR_QUALITY_HIGH
+		if current_preset == QualityPreset.ULTRA
+		else RenderingServer.DOF_BLUR_QUALITY_MEDIUM
+	)
+	RenderingServer.camera_attributes_set_dof_blur_quality(q, true)
+
+
+# =============================================================================
 # Display Mode & 15-Second Revert Safety Confirmation
 # =============================================================================
 func request_display_change(new_mode: WindowMode, new_res: Vector2i, new_monitor: int = monitor_index) -> bool:
@@ -606,6 +805,12 @@ func reset_to_defaults(apply_os_window: bool = true, save_now: bool = true, path
 	anime_halftone_scale = 1.00
 	anime_outline_mode = OutlineMode.IRO_TRACE
 	anime_outline_strength = 1.00
+
+	_populate_optical_profile_values(OpticalProfile.NIKKI_DREAM)
+
+	volumetric_clouds_enabled = true
+	distant_forest_mode = DistantForestMode.LUSH_RIDGES_2X
+	stage_backdrop_mode = StageBackdropMode.DEPTH_PARALLAX_B1
 
 	apply_all_settings(apply_os_window, save_now, path)
 
@@ -718,6 +923,7 @@ func _apply_render_quality_to_engine() -> void:
 			ShadowQuality.ULTRA_4096_SOFT:
 				RenderingServer.directional_shadow_atlas_set_size(4096, true)
 				RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+		configure_dof_quality_on_rendering_server()
 
 	_sync_active_scene_lights_and_environments()
 
@@ -744,22 +950,82 @@ func _sync_active_scene_lights_and_environments() -> void:
 	var we: WorldEnvironment = scene_root.get_node_or_null("%WorldEnvironment") as WorldEnvironment
 	if we != null and we.environment != null:
 		apply_bloom_to_environment(we.environment)
+	if scene_root.has_method("sync_optical_settings_from_graphics_manager"):
+		scene_root.call("sync_optical_settings_from_graphics_manager")
 
 
 func apply_bloom_to_environment(env: Environment, base_world_bloom: float = 0.28) -> void:
 	if env == null:
 		return
+	var q_mult: float = 0.0
 	match bloom_quality:
 		BloomQuality.OFF:
-			env.glow_enabled = false
+			q_mult = 0.0
 		BloomQuality.BALANCED:
-			env.glow_enabled = true
-			env.glow_intensity = 0.18 + base_world_bloom * 0.32
-			env.glow_bloom = 0.03 + base_world_bloom * 0.06
+			q_mult = 1.0
 		BloomQuality.CINEMA:
-			env.glow_enabled = true
-			env.glow_intensity = (0.18 + base_world_bloom * 0.32) * 1.38
-			env.glow_bloom = (0.03 + base_world_bloom * 0.06) * 1.45
+			q_mult = 1.18
+	var eff_glow: float = q_mult * clampf(soft_glow_strength, 0.0, 2.0)
+	if eff_glow <= 0.01:
+		env.glow_enabled = false
+		return
+	# Multi-Mip "Black Pro-Mist 1/6" Soft-Knee Diffusion Glow (SCREEN blend prevents white-coat/skin blowout!)
+	env.glow_enabled = true
+	env.glow_normalized = true
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 0.22)
+	env.set_glow_level(2, 0.46)
+	env.set_glow_level(3, 0.68)
+	env.set_glow_level(4, 0.85)
+	env.set_glow_level(5, 0.78)
+	env.set_glow_level(6, 0.52)
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_hdr_threshold = lerpf(1.38, 0.52, clampf(eff_glow * 0.56, 0.0, 1.0))
+	env.glow_hdr_scale = 1.45
+	env.glow_hdr_luminance_cap = 10.0
+	env.glow_intensity = (0.32 + base_world_bloom * 0.42) * eff_glow
+	env.glow_strength = lerpf(0.88, 1.05, clampf(eff_glow * 0.5, 0.0, 1.0))
+	env.glow_bloom = 0.042 * clampf(eff_glow, 0.0, 1.65)
+
+
+func apply_haze_to_environment(env: Environment, fog_tint: Color, is_twilight: bool = false) -> void:
+	if env == null:
+		return
+	var eff_haze: float = clampf(atmospheric_haze_strength, 0.0, 2.0)
+	if eff_haze <= 0.01:
+		env.fog_enabled = false
+		return
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = lerpf(115.0, 14.0, clampf(eff_haze * 0.56, 0.0, 1.0))
+	env.fog_depth_end = lerpf(480.0, 320.0, clampf(eff_haze * 0.50, 0.0, 1.0))
+	env.fog_depth_curve = 1.55
+	env.fog_density = 0.42 * eff_haze
+	env.fog_light_color = fog_tint
+	env.fog_light_energy = 1.02
+	env.fog_sun_scatter = (0.32 if is_twilight else 0.56) * clampf(eff_haze, 0.0, 1.45)
+	env.fog_aerial_perspective = clampf(0.58 * eff_haze, 0.0, 0.88)
+	env.fog_sky_affect = clampf(0.08 * eff_haze, 0.0, 0.16)
+
+
+func apply_dof_to_camera_attributes(
+	attrs: CameraAttributesPractical,
+	speed_mps: float = 0.0,
+	is_flying: bool = false,
+	min_safe_focus_m: float = 8.5
+) -> void:
+	if attrs == null:
+		return
+	attrs.dof_blur_near_enabled = false
+	var eff_dof: float = clampf(dof_blur_strength, 0.0, 2.0)
+	if eff_dof <= 0.01:
+		attrs.dof_blur_far_enabled = false
+		return
+	attrs.dof_blur_far_enabled = true
+	var speed_lookahead: float = speed_mps * (0.68 if is_flying else 0.42) + (16.0 if is_flying else 0.0)
+	attrs.dof_blur_far_distance = maxf(min_safe_focus_m, dof_focus_distance_m + speed_lookahead)
+	attrs.dof_blur_far_transition = maxf(80.0, dof_transition_span_m + (45.0 if is_flying else 0.0))
+	attrs.dof_blur_amount = 0.046 * eff_dof * (0.86 if is_flying else 1.0)
 
 
 # =============================================================================
@@ -791,6 +1057,17 @@ func save_settings(path: String = SETTINGS_CFG_PATH) -> Error:
 	cfg.set_value("anime_shader", "halftone_scale", anime_halftone_scale)
 	cfg.set_value("anime_shader", "outline_mode", int(anime_outline_mode))
 	cfg.set_value("anime_shader", "outline_strength", anime_outline_strength)
+
+	cfg.set_value("optics", "profile", int(optical_profile))
+	cfg.set_value("optics", "soft_glow_strength", soft_glow_strength)
+	cfg.set_value("optics", "atmospheric_haze_strength", atmospheric_haze_strength)
+	cfg.set_value("optics", "dof_blur_strength", dof_blur_strength)
+	cfg.set_value("optics", "dof_focus_distance_m", dof_focus_distance_m)
+	cfg.set_value("optics", "dof_transition_span_m", dof_transition_span_m)
+
+	cfg.set_value("world_rendering", "volumetric_clouds_enabled", volumetric_clouds_enabled)
+	cfg.set_value("world_rendering", "distant_forest_mode", int(distant_forest_mode))
+	cfg.set_value("world_rendering", "stage_backdrop_mode", int(stage_backdrop_mode))
 
 	return cfg.save(path)
 
@@ -824,6 +1101,17 @@ func load_settings(path: String = SETTINGS_CFG_PATH, apply_os_window: bool = tru
 	anime_halftone_scale = clampf(float(cfg.get_value("anime_shader", "halftone_scale", 1.00)), 0.25, 2.0)
 	anime_outline_mode = clampi(int(cfg.get_value("anime_shader", "outline_mode", int(OutlineMode.IRO_TRACE))), 0, 3) as OutlineMode
 	anime_outline_strength = clampf(float(cfg.get_value("anime_shader", "outline_strength", 1.00)), 0.0, 1.5)
+
+	optical_profile = clampi(int(cfg.get_value("optics", "profile", int(OpticalProfile.NIKKI_DREAM))), 0, 3) as OpticalProfile
+	soft_glow_strength = clampf(float(cfg.get_value("optics", "soft_glow_strength", 1.00)), 0.0, 2.0)
+	atmospheric_haze_strength = clampf(float(cfg.get_value("optics", "atmospheric_haze_strength", 1.00)), 0.0, 2.0)
+	dof_blur_strength = clampf(float(cfg.get_value("optics", "dof_blur_strength", 1.00)), 0.0, 2.0)
+	dof_focus_distance_m = clampf(float(cfg.get_value("optics", "dof_focus_distance_m", 24.0)), 12.0, 160.0)
+	dof_transition_span_m = clampf(float(cfg.get_value("optics", "dof_transition_span_m", 165.0)), 80.0, 320.0)
+
+	volumetric_clouds_enabled = bool(cfg.get_value("world_rendering", "volumetric_clouds_enabled", true))
+	distant_forest_mode = clampi(int(cfg.get_value("world_rendering", "distant_forest_mode", int(DistantForestMode.LUSH_RIDGES_2X))), 0, 2) as DistantForestMode
+	stage_backdrop_mode = clampi(int(cfg.get_value("world_rendering", "stage_backdrop_mode", int(StageBackdropMode.DEPTH_PARALLAX_B1))), 0, 2) as StageBackdropMode
 
 	apply_all_settings(apply_os_window, false, path)
 	return OK

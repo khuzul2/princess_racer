@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "item_count": 7,
+  "items": [
+    {
+      "id": "weapon_wooden_practice_sword",
+      "display_name": "Royal Wooden Practice Sword",
+      "scene_path": "res://assets/weapons/weapon_wooden_practice_sword.glb",
+      "socket_id": "weapon_grip_r",
+      "static_prop": false,
+      "default_palette": [
+        "#C68E53",
+        "#8E1D34",
+        "#E6BE5A"
+      ],
+      "tris": 1344,
+      "bones": [
+        "SocketAttachRoot",
+        "TasselDyn_01",
+        "TasselDyn_02"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ]
+    },
+    {
+      "id": "weapon_wooden_jousting_lance",
+      "display_name": "Royal Wooden Jousting Lance",
+      "scene_path": "res://assets/weapons/weapon_wooden_jousting_lance.glb",
+      "socket_id": "weapon_grip_r",
+      "static_prop": false,
+      "default_palette": [
+        "#CCA068",
+        "#A41C38",
+        "#E8C25E"
+      ],
+      "tris": 1536,
+      "bones": [
+        "SocketAttachRoot",
+        "PennantDyn_01",
+        "PennantDyn_02",
+        "PennantDyn_03"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ]
+    },
+    {
+      "id": "weapon_wooden_practice_bow",
+      "display_name": "Royal Wooden Practice Recurve Bow",
+      "scene_path": "res://assets/weapons/weapon_wooden_practice_bow.glb",
+      "socket_id": "weapon_grip_l",
+      "static_prop": false,
+      "default_palette": [
+        "#A86E3B",
+        "#8C1C34",
+        "#EAC462"
+      ],
+      "tris": 1206,
+      "bones": [
+        "SocketAttachRoot",
+        "BowLimb_Lower",
+        "BowTip_Lower",
+        "BowLimb_Upper",
+        "BowTip_Upper",
+        "BowStringNock"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ]
+    },
+    {
+      "id": "weapon_wooden_blunt_arrow",
+      "display_name": "Wooden Blunt Practice Arrow",
+      "scene_path": "res://assets/weapons/weapon_wooden_blunt_arrow.glb",
+      "socket_id": "weapon_grip_r",
+      "static_prop": false,
+      "default_palette": [
+        "#D6AE78",
+        "#A81E3A",
+        "#E8C25E"
+      ],
+      "tris": 402,
+      "bones": [
+        "SocketAttachRoot"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal",
+        "mat_plume"
+      ]
+    },
+    {
+      "id": "acc_leather_practice_quiver",
+      "display_name": "Royal Leather Practice Quiver",
+      "scene_path": "res://assets/weapons/acc_leather_practice_quiver.glb",
+      "socket_id": "quiver_hip_r",
+      "static_prop": false,
+      "default_palette": [
+        "#5E3522",
+        "#9A1C36",
+        "#E6BE5A"
+      ],
+      "tris": 852,
+      "bones": [
+        "SocketAttachRoot"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal",
+        "mat_plume"
+      ]
+    },
+    {
+      "id": "kit_royal_wooden_armory_rack",
+      "display_name": "Royal Wooden Armory Rack",
+      "scene_path": "res://assets/tracks/kit/kit_royal_wooden_armory_rack.glb",
+      "socket_id": "world_grounded",
+      "static_prop": true,
+      "default_palette": [
+        "#9C6B3C",
+        "#941C34",
+        "#E6BE5A"
+      ],
+      "tris": 2287,
+      "bones": [],
+      "materials": [
+        "mat_cloth",
+        "mat_metal",
+        "mat_plume"
+      ]
+    },
+    {
+      "id": "kit_royal_archery_bullseye",
+      "display_name": "Royal Tournament Archery Bullseye",
+      "scene_path": "res://assets/tracks/kit/kit_royal_archery_bullseye.glb",
+      "socket_id": "world_grounded",
+      "static_prop": true,
+      "default_palette": [
+        "#D8B878",
+        "#A61C38",
+        "#EAC462"
+      ],
+      "tris": 1248,
+      "bones": [],
+      "materials": [
+        "mat_cloth",
+        "mat_metal"
+      ]
+    }
+  ]
+}

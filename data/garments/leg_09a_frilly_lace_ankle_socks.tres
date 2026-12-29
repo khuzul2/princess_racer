@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_yfg7d"]
+
+[resource]
+script = ExtResource("1_yfg7d")
+id = &"leg_09a_frilly_lace_ankle_socks"
+display_name = "Frilly Lace Ankle Socks"
+slot = 4
+sort_order = 90
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_09a_frilly_lace_ankle_socks.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_09a_frilly_lace_ankle_socks.png"
+active_cloth_chains = PackedStringArray()
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.22
+default_palette = PackedColorArray(1, 0.9764706, 0.9843137, 1, 0.95686275, 0.7490196, 0.81960785, 1, 0.9019608, 0.75686276, 0.3529412, 1)

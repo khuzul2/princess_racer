@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_5qhou"]
+
+[resource]
+script = ExtResource("1_5qhou")
+id = &"shoe_06a_platform_ribbon_loafers"
+display_name = "Platform Ribbon Loafers"
+slot = 6
+sort_order = 110
+scene_path = "res://assets/characters/garments/shoes/shoe_06a_platform_ribbon_loafers.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_06a_platform_ribbon_loafers.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+layer_tier = 4
+wind_flutter_strength = 0.08
+default_palette = PackedColorArray(0.15686275, 0.11764706, 0.16078432, 1, 0.95686275, 0.7607843, 0.83137256, 1, 0.9019608, 0.75686276, 0.3529412, 1)

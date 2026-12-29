@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_sfb4w"]
+
+[resource]
+script = ExtResource("1_sfb4w")
+id = &"earring_05b_classic_big_hoops"
+display_name = "Classic Big Hoops"
+slot = 10
+sort_order = 100
+scene_path = "res://assets/characters/accessories/earrings/earring_05b_classic_big_hoops.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/earring_05b_classic_big_hoops.png"
+socket_id = &"earring_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+wind_flutter_strength = 0.25
+default_palette = PackedColorArray(0.91764706, 0.76862746, 0.3764706, 1, 0.98039216, 0.9647059, 1, 1, 1, 0.9490196, 0.69803923, 1)

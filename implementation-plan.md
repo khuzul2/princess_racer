@@ -3,7 +3,7 @@
 ## Roadmap Overview
 * **Wave 0 (Autonomous Canonical Asset Bootstrap):** Milestone 0 (Sprints 0.1–0.2) — Unblocks all downstream character, shader, hair, and wardrobe sprints with zero human-in-the-loop modeling gaps.
 * **Wave 1 (Character, Kid-Simple Wardrobe Restyling & Mounts Configurator Foundation):** Milestones 1–3 (Sprints 1.1–3.7) — Godot 4.6+ scaffold, Anime Toon Uber-Shader, Princess Character Creator, Modular Hair & Wardrobe, **Kid-Simple Wardrobe Restyling & Boutique Anime Sticker Cards (`Option C` Floating Paintbox)**, **10-Mount Canonical Rigs (5 Terrestrial & 5 Flying, Base & Elite), Mounts Configurator & Mounted Rider IK**.
-* **Wave 2 (Track 1 Racing & Mounted Combat Slice):** Milestones 4–7 (Sprints 4.1–7.2) — Track 1 (*Fantasy English Countryside* greybox → art pass), Dual-HP Combat, Stuffed Dummies → Real Mobs, 7 Rival AI Racers, and Prince Snatch Climax.
+* **Wave 2 (Track 1 Production-Quality Racing & Mounted Combat Slice — Zero Greyboxes):** Milestones 4–7 (Sprints 4.1–7.2) — Royal Proving Grounds & Track 1 (*Fantasy English Countryside* sculpted `.glb` architectural/foliage kit, 2K painted height-blended surfaces & Creator-parity lighting from Iteration 1), Dual-HP Combat, Sculpted Stuffed Dummies → Real Mobs, 7 Rival AI Racers, and Prince Snatch Climax.
 * **Wave 3 (3D Royal Hub, High Eyrie Progression, Aerial Flight Engine & Economy):** Milestones 8–9 (Sprints 8.1–9.3) — 3D Royal Hub & High Eyrie Sky-Dock integration, Boutique/Stables progression locks, Royal Wing License, **120 Hz Aerial Flight Engine** for the Sky-Wing Division (**Pegasus**, **Griffin**, **Wyvern** base trio + **Alicorn** & **Sovereign Dragon** elites), Audio & Juice.
 * **Wave 4 (Ground & Sky Championship Cups + Release):** Milestones 10–11 (Sprints 10.1–11.2) — Ground Cup Tracks G2–G3 (*Ironcrest*, *Warlock's Descent*), Flight-Gated **Sky-Wing Regatta Cup** Tracks S1–S3 (*Reedcrown Valley*, *Nimbus Skyway*, *Stormspire Eyrie* + *High-Sky Kingdom Regattas*), Shader Baker pre-compilation, dual Ground & Sky 8-racer 60 FPS soak & release packaging.
 
@@ -145,9 +145,9 @@
 
 ## Wave 2: Track G1 Ground Racing, Dual-HP Combat, Rivals & Prince Snatch Slice
 
-### Milestone 4: Track G1 (*Fantasy English Countryside*) Greybox & Polymorphic Mount Handling
-* **Sprint 4.1:** Polymorphic `RacerEntity` `LocomotionController` interface (`GroundLocomotionController` Jolt raycast/suspension active for Ground Races; clean seam reserved for Milestone 9 `AerialLocomotionController`), 4-button arcade controls + optional steering/aim assists, drift-boost charges, jump pads, and camera juice.
-* **Sprint 4.2:** Greybox spline & 3-act layout for **Track G1: *Fantasy English Countryside — "Meadowbrook Royal Chase"*** (`05_tracks_and_ui/01..03_*`), 3D `Curve3D` arc-length progress tracking + strict `RaceDomain` (`GROUND` vs. `SKY`) entry gating in `race_director.gd`, and Race HUD (`04_in_race_hud_mockup.jpg`, `docs/UI_STYLE_GUIDE.md` §5.5).
+### Milestone 4: Track G1 (*Fantasy English Countryside*) Production Track Kit & Polymorphic Mount Handling
+* **Sprint 4.1:** Polymorphic `RacerEntity` `LocomotionController` interface (`GroundLocomotionController` Jolt raycast/suspension active for Ground Races; clean seam reserved for Milestone 9 `AerialLocomotionController`), 4-button arcade controls + optional steering/aim assists, drift-boost charges, jump pads, and camera juice — delivered at 1st-iteration studio motion feel & VFX quality.
+* **Sprint 4.2:** Production-art 3-act spline & sculpted `.glb` environment kit for **Track G1: *Fantasy English Countryside — "Meadowbrook Royal Chase"*** (`05_tracks_and_ui/01..03_*` — zero greybox primitives; 2K painted height-blended terrain/road textures, 3D wildflower/tree clusters, 360° painted anime sky vista, and 1:1 Creator-stage 3-point lighting + `anime_screen_crease.gdshader`), 3D `Curve3D` arc-length progress tracking + strict `RaceDomain` (`GROUND` vs. `SKY`) entry gating in `race_director.gd`, and Race HUD (`04_in_race_hud_mockup.jpg`, `docs/UI_STYLE_GUIDE.md` §5.5).
 
 ### Milestone 5: Dual-HP Combat (*Tumble* / *Winded*), 5 Weapons & Stuffed Dummy Range
 * **Sprint 5.1:** Implement the 5 royal weapons (Jousting Lance, Steel War-Fan, Ribbon Whip, Royal Recurve Bow, Scepter Mace) with socket swaps and hitbox/hurtbox state machines.

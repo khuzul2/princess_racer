@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_a3jea"]
+
+[resource]
+script = ExtResource("1_a3jea")
+id = &"neck_03b_diamond_riviere_necklace"
+display_name = "Diamond Rivière Necklace"
+slot = 13
+sort_order = 60
+scene_path = "res://assets/characters/accessories/necklaces/neck_03b_diamond_riviere_necklace.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/neck_03b_diamond_riviere_necklace.png"
+socket_id = &"neck_pendant"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+wind_flutter_strength = 0.2
+default_palette = PackedColorArray(0.8862745, 0.9098039, 0.95686275, 1, 0.95686275, 0.98039216, 1, 1, 0.68235296, 0.89411765, 1, 1)

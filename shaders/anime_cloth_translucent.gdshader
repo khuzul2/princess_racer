@@ -25,6 +25,7 @@ uniform bool use_couture_atlas = true;
 uniform sampler2D couture_filigree_lace_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
 uniform sampler2D couture_ilm_ao_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform bool is_lace_mode = false;
+uniform bool is_eyewear_lens = false;
 uniform float filigree_intensity : hint_range(0.0, 1.5, 0.02) = 0.95;
 uniform vec2 couture_uv_scale = vec2(1.0, 1.0);
 
@@ -309,12 +310,22 @@ void fragment() {
 	v_filigree = fil_m;
 
 	float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.85);
-	float alpha_out = is_lace_mode
-		? clamp(max(lace_a, max(max(v_uv2_trim, pat_motif_a), fil_m)), 0.16, 1.0)
-		: clamp(base_opacity + fres * fresnel_opacity_boost + max(v_uv2_trim, pat_motif_a) * 0.55 + fil_m * 0.55, 0.15, 0.98);
-
-	// Soft pearlescent rim lift on translucent organza folds
-	col = mix(col, mix(col * 1.25 + vec3(0.08), backlight_rim_color.rgb, 0.45), fres * 0.52);
+	float alpha_out = 0.35;
+	if (is_eyewear_lens) {
+		// Crystal-clear anime spectacle glass: expressive eyes remain 100% visible behind two crisp diagonal anime lens reflection slashes!
+		float lens_diag = (v_local_pos.x * 0.82 + v_local_pos.y * 0.65) * 28.0 + VIEW.x * 0.45;
+		float slash_main = (1.0 - smoothstep(0.08, 0.20, abs(fract(lens_diag) - 0.42))) * (1.0 - v_uv2_trim);
+		float slash_thin = (1.0 - smoothstep(0.03, 0.09, abs(fract(lens_diag) - 0.62))) * (1.0 - v_uv2_trim);
+		float slash_glare = clamp(slash_main * 0.85 + slash_thin * 0.65, 0.0, 1.0);
+		col = mix(col, vec3(1.0, 0.99, 1.0), slash_glare * 0.88 + fres * 0.30);
+		alpha_out = mix(clamp(0.14 + fres * 0.16 + slash_glare * 0.44, 0.10, 0.68), 0.94, v_uv2_trim);
+	} else {
+		alpha_out = is_lace_mode
+			? clamp(max(lace_a, max(max(v_uv2_trim, pat_motif_a), fil_m)), 0.16, 1.0)
+			: clamp(base_opacity + fres * fresnel_opacity_boost + max(v_uv2_trim, pat_motif_a) * 0.55 + fil_m * 0.55, 0.15, 0.98);
+		// Soft pearlescent rim lift on translucent organza folds
+		col = mix(col, mix(col * 1.25 + vec3(0.08), backlight_rim_color.rgb, 0.45), fres * 0.52);
+	}
 
 	if (layer_contact_strength > 0.001 && layer_contact_bands.w > 0.5) {
 		float c_occ = 0.0;

@@ -78,6 +78,8 @@ var _glute_morph: float = 0.0
 var _thigh_morph: float = 0.0
 var _arm_morph: float = 0.0
 var _boot_collider_pad: float = 0.0
+var _leg_flex_l: float = 0.0
+var _leg_flex_r: float = 0.0
 
 # External aerodynamic forcing & excitation sleep lock (0.0000 mm drift when Calm & stationary)
 var _wind_accel_world: Vector3 = Vector3.ZERO
@@ -101,6 +103,8 @@ var _equil_skipped_on_gpu: bool = false
 var _bound_skirt_meshes: Array[MeshInstance3D] = []
 var _bound_outer_meshes: Array[MeshInstance3D] = []
 var _lattice_needs_rebind: bool = false
+var _live_sculpt_drag_active: bool = false
+var _last_lattice_rebind_msec: int = -10000
 
 # Cached 14 body collider flat arrays (+ optional external mount/saddle world capsules) & 16 skeleton bone indices
 var _col_a: PackedVector3Array = PackedVector3Array()
@@ -135,6 +139,9 @@ var _debug_imm: ImmediateMesh = null
 var _debug_mat: StandardMaterial3D = null
 
 
+var preserve_gpu_on_reparent: bool = false
+
+
 func _enter_tree() -> void:
 	if not _registered_modifiers.has(self):
 		_registered_modifiers.append(self)
@@ -142,10 +149,13 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	_registered_modifiers.erase(self)
-	if _skirt_lattice != null:
-		_skirt_lattice.release_gpu()
+	if preserve_gpu_on_reparent:
+		return
+	# Release outer_lattice BEFORE skirt_lattice so uniform sets referencing skirt_lattice.live_state_buf_rid detach cleanly!
 	if _outer_lattice != null:
 		_outer_lattice.release_gpu()
+	if _skirt_lattice != null:
+		_skirt_lattice.release_gpu()
 
 
 func _ready() -> void:
@@ -173,6 +183,13 @@ func bind_continuum_meshes(
 func notify_morphs_changed() -> void:
 	if not _bound_skirt_meshes.is_empty() or not _bound_outer_meshes.is_empty():
 		_lattice_needs_rebind = true
+
+
+func set_live_sculpt_drag_active(dragging: bool) -> void:
+	var was_dragging: bool = _live_sculpt_drag_active
+	_live_sculpt_drag_active = dragging
+	if was_dragging and not dragging and _lattice_needs_rebind:
+		_last_lattice_rebind_msec = -10000
 
 
 func get_skirt_lattice() -> ContinuumClothLattice:
@@ -204,6 +221,10 @@ func _rebuild_continuum_lattices() -> void:
 	var full_gpu_or_forced: bool = ContinuumClothGpuSolver.is_gpu_available() or force_lod0_override
 	var dat_iters: int = (6 if full_gpu_or_forced else 3) if is_high_pleat else (4 if is_dat else 2)
 
+	# Release outer_lattice BEFORE skirt_lattice so outer uniform sets referencing skirt_lattice.live_state_buf_rid free cleanly first!
+	if _outer_lattice != null:
+		_outer_lattice.release_gpu()
+	_outer_lattice = null
 	if _skirt_lattice != null:
 		_skirt_lattice.release_gpu()
 	_skirt_lattice = null
@@ -217,9 +238,6 @@ func _rebuild_continuum_lattices() -> void:
 		if sl.setup_and_bind_meshes(skel, _bound_skirt_meshes, true, s_nu, s_nv, float(_cached_skirt_p.get("mass_density", 0.26))):
 			_skirt_lattice = sl
 
-	if _outer_lattice != null:
-		_outer_lattice.release_gpu()
-	_outer_lattice = null
 	if not _bound_outer_meshes.is_empty():
 		var tier_c: int = int(roundf(float(_cached_cape_p.get("lattice_res_tier", 0.0))))
 		var o_nu: int = (20 if tier_c >= 1 else 16) if _outer_uses_skirt_cage else (14 if tier_c >= 1 else 11)
@@ -369,9 +387,12 @@ func set_external_world_colliders(
 
 
 func clear_external_world_colliders() -> void:
+	var had_ext: bool = not _ext_world_a.is_empty()
 	_ext_world_a.clear()
 	_ext_world_b.clear()
 	_ext_world_r.clear()
+	if had_ext:
+		_initialized_sim = false
 
 
 func update_morph_profile(profile: PrincessProfile) -> void:
@@ -549,8 +570,18 @@ func get_active_chain_names() -> PackedStringArray:
 	return _active_chain_names
 
 
+func is_using_gpu_compute() -> bool:
+	if not active or _lod_throttled:
+		return false
+	if (_skirt_lattice != null and _skirt_lattice.gpu_active) or (_outer_lattice != null and _outer_lattice.gpu_active):
+		return true
+	if ContinuumClothGpuSolver.is_gpu_available() and (not _bound_skirt_meshes.is_empty() or not _bound_outer_meshes.is_empty()):
+		return true
+	return false
+
+
 func get_active_joint_count() -> int:
-	# Reported against the 28-joint racer budget (2 logical joints per chain = 22 max for 11 chains)
+	# Reported against the 28-joint CPU spring-bone budget (2 logical joints per chain = 22 max for 11 chains)
 	if not active or _lod_throttled:
 		return 0
 	return _active_chains.size() * 2
@@ -587,10 +618,19 @@ func reset_simulation() -> void:
 		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
 		for bi: int in bones:
 			skel.reset_bone_pose(bi)
+	_lattice_blend = 0.0
+	if _skirt_lattice != null and _skirt_lattice.is_initialized:
+		_skirt_lattice.reset_to_skeleton_pose(skel)
+		_skirt_lattice.set_blend_only(0.0)
+	if _outer_lattice != null and _outer_lattice.is_initialized:
+		_outer_lattice.reset_to_skeleton_pose(skel)
+		_outer_lattice.set_blend_only(0.0)
 	_bones_at_bind_rest = true
 	_equil_skipped_on_gpu = false
 	_activity_blend = 0.0
 	_has_prev_motion = false
+	_prev_skel_pos = skel.global_position
+	_prev_skel_yaw = skel.global_rotation.y
 	_initialized_sim = true
 
 
@@ -636,6 +676,16 @@ func _step_cloth_solver(delta_in: float) -> void:
 	var excited: bool = (wind_local.length() > 0.015) or (absf(_jump_billow) > 0.01)
 	var cur_pos: Vector3 = skel.global_position
 	var cur_yaw: float = skel.global_rotation.y
+	# Guard against instantaneous world-space teleports (> 1.5m in 1 frame): translate cached external mount capsules & suppress synthetic 1-frame warp velocity kick (0 mid-frame GPU buffer reset!)
+	if _has_prev_motion:
+		var jump_delta_ws: Vector3 = cur_pos - _prev_skel_pos
+		if jump_delta_ws.length_squared() > 2.25:
+			for ei: int in range(_ext_world_a.size()):
+				_ext_world_a[ei] += jump_delta_ws
+				_ext_world_b[ei] += jump_delta_ws
+			_prev_skel_pos = cur_pos
+			_prev_skel_yaw = cur_yaw
+			_update_14_body_colliders(skel)
 	var limb_now: PackedVector3Array = PackedVector3Array([
 		skel.get_bone_global_pose(_b_lll).origin if _b_lll >= 0 else Vector3.ZERO,
 		skel.get_bone_global_pose(_b_rll).origin if _b_rll >= 0 else Vector3.ZERO,
@@ -696,13 +746,27 @@ func _step_cloth_solver(delta_in: float) -> void:
 			_debug_imm.clear_surfaces()
 		return
 
-	if _lattice_needs_rebind:
-		_rebuild_continuum_lattices()
+	if _lattice_needs_rebind and not _live_sculpt_drag_active:
+		var now_ms: int = Time.get_ticks_msec()
+		if now_ms - _last_lattice_rebind_msec >= 160:
+			_last_lattice_rebind_msec = now_ms
+			_rebuild_continuum_lattices()
 
 	# Option W1-GPU LOD0 Continuum Cloth Lattice Path:
 	# - Legacy Polar Barrier: Standing Hero < 12m (mounted riders fall back to post-IK 32-bone Skirt_* W3 chain solver).
-	# - Planar-DAT Modes: Runs full 2D Continuum Cloth Lattice for BOTH standing AND mounted riders (resetting Skirt_*/Cape_* bones to bind rest so hardware skinning applies pure M_parent with zero double-rotation!).
-	var lod0_substeps: int = _get_lod0_substeps() if (is_dat_mode or not is_mounted_rider) else 0
+	# - Planar-DAT Modes: Runs full 2D Continuum Cloth Lattice for standing garments & long mounted gowns/coats (>= 0.42 m drop);
+	#   short mounted pleated skorts/mini-skirts (< 0.42 m drop) use the post-IK 32-bone Skirt_* seated straddle cone + GPU saddle envelope so 0 waist accordion-buckling occurs!
+	var skirt_is_short_mounted: bool = is_mounted_rider and _skirt_lattice != null and _skirt_lattice.is_initialized and (_skirt_lattice.y_top - _skirt_lattice.y_bot) < 0.42
+	var outer_is_short_mounted: bool = is_mounted_rider and _outer_lattice != null and _outer_lattice.is_initialized and (_outer_lattice.y_top - _outer_lattice.y_bot) < 0.42
+	var use_skirt_lat: bool = (_skirt_lattice != null and _skirt_lattice.is_initialized and not skirt_is_short_mounted)
+	var use_outer_lat: bool = (_outer_lattice != null and _outer_lattice.is_initialized and not outer_is_short_mounted)
+	var lod0_substeps: int = _get_lod0_substeps() if ((is_dat_mode or not is_mounted_rider) and (use_skirt_lat or use_outer_lat)) else 0
+	if skirt_is_short_mounted and _skirt_lattice != null:
+		_skirt_lattice.set_blend_only(0.0)
+		_skirt_lattice.set_gpu_mounted_envelope_enabled(true)
+	if outer_is_short_mounted and _outer_lattice != null:
+		_outer_lattice.set_blend_only(0.0)
+		_outer_lattice.set_gpu_mounted_envelope_enabled(true)
 	if lod0_substeps > 0:
 		if is_dat_mode:
 			if is_mounted_rider:
@@ -710,13 +774,30 @@ func _step_cloth_solver(delta_in: float) -> void:
 				_activity_blend = 1.0
 			else:
 				_lattice_blend = minf(1.0, _lattice_blend + dt * 5.0)
-			if not _bones_at_bind_rest:
+			if skirt_is_short_mounted or outer_is_short_mounted:
+				_compute_static_equilibrium_poses(skel, skirt_p, cape_p)
+				for ch_mix: Dictionary in _active_chains:
+					var is_cp_mix: bool = bool(ch_mix["is_cape"])
+					var run_bone_mix: bool = (skirt_is_short_mounted and not is_cp_mix) or (outer_is_short_mounted and is_cp_mix)
+					if run_bone_mix:
+						var eq_mix: Array[Vector3] = ch_mix["equil_pts"] as Array[Vector3]
+						var cur_mix: Array[Vector3] = ch_mix["cur_pts"] as Array[Vector3]
+						var prev_mix: Array[Vector3] = ch_mix["prev_pts"] as Array[Vector3]
+						for km: int in range(eq_mix.size()):
+							cur_mix[km] = eq_mix[km]
+							prev_mix[km] = eq_mix[km]
+						_apply_chain_to_skeleton(skel, ch_mix)
+					else:
+						for bi_mix: int in (ch_mix["bones"] as PackedInt32Array):
+							skel.reset_bone_pose(bi_mix)
+				_bones_at_bind_rest = false
+			elif not _bones_at_bind_rest:
 				for ch_m: Dictionary in _active_chains:
 					var bones_m: PackedInt32Array = ch_m["bones"] as PackedInt32Array
 					for bi_m: int in bones_m:
 						skel.reset_bone_pose(bi_m)
 				_bones_at_bind_rest = true
-			_equil_skipped_on_gpu = true
+			_equil_skipped_on_gpu = not (skirt_is_short_mounted or outer_is_short_mounted)
 		else:
 			_compute_static_equilibrium_poses(skel, skirt_p, cape_p)
 			_equil_skipped_on_gpu = false
@@ -738,11 +819,21 @@ func _step_cloth_solver(delta_in: float) -> void:
 			wind_mps_local = wind_local * 6.8
 
 		var hips_o_l: Vector3 = skel.get_bone_global_pose(_b_hips).origin if _b_hips >= 0 else Vector3(0.0, 0.90, 0.0)
+		var hips_up_y: float = skel.get_bone_global_pose(_b_hips).basis.y.y if _b_hips >= 0 else 1.0
+		var upright_roll_fade: float = clampf((hips_up_y - 0.30) / 0.45, 0.0, 1.0)
 		var waist_y_l: float = hips_o_l.y + 0.04
 		var sk_env: PackedFloat32Array = PackedFloat32Array()
-		var eff_blend: float = clampf(_lattice_blend * _activity_blend, 0.0, 1.0)
+		var eff_blend: float = clampf(_lattice_blend * _activity_blend * upright_roll_fade, 0.0, 1.0)
+		if upright_roll_fade <= 0.01:
+			if use_skirt_lat:
+				_skirt_lattice.reset_to_skeleton_pose(skel)
+				_skirt_lattice.set_blend_only(0.0)
+			if use_outer_lat:
+				_outer_lattice.reset_to_skeleton_pose(skel)
+				_outer_lattice.set_blend_only(0.0)
+			return
 
-		if _skirt_lattice != null and _skirt_lattice.is_initialized:
+		if use_skirt_lat:
 			_skirt_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and not is_dat_mode)
 			if is_dat_mode and is_mounted_rider and not _skirt_lattice.mounted_warm_started:
 				_skirt_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, skirt_p, waist_y_l, null)
@@ -750,7 +841,7 @@ func _step_cloth_solver(delta_in: float) -> void:
 			var env_pad: float = clampf(float(skirt_p.get("shell_thickness_m", 0.012)) + 0.006, 0.012, 0.024)
 			if not is_dat_mode:
 				_skirt_lattice.update_outer_env_texture(skel, env_pad, 0.55)
-			elif _outer_lattice != null and _outer_lattice.is_initialized:
+			elif use_outer_lat:
 				# Standing uses 44x24 triangle-rasterized occupancy-only GPU sub-quad barrier (0 phantom hoop!);
 				# Mounted disables 1D polar GPU barrier so horizontal horse-croup trains never radial-project!
 				_outer_lattice.occ_env_enabled_for_outer = not is_mounted_rider
@@ -759,11 +850,15 @@ func _step_cloth_solver(delta_in: float) -> void:
 					_skirt_lattice.update_occupancy_env_texture_for_outer(skel, _outer_lattice, env_pad * 0.75, not is_mounted_rider)
 			_skirt_lattice.upload_to_gpu(skel, eff_blend)
 
-		if _outer_lattice != null and _outer_lattice.is_initialized:
-			_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and not is_dat_mode)
+		if use_outer_lat:
+			var active_sk_barrier: ContinuumClothLattice = _skirt_lattice if use_skirt_lat else null
+			if active_sk_barrier == null:
+				_outer_lattice.occ_env_enabled_for_outer = false
+			# Keep GPU mounted capsule envelope ALWAYS active for open back capes/mantles so fabric glides cleanly over cantle, croup & wings!
+			_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and ((not is_dat_mode) or (not _outer_lattice.is_cylindrical)))
 			if is_dat_mode and is_mounted_rider and not _outer_lattice.mounted_warm_started:
-				_outer_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, cape_p, waist_y_l, _skirt_lattice)
-			_outer_lattice.step_xpbd(skel, dt, wind_mps_local, _jump_billow, cape_p, _col_a, _col_b, _col_r, sk_env, 0.05, waist_y_l + 0.05, 16, 24, waist_y_l, lod0_substeps, _skirt_lattice)
+				_outer_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, cape_p, waist_y_l, active_sk_barrier)
+			_outer_lattice.step_xpbd(skel, dt, wind_mps_local, _jump_billow, cape_p, _col_a, _col_b, _col_r, sk_env, 0.05, waist_y_l + 0.05, 16, 24, waist_y_l, lod0_substeps, active_sk_barrier)
 			_outer_lattice.upload_to_gpu(skel, eff_blend)
 
 		if debug_draw_collision_shells:
@@ -772,11 +867,11 @@ func _step_cloth_solver(delta_in: float) -> void:
 			_debug_imm.clear_surfaces()
 		return
 	elif _lattice_blend > 0.001:
-		_lattice_blend = maxf(0.0, _lattice_blend - dt * 5.0)
+		_lattice_blend = 0.0 if (skirt_is_short_mounted or outer_is_short_mounted) else maxf(0.0, _lattice_blend - dt * 5.0)
 		if _skirt_lattice != null and _skirt_lattice.is_initialized:
-			_skirt_lattice.set_blend_only(_lattice_blend)
+			_skirt_lattice.set_blend_only(0.0 if skirt_is_short_mounted else _lattice_blend)
 		if _outer_lattice != null and _outer_lattice.is_initialized:
-			_outer_lattice.set_blend_only(_lattice_blend)
+			_outer_lattice.set_blend_only(0.0 if outer_is_short_mounted else _lattice_blend)
 
 	_compute_static_equilibrium_poses(skel, skirt_p, cape_p)
 	_equil_skipped_on_gpu = false
@@ -811,9 +906,13 @@ func _step_cloth_solver(delta_in: float) -> void:
 			cur[0] = equil[0]
 			prev[0] = equil[0]
 
+			var eff_wind_v: Vector3 = wind_local
+			if skirt_is_short_mounted and not is_cape:
+				max_swing_rad = minf(max_swing_rad, deg_to_rad(22.0))
+				eff_wind_v = Vector3(wind_local.x * 0.34, minf(0.0, wind_local.y * 0.20), wind_local.z * 0.34)
 			var damp: float = clampf(1.0 - drag * sub_dt * 11.0, 0.70, 0.98)
 			# Authored rest pose is already 1g-draped; apply extra gravity/wind only when dynamically excited!
-			var base_accel: Vector3 = grav_dir_local * (9.8 * grav_s * 0.18 * _activity_blend) + wind_local * (1.35 / mass)
+			var base_accel: Vector3 = grav_dir_local * (9.8 * grav_s * 0.18 * _activity_blend) + eff_wind_v * (1.35 / mass)
 
 			for k: int in range(1, n_pts):
 				var target_eq: Vector3 = equil[k]
@@ -855,9 +954,15 @@ func _step_cloth_solver(delta_in: float) -> void:
 
 			# Collide nodes 1..n-1 against 14 morph-adaptive body colliders with inelastic XPBD projection
 			var extra_r: float = shell_thick + (0.010 if is_cape else 0.006)
+			var ch_nm_v: String = String(ch["name"])
+			var is_rear_sk_v: bool = ch_nm_v.begins_with("Skirt_B")
 			for k: int in range(1, n_pts):
 				var pushed: Vector3 = _resolve_body_collisions_calibrated(cur[k], extra_r, is_cape, k, bind_caps)
 				var parent_pt: Vector3 = cur[k - 1]
+				if skirt_is_short_mounted and not is_cape:
+					# Prevent gallop slipstream or croup recoil from flipping short pleated skort into a horizontal tabletop!
+					var min_drop_k: float = 0.60 if is_rear_sk_v else 0.44
+					pushed.y = minf(pushed.y, parent_pt.y - seg_lens[k - 1] * min_drop_k)
 				var d2: Vector3 = pushed - parent_pt
 				var l2: float = d2.length()
 				if l2 > 0.0001:
@@ -960,6 +1065,8 @@ func _compute_static_equilibrium_poses(skel: Skeleton3D, skirt_p: Dictionary, ca
 	var back_horiz: Vector3 = -fwd_horiz
 	var sk_extra_pad: float = float(skirt_p.get("shell_thickness_m", 0.008)) + 0.008
 
+	var is_short_mounted_sk: bool = is_mounted_eq and _skirt_lattice != null and _skirt_lattice.is_initialized and (_skirt_lattice.y_top - _skirt_lattice.y_bot) < 0.42
+
 	for si_idx: int in _active_skirt_indices:
 		var ch_s: Dictionary = _active_chains[si_idx]
 		var ch_name: String = String(ch_s["name"])
@@ -990,7 +1097,21 @@ func _compute_static_equilibrium_poses(skel: Skeleton3D, skirt_p: Dictionary, ca
 			var kt: float = float(k - 1) / float(maxi(1, lrp.size() - 2))
 			var target_dir: Vector3 = rest_dir
 
-			if ch_name == "Skirt_FL" or ch_name == "Skirt_FR":
+			if is_short_mounted_sk:
+				# Tailored short riding skort (< 0.42 m): arches cleanly over flexed two-point thighs & drapes in a 38-48 deg royal bell (0 horizontal tabletop!)
+				if ch_name == "Skirt_FL" or ch_name == "Skirt_FR":
+					var over_th_s: Vector3 = (my_thigh_dir + Vector3(0.0, 0.22, 0.0) + out_rad * 0.34).normalized()
+					var fall_th_s: Vector3 = (Vector3(0.0, -0.84, 0.0) + thigh_lat * 0.44 + out_rad * 0.28).normalized()
+					target_dir = over_th_s.lerp(fall_th_s, smoothstep(0.08, 0.65, kt)).normalized()
+				elif ch_name == "Skirt_F_L" or ch_name == "Skirt_F_R":
+					var bridge_up_s: Vector3 = (lap_mid_dir + Vector3(0.0, 0.20, 0.0) + out_rad * 0.24 + fwd_horiz * 0.22).normalized()
+					var bridge_fall_s: Vector3 = (Vector3(0.0, -0.84, 0.0) + fwd_horiz * 0.38 + out_rad * 0.24).normalized()
+					target_dir = bridge_up_s.lerp(bridge_fall_s, smoothstep(0.08, 0.68, kt)).normalized()
+				elif ch_name == "Skirt_BL" or ch_name == "Skirt_BR":
+					target_dir = (Vector3(0.0, -0.78, 0.0) + out_rad * 0.46 + back_horiz * 0.34).normalized()
+				else:
+					target_dir = (Vector3(0.0, -0.76, 0.0) + back_horiz * 0.52 + out_rad * 0.22).normalized()
+			elif ch_name == "Skirt_FL" or ch_name == "Skirt_FR":
 				var over_th: Vector3 = (my_thigh_dir + Vector3(0.0, 0.36, 0.0) + out_rad * 0.44).normalized()
 				var fall_th: Vector3 = (Vector3(0.0, -0.88, 0.0) + thigh_lat * 0.55 + out_rad * 0.16).normalized()
 				target_dir = over_th.lerp(fall_th, smoothstep(0.05, 0.85, kt)).normalized()
@@ -1005,11 +1126,15 @@ func _compute_static_equilibrium_poses(skel: Skeleton3D, skirt_p: Dictionary, ca
 
 			var cand_pt: Vector3 = eq_s[k - 1] + target_dir * seg_l
 			for ci_r: int in range(_col_a.size()):
-				if ci_r < 6 or (ci_r >= 10 and ci_r < 14):
+				if ci_r < (5 if is_short_mounted_sk else 6) or (ci_r >= 10 and ci_r < 14):
+					continue
+				if is_short_mounted_sk and ci_r >= 14:
+					# Short skort vertices are strictly above y_bot (~0.66 m) and projected conformally by GPU mounted_envelope_active;
+					# never push virtual ankle-length bone links _03/_04 upward (+Y) off the lower horse barrel!
 					continue
 				var ca_c: Vector3 = _col_a[ci_r]
 				var cb_c: Vector3 = _col_b[ci_r]
-				var cr_c: float = _col_r[ci_r] + (0.026 if (ci_r == 6 or ci_r == 7) else sk_extra_pad)
+				var cr_c: float = _col_r[ci_r] + ((0.034 if is_short_mounted_sk else 0.026) if (ci_r == 6 or ci_r == 7) else sk_extra_pad)
 				var ab_c: Vector3 = cb_c - ca_c
 				var ab2_c: float = ab_c.length_squared()
 				var cl_c: Vector3 = ca_c + ab_c * (clampf((cand_pt - ca_c).dot(ab_c) / ab2_c, 0.0, 1.0) if ab2_c > 1e-6 else 0.0)
@@ -1018,15 +1143,27 @@ func _compute_static_equilibrium_poses(skel: Skeleton3D, skirt_p: Dictionary, ca
 				if d2_c < cr_c * cr_c:
 					var d_c: float = sqrt(maxf(d2_c, 1e-10))
 					var n_c: Vector3 = (df_c / d_c) if d_c > 0.0001 else Vector3(0.0, 1.0, 0.0)
-					if (ci_r == 6 or ci_r == 7) and n_c.y < 0.15:
+					if is_short_mounted_sk and (ci_r == 6 or ci_r == 7):
+						# Clear cleanly UP & OVER the flexed two-point upper thigh (+18-34 mm shell margin -> 0 stocking poke!)
+						n_c.y = maxf(n_c.y, 0.42)
+						n_c = (n_c + out_rad * 0.25).normalized()
+					elif is_short_mounted_sk:
+						n_c.y = minf(n_c.y, 0.12)
+						if Vector2(n_c.x, n_c.z).length_squared() < 0.01:
+							n_c = Vector3(out_rad.x, 0.0, out_rad.z)
+						n_c = n_c.normalized()
+					elif (ci_r == 6 or ci_r == 7) and n_c.y < 0.15:
 						n_c.y = 0.35
 						n_c = n_c.normalized()
 					cand_pt = cl_c + n_c * cr_c
+			if is_short_mounted_sk:
+				var min_eq_drop: float = 0.60 if ch_name.begins_with("Skirt_B") else 0.42
+				cand_pt.y = minf(cand_pt.y, eq_s[k - 1].y - seg_l * min_eq_drop)
 			var final_d: Vector3 = cand_pt - eq_s[k - 1]
 			eq_s[k] = eq_s[k - 1] + (final_d.normalized() if final_d.length_squared() > 1e-8 else target_dir) * seg_l
 
-	# 2. Cape static equilibrium = authored rest pose smoothly projected outside torso + sleeve-inflated arms + continuous skirt cupola
-	var cape_extra_r: float = float(cape_p.get("shell_thickness_m", 0.004)) + 0.010
+	# 2. Cape static equilibrium = authored rest pose smoothly projected outside torso + glutes/rear-legs chord-sag curtain + sleeve-inflated arms + skirt cupola
+	var cape_extra_r: float = float(cape_p.get("shell_thickness_m", 0.004)) + 0.036
 	for ci_idx: int in _active_cape_indices:
 		var ch_c: Dictionary = _active_chains[ci_idx]
 		var p_idx: int = int(ch_c["parent"])
@@ -1038,6 +1175,24 @@ func _compute_static_equilibrium_poses(skel: Skeleton3D, skirt_p: Dictionary, ca
 		var is_lat_c: bool = (String(ch_c["name"]) != "Cape_C")
 		for k: int in range(1, lrp.size()):
 			var pt: Vector3 = p_xform * lrp[k]
+			# Ensure full-length royal mantles clear wide glutes AND stepped-back contrapposto thighs/calves across the Cape_L-C-R chord!
+			if not is_mounted_eq and pt.y < waist_y + 0.08:
+				var max_body_z_at_y: float = hips_o.z + 0.14
+				var max_ci: int = mini(10, _col_a.size())
+				for bci: int in range(5, max_ci):
+					var ca_b: Vector3 = _col_a[bci]
+					var cb_b: Vector3 = _col_b[bci]
+					var cr_b: float = _col_r[bci]
+					var ymin_b: float = minf(ca_b.y, cb_b.y) - cr_b - 0.14
+					var ymax_b: float = maxf(ca_b.y, cb_b.y) + cr_b + 0.14
+					if pt.y >= ymin_b and pt.y <= ymax_b:
+						var dy_b: float = cb_b.y - ca_b.y
+						var tb: float = clampf((pt.y - ca_b.y) / dy_b, 0.0, 1.0) if absf(dy_b) > 0.001 else 0.5
+						var sample_p: Vector3 = ca_b.lerp(cb_b, tb)
+						max_body_z_at_y = maxf(max_body_z_at_y, sample_p.z + cr_b + 0.044)
+				var min_rear_z: float = (max_body_z_at_y - 0.014) if is_lat_c else max_body_z_at_y
+				if pt.z < min_rear_z:
+					pt.z = min_rear_z
 			# Project outside torso + sleeve-inflated lowered arms (+0.032 m sleeve pad on arms 10..13)
 			pt = _resolve_body_collisions_calibrated(pt, cape_extra_r, true, k, PackedFloat32Array())
 			# Project outside continuous C1-smooth 3D Skirt Cupola below waist_y + 0.015 down to floor-length hems!
@@ -1108,8 +1263,18 @@ func _update_14_body_colliders(skel: Skeleton3D) -> void:
 	var r_chest: float = clampf(0.118 + frame_pad * 0.90, 0.098, 0.185)
 	var r_bust: float = clampf(0.068 + _fat_mass * 0.018 + maxf(0.0, _bust_morph) * 0.028, 0.055, 0.125)
 	var r_glutes: float = clampf(0.116 + _fat_mass * 0.026 + (_glute_morph * (0.032 if _glute_morph >= 0.0 else 0.020)) + bloomer_pad, 0.088, 0.210)
-	var r_thigh: float = clampf(0.072 + frame_pad * 0.72 + (_thigh_morph * (0.024 if _thigh_morph >= 0.0 else 0.016)) + bloomer_pad * 0.6 + _boot_collider_pad * 0.85, 0.052, 0.165)
-	var r_calf: float = clampf(0.052 + frame_pad * 0.50 + minf(0.0, _thigh_morph) * 0.008 + _boot_collider_pad, 0.040, 0.125)
+	var r_thigh: float = clampf(0.074 + frame_pad * 0.72 + (_thigh_morph * (0.024 if _thigh_morph >= 0.0 else 0.016)) + bloomer_pad * 0.6 + _boot_collider_pad * 0.12, 0.056, 0.175)
+	var r_calf: float = clampf(0.056 + frame_pad * 0.50 + minf(0.0, _thigh_morph) * 0.008 + _boot_collider_pad, 0.044, 0.135)
+	var l_td: Vector3 = (p_lll - p_lul).normalized() if p_lll.distance_squared_to(p_lul) > 1e-5 else Vector3(0.0, -1.0, 0.0)
+	var r_td: Vector3 = (p_rll - p_rul).normalized() if p_rll.distance_squared_to(p_rul) > 1e-5 else Vector3(0.0, -1.0, 0.0)
+	_leg_flex_l = clampf((1.0 - clampf(-l_td.y, 0.0, 1.0)) / 0.24, 0.0, 1.0)
+	_leg_flex_r = clampf((1.0 - clampf(-r_td.y, 0.0, 1.0)) / 0.24, 0.0, 1.0)
+	var r_thigh_l: float = r_thigh + 0.045 * _leg_flex_l
+	var r_thigh_r: float = r_thigh + 0.045 * _leg_flex_r
+	var r_calf_l: float = r_calf + 0.024 * _leg_flex_l
+	var r_calf_r: float = r_calf + 0.024 * _leg_flex_r
+	var quad_lead_l: Vector3 = Vector3(0.0, 0.012 * _leg_flex_l, signf(l_td.z) * 0.024 * _leg_flex_l)
+	var quad_lead_r: Vector3 = Vector3(0.0, 0.012 * _leg_flex_r, signf(r_td.z) * 0.024 * _leg_flex_r)
 	var rad_uarm: float = clampf(0.044 + frame_pad * 0.45 + _arm_morph * 0.010, 0.033, 0.078)
 	var rad_farm: float = clampf(0.036 + frame_pad * 0.35 + _arm_morph * 0.008, 0.028, 0.064)
 	var knee_cap_up: Vector3 = Vector3(0.0, 0.038, -0.016) if _boot_collider_pad > 0.02 else Vector3.ZERO
@@ -1130,10 +1295,10 @@ func _update_14_body_colliders(skel: Skeleton3D) -> void:
 	_set_col(3, p_uchest + Vector3(0.058, -0.035, -0.065), p_uchest + Vector3(0.058, -0.035, -0.065), r_bust)   # Bust_L
 	_set_col(4, p_uchest + Vector3(-0.058, -0.035, -0.065), p_uchest + Vector3(-0.058, -0.035, -0.065), r_bust) # Bust_R
 	_set_col(5, p_hips + Vector3(0.0, -0.055, 0.045), p_hips + Vector3(0.0, -0.055, 0.045), r_glutes)           # Glutes_Rear
-	_set_col(6, p_lul, p_lll, r_thigh)                                                                          # Thigh_L
-	_set_col(7, p_rul, p_rll, r_thigh)                                                                          # Thigh_R
-	_set_col(8, p_lll + knee_cap_up, p_lf, r_calf)                                                              # Calf_L (+ knee-cop guard)
-	_set_col(9, p_rll + knee_cap_up, p_rf, r_calf)                                                              # Calf_R (+ knee-cop guard)
+	_set_col(6, p_lul + quad_lead_l * 0.4, p_lll + quad_lead_l, r_thigh_l)                                      # Thigh_L
+	_set_col(7, p_rul + quad_lead_r * 0.4, p_rll + quad_lead_r, r_thigh_r)                                      # Thigh_R
+	_set_col(8, p_lll + knee_cap_up + quad_lead_l * 0.5, p_lf, r_calf_l)                                        # Calf_L (+ knee-cop guard)
+	_set_col(9, p_rll + knee_cap_up + quad_lead_r * 0.5, p_rf, r_calf_r)                                        # Calf_R (+ knee-cop guard)
 	_set_col(10, p_lua, p_lla, rad_uarm)                                                                        # UpperArm_L
 	_set_col(11, p_rua, p_rla, rad_uarm)                                                                        # UpperArm_R
 	_set_col(12, p_lla, p_lh, rad_farm)                                                                         # Forearm_L
@@ -1194,19 +1359,22 @@ func _resolve_body_collisions_calibrated(
 	var n_c: int = _col_a.size()
 	var has_caps: bool = (not is_cape) and (bind_caps.size() >= (node_k + 1) * 14)
 	var morph_exp: float = maxf(0.0, _fat_mass * 0.022 + _hip_morph * 0.018 + _glute_morph * 0.018 + _thigh_morph * 0.016)
+	var is_short_mounted_verlet: bool = (not is_cape) and n_c > 14 and _skirt_lattice != null and _skirt_lattice.is_initialized and (_skirt_lattice.y_top - _skirt_lattice.y_bot) < 0.42
 	for ci: int in range(n_c):
+		if is_short_mounted_verlet and ci >= 14:
+			continue
 		var a: Vector3 = _col_a[ci]
 		var b: Vector3 = _col_b[ci]
 		var rad: float = _col_r[ci] + extra_r
-		# For Cape chains: add +0.032 m sleeve pad on lowered human arm capsules (10..13)
+		# For Skirt chains: cap human body collider radius (0..13) at neutral bind clearance ONLY when standing unflexed;
+		# keep full un-capped Thigh/Calf radii (6..9) whenever legs stride/jump/roll OR when mounted (n_c > 14)!
+		var leg_flex_active: bool = ((ci == 6 or ci == 8) and _leg_flex_l > 0.06) or ((ci == 7 or ci == 9) and _leg_flex_r > 0.06)
 		if is_cape and ci >= 10 and ci < 14:
 			rad += 0.032
-		# For Skirt chains: cap human body collider radius (0..13) at neutral bind clearance when standing;
-		# when mounted (n_c > 14), keep full un-capped Thigh/Calf radii (6..9) for seated straddle legs!
-		elif has_caps and ci < 14 and not (n_c > 14 and ci >= 6 and ci <= 9):
+		elif has_caps and ci < 14 and not ((n_c > 14 or leg_flex_active) and ci >= 6 and ci <= 9):
 			rad = minf(rad, bind_caps[node_k * 14 + ci] + morph_exp)
-		elif (not is_cape) and n_c > 14 and (ci == 6 or ci == 7):
-			rad += 0.018
+		elif (not is_cape) and (n_c > 14 or leg_flex_active) and (ci == 6 or ci == 7):
+			rad += (0.032 if is_short_mounted_verlet else 0.018)
 		var ab: Vector3 = b - a
 		var ab_len2: float = ab.length_squared()
 		var closest: Vector3 = a
@@ -1218,8 +1386,8 @@ func _resolve_body_collisions_calibrated(
 		if d2 < rad * rad:
 			var d: float = sqrt(maxf(d2, 1e-10))
 			var nrm: Vector3 = (diff / d) if d > 0.0001 else Vector3(0.0, 0.0, 1.0)
-			if (not is_cape) and n_c > 14 and (ci == 6 or ci == 7) and nrm.y < 0.15:
-				nrm.y = 0.35
+			if (not is_cape) and n_c > 14 and (ci == 6 or ci == 7):
+				nrm.y = maxf(nrm.y, 0.42 if is_short_mounted_verlet else 0.35)
 				nrm = nrm.normalized()
 			p = closest + nrm * rad
 	return p

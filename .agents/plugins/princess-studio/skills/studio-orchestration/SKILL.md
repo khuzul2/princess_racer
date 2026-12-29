@@ -2,7 +2,7 @@
 name: studio-orchestration
 description: >-
   Multi-agent studio orchestration playbook, model tier routing (Gemini Carbon High Director,
-  Neon Medium Workhorses, Neon Extra High Reviewer, Claude Opus 5.5 High Milestone Auditor),
+  Neon Medium Workhorses, Gemini Carbon High Reviewers & Milestone/Asset Auditors — zero Claude Opus),
   token-cost engineering, and Human Taste Gates for Princess Combat Racer.
 ---
 
@@ -12,33 +12,37 @@ description: >-
 When `/swarm` is invoked by the user:
 1. Load the `swarm_pane` skill first (`C:\Users\aless\.gemini\antigravity\builtin\skills\swarm_pane\SKILL.md`) so the Swarm Overview UI displays the studio goal, work groups, and contact-sheet screenshot timeline.
 2. Call `swarm(action="models", all=true)` once to verify the exact model strings matching:
-   - Director (Coordinator): `Gemini 4 Carbon (High)`
-   - Workhorses (`godot-dev`, `tech-art`): `Neon (Medium)`
-   - Sprint Reviewer (`reviewer`): `Neon (Extra High)`
-   - Milestone Independent Auditor (`opus-auditor`): `Claude Opus 5.5 (High)`
-3. **Token-Savvy Lazy Spawning:** Do NOT spawn `opus-auditor` until a Milestone is actually ready for cold-context audit! Spawn only the active Sprint worker(s) (`tech-art` for Milestone 0; `godot-dev` + `tech-art` for Milestone 1) and `reviewer` when the first Sprint diff is ready.
+   - Director (Coordinator): `Gemini Carbon (High)` (`gemini-4-carbon-high`)
+   - Workhorses (`godot-dev`, `tech-art`, renderers): `Gemini Neon (Medium)` (`gemini-4-neon-medium`)
+   - Sprint Reviewer (`reviewer`), Asset Step Auditor (`asset-step-auditor`), & Milestone Independent Auditor (`milestone-auditor`): `Gemini Carbon (High)` (`gemini-4-carbon-high` — **NEVER use Claude Opus for reviews or audits**)
+3. **Token-Savvy Lazy Spawning:** Do NOT spawn `milestone-auditor` until a Milestone is actually ready for cold-context audit! Spawn only the active Sprint worker(s) (`tech-art` for Milestone 0; `godot-dev` + `tech-art` for Milestone 1) and `reviewer` when the first Sprint diff is ready.
 
-| Studio Role | Agent Definition | `/swarm` Exact Model Pin | Subagent / `run_workflow` Fallback | Cadence |
+| Studio Role | Agent Definition | `/swarm` Exact Model Pin | Subagent / `run_workflow` Pin | Cadence |
 | :--- | :--- | :--- | :--- | :--- |
-| **Game Director, Coordinator & Final Auditor** | Main Coordinator | `Gemini 4 Carbon (High)` | Host conversation (`Gemini Carbon (High)`) | Continuous |
-| **Godot Engine / Shader / UI Workhorse** | `godot-workhorse` | `Neon (Medium)` | `flash` | Per Sprint task |
-| **3D Rigging / Blender / UV Mask Workhorse** | `tech-art-workhorse` | `Neon (Medium)` | `flash` | Per Asset task |
-| **Independent Tool-Less Asset Step Auditor** | `asset-step-auditor` | `Neon (Extra High)` | `pro` / `inherit` (`read_file` ONLY) | After EVERY Step (1–6) of 3D Modeling & Animation |
-| **Sprint Technical Reviewer** | `sprint-reviewer` | `Neon (Extra High)` | `pro` | End of each Sprint |
-| **Independent Milestone Auditor** | `milestone-auditor` | `Claude Opus 5.5 (High)` | `inherit` / `pro` | End of each Milestone ONLY |
+| **Game Director, Coordinator & Final Auditor** | Main Coordinator | `Gemini Carbon (High)` | Host conversation (`Gemini Carbon (High)`) | Continuous |
+| **Godot Engine / Shader / UI Workhorse** | `godot-workhorse` | `Gemini Neon (Medium)` | `flash` / `Gemini Neon (Medium)` | Per Sprint task |
+| **3D Rigging / Blender / UV Mask Workhorse** | `tech-art-workhorse` | `Gemini Neon (Medium)` | `flash` / `Gemini Neon (Medium)` | Per Asset task |
+| **Independent Tool-Less Asset Step Auditor** | `asset-step-auditor` | `Gemini Carbon (High)` | `Gemini Carbon (High)` (`read_file` ONLY) | Before EVERY Human Gate (A, B, C) |
+| **Sprint Technical Reviewer** | `sprint-reviewer` | `Gemini Carbon (High)` | `Gemini Carbon (High)` | End of each Sprint |
+| **Independent Milestone Auditor** | `milestone-auditor` | `Gemini Carbon (High)` | `Gemini Carbon (High)` | End of each Milestone ONLY |
 
-> **Platform Note on Exact Model Pinning:**
-> - Antigravity's native **`/swarm`** mode (`swarm` tool `action: "add"`, `model: "<display name>"`) supports pinning exact cross-family models (`Neon (Medium)`, `Neon (Extra High)`, `Claude Opus 5.5 (High)`) and sleeps idle workers at **zero token cost**.
-> - Standard **`invoke_subagent` / `run_workflow`** calls inside a non-swarm conversation only accept tier aliases (`flash_lite`, `flash`, `pro`, `inherit`). When operating outside `/swarm`, route workhorses to `flash`, sprint review to `pro`, and milestone audit to `inherit`/`pro` (or notify the user to start/resume with `/swarm` when exact cross-model Claude Opus 5.5 auditing is required).
+> **Platform Note on Exact Model Pinning (Zero Opus Policy):**
+> - **Hard Policy:** Never use Claude Opus (`claude-opus-*`) or Claude Sonnet for reviews, audits, or swarm workers. All review and audit roles (`sprint-reviewer`, `asset-step-auditor`, `milestone-auditor`) MUST use **`Gemini Carbon (High)`** (`gemini-4-carbon-high`), both in `/swarm` and via `invoke_subagent(..., Model="Gemini Carbon (High)")`.
+> - Workhorses use **`Gemini Neon (Medium)`** (`gemini-4-neon-medium`), and the swarm monitor uses **`Gemini Neon (Low)`** (`gemini-4-neon-low`).
 
 ## 2. Token-Cost Discipline (Strict)
 1. **Context Slicing by Director:** The Director reads reference JPEGs (`docs/reference_art/*.jpg`) and full design docs once, then passes distilled `<80 line` technical briefs with exact target paths, uniforms, and invariants to workhorses.
 2. **Zero Redundant Multimodal Reads:** Workhorses NEVER open `docs/reference_art/*.jpg` (~2–3 MB each) or `_archive_v1/*`.
 3. **Reuse Active Workhorses:** Send follow-up iterations to an existing workhorse via `send_message` (or swarm `@mention`) when continuing the same file/module rather than cold-starting a new agent; spawn fresh context only when switching domains so stale context doesn't snowball.
 4. **Compact Handoffs:** Subagents return `<40 line` summaries (changed files + headless CLI exit code + key metrics), never raw multi-hundred-line terminal dumps.
-5. **Milestone-Only Opus Audit:** Invoke `milestone-auditor` strictly once per Milestone after `sprint-reviewer` and headless tests are already green.
+5. **Milestone-Only Cold-Context Audit:** Invoke `milestone-auditor` (`Gemini Carbon (High)`) strictly once per Milestone after `sprint-reviewer` (`Gemini Carbon (High)`) and headless tests are already green.
 
-## 3. Pre-Implementation Anime Research, Visual Alternatives & Human Taste Gates
+## 3. First-Iteration AAA Quality Mandate, Pre-Implementation Anime Research & Human Taste Gates
+### 3.0 First-Iteration Production Quality Bar (Zero Greyboxes / Zero Placeholders)
+This is a flagship quality anime game. Every 1st iteration on **3D models, 2K painted/normal-mapped textures, biomechanical animations, cel-shaded materials, environment architecture/foliage, lighting, VFX, UI, and motion feel** MUST ship at final production craft matching `docs/reference_art/` and the `Royal Persona` / `Royal Stables` Creator stage:
+1. **Strictly Forbidden:** `"Greybox first, art pass later"` plans, GDScript `BoxMesh`/`CylinderMesh`/`SphereMesh` architectural/prop/tree stand-ins, flat procedural grid/noise ground math without painted/normal-mapped textures, barren test planes, polygon horizon cutoffs, stiff placeholder animations, or single-light un-composed cameras.
+2. **Mandatory Pre-Human Parity Audit:** Every new 3D asset, prop kit, animation, and assembled 3D environment scene MUST be rendered in Vulkan Forward+ and audited side-by-side against `docs/reference_art/` and the Princess Creator screen by `asset-step-auditor` (`>= 9.0/10`) and `sprint-reviewer` BEFORE reaching the human.
+
 ### 3.1 Standing Visual-First Planning Rule (Mandatory Before Any Visual Change)
 Whenever planning or iterating on **anything that creates or modifies visuals** (facial features, hairstyles, outfits, mounts, shaders, lighting, UI chrome, or track art):
 1. **Research Anime Visual Styles First:** Study authentic 2D/3D Anime cel-shading, silhouette language, calligraphy line-weight, and modern stylized game benchmarks (`Guilty Gear Strive`, `Granblue Fantasy: Relink`, `Genshin / Honkai`, `Blue Protocol`) before formulating proposals.

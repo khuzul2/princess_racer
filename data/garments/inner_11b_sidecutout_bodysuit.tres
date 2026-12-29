@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_8l4ku"]
+
+[resource]
+script = ExtResource("1_8l4ku")
+id = &"inner_11b_sidecutout_bodysuit"
+display_name = "Side-Cutout Racing Bodysuit"
+sort_order = 150
+scene_path = "res://assets/characters/garments/layer1_inner/inner_11b_sidecutout_bodysuit.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_11b_sidecutout_bodysuit.png"
+active_cloth_chains = PackedStringArray()
+fabric_class = 3
+tuck_torso_waist = true
+wind_flutter_strength = 0.05
+default_palette = PackedColorArray(0.11764706, 0.105882354, 0.18039216, 1, 0.84705883, 0.11764706, 0.35686275, 1, 0.9490196, 0.7882353, 0.29803923, 1)

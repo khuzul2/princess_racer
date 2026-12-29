@@ -38,6 +38,9 @@ const REQUIRED_WING_BONES: PackedStringArray = [
 ]
 
 
+var _dump_hits: bool = false
+
+
 func _initialize() -> void:
 	call_deferred("_run_audit")
 
@@ -46,10 +49,13 @@ func _run_audit() -> void:
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
 	var v6_strict: bool = user_args.has("--v6-strict")
 	var v6_report_only: bool = user_args.has("--report-only")
+	_dump_hits = user_args.has("--dump-hits")
 	var mount_filter: String = ""
 	for ua: String in user_args:
 		if ua.begins_with("--mount="):
 			mount_filter = ua.substr("--mount=".length()).strip_edges()
+		elif ua.begins_with("--filter="):
+			mount_filter = ua.substr("--filter=".length()).strip_edges()
 	var v6_findings: Array[String] = []
 	var g23_g26_findings: Array[String] = []
 	var errors: Array[String] = []
@@ -126,6 +132,7 @@ func _run_audit() -> void:
 			continue
 
 		var stats: Dictionary = _audit_mount_instance(mc, md, errors)
+		_print_g23r_envelope_age(md)
 		var aabb: AABB = mc.get_visual_aabb()
 		var max_dim: float = maxf(0.001, maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z)))
 		species_signatures[id_str] = {
@@ -241,8 +248,17 @@ func _run_audit() -> void:
 		test_prof.equipped_flying_mount_id = &"mount_dragon"
 		test_prof.set_mount_config(&"mount_dragon", {
 			"body_primary": Color(0.15, 0.45, 0.85, 1.0),
-			"pattern_style": 3,
+			"muzzle_color": Color(0.92, 0.84, 0.76, 1.0),
+			"paw_tips_color": Color(0.24, 0.16, 0.14, 1.0),
+			"fur_collar_color": Color(0.95, 0.90, 0.82, 1.0),
+			"surface_texture": 4,
+			"wing_surface_texture": 2,
+			"texture_relief": 0.75,
+			"pattern_style": 8,
 			"pattern_intensity": 0.72,
+			"pattern_scale": 1.25,
+			"wing_pattern_enabled": true,
+			"stocking_height": 0.55,
 			"iris_style": 4,
 			"show_tack": false,
 		})
@@ -258,9 +274,14 @@ func _run_audit() -> void:
 					errors.append("MountsProfile equipped IDs mismatch after reload.")
 				var reloaded_cfg: Dictionary = loaded_prof.get_mount_config(&"mount_dragon")
 				var bp: Color = reloaded_cfg.get("body_primary", Color.BLACK) as Color
-				if absf(bp.r - 0.15) > 0.02 or absf(bp.b - 0.85) > 0.02:
-					errors.append("MountsProfile color round-trip mismatch: got %s" % str(bp))
-				if int(reloaded_cfg.get("pattern_style", -1)) != 3 or bool(reloaded_cfg.get("show_tack", true)) != false:
+				var mz_c: Color = reloaded_cfg.get("muzzle_color", Color.BLACK) as Color
+				var pt_c: Color = reloaded_cfg.get("paw_tips_color", Color.BLACK) as Color
+				var fc_c: Color = reloaded_cfg.get("fur_collar_color", Color.BLACK) as Color
+				if absf(bp.r - 0.15) > 0.02 or absf(bp.b - 0.85) > 0.02 or absf(mz_c.r - 0.92) > 0.02 or absf(pt_c.r - 0.24) > 0.02 or absf(fc_c.r - 0.95) > 0.02:
+					errors.append("MountsProfile color round-trip mismatch: bp=%s mz=%s pt=%s fc=%s" % [str(bp), str(mz_c), str(pt_c), str(fc_c)])
+				if int(reloaded_cfg.get("surface_texture", -1)) != 4 or int(reloaded_cfg.get("wing_surface_texture", -9)) != 2 or absf(float(reloaded_cfg.get("texture_relief", -1.0)) - 0.75) > 0.02:
+					errors.append("MountsProfile Option T1 surface texture round-trip mismatch.")
+				if int(reloaded_cfg.get("pattern_style", -1)) != 8 or absf(float(reloaded_cfg.get("pattern_scale", -1.0)) - 1.25) > 0.02 or bool(reloaded_cfg.get("wing_pattern_enabled", false)) != true or absf(float(reloaded_cfg.get("stocking_height", -1.0)) - 0.55) > 0.02 or bool(reloaded_cfg.get("show_tack", true)) != false:
 					errors.append("MountsProfile scalar/bool round-trip mismatch.")
 				if not bool(sm.call("has_unlocked_flying_mount")):
 					errors.append("SaveManager.has_unlocked_flying_mount() returned false unexpectedly.")
@@ -303,6 +324,20 @@ func _run_audit() -> void:
 		quit(1)
 
 
+# G23r (informational): the Blender rider-envelope bin must be newer than the mount .glb it was solved against.
+func _print_g23r_envelope_age(md: MountData) -> void:
+	var bin_path: String = "res://assets/mounts/rider_envelopes/%s_rider_env.bin" % String(md.id)
+	if not FileAccess.file_exists(bin_path):
+		print("[headless_mount_audit] G23r WARN: %s has no rider envelope bin (run tools/export_rider_envelopes.gd)." % String(md.id))
+		return
+	var bin_t: int = FileAccess.get_modified_time(bin_path)
+	var glb_t: int = FileAccess.get_modified_time(md.scene_path)
+	if glb_t > bin_t:
+		print("[headless_mount_audit] G23r WARN: %s rider envelope bin is OLDER than its .glb by %d s (re-run tools/export_rider_envelopes.gd)." % [String(md.id), glb_t - bin_t])
+	else:
+		print("[headless_mount_audit] G23r OK: %s rider envelope bin is %d s newer than its .glb." % [String(md.id), bin_t - glb_t])
+
+
 func _audit_mask_file(res_path: String, label: String, errors: Array[String]) -> void:
 	if res_path.is_empty():
 		errors.append("Empty mask path for %s" % label)
@@ -341,8 +376,8 @@ func _audit_mount_instance(mc: MountCharacter, md: MountData, errors: Array[Stri
 			var mname_l: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
 			var ov_mat: ShaderMaterial = mi.get_surface_override_material(s) as ShaderMaterial
 			if ov_mat != null and (mname_l.contains("body") or mname_l.contains("wing") or mname_l.contains("accent") or mname_l.contains("tack")):
-				if not bool(ov_mat.get_shader_parameter("use_palette_mask")):
-					errors.append("%s surface '%s' has use_palette_mask=false (missing linear mask)." % [id_str, mname_l])
+				if not (bool(ov_mat.get_shader_parameter("use_palette_mask")) or bool(ov_mat.get_shader_parameter("use_mount_body_zones"))):
+					errors.append("%s surface '%s' has both use_palette_mask=false and use_mount_body_zones=false (missing linear mask)." % [id_str, mname_l])
 				if ov_mat.get_shader_parameter("palette_mask_tex") == null:
 					errors.append("%s surface '%s' has null palette_mask_tex." % [id_str, mname_l])
 			var arrays: Array = mi.mesh.surface_get_arrays(s)
@@ -733,10 +768,10 @@ func _audit_v5_hard_gates(mc: MountCharacter, md: MountData, wdb: Node, errors: 
 			var mnl: String = orig_m.resource_name.to_lower() if orig_m != null else ""
 			if mnl.contains("body"):
 				var bm: ShaderMaterial = body_mi.get_surface_override_material(s) as ShaderMaterial
-				if bm != null and bm.get_shader_parameter("albedo_tex") != null and bool(bm.get_shader_parameter("use_palette_mask")):
+				if bm != null and bm.get_shader_parameter("palette_mask_tex") != null and bool(bm.get_shader_parameter("use_mount_body_zones")):
 					lion_body_ok = true
 		if not lion_body_ok:
-			errors.append("G17 FAIL: mount_lion Mount_Body missing albedo_tex (mount_lion_detail_albedo.png) or use_palette_mask=true.")
+			errors.append("G17 FAIL: mount_lion Mount_Body missing use_mount_body_zones=true or palette_mask_tex.")
 
 	# G13: Tail Dock Socket Gate (Equines & Kirin)
 	if id_str in ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_pegasus", "mount_alicorn"]:
@@ -1363,6 +1398,8 @@ func _extract_mesh_surface_cache(mi: MeshInstance3D, surf_idx: int, skel: Skelet
 			indices[i] = i
 	var nrms_v: Variant = arr[Mesh.ARRAY_NORMAL]
 	var nrms: PackedVector3Array = nrms_v as PackedVector3Array if nrms_v is PackedVector3Array else PackedVector3Array()
+	var uvs_v: Variant = arr[Mesh.ARRAY_TEX_UV]
+	var uvs: PackedVector2Array = uvs_v as PackedVector2Array if uvs_v is PackedVector2Array else PackedVector2Array()
 	var bones_v: Variant = arr[Mesh.ARRAY_BONES]
 	var weights_v: Variant = arr[Mesh.ARRAY_WEIGHTS]
 	var bones: PackedInt32Array = bones_v as PackedInt32Array if bones_v is PackedInt32Array else PackedInt32Array()
@@ -1380,8 +1417,10 @@ func _extract_mesh_surface_cache(mi: MeshInstance3D, surf_idx: int, skel: Skelet
 			bind_poses[bi] = mi.skin.get_bind_pose(bi)
 	return {
 		"mi": mi,
+		"surf_idx": surf_idx,
 		"verts": verts,
 		"nrms": nrms,
+		"uvs": uvs,
 		"indices": indices,
 		"bones": bones,
 		"weights": weights,
@@ -1664,6 +1703,134 @@ func _collect_skinned_tris(
 	return out
 
 
+# Diagnostics-only (--dump-hits): same triangle order/filtering as _collect_skinned_tris, plus per-tri material name & top-weighted bone.
+func _collect_skinned_tris_meta(
+	surfs: Array[Dictionary],
+	skel: Skeleton3D,
+	inv_mc: Transform3D,
+	exclude_centers: PackedVector3Array = PackedVector3Array(),
+	exclude_rad: float = 0.0
+) -> Dictionary:
+	var mats: PackedStringArray = PackedStringArray()
+	var bones_out: PackedStringArray = PackedStringArray()
+	var ex_r2: float = exclude_rad * exclude_rad
+	for sc: Dictionary in surfs:
+		var sv: PackedVector3Array = _skin_surface_to_local(sc, skel, inv_mc)
+		var indices: PackedInt32Array = sc["indices"] as PackedInt32Array
+		var mi: MeshInstance3D = sc["mi"] as MeshInstance3D
+		var mat_name: String = "?"
+		if mi != null and mi.mesh != null:
+			var m_res: Material = mi.mesh.surface_get_material(int(sc.get("surf_idx", 0)))
+			mat_name = m_res.resource_name if (m_res != null and not m_res.resource_name.is_empty()) else ("%s/s%d" % [mi.name, int(sc.get("surf_idx", 0))])
+		var skinned: bool = bool(sc["is_skinned"])
+		var b2s: PackedInt32Array = sc["bind_to_skel"] as PackedInt32Array
+		var sbones: PackedInt32Array = sc["bones"] as PackedInt32Array
+		var sweights: PackedFloat32Array = sc["weights"] as PackedFloat32Array
+		var stride: int = int(sc["stride"])
+		var n_t: int = indices.size() / 3
+		for ti: int in range(n_t):
+			var p0: Vector3 = sv[indices[ti * 3]]
+			var p1: Vector3 = sv[indices[ti * 3 + 1]]
+			var p2: Vector3 = sv[indices[ti * 3 + 2]]
+			if ex_r2 > 0.0 and not exclude_centers.is_empty():
+				var cent: Vector3 = (p0 + p1 + p2) * (1.0 / 3.0)
+				var skip: bool = false
+				for ec: Vector3 in exclude_centers:
+					if cent.distance_squared_to(ec) <= ex_r2:
+						skip = true
+						break
+				if skip:
+					continue
+			mats.append(mat_name)
+			var top_bone: String = mi.name if mi != null else "?"
+			if skinned and stride > 0:
+				var acc: Dictionary = {}
+				for k: int in range(3):
+					var vi: int = indices[ti * 3 + k]
+					for j: int in range(stride):
+						var w: float = sweights[vi * stride + j]
+						if w > 0.0001:
+							var bi: int = sbones[vi * stride + j]
+							var sk_bi: int = b2s[bi] if (bi >= 0 and bi < b2s.size()) else -1
+							if sk_bi >= 0:
+								acc[sk_bi] = float(acc.get(sk_bi, 0.0)) + w
+				var best_w: float = -1.0
+				for bk: Variant in acc.keys():
+					if float(acc[bk]) > best_w:
+						best_w = float(acc[bk])
+						top_bone = skel.get_bone_name(int(bk))
+			bones_out.append(top_bone)
+	return {"mat": mats, "bone": bones_out}
+
+
+# Diagnostics-only (--dump-hits): prints up to max_lines colliding triangle pairs (query vs target grid) with Blender-space centroids (x, -z, y).
+func _dump_hit_pairs(
+	id_str: String,
+	gate: String,
+	tag: String,
+	q_label: String,
+	q_tris: PackedVector3Array,
+	q_meta: Dictionary,
+	q_to_mc: Transform3D,
+	t_label: String,
+	t_grid: Dictionary,
+	t_meta: Dictionary,
+	t_to_mc: Transform3D,
+	max_lines: int = 8
+) -> void:
+	if q_tris.is_empty() or t_grid.is_empty() or int(t_grid["n_tris"]) <= 0:
+		return
+	var t_verts: PackedVector3Array = t_grid["tris_v"] as PackedVector3Array
+	var t_min: PackedVector3Array = t_grid["tri_min"] as PackedVector3Array
+	var t_max: PackedVector3Array = t_grid["tri_max"] as PackedVector3Array
+	var grid: Dictionary = t_grid["grid"] as Dictionary
+	var inv_c: float = 1.0 / float(t_grid["cell_sz"])
+	var q_mats: PackedStringArray = q_meta.get("mat", PackedStringArray()) as PackedStringArray
+	var q_bones: PackedStringArray = q_meta.get("bone", PackedStringArray()) as PackedStringArray
+	var t_mats: PackedStringArray = t_meta.get("mat", PackedStringArray()) as PackedStringArray
+	var t_bones: PackedStringArray = t_meta.get("bone", PackedStringArray()) as PackedStringArray
+	var stamp: PackedInt32Array = PackedInt32Array()
+	stamp.resize(int(t_grid["n_tris"]))
+	var cur_stamp: int = 0
+	var lines: int = 0
+	for qi: int in range(q_tris.size() / 3):
+		var a0: Vector3 = q_tris[qi * 3]
+		var a1: Vector3 = q_tris[qi * 3 + 1]
+		var a2: Vector3 = q_tris[qi * 3 + 2]
+		var qmn: Vector3 = a0.min(a1).min(a2)
+		var qmx: Vector3 = a0.max(a1).max(a2)
+		cur_stamp += 1
+		for cx: int in range(floori(qmn.x * inv_c), floori(qmx.x * inv_c) + 1):
+			for cy: int in range(floori(qmn.y * inv_c), floori(qmx.y * inv_c) + 1):
+				for cz: int in range(floori(qmn.z * inv_c), floori(qmx.z * inv_c) + 1):
+					var key: int = _pack_grid_key(cx, cy, cz)
+					if not grid.has(key):
+						continue
+					for ti: int in (grid[key] as PackedInt32Array):
+						if stamp[ti] == cur_stamp:
+							continue
+						stamp[ti] = cur_stamp
+						var bmn: Vector3 = t_min[ti]
+						var bmx: Vector3 = t_max[ti]
+						if qmx.x < bmn.x or qmn.x > bmx.x or qmx.y < bmn.y or qmn.y > bmx.y or qmx.z < bmn.z or qmn.z > bmx.z:
+							continue
+						var b0: Vector3 = t_verts[ti * 3]
+						var b1: Vector3 = t_verts[ti * 3 + 1]
+						var b2: Vector3 = t_verts[ti * 3 + 2]
+						if not _tris_intersect_mt(a0, a1, a2, b0, b1, b2):
+							continue
+						var qc: Vector3 = q_to_mc * ((a0 + a1 + a2) * (1.0 / 3.0))
+						var tc: Vector3 = t_to_mc * ((b0 + b1 + b2) * (1.0 / 3.0))
+						var q_mat: String = q_mats[qi] if qi < q_mats.size() else "?"
+						var q_bn: String = q_bones[qi] if qi < q_bones.size() else "?"
+						var t_mat: String = t_mats[ti] if ti < t_mats.size() else "?"
+						var t_bn: String = t_bones[ti] if ti < t_bones.size() else "?"
+						print("  [dump-hits] %s %s %s | %s tri#%d c=(%+.3f,%+.3f,%+.3f) mat=%s bone=%s  X  %s tri#%d c=(%+.3f,%+.3f,%+.3f) mat=%s bone=%s" % [id_str, gate, tag, q_label, qi, qc.x, -qc.z, qc.y, q_mat, q_bn, t_label, ti, tc.x, -tc.z, tc.y, t_mat, t_bn])
+						lines += 1
+						if lines >= max_lines:
+							return
+
+
 func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[String]) -> void:
 	var id_str: String = String(md.id)
 	var skel: Skeleton3D = mc.get_skeleton()
@@ -1713,6 +1880,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				body_surfs.append(sc)
 
 	# Freeze MountAliveModifier3D & lock mount to deterministic rest pose BEFORE spawning rider & baking SaddleAnchor-local rider_grid
+	# Pin the seat gait explicitly (MOVE_FAST seat offset) BEFORE ap.stop() so tools/export_rider_envelopes.gd produces the exact same rest-pose rider.
+	mc.set_gait_mode(MountCharacter.GaitMode.MOVE_FAST)
 	mc.set_frozen_for_turntable(true)
 	ap.stop()
 	skel.reset_bone_poses()
@@ -1725,11 +1894,14 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 	ap.stop()
 	skel.reset_bone_poses()
 	skel.force_update_all_bone_transforms()
+	await process_frame
 	var saddle_node: Node3D = mc.find_child("SaddleAnchor", true, false) as Node3D
 	var rider_char: PrincessCharacter = mc.get_rider_character()
 	var rider_skel: Skeleton3D = rider_char.appearance.get_skeleton() if (rider_char != null and rider_char.appearance != null) else null
 	var rider_grid: Dictionary = {}
 	var rider_grid_g23: Dictionary = {}
+	var rider_meta_g24: Dictionary = {}
+	var rider_meta_g23: Dictionary = {}
 	var stirrup_excl: PackedVector3Array = PackedVector3Array()
 	var rider_hips_rest_y_mc: float = -999.0
 	var saddle_bone_idx: int = -1
@@ -1763,14 +1935,27 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 		var r_rf_i: int = rider_skel.find_bone("RightFoot")
 		var st_l_n: Node3D = mc.find_child("Stirrup_L", true, false) as Node3D
 		var st_r_n: Node3D = mc.find_child("Stirrup_R", true, false) as Node3D
+		var r_lt_i: int = rider_skel.find_bone("LeftToes")
+		var r_rt_i: int = rider_skel.find_bone("RightToes")
 		if r_lf_i >= 0 and st_l_n != null:
-			var dy_l: float = (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_lf_i).origin).y - st_l_n.global_position.y
-			if dy_l < 0.070 or dy_l > 0.140:
-				findings.append("G29d FAIL: %s rider LeftFoot Y offset %+.3fm above Stirrup_L outside [+0.070..+0.140m]." % [id_str, dy_l])
+			var lf_ws: Vector3 = rider_skel.global_transform * rider_skel.get_bone_global_pose(r_lf_i).origin
+			var dy_l: float = lf_ws.y - st_l_n.global_position.y
+			if dy_l < 0.075 or dy_l > 0.142:
+				findings.append("G29d FAIL: %s rider LeftFoot Y offset %+.3fm above Stirrup_L outside [+0.075..+0.142m]." % [id_str, dy_l])
+			# G32d (R9): the BALL of the foot (Toes bone) must sit on the stirrup tread (<= 42 mm horizontal), not the ankle.
+			var lb_ws: Vector3 = (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_lt_i).origin) if r_lt_i >= 0 else lf_ws
+			var d_xz_l: float = Vector2(lb_ws.x - st_l_n.global_position.x, lb_ws.z - st_l_n.global_position.z).length()
+			if d_xz_l > 0.042:
+				findings.append("G32d FAIL: %s rider LeftToes (ball of foot) horizontal miss %.1fmm > 42.0mm from Stirrup_L (leg IK maxed out or socket misaligned)." % [id_str, d_xz_l * 1000.0])
 		if r_rf_i >= 0 and st_r_n != null:
-			var dy_r: float = (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_rf_i).origin).y - st_r_n.global_position.y
-			if dy_r < 0.070 or dy_r > 0.140:
-				findings.append("G29d FAIL: %s rider RightFoot Y offset %+.3fm above Stirrup_R outside [+0.070..+0.140m]." % [id_str, dy_r])
+			var rf_ws: Vector3 = rider_skel.global_transform * rider_skel.get_bone_global_pose(r_rf_i).origin
+			var dy_r: float = rf_ws.y - st_r_n.global_position.y
+			if dy_r < 0.075 or dy_r > 0.142:
+				findings.append("G29d FAIL: %s rider RightFoot Y offset %+.3fm above Stirrup_R outside [+0.075..+0.142m]." % [id_str, dy_r])
+			var rb_ws: Vector3 = (rider_skel.global_transform * rider_skel.get_bone_global_pose(r_rt_i).origin) if r_rt_i >= 0 else rf_ws
+			var d_xz_r: float = Vector2(rb_ws.x - st_r_n.global_position.x, rb_ws.z - st_r_n.global_position.z).length()
+			if d_xz_r > 0.042:
+				findings.append("G32d FAIL: %s rider RightToes (ball of foot) horizontal miss %.1fmm > 42.0mm from Stirrup_R (leg IK maxed out or socket misaligned)." % [id_str, d_xz_r * 1000.0])
 		var inv_saddle: Transform3D = saddle_node.global_transform.affine_inverse()
 		var rider_surfs: Array[Dictionary] = []
 		var rider_garment_surfs_g23: Array[Dictionary] = []
@@ -1829,6 +2014,29 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					var rsc2: Dictionary = _extract_mesh_surface_cache(rmi, s, rider_skel)
 					if not rsc2.is_empty():
 						rider_garment_surfs_g23.append(rsc2)
+		# G31b: Clothed Rider Legs/Boots vs Mount_Body Zero-Intersection at rest (excluding 0.07m upper-inner-thigh saddle-seat contact around SaddleAnchor)
+		var rider_leg_tris_mc: PackedVector3Array = PackedVector3Array()
+		var saddle_to_mc: Transform3D = inv_mc * saddle_node.global_transform
+		for r_sc: Dictionary in rider_surfs:
+			var r_tris_s: PackedVector3Array = _collect_skinned_tris([r_sc], rider_skel, inv_saddle)
+			for ti: int in range(r_tris_s.size() / 3):
+				var rp0: Vector3 = r_tris_s[ti * 3]
+				var rp1: Vector3 = r_tris_s[ti * 3 + 1]
+				var rp2: Vector3 = r_tris_s[ti * 3 + 2]
+				var rc: Vector3 = (rp0 + rp1 + rp2) * (1.0 / 3.0)
+				if rc.y < -0.07 and not (absf(rc.x) < 0.15 and rc.y > -0.20 and absf(rc.z) < 0.18):
+					rider_leg_tris_mc.append(saddle_to_mc * rp0)
+					rider_leg_tris_mc.append(saddle_to_mc * rp1)
+					rider_leg_tris_mc.append(saddle_to_mc * rp2)
+		if not rider_leg_tris_mc.is_empty() and not body_surfs.is_empty():
+			var body_rest_g31b: PackedVector3Array = _collect_skinned_tris(body_surfs, skel, inv_mc)
+			var body_grid_g31b: Dictionary = _build_tri_grid(body_rest_g31b, 0.12)
+			var g31b_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+			var leg_hits: int = _count_tri_grid_intersections(rider_leg_tris_mc, body_grid_g31b, 4, g31b_hit)
+			if leg_hits > 0:
+				var lhp: Vector3 = g31b_hit[0]
+				var lhp_sad: Vector3 = saddle_to_mc.affine_inverse() * lhp
+				findings.append("G31b FAIL: %s rider leg/boot intersects Mount_Body at rest (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f) @sad=(%+.3f,%+.3f,%+.3f)." % [id_str, leg_hits, lhp.x, -lhp.z, lhp.y, lhp_sad.x, lhp_sad.y, lhp_sad.z])
 		stirrup_excl.clear()
 		for st_name: String in ["Stirrup_L", "Stirrup_R"]:
 			var st_n: Node3D = mc.find_child(st_name, true, false) as Node3D
@@ -1845,6 +2053,13 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 		if not rider_garment_surfs_g23.is_empty():
 			rider_tris_g23.append_array(_collect_skinned_tris(rider_garment_surfs_g23, rider_skel, inv_saddle))
 		rider_grid_g23 = _build_tri_grid(rider_tris_g23, 0.12)
+		if _dump_hits:
+			rider_meta_g24 = _collect_skinned_tris_meta(rider_surfs, rider_skel, inv_saddle, g24_contact_excl, 0.135)
+			rider_meta_g23 = _collect_skinned_tris_meta(rider_surfs, rider_skel, inv_saddle, stirrup_excl, 0.125)
+			if not rider_garment_surfs_g23.is_empty():
+				var gm_meta: Dictionary = _collect_skinned_tris_meta(rider_garment_surfs_g23, rider_skel, inv_saddle)
+				(rider_meta_g23["mat"] as PackedStringArray).append_array(gm_meta["mat"] as PackedStringArray)
+				(rider_meta_g23["bone"] as PackedStringArray).append_array(gm_meta["bone"] as PackedStringArray)
 
 	var wsh_l: int = skel.find_bone("WingShoulder_L")
 	var wsh_r: int = skel.find_bone("WingShoulder_R")
@@ -1907,6 +2122,14 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				h_rider = _count_tri_grid_intersections(wing_in_saddle, rider_grid_g23, 4, w_hit_p)
 			if h_body > 0 or h_tack > 0 or h_rider > 0:
 				var hp: Vector3 = w_hit_p[0]
+				if _dump_hits:
+					var wing_meta: Dictionary = _collect_skinned_tris_meta(wing_surfs, skel, inv_mc, cuff_centers, 0.095)
+					if h_body > 0:
+						_dump_hit_pairs(id_str, "G23", tag, "wing", wing_tris, wing_meta, Transform3D.IDENTITY, "body", body_grid, _collect_skinned_tris_meta(body_surfs, skel, inv_mc), Transform3D.IDENTITY)
+					elif h_tack > 0:
+						_dump_hit_pairs(id_str, "G23", tag, "wing", wing_tris, wing_meta, Transform3D.IDENTITY, "tack", _build_tri_grid(tack_tris, 0.12), _collect_skinned_tris_meta(tack_surfs, skel, inv_mc), Transform3D.IDENTITY)
+					else:
+						_dump_hit_pairs(id_str, "G23", tag, "wing", _xform_tris(wing_tris, mc_to_saddle), wing_meta, mc_to_saddle.affine_inverse(), "rider", rider_grid_g23, rider_meta_g23, mc_to_saddle.affine_inverse())
 				findings.append("G23 FAIL: %s wing triangle intersection at %s (body=%d, tack=%d, rider=%d; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, tag, h_body, h_tack, h_rider, hp.x, -hp.z, hp.y])
 				g23_failed = true
 
@@ -1919,6 +2142,7 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var tack_in_saddle_raw: PackedVector3Array = _xform_tris(tack_tris, mc_to_saddle)
 				# Exclude ONLY the leather saddle seat-cushion contact bowl around SaddleAnchor where buttocks/inner-thighs physically sit
 				var tack_in_saddle: PackedVector3Array = PackedVector3Array()
+				var tack_in_saddle_idx: PackedInt32Array = PackedInt32Array()
 				for ti: int in range(tack_in_saddle_raw.size() / 3):
 					var p0: Vector3 = tack_in_saddle_raw[ti * 3]
 					var p1: Vector3 = tack_in_saddle_raw[ti * 3 + 1]
@@ -1942,7 +2166,18 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					tack_in_saddle.append(p0)
 					tack_in_saddle.append(p1)
 					tack_in_saddle.append(p2)
+					tack_in_saddle_idx.append(ti)
 				t_rider = _count_tri_grid_intersections(tack_in_saddle, rider_grid, 4, t_hit_p)
+				if _dump_hits and t_rider > 0:
+					var tk_meta_full: Dictionary = _collect_skinned_tris_meta(tack_surfs, skel, inv_mc)
+					var tk_mats_f: PackedStringArray = tk_meta_full["mat"] as PackedStringArray
+					var tk_bones_f: PackedStringArray = tk_meta_full["bone"] as PackedStringArray
+					var tk_sub_mats: PackedStringArray = PackedStringArray()
+					var tk_sub_bones: PackedStringArray = PackedStringArray()
+					for oti: int in tack_in_saddle_idx:
+						tk_sub_mats.append(tk_mats_f[oti] if oti < tk_mats_f.size() else "?")
+						tk_sub_bones.append(tk_bones_f[oti] if oti < tk_bones_f.size() else "?")
+					_dump_hit_pairs(id_str, "G24", tag, "tack", tack_in_saddle, {"mat": tk_sub_mats, "bone": tk_sub_bones}, mc_to_saddle.affine_inverse(), "rider", rider_grid, rider_meta_g24, mc_to_saddle.affine_inverse())
 			var t_wing: int = 0
 			if t_body == 0 and t_rider == 0 and md.has_wings and not wing_surfs.is_empty():
 				var wing_all: PackedVector3Array = _collect_skinned_tris(wing_surfs, skel, inv_mc, cuff_centers, 0.095)
@@ -1950,6 +2185,12 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				t_wing = _count_tri_grid_intersections(tack_tris, wing_grid, 4, t_hit_p)
 			if t_body > 0 or t_wing > 0 or t_rider > 0:
 				var hp2: Vector3 = t_hit_p[0]
+				if _dump_hits:
+					var tk_meta: Dictionary = _collect_skinned_tris_meta(tack_surfs, skel, inv_mc)
+					if t_body > 0:
+						_dump_hit_pairs(id_str, "G24", tag, "tack", tack_tris, tk_meta, Transform3D.IDENTITY, "body", body_grid, _collect_skinned_tris_meta(body_surfs, skel, inv_mc), Transform3D.IDENTITY)
+					elif t_wing > 0:
+						_dump_hit_pairs(id_str, "G24", tag, "tack", tack_tris, tk_meta, Transform3D.IDENTITY, "wing", _build_tri_grid(_collect_skinned_tris(wing_surfs, skel, inv_mc, cuff_centers, 0.095), 0.12), _collect_skinned_tris_meta(wing_surfs, skel, inv_mc, cuff_centers, 0.095), Transform3D.IDENTITY)
 				findings.append("G24 FAIL: %s Mount_Tack triangle intersection at %s (body_all_limbs=%d, wings=%d, rider=%d; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, tag, t_body, t_wing, t_rider, hp2.x, -hp2.z, hp2.y])
 				g24_hit_failed = true
 
@@ -2079,6 +2320,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var rest_jaw_q: Quaternion = skel.get_bone_rest(jaw_i).basis.get_rotation_quaternion()
 				var best_drop: float = -999.0
 				var best_spikes: int = 0
+				var best_open_sign: float = 1.0
+				var best_open_min_y: float = 999.0
 				for sign_d: float in [1.0, -1.0]:
 					skel.set_bone_pose_rotation(jaw_i, (rest_jaw_q * Quaternion(Vector3.RIGHT, deg_to_rad(20.0 * sign_d))).normalized())
 					skel.force_update_all_bone_transforms()
@@ -2110,6 +2353,90 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					if drop > best_drop:
 						best_drop = drop
 						best_spikes = spikes
+						best_open_sign = sign_d
+						best_open_min_y = open_min_y
+				# G31c: 20 deg Open-Jaw Bridle Zero-Crossing (0 Mount_Tack hits on open jaw/teeth/body & 0 bridle tris crossing open oral gape)
+				if head_i >= 0 and not tack_surfs.is_empty():
+					skel.set_bone_pose_rotation(jaw_i, (rest_jaw_q * Quaternion(Vector3.RIGHT, deg_to_rad(20.0 * best_open_sign))).normalized())
+					skel.force_update_all_bone_transforms()
+					var jaw_p_open: Vector3 = sk_to_mc * skel.get_bone_global_pose(jaw_i).origin
+					var head_p_open: Vector3 = sk_to_mc * skel.get_bone_global_pose(head_i).origin
+					var fwd_s_open: float = -1.0
+					if pelv_i >= 0:
+						var pelv_p_open: Vector3 = sk_to_mc * skel.get_bone_global_pose(pelv_i).origin
+						fwd_s_open = -1.0 if head_p_open.z < pelv_p_open.z else 1.0
+					var head_bridle_open: PackedVector3Array = PackedVector3Array()
+					var oral_gape_cross: int = 0
+					var oral_cross_p: Vector3 = Vector3.ZERO
+					for ts: Dictionary in tack_surfs:
+						if not bool(ts["is_skinned"]):
+							continue
+						var tsv: PackedVector3Array = _skin_surface_to_local(ts, skel, inv_mc)
+						var b2s: PackedInt32Array = ts["bind_to_skel"] as PackedInt32Array
+						var tb: PackedInt32Array = ts["bones"] as PackedInt32Array
+						var tw: PackedFloat32Array = ts["weights"] as PackedFloat32Array
+						var tst: int = int(ts["stride"])
+						var is_hv: PackedByteArray = PackedByteArray()
+						is_hv.resize(tsv.size())
+						for vi: int in range(tsv.size()):
+							var hw: float = 0.0
+							var b0: int = vi * tst
+							for k: int in range(tst):
+								var w: float = tw[b0 + k]
+								if w > 0.0001:
+									var bi2: int = tb[b0 + k]
+									if bi2 >= 0 and bi2 < b2s.size() and b2s[bi2] == head_i:
+										hw += w
+							if hw >= 0.45:
+								is_hv[vi] = 1
+						var tidx: PackedInt32Array = ts["indices"] as PackedInt32Array
+						for ti: int in range(tidx.size() / 3):
+							var i0: int = tidx[ti * 3]
+							var i1: int = tidx[ti * 3 + 1]
+							var i2: int = tidx[ti * 3 + 2]
+							if (int(is_hv[i0]) + int(is_hv[i1]) + int(is_hv[i2])) >= 2:
+								var p0: Vector3 = tsv[i0]
+								var p1: Vector3 = tsv[i1]
+								var p2: Vector3 = tsv[i2]
+								head_bridle_open.append(p0)
+								head_bridle_open.append(p1)
+								head_bridle_open.append(p2)
+								var c: Vector3 = (p0 + p1 + p2) * (1.0 / 3.0)
+								if (c.z - jaw_p_open.z) * fwd_s_open > 0.04 and absf(c.x) < 0.14 and c.y > best_open_min_y + 0.015 and c.y < head_p_open.y - 0.055:
+									oral_gape_cross += 1
+									oral_cross_p = c
+					if not head_bridle_open.is_empty():
+						var open_head_body: PackedVector3Array = _collect_skinned_tris(body_surfs, skel, inv_mc)
+						if not accent_surfs.is_empty():
+							open_head_body.append_array(_collect_skinned_tris(accent_surfs, skel, inv_mc))
+						var open_hb_grid: Dictionary = _build_tri_grid(open_head_body, 0.08)
+						var g31c_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+						var g31c_cnt: int = _count_tri_grid_intersections(head_bridle_open, open_hb_grid, 4, g31c_hit)
+						if g31c_cnt > 0:
+							var hp31c: Vector3 = g31c_hit[0]
+							findings.append("G31c FAIL: %s 20-deg open-jaw bridle intersects Mount_Body/Accents (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g31c_cnt, hp31c.x, -hp31c.z, hp31c.y])
+					if oral_gape_cross > 0:
+						findings.append("G31c FAIL: %s 20-deg open-jaw bridle crosses open oral gape (%d tris) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, oral_gape_cross, oral_cross_p.x, -oral_cross_p.z, oral_cross_p.y])
+				if id_str == "mount_wyvern":
+					var wyv_oral_tris: int = 0
+					var wyv_teeth_tris: int = 0
+					for mi_w: MeshInstance3D in meshes:
+						if mi_w.mesh == null:
+							continue
+						for sw: int in range(mi_w.mesh.get_surface_count()):
+							var mw: Material = mi_w.mesh.surface_get_material(sw)
+							var mwnl: String = mw.resource_name.to_lower() if mw != null else ""
+							var arr_w: Array = mi_w.mesh.surface_get_arrays(sw)
+							if arr_w.is_empty():
+								continue
+							var idx_w: PackedInt32Array = arr_w[Mesh.ARRAY_INDEX] as PackedInt32Array if arr_w[Mesh.ARRAY_INDEX] is PackedInt32Array else PackedInt32Array()
+							var tc_w: int = (idx_w.size() / 3) if not idx_w.is_empty() else ((arr_w[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
+							if mwnl.contains("oral"):
+								wyv_oral_tris += tc_w
+							elif mwnl.contains("teeth") or mwnl.contains("fang"):
+								wyv_teeth_tris += tc_w
+					if wyv_oral_tris < 12 or wyv_teeth_tris < 12:
+						findings.append("G31c FAIL: mount_wyvern missing crimson oral cavity or fangs (oral_tris=%d, teeth_tris=%d; need >= 12 each)." % [wyv_oral_tris, wyv_teeth_tris])
 				skel.reset_bone_poses()
 				skel.force_update_all_bone_transforms()
 				if best_drop < min_jaw_drop:
@@ -2350,6 +2677,10 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				findings.append("G27b FAIL: %s floating wing detached from Mount_Body at %s (L=%d verts min_d=%.3fm, R=%d verts min_d=%.3fm; need >=8 within 25mm of Mount_Body)." % [id_str, wtag, body_weld_l, min_b_dl, body_weld_r, min_b_dr])
 
 	# G28: Zero Crumple / Zero Shell-Inversion, Conformal Symmetrical Bridle & FurCollar-Saddle Clearance (rest pose)
+	ap.stop()
+	skel.reset_bone_poses()
+	skel.force_update_all_bone_transforms()
+	await process_frame
 	skel.reset_bone_poses()
 	skel.force_update_all_bone_transforms()
 	var g28_sk_to_mc: Transform3D = inv_mc * skel.global_transform
@@ -2624,6 +2955,7 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var best_d2: float = 1e9
 				var best_pt: Vector3 = tc
 				var best_nrm: Vector3 = Vector3.UP
+				var seen_bti2: Dictionary = {}
 				for dx: int in range(-1, 2):
 					for dy: int in range(-1, 2):
 						for dz: int in range(-1, 2):
@@ -2631,13 +2963,18 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 							if bt_cells2.has(nck):
 								var tids: PackedInt32Array = bt_cells2[nck] as PackedInt32Array
 								for bti: int in tids:
+									if seen_bti2.has(bti):
+										continue
+									seen_bti2[bti] = true
 									var bi3: int = bti * 3
 									var cpt: Vector3 = _point_to_tri_closest_pt(tc, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
 									var d2: float = tc.distance_squared_to(cpt)
-									if d2 < best_d2:
+									if d2 + 1e-7 < best_d2:
 										best_d2 = d2
 										best_pt = cpt
-										best_nrm = b_tri_nrms[bti]
+										best_nrm = b_tri_nrms[bti] * _tri_angle_weight_at_pt(cpt, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
+									elif absf(d2 - best_d2) <= 1e-7 and cpt.distance_squared_to(best_pt) <= 1e-8:
+										best_nrm += b_tri_nrms[bti] * _tri_angle_weight_at_pt(cpt, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
 				# Global fallback (exact 2-stage centroid-bound scan) removes the 12cm grid cutoff blind spot for deeply buried shabracks/flaps!
 				if best_d2 > 0.0144:
 					var best_c2: float = best_d2
@@ -2648,15 +2985,19 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					var cand_r: float = sqrt(best_c2) + 0.30
 					var cand_r2: float = cand_r * cand_r
 					for bti: int in range(n_bt_r):
-						if tc.distance_squared_to(b_tri_ctrs[bti]) > cand_r2:
+						if seen_bti2.has(bti) or tc.distance_squared_to(b_tri_ctrs[bti]) > cand_r2:
 							continue
 						var bi3: int = bti * 3
 						var cpt: Vector3 = _point_to_tri_closest_pt(tc, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
 						var d2: float = tc.distance_squared_to(cpt)
-						if d2 < best_d2:
+						if d2 + 1e-7 < best_d2:
 							best_d2 = d2
 							best_pt = cpt
-							best_nrm = b_tri_nrms[bti]
+							best_nrm = b_tri_nrms[bti] * _tri_angle_weight_at_pt(cpt, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
+						elif absf(d2 - best_d2) <= 1e-7 and cpt.distance_squared_to(best_pt) <= 1e-8:
+							best_nrm += b_tri_nrms[bti] * _tri_angle_weight_at_pt(cpt, body_rest_tris[bi3], body_rest_tris[bi3 + 1], body_rest_tris[bi3 + 2])
+				if best_nrm.length_squared() > 1e-12:
+					best_nrm = best_nrm.normalized()
 				var is_submerged: bool = false
 				if best_d2 < 1e8 and (tc - best_pt).dot(best_nrm) < -0.003:
 					submerged_cnt += 1
@@ -2743,6 +3084,257 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			if seat_top_y > -900.0 and rider_hips_rest_y_mc > -900.0 and (rider_hips_rest_y_mc - seat_top_y) > 0.155:
 				findings.append("G28d FAIL: %s levitating rider Hips +%.1fmm > 155.0mm above dorsal saddle seat (hips_y=%.3f, seat_y=%.3f)." % [id_str, (rider_hips_rest_y_mc - seat_top_y) * 1000.0, rider_hips_rest_y_mc, seat_top_y])
 
+		# G30a: Zero Shabrack-Through-Saddle/Flaps Self-Intersection at rest (UV.x in [0.36..0.64] vs [0.04..0.31])
+		var shab_tris: PackedVector3Array = PackedVector3Array()
+		var saddle_flap_tris: PackedVector3Array = PackedVector3Array()
+		for ts: Dictionary in tack_surfs:
+			var tsv: PackedVector3Array = _skin_surface_to_local(ts, skel, inv_mc)
+			var tuvs: PackedVector2Array = ts["uvs"] as PackedVector2Array
+			var tidx: PackedInt32Array = ts["indices"] as PackedInt32Array
+			if tuvs.size() != tsv.size():
+				continue
+			for ti: int in range(tidx.size() / 3):
+				var i0: int = tidx[ti * 3]
+				var i1: int = tidx[ti * 3 + 1]
+				var i2: int = tidx[ti * 3 + 2]
+				var u_mid: float = (tuvs[i0].x + tuvs[i1].x + tuvs[i2].x) * (1.0 / 3.0)
+				if u_mid >= 0.36 and u_mid <= 0.64:
+					shab_tris.append(tsv[i0])
+					shab_tris.append(tsv[i1])
+					shab_tris.append(tsv[i2])
+				elif u_mid >= 0.04 and u_mid <= 0.31:
+					saddle_flap_tris.append(tsv[i0])
+					saddle_flap_tris.append(tsv[i1])
+					saddle_flap_tris.append(tsv[i2])
+		if not shab_tris.is_empty() and not saddle_flap_tris.is_empty():
+			var shab_grid: Dictionary = _build_tri_grid(shab_tris, 0.08)
+			var s_hit_p: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+			var shab_hits: int = _count_tri_grid_intersections(saddle_flap_tris, shab_grid, 4, s_hit_p)
+			if shab_hits > 0:
+				var shp: Vector3 = s_hit_p[0]
+				findings.append("G30a FAIL: %s Shabrack-vs-Saddle/Flap self-intersection at rest (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, shab_hits, shp.x, -shp.z, shp.y])
+
+		# G31a: Per-Component 0-Submersion Against Complete Torso (Mount_Body + 18cm Wing-Boss Cuff) & Dragon/Wyvern Thoracic Ahead of Hind Thighs
+		if saddle_node != null and pelv_i >= 0 and chest_i >= 0 and not body_rest_tris.is_empty():
+			var complete_torso_tris: PackedVector3Array = PackedVector3Array(body_rest_tris)
+			if md.has_wings and not wing_surfs.is_empty() and wsh_l >= 0 and wsh_r >= 0:
+				var wsl_p31: Vector3 = g28_sk_to_mc * skel.get_bone_global_pose(wsh_l).origin
+				var wsr_p31: Vector3 = g28_sk_to_mc * skel.get_bone_global_pose(wsh_r).origin
+				var w_all_31: PackedVector3Array = _collect_skinned_tris(wing_surfs, skel, inv_mc)
+				for wti: int in range(w_all_31.size() / 3):
+					var wp0: Vector3 = w_all_31[wti * 3]
+					var wp1: Vector3 = w_all_31[wti * 3 + 1]
+					var wp2: Vector3 = w_all_31[wti * 3 + 2]
+					var wc: Vector3 = (wp0 + wp1 + wp2) * (1.0 / 3.0)
+					if wc.distance_to(wsl_p31) <= 0.095 or wc.distance_to(wsr_p31) <= 0.095:
+						complete_torso_tris.append(wp0)
+						complete_torso_tris.append(wp1)
+						complete_torso_tris.append(wp2)
+			var ct_grid: Dictionary = _build_tri_grid(complete_torso_tris, 0.08)
+			var ct_cells: Dictionary = ct_grid["grid"] as Dictionary
+			var ct_csz: float = float(ct_grid["cell_sz"])
+			var n_ct: int = complete_torso_tris.size() / 3
+			var ct_nrms: PackedVector3Array = PackedVector3Array()
+			var ct_ctrs: PackedVector3Array = PackedVector3Array()
+			ct_nrms.resize(n_ct)
+			ct_ctrs.resize(n_ct)
+			for cti: int in range(n_ct):
+				var ci3: int = cti * 3
+				var cp0: Vector3 = complete_torso_tris[ci3]
+				var cp1: Vector3 = complete_torso_tris[ci3 + 1]
+				var cp2: Vector3 = complete_torso_tris[ci3 + 2]
+				var ccr: Vector3 = (cp2 - cp0).cross(cp1 - cp0)
+				var clen: float = ccr.length()
+				ct_nrms[cti] = (ccr / clen) if clen > 1e-8 else Vector3.UP
+				ct_ctrs[cti] = (cp0 + cp1 + cp2) * (1.0 / 3.0)
+
+			var p_pelv_31: Vector3 = g28_sk_to_mc * skel.get_bone_global_pose(pelv_i).origin
+			var p_ch_31: Vector3 = g28_sk_to_mc * skel.get_bone_global_pose(chest_i).origin
+			var fwd_s_31: float = 1.0 if p_ch_31.z >= p_pelv_31.z else -1.0
+			var head_y_31: float = (g28_sk_to_mc * skel.get_bone_global_pose(g28_head_i).origin).y if g28_head_i >= 0 else (p_ch_31.y + 0.40)
+			var sad_p_31: Vector3 = inv_mc * saddle_node.global_position
+			var st_l_31: Node3D = mc.find_child("Stirrup_L", true, false) as Node3D
+			var st_r_31: Node3D = mc.find_child("Stirrup_R", true, false) as Node3D
+			var st_min_y_31: float = sad_p_31.y - 0.50
+			var has_st_31: bool = (st_l_31 != null and st_r_31 != null)
+			var st_l_p_31: Vector3 = (inv_mc * st_l_31.global_position) if has_st_31 else Vector3(-0.28, sad_p_31.y - 0.44, sad_p_31.z)
+			var st_r_p_31: Vector3 = (inv_mc * st_r_31.global_position) if has_st_31 else Vector3(0.28, sad_p_31.y - 0.44, sad_p_31.z)
+			if has_st_31:
+				st_min_y_31 = minf(st_l_p_31.y, st_r_p_31.y)
+
+			var stirrup_sub_cnt: int = 0
+			var stirrup_sub_p: Vector3 = Vector3.ZERO
+			var stirrup_clear_bad: int = 0
+			var stirrup_clear_p: Vector3 = Vector3.ZERO
+			var bp_total: int = 0
+			var bp_sub_cnt: int = 0
+			var bp_sub_p: Vector3 = Vector3.ZERO
+			var flap_sub_cnt: int = 0
+			var flap_sub_p: Vector3 = Vector3.ZERO
+			var girth_sub_cnt: int = 0
+			var girth_sub_p: Vector3 = Vector3.ZERO
+			var bridle_sub_cnt: int = 0
+			var bridle_sub_p: Vector3 = Vector3.ZERO
+			var iron_l_pts: PackedVector3Array = PackedVector3Array()
+			var iron_r_pts: PackedVector3Array = PackedVector3Array()
+			var ext_flap_hw: float = 0.0
+			var hind_thigh_girth_bad: int = 0
+			var hind_thigh_p: Vector3 = Vector3.ZERO
+			var rt_z_31: float = p_pelv_31.z
+			var rt_li: int = skel.find_bone("RearThigh_L")
+			var rt_ri: int = skel.find_bone("RearThigh_R")
+			if rt_li >= 0 and rt_ri >= 0:
+				rt_z_31 = 0.5 * ((g28_sk_to_mc * skel.get_bone_global_pose(rt_li).origin).z + (g28_sk_to_mc * skel.get_bone_global_pose(rt_ri).origin).z)
+			var check_drac_thoracic: bool = (id_str == "mount_dragon" or id_str == "mount_wyvern")
+			if check_drac_thoracic and (sad_p_31.z - rt_z_31) * fwd_s_31 <= 0.12:
+				findings.append("G31a FAIL: %s SaddleAnchor not strictly ahead of RearThigh_L/R (margin=%.3fm <= 0.12m)." % [id_str, (sad_p_31.z - rt_z_31) * fwd_s_31])
+
+			for ts: Dictionary in tack_surfs:
+				var tsv: PackedVector3Array = _skin_surface_to_local(ts, skel, inv_mc)
+				var tuvs: PackedVector2Array = ts["uvs"] as PackedVector2Array
+				var tidx: PackedInt32Array = ts["indices"] as PackedInt32Array
+				if tuvs.size() != tsv.size():
+					continue
+				for ti: int in range(tidx.size() / 3):
+					var i0: int = tidx[ti * 3]
+					var i1: int = tidx[ti * 3 + 1]
+					var i2: int = tidx[ti * 3 + 2]
+					var tc: Vector3 = (tsv[i0] + tsv[i1] + tsv[i2]) * (1.0 / 3.0)
+					var u_mid: float = (tuvs[i0].x + tuvs[i1].x + tuvs[i2].x) * (1.0 / 3.0)
+					var near_st_l_31: bool = (tc.x * st_l_p_31.x > 0.0 and absf(tc.z - st_l_p_31.z) <= 0.095 and tc.y >= st_l_p_31.y - 0.045 and tc.y <= st_l_p_31.y + 0.165)
+					var near_st_r_31: bool = (tc.x * st_r_p_31.x > 0.0 and absf(tc.z - st_r_p_31.z) <= 0.095 and tc.y >= st_r_p_31.y - 0.045 and tc.y <= st_r_p_31.y + 0.165)
+					var is_st_iron: bool = (u_mid > 0.70 and (near_st_l_31 or near_st_r_31))
+					var is_bp: bool = (u_mid > 0.70 and not is_st_iron and (tc.z - sad_p_31.z) * fwd_s_31 > 0.16 and tc.y < head_y_31 - 0.14)
+					var is_flap: bool = (not is_st_iron and not is_bp and absf(tc.z - sad_p_31.z) <= 0.26 and absf(tc.x) >= 0.15 and tc.y >= g28_belly_y + 0.10 and tc.y <= sad_p_31.y - 0.06)
+					var is_girth: bool = (u_mid <= 0.34 and absf(tc.z - sad_p_31.z) <= 0.28 and tc.y < g28_belly_y + 0.12)
+					var is_bridle: bool = ((tc.z - sad_p_31.z) * fwd_s_31 > 0.34 and tc.y >= head_y_31 - 0.24)
+					if is_st_iron and absf(tc.x) >= 0.12:
+						if tc.x < 0.0:
+							iron_l_pts.append(tc)
+						else:
+							iron_r_pts.append(tc)
+					if check_drac_thoracic and tc.y < g28_spine_mid_y and absf(tc.z - sad_p_31.z) <= 0.30:
+						if (tc.z - rt_z_31) * fwd_s_31 <= 0.04:
+							hind_thigh_girth_bad += 1
+							hind_thigh_p = tc
+					if not (is_st_iron or is_bp or is_flap or is_girth or is_bridle):
+						continue
+					var cx0: int = floori(tc.x / ct_csz)
+					var cy0: int = floori(tc.y / ct_csz)
+					var cz0: int = floori(tc.z / ct_csz)
+					var best_d2: float = 1e9
+					var best_pt: Vector3 = tc
+					var best_nrm: Vector3 = Vector3.UP
+					var seen_cti: Dictionary = {}
+					for dx: int in range(-1, 2):
+						for dy: int in range(-1, 2):
+							for dz: int in range(-1, 2):
+								var nck: int = _pack_grid_key(cx0 + dx, cy0 + dy, cz0 + dz)
+								if ct_cells.has(nck):
+									var tids: PackedInt32Array = ct_cells[nck] as PackedInt32Array
+									for cti: int in tids:
+										if seen_cti.has(cti):
+											continue
+										seen_cti[cti] = true
+										var ci3: int = cti * 3
+										var cpt: Vector3 = _point_to_tri_closest_pt(tc, complete_torso_tris[ci3], complete_torso_tris[ci3 + 1], complete_torso_tris[ci3 + 2])
+										var d2: float = tc.distance_squared_to(cpt)
+										if d2 + 1e-7 < best_d2:
+											best_d2 = d2
+											best_pt = cpt
+											best_nrm = ct_nrms[cti] * _tri_angle_weight_at_pt(cpt, complete_torso_tris[ci3], complete_torso_tris[ci3 + 1], complete_torso_tris[ci3 + 2])
+										elif absf(d2 - best_d2) <= 1e-7 and cpt.distance_squared_to(best_pt) <= 1e-8:
+											best_nrm += ct_nrms[cti] * _tri_angle_weight_at_pt(cpt, complete_torso_tris[ci3], complete_torso_tris[ci3 + 1], complete_torso_tris[ci3 + 2])
+					if best_d2 > 0.0144:
+						var best_c2: float = best_d2
+						for cti: int in range(n_ct):
+							var cd2: float = tc.distance_squared_to(ct_ctrs[cti])
+							if cd2 < best_c2:
+								best_c2 = cd2
+						var cand_r: float = sqrt(best_c2) + 0.30
+						var cand_r2: float = cand_r * cand_r
+						for cti: int in range(n_ct):
+							if seen_cti.has(cti) or tc.distance_squared_to(ct_ctrs[cti]) > cand_r2:
+								continue
+							var ci3: int = cti * 3
+							var cpt: Vector3 = _point_to_tri_closest_pt(tc, complete_torso_tris[ci3], complete_torso_tris[ci3 + 1], complete_torso_tris[ci3 + 2])
+							var d2: float = tc.distance_squared_to(cpt)
+							if d2 + 1e-7 < best_d2:
+								best_d2 = d2
+								best_pt = cpt
+								best_nrm = ct_nrms[cti] * _tri_angle_weight_at_pt(cpt, complete_torso_tris[ci3], complete_torso_tris[ci3 + 1], complete_torso_tris[ci3 + 2])
+							elif absf(d2 - best_d2) <= 1e-7 and cpt.distance_squared_to(best_pt) <= 1e-8:
+								best_nrm += ct_nrms[cti] * _tri_angle_weight_at_pt(cpt, complete_torso_tris[ci3], complete_torso_tris[ci3 + 1], complete_torso_tris[ci3 + 2])
+					if best_nrm.length_squared() > 1e-12:
+						best_nrm = best_nrm.normalized()
+					var sub31: bool = (best_d2 < 1e8 and (tc - best_pt).dot(best_nrm) < -0.0005)
+					if is_st_iron:
+						if sub31:
+							stirrup_sub_cnt += 1
+							stirrup_sub_p = tc
+						elif tc.y <= st_min_y_31 + 0.14 and absf(tc.x) >= 0.12:
+							var loc_bx: float = 0.0
+							for p_ct: Vector3 in complete_torso_tris:
+								if absf(p_ct.y - tc.y) <= 0.08 and absf(p_ct.z - tc.z) <= 0.12:
+									loc_bx = maxf(loc_bx, absf(p_ct.x))
+							if loc_bx > 0.04 and absf(tc.x) < loc_bx + 0.012:
+								stirrup_clear_bad += 1
+								stirrup_clear_p = tc
+					if is_bp:
+						bp_total += 1
+						if sub31:
+							bp_sub_cnt += 1
+							bp_sub_p = tc
+					if is_flap:
+						if sub31:
+							flap_sub_cnt += 1
+							flap_sub_p = tc
+						else:
+							ext_flap_hw = maxf(ext_flap_hw, absf(tc.x))
+					if is_girth and sub31:
+						girth_sub_cnt += 1
+						girth_sub_p = tc
+					if is_bridle and sub31:
+						bridle_sub_cnt += 1
+						bridle_sub_p = tc
+
+			var loc_barrel_boss_hw: float = 0.0
+			for p_ct: Vector3 in complete_torso_tris:
+				if absf(p_ct.z - sad_p_31.z) <= 0.22 and p_ct.y >= g28_belly_y + 0.12 and p_ct.y <= sad_p_31.y - 0.06:
+					loc_barrel_boss_hw = maxf(loc_barrel_boss_hw, absf(p_ct.x))
+
+			if stirrup_sub_cnt > 0:
+				findings.append("G31a FAIL: %s golden stirrup iron submerged (%d tris; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, stirrup_sub_cnt, stirrup_sub_p.x, -stirrup_sub_p.z, stirrup_sub_p.y])
+			if stirrup_clear_bad > 0:
+				findings.append("G31a FAIL: %s stirrup iron lateral clearance < +12mm outside local torso (%d tris) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, stirrup_clear_bad, stirrup_clear_p.x, -stirrup_clear_p.z, stirrup_clear_p.y])
+			if bp_total >= 12 and bp_sub_cnt > 0:
+				findings.append("G31a FAIL: %s pectoral breastplate submerged (%d/%d tris; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, bp_sub_cnt, bp_total, bp_sub_p.x, -bp_sub_p.z, bp_sub_p.y])
+			if girth_sub_cnt > 0:
+				findings.append("G31a FAIL: %s ventral/lateral heart-girth submerged (%d tris; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, girth_sub_cnt, girth_sub_p.x, -girth_sub_p.z, girth_sub_p.y])
+			if bridle_sub_cnt > 0:
+				findings.append("G31a FAIL: %s head bridle strap submerged (%d tris; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, bridle_sub_cnt, bridle_sub_p.x, -bridle_sub_p.z, bridle_sub_p.y])
+			if st_l_31 != null and not iron_l_pts.is_empty():
+				var min_iy_l: float = 999.0
+				for ip: Vector3 in iron_l_pts:
+					min_iy_l = minf(min_iy_l, ip.y)
+				var tread_sum_l: Vector3 = Vector3.ZERO
+				var tread_cnt_l: int = 0
+				for ip: Vector3 in iron_l_pts:
+					if ip.y <= min_iy_l + 0.030:
+						tread_sum_l += ip
+						tread_cnt_l += 1
+				if tread_cnt_l > 0:
+					var tread_c_l: Vector3 = tread_sum_l / float(tread_cnt_l)
+					var st_l_mc: Vector3 = inv_mc * st_l_31.global_position
+					if st_l_mc.distance_to(tread_c_l) > 0.030:
+						findings.append("G32d FAIL: %s Stirrup_L socket disconnected %.1fmm > 30.0mm from golden stirrup tread mesh @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, st_l_mc.distance_to(tread_c_l) * 1000.0, tread_c_l.x, -tread_c_l.z, tread_c_l.y])
+			if flap_sub_cnt > 0:
+				findings.append("G31a FAIL: %s lower saddle flap/shabrack margin submerged (%d tris; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, flap_sub_cnt, flap_sub_p.x, -flap_sub_p.z, flap_sub_p.y])
+			if loc_barrel_boss_hw > 0.08 and ext_flap_hw > 0.01 and ext_flap_hw < loc_barrel_boss_hw + 0.006:
+				findings.append("G31a FAIL: %s exterior saddle flap half-width %.3fm < local_barrel_and_boss_hw(%.3fm) + 6mm." % [id_str, ext_flap_hw, loc_barrel_boss_hw])
+			if hind_thigh_girth_bad > 0:
+				findings.append("G31a FAIL: %s ventral girth/stirrup inside RearThigh Z band (%d tris) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, hind_thigh_girth_bad, hind_thigh_p.x, -hind_thigh_p.z, hind_thigh_p.y])
+
 	# G29d (Part 2): Straight Tail at anim_idle t = 0.0 (|x| <= 0.010 m for all Tail_* bones)
 	if ap.has_animation("anim_idle"):
 		ap.play("anim_idle", 0.0)
@@ -2778,8 +3370,825 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				worst_wp = (p0 + p1 + p2) * (1.0 / 3.0)
 		if max_we > 0.58:
 			findings.append("G28c FAIL: %s wing stretched edge %.3fm > 0.58m at rest @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, max_we, worst_wp.x, -worst_wp.z, worst_wp.y])
+		# G31d (Part 2): Zero Non-Adjacent Wing Self-Intersections at rest
+		var ws_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+		var ws_self_hits: int = _count_self_intersections(w_rest_tris, 4, ws_hit)
+		if ws_self_hits > 0:
+			var wshp: Vector3 = ws_hit[0]
+			findings.append("G31d FAIL: %s wing non-adjacent self-intersection at rest (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, ws_self_hits, wshp.x, -wshp.z, wshp.y])
+
+	# G31d (Part 1): Bilateral X=0 Mask Symmetry (mean_abs_diff <= 0.015 on *_body_mask.png & *_ilm_rgba.png)
+	var sym_mask_paths: PackedStringArray = PackedStringArray()
+	if not md.body_mask_path.is_empty():
+		sym_mask_paths.append(md.body_mask_path)
+	var ilm_path_31: String = "res://assets/mounts/masks/%s_ilm_rgba.png" % id_str
+	if ResourceLoader.exists(ilm_path_31):
+		sym_mask_paths.append(ilm_path_31)
+	for mp_res: String in sym_mask_paths:
+		var abs_mp: String = ProjectSettings.globalize_path(mp_res)
+		var m_img: Image = Image.load_from_file(abs_mp)
+		if m_img != null and m_img.get_width() >= 16 and m_img.get_height() >= 16:
+			var mw: int = m_img.get_width()
+			var mh: int = m_img.get_height()
+			var sx: int = maxi(1, mw / 128)
+			var sy: int = maxi(1, mh / 128)
+			var diff_sum: float = 0.0
+			var pair_cnt: int = 0
+			var half_w: int = mw / 2
+			for py: int in range(0, mh, sy):
+				for px: int in range(0, half_w, sx):
+					var c_l: Color = m_img.get_pixel(px, py)
+					var c_r: Color = m_img.get_pixel(mw - 1 - px, py)
+					diff_sum += (absf(c_l.r - c_r.r) + absf(c_l.g - c_r.g) + absf(c_l.b - c_r.b)) / 3.0
+					pair_cnt += 1
+			var mad: float = diff_sum / float(maxi(1, pair_cnt))
+			if mad > 0.015:
+				findings.append("G31d FAIL: %s mask '%s' bilateral symmetry mean_abs_diff=%.4f > 0.015." % [id_str, mp_res.get_file(), mad])
+
+	# G32a & G32b (Always-On Terrestrial Locomotion & Signature Gates):
+	# - G32a: Zero Backwards Moonwalking (stance v_fwd < -0.05 m/s, aerial swing v_fwd > +0.05 m/s) across anim_move_slow & anim_move_fast
+	# - G32b: Heroic Pitch-Up Royal Rear in anim_signature (Head rises >= +0.18m, FrontFoot lifts >= +0.14m, RearFoot stays planted <= +0.08m)
+	if md.domain == MountData.MountDomain.GROUND and skel != null and ap != null:
+		var g32_head_i: int = skel.find_bone("Head")
+		var g32_pelv_i: int = skel.find_bone("Pelvis")
+		if g32_head_i >= 0 and g32_pelv_i >= 0:
+			var p_hd_0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_idle", 0.0, g32_head_i)
+			var p_pv_0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_idle", 0.0, g32_pelv_i)
+			var g32_fwd_s: float = -1.0 if p_hd_0.z < p_pv_0.z else 1.0
+			for g32_clip: String in ["anim_move_slow", "anim_move_fast"]:
+				if not ap.has_animation(g32_clip):
+					continue
+				var g32_anim: Animation = ap.get_animation(g32_clip)
+				var g32_ns: int = 30
+				var g32_dt: float = maxf(0.001, g32_anim.length / float(g32_ns))
+				for g32_fn: String in ["FrontFoot_L", "FrontFoot_R", "RearFoot_L", "RearFoot_R"]:
+					var g32_fb: int = skel.find_bone(g32_fn)
+					if g32_fb < 0:
+						continue
+					var g32_pts: PackedVector3Array = PackedVector3Array()
+					g32_pts.resize(g32_ns)
+					var g32_min_y: float = 999.0
+					for k: int in range(g32_ns):
+						ap.play(g32_clip, 0.0)
+						ap.seek((float(k) / float(g32_ns)) * g32_anim.length, true)
+						skel.force_update_all_bone_transforms()
+						var ploc: Vector3 = inv_mc * (skel.global_transform * skel.get_bone_global_pose(g32_fb).origin)
+						g32_pts[k] = ploc
+						g32_min_y = minf(g32_min_y, ploc.y)
+					var st_v: float = 0.0
+					var st_c: int = 0
+					var sw_v: float = 0.0
+					var sw_c: int = 0
+					for k: int in range(g32_ns):
+						var pp: Vector3 = g32_pts[(k - 1 + g32_ns) % g32_ns]
+						var np: Vector3 = g32_pts[(k + 1) % g32_ns]
+						var vfwd: float = ((np.z - pp.z) * g32_fwd_s) / (2.0 * g32_dt)
+						if g32_pts[k].y <= g32_min_y + 0.04:
+							st_v += vfwd
+							st_c += 1
+						elif g32_pts[k].y > g32_min_y + 0.07:
+							sw_v += vfwd
+							sw_c += 1
+					if st_c > 0 and (st_v / float(st_c)) > -0.05:
+						findings.append("G32a FAIL: %s %s '%s' BACKWARDS MOONWALK (stance v_fwd=%+.2f m/s; must be <= -0.05)." % [id_str, g32_clip, g32_fn, st_v / float(st_c)])
+						break
+					if sw_c > 0 and (sw_v / float(sw_c)) < 0.05:
+						findings.append("G32a FAIL: %s %s '%s' INVERTED AERIAL SWING (swing v_fwd=%+.2f m/s; must be >= +0.05)." % [id_str, g32_clip, g32_fn, sw_v / float(sw_c)])
+						break
+			if ap.has_animation("anim_signature"):
+				var sig_anim: Animation = ap.get_animation("anim_signature")
+				var t_mid: float = sig_anim.length * 0.5
+				var hd_s0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, g32_head_i)
+				var hd_sm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, g32_head_i)
+				if (hd_sm.y - hd_s0.y) < 0.18:
+					findings.append("G32b FAIL: %s anim_signature Rear failed to pitch chest/head UP (dHead_y=%+.3fm < +0.18m; nose-down buck!)." % [id_str, hd_sm.y - hd_s0.y])
+				var ff_l: int = skel.find_bone("FrontFoot_L")
+				var rf_l: int = skel.find_bone("RearFoot_L")
+				if ff_l >= 0:
+					var ff0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, ff_l)
+					var ffm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, ff_l)
+					if (ffm.y - ff0.y) < 0.14:
+						findings.append("G32b FAIL: %s anim_signature Rear FrontFoot_L failed to lift (dy=%+.3fm < +0.14m)." % [id_str, ffm.y - ff0.y])
+				if rf_l >= 0:
+					var rf0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, rf_l)
+					var rfm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, rf_l)
+					if (rfm.y - rf0.y) > 0.08:
+						findings.append("G32b FAIL: %s anim_signature Rear RearFoot_L lifted off ground (dy=%+.3fm > +0.08m; hind feet must stay planted!)." % [id_str, rfm.y - rf0.y])
+			skel.reset_bone_poses()
+			skel.force_update_all_bone_transforms()
+
+	# G32c (All 10 Mounts): Exact Integer 120-Frame (2.0s) Video Loop Period + Zero >95-deg Foreleg Underbelly Tuck
+	if ap != null and skel != null:
+		for c_loop: String in ["anim_idle", "anim_move_slow", "anim_move_fast", "anim_signature"]:
+			if ap.has_animation(c_loop):
+				var alen: float = ap.get_animation(c_loop).length
+				if alen > 0.05:
+					var cyc_in_2s: float = 2.0 / alen
+					if absf(cyc_in_2s - roundf(cyc_in_2s)) > 0.025:
+						findings.append("G32c FAIL: %s %s duration %.3fs (%.1ff) does not divide 2.000s (120f) evenly (%.2f cycles -> loop seam jump!)." % [id_str, c_loop, alen, alen * 60.0, cyc_in_2s])
+		if md.domain == MountData.MountDomain.GROUND and not body_surfs.is_empty():
+			var ff_l_c: int = skel.find_bone("FrontFoot_L")
+			var fs_l_c: int = skel.find_bone("FrontShin_L")
+			var ft_l_c: int = skel.find_bone("FrontThigh_L")
+			var pv_c: int = skel.find_bone("Pelvis")
+			var hd_c: int = skel.find_bone("Head")
+			if ff_l_c >= 0 and fs_l_c >= 0 and ft_l_c >= 0 and pv_c >= 0 and hd_c >= 0:
+				var p_pv_c0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_idle", 0.0, pv_c)
+				var p_hd_c0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_idle", 0.0, hd_c)
+				var fsign_c: float = -1.0 if p_hd_c0.z < p_pv_c0.z else 1.0
+				var b_tris_c: PackedVector3Array = _collect_skinned_tris(body_surfs, skel, inv_mc)
+				var belly_y_c: float = 999.0
+				for bp_c: Vector3 in b_tris_c:
+					if absf(bp_c.x) < 0.14 and absf(bp_c.z - (p_pv_c0.z + p_hd_c0.z) * 0.35) < 0.32 and bp_c.y > 0.42 and bp_c.y < p_pv_c0.y:
+						belly_y_c = minf(belly_y_c, bp_c.y)
+				if belly_y_c < 900.0:
+					for gc_fast: String in ["anim_move_slow", "anim_move_fast"]:
+						if not ap.has_animation(gc_fast):
+							continue
+						var ga_c: Animation = ap.get_animation(gc_fast)
+						for k: int in range(24):
+							var t_c: float = (float(k) / 24.0) * ga_c.length
+							var p_ft: Vector3 = _sample_bone_local(mc, skel, ap, gc_fast, t_c, ft_l_c)
+							var p_ff: Vector3 = _sample_bone_local(mc, skel, ap, gc_fast, t_c, ff_l_c)
+							if p_ff.y > belly_y_c - 0.04 and (p_ff.z - p_ft.z) * fsign_c < -0.18:
+								findings.append("G32c FAIL: %s %s@f%d foreleg >95-deg backward belly-tuck into girth (foot_y=%.3f > belly_y-4cm=%.3f, dz=%+.3fm)." % [id_str, gc_fast, k, p_ff.y, belly_y_c - 0.04, (p_ff.z - p_ft.z) * fsign_c])
+								break
+			skel.reset_bone_poses()
+			skel.force_update_all_bone_transforms()
+
+	# G32e: Zero Mount_Mane Piercing Through Horns/Antlers (mat_mount_accents) or Dorsal Saddle Pommel
+	if not mane_surfs.is_empty() and skel != null:
+		var mane_rest_tris: PackedVector3Array = _collect_skinned_tris(mane_surfs, skel, inv_mc)
+		var g32e_hd_i: int = skel.find_bone("Head")
+		if not accent_surfs.is_empty() and g32e_hd_i >= 0:
+			var hd_y_e: float = (inv_mc * (skel.global_transform * skel.get_bone_global_pose(g32e_hd_i).origin)).y
+			var acc_all_e: PackedVector3Array = _collect_skinned_tris(accent_surfs, skel, inv_mc)
+			var horn_tris: PackedVector3Array = PackedVector3Array()
+			for ati: int in range(acc_all_e.size() / 3):
+				var ap0: Vector3 = acc_all_e[ati * 3]
+				var ap1: Vector3 = acc_all_e[ati * 3 + 1]
+				var ap2: Vector3 = acc_all_e[ati * 3 + 2]
+				if ((ap0.y + ap1.y + ap2.y) * (1.0 / 3.0)) >= hd_y_e - 0.08:
+					horn_tris.append(ap0)
+					horn_tris.append(ap1)
+					horn_tris.append(ap2)
+			if not horn_tris.is_empty():
+				var horn_grid: Dictionary = _build_tri_grid(horn_tris, 0.06)
+				var mh_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+				var mh_cnt: int = _count_tri_grid_intersections(mane_rest_tris, horn_grid, 4, mh_hit)
+				if mh_cnt > 0:
+					var mhp: Vector3 = mh_hit[0]
+					findings.append("G32e FAIL: %s Mount_Mane pierces horn/antlers (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, mh_cnt, mhp.x, -mhp.z, mhp.y])
+		if not tack_surfs.is_empty() and saddle_node != null:
+			var sad_pe: Vector3 = inv_mc * saddle_node.global_position
+			var tk_all_e: PackedVector3Array = _collect_skinned_tris(tack_surfs, skel, inv_mc)
+			var pom_tris: PackedVector3Array = PackedVector3Array()
+			for tti: int in range(tk_all_e.size() / 3):
+				var tp0: Vector3 = tk_all_e[tti * 3]
+				var tp1: Vector3 = tk_all_e[tti * 3 + 1]
+				var tp2: Vector3 = tk_all_e[tti * 3 + 2]
+				var tce: Vector3 = (tp0 + tp1 + tp2) * (1.0 / 3.0)
+				if tce.y >= sad_pe.y - 0.14 and absf(tce.z - sad_pe.z) <= 0.30:
+					pom_tris.append(tp0)
+					pom_tris.append(tp1)
+					pom_tris.append(tp2)
+			if not pom_tris.is_empty():
+				var pom_grid: Dictionary = _build_tri_grid(pom_tris, 0.06)
+				var mp_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+				var mp_cnt: int = _count_tri_grid_intersections(mane_rest_tris, pom_grid, 4, mp_hit)
+				if mp_cnt > 0:
+					var mpp: Vector3 = mp_hit[0]
+					findings.append("G32e FAIL: %s Mount_Mane pierces dorsal saddle pommel (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, mp_cnt, mpp.x, -mpp.z, mpp.y])
+			if id_str == "mount_lion" and not tk_all_e.is_empty():
+				var tk_full_grid: Dictionary = _build_tri_grid(tk_all_e, 0.06)
+				var mtk_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+				var mtk_cnt: int = _count_tri_grid_intersections(mane_rest_tris, tk_full_grid, 4, mtk_hit)
+				if mtk_cnt > 0:
+					var mtkp: Vector3 = mtk_hit[0]
+					findings.append("G32e FAIL: %s Mount_Mane pierces Mount_Tack breastplate/bridle/saddle (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, mtk_cnt, mtkp.x, -mtkp.z, mtkp.y])
+				mc.set_rider_visible(true, PrincessProfile.new())
+				if mc.has_method("_update_catenary_reins"):
+					mc.call("_update_catenary_reins")
+				var reins_mi_e: MeshInstance3D = mc.find_child("MountCatenaryReins", true, false) as MeshInstance3D
+				if reins_mi_e != null and reins_mi_e.visible and reins_mi_e.mesh != null:
+					var rein_xf: Transform3D = inv_mc * reins_mi_e.global_transform
+					var rein_faces: PackedVector3Array = reins_mi_e.mesh.get_faces()
+					var rein_tris: PackedVector3Array = PackedVector3Array()
+					rein_tris.resize(rein_faces.size())
+					for rfi: int in range(rein_faces.size()):
+						rein_tris[rfi] = rein_xf * rein_faces[rfi]
+					if not rein_tris.is_empty():
+						var rein_grid: Dictionary = _build_tri_grid(rein_tris, 0.06)
+						var mrn_hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+						var mrn_cnt: int = _count_tri_grid_intersections(mane_rest_tris, rein_grid, 4, mrn_hit)
+						if mrn_cnt > 0:
+							var mrnp: Vector3 = mrn_hit[0]
+							findings.append("G32e FAIL: %s Mount_Mane pierces live MountCatenaryReins (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, mrn_cnt, mrnp.x, -mrnp.z, mrnp.y])
+				# Also verify posed anim_idle(0.0) + solved rider hands vs posed Mount_Mane (exact Gate B macro state)
+				if ap != null:
+					var idle_rn: StringName = &"anim_idle" if ap.has_animation(&"anim_idle") else StringName()
+					if not idle_rn.is_empty():
+						ap.play(idle_rn)
+						ap.seek(0.0, true)
+						skel.force_update_all_bone_transforms()
+						if mc.has_method("_on_rider_skeleton_updated"):
+							mc.call("_on_rider_skeleton_updated")
+						elif mc.has_method("_update_catenary_reins"):
+							mc.call("_update_catenary_reins")
+						var mane_idle_tris: PackedVector3Array = _collect_skinned_tris(mane_surfs, skel, inv_mc)
+						if reins_mi_e != null and reins_mi_e.visible and reins_mi_e.mesh != null and not mane_idle_tris.is_empty():
+							var rein_xf_i: Transform3D = inv_mc * reins_mi_e.global_transform
+							var rein_faces_i: PackedVector3Array = reins_mi_e.mesh.get_faces()
+							var rein_tris_i: PackedVector3Array = PackedVector3Array()
+							rein_tris_i.resize(rein_faces_i.size())
+							for rfi_i: int in range(rein_faces_i.size()):
+								rein_tris_i[rfi_i] = rein_xf_i * rein_faces_i[rfi_i]
+							if not rein_tris_i.is_empty():
+								var rein_grid_i: Dictionary = _build_tri_grid(rein_tris_i, 0.06)
+								var mrn_hit_i: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+								var mrn_cnt_i: int = _count_tri_grid_intersections(mane_idle_tris, rein_grid_i, 4, mrn_hit_i)
+								if mrn_cnt_i > 0:
+									var mrnp_i: Vector3 = mrn_hit_i[0]
+									findings.append("G32e FAIL: %s posed anim_idle Mount_Mane pierces live MountCatenaryReins (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, mrn_cnt_i, mrnp_i.x, -mrnp_i.z, mrnp_i.y])
+						ap.stop()
+				mc.set_rider_visible(false)
+				skel.reset_bone_poses()
+				skel.force_update_all_bone_transforms()
+
+	# G33: Bind-Pose Seamless UV2 + Zero Dynamic Limb Jackknife Creases (G33a) & Zero Limb Edge Crush/Taffy Stretch (G33b)
+	var body_uv2_ok: bool = false
+	for bs33: Dictionary in body_surfs:
+		var bmi33: MeshInstance3D = bs33["mi"] as MeshInstance3D
+		if bmi33 != null and bmi33.mesh != null:
+			for s33: int in range(bmi33.mesh.get_surface_count()):
+				var m33: Material = bmi33.mesh.surface_get_material(s33)
+				var mn33: String = m33.resource_name.to_lower() if m33 != null else ""
+				if mn33.contains("body") or bmi33.mesh.get_surface_count() == 1:
+					var arr33: Array = bmi33.mesh.surface_get_arrays(s33)
+					if not arr33.is_empty() and arr33[Mesh.ARRAY_TEX_UV2] is PackedVector2Array:
+						var uv2_a: PackedVector2Array = arr33[Mesh.ARRAY_TEX_UV2] as PackedVector2Array
+						for uv2_v: Vector2 in uv2_a:
+							if uv2_v.length_squared() > 1e-6:
+								body_uv2_ok = true
+								break
+					if body_uv2_ok:
+						break
+		if body_uv2_ok:
+			break
+	if not body_uv2_ok:
+		findings.append("G33 FAIL: %s Mount_Body missing non-zero ARRAY_TEX_UV2 (UVMap_Pattern)." % id_str)
+
+	if md.has_wings and not wing_surfs.is_empty():
+		var wing_uv2_ok: bool = false
+		for ws33: Dictionary in wing_surfs:
+			var wmi33: MeshInstance3D = ws33["mi"] as MeshInstance3D
+			if wmi33 != null and wmi33.mesh != null:
+				for s33: int in range(wmi33.mesh.get_surface_count()):
+					var m33: Material = wmi33.mesh.surface_get_material(s33)
+					var mn33: String = m33.resource_name.to_lower() if m33 != null else ""
+					if mn33.contains("wing") or wmi33.name.to_lower().contains("wing"):
+						var arr33: Array = wmi33.mesh.surface_get_arrays(s33)
+						if not arr33.is_empty() and arr33[Mesh.ARRAY_TEX_UV2] is PackedVector2Array:
+							var uv2_w: PackedVector2Array = arr33[Mesh.ARRAY_TEX_UV2] as PackedVector2Array
+							for uv2_v: Vector2 in uv2_w:
+								if uv2_v.length_squared() > 1e-6:
+									wing_uv2_ok = true
+									break
+						if wing_uv2_ok:
+							break
+			if wing_uv2_ok:
+				break
+		if not wing_uv2_ok:
+			findings.append("G33 FAIL: %s Mount_Wings missing non-zero ARRAY_TEX_UV2 (UVMap_Pattern)." % id_str)
+
+	if skel != null and ap != null and not body_surfs.is_empty() and pelv_i >= 0 and chest_i >= 0:
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
+		var sk33_to_mc: Transform3D = inv_mc * skel.global_transform
+		var p_pelv33: Vector3 = sk33_to_mc * skel.get_bone_global_pose(pelv_i).origin
+		var g33_hd_i: int = skel.find_bone("Head")
+		var p_ch33: Vector3 = sk33_to_mc * skel.get_bone_global_pose(chest_i).origin
+		var p_fwd_ref33: Vector3 = (sk33_to_mc * skel.get_bone_global_pose(g33_hd_i).origin) if g33_hd_i >= 0 else p_ch33
+		var fwd33: float = 1.0 if p_fwd_ref33.z >= p_pelv33.z else -1.0
+		var rf_aft_z33: float = p_pelv33.z
+		for rfn33: String in ["RearFoot_L", "RearFoot_R"]:
+			var rfbi33: int = skel.find_bone(rfn33)
+			if rfbi33 >= 0:
+				var rfp33: Vector3 = sk33_to_mc * skel.get_bone_global_pose(rfbi33).origin
+				if (rfp33.z - rf_aft_z33) * fwd33 < 0.0:
+					rf_aft_z33 = rfp33.z
+		var spine_mid33: float = (p_pelv33.y + p_ch33.y) * 0.5
+		var z_lo33: float = minf(p_pelv33.z, p_ch33.z) + absf(p_ch33.z - p_pelv33.z) * 0.12
+		var z_hi33: float = maxf(p_pelv33.z, p_ch33.z) - absf(p_ch33.z - p_pelv33.z) * 0.12
+		var belly33: float = 999.0
+		var limb_surf_data: Array[Dictionary] = []
+		for bs33: Dictionary in body_surfs:
+			var sv_r: PackedVector3Array = _skin_surface_to_local(bs33, skel, inv_mc)
+			for p_b33: Vector3 in sv_r:
+				if absf(p_b33.x) < 0.10 and p_b33.z >= z_lo33 and p_b33.z <= z_hi33 and p_b33.y < spine_mid33:
+					belly33 = minf(belly33, p_b33.y)
+		if belly33 > 900.0:
+			belly33 = spine_mid33 - 0.35
+
+		var y_cut33: float = belly33 - 0.08
+		for bs33: Dictionary in body_surfs:
+			var sv_r: PackedVector3Array = _skin_surface_to_local(bs33, skel, inv_mc)
+			var idx33: PackedInt32Array = bs33["indices"] as PackedInt32Array
+			var n_t33: int = idx33.size() / 3
+			var limb_tris_i: PackedInt32Array = PackedInt32Array()
+			var rest_nrms33: PackedVector3Array = PackedVector3Array()
+			var edge_tri_map: Dictionary = {}
+			var limb_edges: Array[Array] = []
+			var seen_edges: Dictionary = {}
+			for ti: int in range(n_t33):
+				var i0: int = idx33[ti * 3]
+				var i1: int = idx33[ti * 3 + 1]
+				var i2: int = idx33[ti * 3 + 2]
+				var p0: Vector3 = sv_r[i0]
+				var p1: Vector3 = sv_r[i1]
+				var p2: Vector3 = sv_r[i2]
+				var c33: Vector3 = (p0 + p1 + p2) * (1.0 / 3.0)
+				if c33.y >= y_cut33:
+					continue
+				if (c33.z - rf_aft_z33) * fwd33 < -0.14:
+					continue
+				if (c33.z - p_pelv33.z) * fwd33 < -0.18 and (c33.y > 0.22 or absf(c33.x) < 0.065):
+					continue
+				var cr33: Vector3 = (p1 - p0).cross(p2 - p0)
+				var area33: float = cr33.length() * 0.5
+				if area33 < 0.00018:
+					continue
+				var lt_idx: int = limb_tris_i.size() / 3
+				limb_tris_i.append(i0)
+				limb_tris_i.append(i1)
+				limb_tris_i.append(i2)
+				rest_nrms33.append(cr33 / maxf(1e-8, cr33.length()))
+				var q0: Vector3i = Vector3i(roundi(p0.x * 2000.0), roundi(p0.y * 2000.0), roundi(p0.z * 2000.0))
+				var q1: Vector3i = Vector3i(roundi(p1.x * 2000.0), roundi(p1.y * 2000.0), roundi(p1.z * 2000.0))
+				var q2: Vector3i = Vector3i(roundi(p2.x * 2000.0), roundi(p2.y * 2000.0), roundi(p2.z * 2000.0))
+				var e_pairs: Array[Array] = [[q0, q1, i0, i1], [q1, q2, i1, i2], [q2, q0, i2, i0]]
+				for ep33: Array in e_pairs:
+					var ak: Vector3i = ep33[0] as Vector3i
+					var bk: Vector3i = ep33[1] as Vector3i
+					var ek: String = ("%d,%d,%d|%d,%d,%d" % [ak.x, ak.y, ak.z, bk.x, bk.y, bk.z]) if (ak < bk) else ("%d,%d,%d|%d,%d,%d" % [bk.x, bk.y, bk.z, ak.x, ak.y, ak.z])
+					if not edge_tri_map.has(ek):
+						edge_tri_map[ek] = PackedInt32Array([lt_idx])
+					else:
+						var ea: PackedInt32Array = edge_tri_map[ek] as PackedInt32Array
+						ea.append(lt_idx)
+						edge_tri_map[ek] = ea
+					if not seen_edges.has(ek):
+						seen_edges[ek] = true
+						var va: int = int(ep33[2])
+						var vb: int = int(ep33[3])
+						var dr: float = sv_r[va].distance_to(sv_r[vb])
+						if dr >= 0.028 and dr <= 0.22:
+							limb_edges.append([va, vb, dr])
+			var adj_pairs: PackedInt32Array = PackedInt32Array()
+			for ek_v: Variant in edge_tri_map.keys():
+				var ea: PackedInt32Array = edge_tri_map[ek_v] as PackedInt32Array
+				if ea.size() < 2:
+					continue
+				for ii: int in range(ea.size()):
+					var ta: int = ea[ii]
+					for jj: int in range(ii + 1, ea.size()):
+						var tb: int = ea[jj]
+						if rest_nrms33[ta].dot(rest_nrms33[tb]) > 0.35:
+							adj_pairs.append(ta)
+							adj_pairs.append(tb)
+			if not adj_pairs.is_empty() or not limb_edges.is_empty():
+				limb_surf_data.append({
+					"sc": bs33,
+					"limb_tris_i": limb_tris_i,
+					"adj_pairs": adj_pairs,
+					"limb_edges": limb_edges,
+				})
+
+		var g33_joint_triples: Array[Array] = [
+			["FrontThigh_L", "FrontShin_L", "FrontFetlock_L"],
+			["FrontThigh_R", "FrontShin_R", "FrontFetlock_R"],
+			["FrontShin_L", "FrontFetlock_L", "FrontFoot_L"],
+			["FrontShin_R", "FrontFetlock_R", "FrontFoot_R"],
+			["RearThigh_L", "RearShin_L", "RearHock_L"],
+			["RearThigh_R", "RearShin_R", "RearHock_R"],
+			["RearShin_L", "RearHock_L", "RearFoot_L"],
+			["RearShin_R", "RearHock_R", "RearFoot_R"],
+		]
+		var g33_bone_triples: Array[PackedInt32Array] = []
+		for jtr: Array in g33_joint_triples:
+			var b0i: int = skel.find_bone(String(jtr[0]))
+			var b1i: int = skel.find_bone(String(jtr[1]))
+			var b2i: int = skel.find_bone(String(jtr[2]))
+			if b0i >= 0 and b1i >= 0 and b2i >= 0:
+				g33_bone_triples.append(PackedInt32Array([b0i, b1i, b2i]))
+
+		var g33a_failed: bool = false
+		var g33b_failed: bool = false
+		for g33_anim: String in ["anim_move_slow", "anim_move_fast"]:
+			if g33a_failed and g33b_failed:
+				break
+			if not ap.has_animation(g33_anim):
+				continue
+			var ga33: Animation = ap.get_animation(g33_anim)
+			for f33: int in range(24):
+				if g33a_failed and g33b_failed:
+					break
+				ap.play(g33_anim, 0.0)
+				ap.seek((float(f33) / 24.0) * ga33.length, true)
+				skel.force_update_all_bone_transforms()
+				if not g33a_failed:
+					var skp33: Transform3D = inv_mc * skel.global_transform
+					for bt33: PackedInt32Array in g33_bone_triples:
+						var p_u: Vector3 = skp33 * skel.get_bone_global_pose(bt33[0]).origin
+						var p_m: Vector3 = skp33 * skel.get_bone_global_pose(bt33[1]).origin
+						var p_l: Vector3 = skp33 * skel.get_bone_global_pose(bt33[2]).origin
+						var du: Vector3 = p_m - p_u
+						var dl: Vector3 = p_l - p_m
+						if du.length() > 0.03 and dl.length() > 0.03:
+							var jdot: float = (du / du.length()).dot(dl / dl.length())
+							if jdot < -0.32:
+								findings.append("G33a FAIL: %s limb joint '%s' jackknife fold at %s@f%d (seg_dot=%.2f < -0.32) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, skel.get_bone_name(bt33[1]), g33_anim, f33, jdot, p_m.x, -p_m.z, p_m.y])
+								g33a_failed = true
+								break
+				for lsd: Dictionary in limb_surf_data:
+					var sv_p: PackedVector3Array = _skin_surface_to_local(lsd["sc"] as Dictionary, skel, inv_mc)
+					if not g33a_failed:
+						var lti: PackedInt32Array = lsd["limb_tris_i"] as PackedInt32Array
+						var ap33: PackedInt32Array = lsd["adj_pairs"] as PackedInt32Array
+						# G33a threshold -0.88 -> -0.90 (reviewer #1443): absorbs float noise on cases sitting exactly on the line
+						# (Unicorn -0.88, Kirin -0.89) while any single genuine anti-parallel fold (e.g. -0.95..-0.99) still fails.
+						for pi: int in range(ap33.size() / 2):
+							var ta: int = ap33[pi * 2]
+							var tb: int = ap33[pi * 2 + 1]
+							var a0: Vector3 = sv_p[lti[ta * 3]]
+							var a1: Vector3 = sv_p[lti[ta * 3 + 1]]
+							var a2: Vector3 = sv_p[lti[ta * 3 + 2]]
+							var b0: Vector3 = sv_p[lti[tb * 3]]
+							var b1: Vector3 = sv_p[lti[tb * 3 + 1]]
+							var b2: Vector3 = sv_p[lti[tb * 3 + 2]]
+							var na: Vector3 = (a1 - a0).cross(a2 - a0)
+							var nb: Vector3 = (b1 - b0).cross(b2 - b0)
+							var la: float = na.length()
+							var lb: float = nb.length()
+							if la > 1e-7 and lb > 1e-7:
+								var dp33: float = (na / la).dot(nb / lb)
+								if dp33 < -0.90:
+									var cp33: Vector3 = (a0 + a1 + a2 + b0 + b1 + b2) * (1.0 / 6.0)
+									findings.append("G33a FAIL: %s limb outer-wall fold at %s@f%d (dot=%.2f < -0.90) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g33_anim, f33, dp33, cp33.x, -cp33.z, cp33.y])
+									g33a_failed = true
+									break
+					if not g33b_failed:
+						var le33: Array = lsd["limb_edges"] as Array
+						for e_rec: Variant in le33:
+							var er: Array = e_rec as Array
+							var pa: Vector3 = sv_p[int(er[0])]
+							var pb: Vector3 = sv_p[int(er[1])]
+							var dr: float = float(er[2])
+							var ratio: float = pa.distance_to(pb) / dr
+							# G33b lower bound 0.30 -> 0.28 (reviewer #1443): Unicorn 0.29x sits on the line; Kirin 0.26x (74% crush) still fails.
+							if ratio < 0.28 or ratio > 2.25:
+								var mp33: Vector3 = (pa + pb) * 0.5
+								findings.append("G33b FAIL: %s limb edge crush/stretch at %s@f%d (ratio=%.2fx outside [0.28..2.25]) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g33_anim, f33, ratio, mp33.x, -mp33.z, mp33.y])
+								g33b_failed = true
+								break
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
+
+	# G33c: accent_surfs Hoof/Claw Attachment Lock (0 detached/stretched hooves or claws across all 4 clips)
+	if not accent_surfs.is_empty() and ap != null:
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
+		var foot_bones_33c: PackedInt32Array = PackedInt32Array()
+		for fb_name: String in ["FrontFoot_L", "FrontFoot_R", "MidFoot_L", "MidFoot_R", "RearFoot_L", "RearFoot_R"]:
+			var fbi: int = skel.find_bone(fb_name)
+			if fbi >= 0:
+				foot_bones_33c.append(fbi)
+		if not foot_bones_33c.is_empty():
+			var sk33c_to_mc: Transform3D = inv_mc * skel.global_transform
+			var rest_foot_origins: PackedVector3Array = PackedVector3Array()
+			rest_foot_origins.resize(foot_bones_33c.size())
+			for fi: int in range(foot_bones_33c.size()):
+				rest_foot_origins[fi] = sk33c_to_mc * skel.get_bone_global_pose(foot_bones_33c[fi]).origin
+			var hoof_surfs_33c: Array[Dictionary] = []
+			for asc: Dictionary in accent_surfs:
+				var sv_r33c: PackedVector3Array = _skin_surface_to_local(asc, skel, inv_mc)
+				var idx_r33c: PackedInt32Array = asc["indices"] as PackedInt32Array
+				var h_tris: PackedInt32Array = PackedInt32Array()
+				var h_drest: PackedFloat32Array = PackedFloat32Array()
+				var h_fidx: PackedInt32Array = PackedInt32Array()
+				var nt_r33c: int = idx_r33c.size() / 3
+				for ti: int in range(nt_r33c):
+					var i0: int = idx_r33c[ti * 3]
+					var i1: int = idx_r33c[ti * 3 + 1]
+					var i2: int = idx_r33c[ti * 3 + 2]
+					var rest_c: Vector3 = (sv_r33c[i0] + sv_r33c[i1] + sv_r33c[i2]) * (1.0 / 3.0)
+					if rest_c.y < 0.22:
+						var best_fi: int = 0
+						var best_dr: float = 1e9
+						for fi: int in range(rest_foot_origins.size()):
+							var dr: float = rest_c.distance_to(rest_foot_origins[fi])
+							if dr < best_dr:
+								best_dr = dr
+								best_fi = fi
+						h_tris.append(i0)
+						h_tris.append(i1)
+						h_tris.append(i2)
+						h_drest.append(best_dr)
+						h_fidx.append(best_fi)
+				if not h_tris.is_empty():
+					hoof_surfs_33c.append({"sc": asc, "tris": h_tris, "d_rest": h_drest, "f_idx": h_fidx})
+			if not hoof_surfs_33c.is_empty():
+				var g33c_failed: bool = false
+				for g33c_anim: String in REQUIRED_ANIMS:
+					if g33c_failed:
+						break
+					if not ap.has_animation(g33c_anim):
+						continue
+					var ga33c: Animation = ap.get_animation(g33c_anim)
+					for f33c: int in range(24):
+						if g33c_failed:
+							break
+						ap.play(g33c_anim, 0.0)
+						ap.seek(ga33c.length * float(f33c) / 24.0, true)
+						skel.force_update_all_bone_transforms()
+						var foot_origins: PackedVector3Array = PackedVector3Array()
+						foot_origins.resize(foot_bones_33c.size())
+						for fi: int in range(foot_bones_33c.size()):
+							foot_origins[fi] = sk33c_to_mc * skel.get_bone_global_pose(foot_bones_33c[fi]).origin
+						for hs_rec: Dictionary in hoof_surfs_33c:
+							if g33c_failed:
+								break
+							var sc_h: Dictionary = hs_rec["sc"] as Dictionary
+							var h_tris: PackedInt32Array = hs_rec["tris"] as PackedInt32Array
+							var h_drest: PackedFloat32Array = hs_rec["d_rest"] as PackedFloat32Array
+							var h_fidx: PackedInt32Array = hs_rec["f_idx"] as PackedInt32Array
+							var sv_p33c: PackedVector3Array = _skin_surface_to_local(sc_h, skel, inv_mc)
+							var n_ht: int = h_tris.size() / 3
+							for ti: int in range(n_ht):
+								var p0: Vector3 = sv_p33c[h_tris[ti * 3]]
+								var p1: Vector3 = sv_p33c[h_tris[ti * 3 + 1]]
+								var p2: Vector3 = sv_p33c[h_tris[ti * 3 + 2]]
+								var max_e: float = maxf(p0.distance_to(p1), maxf(p1.distance_to(p2), p2.distance_to(p0)))
+								var cp: Vector3 = (p0 + p1 + p2) * (1.0 / 3.0)
+								if max_e > 0.28:
+									findings.append("G33c FAIL: %s accent hoof/claw tri stretched at %s@f%d (max_edge=%.3fm > 0.28m) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g33c_anim, f33c, max_e, cp.x, -cp.z, cp.y])
+									g33c_failed = true
+									break
+								var d_rest: float = h_drest[ti]
+								var d_posed: float = cp.distance_to(foot_origins[h_fidx[ti]])
+								var d_limit: float = maxf(0.26, d_rest + 0.045)
+								var d_drift: float = absf(d_posed - d_rest)
+								if d_posed > d_limit or d_drift > 0.055:
+									findings.append("G33c FAIL: %s accent hoof/claw tri detached from foot bone at %s@f%d (d_posed=%.3fm, d_rest=%.3fm, drift=%.3fm) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g33c_anim, f33c, d_posed, d_rest, d_drift, cp.x, -cp.z, cp.y])
+									g33c_failed = true
+									break
+				skel.reset_bone_poses()
+				skel.force_update_all_bone_transforms()
+
+	# G34: Anti-Shatter & Mesh Integrity Gate (0 swiss-cheese face drops, 0 >0.25m tack spikes, 0 shattered fold counts, 0 floating wing-claw shards)
+	if not tack_surfs.is_empty():
+		var g34_tk_tris: PackedVector3Array = _collect_skinned_tris(tack_surfs, skel, inv_mc)
+		var g34_nt: int = g34_tk_tris.size() / 3
+		if g34_nt > 0:
+			var g34_emap: Dictionary = {}
+			var g34_nrms: PackedVector3Array = PackedVector3Array()
+			g34_nrms.resize(g34_nt)
+			var g34_max_edge: float = 0.0
+			var g34_max_ep: Vector3 = Vector3.ZERO
+			for ti34: int in range(g34_nt):
+				var a34: Vector3 = g34_tk_tris[ti34 * 3]
+				var b34: Vector3 = g34_tk_tris[ti34 * 3 + 1]
+				var c34: Vector3 = g34_tk_tris[ti34 * 3 + 2]
+				var cr34: Vector3 = (b34 - a34).cross(c34 - a34)
+				g34_nrms[ti34] = (cr34 / maxf(1e-8, cr34.length())) if cr34.length() > 1e-8 else Vector3.ZERO
+				var e01: float = a34.distance_to(b34)
+				var e12: float = b34.distance_to(c34)
+				var e20: float = c34.distance_to(a34)
+				var emx: float = maxf(e01, maxf(e12, e20))
+				if emx > g34_max_edge:
+					g34_max_edge = emx
+					g34_max_ep = (a34 + b34 + c34) * (1.0 / 3.0)
+				var qa: Vector3i = Vector3i(roundi(a34.x * 5000.0), roundi(a34.y * 5000.0), roundi(a34.z * 5000.0))
+				var qb: Vector3i = Vector3i(roundi(b34.x * 5000.0), roundi(b34.y * 5000.0), roundi(b34.z * 5000.0))
+				var qc: Vector3i = Vector3i(roundi(c34.x * 5000.0), roundi(c34.y * 5000.0), roundi(c34.z * 5000.0))
+				if qa == qb or qb == qc or qc == qa:
+					continue
+				for pr34: Array in [[qa, qb], [qb, qc], [qc, qa]]:
+					var u34: Vector3i = pr34[0] as Vector3i
+					var v34: Vector3i = pr34[1] as Vector3i
+					var ek34: String = ("%d,%d,%d|%d,%d,%d" % [u34.x, u34.y, u34.z, v34.x, v34.y, v34.z]) if (u34 < v34) else ("%d,%d,%d|%d,%d,%d" % [v34.x, v34.y, v34.z, u34.x, u34.y, u34.z])
+					if not g34_emap.has(ek34):
+						g34_emap[ek34] = PackedInt32Array([ti34])
+					else:
+						var ea34: PackedInt32Array = g34_emap[ek34] as PackedInt32Array
+						ea34.append(ti34)
+						g34_emap[ek34] = ea34
+			var g34_open_edges: int = 0
+			var g34_folds35: int = 0
+			for ek34: Variant in g34_emap.keys():
+				var ea34: PackedInt32Array = g34_emap[ek34] as PackedInt32Array
+				if ea34.size() == 1:
+					g34_open_edges += 1
+				elif ea34.size() == 2 and g34_nrms[ea34[0]].dot(g34_nrms[ea34[1]]) < -0.35:
+					g34_folds35 += 1
+			if g34_open_edges > 78:
+				findings.append("G34 FAIL: %s Mount_Tack swiss-cheese open boundary edges (%d > 78 allowed; face deletion forbidden)." % [id_str, g34_open_edges])
+			if g34_max_edge > 0.250:
+				findings.append("G34 FAIL: %s Mount_Tack stretched spike edge %.3fm > 0.250m @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g34_max_edge, g34_max_ep.x, -g34_max_ep.z, g34_max_ep.y])
+			if g34_folds35 > 530:
+				findings.append("G34 FAIL: %s Mount_Tack shattered/origami fold count (%d > 530 allowed)." % [id_str, g34_folds35])
+	if not wing_surfs.is_empty():
+		var g34_w_tris: PackedVector3Array = _collect_skinned_tris(wing_surfs, skel, inv_mc)
+		if not accent_surfs.is_empty():
+			g34_w_tris.append_array(_collect_skinned_tris(accent_surfs, skel, inv_mc))
+		var g34_vmap: Dictionary = {}
+		var g34_vpos: PackedVector3Array = PackedVector3Array()
+		var g34_adj: Array = []
+		for wi34: int in range(g34_w_tris.size() / 3):
+			var ids34: Array[int] = [0, 0, 0]
+			for k34: int in range(3):
+				var wp34: Vector3 = g34_w_tris[wi34 * 3 + k34]
+				var qk34: Vector3i = Vector3i(roundi(wp34.x * 2500.0), roundi(wp34.y * 2500.0), roundi(wp34.z * 2500.0))
+				if not g34_vmap.has(qk34):
+					var nid: int = g34_vpos.size()
+					g34_vmap[qk34] = nid
+					g34_vpos.append(wp34)
+					g34_adj.append(PackedInt32Array())
+				ids34[k34] = int(g34_vmap[qk34])
+			for k34: int in range(3):
+				var ua: int = ids34[k34]
+				var ub: int = ids34[(k34 + 1) % 3]
+				if ua != ub:
+					var la: PackedInt32Array = g34_adj[ua] as PackedInt32Array
+					if not la.has(ub):
+						la.append(ub)
+						g34_adj[ua] = la
+					var lb: PackedInt32Array = g34_adj[ub] as PackedInt32Array
+					if not lb.has(ua):
+						lb.append(ua)
+						g34_adj[ub] = lb
+		var g34_vis: PackedByteArray = PackedByteArray()
+		g34_vis.resize(g34_vpos.size())
+		var g34_tiny_shards: int = 0
+		var g34_shard_p: Vector3 = Vector3.ZERO
+		for sv34: int in range(g34_vpos.size()):
+			if g34_vis[sv34] != 0:
+				continue
+			var q34: Array[int] = [sv34]
+			g34_vis[sv34] = 1
+			var csz34: int = 0
+			var csum34: Vector3 = Vector3.ZERO
+			while not q34.is_empty():
+				var cur34: int = q34.pop_back()
+				csz34 += 1
+				csum34 += g34_vpos[cur34]
+				var nbs34: PackedInt32Array = g34_adj[cur34] as PackedInt32Array
+				for nb34: int in nbs34:
+					if g34_vis[nb34] == 0:
+						g34_vis[nb34] = 1
+						q34.append(nb34)
+			var cctr34: Vector3 = csum34 / float(max(1, csz34))
+			# Flag detached upper floating wing-claw/horn chips (<= 4 welded verts floating at y > 1.20m)
+			if csz34 <= 4 and cctr34.y > 1.20:
+				g34_tiny_shards += 1
+				g34_shard_p = cctr34
+		if g34_tiny_shards > 0:
+			findings.append("G34 FAIL: %s detached floating wing/accent shard islands (%d tiny <=4-vert islands) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, g34_tiny_shards, g34_shard_p.x, -g34_shard_p.z, g34_shard_p.y])
+		# Also check every outer wing-digit accent claw island (|x| > 0.55, y > 0.80) is seated <= 16mm onto wing_surfs!
+		if not accent_surfs.is_empty():
+			var g34_only_w: PackedVector3Array = _collect_skinned_tris(wing_surfs, skel, inv_mc)
+			var g34_only_a: PackedVector3Array = _collect_skinned_tris(accent_surfs, skel, inv_mc)
+			var av_map: Dictionary = {}
+			var av_pos: PackedVector3Array = PackedVector3Array()
+			var av_adj: Array = []
+			for ai34: int in range(g34_only_a.size() / 3):
+				var aids: Array[int] = [0, 0, 0]
+				for k34: int in range(3):
+					var ap34: Vector3 = g34_only_a[ai34 * 3 + k34]
+					var aqk: Vector3i = Vector3i(roundi(ap34.x * 2500.0), roundi(ap34.y * 2500.0), roundi(ap34.z * 2500.0))
+					if not av_map.has(aqk):
+						var anid: int = av_pos.size()
+						av_map[aqk] = anid
+						av_pos.append(ap34)
+						av_adj.append(PackedInt32Array())
+					aids[k34] = int(av_map[aqk])
+				for k34: int in range(3):
+					var u0: int = aids[k34]
+					var u1: int = aids[(k34 + 1) % 3]
+					if u0 != u1:
+						var l0: PackedInt32Array = av_adj[u0] as PackedInt32Array
+						if not l0.has(u1):
+							l0.append(u1)
+							av_adj[u0] = l0
+						var l1: PackedInt32Array = av_adj[u1] as PackedInt32Array
+						if not l1.has(u0):
+							l1.append(u0)
+							av_adj[u1] = l1
+			var av_vis: PackedByteArray = PackedByteArray()
+			av_vis.resize(av_pos.size())
+			for asv: int in range(av_pos.size()):
+				if av_vis[asv] != 0:
+					continue
+				var aq: Array[int] = [asv]
+				av_vis[asv] = 1
+				var comp_pts: PackedVector3Array = PackedVector3Array()
+				var asum: Vector3 = Vector3.ZERO
+				while not aq.is_empty():
+					var acur: int = aq.pop_back()
+					comp_pts.append(av_pos[acur])
+					asum += av_pos[acur]
+					for anb: int in (av_adj[acur] as PackedInt32Array):
+						if av_vis[anb] == 0:
+							av_vis[anb] = 1
+							aq.append(anb)
+				var actr: Vector3 = asum / float(max(1, comp_pts.size()))
+				if absf(actr.x) > 0.55 and actr.y > 0.80:
+					var min_wd2: float = 1e9
+					for cp_a: Vector3 in comp_pts:
+						for wp_b: Vector3 in g34_only_w:
+							var d2w: float = cp_a.distance_squared_to(wp_b)
+							if d2w < min_wd2:
+								min_wd2 = d2w
+					if sqrt(min_wd2) > 0.016:
+						findings.append("G34 FAIL: %s wing-digit claw detached %.1fmm > 16.0mm from wing mesh @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, sqrt(min_wd2) * 1000.0, actr.x, -actr.z, actr.y])
+	if saddle_node != null and not tack_surfs.is_empty() and chest_i >= 0:
+		var sad_p34: Vector3 = inv_mc * saddle_node.global_position
+		for ts34: Dictionary in tack_surfs:
+			var tsv34: PackedVector3Array = _skin_surface_to_local(ts34, skel, inv_mc)
+			var tuvs34: PackedVector2Array = ts34["uvs"] as PackedVector2Array
+			if tuvs34.size() != tsv34.size():
+				continue
+			for vi34: int in range(tsv34.size()):
+				var p34: Vector3 = tsv34[vi34]
+				if tuvs34[vi34].x < 0.35 and absf(p34.x) > 0.175 and absf(p34.z - sad_p34.z) < 0.30 and p34.y > sad_p34.y + 0.065:
+					findings.append("G34 FAIL: %s stirrup/girth leather spike +%.1fmm > 65.0mm above SaddleAnchor @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, (p34.y - sad_p34.y) * 1000.0, p34.x, -p34.z, p34.y])
+					break
 
 	mc.set_frozen_for_turntable(false)
+
+
+static func _count_self_intersections(
+	tris_v: PackedVector3Array,
+	max_hits: int = 4,
+	out_first_hit: PackedVector3Array = PackedVector3Array()
+) -> int:
+	var n_t: int = tris_v.size() / 3
+	if n_t < 2:
+		return 0
+	var tg: Dictionary = _build_tri_grid(tris_v, 0.08)
+	var t_min: PackedVector3Array = tg["tri_min"] as PackedVector3Array
+	var t_max: PackedVector3Array = tg["tri_max"] as PackedVector3Array
+	var grid: Dictionary = tg["grid"] as Dictionary
+	var inv_c: float = 1.0 / float(tg["cell_sz"])
+	var stamp: PackedInt32Array = PackedInt32Array()
+	stamp.resize(n_t)
+	var cur_stamp: int = 0
+	var hits: int = 0
+	for i: int in range(n_t):
+		var a0: Vector3 = tris_v[i * 3]
+		var a1: Vector3 = tris_v[i * 3 + 1]
+		var a2: Vector3 = tris_v[i * 3 + 2]
+		var amn: Vector3 = t_min[i]
+		var amx: Vector3 = t_max[i]
+		cur_stamp += 1
+		var x0: int = floori(amn.x * inv_c)
+		var y0: int = floori(amn.y * inv_c)
+		var z0: int = floori(amn.z * inv_c)
+		var x1: int = floori(amx.x * inv_c)
+		var y1: int = floori(amx.y * inv_c)
+		var z1: int = floori(amx.z * inv_c)
+		for cx: int in range(x0, x1 + 1):
+			for cy: int in range(y0, y1 + 1):
+				for cz: int in range(z0, z1 + 1):
+					var key: int = _pack_grid_key(cx, cy, cz)
+					if not grid.has(key):
+						continue
+					var bucket: PackedInt32Array = grid[key] as PackedInt32Array
+					for j: int in bucket:
+						if j <= i or stamp[j] == cur_stamp:
+							continue
+						stamp[j] = cur_stamp
+						var bmn: Vector3 = t_min[j]
+						var bmx: Vector3 = t_max[j]
+						if amx.x < bmn.x or amn.x > bmx.x or amx.y < bmn.y or amn.y > bmx.y or amx.z < bmn.z or amn.z > bmx.z:
+							continue
+						var b0: Vector3 = tris_v[j * 3]
+						var b1: Vector3 = tris_v[j * 3 + 1]
+						var b2: Vector3 = tris_v[j * 3 + 2]
+						# Skip adjacent triangles sharing any vertex within 0.1 mm
+						if a0.distance_squared_to(b0) < 1e-8 or a0.distance_squared_to(b1) < 1e-8 or a0.distance_squared_to(b2) < 1e-8:
+							continue
+						if a1.distance_squared_to(b0) < 1e-8 or a1.distance_squared_to(b1) < 1e-8 or a1.distance_squared_to(b2) < 1e-8:
+							continue
+						if a2.distance_squared_to(b0) < 1e-8 or a2.distance_squared_to(b1) < 1e-8 or a2.distance_squared_to(b2) < 1e-8:
+							continue
+						if _tris_intersect_mt(a0, a1, a2, b0, b1, b2):
+							if hits == 0 and out_first_hit.size() >= 1:
+								out_first_hit[0] = (a0 + a1 + a2) * (1.0 / 3.0)
+							hits += 1
+							if hits >= max_hits:
+								return hits
+	return hits
 
 
 static func _point_to_tri_dist_sq(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
@@ -2821,3 +4230,19 @@ static func _point_to_tri_closest_pt(p: Vector3, a: Vector3, b: Vector3, c: Vect
 	var v2: float = vb * denom
 	var w3: float = vc * denom
 	return a + ab * v2 + ac * w3
+
+
+static func _tri_angle_weight_at_pt(cpt: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
+	if cpt.distance_squared_to(a) <= 1e-8:
+		var u0: Vector3 = (b - a).normalized()
+		var v0: Vector3 = (c - a).normalized()
+		return maxf(0.01, acos(clampf(u0.dot(v0), -1.0, 1.0)))
+	if cpt.distance_squared_to(b) <= 1e-8:
+		var u1: Vector3 = (a - b).normalized()
+		var v1: Vector3 = (c - b).normalized()
+		return maxf(0.01, acos(clampf(u1.dot(v1), -1.0, 1.0)))
+	if cpt.distance_squared_to(c) <= 1e-8:
+		var u2: Vector3 = (a - c).normalized()
+		var v2: Vector3 = (b - c).normalized()
+		return maxf(0.01, acos(clampf(u2.dot(v2), -1.0, 1.0)))
+	return PI

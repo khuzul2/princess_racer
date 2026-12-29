@@ -58,8 +58,25 @@ var _l_thigh_attach: BoneAttachment3D = null
 var _r_thigh_attach: BoneAttachment3D = null
 var _l_wrist_attach: BoneAttachment3D = null
 var _r_wrist_attach: BoneAttachment3D = null
+var _l_hand_attach: BoneAttachment3D = null
+var _r_hand_attach: BoneAttachment3D = null
 var _l_ring_attach: BoneAttachment3D = null
 var _r_ring_attach: BoneAttachment3D = null
+
+# V10 Royal Wooden Training Armory Socket State
+const TRAINING_WEAPON_PATHS: Dictionary = {
+	"wooden_sword": "res://data/weapons/wooden_sword.tres",
+	"wooden_lance": "res://data/weapons/wooden_lance.tres",
+	"wooden_bow": "res://data/weapons/wooden_bow.tres",
+}
+var _equipped_weapon_id: StringName = &"unarmed"
+var _equipped_weapon_data: WeaponData = null
+var _equipped_weapon_node: Node3D = null
+var _equipped_weapon_skel: Skeleton3D = null
+var _equipped_quiver_node: Node3D = null
+var _nocked_arrow_node: Node3D = null
+var _weapon_mats: Array[ShaderMaterial] = []
+var _weapon_spring_sims: Array[SpringBoneSimulator3D] = []
 var _hair_root: Node3D = null
 var _scalp_slot: Node3D = null
 var _bangs_slot: Node3D = null
@@ -68,6 +85,7 @@ var _active_guard_sets: Array[Dictionary] = []
 
 var _cloth_cage_sim: SpringBoneSimulator3D = null
 var _layered_cloth_mod: LayeredClothPhysicsModifier3D = null
+var _anim_controller: PrincessAnimationController = null
 var _hair_physics_modifiers: Array[AnimeHairPhysicsModifier3D] = []
 var _wardrobe_skinned_nodes: Dictionary = {} # slot_key -> Array[MeshInstance3D]
 var _wardrobe_socket_nodes: Dictionary = {} # slot_key -> Array[Node3D]
@@ -81,6 +99,7 @@ var _active_hat_compress: float = 0.0
 var _active_hat_brim_y: float = 0.065
 var _wide_gown_poise_override: bool = false
 var _mannequin_peek_enabled: bool = false
+var _base_lingerie_preview_enabled: bool = false
 var _sculpt_hl_bounds: Vector4 = Vector4.ZERO
 var _sculpt_hl_z_mode: float = 0.0
 var _sculpt_hl_color: Color = Color(0.32, 0.92, 0.68, 0.0)
@@ -129,11 +148,22 @@ var _mounted_hair_guards: Dictionary = {} # sim_instance_id -> Array[SpringBoneC
 static var _shared_mask_cache: Dictionary = {}
 
 
+var _is_reparenting_live: bool = false
+
+
+func set_live_reparenting(active: bool) -> void:
+	_is_reparenting_live = active
+	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
+		_layered_cloth_mod.preserve_gpu_on_reparent = active
+
+
 func _ready() -> void:
 	ensure_initialized()
 
 
 func _exit_tree() -> void:
+	if _is_reparenting_live:
+		return
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_method("unregister_spring_simulator"):
 		for sim: SpringBoneSimulator3D in _spring_simulators:
@@ -142,6 +172,9 @@ func _exit_tree() -> void:
 		for sim2: SpringBoneSimulator3D in _wardrobe_spring_simulators:
 			if is_instance_valid(sim2):
 				gm.call("unregister_spring_simulator", sim2)
+		for sim_w: SpringBoneSimulator3D in _weapon_spring_sims:
+			if is_instance_valid(sim_w):
+				gm.call("unregister_spring_simulator", sim_w)
 		if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 			gm.call("unregister_spring_simulator", _layered_cloth_mod)
 		if _cloth_cage_sim != null and is_instance_valid(_cloth_cage_sim):
@@ -193,17 +226,45 @@ func set_mannequin_peek(enabled: bool) -> void:
 	if _mannequin_peek_enabled == enabled:
 		return
 	_mannequin_peek_enabled = enabled
-	for sk: Variant in _wardrobe_skinned_nodes.keys():
-		var arr: Array = _wardrobe_skinned_nodes[sk] as Array
-		for n: Variant in arr:
-			if n is MeshInstance3D and is_instance_valid(n):
-				(n as MeshInstance3D).visible = not _mannequin_peek_enabled
+	_sync_skinned_garment_visibility()
 	if current_profile != null:
 		_apply_wardrobe_tucks_and_zones(current_profile)
 
 
 func is_mannequin_peek_enabled() -> bool:
 	return _mannequin_peek_enabled
+
+
+func set_base_lingerie_preview(enabled: bool) -> void:
+	if _base_lingerie_preview_enabled == enabled:
+		return
+	_base_lingerie_preview_enabled = enabled
+	_sync_skinned_garment_visibility()
+	if current_profile != null:
+		_apply_wardrobe_tucks_and_zones(current_profile)
+
+
+func is_base_lingerie_preview_enabled() -> bool:
+	return _base_lingerie_preview_enabled
+
+
+func _is_skinned_slot_visible(slot_key: String) -> bool:
+	if _mannequin_peek_enabled:
+		return false
+	if _base_lingerie_preview_enabled:
+		if slot_key == "INNER_TOP" or slot_key == "MID_TOP" or slot_key == "BOTTOM" or slot_key == "OUTER_COAT":
+			return false
+	return true
+
+
+func _sync_skinned_garment_visibility() -> void:
+	for sk: Variant in _wardrobe_skinned_nodes.keys():
+		var sk_s: String = String(sk)
+		var vis: bool = _is_skinned_slot_visible(sk_s)
+		var arr: Array = _wardrobe_skinned_nodes[sk] as Array
+		for n: Variant in arr:
+			if n is MeshInstance3D and is_instance_valid(n):
+				(n as MeshInstance3D).visible = vis
 
 
 func set_sculpt_zone_highlight(bounds: Vector4, z_mode: float, color: Color) -> void:
@@ -254,6 +315,12 @@ func _has_wide_ballgown_equipped() -> bool:
 
 func _apply_pose_and_idle(delta: float) -> void:
 	if _skeleton == null:
+		return
+	# When active 22-clip PrincessAnimationController (or Mounted RiderSeatedModifier3D) drives the skeleton,
+	# never overwrite limb poses with static Creator Stage A-pose / Royal-Idle angles!
+	if _anim_controller != null and is_instance_valid(_anim_controller) and _anim_controller.active:
+		return
+	if _mounted_env_active:
 		return
 	var l_uarm: int = _skeleton.find_bone("LeftUpperArm")
 	var r_uarm: int = _skeleton.find_bone("RightUpperArm")
@@ -353,6 +420,11 @@ func set_wind_vector(strength_mps: float, horiz_deg: float, vert_deg: float) -> 
 		aero.set_wind_vector(strength_mps, horiz_deg, vert_deg)
 
 
+func set_ambient_world_wind_mps(wind_ws: Vector3) -> void:
+	if aero != null:
+		aero.set_ambient_world_wind_mps(wind_ws)
+
+
 func get_wind_vector_params() -> Dictionary:
 	if aero != null:
 		return aero.get_wind_vector_params()
@@ -374,6 +446,43 @@ func get_cloth_cage_simulator() -> SpringBoneSimulator3D:
 
 func get_layered_cloth_modifier() -> LayeredClothPhysicsModifier3D:
 	return _layered_cloth_mod
+
+
+func get_animation_controller() -> PrincessAnimationController:
+	return _anim_controller
+
+
+func ensure_animation_controller() -> PrincessAnimationController:
+	ensure_initialized()
+	if _skeleton == null:
+		return null
+	if _anim_controller == null or not is_instance_valid(_anim_controller):
+		for ci: int in range(_skeleton.get_child_count()):
+			var cn: Node = _skeleton.get_child(ci)
+			if cn is PrincessAnimationController:
+				_anim_controller = cn as PrincessAnimationController
+				break
+	if _anim_controller == null or not is_instance_valid(_anim_controller):
+		_anim_controller = PrincessAnimationController.new()
+		_anim_controller.name = "PrincessAnimationController"
+		_skeleton.add_child(_anim_controller)
+	_anim_controller.bind_to_princess(self)
+	_anim_controller.active = true
+	_anim_controller.influence = 1.0
+	_anim_controller.wide_gown_equipped = _has_wide_ballgown_equipped()
+	# Enforce deterministic modifier ordering: PrincessAnimationController BEFORE GPU cloth & hair physics!
+	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod) and _layered_cloth_mod.get_parent() == _skeleton:
+		_skeleton.move_child(_layered_cloth_mod, _skeleton.get_child_count() - 1)
+	if _cloth_cage_sim != null and is_instance_valid(_cloth_cage_sim) and _cloth_cage_sim.get_parent() == _skeleton:
+		_skeleton.move_child(_cloth_cage_sim, _skeleton.get_child_count() - 1)
+	var post_mods: Array[Node] = []
+	for i: int in range(_skeleton.get_child_count()):
+		var ch: Node = _skeleton.get_child(i)
+		if (ch is AnimeHairPhysicsModifier3D) or (ch is SpringBoneSimulator3D and ch != _cloth_cage_sim):
+			post_mods.append(ch)
+	for pm: Node in post_mods:
+		_skeleton.move_child(pm, _skeleton.get_child_count() - 1)
+	return _anim_controller
 
 
 func get_cloth_physics_config() -> ClothMaterialPhysicsConfig:
@@ -515,10 +624,12 @@ func apply_profile(profile: PrincessProfile, reload_hair: bool = true) -> void:
 	# 3. Hair slots, colors & continuous length scaling
 	if reload_hair or _equipped_scalp_id != profile.hair_scalp_id or _equipped_bangs_id != profile.hair_bangs_id or _equipped_back_id != profile.hair_back_id:
 		equip_hair_slots(profile.hair_scalp_id, profile.hair_bangs_id, profile.hair_back_id)
-	else:
-		update_hair_colors(profile.hair_root_color, profile.hair_tip_color, profile.hair_trim_color)
+	update_hair_colors(profile.hair_root_color, profile.hair_tip_color, profile.hair_trim_color, profile.hair_accent_mode)
 	for hm: ShaderMaterial in _hair_mats:
 		hm.set_shader_parameter("stubble_skin_color", profile.skin_color)
+	for hmod_m: AnimeHairPhysicsModifier3D in _hair_physics_modifiers:
+		if hmod_m != null and is_instance_valid(hmod_m):
+			hmod_m.update_morph_profile(profile)
 	update_hair_lengths(profile.hair_back_length, profile.hair_bangs_length)
 
 	# 4. Milestone 2: 13-Slot Modular Wardrobe & Accessories
@@ -599,6 +710,17 @@ func _sync_atmosphere_to_materials() -> void:
 		m.set_shader_parameter("theatrical_twilight_mode", _atmo_theatrical_twilight)
 		m.set_shader_parameter("hemi_sky_color", _atmo_hemi_sky)
 		m.set_shader_parameter("hemi_ground_color", _atmo_hemi_ground)
+	for wm_t: ShaderMaterial in _weapon_mats:
+		if is_instance_valid(wm_t):
+			wm_t.set_shader_parameter("backlight_rim_intensity", _atmo_rim_intensity)
+			wm_t.set_shader_parameter("backlight_rim_color", _atmo_rim_color)
+			wm_t.set_shader_parameter("shadow_depth", clampf(_atmo_shadow_depth, 0.35, 0.85))
+			wm_t.set_shader_parameter("shadow_color", _atmo_shadow_color)
+			wm_t.set_shader_parameter("dapple_intensity", _atmo_dapple_intensity)
+			wm_t.set_shader_parameter("dapple_offset", _atmo_dapple_offset)
+			wm_t.set_shader_parameter("theatrical_twilight_mode", _atmo_theatrical_twilight)
+			wm_t.set_shader_parameter("hemi_sky_color", _atmo_hemi_sky)
+			wm_t.set_shader_parameter("hemi_ground_color", _atmo_hemi_ground)
 	for sk: Variant in _wardrobe_slot_mats.keys():
 		var mats: Array = _wardrobe_slot_mats[sk] as Array
 		for wm: Variant in mats:
@@ -625,10 +747,16 @@ func update_hair_lengths(back_length: float, bangs_length: float) -> void:
 		HairRigHelper.apply_hair_length_scale(_bangs_slot, bangs_length, false)
 
 
-func update_hair_colors(root_color: Color, tip_color: Color, trim_color: Color) -> void:
+func update_hair_colors(root_color: Color, tip_color: Color, trim_color: Color, accent_mode: int = -1) -> void:
+	var eff_mode: int = accent_mode
+	if eff_mode < 0:
+		eff_mode = current_profile.hair_accent_mode if current_profile != null else 0
+	eff_mode = clampi(eff_mode, 0, 3)
 	for hm: ShaderMaterial in _hair_mats:
 		hm.set_shader_parameter("hair_root_color", root_color)
 		hm.set_shader_parameter("hair_tip_color", tip_color)
+		hm.set_shader_parameter("hair_trim_color", trim_color)
+		hm.set_shader_parameter("hair_accent_mode", eff_mode)
 	var hair_iro: Color = root_color.darkened(0.60)
 	for hom: ShaderMaterial in _hair_outline_mats:
 		hom.set_shader_parameter("outline_color", hair_iro)
@@ -636,12 +764,24 @@ func update_hair_colors(root_color: Color, tip_color: Color, trim_color: Color) 
 		am.set_shader_parameter("base_tint", trim_color)
 
 
+func set_live_sculpt_drag_active(dragging: bool) -> void:
+	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
+		_layered_cloth_mod.set_live_sculpt_drag_active(dragging)
+
+
 func set_hidden_body_zones(bitmask: int) -> void:
 	var clamped: int = clampi(bitmask, 0, 127)
+	# V12 Solid Sub-Garment Fix: NEVER discard body torso/armpits/pelvis/arms/thighs/calves (Zones 1-6)!
+	# Restrict hard fragment discard ONLY to enclosed feet inside boots/shoes (Zone 7 = bit 6 = 64),
+	# and recess tightly covered interior skin cleanly via armpit-safe `body_shrink_zones`!
+	var discard_only_feet: int = clamped & 64
+	var shrink_zones: int = clamped & 63
 	for bm: ShaderMaterial in _body_mats:
-		bm.set_shader_parameter("hidden_body_zones", clamped)
+		bm.set_shader_parameter("hidden_body_zones", discard_only_feet)
+		bm.set_shader_parameter("body_shrink_zones", shrink_zones)
 	for obm: ShaderMaterial in _outline_body_mats:
-		obm.set_shader_parameter("hidden_body_zones", clamped)
+		obm.set_shader_parameter("hidden_body_zones", discard_only_feet)
+		obm.set_shader_parameter("body_shrink_zones", shrink_zones)
 
 
 func equip_hair_slots(scalp_id: StringName, bangs_id: StringName, back_id: StringName) -> void:
@@ -1002,6 +1142,16 @@ func _setup_hair_root_and_colliders() -> void:
 	_r_wrist_attach.bone_name = "RightLowerArm"
 	_skeleton.add_child(_r_wrist_attach)
 
+	_l_hand_attach = BoneAttachment3D.new()
+	_l_hand_attach.name = "LeftHandAttachment"
+	_l_hand_attach.bone_name = "LeftHand"
+	_skeleton.add_child(_l_hand_attach)
+
+	_r_hand_attach = BoneAttachment3D.new()
+	_r_hand_attach.name = "RightHandAttachment"
+	_r_hand_attach.bone_name = "RightHand"
+	_skeleton.add_child(_r_hand_attach)
+
 	_l_ring_attach = BoneAttachment3D.new()
 	_l_ring_attach.name = "LeftRingAttachment"
 	_l_ring_attach.bone_name = "LeftRingProximal"
@@ -1030,6 +1180,7 @@ func _apply_canonical_materials() -> void:
 	var clean_skin_tex: Texture2D = _get_cached_mask("tex_body_clean_skin.png")
 	var under_tops_tex: Texture2D = _get_cached_mask("tex_under_tops_atlas.png")
 	var under_bottoms_tex: Texture2D = _get_cached_mask("tex_under_bottoms_atlas.png")
+	var under_bikini_tex: Texture2D = _get_cached_mask("tex_under_string_bikini_rgba.png")
 	var iris_mask_tex: Texture2D = _get_cached_mask("tex_iris_mask_rgba.png")
 	var brow_styles_tex: Texture2D = _get_cached_mask("tex_brow_styles_rgba.png")
 
@@ -1168,6 +1319,8 @@ func _apply_canonical_materials() -> void:
 				if has_undergarments:
 					bm.set_shader_parameter("under_tops_atlas", under_tops_tex)
 					bm.set_shader_parameter("under_bottoms_atlas", under_bottoms_tex)
+					if under_bikini_tex != null:
+						bm.set_shader_parameter("under_bikini_atlas", under_bikini_tex)
 				bm.set_shader_parameter("use_body_zone_mask", zones_tex != null)
 				if zones_tex != null:
 					bm.set_shader_parameter("body_zones_tex", zones_tex)
@@ -1179,6 +1332,8 @@ func _apply_canonical_materials() -> void:
 				if has_undergarments:
 					outline_body.set_shader_parameter("under_tops_atlas", under_tops_tex)
 					outline_body.set_shader_parameter("under_bottoms_atlas", under_bottoms_tex)
+					if under_bikini_tex != null:
+						outline_body.set_shader_parameter("under_bikini_atlas", under_bikini_tex)
 				outline_body.set_shader_parameter("use_body_zone_mask", zones_tex != null)
 				if zones_tex != null:
 					outline_body.set_shader_parameter("body_zones_tex", zones_tex)
@@ -1416,6 +1571,12 @@ func _load_socket_transforms() -> void:
 		"wrist_r": {"pos": [0.0, 0.195, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
 		"ring_l": {"pos": [0.0, 0.018, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
 		"ring_r": {"pos": [0.0, 0.018, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
+		"neck_choker": {"pos": [0.0, 0.034, -0.013], "rot_deg": [0.0, 0.0, 0.0]},
+		"neck_pendant": {"pos": [0.0, 0.073, 0.017], "rot_deg": [0.0, 0.0, 0.0]},
+		"weapon_grip_r": {"pos": [0.0, 0.065, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
+		"weapon_grip_l": {"pos": [0.0, 0.065, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
+		"quiver_hip_r": {"pos": [-0.175, 0.02, 0.14], "rot_deg": [-30.0, 14.0, 0.0]},
+		"back_holster": {"pos": [0.0, 0.045, 0.14], "rot_deg": [-8.0, 0.0, 26.0]},
 	}
 	if FileAccess.file_exists(SOCKET_TRANSFORMS_JSON):
 		var f: FileAccess = FileAccess.open(SOCKET_TRANSFORMS_JSON, FileAccess.READ)
@@ -1453,6 +1614,7 @@ func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = 
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
 	if wdb == null:
 		return
+	profile.sanitize_unknown_wardrobe_items(wdb)
 
 	var needs_rebuild: bool = force_reload
 	if not needs_rebuild:
@@ -1507,6 +1669,8 @@ func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = 
 		_refresh_socket_placements(profile)
 
 	_apply_wardrobe_tucks_and_zones(profile)
+	var ac_w: PrincessAnimationController = get_animation_controller()
+	set_quiver_mounted_posture((ac_w != null and ac_w.is_mounted_mode) or _mounted_env_active)
 
 
 func _clear_all_wardrobe_slots() -> void:
@@ -1544,6 +1708,110 @@ func _clear_all_wardrobe_slots() -> void:
 
 
 static var _shared_couture_cache: Dictionary = {}
+static var _mirrored_mesh_cache: Dictionary = {}
+var _hair_envelope_cache: Dictionary = {}
+
+
+static func get_positive_winding_mirrored_mesh(src_mesh: Mesh) -> Mesh:
+	if src_mesh == null:
+		return null
+	var key: int = src_mesh.get_instance_id()
+	if _mirrored_mesh_cache.has(key):
+		var cached: Variant = _mirrored_mesh_cache[key]
+		if cached is Mesh and is_instance_valid(cached):
+			return cached as Mesh
+	var out_mesh: ArrayMesh = ArrayMesh.new()
+	for si: int in range(src_mesh.get_surface_count()):
+		var arrs: Array = src_mesh.surface_get_arrays(si).duplicate(true)
+		if arrs.size() <= Mesh.ARRAY_VERTEX:
+			continue
+		var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		for vi: int in range(verts.size()):
+			var v: Vector3 = verts[vi]
+			verts[vi] = Vector3(-v.x, v.y, v.z)
+		arrs[Mesh.ARRAY_VERTEX] = verts
+
+		if arrs[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+			var norms: PackedVector3Array = arrs[Mesh.ARRAY_NORMAL] as PackedVector3Array
+			for ni: int in range(norms.size()):
+				var n: Vector3 = norms[ni]
+				norms[ni] = Vector3(-n.x, n.y, n.z)
+			arrs[Mesh.ARRAY_NORMAL] = norms
+
+		if arrs[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+			var tangs: PackedFloat32Array = arrs[Mesh.ARRAY_TANGENT] as PackedFloat32Array
+			var t_cnt: int = tangs.size() / 4
+			for ti: int in range(t_cnt):
+				var b4: int = ti * 4
+				tangs[b4] = -tangs[b4]
+				tangs[b4 + 3] = -tangs[b4 + 3]
+			arrs[Mesh.ARRAY_TANGENT] = tangs
+
+		if arrs[Mesh.ARRAY_INDEX] is PackedInt32Array:
+			var idxs: PackedInt32Array = arrs[Mesh.ARRAY_INDEX] as PackedInt32Array
+			var tri_cnt: int = idxs.size() / 3
+			for k: int in range(tri_cnt):
+				var i3: int = k * 3
+				var tmp: int = idxs[i3 + 1]
+				idxs[i3 + 1] = idxs[i3 + 2]
+				idxs[i3 + 2] = tmp
+			arrs[Mesh.ARRAY_INDEX] = idxs
+		else:
+			var v_tri_cnt: int = verts.size() / 3
+			for k2: int in range(v_tri_cnt):
+				var b3: int = k2 * 3
+				var tmp_v: Vector3 = verts[b3 + 1]
+				verts[b3 + 1] = verts[b3 + 2]
+				verts[b3 + 2] = tmp_v
+			arrs[Mesh.ARRAY_VERTEX] = verts
+
+		var prim: Mesh.PrimitiveType = Mesh.PRIMITIVE_TRIANGLES
+		if src_mesh is ArrayMesh:
+			prim = (src_mesh as ArrayMesh).surface_get_primitive_type(si)
+		out_mesh.add_surface_from_arrays(prim, arrs)
+		var surf_mat: Material = src_mesh.surface_get_material(si)
+		if surf_mat != null:
+			out_mesh.surface_set_material(si, surf_mat)
+		if src_mesh is ArrayMesh:
+			out_mesh.surface_set_name(si, (src_mesh as ArrayMesh).surface_get_name(si))
+	_mirrored_mesh_cache[key] = out_mesh
+	return out_mesh
+
+
+static func apply_positive_winding_mirror_to_node(root_node: Node3D) -> void:
+	if root_node == null:
+		return
+	var st: Array[Node] = [root_node]
+	while not st.is_empty():
+		var cur: Node = st.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				mi.mesh = get_positive_winding_mirrored_mesh(mi.mesh)
+			if mi.skin != null:
+				var dskin: Skin = mi.skin.duplicate() as Skin
+				for bi: int in range(dskin.get_bind_count()):
+					var bp: Transform3D = dskin.get_bind_pose(bi)
+					bp.origin.x = -bp.origin.x
+					bp.basis.x.y = -bp.basis.x.y
+					bp.basis.x.z = -bp.basis.x.z
+					bp.basis.y.x = -bp.basis.y.x
+					bp.basis.z.x = -bp.basis.z.x
+					dskin.set_bind_pose(bi, bp)
+				mi.skin = dskin
+		elif cur is Skeleton3D:
+			var skel: Skeleton3D = cur as Skeleton3D
+			for sbi: int in range(skel.get_bone_count()):
+				var rest_xf: Transform3D = skel.get_bone_rest(sbi)
+				rest_xf.origin.x = -rest_xf.origin.x
+				rest_xf.basis.x.y = -rest_xf.basis.x.y
+				rest_xf.basis.x.z = -rest_xf.basis.x.z
+				rest_xf.basis.y.x = -rest_xf.basis.y.x
+				rest_xf.basis.z.x = -rest_xf.basis.z.x
+				skel.set_bone_rest(sbi, rest_xf)
+				skel.reset_bone_pose(sbi)
+		for ch: Node in cur.get_children():
+			st.append(ch)
 
 
 static func _get_cached_couture_tex(filename: String) -> Texture2D:
@@ -1582,7 +1850,8 @@ static func build_couture_garment_material(
 	override_fabric_class: int = -1,
 	override_pattern_id: int = -1,
 	pattern_scale: float = 1.0,
-	sparkle_enabled: bool = false
+	sparkle_enabled: bool = false,
+	jewel_mats: Vector3i = Vector3i(-1, -1, -1)
 ) -> ShaderMaterial:
 	var p0: Color = pal[0] if pal.size() > 0 else Color(0.86, 0.22, 0.36, 1.0)
 	var p1: Color = pal[1] if pal.size() > 1 else Color(0.97, 0.94, 0.89, 1.0)
@@ -1628,10 +1897,11 @@ static func build_couture_garment_material(
 			if ilm_tex != null:
 				tmat.set_shader_parameter("couture_ilm_ao_tex", ilm_tex)
 			if gdata.slot == GarmentData.GarmentSlot.EYEWEAR:
-				tmat.set_shader_parameter("base_opacity", 0.36)
-				tmat.set_shader_parameter("fresnel_opacity_boost", 0.38)
+				tmat.set_shader_parameter("is_eyewear_lens", true)
+				tmat.set_shader_parameter("base_opacity", 0.14)
+				tmat.set_shader_parameter("fresnel_opacity_boost", 0.16)
 				tmat.set_shader_parameter("filigree_intensity", 0.0)
-				tmat.set_shader_parameter("pearl_sheen_intensity", 0.92)
+				tmat.set_shader_parameter("pearl_sheen_intensity", 0.15)
 			elif is_lace:
 				tmat.set_shader_parameter("base_opacity", 0.34)
 				tmat.set_shader_parameter("fresnel_opacity_boost", 0.28)
@@ -1755,6 +2025,18 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("couture_ink_intensity", 0.0 if is_leg_or_shoe else 0.20)
 		mat.set_shader_parameter("couture_glint_intensity", 0.0)
 
+	var is_jewel_slot: bool = GarmentData.is_jewelry_slot(gdata.slot)
+	var eff_jmats: Vector3i = jewel_mats if jewel_mats.x >= 0 else PrincessProfile.resolve_default_jewel_mats(gdata)
+	mat.set_shader_parameter("is_jewelry_mode", is_jewel_slot)
+	mat.set_shader_parameter("jewel_zone_mats", eff_jmats)
+	if is_jewel_slot:
+		mat.set_shader_parameter("use_couture_atlas", false)
+		mat.set_shader_parameter("use_couture_normal", false)
+		mat.set_shader_parameter("use_couture_baked_ao", false)
+		mat.set_shader_parameter("couture_filigree_intensity", 0.0)
+		mat.set_shader_parameter("couture_damask_intensity", 0.0)
+		mat.set_shader_parameter("couture_ink_intensity", 0.0)
+
 	if sparkle_enabled:
 		mat.set_shader_parameter("couture_glint_intensity", 1.25)
 	mat.set_shader_parameter("backlight_rim_intensity", rim_intensity)
@@ -1791,12 +2073,15 @@ func _make_garment_shader_material(
 	var ov_pat: int = -1
 	var pat_sc: float = 1.0
 	var spk: bool = false
+	var jmats: Vector3i = Vector3i(-1, -1, -1)
 	if profile != null:
 		var st: Dictionary = profile.get_item_style(gdata.id)
 		ov_fab = int(st.get("fabric", -1))
 		ov_pat = int(st.get("pattern", -1))
 		pat_sc = profile.resolve_pattern_scale_float(gdata.id)
 		spk = bool(st.get("sparkle", false))
+		if GarmentData.is_jewelry_slot(gdata.slot):
+			jmats = profile.resolve_effective_jewel_mats(gdata.id, gdata)
 	var gmat: ShaderMaterial = build_couture_garment_material(
 		gdata,
 		pal,
@@ -1815,7 +2100,8 @@ func _make_garment_shader_material(
 		ov_fab,
 		ov_pat,
 		pat_sc,
-		spk
+		spk,
+		jmats
 	)
 	if gmat != null:
 		gmat.set_shader_parameter("sculpt_zone_bounds", _sculpt_hl_bounds)
@@ -1871,7 +2157,7 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			if mi.skin != null:
 				mi.skin = mi.skin.duplicate() as Skin
 			mi.transform = Transform3D.IDENTITY
-			mi.visible = not _mannequin_peek_enabled
+			mi.visible = _is_skinned_slot_visible(slot_key)
 			_skeleton.add_child(mi)
 			mi.skeleton = NodePath("..")
 			appearance.register_garment_mesh(mi)
@@ -1903,7 +2189,7 @@ func _mount_socket_garment(slot_key: String, gdata: GarmentData, pal: PackedColo
 		var n3d: Node3D = inst as Node3D
 		var xform: Transform3D = asp["xform"] as Transform3D
 		if bool(asp.get("mirror_x", false)):
-			xform.basis = xform.basis.scaled(Vector3(-1.0, 1.0, 1.0))
+			apply_positive_winding_mirror_to_node(n3d)
 		n3d.transform = xform
 		n3d.set_meta("socket_side_tag", String(asp.get("tag", "center")))
 		parent_attach.add_child(n3d)
@@ -1923,40 +2209,287 @@ func _mount_socket_garment(slot_key: String, gdata: GarmentData, pal: PackedColo
 	_wardrobe_slot_mats[slot_key] = mats
 
 
+func _compute_anatomical_hand_dorsal_skel(is_left: bool) -> Vector3:
+	if _skeleton == null:
+		return Vector3(0.0, 0.94, -0.34).normalized()
+	var prefix: String = "Left" if is_left else "Right"
+	var b_hand: int = _skeleton.find_bone(prefix + "Hand")
+	var b_mid: int = _skeleton.find_bone(prefix + "MiddleProximal")
+	var b_idx: int = _skeleton.find_bone(prefix + "IndexProximal")
+	var b_pnk: int = _skeleton.find_bone(prefix + "LittleProximal")
+	if b_pnk < 0:
+		b_pnk = _skeleton.find_bone(prefix + "PinkyProximal")
+	if b_hand >= 0 and b_mid >= 0 and b_idx >= 0 and b_pnk >= 0:
+		var p_hand: Vector3 = _skeleton.get_bone_global_rest(b_hand).origin
+		var p_mid: Vector3 = _skeleton.get_bone_global_rest(b_mid).origin
+		var p_idx: Vector3 = _skeleton.get_bone_global_rest(b_idx).origin
+		var p_pnk: Vector3 = _skeleton.get_bone_global_rest(b_pnk).origin
+		var v_along: Vector3 = (p_mid - p_hand).normalized()
+		var v_radial: Vector3 = (p_idx - p_pnk).normalized()
+		var d_ws: Vector3 = v_radial.cross(v_along) if is_left else v_along.cross(v_radial)
+		if d_ws.length_squared() > 1e-6:
+			return d_ws.normalized()
+	return Vector3(0.0, 0.94, -0.34).normalized()
+
+
+func _compute_live_limb_ring_or_wrist_xform(
+	parent_bone_name: String,
+	child_bone_name: String,
+	t_along: float,
+	is_left: bool,
+	radial_scale: float,
+	axial_scale: float = 1.0
+) -> Transform3D:
+	if _skeleton == null:
+		return Transform3D.IDENTITY
+	var b_par: int = _skeleton.find_bone(parent_bone_name)
+	var b_ch: int = _skeleton.find_bone(child_bone_name)
+	if b_par < 0 or b_ch < 0:
+		return Transform3D.IDENTITY
+	# child_bone is a direct child of parent_bone in VRM 1.0 -> its rest origin IS the exact parent-bone-local limb vector (including proportion scaling!)
+	var seg_local: Vector3 = _skeleton.get_bone_rest(b_ch).origin
+	if seg_local.length_squared() < 1e-7:
+		return Transform3D.IDENTITY
+	var y_axis: Vector3 = seg_local.normalized()
+	var par_grest: Transform3D = _skeleton.get_bone_global_rest(b_par)
+	var dorsal_skel: Vector3 = _compute_anatomical_hand_dorsal_skel(is_left)
+	var dorsal_local: Vector3 = (par_grest.basis.inverse() * dorsal_skel).normalized()
+	var dorsal_orth: Vector3 = dorsal_local - y_axis * dorsal_local.dot(y_axis)
+	if dorsal_orth.length_squared() < 1e-6:
+		dorsal_orth = Vector3.UP - y_axis * Vector3.UP.dot(y_axis)
+	dorsal_orth = dorsal_orth.normalized()
+	# In exported .glb space, +Y_mesh = distal limb/finger axis, -Z_mesh = dorsal gem/brooch top -> +Z_mesh = palmar (-dorsal_orth)
+	var z_axis: Vector3 = -dorsal_orth
+	var x_axis: Vector3 = y_axis.cross(z_axis).normalized()
+	z_axis = x_axis.cross(y_axis).normalized()
+	var b_scaled: Basis = Basis(x_axis * radial_scale, y_axis * axial_scale, z_axis * radial_scale)
+	return Transform3D(b_scaled, seg_local * t_along)
+
+
+func _has_volumetric_scalp_hair(profile: PrincessProfile) -> bool:
+	var sid: StringName = profile.hair_scalp_id if profile != null else _equipped_scalp_id
+	return (
+		not sid.is_empty()
+		and sid != &"none"
+		and sid != &"scalp_clean_shaved"
+		and sid != &"scalp_buzz_cut"
+	)
+
+
+func _measure_hair_crown_envelope(profile: PrincessProfile) -> Vector3:
+	# Returns Vector3(apex_y, r_upper_y145, r_mid_y125) in HairRoot local space
+	var sid: StringName = profile.hair_scalp_id if profile != null else _equipped_scalp_id
+	if not _has_volumetric_scalp_hair(profile) or _scalp_slot == null:
+		return Vector3(0.1755, 0.0875, 0.1042)
+	if _hair_envelope_cache.has(sid):
+		return _hair_envelope_cache[sid] as Vector3
+	var max_y: float = 0.1755
+	var r_145: float = 0.0875
+	var r_125: float = 0.1042
+	var st: Array[Node] = [_scalp_slot]
+	while not st.is_empty():
+		var cur: Node = st.pop_back()
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var m: Mesh = (cur as MeshInstance3D).mesh
+			for si: int in range(m.get_surface_count()):
+				var vs: PackedVector3Array = m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+				for v: Vector3 in vs:
+					if v.y > max_y:
+						max_y = v.y
+					var rxz: float = Vector2(v.x, v.z).length()
+					if v.y >= 0.138 and v.y <= 0.156:
+						r_145 = maxf(r_145, rxz)
+					if v.y >= 0.115 and v.y <= 0.136:
+						r_125 = maxf(r_125, rxz)
+		for ch: Node in cur.get_children():
+			st.append(ch)
+	var env: Vector3 = Vector3(max_y, r_145, r_125)
+	_hair_envelope_cache[sid] = env
+	return env
+
+
 func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: PrincessProfile) -> Array[Dictionary]:
 	var specs: Array[Dictionary] = []
+	var jaw_w: float = 0.0
+	if profile != null:
+		jaw_w = clampf(
+			0.65 * profile.get_morph("Face_Round")
+			+ 0.75 * profile.get_morph("Face_Square")
+			+ 0.35 * profile.fat_mass,
+			-0.35,
+			1.2
+		)
 	match slot:
 		GarmentData.GarmentSlot.HAT:
 			specs.append({"parent": _head_attach, "xform": _get_socket_transform("headpiece"), "mirror_x": false, "tag": "hat"})
 		GarmentData.GarmentSlot.CROWN:
 			var xf: Transform3D = _get_socket_transform("headpiece")
-			xf.origin.y += profile.crown_height_offset
-			xf.basis = xf.basis * Basis(Vector3.FORWARD, deg_to_rad(profile.crown_tilt_deg))
+			var has_vol_hair: bool = _has_volumetric_scalp_hair(profile)
+			var cid: String = String(profile.get_equipped_item("CROWN")).to_lower() if profile != null else ""
+			var is_afro: bool = (profile != null and profile.hair_scalp_id == &"scalp_afro_puffs")
+			var afro_boost: float = 1.08 if is_afro else 1.0
+			var rad_sc: float = 1.02
+			var hair_lift_y: float = -0.004
+			var z_nudge: float = 0.0
+			var x_nudge: float = 0.0
+			if cid.contains("01a") or cid.contains("01b"):
+				# Top Imperial / Gothic circlets: seat 6 mm into upper hair dome with snug 1.09x ring radius (zero floating overhang!)
+				rad_sc = (1.09 * afro_boost) if has_vol_hair else 1.01
+				hair_lift_y = -0.006 if has_vol_hair else -0.010
+				z_nudge = -0.002 if has_vol_hair else 0.0
+			elif cid.contains("02a") or cid.contains("02b"):
+				# Peaked Princess Tiaras: side headband arms tuck cleanly into temple hair (1.03x) while front crest gleams out front
+				rad_sc = (1.03 * afro_boost) if has_vol_hair else 0.98
+				hair_lift_y = -0.004 if has_vol_hair else -0.008
+				z_nudge = -0.004 if has_vol_hair else -0.001
+			elif cid.contains("04a"):
+				# Mini side-tilted idol coronet: nestle flush against upper-left hair slope
+				rad_sc = 1.04 if has_vol_hair else 0.98
+				hair_lift_y = -0.005 if has_vol_hair else -0.012
+				x_nudge = 0.005 if has_vol_hair else 0.009
+				z_nudge = -0.003 if has_vol_hair else 0.0
+			elif cid.contains("03a"):
+				# Elven Laurel Brow Circlet (low forehead band y ~ 0.100): clear front bangs cleanly while hugging temples
+				rad_sc = (1.07 * afro_boost) if has_vol_hair else 0.99
+				hair_lift_y = 0.002 if has_vol_hair else -0.004
+				z_nudge = -0.008 if has_vol_hair else -0.001
+			else:
+				# Brow / Temple Circlets & Floral Wreaths (03b, 04b): hug front/side hair contour snugly (1.04x)
+				rad_sc = (1.04 * afro_boost) if has_vol_hair else 0.97
+				hair_lift_y = -0.002 if has_vol_hair else -0.006
+				z_nudge = -0.003 if has_vol_hair else 0.0
+			rad_sc *= (1.0 + 0.025 * maxf(0.0, jaw_w))
+			# Pivot crown pitch around the crown band height (~0.135 m above HairRoot) so tilting doesn't swing the crown off the head!
+			var pivot_y: float = 0.135
+			var pitch_b: Basis = Basis(Vector3.RIGHT, deg_to_rad(profile.crown_tilt_deg))
+			var scaled_b: Basis = (xf.basis * pitch_b).scaled(Vector3(rad_sc, 1.0, rad_sc))
+			var pivot_shift: Vector3 = Vector3(0.0, pivot_y, 0.0) - (pitch_b * Vector3(0.0, pivot_y, 0.0))
+			xf.origin += Vector3(x_nudge, hair_lift_y + profile.crown_height_offset, z_nudge) + pivot_shift
+			xf.basis = scaled_b
 			specs.append({"parent": _head_attach, "xform": xf, "mirror_x": false, "tag": "crown"})
 		GarmentData.GarmentSlot.EYEWEAR:
-			var has_hat: bool = not profile.get_equipped_item("HAT").is_empty()
+			var has_hat: bool = _is_slot_equipped(profile, "HAT")
+			var has_bangs: bool = (profile != null and not profile.hair_bangs_id.is_empty() and profile.hair_bangs_id != &"none")
 			var sk_name: String = "eyewear_eyes"
 			if profile.eyewear_perched:
 				sk_name = "eyewear_perched_hat" if (has_hat and _socket_transforms_cache.has("eyewear_perched_hat")) else "eyewear_perched"
 			var xf_e: Transform3D = _get_socket_transform(sk_name)
-			if profile.eyewear_perched and has_hat and sk_name == "eyewear_perched":
-				xf_e.origin.y += 0.024
+			if profile.eyewear_perched:
+				if has_hat and sk_name == "eyewear_perched":
+					xf_e.origin.y += 0.024
+				elif has_bangs:
+					xf_e.origin.y += 0.012
+					xf_e.origin.z -= 0.014
+			else:
+				var nose_b: float = profile.get_morph("Nose_Bridge") if profile != null else 0.0
+				xf_e.origin.z -= 0.0035 + 0.005 * maxf(0.0, nose_b)
+			var w_sc_e: float = 1.045 + 0.045 * maxf(0.0, jaw_w)
+			xf_e.basis = xf_e.basis.scaled(Vector3(w_sc_e, 1.02, 1.03))
 			specs.append({"parent": _head_attach, "xform": xf_e, "mirror_x": false, "tag": "eyewear"})
 		GarmentData.GarmentSlot.EARRINGS:
+			var ear_id: String = String(profile.get_equipped_item("EARRINGS")).to_lower() if profile != null else ""
+			var is_helix_cuff: bool = ear_id.contains("03a") or ear_id.contains("03b") or ear_id.contains("climber") or ear_id.contains("cuff")
+			var ear_x: float = (0.0915 if is_helix_cuff else 0.0885) + 0.0045 * jaw_w
+			var ear_y: float = 0.0190 if is_helix_cuff else 0.0140
+			var ear_z: float = -0.0045 if is_helix_cuff else -0.0105
+			var yaw_deg: float = 12.0 if is_helix_cuff else 38.0
 			if profile.earring_side == 0 or profile.earring_side == 1:
-				specs.append({"parent": _head_attach, "xform": _get_socket_transform("earring_l"), "mirror_x": true, "tag": "left"})
+				var xf_el: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(-yaw_deg)), Vector3(-ear_x, ear_y, ear_z))
+				specs.append({"parent": _head_attach, "xform": xf_el, "mirror_x": true, "tag": "left"})
 			if profile.earring_side == 0 or profile.earring_side == 2:
-				specs.append({"parent": _head_attach, "xform": _get_socket_transform("earring_r"), "mirror_x": false, "tag": "right"})
+				var xf_er: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(ear_x, ear_y, ear_z))
+				specs.append({"parent": _head_attach, "xform": xf_er, "mirror_x": false, "tag": "right"})
 		GarmentData.GarmentSlot.BRACELETS:
+			var has_gloves_b: bool = _is_slot_equipped(profile, "GLOVES")
+			var inner_b: StringName = profile.get_equipped_item("INNER_TOP") if profile != null else &""
+			var outer_b: StringName = profile.get_equipped_item("OUTER_COAT") if profile != null else &""
+			var has_long_sleeve: bool = (
+				(not _base_lingerie_preview_enabled)
+				and (not _mannequin_peek_enabled)
+				and (
+					inner_b == &"inner_01a_royal_jabot_poet"
+					or inner_b == &"inner_01b_highcollar_lace_victorian"
+					or inner_b == &"inner_02a_tailored_riding_shirt"
+					or inner_b == &"inner_05a_ribbon_bishop_blouse"
+					or outer_b == &"outer_01a_open_cavalier_longcoat"
+					or outer_b == &"outer_04a_courser_splittail_duster"
+					or outer_b == &"outer_07a_sky_captain_shearling_coat"
+					or outer_b == &"outer_09a_cropped_racing_bomber"
+				)
+			)
+			var arm_morph: float = 0.0
+			if profile != null:
+				arm_morph = (
+					0.16 * maxf(0.0, profile.get_morph("Body_Arm_Tone"))
+					+ 0.20 * profile.fat_mass
+					+ 0.12 * profile.muscle_mass
+					+ 0.10 * maxf(0.0, profile.stocky_slender)
+					- 0.06 * maxf(0.0, -profile.stocky_slender)
+				)
+			var sleeve_mult: float = 1.24 if (has_gloves_b or has_long_sleeve) else 1.07
+			var wrist_rad_sc: float = clampf((1.0 + arm_morph) * sleeve_mult, 0.96, 1.58)
+			var t_wrist: float = 0.85 if not has_gloves_b else 0.82
 			if profile.bracelet_side == 0 or profile.bracelet_side == 1:
-				specs.append({"parent": _l_wrist_attach, "xform": _get_socket_transform("wrist_l"), "mirror_x": true, "tag": "left"})
+				var xf_wl: Transform3D = _compute_live_limb_ring_or_wrist_xform("LeftLowerArm", "LeftHand", t_wrist, true, wrist_rad_sc, 1.0)
+				specs.append({"parent": _l_wrist_attach, "xform": xf_wl, "mirror_x": true, "tag": "left"})
 			if profile.bracelet_side == 0 or profile.bracelet_side == 2:
-				specs.append({"parent": _r_wrist_attach, "xform": _get_socket_transform("wrist_r"), "mirror_x": false, "tag": "right"})
+				var xf_wr: Transform3D = _compute_live_limb_ring_or_wrist_xform("RightLowerArm", "RightHand", t_wrist, false, wrist_rad_sc, 1.0)
+				specs.append({"parent": _r_wrist_attach, "xform": xf_wr, "mirror_x": false, "tag": "right"})
 		GarmentData.GarmentSlot.RINGS:
+			var has_gloves_r: bool = _is_slot_equipped(profile, "GLOVES") and (not _mannequin_peek_enabled)
+			var finger_morph: float = 0.0
+			if profile != null:
+				finger_morph = 0.14 * profile.fat_mass + 0.08 * maxf(0.0, profile.stocky_slender) + 0.05 * profile.muscle_mass
+			var ring_rad_sc: float = clampf((1.07 + finger_morph) * (1.14 if has_gloves_r else 1.0), 1.02, 1.42)
 			if profile.ring_hand == 0 or profile.ring_hand == 1:
-				specs.append({"parent": _l_ring_attach, "xform": _get_socket_transform("ring_l"), "mirror_x": true, "tag": "left"})
+				var xf_rl: Transform3D = _compute_live_limb_ring_or_wrist_xform("LeftRingProximal", "LeftRingIntermediate", 0.46, true, ring_rad_sc, 1.0)
+				specs.append({"parent": _l_ring_attach, "xform": xf_rl, "mirror_x": true, "tag": "left"})
 			if profile.ring_hand == 0 or profile.ring_hand == 2:
-				specs.append({"parent": _r_ring_attach, "xform": _get_socket_transform("ring_r"), "mirror_x": false, "tag": "right"})
+				var xf_rr: Transform3D = _compute_live_limb_ring_or_wrist_xform("RightRingProximal", "RightRingIntermediate", 0.46, false, ring_rad_sc, 1.0)
+				specs.append({"parent": _r_ring_attach, "xform": xf_rr, "mirror_x": false, "tag": "right"})
+		GarmentData.GarmentSlot.NECKLACE:
+			var neck_id: StringName = profile.get_equipped_item("NECKLACE") if profile != null else &""
+			var neck_id_l: String = String(neck_id).to_lower()
+			var is_choker: bool = neck_id_l.contains("choker")
+			var wdb_n: Node = get_node_or_null("/root/WardrobeDB")
+			if wdb_n != null and wdb_n.has_method("get_garment") and not neck_id.is_empty():
+				var gd_n: GarmentData = wdb_n.call("get_garment", neck_id) as GarmentData
+				if gd_n != null and not gd_n.socket_id.is_empty():
+					is_choker = (gd_n.socket_id == &"neck_choker")
+			var sk_neck: String = "neck_choker" if is_choker else "neck_pendant"
+			var xf_n: Transform3D = _get_socket_transform(sk_neck)
+			var inner_n: StringName = profile.get_equipped_item("INNER_TOP") if profile != null else &""
+			var has_high_collar: bool = (
+				(not _base_lingerie_preview_enabled)
+				and (not _mannequin_peek_enabled)
+				and (
+					inner_n == &"inner_01a_royal_jabot_poet"
+					or inner_n == &"inner_01b_highcollar_lace_victorian"
+					or inner_n == &"inner_02a_tailored_riding_shirt"
+					or inner_n == &"inner_02b_chantilly_choker_lace"
+					or inner_n == &"inner_04a_duelist_sleeveless_knit"
+					or inner_n == &"inner_05b_knight_flared_doublet"
+					or inner_n == &"inner_09a_cropped_baby_tee"
+					or inner_n == &"inner_10a_cropped_sailor_top"
+				)
+			)
+			var neck_morph: float = 0.0
+			if profile != null:
+				neck_morph = (
+					0.15 * profile.fat_mass
+					+ 0.07 * maxf(0.0, profile.stocky_slender)
+					+ 0.05 * profile.muscle_mass
+					+ (0.04 * maxf(0.0, profile.get_morph("Body_Bust_Size")) if not is_choker else 0.0)
+				)
+			var collar_boost: float = (0.075 if is_choker else 0.090) if has_high_collar else 0.0
+			var rad_sc_n: float = clampf(1.005 + neck_morph + collar_boost, 0.98, 1.38)
+			xf_n.basis = xf_n.basis * Basis.from_scale(Vector3(rad_sc_n, 1.0, rad_sc_n))
+			specs.append({
+				"parent": _neck_attach if is_choker else _chest_attach,
+				"xform": xf_n,
+				"mirror_x": false,
+				"tag": "necklace",
+			})
 	return specs
 
 
@@ -2009,7 +2542,7 @@ func _wire_socket_item_spring_bones(skel: Skeleton3D, float_grav_scale: float, s
 
 
 func _refresh_socket_placements(profile: PrincessProfile) -> void:
-	for sk: String in ["CROWN", "EYEWEAR"]:
+	for sk: String in ["HAT", "CROWN", "EYEWEAR", "EARRINGS", "BRACELETS", "RINGS", "NECKLACE"]:
 		if not _wardrobe_socket_nodes.has(sk):
 			continue
 		var nodes: Array = _wardrobe_socket_nodes[sk] as Array
@@ -2064,15 +2597,41 @@ func update_wardrobe_slot_style(
 			smat.set_shader_parameter("couture_glint_intensity", glint_val)
 			if smat.shader != null and smat.shader.resource_path == CLOTH_TRANSLUCENT_SHADER_PATH:
 				smat.set_shader_parameter("is_lace_mode", pattern_id == 2)
+			elif gdata != null and GarmentData.is_jewelry_slot(gdata.slot) and current_profile != null:
+				smat.set_shader_parameter("jewel_zone_mats", current_profile.resolve_effective_jewel_mats(gdata.id, gdata))
+
+
+func update_wardrobe_slot_jewel_mats(slot_key: String, jmats: Vector3i, sparkle_enabled: bool) -> void:
+	if not _wardrobe_slot_mats.has(slot_key):
+		return
+	var mats: Array = _wardrobe_slot_mats[slot_key] as Array
+	for m: Variant in mats:
+		if m is ShaderMaterial:
+			var smat: ShaderMaterial = m as ShaderMaterial
+			smat.set_shader_parameter("jewel_zone_mats", jmats)
+			smat.set_shader_parameter("couture_glint_intensity", 1.25 if sparkle_enabled else 0.25)
 
 
 func _is_slot_equipped(profile: PrincessProfile, slot_key: String) -> bool:
 	var item_id: StringName = profile.get_equipped_item(slot_key)
-	return (not item_id.is_empty()) and (item_id != &"none")
+	if item_id.is_empty() or item_id == &"none":
+		return false
+	var wdb: Node = get_node_or_null("/root/WardrobeDB")
+	if wdb != null and wdb.has_method("get_garment"):
+		var gdict: Variant = wdb.get("garments")
+		if gdict is Dictionary and not (gdict as Dictionary).is_empty():
+			return wdb.call("get_garment", item_id) != null
+	return true
 
 
 static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool, height_meters: float = 1.63) -> Vector4:
-	if mid_id.is_empty() or mid_id == &"none" or mid_id == &"mid_07b_sky_aviator_harness":
+	if (
+		mid_id.is_empty()
+		or mid_id == &"none"
+		or mid_id == &"mid_07b_sky_aviator_harness"
+		or mid_id == &"mid_09a_underbust_leather_cincher"
+		or mid_id == &"mid_09b_jeweled_waist_sash"
+	):
 		return Vector4.ZERO
 	var occ_prof: Vector4 = Vector4(0.900, 1.174, 1.116, 1.176)
 	match mid_id:
@@ -2095,7 +2654,13 @@ static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool, 
 
 
 static func get_mid_top_cup_arch(mid_id: StringName, height_meters: float = 1.63) -> float:
-	if mid_id.is_empty() or mid_id == &"none" or mid_id == &"mid_07b_sky_aviator_harness":
+	if (
+		mid_id.is_empty()
+		or mid_id == &"none"
+		or mid_id == &"mid_07b_sky_aviator_harness"
+		or mid_id == &"mid_09a_underbust_leather_cincher"
+		or mid_id == &"mid_09b_jeweled_waist_sash"
+	):
 		return 0.0
 	var h_scale: float = clampf(height_meters / 1.63, 0.88, 1.14)
 	match mid_id:
@@ -2122,10 +2687,21 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 
 	var has_inner_top: bool = _is_slot_equipped(profile, "INNER_TOP")
 	var inner_id: StringName = profile.get_equipped_item("INNER_TOP")
-	var is_short_puff_inner: bool = (inner_id == &"inner_03a_pastoral_offshoulder" or inner_id == &"inner_08b_rebel_bandage_blouse")
+	var is_short_puff_inner: bool = (
+		inner_id == &"inner_03a_pastoral_offshoulder"
+		or inner_id == &"inner_08b_rebel_bandage_blouse"
+		or inner_id == &"inner_09a_cropped_baby_tee"
+		or inner_id == &"inner_10a_cropped_sailor_top"
+		or inner_id == &"inner_11a_tiefront_puff_crop"
+	)
 	var has_mid_top: bool = _is_slot_equipped(profile, "MID_TOP")
 	var mid_id: StringName = profile.get_equipped_item("MID_TOP")
-	var has_sealed_mid: bool = has_mid_top and (mid_id != &"mid_07b_sky_aviator_harness")
+	var has_sealed_mid: bool = (
+		has_mid_top
+		and mid_id != &"mid_07b_sky_aviator_harness"
+		and mid_id != &"mid_09a_underbust_leather_cincher"
+		and mid_id != &"mid_09b_jeweled_waist_sash"
+	)
 	var has_bottom: bool = _is_slot_equipped(profile, "BOTTOM")
 	var outer_id: StringName = profile.get_equipped_item("OUTER_COAT")
 	var has_sleeved_outer: bool = (
@@ -2133,15 +2709,22 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		or outer_id == &"outer_03b_cropped_matador_bolero"
 		or outer_id == &"outer_04a_courser_splittail_duster"
 		or outer_id == &"outer_07a_sky_captain_shearling_coat"
+		or outer_id == &"outer_09a_cropped_racing_bomber"
 	)
 	var has_gloves: bool = _is_slot_equipped(profile, "GLOVES")
 	var shoe_id: StringName = profile.get_equipped_item("SHOES")
 	var shoe_s: String = String(shoe_id)
-	var has_boot_shoes: bool = (not shoe_id.is_empty()) and (shoe_id != &"none") and (not shoe_s.begins_with("shoe_03"))
+	var has_boot_shoes: bool = (
+		(not shoe_id.is_empty())
+		and (shoe_id != &"none")
+		and (not shoe_s.begins_with("shoe_03"))
+		and (not shoe_s.begins_with("shoe_05a"))
+		and (not shoe_s.begins_with("shoe_06a"))
+	)
 	var boot_collider_pad: float = 0.0
-	if shoe_s.begins_with("shoe_02") or shoe_s.begins_with("shoe_01"):
+	if shoe_s.begins_with("shoe_02") or shoe_s.begins_with("shoe_01") or shoe_s.begins_with("shoe_05b"):
 		boot_collider_pad = 0.032
-	elif shoe_s.begins_with("shoe_04"):
+	elif shoe_s.begins_with("shoe_04") or shoe_s.begins_with("shoe_06b"):
 		boot_collider_pad = 0.014
 
 	_active_hat_compress = 0.0
@@ -2162,8 +2745,13 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 				item_id == &"inner_04a_duelist_sleeveless_knit"
 				or item_id == &"inner_07a_jewel_halter_camisole"
 				or item_id == &"inner_08b_rebel_bandage_blouse"
+				or item_id == &"inner_09b_sweetheart_bandeau_crop"
+				or item_id == &"inner_10b_spaghetti_cropped_cami"
+				or item_id == &"inner_11b_sidecutout_bodysuit"
 				or item_id == &"mid_03b_valkyrie_engraved_cuirass"
 				or item_id == &"mid_04b_musketeer_epaulette_jerkin"
+				or item_id == &"mid_09a_underbust_leather_cincher"
+				or item_id == &"mid_09b_jeweled_waist_sash"
 			):
 				item_zones &= ~1
 			combined_zones |= item_zones
@@ -2189,8 +2777,13 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 			if sk == "HAT":
 				_active_hat_compress = maxf(_active_hat_compress, gdata.hat_crown_compress)
 				_active_hat_brim_y = gdata.hat_brim_y
+			elif sk == "CROWN" and String(item_id).contains("01a") and not _is_slot_equipped(profile, "HAT"):
+				# Tuck very-top hair apex spikes gently inside crown_01a's closed crimson velvet cap while keeping sides full!
+				_active_hat_compress = maxf(_active_hat_compress, 0.34)
+				_active_hat_brim_y = 0.136
 
-	set_hidden_body_zones(0 if _mannequin_peek_enabled else combined_zones)
+	var peek_base_or_mannequin: bool = _mannequin_peek_enabled or _base_lingerie_preview_enabled
+	set_hidden_body_zones(0 if peek_base_or_mannequin else combined_zones)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
@@ -2199,13 +2792,15 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_enforce_spring_bone_budget()
 	_apply_pose_and_idle(0.0)
 	_sync_material_flutter_scales()
+	_refresh_socket_placements(profile)
 
-	# Hide painted starter bandeau/shorts on Princess_Body whenever an opaque outer top or bottom is worn (unless Mannequin Peek or Fairy Sheer is active)
+	# Hide painted starter bandeau/shorts on Princess_Body whenever an opaque outer top or bottom is worn (unless Mannequin/Base Peek or Fairy Sheer is active)
 	var inner_opaque: bool = has_inner_top and (int(_equipped_wardrobe_fabrics.get("INNER_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 	var mid_opaque: bool = has_sealed_mid and (int(_equipped_wardrobe_fabrics.get("MID_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 	var bot_opaque: bool = has_bottom and (int(_equipped_wardrobe_fabrics.get("BOTTOM", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
-	var hide_top_under: bool = (inner_opaque or mid_opaque) and (not _mannequin_peek_enabled)
-	var hide_bot_under: bool = bot_opaque and (not _mannequin_peek_enabled)
+	var hide_top_under: bool = (inner_opaque or mid_opaque) and (not peek_base_or_mannequin)
+	# Keep modest lower undergarments visible beneath flaring skirts (only hide under snug non-skirt trousers/leggings)
+	var hide_bot_under: bool = bot_opaque and (not bot_has_skirt_chains) and (not peek_base_or_mannequin)
 	var eff_under_top: int = -1 if hide_top_under else profile.under_top_style
 	var eff_under_bot: int = -1 if hide_bot_under else profile.under_bottom_style
 
@@ -2216,19 +2811,22 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		obm.set_shader_parameter("under_top_style", eff_under_top)
 		obm.set_shader_parameter("under_bottom_style", eff_under_bot)
 
-	# Azimuth-aware bind-space covered-torso fragment discard + sweetheart breast-cup arch on INNER_TOP under sealed MID_TOP
+	# Azimuth-aware bind-space covered-torso fragment discard + sweetheart breast-cup arch on INNER_TOP under sealed MID_TOP / opaque BOTTOM
 	if _wardrobe_slot_mats.has("INNER_TOP"):
 		var occ_prof: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom, profile.height_meters) if has_sealed_mid else Vector4.ZERO
 		var cup_arch: float = get_mid_top_cup_arch(mid_id, profile.height_meters) if has_sealed_mid else 0.0
+		var bot_occ_y: float = 0.892 * clampf(profile.height_meters / 1.63, 0.88, 1.14) if (bot_opaque and not peek_base_or_mannequin) else -1.0
 		for im_v: Variant in (_wardrobe_slot_mats["INNER_TOP"] as Array):
 			if im_v is ShaderMaterial:
 				var imat: ShaderMaterial = im_v as ShaderMaterial
 				imat.set_shader_parameter("occluded_mid_top_profile", occ_prof)
 				imat.set_shader_parameter("occluded_mid_top_cup_arch", cup_arch)
+				imat.set_shader_parameter("occluded_bottom_max_y", bot_occ_y)
 				if imat.next_pass is ShaderMaterial:
 					var np_mat: ShaderMaterial = imat.next_pass as ShaderMaterial
 					np_mat.set_shader_parameter("occluded_mid_top_profile", occ_prof)
 					np_mat.set_shader_parameter("occluded_mid_top_cup_arch", cup_arch)
+					np_mat.set_shader_parameter("occluded_bottom_max_y", bot_occ_y)
 
 	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
 	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if has_mid_top else 0.0)
@@ -2469,12 +3067,17 @@ func _socket_slot_priority(slot_key: String) -> int:
 
 
 func _enforce_spring_bone_budget() -> void:
-	# Hard <= 28 active simulated spring joints per racer (architecture.md §1)
+	# Hard <= 28 active simulated CPU spring joints per racer (architecture.md §1).
+	# When LayeredClothPhysicsModifier3D runs on Vulkan GLSL Compute (0 CPU spring-bone cost),
+	# do not starve hair chains (e.g. twin royal braids) of their full 5-link CPU continuum budget!
 	var used: int = 0
 	var has_cloth: bool = false
+	var cloth_on_gpu: bool = false
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod) and _layered_cloth_mod.active:
-		used += _layered_cloth_mod.get_active_joint_count()
-		has_cloth = used > 0
+		cloth_on_gpu = _layered_cloth_mod.is_using_gpu_compute()
+		if not cloth_on_gpu:
+			used += _layered_cloth_mod.get_active_joint_count()
+		has_cloth = _layered_cloth_mod.get_active_joint_count() > 0
 	elif _cloth_cage_sim != null and is_instance_valid(_cloth_cage_sim) and bool(_cloth_cage_sim.get_meta("logic_enabled", false)):
 		_cloth_cage_sim.active = true
 		used += _count_simulator_joints(_cloth_cage_sim)
@@ -2497,8 +3100,17 @@ func _enforce_spring_bone_budget() -> void:
 
 	var need_compress: bool = (used + hair_full_total + socket_full_total) > MAX_ACTIVE_SPRING_BONES
 
-	# 1. Hair continuum modifiers & legacy simulators (highest visual priority, strictly <= MAX_ACTIVE_SPRING_BONES)
-	for hmod: AnimeHairPhysicsModifier3D in _hair_physics_modifiers:
+	# 1. Hair continuum modifiers & legacy simulators (highest visual priority, strictly <= MAX_ACTIVE_SPRING_BONES).
+	# Prioritize BACK hair (long twin braids / ponytails seen from chase camera!) before short forehead bangs so back braids NEVER starve!
+	var ordered_hmods: Array[AnimeHairPhysicsModifier3D] = []
+	for hm_back: AnimeHairPhysicsModifier3D in _hair_physics_modifiers:
+		if is_instance_valid(hm_back) and not hm_back.is_bangs_slot:
+			ordered_hmods.append(hm_back)
+	for hm_bangs: AnimeHairPhysicsModifier3D in _hair_physics_modifiers:
+		if is_instance_valid(hm_bangs) and hm_bangs.is_bangs_slot:
+			ordered_hmods.append(hm_bangs)
+
+	for hmod: AnimeHairPhysicsModifier3D in ordered_hmods:
 		if not is_instance_valid(hmod):
 			continue
 		var rem_h: int = MAX_ACTIVE_SPRING_BONES - used
@@ -2633,3 +3245,351 @@ func _sync_aero_targets() -> void:
 	if _cloth_cage_sim != null and is_instance_valid(_cloth_cage_sim):
 		var cnames: PackedStringArray = _cloth_cage_sim.get_meta("chain_names", PackedStringArray()) as PackedStringArray
 		aero.set_cloth_cage_simulator(_cloth_cage_sim, cnames)
+
+
+# =============================================================================
+# V10 Royal Wooden Training Armory Socket Attachment & Bow Draw IK Helpers
+# =============================================================================
+func get_equipped_training_weapon_id() -> StringName:
+	return _equipped_weapon_id
+
+
+func get_equipped_training_weapon_data() -> WeaponData:
+	return _equipped_weapon_data
+
+
+func get_equipped_training_weapon_node() -> Node3D:
+	return _equipped_weapon_node
+
+
+func clear_training_weapon() -> void:
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	for sim_w: SpringBoneSimulator3D in _weapon_spring_sims:
+		if is_instance_valid(sim_w):
+			if gm != null and gm.has_method("unregister_spring_simulator"):
+				gm.call("unregister_spring_simulator", sim_w)
+	_weapon_spring_sims.clear()
+	_weapon_mats.clear()
+	if _nocked_arrow_node != null and is_instance_valid(_nocked_arrow_node):
+		if _nocked_arrow_node.get_parent() != null:
+			_nocked_arrow_node.get_parent().remove_child(_nocked_arrow_node)
+		_nocked_arrow_node.queue_free()
+	_nocked_arrow_node = null
+	if _equipped_weapon_node != null and is_instance_valid(_equipped_weapon_node):
+		if _equipped_weapon_node.get_parent() != null:
+			_equipped_weapon_node.get_parent().remove_child(_equipped_weapon_node)
+		_equipped_weapon_node.queue_free()
+	_equipped_weapon_node = null
+	_equipped_weapon_skel = null
+	if _equipped_quiver_node != null and is_instance_valid(_equipped_quiver_node):
+		if _equipped_quiver_node.get_parent() != null:
+			_equipped_quiver_node.get_parent().remove_child(_equipped_quiver_node)
+		_equipped_quiver_node.queue_free()
+	_equipped_quiver_node = null
+	_equipped_weapon_data = null
+	_equipped_weapon_id = &"unarmed"
+
+
+func _resolve_weapon_socket_parent(socket_key: String) -> BoneAttachment3D:
+	match socket_key:
+		"weapon_grip_l":
+			return _l_hand_attach
+		"quiver_hip_r":
+			return _hips_attach
+		"back_holster":
+			return _chest_attach
+		_:
+			return _r_hand_attach
+
+
+func _instantiate_styled_weapon_glb(glb_path: String, pal: PackedColorArray, flutter_strength: float) -> Node3D:
+	if glb_path.is_empty() or not ResourceLoader.exists(glb_path):
+		return null
+	var packed: Resource = ResourceLoader.load(glb_path)
+	if not (packed is PackedScene):
+		return null
+	var inst: Node = (packed as PackedScene).instantiate()
+	if not (inst is Node3D):
+		inst.queue_free()
+		return null
+	var root_n: Node3D = inst as Node3D
+
+	var dummy_g: GarmentData = GarmentData.new()
+	dummy_g.id = &"wooden_training_armory"
+	dummy_g.slot = GarmentData.GarmentSlot.HAT
+	dummy_g.fabric_class = GarmentData.FabricMaterialClass.SUPPLE_LEATHER
+	dummy_g.wind_flutter_strength = flutter_strength
+	dummy_g.default_palette = pal
+
+	var st: Array[Node] = [root_n]
+	while not st.is_empty():
+		var cur: Node = st.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.skin != null:
+				mi.skin = mi.skin.duplicate() as Skin
+			_apply_garment_materials_to_mesh(mi, dummy_g, pal, _weapon_mats, null)
+		elif cur is Skeleton3D:
+			var skel_w: Skeleton3D = cur as Skeleton3D
+			var dyn_roots: Array[int] = []
+			for bi: int in range(skel_w.get_bone_count()):
+				var bn: String = skel_w.get_bone_name(bi)
+				if bn.contains("Dyn_") and bn.ends_with("_01"):
+					dyn_roots.append(bi)
+			if not dyn_roots.is_empty():
+				var sim: SpringBoneSimulator3D = SpringBoneSimulator3D.new()
+				sim.name = "WeaponDynSpringSim"
+				sim.set_meta("is_socket_dyn", true)
+				sim.set_meta("logic_enabled", true)
+				skel_w.add_child(sim)
+				var sidx: int = 0
+				for r_idx: int in dyn_roots:
+					var end_idx: int = r_idx
+					var c_idx: int = r_idx
+					while true:
+						var kids: PackedInt32Array = skel_w.get_bone_children(c_idx)
+						if kids.is_empty():
+							break
+						c_idx = kids[0]
+						end_idx = c_idx
+					sim.setting_count = sidx + 1
+					sim.set_root_bone(sidx, r_idx)
+					sim.set_end_bone(sidx, end_idx)
+					sim.set_extend_end_bone(sidx, true)
+					sim.set_end_bone_length(sidx, 0.05)
+					sim.set_stiffness(sidx, 0.34)
+					sim.set_drag(sidx, 0.18)
+					sim.set_gravity(sidx, 0.14)
+					sim.set_gravity_direction(sidx, Vector3(0.0, -1.0, 0.0))
+					sidx += 1
+				_weapon_spring_sims.append(sim)
+				var gm: Node = get_node_or_null("/root/GraphicsManager")
+				if gm != null and gm.has_method("register_spring_simulator"):
+					gm.call("register_spring_simulator", sim)
+		for ch: Node in cur.get_children():
+			st.append(ch)
+	return root_n
+
+
+func equip_training_weapon(weapon_id: StringName) -> bool:
+	ensure_initialized()
+	clear_training_weapon()
+	var wid_str: String = String(weapon_id).to_lower()
+	if wid_str.is_empty() or wid_str == "unarmed" or wid_str == "none":
+		return true
+	if not TRAINING_WEAPON_PATHS.has(wid_str):
+		push_warning("PrincessCharacter: Unknown training weapon '%s'" % wid_str)
+		return false
+	var tres_path: String = String(TRAINING_WEAPON_PATHS[wid_str])
+	if not ResourceLoader.exists(tres_path):
+		return false
+	var wdata: WeaponData = ResourceLoader.load(tres_path) as WeaponData
+	if wdata == null or not wdata.is_valid():
+		return false
+
+	var sk_key: String = String(wdata.socket_id)
+	var parent_att: BoneAttachment3D = _resolve_weapon_socket_parent(sk_key)
+	if parent_att == null:
+		return false
+
+	var w_node: Node3D = _instantiate_styled_weapon_glb(wdata.scene_path, wdata.default_palette, wdata.wind_flutter_strength)
+	if w_node == null:
+		return false
+	w_node.name = "EquippedWeapon_" + wid_str
+	var w_base_xf: Transform3D = _get_socket_transform(sk_key)
+	if wid_str == "wooden_lance":
+		# Hold jousting lance slightly closer to the weighted butt grip & cant gently forward-outward so the pommel NEVER skewers royal capes!
+		var lance_cant: Basis = Basis(Vector3.FORWARD, deg_to_rad(8.0)) * Basis(Vector3.RIGHT, deg_to_rad(-14.0))
+		var new_b: Basis = w_base_xf.basis * lance_cant
+		var grip_slide: Vector3 = new_b.y * (0.28 if _has_equipped_outer_coat() else 0.14)
+		w_base_xf = Transform3D(new_b, w_base_xf.origin + grip_slide)
+	w_node.transform = w_base_xf
+	parent_att.add_child(w_node)
+	_equipped_weapon_node = w_node
+	_equipped_weapon_skel = w_node.find_child("Skeleton3D", true, false) as Skeleton3D
+	if _equipped_weapon_skel == null:
+		var st_sk: Array[Node] = [w_node]
+		while not st_sk.is_empty():
+			var c_sk: Node = st_sk.pop_back()
+			if c_sk is Skeleton3D:
+				_equipped_weapon_skel = c_sk as Skeleton3D
+				break
+			for ch_sk: Node in c_sk.get_children():
+				st_sk.append(ch_sk)
+
+	if not wdata.companion_quiver_path.is_empty():
+		var q_sk: String = String(wdata.companion_quiver_socket_id)
+		var q_att: BoneAttachment3D = _resolve_weapon_socket_parent(q_sk)
+		var q_node: Node3D = _instantiate_styled_weapon_glb(wdata.companion_quiver_path, wdata.companion_quiver_palette, 0.08)
+		if q_att != null and q_node != null:
+			q_node.name = "EquippedPracticeQuiver"
+			q_node.transform = _get_socket_transform(q_sk)
+			q_att.add_child(q_node)
+			_equipped_quiver_node = q_node
+			var ac_q: PrincessAnimationController = get_animation_controller()
+			set_quiver_mounted_posture((ac_q != null and ac_q.is_mounted_mode) or _mounted_env_active)
+
+	if not wdata.projectile_arrow_path.is_empty():
+		var a_pal: PackedColorArray = PackedColorArray([
+			Color(0.839, 0.682, 0.471, 1.0),
+			Color(0.659, 0.118, 0.227, 1.0),
+			Color(0.910, 0.761, 0.369, 1.0),
+		])
+		var a_node: Node3D = _instantiate_styled_weapon_glb(wdata.projectile_arrow_path, a_pal, 0.0)
+		if a_node != null:
+			a_node.name = "NockedPracticeArrow"
+			a_node.visible = false
+			w_node.add_child(a_node)
+			_nocked_arrow_node = a_node
+
+	_equipped_weapon_data = wdata
+	_equipped_weapon_id = StringName(wid_str)
+	set_bow_draw_state(0.0, wid_str == "wooden_bow")
+	_sync_atmosphere_to_materials()
+	return true
+
+
+func set_bow_draw_state(draw_ratio: float, show_nocked_arrow: bool = true) -> void:
+	var t: float = clampf(draw_ratio, 0.0, 1.0)
+	var max_pull_m: float = 0.44
+	if _equipped_weapon_skel != null and is_instance_valid(_equipped_weapon_skel):
+		var b_nock: int = _equipped_weapon_skel.find_bone("BowStringNock")
+		var b_lu: int = _equipped_weapon_skel.find_bone("BowLimb_Upper")
+		var b_ll: int = _equipped_weapon_skel.find_bone("BowLimb_Lower")
+		if b_nock >= 0:
+			var rest_n: Transform3D = _equipped_weapon_skel.get_bone_rest(b_nock)
+			_equipped_weapon_skel.set_bone_pose_position(b_nock, rest_n.origin + Vector3(-max_pull_m * t, 0.0, 0.0))
+		if b_lu >= 0:
+			var rest_lu: Quaternion = _equipped_weapon_skel.get_bone_rest(b_lu).basis.get_rotation_quaternion()
+			_equipped_weapon_skel.set_bone_pose_rotation(b_lu, (rest_lu * Quaternion(Vector3.BACK, deg_to_rad(14.5 * t))).normalized())
+		if b_ll >= 0:
+			var rest_ll: Quaternion = _equipped_weapon_skel.get_bone_rest(b_ll).basis.get_rotation_quaternion()
+			_equipped_weapon_skel.set_bone_pose_rotation(b_ll, (rest_ll * Quaternion(Vector3.FORWARD, deg_to_rad(14.5 * t))).normalized())
+
+	if _nocked_arrow_node != null and is_instance_valid(_nocked_arrow_node):
+		_nocked_arrow_node.visible = show_nocked_arrow
+		if show_nocked_arrow:
+			# Arrow GLB has +Y_gl along shaft (0.00 m nock -> +0.78 m blunt head); rotate -90 deg around Z so +Y_gl points along +X_gl (toward target!)
+			var nock_x: float = -0.158 - max_pull_m * t
+			_nocked_arrow_node.transform = Transform3D(
+				Basis(Vector3.BACK, deg_to_rad(-90.0)),
+				Vector3(nock_x, 0.064, -0.020)
+			)
+
+
+func _has_equipped_outer_coat() -> bool:
+	if not _wardrobe_skinned_nodes.has("OUTER_COAT"):
+		return false
+	var arr: Array = _wardrobe_skinned_nodes["OUTER_COAT"] as Array
+	return not arr.is_empty()
+
+
+func set_quiver_mounted_posture(mounted: bool) -> void:
+	if _equipped_quiver_node == null or not is_instance_valid(_equipped_quiver_node):
+		return
+	var q_sk: String = String(_equipped_weapon_data.companion_quiver_socket_id) if _equipped_weapon_data != null else "quiver_hip_r"
+	var base_xf: Transform3D = _get_socket_transform(q_sk)
+	var coat_pad: Vector3 = Vector3(0.026, 0.016, 0.088) if _has_equipped_outer_coat() else Vector3.ZERO
+	if mounted:
+		# Cavalry saddle-skirt quiver angle: sweep fletchings -48 deg aft/downward behind hip (+25 cm clear of drawing elbow, chin & velvet capes!)
+		var cav_rot: Basis = Basis(Vector3.RIGHT, deg_to_rad(-48.0)) * Basis(Vector3.FORWARD, deg_to_rad(-16.0))
+		_equipped_quiver_node.transform = Transform3D(base_xf.basis * cav_rot, base_xf.origin + Vector3(0.038, -0.052, 0.068) + coat_pad)
+	else:
+		_equipped_quiver_node.transform = Transform3D(base_xf.basis, base_xf.origin + coat_pad)
+
+
+func set_bow_draw_to_world_target(draw_target_ws: Vector3, show_nocked_arrow: bool = true) -> void:
+	if _equipped_weapon_node == null or not is_instance_valid(_equipped_weapon_node):
+		return
+	var p_local: Vector3 = _equipped_weapon_node.global_transform.affine_inverse() * draw_target_ws
+	var shelf_local: Vector3 = Vector3(0.010, 0.066, -0.024)
+	var pull_dist: float = clampf(-0.158 - p_local.x, 0.0, 0.62)
+	var t_flex: float = clampf(pull_dist / 0.48, 0.0, 1.15)
+
+	if _equipped_weapon_skel != null and is_instance_valid(_equipped_weapon_skel):
+		var p_skel: Vector3 = _equipped_weapon_skel.global_transform.affine_inverse() * draw_target_ws
+		var b_nock: int = _equipped_weapon_skel.find_bone("BowStringNock")
+		var b_lu: int = _equipped_weapon_skel.find_bone("BowLimb_Upper")
+		var b_ll: int = _equipped_weapon_skel.find_bone("BowLimb_Lower")
+		if b_nock >= 0:
+			_equipped_weapon_skel.set_bone_pose_position(b_nock, p_skel)
+		if b_lu >= 0:
+			var rest_lu: Quaternion = _equipped_weapon_skel.get_bone_rest(b_lu).basis.get_rotation_quaternion()
+			_equipped_weapon_skel.set_bone_pose_rotation(b_lu, (rest_lu * Quaternion(Vector3.BACK, deg_to_rad(15.0 * t_flex))).normalized())
+		if b_ll >= 0:
+			var rest_ll: Quaternion = _equipped_weapon_skel.get_bone_rest(b_ll).basis.get_rotation_quaternion()
+			_equipped_weapon_skel.set_bone_pose_rotation(b_ll, (rest_ll * Quaternion(Vector3.FORWARD, deg_to_rad(15.0 * t_flex))).normalized())
+
+	if _nocked_arrow_node != null and is_instance_valid(_nocked_arrow_node):
+		_nocked_arrow_node.visible = show_nocked_arrow
+		if show_nocked_arrow:
+			var shaft_dir: Vector3 = (shelf_local - p_local).normalized()
+			if shaft_dir.length_squared() < 1e-5:
+				shaft_dir = Vector3.RIGHT
+			var x_orth: Vector3 = shaft_dir.cross(Vector3.FORWARD)
+			if x_orth.length_squared() < 1e-5:
+				x_orth = shaft_dir.cross(Vector3.UP)
+			x_orth = x_orth.normalized()
+			var z_orth: Vector3 = x_orth.cross(shaft_dir).normalized()
+			_nocked_arrow_node.transform = Transform3D(Basis(x_orth, shaft_dir, z_orth), p_local)
+
+
+func get_bow_arrow_shelf_world() -> Vector3:
+	if _equipped_weapon_node != null and is_instance_valid(_equipped_weapon_node) and _equipped_weapon_node.is_inside_tree():
+		return _equipped_weapon_node.global_transform * Vector3(0.18, 0.066, -0.024)
+	if _l_hand_attach != null and is_instance_valid(_l_hand_attach) and _l_hand_attach.is_inside_tree():
+		return _l_hand_attach.global_position + Vector3(0.0, 0.06, 0.0)
+	return global_position + Vector3(0.0, 1.38, 0.0)
+
+
+func set_weapon_charge_glow(intensity: float, tint_col: Color = Color(1.0, 0.85, 0.36, 1.0)) -> void:
+	var clamped_i: float = clampf(intensity, 0.0, 2.2)
+	var roots: Array[Node] = []
+	if _equipped_weapon_node != null and is_instance_valid(_equipped_weapon_node):
+		roots.append(_equipped_weapon_node)
+	if _nocked_arrow_node != null and is_instance_valid(_nocked_arrow_node):
+		roots.append(_nocked_arrow_node)
+	for rn: Node in roots:
+		var st: Array[Node] = [rn]
+		while not st.is_empty():
+			var cur: Node = st.pop_back()
+			if cur is MeshInstance3D:
+				var mi: MeshInstance3D = cur as MeshInstance3D
+				if mi.mesh != null:
+					for si: int in range(mi.mesh.get_surface_count()):
+						var mat: Material = mi.get_surface_override_material(si)
+						if mat == null:
+							mat = mi.get_active_material(si)
+						if mat is ShaderMaterial:
+							var sm: ShaderMaterial = mat as ShaderMaterial
+							sm.set_shader_parameter("weapon_charge_glow", clamped_i)
+							sm.set_shader_parameter("weapon_charge_color", tint_col)
+			for ch: Node in cur.get_children():
+				st.append(ch)
+
+
+func set_first_person_head_hidden(hidden: bool) -> void:
+	# Option A2 True First-Person Bow ADS: cleanly hide head/hair/face/hats so eye camera has 0 clipping, restore instantly on RMB release!
+	var vis: bool = not hidden
+	if _scalp_slot != null and is_instance_valid(_scalp_slot):
+		_scalp_slot.visible = vis
+	if _bangs_slot != null and is_instance_valid(_bangs_slot):
+		_bangs_slot.visible = vis
+	if _back_slot != null and is_instance_valid(_back_slot):
+		_back_slot.visible = vis
+	for sk_k: String in ["HAT", "CROWN", "HEADBAND", "GLASSES", "EARRINGS", "HAIR_ACC_L", "HAIR_ACC_R"]:
+		if _wardrobe_socket_nodes.has(sk_k):
+			var arr_sn: Array = _wardrobe_socket_nodes[sk_k] as Array
+			for sn_v: Variant in arr_sn:
+				if sn_v is Node3D and is_instance_valid(sn_v):
+					(sn_v as Node3D).visible = vis
+	if appearance != null and is_instance_valid(appearance):
+		var st_a: Array[Node] = [appearance]
+		while not st_a.is_empty():
+			var cn: Node = st_a.pop_back()
+			if cn is MeshInstance3D:
+				var nlow: String = cn.name.to_lower()
+				if nlow.contains("face") or nlow.contains("head") or nlow.contains("eye") or nlow.contains("brow") or nlow.contains("lash") or nlow.contains("hair") or nlow.contains("mouth") or nlow.contains("teeth"):
+					(cn as MeshInstance3D).visible = vis
+			for ch_a: Node in cn.get_children():
+				st_a.append(ch_a)

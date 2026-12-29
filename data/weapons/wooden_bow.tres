@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/weapon_data.gd" id="1_wdata"]
+
+[resource]
+script = ExtResource("1_wdata")
+id = &"wooden_bow"
+display_name = "Royal Wooden Practice Bow"
+subtitle = "Laminated Yew Recurve Bow & Blunt Practice Quiver"
+category = 3
+scene_path = "res://assets/weapons/weapon_wooden_practice_bow.glb"
+socket_id = &"weapon_grip_l"
+companion_quiver_path = "res://assets/weapons/acc_leather_practice_quiver.glb"
+companion_quiver_socket_id = &"quiver_hip_r"
+projectile_arrow_path = "res://assets/weapons/weapon_wooden_blunt_arrow.glb"
+reach_meters = 32.0
+base_damage = 24.0
+wind_flutter_strength = 0.12
+default_palette = PackedColorArray(0.659, 0.431, 0.231, 1, 0.549, 0.11, 0.204, 1, 0.918, 0.769, 0.384, 1)
+companion_quiver_palette = PackedColorArray(0.369, 0.208, 0.133, 1, 0.604, 0.11, 0.212, 1, 0.902, 0.745, 0.353, 1)

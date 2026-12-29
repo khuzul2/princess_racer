@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/racing/thermal_updraft_column_3d.gd" id="1_thermal_script"]
+
+[node name="ThermalUpdraftColumn" type="Area3D"]
+script = ExtResource("1_thermal_script")

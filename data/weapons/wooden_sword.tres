@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/weapon_data.gd" id="1_wdata"]
+
+[resource]
+script = ExtResource("1_wdata")
+id = &"wooden_sword"
+display_name = "Royal Wooden Practice Sword"
+subtitle = "Balanced Oak Arming Blade & Gilded Crossguard"
+category = 1
+scene_path = "res://assets/weapons/weapon_wooden_practice_sword.glb"
+socket_id = &"weapon_grip_r"
+reach_meters = 1.25
+base_damage = 28.0
+wind_flutter_strength = 0.35
+default_palette = PackedColorArray(0.776, 0.557, 0.325, 1, 0.557, 0.114, 0.204, 1, 0.902, 0.745, 0.353, 1)

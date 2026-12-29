@@ -2,6 +2,7 @@ extends Node3D
 
 const CHARACTER_CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
 const MOUNTS_CONFIGURATOR_SCENE: String = "res://scenes/ui/mounts_configurator.tscn"
+const ROYAL_PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
 const PRINCESS_CHAR_SCENE: PackedScene = preload("res://scenes/entities/princess_character.tscn")
 const UI_ART_DIR: String = "res://scenes/ui/art"
 const FONT_SERIF_PATH: String = "res://scenes/ui/fonts/Cinzel-Bold.ttf"
@@ -98,6 +99,7 @@ var _toast_label: Label = null
 
 
 func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_load_fonts()
 	_init_blade_styles()
 	_setup_courtyard_environment()
@@ -133,6 +135,10 @@ func _ready() -> void:
 		_refresh_blade_visuals(true)
 
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
+	if user_args.has("--start-training"):
+		print("[main_menu] CLI --start-training -> opening Royal Proving Grounds")
+		call_deferred("_on_race_pressed")
+		return
 	if user_args.has("--start-mounts"):
 		print("[main_menu] CLI --start-mounts -> opening Royal Stables Mounts Configurator")
 		call_deferred("_on_mounts_pressed")
@@ -206,6 +212,12 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_F8 and _stage_backdrop != null:
+			var mode_lbl: String = _stage_backdrop.cycle_backdrop_mode()
+			_update_camera_framing()
+			print("[MainMenu] Backdrop Mode (F8): %s" % mode_lbl)
+			get_viewport().set_input_as_handled()
+			return
 		if ke.pressed and not ke.echo and ke.keycode == KEY_ESCAPE:
 			if _ui_hidden:
 				_set_ui_hidden(false)
@@ -219,6 +231,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				set_settings_open(false)
 				get_viewport().set_input_as_handled()
 				return
+			set_settings_open(true, 0)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -554,11 +569,11 @@ func _build_hud() -> void:
 	)
 	_btn_race = _add_glass_blade(
 		primary_stack,
-		"Championship Race",
-		"Meadowbrook Royal Chase",
+		"Royal Proving Grounds",
+		"Free Ride, Sky Flight & Track Feel Lab",
 		"icon_menu_wing.png",
 		BLADE_PRIMARY_H,
-		"Soon",
+		"Play",
 		_on_race_pressed
 	)
 
@@ -1367,7 +1382,9 @@ func _on_sky_bay_pressed() -> void:
 
 func _on_race_pressed() -> void:
 	_close_popovers()
-	_show_toast("Meadowbrook Royal Chase unlocks in Milestone 4 — customize your Persona & Mounts first!")
+	var err: Error = get_tree().change_scene_to_file(ROYAL_PROVING_GROUNDS_SCENE)
+	if err != OK:
+		_show_toast("Failed to open Royal Proving Grounds (error %d)" % err)
 
 
 func _on_graphics_pressed() -> void:

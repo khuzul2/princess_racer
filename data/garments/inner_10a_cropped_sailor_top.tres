@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_fweoi"]
+
+[resource]
+script = ExtResource("1_fweoi")
+id = &"inner_10a_cropped_sailor_top"
+display_name = "Cropped Sailor Idol Top"
+sort_order = 120
+scene_path = "res://assets/characters/garments/layer1_inner/inner_10a_cropped_sailor_top.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_10a_cropped_sailor_top.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.32
+default_palette = PackedColorArray(0.98039216, 0.972549, 0.9882353, 1, 0.12156863, 0.23137255, 0.4509804, 1, 0.9019608, 0.22352941, 0.3372549, 1)

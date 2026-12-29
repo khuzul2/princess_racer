@@ -12,6 +12,7 @@ const CARD_H: int = 228
 const PANEL_W: int = 512
 const PANEL_H: int = 512
 
+var _relief_test: bool = false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -25,7 +26,7 @@ func _run() -> void:
 	var mount_filter: String = ""
 	var clip_filter: String = ""
 	var custom_frames: int = 0
-	var with_rider: bool = false
+	var with_rider: bool = true
 
 	for arg: String in args:
 		if arg.begins_with("--mode="):
@@ -42,6 +43,10 @@ func _run() -> void:
 			custom_frames = int(arg.substr(9))
 		elif arg == "--with-rider=true" or arg == "--with-rider":
 			with_rider = true
+		elif arg == "--with-rider=false":
+			with_rider = false
+		elif arg == "--relief-test":
+			_relief_test = true
 
 	var abs_out_dir: String = out_dir
 	if not abs_out_dir.is_absolute_path():
@@ -55,7 +60,7 @@ func _run() -> void:
 	await process_frame
 
 	if mode == "cards":
-		await _render_all_mount_cards()
+		await _render_all_mount_cards(mount_filter)
 		quit(0)
 		return
 	elif mode == "sheets":
@@ -93,8 +98,19 @@ func _run() -> void:
 		await _render_video_anims(abs_out_dir, mount_filter, clip_filter, custom_frames, with_rider)
 		quit(0)
 		return
+	elif mode == "video-fur-physics":
+		await _render_video_fur_physics_showcase(abs_out_dir, mount_filter, custom_frames)
+		quit(0)
+		return
 	elif mode == "macros":
 		await _render_macros_only(abs_out_dir, mount_filter)
+		quit(0)
+		return
+	elif mode == "textures_showcase":
+		if _relief_test:
+			await _render_relief_test(abs_out_dir, brain_dir)
+		else:
+			await _render_textures_patterns_showcase(abs_out_dir, brain_dir)
 		quit(0)
 		return
 	elif mode == "all":
@@ -195,6 +211,8 @@ func _frame_mount(ctx: Dictionary, mount_char: Node3D, pitch_deg: float, fill_fa
 	var preset_id: String = String(ctx.get("preset_id", "meadowbrook_pavilion"))
 	if backdrop != null and world_env != null and key_light != null:
 		backdrop.apply_world(preset_id, world_env, key_light, null, mount_char)
+	if mount_char != null and mount_char.has_method("set_dapple_intensity"):
+		mount_char.call("set_dapple_intensity", 0.0)
 
 	var aabb: AABB = AABB(Vector3(-0.9, 0.0, -1.2), Vector3(1.8, 1.9, 2.4))
 	if mount_char != null and mount_char.has_method("get_visual_aabb"):
@@ -231,7 +249,7 @@ func _frame_mount(ctx: Dictionary, mount_char: Node3D, pitch_deg: float, fill_fa
 		backdrop.update_camera_framing(cam, dist, center.y, yaw_deg, face_excl)
 
 
-func _render_all_mount_cards() -> void:
+func _render_all_mount_cards(mount_filter: String = "") -> void:
 	var wdb: Node = get_root().get_node_or_null("WardrobeDB")
 	if wdb == null or not wdb.has_method("get_mounts_by_domain"):
 		printerr("[render_mount_cards_and_sheets] WardrobeDB missing mount API")
@@ -259,8 +277,11 @@ func _render_all_mount_cards() -> void:
 				if m is Resource:
 					all_mounts.append(m as Resource)
 
+	var filter_tokens: PackedStringArray = mount_filter.split(",", false)
 	for md: Resource in all_mounts:
 		var mid: String = String(md.get("id"))
+		if not filter_tokens.is_empty() and not filter_tokens.has(mid):
+			continue
 		var cfg: Dictionary = (md.get("default_config") as Dictionary).duplicate(true) if md.get("default_config") is Dictionary else {}
 		mount_char.call("load_mount", md, cfg)
 		_snap_mount_gait_immediate(mount_char, 0)
@@ -579,6 +600,10 @@ func _find_mount_character(node: Node) -> Node3D:
 
 
 func _find_skeleton(node: Node) -> Skeleton3D:
+	if node == null or node.name == "MountedRiderRoot" or node.name == "MountedPrincess":
+		return null
+	if "_skeleton" in node and node.get("_skeleton") is Skeleton3D:
+		return node.get("_skeleton") as Skeleton3D
 	if node is Skeleton3D:
 		return node as Skeleton3D
 	for ch: Node in node.get_children():
@@ -589,6 +614,10 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
+	if node == null or node.name == "MountedRiderRoot" or node.name == "MountedPrincess":
+		return null
+	if "_anim_player" in node and node.get("_anim_player") is AnimationPlayer:
+		return node.get("_anim_player") as AnimationPlayer
 	if node is AnimationPlayer:
 		return node as AnimationPlayer
 	for ch: Node in node.get_children():
@@ -606,6 +635,7 @@ func _snap_mount_gait_immediate(mount_char: Node3D, gait: int) -> void:
 	var ap: AnimationPlayer = _find_anim_player(mount_char)
 	if ap != null and not String(ap.current_animation).is_empty():
 		var cur_anim: StringName = ap.current_animation
+		ap.stop()
 		ap.play(cur_anim, 0.0)
 		var anim_res: Animation = ap.get_animation(cur_anim)
 		var adv_t: float = 0.5
@@ -650,6 +680,8 @@ func _frame_mount_macro(
 	var preset_id: String = preset_override if not preset_override.is_empty() else String(ctx.get("preset_id", "royal_rose_garden"))
 	if backdrop != null and world_env != null and key_light != null:
 		backdrop.apply_world(preset_id, world_env, key_light, null, mount_char)
+	if mount_char != null and mount_char.has_method("set_dapple_intensity"):
+		mount_char.call("set_dapple_intensity", 0.0)
 
 	var pitch_rad: float = deg_to_rad(pitch_deg)
 	var pos: Vector3 = Vector3(
@@ -829,46 +861,68 @@ func _render_v2_12panel_macro_proof(abs_out_dir: String, brain_dir: String) -> v
 	vp.queue_free()
 
 
+func _pick_studio_garment_id(items: Array, preferred_ids: Array[String], preferred_keywords: Array[String], exclude_keywords: Array[String] = []) -> StringName:
+	if items.is_empty():
+		return &""
+	for pid: String in preferred_ids:
+		for gv: Variant in items:
+			var gd: GarmentData = gv as GarmentData
+			if gd != null and String(gd.id) == pid:
+				return gd.id
+	for kw: String in preferred_keywords:
+		for gv: Variant in items:
+			var gd: GarmentData = gv as GarmentData
+			if gd == null:
+				continue
+			var gidl: String = String(gd.id).to_lower()
+			var skip: bool = false
+			for ex: String in exclude_keywords:
+				if gidl.contains(ex):
+					skip = true
+					break
+			if not skip and gidl.contains(kw):
+				return gd.id
+	for gv: Variant in items:
+		var gd: GarmentData = gv as GarmentData
+		if gd == null:
+			continue
+		var gidl: String = String(gd.id).to_lower()
+		var skip: bool = false
+		for ex: String in exclude_keywords:
+			if gidl.contains(ex):
+				skip = true
+				break
+		if not skip:
+			return gd.id
+	var first_gd: GarmentData = items[0] as GarmentData
+	return first_gd.id if first_gd != null else &""
+
+
 func _make_clothed_rider_profile(wdb: Node, height_m: float = 1.63) -> PrincessProfile:
 	var prof: PrincessProfile = PrincessProfile.new()
 	prof.height_meters = height_m
 	if wdb != null and wdb.has_method("get_garments_by_slot"):
 		var inners: Array = wdb.call("get_garments_by_slot", GarmentData.GarmentSlot.INNER_TOP)
-		if not inners.is_empty():
-			prof.set_equipped_item("INNER_TOP", (inners[0] as GarmentData).id)
+		var pick_in: StringName = _pick_studio_garment_id(inners, ["inner_01a_royal_jabot_poet"], ["poet", "jabot"])
+		if not pick_in.is_empty():
+			prof.set_equipped_item("INNER_TOP", pick_in)
 		var mids: Array = wdb.call("get_garments_by_slot", GarmentData.GarmentSlot.MID_TOP)
-		if not mids.is_empty():
-			prof.set_equipped_item("MID_TOP", (mids[0] as GarmentData).id)
+		var pick_mid: StringName = _pick_studio_garment_id(mids, ["mid_02a_courser_leather_vest"], ["vest", "courser"], ["corset"])
+		if not pick_mid.is_empty():
+			prof.set_equipped_item("MID_TOP", pick_mid)
+			prof.set_item_palette(pick_mid, PackedColorArray([Color(0.125, 0.106, 0.176, 1.0), Color(0.215, 0.188, 0.286, 1.0), Color(0.902, 0.757, 0.353, 1.0)]))
 		var outers: Array = wdb.call("get_garments_by_slot", GarmentData.GarmentSlot.OUTER_COAT)
-		if not outers.is_empty():
-			prof.set_equipped_item("OUTER_COAT", (outers[0] as GarmentData).id)
+		var pick_out: StringName = _pick_studio_garment_id(outers, ["outer_03b_cropped_matador_bolero"], ["bolero", "cropped", "shrug"], ["longcoat", "cape", "cloak"])
+		if not pick_out.is_empty():
+			prof.set_equipped_item("OUTER_COAT", pick_out)
 		var bottoms: Array = wdb.call("get_garments_by_slot", GarmentData.GarmentSlot.BOTTOM)
-		if not bottoms.is_empty():
-			var pick_b: StringName = (bottoms[0] as GarmentData).id
-			var best_rank: int = -1
-			for gv: Variant in bottoms:
-				var gd: GarmentData = gv as GarmentData
-				if gd == null:
-					continue
-				var bid: String = String(gd.id).to_lower()
-				if bid.contains("ballgown") or bid.contains("gown") or bid.contains("train"):
-					continue
-				var rank: int = 1
-				if bid.contains("skort"):
-					rank = 5
-				elif bid.contains("breeches") or bid.contains("riding"):
-					rank = 4
-				elif bid.contains("shorts"):
-					rank = 3
-				elif bid.contains("pleated"):
-					rank = 2
-				if rank > best_rank:
-					best_rank = rank
-					pick_b = gd.id
+		var pick_b: StringName = _pick_studio_garment_id(bottoms, ["bottom_12b_sleek_riding_leggings", "bottom_04b_aristocrat_knee_breeches"], ["leggings", "breeches", "trousers", "shorts", "skort"], ["ballgown", "gown", "train"])
+		if not pick_b.is_empty():
 			prof.set_equipped_item("BOTTOM", pick_b)
 		var shoes: Array = wdb.call("get_garments_by_slot", GarmentData.GarmentSlot.SHOES)
-		if not shoes.is_empty():
-			prof.set_equipped_item("SHOES", (shoes[0] as GarmentData).id)
+		var pick_sh: StringName = _pick_studio_garment_id(shoes, ["shoe_01a_courser_buckled_boots"], ["courser", "boots"])
+		if not pick_sh.is_empty():
+			prof.set_equipped_item("SHOES", pick_sh)
 	return prof
 
 
@@ -1070,7 +1124,7 @@ func _set_mount_modular_parts_visible(node: Node, vis: bool) -> void:
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
 		var nl: String = mi.name.to_lower()
-		if nl.contains("mount_mane") or nl.contains("furcollar") or nl.contains("collar") or nl.contains("mount_tack") or nl == "tack" or nl == "mountcatenaryreins":
+		if nl.contains("mount_mane") or nl.contains("furcollar") or nl.contains("collar") or nl.contains("fetlock") or nl.contains("mount_tack") or nl == "tack" or nl == "mountcatenaryreins":
 			mi.visible = vis
 	for ch: Node in node.get_children():
 		_set_mount_modular_parts_visible(ch, vis)
@@ -1127,9 +1181,20 @@ func _set_procedural_modifiers_active(node: Node, is_active: bool, freeze_spring
 			(node as SpringBoneSimulator3D).active = is_active
 	elif node is SkeletonModifier3D:
 		var sm: SkeletonModifier3D = node as SkeletonModifier3D
-		sm.active = is_active
-		if "frozen_for_turntable" in sm:
-			sm.set("frozen_for_turntable", not is_active)
+		var keep_for_anim: bool = (not freeze_springs) and (
+			(sm is MountCharacter.RiderSeatedModifier3D)
+			or (sm is MountFurPhysicsModifier3D)
+			or (sm is AnimeHairPhysicsModifier3D)
+			or (sm is LayeredClothPhysicsModifier3D)
+		)
+		if not keep_for_anim:
+			sm.active = is_active
+			if "frozen_for_turntable" in sm:
+				sm.set("frozen_for_turntable", not is_active)
+		else:
+			sm.active = true
+			if "frozen_for_turntable" in sm:
+				sm.set("frozen_for_turntable", false)
 	for ch: Node in node.get_children():
 		_set_procedural_modifiers_active(ch, is_active, freeze_springs)
 
@@ -1204,6 +1269,8 @@ func _lock_camera_from_aabb(
 	var preset_id: String = String(ctx.get("preset_id", "royal_rose_garden"))
 	if backdrop != null and world_env != null and key_light != null:
 		backdrop.apply_world(preset_id, world_env, key_light, null, mount_char)
+	if mount_char != null and mount_char.has_method("set_dapple_intensity"):
+		mount_char.call("set_dapple_intensity", 0.0)
 
 	var aabb: AABB = aabb_in
 	if max_dist <= 8.0 and aabb.size.z > 3.8:
@@ -1275,9 +1342,8 @@ func _draw_tiny_glyph(img: Image, ch: String, ox: int, oy: int, scale: int, col:
 				img.fill_rect(Rect2i(ox + c * scale, oy + r * scale, scale, scale), col)
 
 
-func _stamp_frame_label(img: Image, text: String, x0: int, y0: int) -> void:
-	var pad: int = 6
-	var scale: int = 4
+func _stamp_frame_label(img: Image, text: String, x0: int, y0: int, scale: int = 4) -> void:
+	var pad: int = maxi(4, int(round(float(scale) * 1.5)))
 	var box_w: int = text.length() * (4 * scale) + pad * 2
 	var box_h: int = 5 * scale + pad * 2
 	img.fill_rect(Rect2i(x0, y0, box_w, box_h), Color(0.08, 0.04, 0.10, 0.88))
@@ -1287,18 +1353,19 @@ func _stamp_frame_label(img: Image, text: String, x0: int, y0: int) -> void:
 		cx += 4 * scale
 
 
-func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String, ground_y_frac: float, crown_y_frac: float) -> void:
+func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String, ground_y_frac: float, crown_y_frac: float, cell_w: int = 960, cell_h: int = 540) -> void:
 	if total_frames <= 0:
 		return
-	const CELL_W: int = 960
-	const CELL_H: int = 540
-	var strip: Image = Image.create(CELL_W * 4, CELL_H * 4, false, Image.FORMAT_RGBA8)
+	var strip: Image = Image.create(cell_w * 4, cell_h * 4, false, Image.FORMAT_RGBA8)
 	strip.fill(Color(0.08, 0.04, 0.10, 1.0))
 	var ground_col: Color = Color(0.05, 0.92, 0.95, 0.85)
 	var crown_col: Color = Color(1.0, 0.84, 0.18, 0.85)
 	var border_col: Color = Color(0.14, 0.07, 0.18, 1.0)
-	var gy_px: int = clampi(int(round(ground_y_frac * float(CELL_H))), 4, CELL_H - 4)
-	var cy_px: int = clampi(int(round(crown_y_frac * float(CELL_H))), 4, CELL_H - 4)
+	var line_h: int = maxi(2, int(round(float(cell_h) / 270.0)))
+	var glyph_scale: int = maxi(4, int(round(float(cell_w) / 240.0)))
+	var label_off: int = maxi(10, int(round(float(cell_w) / 96.0)))
+	var gy_px: int = clampi(int(round(ground_y_frac * float(cell_h))), 4, cell_h - 4)
+	var cy_px: int = clampi(int(round(crown_y_frac * float(cell_h))), 4, cell_h - 4)
 	for k: int in range(16):
 		var fi: int = int(round((float(k) * float(maxi(0, total_frames - 1))) / 15.0))
 		var fpath: String = frames_dir.path_join("frame_%04d.png" % fi)
@@ -1307,21 +1374,22 @@ func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String,
 			continue
 		if src.get_format() != Image.FORMAT_RGBA8:
 			src.convert(Image.FORMAT_RGBA8)
-		src.resize(CELL_W, CELL_H, Image.INTERPOLATE_LANCZOS)
+		if src.get_width() != cell_w or src.get_height() != cell_h:
+			src.resize(cell_w, cell_h, Image.INTERPOLATE_LANCZOS)
 		var col: int = k % 4
 		var row: int = k / 4
-		var dx: int = col * CELL_W
-		var dy: int = row * CELL_H
-		strip.blit_rect(src, Rect2i(0, 0, CELL_W, CELL_H), Vector2i(dx, dy))
-		strip.fill_rect(Rect2i(dx, dy + gy_px, CELL_W, 2), ground_col)
-		strip.fill_rect(Rect2i(dx, dy + cy_px, CELL_W, 2), crown_col)
-		_stamp_frame_label(strip, "F%03d" % fi, dx + 10, dy + 10)
+		var dx: int = col * cell_w
+		var dy: int = row * cell_h
+		strip.blit_rect(src, Rect2i(0, 0, cell_w, cell_h), Vector2i(dx, dy))
+		strip.fill_rect(Rect2i(dx, dy + gy_px, cell_w, line_h), ground_col)
+		strip.fill_rect(Rect2i(dx, dy + cy_px, cell_w, line_h), crown_col)
+		_stamp_frame_label(strip, "F%03d" % fi, dx + label_off, dy + label_off, glyph_scale)
 	for c: int in range(1, 4):
-		strip.fill_rect(Rect2i(c * CELL_W - 1, 0, 2, CELL_H * 4), border_col)
+		strip.fill_rect(Rect2i(c * cell_w - line_h / 2, 0, line_h, cell_h * 4), border_col)
 	for r: int in range(1, 4):
-		strip.fill_rect(Rect2i(0, r * CELL_H - 1, CELL_W * 4, 2), border_col)
+		strip.fill_rect(Rect2i(0, r * cell_h - line_h / 2, cell_w * 4, line_h), border_col)
 	strip.save_png(out_png)
-	print("[video] Saved 16-frame filmstrip %s" % out_png)
+	print("[video] Saved 16-frame filmstrip %s (%dx%d)" % [out_png, cell_w * 4, cell_h * 4])
 
 
 func _find_peak_foreleg_fold_time(mount_char: Node3D, ap: AnimationPlayer, skel: Skeleton3D) -> float:
@@ -1412,6 +1480,66 @@ func _compute_world_visual_aabb(mount_char: Node3D) -> AABB:
 	return AABB(mn, mx - mn)
 
 
+func _compute_rider_macro_aabb(mount_char: Node3D) -> AABB:
+	var local_b: AABB = mount_char.call("get_visual_aabb") as AABB if mount_char.has_method("get_visual_aabb") else AABB(Vector3(-0.72, 0.0, -1.2), Vector3(1.44, 1.9, 2.4))
+	# Clamp mount local lateral X (outer 5m wingtips) & extended aft tail so flyer BR fills ~78% height with seated rider, boots, reins & inner wing arch!
+	var c_mn: Vector3 = local_b.position
+	var c_mx: Vector3 = local_b.position + local_b.size
+	c_mn.x = maxf(c_mn.x, -0.72)
+	c_mx.x = minf(c_mx.x, 0.72)
+	c_mn.z = maxf(c_mn.z, -1.35)
+	c_mx.z = minf(c_mx.z, 1.35)
+	var clamped_local: AABB = AABB(c_mn, (c_mx - c_mn).max(Vector3(0.4, 0.8, 0.8)))
+	var xf: Transform3D = mount_char.global_transform
+	var mn: Vector3 = Vector3(1e9, 1e9, 1e9)
+	var mx: Vector3 = Vector3(-1e9, -1e9, -1e9)
+	for ci: int in range(8):
+		var p: Vector3 = xf * clamped_local.get_endpoint(ci)
+		mn = mn.min(p)
+		mx = mx.max(p)
+	mn.y = minf(mn.y, 0.0)
+	if mount_char.has_method("get_rider_character"):
+		var r_char: Node = mount_char.call("get_rider_character") as Node
+		if r_char != null and is_instance_valid(r_char):
+			var r_skel: Skeleton3D = _find_skeleton(r_char)
+			if r_skel != null and r_skel.is_inside_tree():
+				var rh_i: int = r_skel.find_bone("Head")
+				if rh_i >= 0:
+					var crown_p: Vector3 = r_skel.global_transform * r_skel.get_bone_global_pose(rh_i).origin + Vector3(0.0, 0.26, 0.0)
+					mn = mn.min(crown_p)
+					mx = mx.max(crown_p)
+	return AABB(mn, mx - mn)
+
+
+func _compute_head_macro_aabb(mount_char: Node3D, head_p: Vector3, neck_p: Vector3) -> AABB:
+	var mn: Vector3 = head_p - Vector3(0.20, 0.20, 0.20)
+	var mx: Vector3 = head_p + Vector3(0.20, 0.22, 0.20)
+	var y_floor: float = minf(head_p.y, neck_p.y) - 0.22
+	var stack: Array[Node] = [mount_char]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi: MeshInstance3D = n as MeshInstance3D
+			if mi.visible and mi.mesh != null and not mi.name.to_lower().contains("wing"):
+				var xf: Transform3D = mi.global_transform
+				for s: int in range(mi.mesh.get_surface_count()):
+					var arr: Array = mi.mesh.surface_get_arrays(s)
+					if arr.is_empty():
+						continue
+					var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
+					for v: Vector3 in verts:
+						var pw: Vector3 = xf * v
+						if pw.y >= y_floor and pw.distance_to(head_p) <= 0.92:
+							mn = mn.min(pw)
+							mx = mx.max(pw)
+		for ch: Node in n.get_children():
+			stack.append(ch)
+	var h_span: float = maxf(0.32, mx.y - mn.y)
+	mx.y += h_span * 0.18
+	mn.y -= h_span * 0.08
+	return AABB(mn, mx - mn)
+
+
 func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, packed: PackedScene) -> void:
 	var mid: String = String(md.get("id"))
 	var cfg: Dictionary = (md.get("default_config") as Dictionary).duplicate(true) if md.get("default_config") is Dictionary else {}
@@ -1437,22 +1565,17 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 	var skel: Skeleton3D = _find_skeleton(mc)
 	var ap: AnimationPlayer = _find_anim_player(mc)
 
-	# TL (0,0): True Profile / 3/4 Head Macro (Closed Mouth — includes full horn/antler top on Unicorn/Alicorn/Kirin)
-	var has_tall_horn: bool = (mid == "mount_unicorn" or mid == "mount_alicorn" or mid == "mount_kirin")
-	var mc_aabb_h: AABB = _compute_world_visual_aabb(mc)
-	var horn_top_y: float = mc_aabb_h.position.y + mc_aabb_h.size.y
+	# TL (0,0): True Profile / 3/4 Head Macro (Closed Mouth — 100% uncropped horn/antler/ear/plume tips with +18% headroom)
 	anchor.rotation_degrees = Vector3(0.0, 248.0, 0.0)
 	await process_frame
 	var head_p: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.35, 0.55))
 	var neck_p: Vector3 = _bone_world_pos(mc, "Neck_02", head_p - Vector3(0.0, 0.14, 0.0))
-	var tl_focus: Vector3 = head_p.lerp(neck_p, 0.15)
-	if has_tall_horn:
-		tl_focus.y = lerpf(head_p.y, horn_top_y, 0.42)
-		cam.fov = 26.0
-		_frame_mount_macro(ctx, mc, tl_focus, 2.35, 4.0)
-	else:
-		cam.fov = 24.0
-		_frame_mount_macro(ctx, mc, tl_focus, 1.85, 4.0)
+	var head_box_tl: AABB = _compute_head_macro_aabb(mc, head_p, neck_p)
+	cam.fov = 24.0
+	var tan_v_tl: float = tan(deg_to_rad(cam.fov * 0.5))
+	var tan_h_tl: float = tan_v_tl * (16.0 / 9.0)
+	var dist_tl: float = clampf(maxf((head_box_tl.size.y * 1.12) / (2.0 * tan_v_tl), (maxf(head_box_tl.size.x, head_box_tl.size.z) * 1.12) / (2.0 * tan_h_tl)), 1.85, 3.25)
+	_frame_mount_macro(ctx, mc, head_box_tl.position + head_box_tl.size * 0.5, dist_tl, 3.0)
 	var tl_img: Image = await _capture_vp(vp, 4)
 	if tl_img.get_format() != Image.FORMAT_RGBA8:
 		tl_img.convert(Image.FORMAT_RGBA8)
@@ -1475,19 +1598,24 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 		anchor.rotation_degrees = Vector3(0.0, 236.0, 0.0)
 		await process_frame
 		var head_jaw_p: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.35, 0.55))
+		var neck_jaw_p: Vector3 = _bone_world_pos(mc, "Neck_02", head_jaw_p - Vector3(0.0, 0.14, 0.0))
+		var head_box_tr: AABB = _compute_head_macro_aabb(mc, head_jaw_p, neck_jaw_p)
 		cam.fov = 24.0
-		_frame_mount_macro(ctx, mc, head_jaw_p - Vector3(0.0, 0.04, 0.0), 1.75, 2.0)
+		var tan_v_tr: float = tan(deg_to_rad(cam.fov * 0.5))
+		var tan_h_tr: float = tan_v_tr * (16.0 / 9.0)
+		var dist_tr: float = clampf(maxf((head_box_tr.size.y * 1.14) / (2.0 * tan_v_tr), (maxf(head_box_tr.size.x, head_box_tr.size.z) * 1.14) / (2.0 * tan_h_tr)), 1.85, 3.25)
+		_frame_mount_macro(ctx, mc, head_box_tr.position + head_box_tr.size * 0.5 - Vector3(0.0, 0.02, 0.0), dist_tr, 2.0)
 	else:
 		anchor.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 		await process_frame
 		var head_f: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.35, 0.55))
-		if has_tall_horn:
-			head_f.y = lerpf(head_f.y, horn_top_y, 0.42)
-			cam.fov = 25.0
-			_frame_mount_macro(ctx, mc, head_f, 2.40, 2.0)
-		else:
-			cam.fov = 22.0
-			_frame_mount_macro(ctx, mc, head_f, 1.95, 2.0)
+		var neck_f: Vector3 = _bone_world_pos(mc, "Neck_02", head_f - Vector3(0.0, 0.14, 0.0))
+		var head_box_tr2: AABB = _compute_head_macro_aabb(mc, head_f, neck_f)
+		cam.fov = 24.0
+		var tan_v_tr2: float = tan(deg_to_rad(cam.fov * 0.5))
+		var tan_h_tr2: float = tan_v_tr2 * (16.0 / 9.0)
+		var dist_tr2: float = clampf(maxf((head_box_tr2.size.y * 1.14) / (2.0 * tan_v_tr2), (maxf(head_box_tr2.size.x, head_box_tr2.size.z) * 1.14) / (2.0 * tan_h_tr2)), 1.95, 3.30)
+		_frame_mount_macro(ctx, mc, head_box_tr2.position + head_box_tr2.size * 0.5, dist_tr2, 2.0)
 	var tr_img: Image = await _capture_vp(vp, 4)
 	if tr_img.get_format() != Image.FORMAT_RGBA8:
 		tr_img.convert(Image.FORMAT_RGBA8)
@@ -1531,15 +1659,15 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 	if mc.has_method("set_rider_visible"):
 		mc.call("set_rider_visible", true, clothed_prof)
 	if is_flyer:
-		anchor.rotation_degrees = Vector3(0.0, 222.0, 0.0)
+		anchor.rotation_degrees = Vector3(0.0, 232.0, 0.0)
 	else:
 		anchor.rotation_degrees = Vector3(0.0, 236.0, 0.0)
 	for _w: int in range(12):
 		await process_frame
 	if mc.has_method("refresh_mounted_rider_and_reins"):
 		mc.call("refresh_mounted_rider_and_reins")
-	var br_union: AABB = _compute_world_visual_aabb(mc)
-	_lock_camera_from_aabb(ctx, mc, br_union, 8.0, 1.15, 16.0 / 9.0, 15.5, false, 26.0)
+	var br_union: AABB = _compute_rider_macro_aabb(mc)
+	_lock_camera_from_aabb(ctx, mc, br_union, 8.0, 1.10, 16.0 / 9.0, 15.5, false, 25.0)
 	var br_img: Image = await _capture_vp(vp, 2)
 	if br_img.get_format() != Image.FORMAT_RGBA8:
 		br_img.convert(Image.FORMAT_RGBA8)
@@ -1553,6 +1681,240 @@ func _render_min_clearance_macro(abs_out_dir: String, md: Resource, wdb: Node, p
 	await process_frame
 
 
+func _find_max_foreleg_backward_fold_time(ap: AnimationPlayer, skel: Skeleton3D) -> float:
+	if ap == null or skel == null or not ap.has_animation("anim_move_fast"):
+		return 0.25
+	var anim_res: Animation = ap.get_animation("anim_move_fast")
+	var anim_len: float = anim_res.length if anim_res != null and anim_res.length > 0.01 else 1.0
+	var head_i: int = skel.find_bone("Head")
+	var pelv_i: int = skel.find_bone("Pelvis")
+	var chest_i: int = skel.find_bone("Chest")
+	var ref_i: int = chest_i if chest_i >= 0 else pelv_i
+	var foot_indices: Array[int] = []
+	for bn: String in ["FrontFoot_R", "FrontFoot_L"]:
+		var bi: int = skel.find_bone(bn)
+		if bi >= 0:
+			foot_indices.append(bi)
+	if foot_indices.is_empty():
+		for bn: String in ["FrontShin_R", "FrontShin_L", "RearFoot_R", "RearFoot_L"]:
+			var bi: int = skel.find_bone(bn)
+			if bi >= 0:
+				foot_indices.append(bi)
+	if ref_i < 0 or foot_indices.is_empty():
+		return anim_len * 0.25
+	var fwd_xz: Vector3 = Vector3(0.0, 0.0, 1.0)
+	if head_i >= 0 and pelv_i >= 0:
+		var hd_p: Vector3 = skel.get_bone_global_rest(head_i).origin
+		var pv_p: Vector3 = skel.get_bone_global_rest(pelv_i).origin
+		var dv: Vector3 = Vector3(hd_p.x - pv_p.x, 0.0, hd_p.z - pv_p.z)
+		if dv.length() > 0.01:
+			fwd_xz = dv.normalized()
+	var best_t: float = anim_len * 0.25
+	var min_fwd_off: float = 999.0
+	for k: int in range(24):
+		var st: float = (float(k) / 24.0) * anim_len
+		ap.play("anim_move_fast", 0.0)
+		ap.seek(st, true)
+		ap.pause()
+		skel.force_update_all_bone_transforms()
+		var ref_p: Vector3 = skel.get_bone_global_pose(ref_i).origin
+		for fi: int in foot_indices:
+			var fp: Vector3 = skel.get_bone_global_pose(fi).origin
+			var off: float = (fp - ref_p).dot(fwd_xz)
+			if off < min_fwd_off:
+				min_fwd_off = off
+				best_t = st
+	return best_t
+
+
+func _find_node3d_by_name(node: Node, target_name: String) -> Node3D:
+	if node is Node3D and node.name == target_name:
+		return node as Node3D
+	for ch: Node in node.get_children():
+		var found: Node3D = _find_node3d_by_name(ch, target_name)
+		if found != null:
+			return found
+	return null
+
+
+func _socket_world_pos(mount_char: Node3D, socket_name: String, fallback: Vector3) -> Vector3:
+	var n: Node3D = _find_node3d_by_name(mount_char, socket_name)
+	if n != null and n.is_inside_tree():
+		return n.global_position
+	return _bone_world_pos(mount_char, socket_name, fallback)
+
+
+func _find_wing_rider_worst_frame(mc: Node3D, ap: AnimationPlayer, skel: Skeleton3D) -> Dictionary:
+	var best_clip: String = "anim_move_slow"
+	var best_t: float = 0.0
+	var best_dist: float = 999.0
+	if ap == null or skel == null:
+		return {"clip": best_clip, "time": best_t}
+	var wing_bones: Array[int] = []
+	for wn: String in ["WingShoulder_R", "WingElbow_R", "WingWrist_R", "WingShoulder_L", "WingElbow_L"]:
+		var wi: int = skel.find_bone(wn)
+		if wi >= 0:
+			wing_bones.append(wi)
+	if wing_bones.is_empty():
+		return {"clip": best_clip, "time": best_t}
+	var clips_to_check: PackedStringArray = PackedStringArray(["anim_idle", "anim_move_slow", "anim_move_fast", "anim_signature"])
+	for cname: String in clips_to_check:
+		if not ap.has_animation(cname):
+			continue
+		var anim_res: Animation = ap.get_animation(cname)
+		var anim_len: float = anim_res.length if anim_res != null and anim_res.length > 0.01 else 1.0
+		for k: int in range(24):
+			var st: float = (float(k) / 24.0) * anim_len
+			ap.play(cname, 0.0)
+			ap.seek(st, true)
+			ap.pause()
+			skel.force_update_all_bone_transforms()
+			if mc.has_method("refresh_mounted_rider_and_reins"):
+				mc.call("refresh_mounted_rider_and_reins")
+			var saddle_p: Vector3 = _socket_world_pos(mc, "SaddleAnchor", _bone_world_pos(mc, "Spine_02", Vector3(0.0, 1.15, 0.0)))
+			var thigh_l: Vector3 = saddle_p + Vector3(-0.22, -0.10, 0.05)
+			var thigh_r: Vector3 = saddle_p + Vector3(0.22, -0.10, 0.05)
+			for wi: int in wing_bones:
+				var wp: Vector3 = skel.global_transform * skel.get_bone_global_pose(wi).origin
+				var d: float = minf(wp.distance_to(thigh_l), wp.distance_to(thigh_r))
+				if d < best_dist:
+					best_dist = d
+					best_clip = cname
+					best_t = st
+	return {"clip": best_clip, "time": best_t}
+
+
+func _render_min_clearance_macro_b(abs_out_dir: String, md: Resource, wdb: Node, packed: PackedScene) -> void:
+	const PW: int = 1000
+	const PH: int = 562
+	var mid: String = String(md.get("id"))
+	var cfg: Dictionary = (md.get("default_config") as Dictionary).duplicate(true) if md.get("default_config") is Dictionary else {}
+	cfg["show_tack"] = true
+	var is_flyer: bool = bool(md.get("has_wings")) or int(md.get("domain")) == 1
+	var is_draconic_flyer: bool = (mid == "mount_dragon" or mid == "mount_wyvern")
+	var hide_flyer_wings: bool = is_flyer and not is_draconic_flyer
+
+	var ctx: Dictionary = _create_stage_vp(PW, PH, "royal_rose_garden")
+	var vp: SubViewport = ctx["vp"] as SubViewport
+	var anchor: Node3D = ctx["anchor"] as Node3D
+	var cam: Camera3D = ctx["cam"] as Camera3D
+	var mc: Node3D = packed.instantiate() as Node3D
+	anchor.add_child(mc)
+	mc.call("load_mount", md, cfg)
+	if mc.has_method("set_rider_visible"):
+		mc.call("set_rider_visible", false, null)
+	await process_frame
+	await process_frame
+	_freeze_mount_for_turntable(mc)
+	await process_frame
+
+	var macro_b: Image = Image.create(PW * 2, PH * 2, false, Image.FORMAT_RGBA8)
+	var skel: Skeleton3D = _find_skeleton(mc)
+	var ap: AnimationPlayer = _find_anim_player(mc)
+
+	# Panel 1 (TL 0,0): Underbelly girth vs forelegs at REST, low 3/4 camera
+	var saved_wing_ov: Array[Dictionary] = []
+	if hide_flyer_wings:
+		_set_wings_visible_for_macro(mc, false, saved_wing_ov)
+	anchor.rotation_degrees = Vector3(0.0, 232.0, 0.0)
+	await process_frame
+	var chest_p1: Vector3 = _bone_world_pos(mc, "Chest", Vector3(0.0, 0.95, 0.15))
+	var pelv_p1: Vector3 = _bone_world_pos(mc, "Pelvis", Vector3(0.0, 0.92, -0.25))
+	var girth_target_1: Vector3 = chest_p1.lerp(pelv_p1, 0.35) - Vector3(0.0, 0.22, 0.0)
+	cam.fov = 26.0
+	_frame_mount_macro(ctx, mc, girth_target_1, 2.25 if is_draconic_flyer else 2.10, -10.0)
+	var p1_img: Image = await _capture_vp(vp, 4)
+	if p1_img.get_format() != Image.FORMAT_RGBA8:
+		p1_img.convert(Image.FORMAT_RGBA8)
+	macro_b.blit_rect(p1_img, Rect2i(0, 0, PW, PH), Vector2i(0, 0))
+
+	# Panel 2 (TR 1,0): Underbelly girth vs forelegs at anim_move_fast MAX foreleg backward fold
+	var max_back_t: float = _find_max_foreleg_backward_fold_time(ap, skel)
+	if ap != null and ap.has_animation("anim_move_fast"):
+		ap.play("anim_move_fast", 0.0)
+		ap.seek(max_back_t, true)
+		ap.pause()
+	if skel != null:
+		skel.force_update_all_bone_transforms()
+	anchor.rotation_degrees = Vector3(0.0, 232.0, 0.0)
+	await process_frame
+	var chest_p2: Vector3 = _bone_world_pos(mc, "Chest", Vector3(0.0, 0.95, 0.15))
+	var pelv_p2: Vector3 = _bone_world_pos(mc, "Pelvis", Vector3(0.0, 0.92, -0.25))
+	var girth_target_2: Vector3 = chest_p2.lerp(pelv_p2, 0.35) - Vector3(0.0, 0.22, 0.0)
+	cam.fov = 26.0
+	_frame_mount_macro(ctx, mc, girth_target_2, 2.25 if is_draconic_flyer else 2.10, -10.0)
+	var p2_img: Image = await _capture_vp(vp, 4)
+	if p2_img.get_format() != Image.FORMAT_RGBA8:
+		p2_img.convert(Image.FORMAT_RGBA8)
+	macro_b.blit_rect(p2_img, Rect2i(0, 0, PW, PH), Vector2i(PW, 0))
+	if hide_flyer_wings:
+		_restore_wings_visible_for_macro(mc, saved_wing_ov)
+
+	# Panel 3 (BL 0,1): Rider boot in stirrup iron, tight close-up
+	_freeze_mount_for_turntable(mc)
+	if mc.has_method("set_frozen_for_turntable"):
+		mc.call("set_frozen_for_turntable", true)
+	mc.set_process(true)
+	var clothed_prof: PrincessProfile = _make_clothed_rider_profile(wdb, 1.63)
+	if mc.has_method("set_rider_visible"):
+		mc.call("set_rider_visible", true, clothed_prof)
+	anchor.rotation_degrees = Vector3(0.0, 218.0, 0.0)
+	for _w: int in range(12):
+		await process_frame
+	if mc.has_method("refresh_mounted_rider_and_reins"):
+		mc.call("refresh_mounted_rider_and_reins")
+	await process_frame
+	var stirrup_p: Vector3 = _socket_world_pos(mc, "Stirrup_R", _bone_world_pos(mc, "Spine_02", Vector3(0.0, 1.0, 0.0)) - Vector3(0.0, 0.24, 0.0))
+	cam.fov = 20.0
+	_frame_mount_macro(ctx, mc, stirrup_p + Vector3(0.0, 0.10, 0.0), 1.86, 2.0)
+	var p3_img: Image = await _capture_vp(vp, 4)
+	if p3_img.get_format() != Image.FORMAT_RGBA8:
+		p3_img.convert(Image.FORMAT_RGBA8)
+	macro_b.blit_rect(p3_img, Rect2i(0, 0, PW, PH), Vector2i(0, PH))
+
+	# Panel 4 (BR 1,1): Wing root vs rider thigh/skirt at G23 worst frame (winged) OR rider skirt vs croup/cantle rear 3/4 (ground)
+	if is_flyer:
+		var worst: Dictionary = _find_wing_rider_worst_frame(mc, ap, skel)
+		var worst_clip: String = String(worst.get("clip", "anim_move_slow"))
+		var worst_t: float = float(worst.get("time", 0.0))
+		if ap != null and ap.has_animation(worst_clip):
+			ap.play(worst_clip, 0.0)
+			ap.seek(worst_t, true)
+			ap.pause()
+		if skel != null:
+			skel.force_update_all_bone_transforms()
+		anchor.rotation_degrees = Vector3(0.0, 224.0, 0.0)
+		await process_frame
+		if mc.has_method("refresh_mounted_rider_and_reins"):
+			mc.call("refresh_mounted_rider_and_reins")
+		await process_frame
+		var wing_sh_p: Vector3 = _bone_world_pos(mc, "WingShoulder_R", _bone_world_pos(mc, "Chest", Vector3(0.0, 1.25, 0.1)))
+		var saddle_w: Vector3 = _socket_world_pos(mc, "SaddleAnchor", _bone_world_pos(mc, "Spine_02", Vector3(0.0, 1.15, 0.0)))
+		cam.fov = 22.0
+		_frame_mount_macro(ctx, mc, wing_sh_p.lerp(saddle_w, 0.50), 1.85, 12.0)
+	else:
+		anchor.rotation_degrees = Vector3(0.0, 38.0, 0.0)
+		await process_frame
+		if mc.has_method("refresh_mounted_rider_and_reins"):
+			mc.call("refresh_mounted_rider_and_reins")
+		await process_frame
+		var saddle_g: Vector3 = _socket_world_pos(mc, "SaddleAnchor", _bone_world_pos(mc, "Spine_02", Vector3(0.0, 1.15, 0.0)))
+		var pelv_g: Vector3 = _bone_world_pos(mc, "Pelvis", saddle_g - Vector3(0.0, 0.10, 0.25))
+		cam.fov = 22.0
+		_frame_mount_macro(ctx, mc, saddle_g.lerp(pelv_g, 0.35) + Vector3(0.0, 0.06, 0.0), 1.75, 10.0)
+	var p4_img: Image = await _capture_vp(vp, 4)
+	if p4_img.get_format() != Image.FORMAT_RGBA8:
+		p4_img.convert(Image.FORMAT_RGBA8)
+	macro_b.blit_rect(p4_img, Rect2i(0, 0, PW, PH), Vector2i(PW, PH))
+
+	_draw_quad_dividers(macro_b)
+	var out_macro_b: String = abs_out_dir.path_join("%s_min_clearance_macro_b.png" % mid)
+	macro_b.save_png(out_macro_b)
+	print("[video] Saved min-clearance macro B %s" % out_macro_b)
+	vp.queue_free()
+	await process_frame
+
+
 func _render_macros_only(abs_out_dir: String, mount_filter: String) -> void:
 	var wdb: Node = get_root().get_node_or_null("WardrobeDB")
 	var packed: PackedScene = ResourceLoader.load(MOUNT_CHAR_SCENE_PATH) as PackedScene
@@ -1562,6 +1924,7 @@ func _render_macros_only(abs_out_dir: String, mount_filter: String) -> void:
 	var mounts: Array[Resource] = _collect_video_mounts(wdb, mount_filter)
 	for md: Resource in mounts:
 		await _render_min_clearance_macro(abs_out_dir, md, wdb, packed)
+		await _render_min_clearance_macro_b(abs_out_dir, md, wdb, packed)
 
 
 func _render_video_models(abs_out_dir: String, mount_filter: String, custom_frames: int) -> void:
@@ -1613,6 +1976,7 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 		await process_frame
 		var bare_stem: String = abs_out_dir.path_join("%s_bare_body_turntable_1080p60" % mid)
 		_save_filmstrip_16f(bare_dir, total_frames, bare_stem + "_filmstrip_16f.png", float(bare_lock["ground_y_frac"]), float(bare_lock["crown_y_frac"]))
+		_save_filmstrip_16f(bare_dir, total_frames, bare_stem + "_filmstrip_16f_4k.png", float(bare_lock["ground_y_frac"]), float(bare_lock["crown_y_frac"]), 1920, 1080)
 		_encode_video_ffmpeg(bare_dir, bare_stem + ".mp4")
 
 		# 2. Assembled 2x2 Synchronized Quad-View Turntable (1920x1080 @ 60 FPS) — frozen t=0.0 pose & 4 locked cameras!
@@ -1687,10 +2051,12 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 		await process_frame
 		var quad_stem: String = abs_out_dir.path_join("%s_assembled_quad_1080p60" % mid)
 		_save_filmstrip_16f(quad_dir, total_frames, quad_stem + "_filmstrip_16f.png", float(lock_tl["ground_y_frac"]) * 0.5, float(lock_tl["crown_y_frac"]) * 0.5)
+		_save_filmstrip_16f(quad_dir, total_frames, quad_stem + "_filmstrip_16f_4k.png", float(lock_tl["ground_y_frac"]) * 0.5, float(lock_tl["crown_y_frac"]) * 0.5, 1920, 1080)
 		_encode_video_ffmpeg(quad_dir, quad_stem + ".mp4")
 
-		# 3. Mandatory 2560x1440 2x2 Min-Clearance & Jaw Macro Diagnostic Sheet
+		# 3. Mandatory 2560x1440 2x2 Min-Clearance & Jaw Macro Diagnostic Sheet + 2000x1124 Macro B
 		await _render_min_clearance_macro(abs_out_dir, md, wdb, packed)
+		await _render_min_clearance_macro_b(abs_out_dir, md, wdb, packed)
 
 
 func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter: String, custom_frames: int, with_rider: bool) -> void:
@@ -1733,36 +2099,69 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				mc_full.call("set_rider_visible", with_rider, clothed_prof)
 			await process_frame
 			await process_frame
+			if with_rider and mc_full.has_method("refresh_mounted_rider_and_reins"):
+				mc_full.call("refresh_mounted_rider_and_reins")
 			var ap_full: AnimationPlayer = _find_anim_player(mc_full)
 			var sk_full: Skeleton3D = _find_skeleton(mc_full)
 			mc_full.call("set_gait_mode", gait_i)
 			_set_procedural_modifiers_active(mc_full, false, false)
 			var anim_len: float = 1.0
-			if ap_full != null and ap_full.has_animation(cname):
-				var anim_res: Animation = ap_full.get_animation(cname)
+			var resolved_full: String = cname
+			if mc_full.has_method("_resolve_animation_name"):
+				var rn_f: String = String(mc_full.call("_resolve_animation_name", cname))
+				if not rn_f.is_empty():
+					resolved_full = rn_f
+			if ap_full != null and ap_full.has_animation(resolved_full):
+				ap_full.stop()
+				ap_full.speed_scale = 0.0
+				var anim_res: Animation = ap_full.get_animation(resolved_full)
 				if anim_res != null and anim_res.length > 0.01:
 					anim_len = anim_res.length
-				ap_full.speed_scale = 0.0
+				ap_full.play(resolved_full, 0.0)
+				ap_full.seek(0.0, true)
+				ap_full.advance(0.0)
 
 			anchor_full.rotation_degrees = Vector3(0.0, 238.0, 0.0)
-			var clip_union_full: AABB = _compute_union_aabb_clip(mc_full, ap_full, sk_full, cname, anim_len)
+			var clip_union_full: AABB = _compute_union_aabb_clip(mc_full, ap_full, sk_full, resolved_full, anim_len)
 			var hero_lock: Dictionary = _lock_camera_from_aabb(ctx_full, mc_full, clip_union_full, 8.0, 1.18, 16.0 / 9.0, 15.5, false)
 			var hero_xform: Transform3D = hero_lock["transform"] as Transform3D
 			var hero_fov: float = float(hero_lock["fov"])
+
+			if mc_full.has_method("set_fur_manual_step_mode"):
+				mc_full.call("set_fur_manual_step_mode", true)
+			mc_full.set_process(false)
+			var warm_frames_full: int = maxi(60, int(round(anim_len * 60.0)))
+			for wi: int in range(warm_frames_full):
+				var wt: float = fposmod(float(wi - warm_frames_full) / 60.0, anim_len)
+				if ap_full != null and ap_full.has_animation(resolved_full):
+					ap_full.play(resolved_full, 0.0)
+					ap_full.seek(wt, true)
+					ap_full.advance(0.0)
+				if sk_full != null:
+					sk_full.force_update_all_bone_transforms()
+				if mc_full.has_method("step_fur_physics_deterministic"):
+					mc_full.call("step_fur_physics_deterministic", 1.0 / 60.0)
+				_step_seated_rider_aero(mc_full, 1.0 / 60.0)
 
 			var hero_dir: String = abs_out_dir.path_join("video_frames").path_join("%s_%s_hero" % [mid, cname])
 			DirAccess.make_dir_recursive_absolute(hero_dir)
 			for fi: int in range(total_frames):
 				var sample_t: float = fposmod(float(fi) / 60.0, anim_len)
-				if ap_full != null and ap_full.has_animation(cname):
-					ap_full.play(cname, 0.0)
+				if ap_full != null and ap_full.has_animation(resolved_full):
+					ap_full.play(resolved_full, 0.0)
 					ap_full.seek(sample_t, true)
-					ap_full.pause()
+					ap_full.advance(0.0)
 				if sk_full != null:
 					sk_full.force_update_all_bone_transforms()
+				if mc_full.has_method("step_fur_physics_deterministic"):
+					mc_full.call("step_fur_physics_deterministic", 1.0 / 60.0)
+				elif with_rider and mc_full.has_method("refresh_mounted_rider_and_reins"):
+					mc_full.call("refresh_mounted_rider_and_reins")
+				_step_seated_rider_aero(mc_full, 1.0 / 60.0)
 				cam_full.global_transform = hero_xform
 				cam_full.fov = hero_fov
 				await process_frame
+				await RenderingServer.frame_post_draw
 				vp_full.get_texture().get_image().save_png(hero_dir.path_join("frame_%04d.png" % fi))
 			vp_full.queue_free()
 			await process_frame
@@ -1782,71 +2181,123 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				mc_quad.call("set_rider_visible", with_rider, clothed_prof)
 			await process_frame
 			await process_frame
+			if with_rider and mc_quad.has_method("refresh_mounted_rider_and_reins"):
+				mc_quad.call("refresh_mounted_rider_and_reins")
 			var ap_quad: AnimationPlayer = _find_anim_player(mc_quad)
 			var sk_quad: Skeleton3D = _find_skeleton(mc_quad)
 			mc_quad.call("set_gait_mode", gait_i)
 			_set_procedural_modifiers_active(mc_quad, false, false)
-			if ap_quad != null:
+			var resolved_quad: String = cname
+			if mc_quad.has_method("_resolve_animation_name"):
+				var rn_q: String = String(mc_quad.call("_resolve_animation_name", cname))
+				if not rn_q.is_empty():
+					resolved_quad = rn_q
+			if ap_quad != null and ap_quad.has_animation(resolved_quad):
+				ap_quad.stop()
 				ap_quad.speed_scale = 0.0
+				ap_quad.play(resolved_quad, 0.0)
+				ap_quad.seek(0.0, true)
+				ap_quad.advance(0.0)
 
 			anchor_quad.rotation_degrees = Vector3(0.0, 270.0, 0.0)
-			var clip_union_q: AABB = _compute_union_aabb_clip(mc_quad, ap_quad, sk_quad, cname, anim_len)
+			var clip_union_q: AABB = _compute_union_aabb_clip(mc_quad, ap_quad, sk_quad, resolved_quad, anim_len)
 			var qlock_tl: Dictionary = _lock_camera_from_aabb(ctx_quad, mc_quad, clip_union_q, 5.0, 1.18, 16.0 / 9.0, 15.5, true)
 			var qlock_tr: Dictionary = _lock_camera_from_aabb(ctx_quad, mc_quad, clip_union_q, 8.0, 1.18, 16.0 / 9.0, 15.5, true)
 			var qlock_bl: Dictionary = _lock_camera_from_aabb(ctx_quad, mc_quad, clip_union_q, 10.0, 1.18, 16.0 / 9.0, 15.5, true)
 			anchor_quad.rotation_degrees = Vector3(0.0, 245.0, 0.0)
-			if ap_quad != null and ap_quad.has_animation(cname):
-				ap_quad.play(cname, 0.0)
+			if ap_quad != null and ap_quad.has_animation(resolved_quad):
+				ap_quad.play(resolved_quad, 0.0)
 				ap_quad.seek(0.0, true)
-				ap_quad.pause()
+				ap_quad.advance(0.0)
 			if sk_quad != null:
 				sk_quad.force_update_all_bone_transforms()
 			var backdrop_qa: RoyalStageBackdrop = ctx_quad.get("backdrop", null) as RoyalStageBackdrop
+			var key_light_qa: DirectionalLight3D = ctx_quad.get("key_light", null) as DirectionalLight3D
 			var br_anim_union: AABB = _compute_world_visual_aabb(mc_quad)
 			var qlock_br: Dictionary = _lock_camera_from_aabb(ctx_quad, mc_quad, br_anim_union, 8.0, 1.15, 16.0 / 9.0, 15.5, false, 26.0)
-			var qlock_br_xform: Transform3D = qlock_br["transform"] as Transform3D
+			var base_key_rot_qa: Vector3 = key_light_qa.rotation_degrees if key_light_qa != null else Vector3(-34.0, 32.0, 0.0)
+			# Pre-orbit all 4 locked cameras around stationary anchor_quad (270 deg) so mount & rider experience 0.000 m/s & 0.000 rad/s world-space teleportation across sub-panels!
+			var xform_tl_orb: Transform3D = qlock_tl["transform"] as Transform3D
+			var xform_tr_orb: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(270.0 - 145.0)), Vector3.ZERO) * (qlock_tr["transform"] as Transform3D)
+			var xform_bl_orb: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(270.0 - 25.0)), Vector3.ZERO) * (qlock_bl["transform"] as Transform3D)
+			var xform_br_orb: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(270.0 - 245.0)), Vector3.ZERO) * (qlock_br["transform"] as Transform3D)
 			var qlock_br_fov: float = float(qlock_br["fov"])
 
 			var quad_dir: String = abs_out_dir.path_join("video_frames").path_join("%s_%s_quad" % [mid, cname])
 			DirAccess.make_dir_recursive_absolute(quad_dir)
-			for fi: int in range(total_frames):
-				var sample_t: float = fposmod(float(fi) / 60.0, anim_len)
-				if ap_quad != null and ap_quad.has_animation(cname):
-					ap_quad.play(cname, 0.0)
-					ap_quad.seek(sample_t, true)
-					ap_quad.pause()
+			if mc_quad.has_method("set_fur_manual_step_mode"):
+				mc_quad.call("set_fur_manual_step_mode", true)
+			mc_quad.set_process(false)
+			anchor_quad.rotation_degrees = Vector3(0.0, 270.0, 0.0)
+			await process_frame
+			var warm_frames_q: int = maxi(60, int(round(anim_len * 60.0)))
+			for wi_q: int in range(warm_frames_q):
+				var wt_q: float = fposmod(float(wi_q - warm_frames_q) / 60.0, anim_len)
+				if ap_quad != null and ap_quad.has_animation(resolved_quad):
+					ap_quad.play(resolved_quad, 0.0)
+					ap_quad.seek(wt_q, true)
+					ap_quad.advance(0.0)
 				if sk_quad != null:
 					sk_quad.force_update_all_bone_transforms()
+				if mc_quad.has_method("step_fur_physics_deterministic"):
+					mc_quad.call("step_fur_physics_deterministic", 1.0 / 60.0)
+				_step_seated_rider_aero(mc_quad, 1.0 / 60.0)
+
+			for fi: int in range(total_frames):
+				var sample_t: float = fposmod(float(fi) / 60.0, anim_len)
+				if ap_quad != null and ap_quad.has_animation(resolved_quad):
+					ap_quad.play(resolved_quad, 0.0)
+					ap_quad.seek(sample_t, true)
+					ap_quad.advance(0.0)
+				if sk_quad != null:
+					sk_quad.force_update_all_bone_transforms()
+				if mc_quad.has_method("step_fur_physics_deterministic"):
+					mc_quad.call("step_fur_physics_deterministic", 1.0 / 60.0)
+				elif with_rider and mc_quad.has_method("refresh_mounted_rider_and_reins"):
+					mc_quad.call("refresh_mounted_rider_and_reins")
+				_step_seated_rider_aero(mc_quad, 1.0 / 60.0)
 
 				var quad_img: Image = Image.create(1920, 1080, false, Image.FORMAT_RGBA8)
-				# TL: True Left Side Profile
-				anchor_quad.rotation_degrees = Vector3(0.0, 270.0, 0.0)
-				cam_quad.global_transform = qlock_tl["transform"] as Transform3D
+				# TL: True Left Side Profile (anchor_quad stays stationary at 270 deg across all 4 panels!)
+				cam_quad.global_transform = xform_tl_orb
 				cam_quad.fov = float(qlock_tl["fov"])
+				if key_light_qa != null:
+					key_light_qa.rotation_degrees = base_key_rot_qa
+					if mc_quad.has_method("set_sun_direction"):
+						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_tl["dist"]), float(qlock_tl["center_y"]), 145.0)
 				await process_frame
 				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 0)
-				# TR: Front 3/4
-				anchor_quad.rotation_degrees = Vector3(0.0, 145.0, 0.0)
-				cam_quad.global_transform = qlock_tr["transform"] as Transform3D
+				# TR: Front 3/4 (orbit camera +125 deg around stationary mount)
+				cam_quad.global_transform = xform_tr_orb
 				cam_quad.fov = float(qlock_tr["fov"])
+				if key_light_qa != null:
+					key_light_qa.rotation_degrees = Vector3(base_key_rot_qa.x, base_key_rot_qa.y + (270.0 - 145.0), base_key_rot_qa.z)
+					if mc_quad.has_method("set_sun_direction"):
+						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_tr["dist"]), float(qlock_tr["center_y"]), 145.0)
 				await process_frame
 				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 1, 0)
-				# BL: Rear 3/4
-				anchor_quad.rotation_degrees = Vector3(0.0, 25.0, 0.0)
-				cam_quad.global_transform = qlock_bl["transform"] as Transform3D
+				# BL: Rear 3/4 (orbit camera +245 deg around stationary mount)
+				cam_quad.global_transform = xform_bl_orb
 				cam_quad.fov = float(qlock_bl["fov"])
+				if key_light_qa != null:
+					key_light_qa.rotation_degrees = Vector3(base_key_rot_qa.x, base_key_rot_qa.y + (270.0 - 25.0), base_key_rot_qa.z)
+					if mc_quad.has_method("set_sun_direction"):
+						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_bl["dist"]), float(qlock_bl["center_y"]), 145.0)
 				await process_frame
 				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 1)
-				# BR: Full Combined Mount + Rider Crown-to-Hoof Framing
-				anchor_quad.rotation_degrees = Vector3(0.0, 245.0, 0.0)
-				cam_quad.global_transform = qlock_br_xform
+				# BR: Full Combined Mount + Rider Crown-to-Hoof Framing (orbit camera +25 deg around stationary mount)
+				cam_quad.global_transform = xform_br_orb
 				cam_quad.fov = qlock_br_fov
+				if key_light_qa != null:
+					key_light_qa.rotation_degrees = Vector3(base_key_rot_qa.x, base_key_rot_qa.y + (270.0 - 245.0), base_key_rot_qa.z)
+					if mc_quad.has_method("set_sun_direction"):
+						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_br["dist"]), float(qlock_br["center_y"]), 145.0)
 				await process_frame
@@ -1858,6 +2309,231 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 			var quad_stem: String = abs_out_dir.path_join("%s_%s_quad_1080p60" % [mid, cname])
 			_save_filmstrip_16f(quad_dir, total_frames, quad_stem + "_filmstrip_16f.png", float(qlock_tl["ground_y_frac"]) * 0.5, float(qlock_tl["crown_y_frac"]) * 0.5)
 			_encode_video_ffmpeg(quad_dir, quad_stem + ".mp4")
+
+
+func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: String, custom_frames: int) -> void:
+	var wdb: Node = get_root().get_node_or_null("WardrobeDB")
+	var packed: PackedScene = ResourceLoader.load(MOUNT_CHAR_SCENE_PATH) as PackedScene
+	if wdb == null or packed == null:
+		printerr("[video-fur-physics] Missing WardrobeDB or mount_character.tscn")
+		return
+
+	var mounts: Array[Resource] = _collect_video_mounts(wdb, mount_filter if not mount_filter.is_empty() else "mount_lion")
+	var total_frames: int = custom_frames if custom_frames > 0 else 180
+	var clothed_prof: PrincessProfile = _make_clothed_rider_profile(wdb, 1.63)
+
+	for md: Resource in mounts:
+		var mid: String = String(md.get("id"))
+		var cfg: Dictionary = (md.get("default_config") as Dictionary).duplicate(true) if md.get("default_config") is Dictionary else {}
+		cfg["show_tack"] = true
+
+		# Render two 180-frame (3.0s @ 60 FPS) 4-view 1080p60 Quad Showcases:
+		#   0 -> "jump_and_landing": Gallop approach -> High Feline Leap (+0.52m) -> Airborne Apex Fur Halo Billow -> Touchdown Slam & Settle
+		#   1 -> "high_wind_and_gusts": Calm (0 m/s) -> Gale (16 m/s cross-headwind) -> Royal Storm + Gust Surge (26 m/s) -> Damped Settle
+		for showcase_idx: int in range(2):
+			var is_jump_case: bool = (showcase_idx == 0)
+			var tag: String = "jump_and_landing" if is_jump_case else "high_wind_and_gusts"
+			var clip_name: String = "anim_move_fast" if is_jump_case else "anim_idle"
+			var gait_i: int = 2 if is_jump_case else 0
+
+			var ctx: Dictionary = _create_stage_vp(960, 540, "royal_rose_garden")
+			var vp: SubViewport = ctx["vp"] as SubViewport
+			var anchor: Node3D = ctx["anchor"] as Node3D
+			var cam: Camera3D = ctx["cam"] as Camera3D
+			var backdrop: RoyalStageBackdrop = ctx.get("backdrop", null) as RoyalStageBackdrop
+			var mc: Node3D = packed.instantiate() as Node3D
+			anchor.add_child(mc)
+			mc.call("load_mount", md, cfg)
+			mc.call("set_rider_visible", true, clothed_prof)
+			await process_frame
+			await process_frame
+			mc.call("refresh_mounted_rider_and_reins")
+			var ap: AnimationPlayer = _find_anim_player(mc)
+			var sk: Skeleton3D = _find_skeleton(mc)
+			mc.call("set_gait_mode", gait_i)
+			_set_procedural_modifiers_active(mc, false, false)
+			var anim_len: float = 1.0
+			if ap != null and ap.has_animation(clip_name):
+				ap.stop()
+				var ares: Animation = ap.get_animation(clip_name)
+				if ares != null and ares.length > 0.01:
+					anim_len = ares.length
+				ap.speed_scale = 0.0
+
+			# Lock cameras at Frame 0 (with generous +0.72m vertical jump headroom so rider crown is never cropped at peak leap!)
+			anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
+			var base_union: AABB = _compute_union_aabb_clip(mc, ap, sk, clip_name, anim_len)
+			if is_jump_case:
+				base_union.size.y += 0.62
+			var lock_tl: Dictionary = _lock_camera_from_aabb(ctx, mc, base_union, 5.0, 1.16, 16.0 / 9.0, 15.5, true)
+			var lock_tr: Dictionary = _lock_camera_from_aabb(ctx, mc, base_union, 8.0, 1.16, 16.0 / 9.0, 15.5, true)
+			# BL: True Tight Close-Up on Lion's Head, 9-Tuft Crown, Cheek/Shoulder Ruffs & Brisket Mane (rider hidden in BL so mane fills frame!)
+			var rider_for_aabb: Node3D = mc.call("get_rider_character") as Node3D if mc.has_method("get_rider_character") else null
+			if rider_for_aabb != null:
+				rider_for_aabb.visible = false
+			anchor.rotation_degrees = Vector3(0.0, 232.0 if is_jump_case else 214.0, 0.0)
+			var head_p0: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.28, 0.55))
+			var neck_p0: Vector3 = _bone_world_pos(mc, "Chest", head_p0 - Vector3(0.0, 0.34, 0.0))
+			var head_macro_box: AABB = _compute_head_macro_aabb(mc, head_p0, neck_p0)
+			if is_jump_case:
+				head_macro_box.position.x -= 0.12
+				head_macro_box.size.x += 0.24
+				head_macro_box.position.y -= 0.28
+				head_macro_box.size.y += 0.34
+			else:
+				head_macro_box.position.x -= 0.14
+				head_macro_box.size.x += 0.28
+				head_macro_box.position.y -= 0.24
+				head_macro_box.size.y += 0.26
+			var lock_bl: Dictionary = _lock_camera_from_aabb(ctx, mc, head_macro_box, 3.0, 1.26 if is_jump_case else 1.18, 16.0 / 9.0, 4.6, false, 23.0)
+			var base_neck_y0: float = _bone_world_pos(mc, "Neck_02", Vector3(0.0, 1.12, 0.0)).y
+			if rider_for_aabb != null:
+				rider_for_aabb.visible = true
+			anchor.rotation_degrees = Vector3(0.0, 245.0, 0.0)
+			var br_box: AABB = _compute_world_visual_aabb(mc)
+			if is_jump_case:
+				br_box.size.y += 0.74
+			var lock_br: Dictionary = _lock_camera_from_aabb(ctx, mc, br_box, 8.0, 1.16, 16.0 / 9.0, 15.5, false, 26.0)
+
+			if mc.has_method("set_fur_manual_step_mode"):
+				mc.call("set_fur_manual_step_mode", true)
+			mc.set_process(false)
+			anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
+
+			# Pre-warm 24 frames so initial frame starts smoothly settled
+			mc.call("set_wind_vector", 3.0 if is_jump_case else 0.0, 8.0, 0.0)
+			for wi: int in range(24):
+				var wt: float = fposmod(float(wi) / 60.0, anim_len)
+				if ap != null and ap.has_animation(clip_name):
+					ap.play(clip_name, 0.0)
+					ap.seek(wt, true)
+					ap.pause()
+				if sk != null:
+					sk.force_update_all_bone_transforms()
+				mc.call("step_fur_physics_deterministic", 1.0 / 60.0)
+				_step_seated_rider_aero(mc, 1.0 / 60.0)
+
+			var out_frames_dir: String = abs_out_dir.path_join("video_frames").path_join("%s_%s_quad" % [mid, tag])
+			DirAccess.make_dir_recursive_absolute(out_frames_dir)
+			for fi: int in range(total_frames):
+				var t_sec: float = float(fi) / 60.0
+				var sample_t: float = fposmod(t_sec, anim_len)
+				anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
+
+				if is_jump_case:
+					# Trigger two heroic leaps (first at 0.30s, second with 14 m/s cross-headwind at 1.65s!)
+					if fi == 18:
+						mc.call("set_wind_vector", 4.0, 10.0, 0.0)
+						mc.call("trigger_jump_billow")
+					elif fi == 99:
+						mc.call("set_wind_vector", 14.5, 22.0, 4.0)
+						mc.call("trigger_jump_billow")
+				else:
+					# Progressive Wind & Gust Ramp:
+					# 0.00-0.40s: Calm (0 m/s) -> 0.40-1.25s: Strong Front-Cross Gale (17.5 m/s, +28 deg)
+					# -> 1.25-2.35s: Royal Storm + Sweeping Cross-Headwind Gusts (26.5 m/s, +28 -> -34 deg + 2.5x Gusts!) -> 2.35-3.00s: Damped Settle to Calm (0 m/s)
+					if fi < 24:
+						mc.call("set_wind_vector", 0.0, 0.0, 0.0)
+					elif fi < 75:
+						var u1: float = float(fi - 24) / 51.0
+						mc.call("set_wind_vector", lerpf(3.0, 17.5, minf(1.0, u1 * 1.6)), 26.0, 5.0)
+						if fi == 32:
+							mc.call("trigger_wind_gust", 1.6)
+					elif fi < 141:
+						var h_sweep: float = lerpf(26.0, -34.0, float(fi - 75) / 66.0)
+						mc.call("set_wind_vector", 26.5, h_sweep, 8.0)
+						if fi == 76 or fi == 108:
+							mc.call("trigger_wind_gust", 2.5)
+					else:
+						var u3: float = float(fi - 141) / 39.0
+						mc.call("set_wind_vector", lerpf(13.0, 0.0, minf(1.0, u3 * 1.5)), 0.0, 0.0)
+
+				if ap != null and ap.has_animation(clip_name):
+					ap.play(clip_name, 0.0)
+					ap.seek(sample_t, true)
+					ap.pause()
+				if sk != null:
+					sk.force_update_all_bone_transforms()
+				mc.call("step_fur_physics_deterministic", 1.0 / 60.0)
+				_step_seated_rider_aero(mc, 1.0 / 60.0)
+				var rider_c: Node = mc.call("get_rider_character") as Node if mc.has_method("get_rider_character") else null
+
+				var quad_img: Image = Image.create(1920, 1080, false, Image.FORMAT_RGBA8)
+				# TL (0,0): Bare Mount Left Profile (rider & reins hidden so dorsal mane & saddle pommel clearance are 100% unobstructed!)
+				if rider_c is Node3D:
+					(rider_c as Node3D).visible = false
+				mc.call("refresh_mounted_rider_and_reins")
+				anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
+				cam.global_transform = lock_tl["transform"] as Transform3D
+				cam.fov = float(lock_tl["fov"])
+				if backdrop != null:
+					backdrop.update_camera_framing(cam, float(lock_tl["dist"]), float(lock_tl["center_y"]), 145.0)
+				await process_frame
+				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 0, 0)
+
+				# TR (1,0): Bare Mount Front 3/4 (shows 9-tuft crown, left vs right cheek-shoulder ruff parting & deep brisket V-cape!)
+				anchor.rotation_degrees = Vector3(0.0, 152.0, 0.0)
+				cam.global_transform = lock_tr["transform"] as Transform3D
+				cam.fov = float(lock_tr["fov"])
+				if backdrop != null:
+					backdrop.update_camera_framing(cam, float(lock_tr["dist"]), float(lock_tr["center_y"]), 145.0)
+				await process_frame
+				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 1, 0)
+
+				# BL (0,1): Tight Close-Up Head, 9-Tuft Crown, Cheek/Shoulder Ruffs & Brisket Fur Macro (tracks vertical Neck_02 Y in jump_and_landing so 0% crown/brisket cropping!)
+				anchor.rotation_degrees = Vector3(0.0, 232.0 if is_jump_case else 214.0, 0.0)
+				var bl_xf: Transform3D = lock_bl["transform"] as Transform3D
+				var bl_cy: float = float(lock_bl["center_y"])
+				if is_jump_case:
+					var cur_neck_y: float = _bone_world_pos(mc, "Neck_02", Vector3(0.0, base_neck_y0, 0.0)).y
+					var dy_track: float = cur_neck_y - base_neck_y0
+					bl_xf.origin.y += dy_track
+					bl_cy += dy_track
+				cam.global_transform = bl_xf
+				cam.fov = float(lock_bl["fov"])
+				if backdrop != null:
+					backdrop.update_camera_framing(cam, float(lock_bl["dist"]), bl_cy, 145.0)
+				await process_frame
+				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 0, 1)
+
+				# BR (1,1): Full Combined Lion + Clothed Princess Rider + Live Reins Crown-to-Paw Framing
+				if rider_c is Node3D:
+					(rider_c as Node3D).visible = true
+				mc.call("refresh_mounted_rider_and_reins")
+				anchor.rotation_degrees = Vector3(0.0, 245.0, 0.0)
+				cam.global_transform = lock_br["transform"] as Transform3D
+				cam.fov = float(lock_br["fov"])
+				if backdrop != null:
+					backdrop.update_camera_framing(cam, float(lock_br["dist"]), float(lock_br["center_y"]), 145.0)
+				await process_frame
+				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 1, 1)
+
+				_draw_quad_dividers(quad_img)
+				quad_img.save_png(out_frames_dir.path_join("frame_%04d.png" % fi))
+
+			vp.queue_free()
+			await process_frame
+			var stem: String = abs_out_dir.path_join("%s_%s_quad_1080p60" % [mid, tag])
+			_save_filmstrip_16f(out_frames_dir, total_frames, stem + "_filmstrip_16f.png", float(lock_tl["ground_y_frac"]) * 0.5, float(lock_tl["crown_y_frac"]) * 0.5)
+			_encode_video_ffmpeg(out_frames_dir, stem + ".mp4")
+
+
+func _step_seated_rider_aero(mc: Node3D, dt: float) -> void:
+	if mc == null or not mc.has_method("get_rider_character"):
+		return
+	var rider_c: Node = mc.call("get_rider_character") as Node
+	if rider_c == null or not is_instance_valid(rider_c):
+		return
+	var r_aero: Variant = rider_c.get("aero")
+	if r_aero is Node and (r_aero as Node).has_method("step_aerodynamics"):
+		(r_aero as Node).call("step_aerodynamics", dt)
+	if rider_c.has_method("get_hair_physics_modifiers"):
+		var hmods: Array = rider_c.call("get_hair_physics_modifiers") as Array
+		for hm: Variant in hmods:
+			if hm is SkeletonModifier3D:
+				var sm_h: SkeletonModifier3D = hm as SkeletonModifier3D
+				if sm_h.active and sm_h.has_method("_step_hair_solver"):
+					sm_h.call("_step_hair_solver", dt)
 
 
 func _save_contact_sheet(panels: Array[Image], cols: int, rows: int, out_path: String) -> void:
@@ -1880,3 +2556,194 @@ func _save_contact_sheet(panels: Array[Image], cols: int, rows: int, out_path: S
 			src.convert(Image.FORMAT_RGBA8)
 		sheet.blit_rect(src, Rect2i(0, 0, src.get_width(), src.get_height()), Vector2i(dx, dy))
 	sheet.save_png(out_path)
+
+
+func _render_relief_test(abs_out_dir: String, brain_dir: String) -> void:
+	# --mode=textures_showcase --relief-test : mount_horse default coat at texture_relief 0.0 / 0.35 / 0.70 (cols), two yaws (rows).
+	# Isolates shader terminator grain / normal-map relief (0.0 = off) from baked-normal / AO banding.
+	if not ResourceLoader.exists(MOUNTS_UI_SCENE_PATH):
+		printerr("[render_relief_test] Missing %s" % MOUNTS_UI_SCENE_PATH)
+		return
+	var win: Window = get_root()
+	win.size = Vector2i(1920, 1080)
+	win.msaa_3d = Viewport.MSAA_4X
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var mc_packed: PackedScene = ResourceLoader.load(MOUNTS_UI_SCENE_PATH) as PackedScene
+	var mc_node: Node3D = mc_packed.instantiate() as Node3D
+	win.add_child(mc_node)
+	for _f: int in range(6):
+		await process_frame
+
+	var reliefs: Array[float] = [0.0, 0.35, 0.70]
+	var yaws: Array[float] = [236.0, 56.0]
+	var panels: Array[Image] = []
+	for yaw: float in yaws:
+		for relief: float in reliefs:
+			mc_node.call("select_domain", 0)
+			mc_node.call("select_mount_by_id", &"mount_horse")
+			mc_node.call("select_tab", 0)
+			if mc_node.has_method("select_mount_section"):
+				mc_node.call("select_mount_section", 1)
+			mc_node.call("set_rider_preview", false)
+			mc_node.call("set_camera_preset", "full")
+			mc_node.call("set_gait_mode", 0)
+			var cur_cfg: Variant = mc_node.get("_active_config")
+			if cur_cfg is Dictionary:
+				var d_cfg: Dictionary = cur_cfg as Dictionary
+				d_cfg["texture_relief"] = relief
+				d_cfg["pattern_style"] = 0
+				d_cfg["pattern_intensity"] = 0.0
+				if mc_node.has_method("_populate_active_content"):
+					mc_node.call("_populate_active_content")
+				if mc_node.has_method("_sync_ui_from_config"):
+					mc_node.call("_sync_ui_from_config")
+				if mc_node.has_method("_apply_mount_to_stage"):
+					mc_node.call("_apply_mount_to_stage", false)
+			_snap_mount_gait_immediate(_find_mount_character(mc_node), 0)
+			mc_node.call("set_turntable_yaw", yaw)
+			mc_node.call("apply_atmosphere_preset", "royal_rose_garden")
+			mc_node.call("snap_camera_immediate")
+			mc_node.call("hide_toast_immediate")
+			for _f: int in range(12):
+				await process_frame
+			var raw_img: Image = win.get_texture().get_image()
+			var scaled: Image = raw_img.duplicate() as Image
+			scaled.resize(960, 540, Image.INTERPOLATE_LANCZOS)
+			panels.append(scaled)
+	mc_node.queue_free()
+	await process_frame
+
+	var out_p: String = abs_out_dir.path_join("m3_horse_relief_test_0.00_0.35_0.70.png")
+	_save_contact_sheet(panels, 3, 2, out_p)
+	print("[render_relief_test] Saved %s" % out_p)
+	if not brain_dir.is_empty():
+		var bp: String = brain_dir.path_join("m3_horse_relief_test_0.00_0.35_0.70.png")
+		_save_contact_sheet(panels, 3, 2, bp)
+		print("[render_relief_test] Saved %s" % bp)
+
+
+func _render_textures_patterns_showcase(abs_out_dir: String, brain_dir: String) -> void:
+	if not ResourceLoader.exists(MOUNTS_UI_SCENE_PATH):
+		printerr("[render_textures_showcase] Missing %s" % MOUNTS_UI_SCENE_PATH)
+		return
+	var win: Window = get_root()
+	win.size = Vector2i(1920, 1080)
+	win.msaa_3d = Viewport.MSAA_4X
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+
+	var mc_packed: PackedScene = ResourceLoader.load(MOUNTS_UI_SCENE_PATH) as PackedScene
+	var mc_node: Node3D = mc_packed.instantiate() as Node3D
+	win.add_child(mc_node)
+	for _f: int in range(6):
+		await process_frame
+
+	var cases: Array[Dictionary] = [
+		{
+			"domain": 0, "id": &"mount_horse", "yaw": 236.0, "cam": "full", "gait": 0, "atmo": "royal_rose_garden",
+			"cfg": {
+				"surface_texture": 1, "texture_relief": 0.78, "pattern_style": 1, "pattern_intensity": 0.62, "pattern_scale": 1.05,
+				"body_primary": Color(0.56, 0.24, 0.14), "body_secondary": Color(0.88, 0.74, 0.58),
+				"muzzle_color": Color(0.24, 0.14, 0.12), "paw_tips_color": Color(0.95, 0.92, 0.86), "stocking_height": 0.52,
+				"body_trim": Color(0.38, 0.16, 0.10), "pattern_color": Color(0.94, 0.86, 0.74), "show_tack": true,
+			},
+		},
+		{
+			"domain": 0, "id": &"mount_unicorn", "yaw": 238.0, "cam": "full", "gait": 1, "atmo": "sakura_promenade",
+			"cfg": {
+				"surface_texture": 2, "texture_relief": 0.72, "pattern_style": 3, "pattern_intensity": 0.56, "pattern_scale": 1.10,
+				"body_primary": Color(0.95, 0.93, 0.98), "body_secondary": Color(0.99, 0.97, 1.0),
+				"muzzle_color": Color(0.96, 0.82, 0.88), "paw_tips_color": Color(0.72, 0.64, 0.94), "stocking_height": 0.45,
+				"body_trim": Color(0.84, 0.76, 0.96), "pattern_color": Color(0.78, 0.70, 0.96), "show_tack": true,
+			},
+		},
+		{
+			"domain": 0, "id": &"mount_lion", "yaw": 232.0, "cam": "full", "gait": 0, "atmo": "golden_sunset",
+			"cfg": {
+				"surface_texture": 2, "texture_relief": 0.85, "pattern_style": 7, "pattern_intensity": 0.52, "pattern_scale": 0.95,
+				"body_primary": Color(0.86, 0.54, 0.22), "body_secondary": Color(0.97, 0.91, 0.78),
+				"muzzle_color": Color(0.98, 0.93, 0.82), "paw_tips_color": Color(0.42, 0.22, 0.10), "stocking_height": 0.36,
+				"body_trim": Color(0.58, 0.30, 0.10), "pattern_color": Color(0.44, 0.22, 0.08), "show_tack": true,
+			},
+		},
+		{
+			"domain": 1, "id": &"mount_alicorn", "yaw": 222.0, "cam": "wingspan", "gait": 1, "atmo": "moonlit_courtyard",
+			"cfg": {
+				"surface_texture": 1, "wing_surface_texture": 3, "texture_relief": 0.76,
+				"pattern_style": 6, "pattern_intensity": 0.64, "pattern_scale": 1.0, "wing_pattern_enabled": true,
+				"body_primary": Color(0.92, 0.90, 0.98), "body_secondary": Color(0.98, 0.97, 1.0),
+				"muzzle_color": Color(0.86, 0.78, 0.95), "paw_tips_color": Color(0.96, 0.82, 0.42), "stocking_height": 0.48,
+				"wing_primary": Color(0.94, 0.92, 0.99), "wing_secondary": Color(0.62, 0.54, 0.94), "wing_tips": Color(0.98, 0.84, 0.44),
+				"pattern_color": Color(0.54, 0.42, 0.88), "show_tack": true,
+			},
+		},
+		{
+			"domain": 1, "id": &"mount_griffin", "yaw": 228.0, "cam": "wingspan", "gait": 0, "atmo": "meadowbrook_pavilion",
+			"cfg": {
+				"surface_texture": 2, "wing_surface_texture": 2, "texture_relief": 0.80,
+				"pattern_style": 4, "pattern_intensity": 0.58, "pattern_scale": 0.95, "wing_pattern_enabled": true,
+				"body_primary": Color(0.76, 0.48, 0.22), "body_secondary": Color(0.96, 0.92, 0.84),
+				"muzzle_color": Color(0.96, 0.92, 0.84), "paw_tips_color": Color(0.28, 0.16, 0.10), "stocking_height": 0.42,
+				"wing_primary": Color(0.82, 0.54, 0.24), "wing_secondary": Color(0.96, 0.92, 0.84), "wing_tips": Color(0.32, 0.18, 0.10),
+				"pattern_color": Color(0.97, 0.94, 0.88), "show_tack": true,
+			},
+		},
+		{
+			"domain": 1, "id": &"mount_dragon", "yaw": 226.0, "cam": "wingspan", "gait": 0, "atmo": "twilight_cinema",
+			"cfg": {
+				"surface_texture": 5, "wing_surface_texture": 4, "texture_relief": 0.92,
+				"pattern_style": 9, "pattern_intensity": 0.68, "pattern_scale": 1.08, "wing_pattern_enabled": true,
+				"body_primary": Color(0.18, 0.22, 0.34), "body_secondary": Color(0.86, 0.72, 0.44),
+				"muzzle_color": Color(0.28, 0.34, 0.50), "paw_tips_color": Color(0.92, 0.76, 0.34), "stocking_height": 0.40,
+				"wing_primary": Color(0.20, 0.24, 0.38), "wing_secondary": Color(0.66, 0.18, 0.28), "wing_tips": Color(0.96, 0.78, 0.34),
+				"pattern_color": Color(0.94, 0.76, 0.34), "show_tack": true,
+			},
+		},
+	]
+
+	var panels: Array[Image] = []
+	for ci: int in range(cases.size()):
+		var cs: Dictionary = cases[ci]
+		mc_node.call("select_domain", int(cs["domain"]))
+		mc_node.call("select_mount_by_id", cs["id"] as StringName)
+		mc_node.call("select_tab", 0)
+		if mc_node.has_method("select_mount_section"):
+			mc_node.call("select_mount_section", 1)
+		mc_node.call("set_rider_preview", false)
+		mc_node.call("set_camera_preset", String(cs["cam"]))
+		mc_node.call("set_gait_mode", int(cs["gait"]))
+		var cur_cfg: Variant = mc_node.get("_active_config")
+		if cur_cfg is Dictionary:
+			var d_cfg: Dictionary = cur_cfg as Dictionary
+			var ov: Dictionary = cs["cfg"] as Dictionary
+			for k: Variant in ov.keys():
+				d_cfg[k] = ov[k]
+			if mc_node.has_method("_populate_active_content"):
+				mc_node.call("_populate_active_content")
+			if mc_node.has_method("_sync_ui_from_config"):
+				mc_node.call("_sync_ui_from_config")
+			if mc_node.has_method("_apply_mount_to_stage"):
+				mc_node.call("_apply_mount_to_stage", false)
+		_snap_mount_gait_immediate(_find_mount_character(mc_node), int(cs["gait"]))
+		mc_node.call("set_turntable_yaw", float(cs["yaw"]))
+		mc_node.call("apply_atmosphere_preset", String(cs["atmo"]))
+		mc_node.call("snap_camera_immediate")
+		mc_node.call("hide_toast_immediate")
+		for _f: int in range(12):
+			await process_frame
+		var raw_img: Image = win.get_texture().get_image()
+		if ci == 0 and not brain_dir.is_empty():
+			raw_img.save_png(brain_dir.path_join("royal_stables_live_textures_patterns_ui.png"))
+		var scaled: Image = raw_img.duplicate() as Image
+		scaled.resize(960, 540, Image.INTERPOLATE_LANCZOS)
+		panels.append(scaled)
+
+	mc_node.queue_free()
+	await process_frame
+
+	var out_p: String = abs_out_dir.path_join("m3_textures_patterns_zones_showcase.png")
+	_save_contact_sheet(panels, 2, 3, out_p)
+	print("[render_textures_showcase] Saved %s" % out_p)
+	if not brain_dir.is_empty():
+		var bp: String = brain_dir.path_join("m3_textures_patterns_zones_showcase.png")
+		_save_contact_sheet(panels, 2, 3, bp)
+		print("[render_textures_showcase] Saved %s" % bp)

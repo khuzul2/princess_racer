@@ -76,6 +76,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Bake Canonical Linear UV Masks & Undergarment Atlases")
     parser.add_argument("--out-dir", required=True, help="Output masks directory")
     parser.add_argument("--resolution", type=int, default=2048, help="Square texture resolution")
+    parser.add_argument("--bake-string-bikini-only", action="store_true", help="Only bake 2048x1024 tex_under_string_bikini_rgba.png")
     return parser.parse_args(argv)
 
 
@@ -2216,6 +2217,109 @@ def bake_undergarment_atlases(body_tris, tops_path: str, bottoms_path: str, tile
     )
 
 
+def bake_string_bikini_atlas(body_tris, out_path: str, tile_res: int = 1024) -> dict:
+    """
+    Bake U1 Triangle String Bikini Set (2048x1024 linear RGBA: Tile 0 = Upper Bikini, Tile 1 = Lower Bikini)
+    onto Princess_Body's exact UV0_Body layout so all 42 BlendShapes deform 1:1 without touching the
+    existing 4096x2048 tex_under_tops_atlas.png / tex_under_bottoms_atlas.png!
+    """
+    valid, pos = rasterize_uv_positions(body_tris, tile_res)
+    px, py, pz = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
+    ax = np.abs(px)
+    ang = np.arctan2(py, px)
+    is_front = py >= 0.0
+    aa = 0.0014
+
+    armhole_x = np.where(
+        pz < 1.185,
+        0.142,
+        0.142 - 0.050 * np.clip((pz - 1.185) / 0.110, 0.0, 1.0),
+    )
+    in_torso = 1.0 - ss(armhole_x - aa, armhole_x + aa, ax)
+    in_lower = (1.0 - ss(0.215 - aa, 0.215 + aa, ax)) * (1.0 - ss(1.085, 1.105, pz))
+
+    def band(val, lo, hi):
+        return ss(lo - aa, lo + aa, val) * (1.0 - ss(hi - aa, hi + aa, val))
+
+    def seam_line(dist, half_w=0.0014):
+        return 1.0 - ss(half_w * 0.45, half_w, np.abs(dist))
+
+    atlas = np.zeros((tile_res, tile_res * 2, 4), dtype=np.uint8)
+
+    # --- Tile 0 (Left 1024x1024): Sliding Triangle String Bikini Top ---
+    z_base, z_apex = 1.136, 1.248
+    t_cup = np.clip((pz - z_base) / (z_apex - z_base), 0.0, 1.0)
+    cx_cup = 0.057 - 0.006 * t_cup
+    hw_cup = (0.044 * (1.0 - t_cup ** 0.90)) + 0.0042
+    d_cup_x = np.abs(ax - cx_cup)
+    cups = (
+        np.where(is_front, 1.0, 0.0)
+        * (1.0 - ss(hw_cup - aa, hw_cup + aa, d_cup_x))
+        * band(pz, z_base, z_apex)
+        * in_torso
+    )
+    # Contrast picot trim along triangle cup borders
+    cup_trim = np.maximum(
+        ss(hw_cup - 0.0058 - aa, hw_cup - 0.0058 + aa, d_cup_x),
+        1.0 - ss(z_base + 0.0055 - aa, z_base + 0.0055 + aa, pz),
+    ) * cups
+    # Thin sliding underbust tie string + center sternum ring/bow + back tie bow
+    ub_str = band(pz, 1.131, 1.139) * in_torso
+    front_knot = np.where(is_front, _bow_motif(px, pz - 1.136, 0.014, 0.009), 0.0) * in_torso
+    back_bow = np.where(~is_front, _bow_motif(px, pz - 1.135, 0.020, 0.012), 0.0) * in_torso
+    # Thin halter neck ties rising from cup apex (ax=0.051, z=1.248) over neck sides (ax=0.044, z=1.356)
+    t_halt = np.clip((pz - 1.245) / (1.358 - 1.245), 0.0, 1.0)
+    halt_x = 0.051 - 0.008 * t_halt
+    halter_front = (
+        band(pz, 1.244, 1.360)
+        * (1.0 - ss(0.0040 - aa, 0.0040 + aa, np.abs(ax - halt_x)))
+        * np.where(py >= -0.045, 1.0, 0.0)
+    )
+    nape_tie = np.where(~is_front, band(pz, 1.344, 1.354) * (1.0 - ss(0.048, 0.052, ax)), 0.0)
+    nape_bow = np.where(~is_front, _bow_motif(px, pz - 1.348, 0.018, 0.011), 0.0)
+
+    r_top = np.clip(np.maximum.reduce([cups, ub_str, front_knot, back_bow, halter_front, nape_tie, nape_bow]), 0.0, 1.0)
+    g_top = np.clip(np.maximum.reduce([cup_trim, ub_str * 0.92, front_knot, back_bow, halter_front * 0.92, nape_tie, nape_bow]), 0.0, 1.0)
+    gather_top = 0.14 * np.sin((ax - 0.055) * 320.0) * band(pz, z_base, z_base + 0.025) * cups
+    ink_top = np.maximum(seam_line(d_cup_x - (hw_cup - 0.0058), 0.0013), seam_line(pz - (z_base + 0.0055), 0.0013)) * cups
+    b_top = np.clip(0.5 + gather_top - 0.28 * ink_top, 0.0, 1.0)
+    atlas[:, :tile_res, :] = _finalize_tile(valid, r_top, g_top, b_top, r_top)
+
+    # --- Tile 1 (Right 1024x1024): Low-Rise Tie-Side Triangle String Bikini Bottom ---
+    waist_f = 0.896 - 0.008 * np.exp(-((ax / 0.046) ** 2))
+    waist_b = 0.902
+    waist_z = np.where(is_front, waist_f, waist_b)
+    z_crotch = 0.786
+    t_tri = np.clip((pz - z_crotch) / np.maximum(waist_z - z_crotch, 0.02), 0.0, 1.0)
+    hw_tri = np.where(is_front, 0.022 + 0.058 * (t_tri ** 0.88), 0.024 + 0.064 * (t_tri ** 0.95))
+    tri_panel = (
+        (1.0 - ss(hw_tri - aa, hw_tri + aa, ax))
+        * band(pz, z_crotch, waist_z)
+        * in_lower
+    )
+    core_bot = tri_panel
+    tri_trim = np.maximum(
+        ss(hw_tri - 0.0058 - aa, hw_tri - 0.0058 + aa, ax) * tri_panel,
+        band(pz, waist_z - 0.0058, waist_z) * tri_panel,
+    )
+    # Thin hip tie strings + cute side hip ribbon bows on left & right hips
+    str_z = 0.892 + 0.006 * (1.0 - np.sin(ang))
+    hip_strings = band(pz, str_z - 0.0042, str_z + 0.0042) * in_lower
+    side_bows = np.where(ax > 0.092, _bow_motif(py, pz - 0.896, 0.022, 0.014), 0.0) * in_lower
+
+    r_bot = np.clip(np.maximum.reduce([core_bot, hip_strings, side_bows]), 0.0, 1.0)
+    g_bot = np.clip(np.maximum.reduce([tri_trim, hip_strings * 0.95, side_bows]), 0.0, 1.0)
+    ink_bot = np.maximum(seam_line(ax - (hw_tri - 0.0058), 0.0013), seam_line(pz - (waist_z - 0.0058), 0.0013)) * tri_panel
+    b_bot = np.clip(0.5 - 0.28 * ink_bot, 0.0, 1.0)
+    atlas[:, tile_res:, :] = _finalize_tile(valid, r_bot, g_bot, b_bot, r_bot)
+
+    write_png_u8(out_path, atlas)
+    cov_top = int(np.sum(atlas[:, :tile_res, 3] > 32))
+    cov_bot = int(np.sum(atlas[:, tile_res:, 3] > 32))
+    print(f"[UV Bake] Wrote {out_path} ({tile_res * 2}x{tile_res}), top_px={cov_top}, bot_px={cov_bot}")
+    return {"path": out_path, "width": tile_res * 2, "height": tile_res, "top_px": cov_top, "bot_px": cov_bot}
+
+
 def main():
     args = parse_args()
     out_dir = os.path.abspath(args.out_dir)
@@ -2228,11 +2332,20 @@ def main():
     if not arm_obj or not body_obj or not face_obj:
         raise RuntimeError("base_princess_cage.blend missing PrincessArmature / Princess_Body / Princess_Face")
 
+    body_tris = extract_mesh_triangles(body_obj, uv_name="UV0_Body", mat_filter=None)
+    bikini_metrics = bake_string_bikini_atlas(
+        body_tris,
+        os.path.join(out_dir, "tex_under_string_bikini_rgba.png"),
+        tile_res=1024,
+    )
+    if args.bake_string_bikini_only:
+        print("[UV Bake] PASS (--bake-string-bikini-only).")
+        return
+
     # Pre-rasterize Face & Body UV positions once at target resolution (fast & deterministic!)
     face_tris = extract_mesh_triangles(face_obj, uv_name="UV0_Face", mat_filter={"mat_face"})
     face_valid, face_pos = rasterize_uv_positions(face_tris, res)
 
-    body_tris = extract_mesh_triangles(body_obj, uv_name="UV0_Body", mat_filter=None)
     body_valid, body_pos = rasterize_uv_positions(body_tris, res)
 
     sdf_metrics = bake_face_sdf(arm_obj, face_obj, face_valid, face_pos, res, os.path.join(out_dir, "tex_face_sdf.png"))

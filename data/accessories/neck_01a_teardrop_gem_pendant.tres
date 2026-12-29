@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_hqr7c"]
+
+[resource]
+script = ExtResource("1_hqr7c")
+id = &"neck_01a_teardrop_gem_pendant"
+display_name = "Royal Teardrop Gem Pendant"
+slot = 13
+sort_order = 10
+scene_path = "res://assets/characters/accessories/necklaces/neck_01a_teardrop_gem_pendant.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/neck_01a_teardrop_gem_pendant.png"
+socket_id = &"neck_pendant"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+wind_flutter_strength = 0.22
+default_palette = PackedColorArray(0.91764706, 0.76862746, 0.3764706, 1, 0.8156863, 0.10980392, 0.25882354, 1, 0.95686275, 0.98039216, 1, 1)

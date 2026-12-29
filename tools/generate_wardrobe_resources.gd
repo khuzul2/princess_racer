@@ -16,6 +16,8 @@ func _initialize() -> void:
 func _run() -> void:
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
 	var render_cards: bool = user_args.has("--render-cards")
+	var jewelry_only: bool = user_args.has("--jewelry-only")
+	var missing_only: bool = user_args.has("--missing-cards-only")
 
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(GARMENTS_OUT_DIR))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ACCESSORIES_OUT_DIR))
@@ -28,7 +30,18 @@ func _run() -> void:
 	print("[generate_wardrobe_resources] Generated %d GarmentData .tres resources." % all_items.size())
 
 	if render_cards and not all_items.is_empty():
-		await _render_all_3d_cards(all_items)
+		var to_render: Array[GarmentData] = []
+		if jewelry_only:
+			for gd_f: GarmentData in all_items:
+				if GarmentData.is_jewelry_slot(gd_f.slot):
+					to_render.append(gd_f)
+		elif missing_only:
+			for gd_m: GarmentData in all_items:
+				if not FileAccess.file_exists(ProjectSettings.globalize_path(gd_m.icon_path)):
+					to_render.append(gd_m)
+		else:
+			to_render = all_items
+		await _render_all_3d_cards(to_render)
 
 	quit(0)
 
@@ -81,7 +94,7 @@ func _process_manifest(manifest_path: String, out_dir: String) -> Array[GarmentD
 		gd.hat_brim_y = float(d.get("hat_brim_y", 0.065))
 		gd.use_matcap = bool(d.get("use_matcap", false))
 		gd.is_sheer = bool(d.get("is_sheer", false))
-		gd.pattern_id = clampi(int(d.get("pattern_id", 0)), 0, 5)
+		gd.pattern_id = clampi(int(d.get("pattern_id", 0)), 0, 9)
 		gd.fabric_class = _resolve_fabric_class(d, gd)
 		gd.layer_tier = clampi(int(d.get("layer_tier", _default_layer_tier(gd.slot))), 1, 5)
 		var raw_radii: Variant = d.get("skirt_shell_radii", [])
@@ -135,8 +148,8 @@ func _resolve_fabric_class(d: Dictionary, gd: GarmentData) -> GarmentData.Fabric
 	if gd.is_sheer or id_l.contains("veil") or id_l.contains("organza") or id_l.contains("lace"):
 		return GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE
 	match gd.slot:
-		GarmentData.GarmentSlot.CROWN, GarmentData.GarmentSlot.EARRINGS, GarmentData.GarmentSlot.BRACELETS, GarmentData.GarmentSlot.RINGS:
-			if id_l.contains("ribbon") or id_l.contains("silk") or id_l.contains("pearl"):
+		GarmentData.GarmentSlot.CROWN, GarmentData.GarmentSlot.EARRINGS, GarmentData.GarmentSlot.BRACELETS, GarmentData.GarmentSlot.RINGS, GarmentData.GarmentSlot.NECKLACE:
+			if id_l.contains("ribbon") or id_l.contains("silk") or id_l.contains("pearl") or id_l.contains("velvet"):
 				return GarmentData.FabricMaterialClass.ROYAL_BROCADE if not gd.use_matcap else GarmentData.FabricMaterialClass.FORGED_PLATE_METAL
 			return GarmentData.FabricMaterialClass.FORGED_PLATE_METAL
 		GarmentData.GarmentSlot.EYEWEAR:
@@ -182,6 +195,18 @@ func _render_all_3d_cards(items: Array[GarmentData]) -> void:
 			var err: Error = sticker_img.save_png(ProjectSettings.globalize_path(gd.icon_path))
 			if err == OK:
 				rendered += 1
+
+	# Ensure String Bikini (style 8) Base Layer 3D portrait cards exist in res://scenes/ui/art/cards/
+	var base_cards_dir: String = ProjectSettings.globalize_path("res://scenes/ui/art/cards")
+	DirAccess.make_dir_recursive_absolute(base_cards_dir)
+	var top8_abs: String = base_cards_dir.path_join("under_top_8.png")
+	if not FileAccess.file_exists(top8_abs):
+		var im_t8: Image = await baker.render_lingerie_portrait_card(true, 8)
+		im_t8.save_png(top8_abs)
+	var bot8_abs: String = base_cards_dir.path_join("under_bot_8.png")
+	if not FileAccess.file_exists(bot8_abs):
+		var im_b8: Image = await baker.render_lingerie_portrait_card(false, 8)
+		im_b8.save_png(bot8_abs)
 
 	baker.queue_free()
 	print("[generate_wardrobe_resources] Rendered %d 4x MSAA Transparent Boutique Anime Sticker cards to %s" % [rendered, CARDS_OUT_DIR])

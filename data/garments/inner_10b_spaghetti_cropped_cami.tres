@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_4ys8a"]
+
+[resource]
+script = ExtResource("1_4ys8a")
+id = &"inner_10b_spaghetti_cropped_cami"
+display_name = "Spaghetti-Strap Cropped Cami"
+sort_order = 130
+scene_path = "res://assets/characters/garments/layer1_inner/inner_10b_spaghetti_cropped_cami.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_10b_spaghetti_cropped_cami.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+is_sheer = true
+pattern_id = 2
+wind_flutter_strength = 0.22
+default_palette = PackedColorArray(0.9882353, 0.89411765, 0.9254902, 1, 1, 0.9764706, 0.9843137, 1, 0.9019608, 0.75686276, 0.3529412, 1)

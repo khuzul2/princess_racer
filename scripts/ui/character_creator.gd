@@ -23,6 +23,7 @@ const SLOT_SILHOUETTE_FILENAMES: Dictionary = {
 	"__BASE__": "icon_slot_base.png",
 	"EYEWEAR": "icon_slot_eyewear.png",
 	"EARRINGS": "icon_slot_earrings.png",
+	"NECKLACE": "icon_slot_necklace.png",
 	"BRACELETS": "icon_slot_bracelets.png",
 	"RINGS": "icon_slot_rings.png",
 }
@@ -55,20 +56,21 @@ const PERSONA_SECTIONS: Array[Dictionary] = [
 	{"name": "Hair & Makeup", "subs": ["Crown", "Bangs", "Back", "Makeup & Marks"]},
 ]
 
-# 14-Tile Visual Paperdoll Matrix (7x2): 13 modular garment/accessory slots + Base Undergarment layer
+# 15-Tile Visual Paperdoll Matrix (5x3): 14 modular garment/accessory slots + Base Undergarment layer
 const PAPERDOLL_SLOTS: Array[Dictionary] = [
 	{"short": "Coat", "title": "Coats & Mantles", "slot_key": "OUTER_COAT", "slot": GarmentData.GarmentSlot.OUTER_COAT, "cam": "full"},
 	{"short": "Corset", "title": "Corsets & Vests", "slot_key": "MID_TOP", "slot": GarmentData.GarmentSlot.MID_TOP, "cam": "upper"},
 	{"short": "Top", "title": "Inner Tops", "slot_key": "INNER_TOP", "slot": GarmentData.GarmentSlot.INNER_TOP, "cam": "upper"},
 	{"short": "Skirt", "title": "Skirts & Breeches", "slot_key": "BOTTOM", "slot": GarmentData.GarmentSlot.BOTTOM, "cam": "full"},
+	{"short": "Base", "title": "Base Layer & Lace", "slot_key": "__BASE__", "slot": -1, "cam": "full"},
 	{"short": "Legs", "title": "Legwear", "slot_key": "LEGWEAR", "slot": GarmentData.GarmentSlot.LEGWEAR, "cam": "full"},
 	{"short": "Boots", "title": "Boots & Heels", "slot_key": "SHOES", "slot": GarmentData.GarmentSlot.SHOES, "cam": "footwear"},
 	{"short": "Gloves", "title": "Gloves & Gauntlets", "slot_key": "GLOVES", "slot": GarmentData.GarmentSlot.GLOVES, "cam": "hands"},
-	{"short": "Crown", "title": "Royal Crowns & Tiaras", "slot_key": "CROWN", "slot": GarmentData.GarmentSlot.CROWN, "cam": "hat"},
 	{"short": "Hat", "title": "Hats & Headwear", "slot_key": "HAT", "slot": GarmentData.GarmentSlot.HAT, "cam": "hat"},
-	{"short": "Base", "title": "Base Layer & Lace", "slot_key": "__BASE__", "slot": -1, "cam": "full"},
+	{"short": "Crown", "title": "Royal Crowns & Tiaras", "slot_key": "CROWN", "slot": GarmentData.GarmentSlot.CROWN, "cam": "hat"},
 	{"short": "Glasses", "title": "Eyewear", "slot_key": "EYEWEAR", "slot": GarmentData.GarmentSlot.EYEWEAR, "cam": "face"},
 	{"short": "Ears", "title": "Earrings", "slot_key": "EARRINGS", "slot": GarmentData.GarmentSlot.EARRINGS, "cam": "face"},
+	{"short": "Neck", "title": "Necklaces & Chokers", "slot_key": "NECKLACE", "slot": GarmentData.GarmentSlot.NECKLACE, "cam": "upper"},
 	{"short": "Wrists", "title": "Bracelets & Cuffs", "slot_key": "BRACELETS", "slot": GarmentData.GarmentSlot.BRACELETS, "cam": "hands"},
 	{"short": "Rings", "title": "Royal Rings", "slot_key": "RINGS", "slot": GarmentData.GarmentSlot.RINGS, "cam": "hands"},
 ]
@@ -88,6 +90,7 @@ const ACCESSORY_SUB_SLOTS: Array[GarmentData.GarmentSlot] = [
 	GarmentData.GarmentSlot.CROWN,
 	GarmentData.GarmentSlot.EYEWEAR,
 	GarmentData.GarmentSlot.EARRINGS,
+	GarmentData.GarmentSlot.NECKLACE,
 	GarmentData.GarmentSlot.BRACELETS,
 	GarmentData.GarmentSlot.RINGS,
 ]
@@ -316,17 +319,21 @@ const FRECKLE_PATTERN_LABELS: PackedStringArray = ["None", "Light Bridge", "Medi
 const MOLE_LABELS: PackedStringArray = ["None", "Under L Eye", "Under R Eye", "Lower Lip", "Cheekbone", "Dual Royal"]
 
 const UNDER_TOP_STYLES: Array[Dictionary] = [
+	{"idx": -1, "label": "None"},
 	{"idx": 0, "label": "Ribbed Cami"}, {"idx": 1, "label": "Racerback"},
 	{"idx": 2, "label": "Corset Tank"}, {"idx": 3, "label": "Empire Slip"},
 	{"idx": 4, "label": "Lace Bralette"}, {"idx": 5, "label": "Cross-Strap"},
 	{"idx": 6, "label": "Bandeau Wrap"}, {"idx": 7, "label": "Halter Bustier"},
+	{"idx": 8, "label": "String Bikini"},
 ]
 
 const UNDER_BOTTOM_STYLES: Array[Dictionary] = [
+	{"idx": -1, "label": "None"},
 	{"idx": 0, "label": "Boyshorts"}, {"idx": 1, "label": "Lace Bloomers"},
 	{"idx": 2, "label": "Bike Shorts"}, {"idx": 3, "label": "Dolphin Shorts"},
 	{"idx": 4, "label": "Royal Bikini"}, {"idx": 5, "label": "Lace Hipster"},
 	{"idx": 6, "label": "Side-Tie"}, {"idx": 7, "label": "Culotte"},
+	{"idx": 8, "label": "String Bikini"},
 ]
 
 const UNDER_COLOR_PRESETS: Array[Dictionary] = [
@@ -527,6 +534,7 @@ var _tailor_key_lbls: Dictionary = {}
 var _tailor_val_lbls: Dictionary = {}
 
 var _mannequin_peek_active: bool = false
+var _base_show_outer_clothes: bool = false
 var _mannequin_peek_btn: Button = null
 var _stage_peek_btn: Button = null
 var _focused_body_param: String = ""
@@ -676,6 +684,10 @@ func _compute_garment_style_sig(gd: GarmentData) -> String:
 	var st: Dictionary = profile.get_item_style(gd.id)
 	var sc_idx: int = clampi(int(st.get("scale", 1)), 0, 2)
 	var spk: bool = profile.resolve_item_sparkle(gd.id)
+	var is_jewel: bool = GarmentData.is_jewelry_slot(gd.slot)
+	var def_jm: Vector3i = PrincessProfile.resolve_default_jewel_mats(gd)
+	var eff_jm: Vector3i = profile.resolve_effective_jewel_mats(gd.id, gd) if is_jewel else def_jm
+	var jm_is_def: bool = (not is_jewel) or (eff_jm == def_jm)
 	var pal_is_def: bool = (
 		pal.size() >= 3
 		and def_p.size() >= 3
@@ -683,12 +695,12 @@ func _compute_garment_style_sig(gd: GarmentData) -> String:
 		and _colors_close(pal[1], def_p[1])
 		and _colors_close(pal[2], def_p[2])
 	)
-	if pal_is_def and eff_fab == int(gd.fabric_class) and eff_pat == gd.pattern_id and sc_idx == 1 and not spk:
+	if pal_is_def and eff_fab == int(gd.fabric_class) and eff_pat == gd.pattern_id and sc_idx == 1 and (not spk) and jm_is_def:
 		return "DEFAULT"
 	var c0_s: String = pal[0].to_html(false) if pal.size() > 0 else "ffffff"
 	var c1_s: String = pal[1].to_html(false) if pal.size() > 1 else "ffffff"
 	var c2_s: String = pal[2].to_html(false) if pal.size() > 2 else "ffffff"
-	return "%s_%s_%s|%d|%d|%d|%d" % [c0_s, c1_s, c2_s, eff_fab, eff_pat, sc_idx, 1 if spk else 0]
+	return "%s_%s_%s|%d|%d|%d|%d|%d_%d_%d" % [c0_s, c1_s, c2_s, eff_fab, eff_pat, sc_idx, 1 if spk else 0, eff_jm.x, eff_jm.y, eff_jm.z]
 
 
 func _resolve_garment_card_tex(gd: GarmentData) -> Texture2D:
@@ -749,11 +761,13 @@ func _run_live_card_bake_loop(initial_gd: GarmentData) -> void:
 				add_child(_card_baker)
 			var pal: PackedColorArray = profile.get_item_palette(cur_gd.id, cur_gd.default_palette)
 			var st: Dictionary = profile.get_item_style(cur_gd.id)
+			var jm_eff: Vector3i = profile.resolve_effective_jewel_mats(cur_gd.id, cur_gd)
 			var st_ov: Dictionary = {
 				"fabric": profile.resolve_effective_fabric(cur_gd.id, cur_gd),
 				"pattern": profile.resolve_effective_pattern(cur_gd.id, cur_gd),
 				"scale": clampi(int(st.get("scale", 1)), 0, 2),
 				"sparkle": profile.resolve_item_sparkle(cur_gd.id),
+				"jewel_mats": [jm_eff.x, jm_eff.y, jm_eff.z],
 			}
 			var img: Image = await _card_baker.render_garment_sticker_image(cur_gd, pal, st_ov)
 			if not is_inside_tree():
@@ -849,6 +863,9 @@ func _update_h_offset() -> void:
 
 func _close_popovers() -> bool:
 	var closed: bool = false
+	if _studio_settings_panel != null and _studio_settings_panel.has_open_dropdown():
+		_studio_settings_panel.close_dropdown()
+		closed = true
 	for pop: PanelContainer in [_rand_popover, _reset_popover, _mood_popover]:
 		if pop != null and pop.visible:
 			pop.visible = false
@@ -886,6 +903,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			if not typing_text and not ke.ctrl_pressed and not ke.alt_pressed:
+				if ke.keycode == KEY_F8 and _stage_backdrop != null:
+					var mode_lbl: String = _stage_backdrop.cycle_backdrop_mode()
+					_apply_camera_transform()
+					_set_toast("Backdrop (F8): %s" % mode_lbl)
+					get_viewport().set_input_as_handled()
+					return
 				if ke.keycode == KEY_Q:
 					select_main_mode((_main_mode + 2) % 3)
 					get_viewport().set_input_as_handled()
@@ -1166,11 +1189,19 @@ func _sync_legacy_active_cat() -> void:
 		_active_sub = 0
 
 
+func _sync_base_lingerie_auto_peek() -> void:
+	if princess == null or not princess.has_method("set_base_lingerie_preview"):
+		return
+	var on_base_slot: bool = (_main_mode == 1 and _paperdoll_idx >= 0 and _paperdoll_idx < PAPERDOLL_SLOTS.size() and String(PAPERDOLL_SLOTS[_paperdoll_idx]["slot_key"]) == "__BASE__")
+	princess.set_base_lingerie_preview(on_base_slot and (not _base_show_outer_clothes))
+
+
 func select_main_mode(mode_idx: int) -> void:
 	_close_popovers()
 	_main_mode = clampi(mode_idx, 0, 2)
 	if (_main_mode != 0 or _persona_sec != 0) and _mannequin_peek_active:
 		set_mannequin_peek_enabled(false)
+	_sync_base_lingerie_auto_peek()
 	_sync_legacy_active_cat()
 	_refresh_mode_tabs()
 	if _persona_nav_wrap != null:
@@ -1192,6 +1223,7 @@ func select_persona_section(sec_idx: int, sub_idx: int = 0) -> void:
 	_persona_sec = clampi(sec_idx, 0, PERSONA_SECTIONS.size() - 1)
 	if _persona_sec != 0 and _mannequin_peek_active:
 		set_mannequin_peek_enabled(false)
+	_sync_base_lingerie_auto_peek()
 	var subs: Array = PERSONA_SECTIONS[_persona_sec]["subs"] as Array
 	_persona_sub = clampi(sub_idx, 0, maxi(0, subs.size() - 1))
 	_sync_legacy_active_cat()
@@ -1215,6 +1247,7 @@ func select_paperdoll_tile(tile_idx: int) -> void:
 	if _mannequin_peek_active:
 		set_mannequin_peek_enabled(false)
 	_paperdoll_idx = clampi(tile_idx, 0, PAPERDOLL_SLOTS.size() - 1)
+	_sync_base_lingerie_auto_peek()
 	_sync_legacy_active_cat()
 	_refresh_mode_tabs()
 	if _persona_nav_wrap != null:
@@ -1252,7 +1285,7 @@ func select_tab(tab_idx: int, sub_idx: int = 0) -> void:
 			select_persona_section(3, clampi(sub_idx, 0, 2))
 		6:
 			_under_sub = clampi(sub_idx, 0, 1)
-			select_paperdoll_tile(9)
+			select_paperdoll_tile(_find_paperdoll_idx_for_slot(-1))
 		7:
 			var w_slot: GarmentData.GarmentSlot = WARDROBE_SUB_SLOTS[clampi(sub_idx, 0, WARDROBE_SUB_SLOTS.size() - 1)]
 			select_paperdoll_tile(_find_paperdoll_idx_for_slot(int(w_slot)))
@@ -2422,6 +2455,8 @@ func set_studio_tab(tab_idx: int) -> void:
 
 func set_studio_drawer_open(open: bool, tab_idx: int = -1) -> void:
 	_close_popovers()
+	if not open and _studio_settings_panel != null:
+		_studio_settings_panel.close_dropdown()
 	if tab_idx >= 0:
 		set_studio_tab(tab_idx)
 	if _studio_drawer != null:
@@ -2840,6 +2875,8 @@ func _apply_atmosphere_state() -> void:
 			_atmo_hemi_sky,
 			_atmo_hemi_ground
 		)
+	if _stage_backdrop != null:
+		_stage_backdrop.update_live_sun_lighting(_atmo_sun_yaw, _atmo_sun_pitch, _atmo_sun_color, _atmo_shadow_color)
 
 
 func _set_ui_hidden(hidden: bool) -> void:
@@ -3089,9 +3126,9 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 		top_hb.add_child(qb)
 
-	# 2. 7x2 Visual Paperdoll Matrix (14 tiles with Golden Silhouette Icons for empty slots!)
+	# 2. 5x3 Visual Paperdoll Matrix (15 tiles with Golden Silhouette Icons for empty slots!)
 	var pd_grid: GridContainer = GridContainer.new()
-	pd_grid.columns = 7
+	pd_grid.columns = 5
 	pd_grid.add_theme_constant_override("h_separation", 5)
 	pd_grid.add_theme_constant_override("v_separation", 5)
 	_wardrobe_Host.add_child(pd_grid)
@@ -3103,11 +3140,14 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		var is_sel_tile: bool = (ti == _paperdoll_idx)
 		var is_base_tile: bool = (skey == "__BASE__")
 		var eq_id: StringName = &"" if is_base_tile else profile.get_equipped_item(skey)
-		var has_eq: bool = is_base_tile or (not eq_id.is_empty() and eq_id != &"none")
+		var has_eq: bool = (profile.under_top_style >= 0 or profile.under_bottom_style >= 0) if is_base_tile else (not eq_id.is_empty() and eq_id != &"none")
 		var thumb_tex: Texture2D = null
 		var tip_str: String = String(tmeta["title"])
 		if is_base_tile:
-			thumb_tex = _card_tex("under_top_%d.png" % clampi(profile.under_top_style, 0, 7))
+			if profile.under_top_style >= 0:
+				thumb_tex = _card_tex("under_top_%d.png" % clampi(profile.under_top_style, 0, 8))
+			elif profile.under_bottom_style >= 0:
+				thumb_tex = _card_tex("under_bot_%d.png" % clampi(profile.under_bottom_style, 0, 8))
 			tip_str = "Base Layer & Lace"
 		elif has_eq and wdb != null:
 			var gd_eq: GarmentData = wdb.call("get_garment", eq_id) as GarmentData
@@ -3314,6 +3354,14 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 
 	var equipped_id: StringName = equipped_gdata.id
 	var short_slot: String = String(active_meta.get("short", "Piece"))
+	if short_slot == "Ears":
+		short_slot = "Earrings"
+	elif short_slot == "Neck":
+		short_slot = "Necklace"
+	elif short_slot == "Wrists":
+		short_slot = "Bracelet"
+	elif short_slot == "Rings":
+		short_slot = "Ring"
 	if _restyle_paintbox_title_lbl != null:
 		_restyle_paintbox_title_lbl.text = "Style Your %s" % short_slot
 	if _restyle_paintbox_sub_lbl != null:
@@ -3334,8 +3382,10 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 			_set_toast("Reset %s to default look" % equipped_gdata.display_name)
 		)
 
+	var is_jewel_piece: bool = GarmentData.is_jewelry_slot(equipped_gdata.slot)
 	# Wire [ ✨ Magic Remix! ✨ ] footer button
 	if _restyle_paintbox_remix_btn != null:
+		_restyle_paintbox_remix_btn.text = "✦  Magic Jewel Remix!  ✦" if is_jewel_piece else "✦  Magic Remix!  ✦"
 		for conn_r: Dictionary in _restyle_paintbox_remix_btn.pressed.get_connections():
 			_restyle_paintbox_remix_btn.pressed.disconnect(conn_r["callable"] as Callable)
 		_restyle_paintbox_remix_btn.pressed.connect(func() -> void:
@@ -3371,6 +3421,10 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 			if _pickers.has("wpal_active_wheel"):
 				(_pickers["wpal_active_wheel"] as ColorPickerButton).color = new_pal[_active_wardrobe_color_channel]
 			_suppress_callbacks = false
+
+	if is_jewel_piece:
+		_populate_jewelry_restyle_box(active_skey, equipped_gdata, cur_pal, cur_sparkle, apply_piece_palette)
+		return
 
 	# -------------------------------------------------------------------------
 	# SECTION 1: 1. Magic Color Themes (6 3-Slice Color Pies + Main/Pattern/Trim + Match All)
@@ -3703,12 +3757,395 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 	fx_row.add_child(spk_btn)
 
 
+func _populate_jewelry_restyle_box(
+	active_skey: String,
+	equipped_gdata: GarmentData,
+	cur_pal: PackedColorArray,
+	cur_sparkle: bool,
+	apply_piece_palette: Callable
+) -> void:
+	var equipped_id: StringName = equipped_gdata.id
+	var slot_enum: GarmentData.GarmentSlot = equipped_gdata.slot
+	var eff_jmats: Vector3i = profile.resolve_effective_jewel_mats(equipped_id, equipped_gdata)
+	var jmats_arr: Array[int] = [eff_jmats.x, eff_jmats.y, eff_jmats.z]
+
+	# -------------------------------------------------------------------------
+	# SECTION 1: 1. Royal Jewel Themes (6 1-Tap Metal + Gemstone Sets!)
+	# -------------------------------------------------------------------------
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("1. Royal Jewel Themes", _font_sans, "Metal + Gem"))
+
+	var jpie_grid: GridContainer = GridContainer.new()
+	jpie_grid.columns = 6
+	jpie_grid.add_theme_constant_override("h_separation", 4)
+	jpie_grid.add_theme_constant_override("v_separation", 4)
+	_restyle_paintbox_vb.add_child(jpie_grid)
+
+	for jth: Dictionary in WardrobeRestyleWidgets.ROYAL_JEWEL_THEMES:
+		var jt_name: String = String(jth["name"])
+		var jt_short: String = String(jth["short"])
+		var jt_cols: Array = jth["colors"] as Array
+		var jt_mats: Array = jth["mats"] as Array
+		var jc0: Color = jt_cols[0] as Color
+		var jc1: Color = jt_cols[1] as Color
+		var jc2: Color = jt_cols[2] as Color
+		var jm0: int = int(jt_mats[0])
+		var jm1: int = int(jt_mats[1])
+		var jm2: int = int(jt_mats[2])
+		var is_jtheme_act: bool = (
+			_colors_close(jc0, cur_pal[0])
+			and _colors_close(jc1, cur_pal[1])
+			and _colors_close(jc2, cur_pal[2])
+			and eff_jmats == Vector3i(jm0, jm1, jm2)
+		)
+		var pie_cv: WardrobeRestyleWidgets.MagicThemePieCanvas = WardrobeRestyleWidgets.MagicThemePieCanvas.new()
+		pie_cv.c0 = jc0
+		pie_cv.c1 = jc1
+		pie_cv.c2 = jc2
+		pie_cv.is_active = is_jtheme_act
+		var on_jpie_tap: Callable = func() -> void:
+			_push_undo_snapshot()
+			var next_p: PackedColorArray = PackedColorArray([jc0, jc1, jc2])
+			profile.set_item_palette(equipped_id, next_p)
+			profile.set_slot_palette(active_skey, next_p)
+			profile.set_item_style_field(equipped_id, "jewel_mats", [jm0, jm1, jm2])
+			if princess != null:
+				princess.update_wardrobe_slot_palette(active_skey, next_p)
+				princess.update_wardrobe_slot_jewel_mats(active_skey, Vector3i(jm0, jm1, jm2), cur_sparkle)
+			_mark_dirty(true)
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+			_set_toast("%s -> %s" % [equipped_gdata.display_name, jt_name])
+		jpie_grid.add_child(WardrobeRestyleWidgets.make_labeled_visual_button(
+			pie_cv,
+			Vector2(38, 38),
+			jt_short,
+			is_jtheme_act,
+			_font_sans,
+			"Apply %s jewel & metal set" % jt_name,
+			on_jpie_tap
+		))
+
+	# -------------------------------------------------------------------------
+	# SECTION 2: 2. Jewel Part & Color ([ Metal | Main Gem | Accent ] + [ Match Jewels ])
+	# -------------------------------------------------------------------------
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("2. Jewel Part & Color", _font_sans))
+
+	var id_l_j: String = String(equipped_id).to_lower()
+	var z0_lbl: String = "Metal"
+	var z1_lbl: String = "Lens Tint" if slot_enum == GarmentData.GarmentSlot.EYEWEAR else "Main Gem"
+	var z2_lbl: String = "Accent"
+	if slot_enum == GarmentData.GarmentSlot.NECKLACE:
+		if id_l_j.contains("velvet_cameo"):
+			z0_lbl = "Ribbon"
+			z1_lbl = "Cameo"
+			z2_lbl = "Setting"
+		elif id_l_j.contains("triplestrand_pearl"):
+			z0_lbl = "Pearls"
+			z1_lbl = "Clasp Gem"
+			z2_lbl = "Setting"
+		elif id_l_j.contains("winged_heart"):
+			z0_lbl = "Collar"
+			z1_lbl = "Heart Gem"
+			z2_lbl = "Wings"
+		else:
+			z0_lbl = "Chain"
+			z1_lbl = "Main Gem"
+			z2_lbl = "Setting"
+	var ch_names: PackedStringArray = PackedStringArray([z0_lbl, z1_lbl, z2_lbl])
+	var ch_row: HBoxContainer = HBoxContainer.new()
+	ch_row.add_theme_constant_override("separation", 5)
+	_restyle_paintbox_vb.add_child(ch_row)
+
+	for ci: int in range(3):
+		var cap_ci: int = ci
+		var is_act: bool = (_active_wardrobe_color_channel == ci)
+		var pill_wrap: PanelContainer = PanelContainer.new()
+		pill_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pill_wrap.add_theme_stylebox_override(
+			"panel",
+			RoyalAtelierThemeBuilder.make_glass_box(
+				RoyalAtelierThemeBuilder.GLASS_PILL_ACT_BG if is_act else RoyalAtelierThemeBuilder.GLASS_PILL_IDLE_BG,
+				RoyalAtelierThemeBuilder.GLASS_PILL_ACT_BORDER if is_act else RoyalAtelierThemeBuilder.GLASS_CARD_BORDER,
+				1,
+				14,
+				6.0,
+				3.0
+			)
+		)
+		ch_row.add_child(pill_wrap)
+
+		var phb: HBoxContainer = HBoxContainer.new()
+		phb.add_theme_constant_override("separation", 4)
+		pill_wrap.add_child(phb)
+
+		var dot_panel: Panel = Panel.new()
+		dot_panel.custom_minimum_size = Vector2(15, 15)
+		dot_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var dot_st: StyleBoxFlat = RoyalAtelierThemeBuilder.make_glass_box(cur_pal[ci], Color(1, 1, 1, 0.72), 1, 8, 0.0, 0.0)
+		dot_panel.add_theme_stylebox_override("panel", dot_st)
+		_picker_core_styles["wpal_%d" % ci] = dot_st
+		phb.add_child(dot_panel)
+
+		var cpb: ColorPickerButton = ColorPickerButton.new()
+		cpb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cpb.flat = true
+		cpb.edit_alpha = false
+		cpb.color = cur_pal[ci]
+		cpb.modulate = Color(1, 1, 1, 0.01)
+		cpb.tooltip_text = "Pick any custom %s color" % ch_names[ci]
+		cpb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		cpb.popup_closed.connect(func() -> void:
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+		)
+		cpb.color_changed.connect(func(c: Color) -> void:
+			if _suppress_callbacks:
+				return
+			var p: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
+			p[cap_ci] = c
+			apply_piece_palette.call(p, false)
+		)
+		dot_panel.add_child(cpb)
+		_pickers["wpal_%d" % ci] = cpb
+
+		var ch_btn: Button = Button.new()
+		ch_btn.text = ch_names[ci]
+		ch_btn.flat = true
+		ch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ch_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if _font_sans != null:
+			ch_btn.add_theme_font_override("font", _font_sans)
+		ch_btn.add_theme_font_size_override("font_size", 11)
+		ch_btn.add_theme_color_override("font_color", COL_GOLD_TEXT if is_act else COL_IVORY_TEXT)
+		ch_btn.add_theme_color_override("font_hover_color", COL_GOLD_TEXT)
+		ch_btn.pressed.connect(func() -> void:
+			_active_wardrobe_color_channel = cap_ci
+			_populate_active_content()
+		)
+		phb.add_child(ch_btn)
+
+	var match_jw_btn: Button = Button.new()
+	match_jw_btn.text = "Match All"
+	match_jw_btn.custom_minimum_size = Vector2(0, 26)
+	match_jw_btn.tooltip_text = "Copy these metal & gem colors + finishes across all equipped jewelry!"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(match_jw_btn, false, _font_sans, 11, true)
+	match_jw_btn.pressed.connect(func() -> void:
+		_push_undo_snapshot()
+		var src_p: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
+		var src_jm: Array[int] = [eff_jmats.x, eff_jmats.y, eff_jmats.z]
+		for sk_j: String in GarmentData.SLOT_KEYS:
+			var sl_j: GarmentData.GarmentSlot = GarmentData.key_to_slot(sk_j)
+			if not GarmentData.is_jewelry_slot(sl_j):
+				continue
+			var eq_j_id: StringName = profile.get_equipped_item(sk_j)
+			if not eq_j_id.is_empty() and eq_j_id != &"none":
+				profile.set_item_palette(eq_j_id, src_p)
+				profile.set_slot_palette(sk_j, src_p)
+				profile.set_item_style_field(eq_j_id, "jewel_mats", src_jm)
+				if eq_j_id != equipped_id:
+					_live_card_cache.erase(eq_j_id)
+				if princess != null:
+					princess.update_wardrobe_slot_palette(sk_j, src_p)
+					princess.update_wardrobe_slot_jewel_mats(sk_j, eff_jmats, profile.resolve_item_sparkle(eq_j_id))
+		_mark_dirty(true)
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+		_set_toast("Matched all equipped jewelry to %s!" % equipped_gdata.display_name)
+	)
+	ch_row.add_child(match_jw_btn)
+
+	# Precious Metal & Gemstone Swatch Dots + Custom Wheel
+	var dot_flow: HFlowContainer = _make_dot_flow()
+	_restyle_paintbox_vb.add_child(dot_flow)
+	var act_col: Color = cur_pal[_active_wardrobe_color_channel]
+	for jsw: Dictionary in WardrobeRestyleWidgets.JEWEL_SWATCHES:
+		var jc_s: Color = jsw["color"] as Color
+		var jn_s: String = String(jsw["name"])
+		var is_jmatch: bool = _colors_close(jc_s, act_col)
+		var on_jdye: Callable = func() -> void:
+			_push_undo_snapshot()
+			var p: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
+			p[_active_wardrobe_color_channel] = jc_s
+			apply_piece_palette.call(p, true)
+		dot_flow.add_child(RoyalAtelierThemeBuilder.make_flat_color_dot(
+			jc_s,
+			jc_s,
+			false,
+			is_jmatch,
+			"%s (%s)" % [jn_s, ch_names[_active_wardrobe_color_channel]],
+			on_jdye,
+			28
+		))
+
+	var on_cust_jdye: Callable = func(c: Color) -> void:
+		if _suppress_callbacks:
+			return
+		var p: PackedColorArray = profile.get_item_palette(equipped_id, equipped_gdata.default_palette)
+		p[_active_wardrobe_color_channel] = c
+		apply_piece_palette.call(p, false)
+	var cust_jinfo: Dictionary = RoyalAtelierThemeBuilder.make_custom_color_dot(
+		act_col,
+		"Custom %s Color" % ch_names[_active_wardrobe_color_channel],
+		on_cust_jdye,
+		28
+	)
+	var jwheel_picker: ColorPickerButton = cust_jinfo["picker"] as ColorPickerButton
+	jwheel_picker.popup_closed.connect(func() -> void:
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+	)
+	dot_flow.add_child(cust_jinfo["wrap"] as Control)
+	_pickers["wpal_active_wheel"] = jwheel_picker
+
+	# -------------------------------------------------------------------------
+	# SECTION 3: 3. Material Finish (5 Tactile Jewel Orbs + Placement + Sparkle!)
+	# -------------------------------------------------------------------------
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	_restyle_paintbox_vb.add_child(RoyalAtelierThemeBuilder.make_section_header(
+		"3. Material Finish",
+		_font_sans,
+		"For: %s" % ch_names[_active_wardrobe_color_channel]
+	))
+
+	var forb_grid: GridContainer = GridContainer.new()
+	forb_grid.columns = 5
+	forb_grid.add_theme_constant_override("h_separation", 5)
+	forb_grid.add_theme_constant_override("v_separation", 4)
+	_restyle_paintbox_vb.add_child(forb_grid)
+
+	var act_fin_id: int = jmats_arr[_active_wardrobe_color_channel]
+	for jf: Dictionary in WardrobeRestyleWidgets.JEWEL_FINISH_OPTIONS:
+		var fin_id: int = int(jf["id"])
+		var fin_lbl: String = String(jf["label"])
+		var fin_short: String = String(jf["short"])
+		var is_fin_act: bool = (act_fin_id == fin_id)
+		var jorb_cv: WardrobeRestyleWidgets.JewelFinishOrbCanvas = WardrobeRestyleWidgets.JewelFinishOrbCanvas.new()
+		jorb_cv.finish_id = fin_id
+		jorb_cv.tint_col = act_col
+		jorb_cv.is_active = is_fin_act
+		var on_fin_tap: Callable = func() -> void:
+			_push_undo_snapshot()
+			profile.set_item_jewel_channel_mat(equipped_id, _active_wardrobe_color_channel, fin_id, equipped_gdata)
+			var upd_jm: Vector3i = profile.resolve_effective_jewel_mats(equipped_id, equipped_gdata)
+			if princess != null:
+				princess.update_wardrobe_slot_jewel_mats(active_skey, upd_jm, cur_sparkle)
+			_mark_dirty(true)
+			_request_live_card_bake(equipped_gdata)
+			_populate_active_content()
+			_set_toast("%s (%s) -> %s" % [equipped_gdata.display_name, ch_names[_active_wardrobe_color_channel], fin_lbl])
+		forb_grid.add_child(WardrobeRestyleWidgets.make_labeled_visual_button(
+			jorb_cv,
+			Vector2(42, 42),
+			fin_short,
+			is_fin_act,
+			_font_sans,
+			"%s finish on %s" % [fin_lbl, ch_names[_active_wardrobe_color_channel]],
+			on_fin_tap
+		))
+
+	# Inline Placement / Side Row + [ ✦ Sparkle ] Pill
+	var jfx_row: HBoxContainer = HBoxContainer.new()
+	jfx_row.add_theme_constant_override("separation", 5)
+	_restyle_paintbox_vb.add_child(jfx_row)
+
+	if GarmentData.is_bilateral_slot(slot_enum):
+		var cur_side_j: int = profile.earring_side if slot_enum == GarmentData.GarmentSlot.EARRINGS else (profile.bracelet_side if slot_enum == GarmentData.GarmentSlot.BRACELETS else profile.ring_hand)
+		var s_lbl: Label = Label.new()
+		s_lbl.text = "Side:"
+		_apply_sans(s_lbl, 11, COL_MUTED_TEXT)
+		jfx_row.add_child(s_lbl)
+		for sidx_j: int in range(3):
+			var cap_sj: int = sidx_j
+			var sb_j: Button = Button.new()
+			sb_j.text = "Pair" if sidx_j == 0 else ("Left" if sidx_j == 1 else "Right")
+			sb_j.custom_minimum_size = Vector2(46, 26)
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(sb_j, cur_side_j == sidx_j, _font_sans, 11)
+			sb_j.pressed.connect(func() -> void:
+				_push_undo_snapshot()
+				if slot_enum == GarmentData.GarmentSlot.EARRINGS:
+					profile.earring_side = cap_sj
+				elif slot_enum == GarmentData.GarmentSlot.BRACELETS:
+					profile.bracelet_side = cap_sj
+				else:
+					profile.ring_hand = cap_sj
+				_mark_dirty(true)
+				_apply_profile_to_princess(true)
+				_populate_active_content()
+			)
+			jfx_row.add_child(sb_j)
+	elif slot_enum == GarmentData.GarmentSlot.EYEWEAR:
+		for pair_e: Array in [["On Eyes", false], ["Perched", true]]:
+			var pv_e: bool = bool(pair_e[1])
+			var eb_j: Button = Button.new()
+			eb_j.text = String(pair_e[0])
+			eb_j.custom_minimum_size = Vector2(64, 26)
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(eb_j, profile.eyewear_perched == pv_e, _font_sans, 11)
+			eb_j.pressed.connect(func() -> void:
+				_push_undo_snapshot()
+				profile.eyewear_perched = pv_e
+				_mark_dirty(true)
+				_apply_profile_to_princess(false)
+				_populate_active_content()
+			)
+			jfx_row.add_child(eb_j)
+
+	var jspacer: Control = Control.new()
+	jspacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	jfx_row.add_child(jspacer)
+
+	var jspk_btn: Button = Button.new()
+	jspk_btn.text = "✦ Sparkle: ON" if cur_sparkle else "✦ Sparkle"
+	jspk_btn.custom_minimum_size = Vector2(106, 26)
+	jspk_btn.tooltip_text = "Add twinkling diamond starlight glints to this jewel!"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(jspk_btn, cur_sparkle, _font_sans, 11)
+	jspk_btn.pressed.connect(func() -> void:
+		_push_undo_snapshot()
+		var next_jspk: bool = not cur_sparkle
+		profile.set_item_style_field(equipped_id, "sparkle", next_jspk)
+		if princess != null:
+			princess.update_wardrobe_slot_jewel_mats(active_skey, eff_jmats, next_jspk)
+		_mark_dirty(true)
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+		_set_toast("✦ Jewel Sparkle %s!" % ("ON" if next_jspk else "OFF"))
+	)
+	jfx_row.add_child(jspk_btn)
+
+
 func _on_magic_remix_piece(active_skey: String, equipped_gdata: GarmentData) -> void:
 	if profile == null or equipped_gdata == null:
 		return
 	_push_undo_snapshot()
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.randomize()
+
+	if GarmentData.is_jewelry_slot(equipped_gdata.slot):
+		var jth: Dictionary = WardrobeRestyleWidgets.ROYAL_JEWEL_THEMES[
+			rng.randi_range(0, WardrobeRestyleWidgets.ROYAL_JEWEL_THEMES.size() - 1)
+		]
+		var jt_cols: Array = jth["colors"] as Array
+		var j_pal: PackedColorArray = PackedColorArray([
+			jt_cols[0] as Color,
+			jt_cols[1] as Color,
+			jt_cols[2] as Color,
+		])
+		var gem_fin: int = [1, 2, 3, 4][rng.randi_range(0, 3)]
+		var acc_fin: int = [0, 1, 2][rng.randi_range(0, 2)]
+		var j_spk: bool = (rng.randf() < 0.65)
+		profile.set_item_palette(equipped_gdata.id, j_pal)
+		profile.set_slot_palette(active_skey, j_pal)
+		profile.set_item_style(equipped_gdata.id, {
+			"sparkle": j_spk,
+			"jewel_mats": [0, gem_fin, acc_fin],
+		})
+		_mark_dirty(true)
+		_apply_profile_to_princess(false)
+		_request_live_card_bake(equipped_gdata)
+		_populate_active_content()
+		var fin_names: PackedStringArray = PackedStringArray(["Metal", "Gem", "Pearl", "Opal", "Enamel"])
+		_set_toast("✦ Magic Jewel Remix: %s + %s!" % [String(jth["name"]), fin_names[gem_fin]])
+		return
 
 	var mth: Dictionary = WardrobeRestyleWidgets.MAGIC_COLOR_THEMES[
 		rng.randi_range(0, WardrobeRestyleWidgets.MAGIC_COLOR_THEMES.size() - 1)
@@ -3748,6 +4185,7 @@ func _on_magic_remix_piece(active_skey: String, equipped_gdata: GarmentData) -> 
 
 
 func _build_wardrobe_base_undergarment_view() -> void:
+	_sync_base_lingerie_auto_peek()
 	var sub_hb: HBoxContainer = HBoxContainer.new()
 	sub_hb.add_theme_constant_override("separation", 6)
 	_wardrobe_Host.add_child(sub_hb)
@@ -3765,35 +4203,56 @@ func _build_wardrobe_base_undergarment_view() -> void:
 		)
 		sub_hb.add_child(ub)
 
+	var peek_outer_btn: Button = Button.new()
+	peek_outer_btn.text = "Outer: ON" if _base_show_outer_clothes else "Outer: Hidden"
+	peek_outer_btn.custom_minimum_size = Vector2(96, 28)
+	peek_outer_btn.tooltip_text = "Temporarily hide or show outer clothes while choosing Base Lingerie"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(peek_outer_btn, _base_show_outer_clothes, _font_sans, 11, not _base_show_outer_clothes)
+	peek_outer_btn.pressed.connect(func() -> void:
+		_base_show_outer_clothes = not _base_show_outer_clothes
+		_sync_base_lingerie_auto_peek()
+		_populate_active_content()
+		_sync_ui_from_profile()
+	)
+	sub_hb.add_child(peek_outer_btn)
+
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_wardrobe_Host.add_child(scroll)
 
-	var g: GridContainer = _make_card_grid(4)
+	var g: GridContainer = _make_card_grid(3)
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(g)
 
 	if _under_sub == 0:
 		for st: Dictionary in UNDER_TOP_STYLES:
 			var idx: int = int(st["idx"])
-			g.add_child(_make_portrait_card(String(st["label"]), "under_top_%d.png" % idx, "under_top", idx, func() -> void:
+			var png_top: String = "__NONE__" if idx < 0 else ("under_top_%d.png" % idx)
+			g.add_child(_make_portrait_card(String(st["label"]), png_top, "under_top", idx, func() -> void:
 				_push_undo_snapshot()
 				profile.under_top_style = idx
 				_mark_dirty(true)
-				_refresh_card_group("under_top", idx)
 				_apply_profile_to_princess(false)
+				_populate_active_content()
+				_sync_ui_from_profile()
 			))
 	else:
 		for st: Dictionary in UNDER_BOTTOM_STYLES:
 			var idx: int = int(st["idx"])
-			g.add_child(_make_portrait_card(String(st["label"]), "under_bot_%d.png" % idx, "under_bot", idx, func() -> void:
+			var png_bot: String = "__NONE__" if idx < 0 else ("under_bot_%d.png" % idx)
+			g.add_child(_make_portrait_card(String(st["label"]), png_bot, "under_bot", idx, func() -> void:
 				_push_undo_snapshot()
 				profile.under_bottom_style = idx
 				_mark_dirty(true)
-				_refresh_card_group("under_bot", idx)
 				_apply_profile_to_princess(false)
+				_populate_active_content()
+				_sync_ui_from_profile()
 			))
+
+	var edit_bot_colors: bool = (_under_sub == 1 and not profile.match_bottom_to_top)
+	var cur_prim_c: Color = profile.under_bottom_primary if edit_bot_colors else profile.under_top_primary
+	var cur_trim_c: Color = profile.under_bottom_trim if edit_bot_colors else profile.under_top_trim
 
 	_wardrobe_Host.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 	_wardrobe_Host.add_child(RoyalAtelierThemeBuilder.make_section_header("Base Fabric & Lace Colors", _font_sans))
@@ -3802,16 +4261,20 @@ func _build_wardrobe_base_undergarment_view() -> void:
 	for preset: Dictionary in UNDER_COLOR_PRESETS:
 		var pc_c: Color = preset["prim"] as Color
 		var tc_c: Color = preset["trim"] as Color
-		var is_sel: bool = _colors_close(pc_c, profile.under_top_primary) and _colors_close(tc_c, profile.under_top_trim)
+		var is_sel: bool = _colors_close(pc_c, cur_prim_c) and _colors_close(tc_c, cur_trim_c)
 		flow.add_child(RoyalAtelierThemeBuilder.make_flat_color_dot(
 			pc_c, tc_c, true, is_sel, String(preset["name"]),
 			func() -> void:
 				_push_undo_snapshot()
-				profile.under_top_primary = pc_c
-				profile.under_top_trim = tc_c
-				if profile.match_bottom_to_top:
+				if edit_bot_colors:
 					profile.under_bottom_primary = pc_c
 					profile.under_bottom_trim = tc_c
+				else:
+					profile.under_top_primary = pc_c
+					profile.under_top_trim = tc_c
+					if profile.match_bottom_to_top:
+						profile.under_bottom_primary = pc_c
+						profile.under_bottom_trim = tc_c
 				_mark_dirty(true)
 				_apply_profile_to_princess(false)
 				_populate_active_content()
@@ -3821,17 +4284,25 @@ func _build_wardrobe_base_undergarment_view() -> void:
 	var phb: HBoxContainer = HBoxContainer.new()
 	phb.add_theme_constant_override("separation", 10)
 	_wardrobe_Host.add_child(phb)
-	_add_inline_custom_dot(phb, "under_top_primary", "Fabric", profile.under_top_primary, func(c: Color) -> void:
-		profile.under_top_primary = c
-		if profile.match_bottom_to_top:
+	var prim_key: String = "under_bottom_primary" if edit_bot_colors else "under_top_primary"
+	var trim_key: String = "under_bottom_trim" if edit_bot_colors else "under_top_trim"
+	_add_inline_custom_dot(phb, prim_key, "Fabric", cur_prim_c, func(c: Color) -> void:
+		if edit_bot_colors:
 			profile.under_bottom_primary = c
+		else:
+			profile.under_top_primary = c
+			if profile.match_bottom_to_top:
+				profile.under_bottom_primary = c
 		_mark_dirty(true)
 		_apply_profile_to_princess(false)
 	)
-	_add_inline_custom_dot(phb, "under_top_trim", "Lace", profile.under_top_trim, func(c: Color) -> void:
-		profile.under_top_trim = c
-		if profile.match_bottom_to_top:
+	_add_inline_custom_dot(phb, trim_key, "Lace", cur_trim_c, func(c: Color) -> void:
+		if edit_bot_colors:
 			profile.under_bottom_trim = c
+		else:
+			profile.under_top_trim = c
+			if profile.match_bottom_to_top:
+				profile.under_bottom_trim = c
 		_mark_dirty(true)
 		_apply_profile_to_princess(false)
 	)
@@ -3845,6 +4316,8 @@ func _build_wardrobe_base_undergarment_view() -> void:
 				profile.under_bottom_trim = profile.under_top_trim
 			_mark_dirty(true)
 			_apply_profile_to_princess(false)
+			_populate_active_content()
+			_sync_ui_from_profile()
 	)
 	phb.add_child(_match_under_check)
 
@@ -4725,11 +5198,48 @@ func _build_persona_hair_and_makeup() -> void:
 			_mark_dirty(true)
 			_apply_profile_to_princess(false)
 		)
-		_add_inline_custom_dot(phb, "hair_trim_color", "Ribbon", profile.hair_trim_color, func(c: Color) -> void:
+		var trim_lbl: String = "Ribbon" if profile.hair_accent_mode == 0 else "Streaks"
+		_add_inline_custom_dot(phb, "hair_trim_color", trim_lbl, profile.hair_trim_color, func(c: Color) -> void:
 			profile.hair_trim_color = c
 			_mark_dirty(true)
 			_apply_profile_to_princess(false)
 		)
+
+		_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Accent Streaks", _font_sans, "Uses Ribbon / Streaks Tint"))
+		var streak_hb: HBoxContainer = HBoxContainer.new()
+		streak_hb.add_theme_constant_override("separation", 6)
+		_content_vb.add_child(streak_hb)
+		var streak_names: PackedStringArray = ["Off", "Ombre Tips", "Peekaboo", "Side Locks"]
+		var streak_btns: Array[Button] = []
+		for sm_i: int in range(streak_names.size()):
+			var cap_sm: int = sm_i
+			var s_btn: Button = Button.new()
+			s_btn.name = "StreakPill_%d" % sm_i
+			s_btn.focus_mode = Control.FOCUS_ALL
+			s_btn.text = streak_names[sm_i]
+			s_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			s_btn.custom_minimum_size = Vector2(0, 28)
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(s_btn, profile.hair_accent_mode == sm_i, _font_sans, 11)
+			s_btn.pressed.connect(func() -> void:
+				if profile.hair_accent_mode == cap_sm:
+					return
+				_push_undo_snapshot()
+				profile.hair_accent_mode = cap_sm
+				_mark_dirty(true)
+				_apply_profile_to_princess(false)
+				_populate_active_content()
+				_sync_ui_from_profile()
+				var rebuilt_btn: Button = _content_vb.find_child("StreakPill_%d" % cap_sm, true, false) as Button
+				if rebuilt_btn != null and rebuilt_btn.is_visible_in_tree():
+					rebuilt_btn.grab_focus()
+			)
+			streak_hb.add_child(s_btn)
+			streak_btns.append(s_btn)
+		for sb_i: int in range(streak_btns.size()):
+			var prev_sb: Button = streak_btns[(sb_i - 1 + streak_btns.size()) % streak_btns.size()]
+			var next_sb: Button = streak_btns[(sb_i + 1) % streak_btns.size()]
+			streak_btns[sb_i].focus_neighbor_left = streak_btns[sb_i].get_path_to(prev_sb)
+			streak_btns[sb_i].focus_neighbor_right = streak_btns[sb_i].get_path_to(next_sb)
 	else:
 		# Consolidated Makeup, Lip Tint, Freckles & Beauty Marks
 		_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Blush", _font_sans))
@@ -5198,6 +5708,8 @@ func _sync_ui_from_profile() -> void:
 		["hair_trim_color", profile.hair_trim_color],
 		["under_top_primary", profile.under_top_primary],
 		["under_top_trim", profile.under_top_trim],
+		["under_bottom_primary", profile.under_bottom_primary],
+		["under_bottom_trim", profile.under_bottom_trim],
 	]:
 		_set_picker_val(String(pair[0]), pair[1] as Color)
 
@@ -5345,17 +5857,28 @@ func _make_portrait_card(label_text: String, card_png: String, group_key: String
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(bg)
 
-	var portrait: TextureRect = TextureRect.new()
-	portrait.texture = _card_tex(card_png)
-	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
-	portrait.offset_left = 3.0
-	portrait.offset_top = 3.0
-	portrait.offset_right = -3.0
-	portrait.offset_bottom = -22.0
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wrap.add_child(portrait)
+	if card_png == "__NONE__":
+		var none_lbl: Label = Label.new()
+		none_lbl.text = "∅\nBare Skin"
+		none_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		none_lbl.offset_bottom = -20.0
+		none_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		none_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_apply_sans(none_lbl, 13, Color(0.95, 0.85, 0.62, 0.82))
+		none_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_child(none_lbl)
+	else:
+		var portrait: TextureRect = TextureRect.new()
+		portrait.texture = _card_tex(card_png)
+		portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
+		portrait.offset_left = 3.0
+		portrait.offset_top = 3.0
+		portrait.offset_right = -3.0
+		portrait.offset_bottom = -22.0
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_child(portrait)
 
 	var cap_bg: ColorRect = ColorRect.new()
 	cap_bg.color = Color(0.07, 0.04, 0.09, 0.80)
@@ -5860,9 +6383,13 @@ func _on_tone_pad_gui_input(event: InputEvent) -> void:
 				else:
 					_push_undo_snapshot()
 					_tone_pad_dragging = true
+					if princess != null and princess.has_method("set_live_sculpt_drag_active"):
+						princess.set_live_sculpt_drag_active(true)
 					_apply_tone_pad_local_pos(mb.position)
 			else:
 				_tone_pad_dragging = false
+				if princess != null and princess.has_method("set_live_sculpt_drag_active"):
+					princess.set_live_sculpt_drag_active(false)
 				_tone_pad_canvas.queue_redraw()
 			_tone_pad_canvas.accept_event()
 	elif event is InputEventMouseMotion:
@@ -6099,6 +6626,8 @@ func set_sculpt_3d_enabled(enabled: bool) -> void:
 	_sculpt_dragging_id = ""
 	_sculpt_hovered_id = ""
 	_body_drag_param_key = ""
+	if princess != null and princess.has_method("set_live_sculpt_drag_active"):
+		princess.set_live_sculpt_drag_active(false)
 	if _sculpt_toggle_btn != null:
 		_sculpt_toggle_btn.text = "Sculpt: ON" if _sculpt_3d_enabled else "Sculpt: OFF"
 		RoyalAtelierThemeBuilder.apply_glass_pill_button(_sculpt_toggle_btn, _sculpt_3d_enabled, _font_sans, 12, not _sculpt_3d_enabled)
@@ -6874,6 +7403,8 @@ func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 				if not _sculpt_dragging_id.is_empty():
 					_sculpt_dragging_id = ""
 					_body_drag_param_key = ""
+					if princess != null and princess.has_method("set_live_sculpt_drag_active"):
+						princess.set_live_sculpt_drag_active(false)
 					_sync_active_body_zone_highlight()
 					_refresh_body_readouts_and_tone_pad()
 					if _sculpt_overlay_canvas != null:
@@ -6892,6 +7423,8 @@ func _handle_sculpt_3d_input(event: InputEvent, left_edge: float) -> bool:
 					reset_single_body_param(b_pkey)
 					return true
 				_begin_body_handle_drag(hit_id, mb.position)
+				if princess != null and princess.has_method("set_live_sculpt_drag_active"):
+					princess.set_live_sculpt_drag_active(true)
 				return true
 
 			# Face & Eyes Cholesky Landmark Pins

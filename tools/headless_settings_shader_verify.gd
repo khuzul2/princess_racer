@@ -39,6 +39,15 @@ func _run_tests() -> void:
 	_assert_cond(is_equal_approx(float(gm.get("anime_halftone_scale")), 1.0), "Default anime_halftone_scale is 1.0", failures)
 	_assert_cond(int(gm.get("anime_outline_mode")) == GfxMgr.OutlineMode.IRO_TRACE, "Default OutlineMode is IRO_TRACE", failures)
 	_assert_cond(is_equal_approx(float(gm.get("anime_outline_strength")), 1.0), "Default outline strength is 1.0", failures)
+	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.NIKKI_DREAM, "Default OpticalProfile is NIKKI_DREAM (Option B)", failures)
+	_assert_cond(is_equal_approx(float(gm.get("soft_glow_strength")), 1.0), "Default soft_glow_strength is 1.0", failures)
+	_assert_cond(is_equal_approx(float(gm.get("atmospheric_haze_strength")), 1.0), "Default atmospheric_haze_strength is 1.0", failures)
+	_assert_cond(is_equal_approx(float(gm.get("dof_blur_strength")), 1.0), "Default dof_blur_strength is 1.0", failures)
+	_assert_cond(is_equal_approx(float(gm.get("dof_focus_distance_m")), 24.0), "Default dof_focus_distance_m is 24.0 m", failures)
+	_assert_cond(is_equal_approx(float(gm.get("dof_transition_span_m")), 165.0), "Default dof_transition_span_m is 165.0 m", failures)
+	_assert_cond(bool(gm.get("volumetric_clouds_enabled")) == true, "Default volumetric_clouds_enabled is true", failures)
+	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.LUSH_RIDGES_2X, "Default distant_forest_mode is LUSH_RIDGES_2X (Mode Q)", failures)
+	_assert_cond(int(gm.get("stage_backdrop_mode")) == GfxMgr.StageBackdropMode.DEPTH_PARALLAX_B1, "Default stage_backdrop_mode is DEPTH_PARALLAX_B1 (Option B1)", failures)
 
 	# 2. Verify Preset -> Custom transition & Cloth LOD distances
 	gm.call("set_cloth_lod_tier", GfxMgr.ClothLodTier.ULTRA_45M, false)
@@ -75,6 +84,17 @@ func _run_tests() -> void:
 	gm.call("set_vsync_and_fps", GfxMgr.VSyncOption.ADAPTIVE, 120, false)
 	gm.call("set_anime_halftone", GfxMgr.HalftoneMode.MANGA_HATCH, 0.72, false)
 	gm.call("set_anime_halftone_scale", 0.75, false)
+	gm.call("set_optical_profile", GfxMgr.OpticalProfile.SHINKAI_CINEMA, false)
+	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.SHINKAI_CINEMA, "set_optical_profile updated to SHINKAI_CINEMA", failures)
+	gm.call("set_soft_glow_strength", 1.24, false)
+	gm.call("set_atmospheric_haze_strength", 1.16, false)
+	gm.call("set_dof_blur_strength", 0.88, false)
+	gm.call("set_dof_focus_distance_m", 32.0, false)
+	gm.call("set_dof_transition_span_m", 195.0, false)
+	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.CUSTOM, "Tweaking optical slider flips OpticalProfile to CUSTOM", failures)
+	gm.call("set_volumetric_clouds_enabled", false, false)
+	gm.call("set_distant_forest_mode", GfxMgr.DistantForestMode.IMPOSTORS_1X, false)
+	gm.call("set_stage_backdrop_mode", GfxMgr.StageBackdropMode.HYBRID_3D_B2, false)
 	var save_err: Error = gm.call("save_settings", TEST_GFX_CFG) as Error
 	_assert_cond(save_err == OK, "save_settings(TEST_GFX_CFG) returned OK", failures)
 
@@ -93,6 +113,15 @@ func _run_tests() -> void:
 	_assert_cond(absf(float(gm.get("anime_halftone_scale")) - 0.75) < 0.005, "Restored anime_halftone_scale == 0.75", failures)
 	_assert_cond(int(gm.get("anime_outline_mode")) == GfxMgr.OutlineMode.DARK_GENGA, "Restored anime_outline_mode == DARK_GENGA", failures)
 	_assert_cond(absf(float(gm.get("anime_outline_strength")) - 1.25) < 0.005, "Restored anime_outline_strength == 1.25", failures)
+	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.CUSTOM, "Restored optical_profile == CUSTOM", failures)
+	_assert_cond(absf(float(gm.get("soft_glow_strength")) - 1.24) < 0.005, "Restored soft_glow_strength == 1.24", failures)
+	_assert_cond(absf(float(gm.get("atmospheric_haze_strength")) - 1.16) < 0.005, "Restored atmospheric_haze_strength == 1.16", failures)
+	_assert_cond(absf(float(gm.get("dof_blur_strength")) - 0.88) < 0.005, "Restored dof_blur_strength == 0.88", failures)
+	_assert_cond(absf(float(gm.get("dof_focus_distance_m")) - 32.0) < 0.05, "Restored dof_focus_distance_m == 32.0", failures)
+	_assert_cond(absf(float(gm.get("dof_transition_span_m")) - 195.0) < 0.05, "Restored dof_transition_span_m == 195.0", failures)
+	_assert_cond(bool(gm.get("volumetric_clouds_enabled")) == false, "Restored volumetric_clouds_enabled == false", failures)
+	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.IMPOSTORS_1X, "Restored distant_forest_mode == IMPOSTORS_1X", failures)
+	_assert_cond(int(gm.get("stage_backdrop_mode")) == GfxMgr.StageBackdropMode.HYBRID_3D_B2, "Restored stage_backdrop_mode == HYBRID_3D_B2", failures)
 
 	# 5. Verify SaveManager Gameplay & Controls round-trip
 	sm.set("flight_wind_assist", false)
@@ -154,6 +183,21 @@ func _run_tests() -> void:
 			_assert_cond(studio_sp != null, "%s has shared StudioGraphicsPanel (RoyalSettingsPanel)" % cfg_scene_path, failures)
 			inst.queue_free()
 			await process_frame
+
+	# 7. Verify In-Game Proving Grounds ESC Game Menu & Shared RoyalSettingsPanel overlay
+	var tg_hud: TrainingGroundHud = TrainingGroundHud.new()
+	get_root().add_child(tg_hud)
+	await process_frame
+	tg_hud.set_game_menu_open(true)
+	await process_frame
+	_assert_cond(tg_hud.is_game_menu_or_settings_open(), "TrainingGroundHud ESC Royal Game Menu opens cleanly", failures)
+	tg_hud.set_settings_open(true, 0)
+	await process_frame
+	var pg_sp: RoyalSettingsPanel = tg_hud.get("_settings_panel") as RoyalSettingsPanel
+	_assert_cond(pg_sp != null and pg_sp.visible, "TrainingGroundHud ESC menu opens shared RoyalSettingsPanel (Graphics tab)", failures)
+	tg_hud.set_settings_open(false)
+	tg_hud.queue_free()
+	await process_frame
 
 	# Clean up temp test files & restore clean runtime defaults
 	if FileAccess.file_exists(TEST_GFX_CFG):

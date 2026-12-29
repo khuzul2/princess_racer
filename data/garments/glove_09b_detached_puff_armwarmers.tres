@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_g7su3"]
+
+[resource]
+script = ExtResource("1_g7su3")
+id = &"glove_09b_detached_puff_armwarmers"
+display_name = "Detached Puff Arm-Warmers"
+slot = 5
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer5b_gloves/glove_09b_detached_puff_armwarmers.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/glove_09b_detached_puff_armwarmers.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 2
+is_sheer = true
+wind_flutter_strength = 0.35
+float_gravity_scale = 0.95
+default_palette = PackedColorArray(0.9882353, 0.89411765, 0.9254902, 1, 0.9098039, 0.2901961, 0.49803922, 1, 0.9019608, 0.75686276, 0.3529412, 1)

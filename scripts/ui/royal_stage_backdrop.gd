@@ -2,9 +2,19 @@ class_name RoyalStageBackdrop
 extends Node3D
 
 const STAGES_ART_DIR: String = "res://scenes/ui/art/stages"
+const BACKDROP_SHADER_PATH: String = "res://shaders/anime_stage_backdrop_parallax.gdshader"
+const TOON_UBER_SHADER_PATH: String = "res://shaders/anime_toon_uber.gdshader"
 const FLOOR_SHADER_PATH: String = "res://shaders/anime_stage_floor.gdshader"
 const WATER_SHADER_PATH: String = "res://shaders/anime_stage_water.gdshader"
 const CREASE_SHADER_PATH: String = "res://shaders/anime_screen_crease.gdshader"
+
+const BACKDROP_MODE_LABELS: Array[String] = [
+	"Classic 2D (Before)",
+	"Option B1 (2.5D Depth Parallax + Bokeh)",
+	"Option B2 (Hybrid Sculpted 3D Stage)",
+]
+
+static var global_backdrop_mode: int = 1
 
 const QUICK_MOOD_PRESETS: Array[Dictionary] = [
 	{"id": "royal_rose_garden", "pill": "Rose"},
@@ -226,6 +236,7 @@ const SHADOW_MOOD_SWATCHES: Array[Dictionary] = [
 var active_world_id: String = "royal_rose_garden"
 var active_world_index: int = 0
 var active_is_twilight: bool = false
+var backdrop_mode: int = 1
 
 var _backdrop_mesh: MeshInstance3D = null
 var _backdrop_mat: ShaderMaterial = null
@@ -239,6 +250,17 @@ var _pond_bob_nodes: Array[Node3D] = []
 var _pond_bob_base_y: PackedFloat32Array = PackedFloat32Array()
 var _pond_bob_phases: PackedFloat32Array = PackedFloat32Array()
 
+# Option B2: Sculpted 3D .glb Stage Perimeter Framing (lazy-built only when backdrop_mode == 2; zero primitives!)
+var _framing_3d_root: Node3D = null
+var _left_wing_root: Node3D = null
+var _right_wing_root: Node3D = null
+var _framing_theme_built: String = ""
+var _framing_toon_mats: Array[ShaderMaterial] = []
+var _framing_base_entries: Array[Dictionary] = []
+var _last_cam_h_offset: float = 0.0
+var _last_portrait_zoom_t: float = 0.0
+var _syncing_from_gm: bool = false
+
 var _beam_root: Node3D = null
 var _beam_nodes: Array[MeshInstance3D] = []
 var _beam_mats: Array[StandardMaterial3D] = []
@@ -247,6 +269,7 @@ var _particle_mat: StandardMaterial3D = null
 var _orb_tex: ImageTexture = null
 var _petal_tex: ImageTexture = null
 var _tex_cache: Dictionary = {}
+var _depth_tex_cache: Dictionary = {}
 
 var _floor_y: float = 0.0
 var _floor_center_xz: Vector2 = Vector2(0.0, -0.25)
@@ -254,6 +277,15 @@ var _pedestal_0: Vector3 = Vector3(0.0, 0.55, 0.80)
 var _pedestal_1: Vector3 = Vector3(-1.24, -1.25, 0.96)
 var _pedestal_2: Vector3 = Vector3(1.28, -1.42, 1.02)
 var _time_acc: float = 0.0
+var _last_cam_dist: float = 3.5
+var _last_yaw_deg: float = 180.0
+var _live_sun_yaw_deg: float = 68.0
+var _live_sun_pitch_deg: float = 28.0
+var _live_sun_color: Color = Color(1.0, 0.95, 0.86, 1.0)
+var _live_shadow_color: Color = Color(0.76, 0.60, 0.62, 1.0)
+var _live_sky_top: Color = Color(0.32, 0.58, 0.90, 1.0)
+var _live_sky_hor: Color = Color(0.99, 0.88, 0.82, 1.0)
+var _live_floor_tint: Color = Color(0.90, 0.85, 0.78, 1.0)
 
 
 static func get_preset_count() -> int:
@@ -302,6 +334,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time_acc += delta
+	if _backdrop_mat != null and backdrop_mode >= 1:
+		_backdrop_mat.set_shader_parameter("shimmer_time", _time_acc)
 	if _pond_props_root != null and _pond_props_root.visible:
 		for i: int in range(_pond_bob_nodes.size()):
 			var n: Node3D = _pond_bob_nodes[i]
@@ -310,16 +344,98 @@ func _process(delta: float) -> void:
 			n.rotation.y = ph + sin(_time_acc * 0.55 + ph) * 0.14
 
 
+func get_backdrop_mode() -> int:
+	return backdrop_mode
+
+
+func get_backdrop_mode_label() -> String:
+	return BACKDROP_MODE_LABELS[clampi(backdrop_mode, 0, BACKDROP_MODE_LABELS.size() - 1)]
+
+
+func set_backdrop_mode(mode: int, sync_to_gm: bool = true) -> void:
+	backdrop_mode = clampi(mode, 0, 2)
+	global_backdrop_mode = backdrop_mode
+	_ensure_built()
+	if _backdrop_mat != null:
+		_backdrop_mat.set_shader_parameter("backdrop_mode", backdrop_mode)
+		_backdrop_mat.set_shader_parameter("sky_mist_boost", 0.06 if backdrop_mode == 2 else 0.0)
+	_sync_framing_3d_visibility()
+	if sync_to_gm and not _syncing_from_gm:
+		var gm: Node = get_node_or_null("/root/GraphicsManager")
+		if gm != null and gm.has_method("set_stage_backdrop_mode") and int(gm.get("stage_backdrop_mode")) != backdrop_mode:
+			_syncing_from_gm = true
+			gm.call("set_stage_backdrop_mode", backdrop_mode)
+			_syncing_from_gm = false
+
+
+func cycle_backdrop_mode() -> String:
+	set_backdrop_mode((backdrop_mode + 1) % 3, true)
+	return get_backdrop_mode_label()
+
+
+func _on_graphics_settings_changed() -> void:
+	if _syncing_from_gm:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm == null:
+		return
+	var gm_mode: int = clampi(int(gm.get("stage_backdrop_mode")), 0, 2)
+	if gm_mode != backdrop_mode:
+		_syncing_from_gm = true
+		set_backdrop_mode(gm_mode, false)
+		_syncing_from_gm = false
+
+
+func update_live_sun_lighting(sun_yaw_deg: float, sun_pitch_deg: float, sun_col: Color, shadow_col: Color) -> void:
+	_live_sun_yaw_deg = sun_yaw_deg
+	_live_sun_pitch_deg = sun_pitch_deg
+	_live_sun_color = sun_col
+	_live_shadow_color = shadow_col
+	if _backdrop_mat != null:
+		# Map live Studio Sun Yaw (-180..180) and Elevation (-5..70) to screen-space sky glow anchor
+		var yaw_r: float = deg_to_rad(sun_yaw_deg)
+		var sun_u: float = clampf(0.50 + sin(yaw_r) * 0.42, 0.08, 0.92)
+		var sun_v: float = clampf(0.50 - clampf(sun_pitch_deg, -5.0, 70.0) / 70.0 * 0.42, 0.06, 0.54)
+		var wash_str: float = 0.30
+		if active_world_id == "sunset_terrace" or active_world_id == "twilight_cinema":
+			wash_str = 0.44
+		elif active_world_id == "golden_forest" or active_world_id == "celestial_eyrie":
+			wash_str = 0.36
+		elif active_world_id == "moonlit_pond":
+			wash_str = 0.32
+		elif active_world_id == "royal_atelier":
+			wash_str = 0.22
+		_backdrop_mat.set_shader_parameter("sun_screen_uv", Vector2(sun_u, sun_v))
+		_backdrop_mat.set_shader_parameter("sun_wash_color", sun_col)
+		_backdrop_mat.set_shader_parameter("shadow_tint_color", shadow_col)
+		_backdrop_mat.set_shader_parameter("sun_wash_strength", wash_str)
+	_sync_framing_3d_materials()
+
+
 func _ensure_built() -> void:
 	if _backdrop_mesh != null:
 		return
+	var gm_init: Node = get_node_or_null("/root/GraphicsManager")
+	if gm_init != null:
+		backdrop_mode = clampi(int(gm_init.get("stage_backdrop_mode")), 0, 2)
+		global_backdrop_mode = backdrop_mode
+		if gm_init.has_signal("graphics_settings_changed") and not gm_init.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
+			gm_init.connect("graphics_settings_changed", _on_graphics_settings_changed)
+	else:
+		backdrop_mode = clampi(global_backdrop_mode, 0, 2)
 
-	# 1. Camera-locked 16:9 Painted Vista Backdrop Quad
-	var bg_shader: Shader = Shader.new()
-	bg_shader.code = BACKDROP_SHADER_CODE
+	# 1. Camera-locked 16:9 Painted Vista Backdrop Quad (Depth-Mapped 2.5D Parallax + Circular Bokeh + Live Sun Wash)
+	var bg_shader: Shader = null
+	if ResourceLoader.exists(BACKDROP_SHADER_PATH):
+		bg_shader = ResourceLoader.load(BACKDROP_SHADER_PATH) as Shader
+	if bg_shader == null:
+		bg_shader = Shader.new()
+		bg_shader.code = BACKDROP_SHADER_CODE
 	_backdrop_mat = ShaderMaterial.new()
 	_backdrop_mat.shader = bg_shader
 	_backdrop_mat.render_priority = -5
+	_backdrop_mat.set_shader_parameter("backdrop_mode", backdrop_mode)
+	_backdrop_mat.set_shader_parameter("sky_mist_boost", 0.06 if backdrop_mode == 2 else 0.0)
 
 	var bg_quad: QuadMesh = QuadMesh.new()
 	bg_quad.size = Vector2(1.0, 1.0)
@@ -362,6 +478,20 @@ func _ensure_built() -> void:
 	_pond_props_root.visible = false
 	add_child(_pond_props_root)
 	_rebuild_pond_props()
+
+	# 6. Option B2 Sculpted 3D Stage Perimeter Framing container (lazy-populated only when backdrop_mode == 2)
+	_framing_3d_root = Node3D.new()
+	_framing_3d_root.name = "SculptedStageFraming3D"
+	_framing_3d_root.visible = (backdrop_mode == 2)
+	add_child(_framing_3d_root)
+	_left_wing_root = Node3D.new()
+	_left_wing_root.name = "LeftWingProps"
+	_framing_3d_root.add_child(_left_wing_root)
+	_right_wing_root = Node3D.new()
+	_right_wing_root.name = "RightWingProps"
+	_framing_3d_root.add_child(_right_wing_root)
+	if backdrop_mode == 2:
+		_rebuild_framing_3d_for_world()
 
 
 func _sync_floor_uniforms() -> void:
@@ -657,6 +787,236 @@ func _load_bg_texture(fname: String) -> Texture2D:
 	return tex
 
 
+func _load_depth_texture(bg_fname: String) -> Texture2D:
+	var depth_fname: String = bg_fname.get_basename() + "_depth.png"
+	if _depth_tex_cache.has(depth_fname):
+		return _depth_tex_cache[depth_fname] as Texture2D
+	var path: String = STAGES_ART_DIR.path_join(depth_fname)
+	var tex: Texture2D = ResourceLoader.load(path) as Texture2D if ResourceLoader.exists(path) else null
+	_depth_tex_cache[depth_fname] = tex
+	return tex
+
+
+func _get_framing_theme_id() -> String:
+	if active_world_id == "moonlit_pond":
+		return "water_pond"
+	if active_world_id == "royal_atelier":
+		return "indoor_atelier"
+	if active_world_id == "sakura_komorebi":
+		return "sakura_courtyard"
+	if active_world_id == "celestial_eyrie":
+		return "celestial_dock"
+	if active_world_id == "sunset_terrace" or active_world_id == "twilight_cinema":
+		return "sunset_terrace"
+	return "garden_terrace"
+
+
+func _sync_framing_3d_visibility() -> void:
+	if _framing_3d_root == null:
+		return
+	var want_3d: bool = (backdrop_mode == 2) and (_last_portrait_zoom_t <= 0.36)
+	_framing_3d_root.visible = want_3d
+	if backdrop_mode == 2:
+		if _framing_theme_built != _get_framing_theme_id() or _framing_base_entries.is_empty():
+			_rebuild_framing_3d_for_world()
+		_update_framing_3d_layout(_last_cam_dist, _last_yaw_deg)
+		_sync_framing_3d_materials()
+
+
+func _bind_framing_prop_to_anime_toon(root_node: Node, toon_sh: Shader, is_gold: bool, fallback_alb_path: String = "") -> void:
+	if root_node is MeshInstance3D:
+		var mi: MeshInstance3D = root_node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mi.mesh != null:
+			var is_sakura_crown_node: bool = mi.name.contains("SakuraBlossomCrown")
+			for s: int in range(mi.mesh.get_surface_count()):
+				var orig_mat: Material = mi.get_active_material(s)
+				var is_sakura_crown: bool = is_sakura_crown_node or (orig_mat != null and orig_mat.resource_name.contains("SakuraBlossomCrown"))
+				if is_sakura_crown:
+					mi.set_surface_override_material(s, TrackKitBuilder.get_sakura_blossom_crown_material())
+					continue
+				var alb_tex: Texture2D = null
+				var alb_col: Color = Color.WHITE
+				if orig_mat is BaseMaterial3D:
+					var bm: BaseMaterial3D = orig_mat as BaseMaterial3D
+					alb_tex = bm.albedo_texture
+					alb_col = bm.albedo_color
+				if alb_tex == null and not fallback_alb_path.is_empty() and ResourceLoader.exists(fallback_alb_path):
+					alb_tex = ResourceLoader.load(fallback_alb_path) as Texture2D
+				var sm: ShaderMaterial = ShaderMaterial.new()
+				sm.shader = toon_sh
+				if alb_tex != null:
+					sm.set_shader_parameter("albedo_tex", alb_tex)
+				# Store original material color in metadata so world tinting preserves natural flower/moss/stone hues
+				sm.set_meta("orig_col", alb_col)
+				sm.set_meta("is_gold", is_gold)
+				sm.set_shader_parameter("cel_threshold", -0.04)
+				sm.set_shader_parameter("cel_softness", 0.16)
+				sm.set_shader_parameter("shadow_depth", 0.52)
+				sm.set_shader_parameter("form_wrap_strength", 0.46)
+				sm.set_shader_parameter("hemi_strength", 0.44)
+				sm.set_shader_parameter("rim_intensity", 0.28)
+				sm.set_shader_parameter("backlight_rim_intensity", 0.34)
+				sm.set_shader_parameter("velvet_sheen", 0.16)
+				sm.set_shader_parameter("is_accent_gold", is_gold)
+				mi.set_surface_override_material(s, sm)
+				_framing_toon_mats.append(sm)
+	for ch: Node in root_node.get_children():
+		_bind_framing_prop_to_anime_toon(ch, toon_sh, is_gold, fallback_alb_path)
+
+
+func _rebuild_framing_3d_for_world() -> void:
+	if _framing_3d_root == null or _left_wing_root == null or _right_wing_root == null:
+		return
+	for wing: Node3D in [_left_wing_root, _right_wing_root]:
+		for ch: Node in wing.get_children():
+			wing.remove_child(ch)
+			ch.queue_free()
+	_framing_toon_mats.clear()
+	_framing_base_entries.clear()
+
+	var toon_sh: Shader = ResourceLoader.load(TOON_UBER_SHADER_PATH) as Shader if ResourceLoader.exists(TOON_UBER_SHADER_PATH) else null
+	if toon_sh == null:
+		return
+
+	var theme_id: String = _get_framing_theme_id()
+	_framing_theme_built = theme_id
+
+	# 100% solid watertight sculpted .glb kit assets bound to Creator anime_toon_uber.gdshader (zero primitives, zero alpha-card black triangles, biome-authentic!).
+	# Symmetric right & left wings: left wing automatically hides whenever left frosted-glass UI panel is open (cam.h_offset < -0.12) and appears in full-screen Hide photo mode!
+	var specs: Array[Dictionary] = []
+	if theme_id == "garden_terrace":
+		specs = [
+			{"side": "R", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(1.80, 0.0, -2.42), "rot": Vector3(0.0, -24.0, 0.0), "sc": Vector3(0.52, 0.52, 0.52), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(-1.80, 0.0, -2.42), "rot": Vector3(0.0, 24.0, 0.0), "sc": Vector3(0.52, 0.52, 0.52), "gold": false},
+		]
+	elif theme_id == "sakura_courtyard":
+		# Sculpted pink-blossom courtyard stone pedestal urn + grounded mossy garden boulder bank (100% solid watertight geometry, zero raw tree trunks on paving, zero alpha-card triangles!)
+		specs = [
+			{"side": "R", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(1.84, 0.0, -2.44), "rot": Vector3(0.0, -26.0, 0.0), "sc": Vector3(0.50, 0.50, 0.50), "gold": false},
+			{"side": "R", "glb": TrackKitBuilder.KIT_RIVER_BOULDERS_GLB, "pos": Vector3(2.38, -0.08, -2.86), "rot": Vector3(0.0, -138.0, 0.0), "sc": Vector3(0.36, 0.30, 0.36), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(-1.84, 0.0, -2.44), "rot": Vector3(0.0, 26.0, 0.0), "sc": Vector3(0.50, 0.50, 0.50), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_RIVER_BOULDERS_GLB, "pos": Vector3(-2.38, -0.08, -2.86), "rot": Vector3(0.0, 32.0, 0.0), "sc": Vector3(0.36, 0.30, 0.36), "gold": false},
+		]
+	elif theme_id == "celestial_dock":
+		specs = [
+			{"side": "R", "glb": TrackKitBuilder.KIT_COLONNADE_GLB, "pos": Vector3(2.26, 0.0, -2.75), "rot": Vector3(0.0, -22.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+			{"side": "R", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(1.76, 0.0, -2.28), "rot": Vector3(0.0, -24.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_COLONNADE_GLB, "pos": Vector3(-2.26, 0.0, -2.75), "rot": Vector3(0.0, 22.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(-1.76, 0.0, -2.28), "rot": Vector3(0.0, 24.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+		]
+	elif theme_id == "sunset_terrace":
+		specs = [
+			{"side": "R", "glb": TrackKitBuilder.KIT_COLONNADE_GLB, "pos": Vector3(2.28, 0.0, -2.78), "rot": Vector3(0.0, -20.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+			{"side": "R", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(1.76, 0.0, -2.28), "rot": Vector3(0.0, -22.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_COLONNADE_GLB, "pos": Vector3(-2.28, 0.0, -2.78), "rot": Vector3(0.0, 20.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(-1.76, 0.0, -2.28), "rot": Vector3(0.0, 22.0, 0.0), "sc": Vector3(0.46, 0.46, 0.46), "gold": false},
+		]
+	elif theme_id == "water_pond":
+		# Physically grounded mossy shoreline banks emerging half-submerged from reflective pond water (zero streetlamps on open water!)
+		specs = [
+			{"side": "R", "glb": TrackKitBuilder.KIT_RIVER_BOULDERS_GLB, "pos": Vector3(1.94, -0.18, -2.42), "rot": Vector3(0.0, -142.0, 0.0), "sc": Vector3(0.42, 0.36, 0.42), "gold": false},
+			{"side": "R", "glb": TrackKitBuilder.KIT_RIVER_BOULDERS_GLB, "pos": Vector3(2.34, -0.24, -2.92), "rot": Vector3(0.0, 44.0, 0.0), "sc": Vector3(0.32, 0.28, 0.32), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_RIVER_BOULDERS_GLB, "pos": Vector3(-1.94, -0.18, -2.42), "rot": Vector3(0.0, 26.0, 0.0), "sc": Vector3(0.42, 0.36, 0.42), "gold": false},
+			{"side": "L", "glb": TrackKitBuilder.KIT_RIVER_BOULDERS_GLB, "pos": Vector3(-2.34, -0.24, -2.92), "rot": Vector3(0.0, -44.0, 0.0), "sc": Vector3(0.32, 0.28, 0.32), "gold": false},
+		]
+	else:
+		# indoor_atelier: luminous gilded floral urns on outer wings only
+		specs = [
+			{"side": "R", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(1.82, 0.0, -2.46), "rot": Vector3(0.0, -24.0, 0.0), "sc": Vector3(0.50, 0.50, 0.50), "gold": true},
+			{"side": "L", "glb": TrackKitBuilder.KIT_FLOWER_URN_GLB, "pos": Vector3(-1.82, 0.0, -2.46), "rot": Vector3(0.0, 24.0, 0.0), "sc": Vector3(0.50, 0.50, 0.50), "gold": true},
+		]
+
+	for sp: Dictionary in specs:
+		var ps: PackedScene = TrackKitBuilder.load_cached_glb(String(sp["glb"]))
+		if ps == null:
+			continue
+		var inst: Node3D = ps.instantiate() as Node3D
+		if inst == null:
+			continue
+		inst.position = sp["pos"] as Vector3
+		inst.rotation_degrees = sp["rot"] as Vector3
+		inst.scale = sp["sc"] as Vector3
+		_bind_framing_prop_to_anime_toon(inst, toon_sh, bool(sp["gold"]), String(sp.get("alb", "")))
+		var wing_parent: Node3D = _right_wing_root if String(sp["side"]) == "R" else _left_wing_root
+		wing_parent.add_child(inst)
+		_framing_base_entries.append({
+			"node": inst,
+			"pos": sp["pos"] as Vector3,
+			"sc": sp["sc"] as Vector3,
+		})
+
+	_update_framing_3d_layout(_last_cam_dist, _last_yaw_deg)
+	_sync_framing_3d_materials()
+
+
+func _update_framing_3d_layout(cam_dist: float, turntable_yaw_deg: float) -> void:
+	if _framing_3d_root == null:
+		return
+	var hide_for_portrait: bool = (_last_portrait_zoom_t > 0.36)
+	_framing_3d_root.visible = (backdrop_mode == 2) and (not hide_for_portrait)
+	if not _framing_3d_root.visible:
+		return
+
+	# Never blotch behind the translucent left frosted-glass UI panel (shown automatically when UI is Hidden!)
+	if _left_wing_root != null:
+		_left_wing_root.visible = (_last_cam_h_offset >= -0.12)
+	if _right_wing_root != null:
+		_right_wing_root.visible = true
+
+	# Expand cleanly outward for Main Menu 3-hero stages, wide-wingspan Royal Stables flyers, and smoothly glide out of frame on portrait zoom
+	var min_sc: float = 1.44 if (_pedestal_1.z > 0.1) else maxf(1.0, _pedestal_0.z / 0.96)
+	var stage_sc: float = maxf(min_sc, cam_dist / 3.95)
+	var zoom_push_x: float = 1.0 + maxf(0.0, _last_portrait_zoom_t - 0.04) * 2.85
+	var prop_sc: float = 1.0 + (stage_sc - 1.0) * 0.40
+
+	_framing_3d_root.position = Vector3(_floor_center_xz.x, _floor_y, _floor_center_xz.y)
+	var yaw_rad: float = deg_to_rad(turntable_yaw_deg - 180.0)
+	_framing_3d_root.rotation_degrees = Vector3(0.0, -sin(yaw_rad) * 10.0, 0.0)
+
+	for ent: Dictionary in _framing_base_entries:
+		var n: Node3D = ent["node"] as Node3D
+		if n == null or not is_instance_valid(n):
+			continue
+		var bp: Vector3 = ent["pos"] as Vector3
+		var bs: Vector3 = ent["sc"] as Vector3
+		n.position = Vector3(bp.x * stage_sc * zoom_push_x, bp.y, bp.z * stage_sc)
+		n.scale = bs * prop_sc
+
+
+func _sync_framing_3d_materials() -> void:
+	if _framing_toon_mats.is_empty():
+		return
+	var night_or_dusk: bool = (active_world_id == "moonlit_pond" or active_world_id == "twilight_cinema")
+	var sunset_warm: bool = (active_world_id == "sunset_terrace")
+	# Warm pastel anime shadow fill so shaded prop faces stay luminous sRGB >= 0.45 and harmonize 1:1 with the Princess & painted vista!
+	var pastel_shd: Color = _live_shadow_color.lerp(Color(0.95, 0.92, 0.96, 1.0), 0.30 if night_or_dusk else 0.48)
+	var world_wash: Color = _live_floor_tint.lerp(Color(1.0, 0.99, 0.97, 1.0), 0.70).lerp(_live_sun_color, 0.25)
+	if sunset_warm:
+		world_wash = world_wash.lerp(Color(1.0, 0.86, 0.72, 1.0), 0.35)
+	elif active_world_id == "moonlit_pond":
+		world_wash = world_wash.lerp(Color(0.76, 0.86, 1.0, 1.0), 0.45)
+
+	for sm: ShaderMaterial in _framing_toon_mats:
+		if sm == null or not is_instance_valid(sm):
+			continue
+		var orig_c: Color = sm.get_meta("orig_col", Color.WHITE) as Color
+		var lifted_c: Color = Color(
+			clampf(orig_c.r * world_wash.r * (1.02 if night_or_dusk else 1.12), 0.18, 1.25),
+			clampf(orig_c.g * world_wash.g * (1.02 if night_or_dusk else 1.12), 0.18, 1.25),
+			clampf(orig_c.b * world_wash.b * (1.06 if night_or_dusk else 1.12), 0.20, 1.25),
+			1.0
+		)
+		sm.set_shader_parameter("base_tint", lifted_c)
+		sm.set_shader_parameter("shadow_color", pastel_shd)
+		sm.set_shader_parameter("shadow_depth", 0.62 if night_or_dusk else 0.48)
+		sm.set_shader_parameter("rim_color", _live_sun_color)
+		sm.set_shader_parameter("backlight_rim_color", _live_sun_color)
+		sm.set_shader_parameter("hemi_sky_color", _live_sky_top.lerp(Color.WHITE, 0.35))
+		sm.set_shader_parameter("hemi_ground_color", _live_floor_tint.lerp(Color.WHITE, 0.25))
+		sm.set_shader_parameter("theatrical_twilight_mode", active_is_twilight)
+
+
 func attach_screen_crease_pass(cam: Camera3D) -> void:
 	if cam == null:
 		return
@@ -696,16 +1056,26 @@ func apply_world(world_id: String, world_env: WorldEnvironment, key_light: Direc
 	active_world_id = String(p["id"])
 	active_is_twilight = bool(p.get("is_twilight_cinema", false))
 
-	# 1. Backdrop Texture / Fallback Sky Gradient
-	var bg_tex: Texture2D = _load_bg_texture(String(p["bg"]))
+	# 1. Backdrop Texture, Relative Depth Map & Fallback Sky Gradient
+	var bg_fname: String = String(p["bg"])
+	var bg_tex: Texture2D = _load_bg_texture(bg_fname)
+	var depth_tex: Texture2D = _load_depth_texture(bg_fname)
 	var bg_bright: float = float(p.get("bg_brightness", 0.72 if bool(p["is_water"]) else 0.68))
+	_live_sky_top = p["sky_top"] as Color
+	_live_sky_hor = p["sky_hor"] as Color
+	_live_floor_tint = p["floor_tint"] as Color
 	if _backdrop_mat != null:
+		_backdrop_mat.set_shader_parameter("backdrop_mode", backdrop_mode)
 		_backdrop_mat.set_shader_parameter("has_tex", bg_tex != null)
 		if bg_tex != null:
 			_backdrop_mat.set_shader_parameter("bg_tex", bg_tex)
+		_backdrop_mat.set_shader_parameter("has_depth", depth_tex != null)
+		if depth_tex != null:
+			_backdrop_mat.set_shader_parameter("depth_tex", depth_tex)
 		_backdrop_mat.set_shader_parameter("fallback_top", p["sky_top"] as Color)
 		_backdrop_mat.set_shader_parameter("fallback_hor", p["sky_hor"] as Color)
 		_backdrop_mat.set_shader_parameter("brightness", bg_bright)
+		_backdrop_mat.set_shader_parameter("sky_mist_boost", 0.06 if backdrop_mode == 2 else 0.0)
 
 	# 2. 3D Floor Shader vs Real-Time Moonlit Water Shader + Floating Pond Props
 	var is_water: bool = bool(p["is_water"])
@@ -795,6 +1165,10 @@ func apply_world(world_id: String, world_env: WorldEnvironment, key_light: Direc
 		if key_light != null and subject.has_method("set_sun_direction"):
 			subject.call("set_sun_direction", -key_light.global_transform.basis.z)
 
+	# 5. Sync live sun atmospheric wash + Option B2 sculpted 3D perimeter props
+	update_live_sun_lighting(float(p["yaw"]), float(p["pitch"]), sun_col, shadow_col)
+	_sync_framing_3d_visibility()
+
 	return p
 
 
@@ -822,24 +1196,47 @@ func update_camera_framing(cam: Camera3D, cam_dist: float, focus_y: float, turnt
 	_backdrop_mesh.global_basis = cam.global_basis
 	_backdrop_mesh.scale = Vector3(w_exact * 1.02, h_exact * 1.02, 1.0)
 
-	# Gentle 0.18x 2.5D parallax shift clamped inside the 1.14x overscan margin + macro softness on close-up
+	_last_cam_dist = cam_dist
+	_last_yaw_deg = turntable_yaw_deg
+	_last_cam_h_offset = cam.h_offset
+
+	# Gentle 2.5D parallax shift clamped inside overscan margin + depth-driven circular bokeh DoF
 	if _backdrop_mat != null:
 		var yaw_rad: float = deg_to_rad(turntable_yaw_deg - 180.0)
 		var par_x: float = clampf(sin(yaw_rad) * 0.048, -0.055, 0.055)
 		var par_y: float = clampf((focus_y - 0.94) * -0.045, -0.050, 0.050)
-		var zoom_t: float = clampf((1.25 - cam_dist) / 0.75, 0.0, 1.0)
-		_backdrop_mat.set_shader_parameter("uv_scale", lerpf(0.88, 0.80, zoom_t))
-		_backdrop_mat.set_shader_parameter("uv_offset", Vector2(par_x, par_y))
-		_backdrop_mat.set_shader_parameter("macro_blur", zoom_t * 0.95)
+		var legacy_zoom_t: float = clampf((1.25 - cam_dist) / 0.75, 0.0, 1.0)
+		var gm_b: Node = get_node_or_null("/root/GraphicsManager")
+		var gm_dof: float = clampf(float(gm_b.get("dof_blur_strength")), 0.0, 2.0) if gm_b != null else 1.0
+		var opt_dof_b: float = gm_dof * 0.24
 
-	# Keep seamless radial-feathered stage floor proportional to camera distance on wide-wingspan flyers (zero change for cam_dist <= 5.4m!)
-	var floor_sc: float = maxf(1.0, cam_dist / 5.2)
+		# Calibrated portrait bokeh zoom factor across both Royal Persona (0.7..3.6 m) and Royal Stables (2.3..7.5 m)
+		var ref_far: float = 4.9 if (_pedestal_0.z > 1.35) else 2.85
+		var ref_near: float = 2.4 if (_pedestal_0.z > 1.35) else 1.15
+		var portrait_zoom_t: float = clampf((ref_far - cam_dist) / maxf(0.5, ref_far - ref_near), 0.0, 1.0)
+		_last_portrait_zoom_t = portrait_zoom_t
+
+		var eff_scale: float = lerpf(0.88, 0.80, legacy_zoom_t) if backdrop_mode == 0 else lerpf(0.86, 0.79, portrait_zoom_t)
+		var eff_bokeh: float = clampf(lerpf(0.28, 1.00, portrait_zoom_t) * clampf(0.65 + gm_dof * 0.35, 0.15, 1.35), 0.0, 1.12)
+
+		_backdrop_mat.set_shader_parameter("backdrop_mode", backdrop_mode)
+		_backdrop_mat.set_shader_parameter("uv_scale", eff_scale)
+		_backdrop_mat.set_shader_parameter("uv_offset", Vector2(par_x, par_y))
+		_backdrop_mat.set_shader_parameter("macro_blur", clampf(legacy_zoom_t * 0.85 + opt_dof_b, 0.0, 1.0))
+		_backdrop_mat.set_shader_parameter("parallax_vec", Vector2(sin(yaw_rad), clampf((focus_y - 0.94) * -0.85, -1.0, 1.0)))
+		_backdrop_mat.set_shader_parameter("bokeh_strength", eff_bokeh)
+
+	# Keep seamless radial-feathered stage floor proportional to camera distance on wide-wingspan flyers (and Option B2 arc!)
+	var min_floor_sc: float = 1.18 if (backdrop_mode == 2) else 1.0
+	var floor_sc: float = maxf(min_floor_sc, cam_dist / 5.2)
 	if _floor_mesh != null:
 		_floor_mesh.scale = Vector3(floor_sc, 1.0, floor_sc)
 	for sm: ShaderMaterial in [_floor_mat, _water_mat]:
 		if sm != null:
 			sm.set_shader_parameter("feather_inner_radius", 1.85 * floor_sc)
 			sm.set_shader_parameter("feather_outer_radius", 3.55 * floor_sc)
+
+	_update_framing_3d_layout(cam_dist, turntable_yaw_deg)
 
 	if _crease_mat != null:
 		_crease_mat.set_shader_parameter("max_subject_depth", maxf(6.8, cam_dist + 3.4))

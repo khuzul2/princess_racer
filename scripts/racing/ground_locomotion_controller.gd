@@ -1,0 +1,343 @@
+class_name GroundLocomotionController
+extends LocomotionController
+
+# Jolt Physics 4-ray slope-aligned Ground Division locomotion with 3-Tier Drift-Gallop
+# (Azure -> Rose-Magenta -> Sovereign Gold), species signature bursts, and Nimble Double-Vault.
+
+const DRIFT_TIER_1_SEC: float = 0.62
+const DRIFT_TIER_2_SEC: float = 1.40
+const DRIFT_TIER_3_SEC: float = 2.28
+const GRAVITY_MPS2: float = 19.5
+
+var _forward_speed: float = 0.0
+var _heading_yaw: float = 0.0
+var _boost_bonus_mps: float = 0.0
+var _boost_timer: float = 0.0
+var _signature_timer: float = 0.0
+var _signature_cooldown: float = 0.0
+
+var _is_drifting: bool = false
+var _drift_dir: float = 0.0 # -1.0 = right turn, +1.0 = left turn in +Y yaw
+var _drift_charge_sec: float = 0.0
+var _drift_tier: int = 0
+
+var _jumps_used: int = 0
+var _was_on_floor: bool = true
+var _landing_compress: float = 0.0
+
+var _is_road_surface: bool = true
+var _is_shallow_water: bool = false
+
+var _visual_pitch: float = 0.0
+var _visual_bank: float = 0.0
+var _visual_drift_yaw: float = 0.0
+var _last_turn_rate: float = 0.0
+
+
+func setup_controller(racer: CharacterBody3D, profile: MountHandlingProfile) -> void:
+	super.setup_controller(racer, profile)
+	if _racer != null:
+		_heading_yaw = _racer.global_rotation.y
+
+
+func reset_state() -> void:
+	_forward_speed = 0.0
+	_boost_bonus_mps = 0.0
+	_boost_timer = 0.0
+	_signature_timer = 0.0
+	_signature_cooldown = 0.0
+	_is_drifting = false
+	_drift_dir = 0.0
+	_drift_charge_sec = 0.0
+	_drift_tier = 0
+	_jumps_used = 0
+	_landing_compress = 0.0
+	_visual_pitch = 0.0
+	_visual_bank = 0.0
+	_visual_drift_yaw = 0.0
+	if _racer != null:
+		_heading_yaw = _racer.global_rotation.y
+		_racer.velocity = Vector3.ZERO
+
+
+func apply_external_boost(bonus_mps: float, duration_sec: float) -> void:
+	_boost_bonus_mps = maxf(_boost_bonus_mps, bonus_mps)
+	_boost_timer = maxf(_boost_timer, duration_sec)
+	_forward_speed = maxf(_forward_speed, (_profile.top_speed_mps if _profile != null else 18.0) * 0.88 + bonus_mps * 0.6)
+
+
+func apply_jump_ramp_impulse(up_mps: float, forward_bonus_mps: float) -> void:
+	if _racer == null:
+		return
+	_racer.velocity.y = maxf(_racer.velocity.y, up_mps)
+	apply_external_boost(forward_bonus_mps, 1.35)
+	jump_or_wingbeat_triggered.emit(false)
+
+
+func set_surface_type(is_road_surface: bool, is_shallow_water: bool) -> void:
+	super.set_surface_type(is_road_surface, is_shallow_water)
+	_is_road_surface = is_road_surface
+	_is_shallow_water = is_shallow_water
+
+
+func sync_heading_from_racer() -> void:
+	if _racer != null:
+		_heading_yaw = _racer.global_rotation.y
+
+
+func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float, _ceiling_strength: float, delta: float) -> void:
+	if _racer == null or radial_strength <= 0.001:
+		return
+	var desired_yaw: float = atan2(-inward_dir_ws.x, -inward_dir_ws.z)
+	var turn_k: float = clampf(delta * (1.8 + radial_strength * 4.2), 0.0, 1.0)
+	_heading_yaw = lerp_angle(_heading_yaw, desired_yaw, turn_k)
+	_racer.global_rotation.y = _heading_yaw
+	# Gently trim speed when pressed hard against forested perimeter ridge
+	if radial_strength > 0.55 and _forward_speed > 10.5:
+		_forward_speed = move_toward(_forward_speed, 10.5, 16.0 * delta)
+	var fwd_in: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
+	_racer.velocity.x = lerpf(_racer.velocity.x, fwd_in.x * maxf(_forward_speed, 6.0), turn_k)
+	_racer.velocity.z = lerpf(_racer.velocity.z, fwd_in.z * maxf(_forward_speed, 6.0), turn_k)
+
+
+func can_dismount_now() -> bool:
+	return _racer != null and _racer.is_on_floor() and absf(_forward_speed) < 5.5
+
+
+func get_forward_speed_mps() -> float:
+	return _forward_speed
+
+
+func get_max_reference_speed_mps() -> float:
+	return _profile.top_speed_mps if _profile != null else 19.2
+
+
+func physics_step(delta: float, input_state: Dictionary) -> void:
+	if _racer == null or _profile == null:
+		return
+
+	var move_vec: Vector2 = input_state.get("move", Vector2.ZERO) as Vector2
+	var steer_in: float = clampf(-move_vec.x, -1.0, 1.0) # +1 = steer left (+yaw), -1 = steer right (-yaw)
+	var throttle_in: float = clampf(-move_vec.y, -1.0, 1.0) # +1 = forward, -1 = reverse/brake
+	var auto_gallop: bool = bool(input_state.get("auto_gallop", false))
+	if auto_gallop and throttle_in > -0.15:
+		throttle_in = maxf(throttle_in, 0.92)
+	if bool(input_state.get("mouse_steers_mount", false)) and absf(steer_in) < 0.08 and not _is_drifting and (_forward_speed > 1.2 or throttle_in > 0.15):
+		var cam_yaw: float = float(input_state.get("camera_yaw_rad", _heading_yaw))
+		var yaw_err: float = angle_difference(_heading_yaw, cam_yaw)
+		steer_in = clampf(yaw_err * 1.45, -0.78, 0.78)
+
+	var jump_just_pressed: bool = bool(input_state.get("jump_just_pressed", false))
+	var jump_held: bool = bool(input_state.get("jump_held", false))
+	var brake_held: bool = bool(input_state.get("brake_held", false))
+	var sig_just_pressed: bool = bool(input_state.get("signature_just_pressed", false))
+
+	# Cooldowns & boost decay
+	if _boost_timer > 0.0:
+		_boost_timer = maxf(0.0, _boost_timer - delta)
+		if _boost_timer <= 0.0:
+			_boost_bonus_mps = move_toward(_boost_bonus_mps, 0.0, 14.0 * delta)
+	else:
+		_boost_bonus_mps = move_toward(_boost_bonus_mps, 0.0, 14.0 * delta)
+
+	if _signature_timer > 0.0:
+		_signature_timer = maxf(0.0, _signature_timer - delta)
+	if _signature_cooldown > 0.0:
+		_signature_cooldown = maxf(0.0, _signature_cooldown - delta)
+
+	if sig_just_pressed and _signature_cooldown <= 0.0:
+		_signature_cooldown = _profile.signature_cooldown_sec
+		_signature_timer = 1.25
+		apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
+		signature_burst_triggered.emit(_profile.mount_id)
+
+	var grounded: bool = _racer.is_on_floor()
+	if grounded and not _was_on_floor:
+		_jumps_used = 0
+		_landing_compress = 1.0
+	elif grounded:
+		_jumps_used = 0
+	_was_on_floor = grounded
+	_landing_compress = move_toward(_landing_compress, 0.0, delta * 4.8)
+
+	# Surface top-speed cap
+	var surf_mult: float = 1.0
+	if not _is_road_surface and _boost_timer <= 0.05:
+		surf_mult = _profile.offroad_speed_mult
+	if _is_shallow_water and _boost_timer <= 0.05:
+		surf_mult = minf(surf_mult, 0.91)
+	var eff_top_speed: float = _profile.top_speed_mps * surf_mult + _boost_bonus_mps
+	var eff_accel: float = _profile.accel_mps2 * _profile.tune_accel_surge
+
+	# Throttle & braking
+	if brake_held:
+		_forward_speed = move_toward(_forward_speed, 0.0, _profile.brake_decel_mps2 * delta)
+	elif throttle_in > 0.05:
+		var target_spd: float = eff_top_speed * throttle_in
+		if _forward_speed > target_spd and _boost_timer > 0.0:
+			_forward_speed = move_toward(_forward_speed, target_spd, _profile.coast_decel_mps2 * 0.45 * delta)
+		else:
+			_forward_speed = move_toward(_forward_speed, target_spd, eff_accel * delta)
+	elif throttle_in < -0.10:
+		if _forward_speed > 0.5:
+			_forward_speed = move_toward(_forward_speed, 0.0, _profile.brake_decel_mps2 * delta)
+		else:
+			_forward_speed = move_toward(_forward_speed, -_profile.reverse_speed_mps * absf(throttle_in), eff_accel * 0.65 * delta)
+	else:
+		_forward_speed = move_toward(_forward_speed, 0.0, _profile.coast_decel_mps2 * delta)
+
+	# Jump & Pony Nimble Double-Vault
+	if jump_just_pressed:
+		if grounded:
+			_racer.velocity.y = _profile.jump_impulse_mps
+			_jumps_used = 1
+			grounded = false
+			jump_or_wingbeat_triggered.emit(false)
+		elif _jumps_used < _profile.max_jumps:
+			_racer.velocity.y = _profile.jump_impulse_mps * 0.92
+			_jumps_used += 1
+			jump_or_wingbeat_triggered.emit(true)
+
+	# 3-Tier Drift-Gallop state machine (hold Jump/Drift while turning at >= 7.0 m/s on ground)
+	var can_sustain_drift: bool = grounded and jump_held and _forward_speed >= 6.8
+	if not _is_drifting:
+		if can_sustain_drift and absf(steer_in) > 0.28 and _forward_speed >= 7.8:
+			_is_drifting = true
+			_drift_dir = signf(steer_in)
+			_drift_charge_sec = 0.0
+			_drift_tier = 0
+	else:
+		if not jump_held or _forward_speed < 5.5:
+			# Release accumulated drift boost!
+			if _drift_tier > 0:
+				var tier_bonuses: PackedFloat32Array = PackedFloat32Array([0.0, 4.4, 7.0, 9.8])
+				var tier_durs: PackedFloat32Array = PackedFloat32Array([0.0, 0.85, 1.30, 1.85])
+				var b_mps: float = tier_bonuses[clampi(_drift_tier, 0, 3)] * _profile.tune_accel_surge
+				var b_dur: float = tier_durs[clampi(_drift_tier, 0, 3)]
+				apply_external_boost(b_mps, b_dur)
+				drift_boost_released.emit(_drift_tier, b_mps)
+			_is_drifting = false
+			_drift_dir = 0.0
+			_drift_charge_sec = 0.0
+			_drift_tier = 0
+		elif grounded:
+			# Counter-steering modulates radius; steering into the drift charges boost faster!
+			var into_turn: float = clampf(steer_in * _drift_dir, -0.6, 1.0)
+			var charge_gain: float = (0.78 + 0.52 * maxf(0.0, into_turn)) * _profile.drift_charge_rate
+			_drift_charge_sec += delta * charge_gain
+			if _drift_charge_sec >= DRIFT_TIER_3_SEC:
+				_drift_tier = 3
+			elif _drift_charge_sec >= DRIFT_TIER_2_SEC:
+				_drift_tier = 2
+			elif _drift_charge_sec >= DRIFT_TIER_1_SEC:
+				_drift_tier = 1
+
+	# Responsive speed-shaped steering & drift counter-steer
+	var spd_norm: float = clampf(absf(_forward_speed) / maxf(1.0, _profile.top_speed_mps), 0.0, 1.2)
+	var turn_scale: float = lerpf(1.12, _profile.high_speed_turn_scale, clampf(spd_norm, 0.0, 1.0))
+	var eff_turn_rate: float = _profile.base_turn_rate_rad_s * turn_scale * _profile.tune_turn_authority
+	var yaw_delta_rate: float = 0.0
+
+	if _is_drifting:
+		# Base locked drift arc + player fine-tune inside/wide line control
+		var drift_steer: float = _drift_dir * 0.78 + steer_in * 0.44
+		yaw_delta_rate = drift_steer * eff_turn_rate * _profile.drift_turn_bonus_mult
+	else:
+		# Allow gentle turn-in-place pivoting in paddock even at very low trot/walk speeds!
+		var low_spd_gate: float = clampf(0.38 + absf(_forward_speed) * 0.35, 0.38, 1.0)
+		if absf(_forward_speed) < 0.25 and absf(steer_in) > 0.12:
+			low_spd_gate = 0.62
+		var rev_sign: float = -1.0 if _forward_speed < -0.25 else 1.0
+		yaw_delta_rate = steer_in * eff_turn_rate * low_spd_gate * rev_sign
+
+	if not grounded:
+		yaw_delta_rate *= 0.62
+
+	_heading_yaw = wrapf(_heading_yaw + yaw_delta_rate * delta, -PI, PI)
+	_last_turn_rate = yaw_delta_rate
+	_racer.global_rotation.y = _heading_yaw
+
+	# Velocity integration with lateral drift slip vs grip
+	var fwd_dir: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
+	var desired_planar: Vector3 = fwd_dir * _forward_speed
+	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var grip_k: float = clampf(_profile.drift_grip * _profile.tune_drift_grip, 0.35, 0.98) if _is_drifting else 0.94
+	var lateral_lerp: float = minf(1.0, delta * lerpf(5.5, 22.0, grip_k))
+	var next_planar: Vector3 = cur_planar.lerp(desired_planar, lateral_lerp)
+	_racer.velocity.x = next_planar.x
+	_racer.velocity.z = next_planar.z
+
+	if grounded and _racer.velocity.y <= 0.0:
+		_racer.velocity.y = -0.45
+	else:
+		_racer.velocity.y = maxf(_racer.velocity.y - GRAVITY_MPS2 * delta, -30.0)
+
+	_racer.move_and_slide()
+
+	# Keep forward speed synchronized with wall slides so hitting barriers doesn't store phantom speed
+	var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var proj_fwd: float = post_planar.dot(fwd_dir)
+	if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
+		_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
+
+	# 4-Corner Jolt Slope Pitch & Dynamic Turn Bank (+yaw_delta_rate = turning left -> +Z roll leans INWARD into the corner!)
+	var target_pitch: float = _sample_ground_slope_pitch(fwd_dir) if _racer.is_on_floor() else clampf(_racer.velocity.y * 0.032, -0.32, 0.36)
+	var target_bank: float = clampf(yaw_delta_rate * 0.11 * clampf(spd_norm, 0.15, 1.15), -0.30, 0.30)
+	var target_drift_yaw: float = (_drift_dir * deg_to_rad(16.0)) if _is_drifting else 0.0
+
+	_visual_pitch = lerpf(_visual_pitch, target_pitch, minf(1.0, delta * 10.5))
+	_visual_bank = lerpf(_visual_bank, target_bank, minf(1.0, delta * 9.5))
+	_visual_drift_yaw = lerpf(_visual_drift_yaw, target_drift_yaw, minf(1.0, delta * 10.0))
+
+
+func _sample_ground_slope_pitch(fwd_dir: Vector3) -> float:
+	if _racer == null or not _racer.is_inside_tree() or _racer.get_world_3d() == null:
+		return 0.0
+	var space: PhysicsDirectSpaceState3D = _racer.get_world_3d().direct_space_state
+	if space == null:
+		return 0.0
+	var origin: Vector3 = _racer.global_position + Vector3(0.0, 0.85, 0.0)
+	var p_front: Vector3 = origin + fwd_dir * 0.75
+	var p_back: Vector3 = origin - fwd_dir * 0.75
+	var qf: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(p_front, p_front + Vector3(0.0, -1.9, 0.0))
+	qf.exclude = [_racer.get_rid()]
+	var qb: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(p_back, p_back + Vector3(0.0, -1.9, 0.0))
+	qb.exclude = [_racer.get_rid()]
+	var hf: Dictionary = space.intersect_ray(qf)
+	var hb: Dictionary = space.intersect_ray(qb)
+	if not hf.is_empty() and not hb.is_empty():
+		var dy: float = (hf["position"] as Vector3).y - (hb["position"] as Vector3).y
+		return clampf(atan2(dy, 1.50), -0.46, 0.46)
+	return 0.0
+
+
+func get_telemetry() -> Dictionary:
+	var spd: float = absf(_forward_speed)
+	var gait_lbl: String = "IDLE"
+	if _signature_timer > 0.05:
+		gait_lbl = "SIGNATURE SURGE"
+	elif not (_racer != null and _racer.is_on_floor()):
+		gait_lbl = "VAULT"
+	elif _is_drifting:
+		gait_lbl = "DRIFT TIER %d" % _drift_tier if _drift_tier > 0 else "DRIFTING"
+	elif spd >= (_profile.top_speed_mps if _profile != null else 19.0) * 0.44:
+		gait_lbl = "GALLOP"
+	elif spd >= 0.45:
+		gait_lbl = "TROT"
+
+	return {
+		"speed_mps": spd,
+		"speed_kmh": spd * 3.6,
+		"drift_tier": _drift_tier,
+		"drift_charge": clampf(_drift_charge_sec / DRIFT_TIER_3_SEC, 0.0, 1.0),
+		"is_drifting": _is_drifting,
+		"is_airborne": _racer != null and not _racer.is_on_floor(),
+		"is_flying": false,
+		"is_skim_rush": false,
+		"is_signature_active": _signature_timer > 0.05,
+		"gait_label": gait_lbl,
+		"visual_bank_rad": _visual_bank,
+		"visual_pitch_rad": _visual_pitch,
+		"visual_drift_yaw_rad": _visual_drift_yaw,
+		"landing_compression_m": sin(_landing_compress * PI) * 0.085,
+	}

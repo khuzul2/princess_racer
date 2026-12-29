@@ -37,11 +37,36 @@ const ACCESSORY_SLOTS_META: Array[Dictionary] = [
 	{"label": "Caparison Trim", "channel": 2},
 ]
 
+const SURFACE_TEXTURE_META: Array[Dictionary] = [
+	{"idx": 0, "label": "Smooth Satin"},
+	{"idx": 1, "label": "Silky Coat"},
+	{"idx": 2, "label": "Plush Fur"},
+	{"idx": 3, "label": "Gouache Ink"},
+	{"idx": 4, "label": "Fine Scales"},
+	{"idx": 5, "label": "Dragon Scutes"},
+]
+
+const WING_SURFACE_TEXTURE_META: Array[Dictionary] = [
+	{"idx": -1, "label": "Match Coat"},
+	{"idx": 0, "label": "Smooth Satin"},
+	{"idx": 1, "label": "Feathered Silk"},
+	{"idx": 2, "label": "Raptor Plume"},
+	{"idx": 3, "label": "Gouache Ink"},
+	{"idx": 4, "label": "Leathery Scale"},
+	{"idx": 5, "label": "Dragon Scutes"},
+]
+
 const PATTERN_META: Array[Dictionary] = [
-	{"idx": 0, "label": "Solid"},
-	{"idx": 1, "label": "Blaze & Socks"},
-	{"idx": 2, "label": "Dappled / Rosettes"},
-	{"idx": 3, "label": "Draconic / Stripes"},
+	{"idx": 0, "cat": "Solid", "label": "Solid"},
+	{"idx": 1, "cat": "Spots", "label": "Dapple Rings"},
+	{"idx": 2, "cat": "Spots", "label": "Blanket Spots"},
+	{"idx": 3, "cat": "Spots", "label": "Cloud Rosettes"},
+	{"idx": 4, "cat": "Patches", "label": "Tobiano Patches"},
+	{"idx": 5, "cat": "Patches", "label": "Overo Splash"},
+	{"idx": 6, "cat": "Patches", "label": "Royal Mantle"},
+	{"idx": 7, "cat": "Stripes", "label": "Tiger Stripes"},
+	{"idx": 8, "cat": "Stripes", "label": "Rib Brindle"},
+	{"idx": 9, "cat": "Stripes", "label": "Dragon Chevrons"},
 ]
 
 const IRIS_STYLE_LABELS: PackedStringArray = [
@@ -72,6 +97,17 @@ const COAT_SECONDARY_SWATCHES: Array[Dictionary] = [
 	{"name": "Moon Silver", "c": Color(0.84, 0.88, 0.94, 1.0)},
 	{"name": "Slate Shadow", "c": Color(0.32, 0.30, 0.38, 1.0)},
 	{"name": "Velvet Obsidian", "c": Color(0.15, 0.13, 0.18, 1.0)},
+]
+
+const PAW_TIPS_SWATCHES: Array[Dictionary] = [
+	{"name": "Snow Socks", "c": Color(0.97, 0.96, 0.94, 1.0)},
+	{"name": "Ivory Cream", "c": Color(0.95, 0.90, 0.80, 1.0)},
+	{"name": "Champagne Gold", "c": Color(0.90, 0.78, 0.46, 1.0)},
+	{"name": "Warm Chestnut", "c": Color(0.56, 0.28, 0.16, 1.0)},
+	{"name": "Espresso Bay", "c": Color(0.28, 0.20, 0.18, 1.0)},
+	{"name": "Obsidian Boots", "c": Color(0.14, 0.13, 0.18, 1.0)},
+	{"name": "Royal Lavender", "c": Color(0.76, 0.68, 0.92, 1.0)},
+	{"name": "Storm Cobalt", "c": Color(0.22, 0.34, 0.58, 1.0)},
 ]
 
 const PATTERN_COLOR_SWATCHES: Array[Dictionary] = [
@@ -170,7 +206,7 @@ var _active_config: Dictionary = {}
 var _active_tab: int = 0 # 0 = Mount, 1 = Accessories, 2 = Armory [Soon]
 var _mount_sec: int = 0 # 0 = Roster & Stats, 1 = Coat & Wings, 2 = Mane & Eyes
 var _active_domain: int = 0 # 0 = GROUND (Terrestrial), 1 = SKY (Flying)
-var _active_coat_channel: int = 0 # 0 = body_primary, 1 = body_secondary, 2 = pattern_color
+var _active_coat_channel: int = 0 # 0..5: body_primary, body_secondary, muzzle_color, paw_tips_color, body_trim, pattern_color
 var _active_accessory_slot: int = 0 # 0..3 into ACCESSORY_SLOTS_META
 var _active_tack_channel: int = 0 # 0 = tack_primary, 1 = tack_secondary, 2 = tack_trim
 var _active_gait: int = 0
@@ -258,6 +294,10 @@ var _pickers: Dictionary = {}
 var _picker_core_styles: Dictionary = {}
 var _card_overlays: Dictionary = {}
 var _iris_style_btns: Array[Button] = []
+var _surface_tex_btns: Dictionary = {}
+var _wing_surface_tex_btns: Dictionary = {}
+var _pattern_btns: Dictionary = {}
+var _wing_pattern_toggle_btn: Button = null
 
 # Atmosphere Stage & Cinematography (1:1 RoyalStageBackdrop Parity)
 var _stage_backdrop: RoyalStageBackdrop = null
@@ -493,6 +533,9 @@ func _update_h_offset() -> void:
 
 func _close_popovers() -> bool:
 	var closed: bool = false
+	if _studio_settings_panel != null and _studio_settings_panel.has_open_dropdown():
+		_studio_settings_panel.close_dropdown()
+		closed = true
 	for pop: PanelContainer in [_rand_popover, _gait_popover, _mood_popover]:
 		if pop != null and pop.visible:
 			pop.visible = false
@@ -526,6 +569,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			if not ke.ctrl_pressed and not ke.alt_pressed:
+				if ke.keycode == KEY_F8 and _stage_backdrop != null:
+					var mode_lbl: String = _stage_backdrop.cycle_backdrop_mode()
+					_apply_camera_transform()
+					_set_toast("Backdrop (F8): %s" % mode_lbl)
+					get_viewport().set_input_as_handled()
+					return
 				if ke.keycode == KEY_Q:
 					select_tab((_active_tab + 2) % 3)
 					get_viewport().set_input_as_handled()
@@ -790,9 +839,18 @@ func _default_config_for(md: Resource) -> Dictionary:
 		"body_primary": Color(0.94, 0.90, 0.84, 1.0),
 		"body_secondary": Color(0.97, 0.94, 0.88, 1.0),
 		"body_trim": Color(0.88, 0.72, 0.36, 1.0),
+		"muzzle_color": Color(0.94, 0.88, 0.82, 1.0),
+		"paw_tips_color": Color(0.28, 0.20, 0.18, 1.0),
+		"fur_collar_color": Color(0.96, 0.92, 0.86, 1.0),
+		"surface_texture": 1,
+		"wing_surface_texture": -1,
+		"texture_relief": 0.68,
 		"pattern_style": 0,
 		"pattern_color": Color(0.98, 0.97, 0.95, 1.0),
-		"pattern_intensity": 0.55,
+		"pattern_intensity": 0.0,
+		"pattern_scale": 1.0,
+		"wing_pattern_enabled": true,
+		"stocking_height": 0.35,
 		"mane_root": Color(0.86, 0.62, 0.20, 1.0),
 		"mane_tip": Color(1.0, 0.92, 0.56, 1.0),
 		"wing_primary": Color(0.96, 0.94, 0.92, 1.0),
@@ -1474,6 +1532,10 @@ func _clear_content() -> void:
 	_picker_core_styles.clear()
 	_card_overlays.clear()
 	_iris_style_btns.clear()
+	_surface_tex_btns.clear()
+	_wing_surface_tex_btns.clear()
+	_pattern_btns.clear()
+	_wing_pattern_toggle_btn = null
 
 
 func _populate_active_content() -> void:
@@ -1571,42 +1633,115 @@ func _build_mount_roster_and_stats() -> void:
 
 func _build_mount_coat_and_wings() -> void:
 	var md: Resource = _active_mount_data
-	var lbl_body: String = String(md.get("label_body")) if (md != null and not String(md.get("label_body")).is_empty()) else "Primary Coat"
-	var lbl_sec: String = String(md.get("label_secondary")) if (md != null and not String(md.get("label_secondary")).is_empty()) else "Belly & Markings"
 	var lbl_wings: String = String(md.get("label_wings")) if (md != null and not String(md.get("label_wings")).is_empty()) else "Wings"
 	var has_wings: bool = bool(md.get("has_wings")) if md != null else false
 
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Coat Pattern", _font_sans))
-	var pgrid: GridContainer = _make_card_grid(2)
-	_content_vb.add_child(pgrid)
-	for pm: Dictionary in PATTERN_META:
-		var pidx: int = int(pm["idx"])
-		var plbl: String = String(pm["label"])
-		pgrid.add_child(_make_pattern_card(plbl, pidx, func() -> void:
+	# 1. Surface Texture (3x2 Glass Pills + Texture Relief Slider)
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Surface Texture", _font_sans))
+	var st_grid: GridContainer = GridContainer.new()
+	st_grid.columns = 3
+	st_grid.add_theme_constant_override("h_separation", 5)
+	st_grid.add_theme_constant_override("v_separation", 5)
+	_content_vb.add_child(st_grid)
+	var cur_st: int = clampi(int(_active_config.get("surface_texture", 1)), 0, 5)
+	for sm: Dictionary in SURFACE_TEXTURE_META:
+		var sidx: int = int(sm["idx"])
+		var sb: Button = Button.new()
+		sb.text = String(sm["label"])
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.custom_minimum_size = Vector2(0, 28)
+		sb.clip_text = true
+		sb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(sb, cur_st == sidx, _font_sans, 11)
+		sb.pressed.connect(func() -> void:
 			_push_undo_snapshot()
-			_active_config["pattern_style"] = pidx
-			_refresh_card_group("pattern", pidx)
+			_active_config["surface_texture"] = sidx
+			_refresh_surface_texture_buttons()
 			_commit_config_change()
-		))
+		)
+		st_grid.add_child(sb)
+		_surface_tex_btns[sidx] = sb
 
-	var sl_grid: GridContainer = _make_slider_grid(1)
-	_content_vb.add_child(sl_grid)
-	_add_grid_slider(sl_grid, "pattern_intensity", "Pattern Intensity", 0.0, 1.0, 0.02, func(v: float) -> void:
-		_active_config["pattern_intensity"] = v
+	var tr_grid: GridContainer = _make_slider_grid(1)
+	_content_vb.add_child(tr_grid)
+	_add_grid_slider(tr_grid, "texture_relief", "Texture Relief", 0.0, 1.0, 0.02, func(v: float) -> void:
+		_active_config["texture_relief"] = v
 		_commit_config_change()
 	)
 
+	# 2. Coat & Wing Pattern (Solid + 3-Col Categorized Spots / Patches / Stripes + Opacity & Scale)
 	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Coat & Marking Colors", _font_sans))
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Coat & Wing Pattern", _font_sans))
 
-	# Clean 3-Channel Selector Row (replaces 3 tall stacked orb grids!)
-	var coat_keys: PackedStringArray = PackedStringArray(["body_primary", "body_secondary", "pattern_color"])
-	var coat_labels: PackedStringArray = PackedStringArray([lbl_body, lbl_sec, "Pattern"])
-	var ch_row: HBoxContainer = HBoxContainer.new()
-	ch_row.add_theme_constant_override("separation", 6)
-	_content_vb.add_child(ch_row)
+	var cur_pat: int = clampi(int(_active_config.get("pattern_style", 0)), 0, 9)
+	var solid_btn: Button = Button.new()
+	solid_btn.text = "Solid"
+	solid_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	solid_btn.custom_minimum_size = Vector2(0, 28)
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(solid_btn, cur_pat == 0, _font_sans, 11)
+	solid_btn.pressed.connect(func() -> void: _apply_pattern_selection(0))
+	_content_vb.add_child(solid_btn)
+	_pattern_btns[0] = solid_btn
 
-	for ci: int in range(3):
+	var pat_grid: GridContainer = GridContainer.new()
+	pat_grid.columns = 3
+	pat_grid.add_theme_constant_override("h_separation", 5)
+	pat_grid.add_theme_constant_override("v_separation", 4)
+	_content_vb.add_child(pat_grid)
+	for cat_lbl_s: String in ["Spots", "Patches", "Stripes"]:
+		var cl: Label = Label.new()
+		cl.text = cat_lbl_s
+		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_apply_sans(cl, 10, COL_GOLD_TEXT)
+		pat_grid.add_child(cl)
+
+	var pat_col_order: PackedInt32Array = PackedInt32Array([1, 4, 7, 2, 5, 8, 3, 6, 9])
+	for pidx: int in pat_col_order:
+		var cap_pidx: int = pidx
+		var pmeta: Dictionary = PATTERN_META[pidx]
+		var pb: Button = Button.new()
+		pb.text = String(pmeta["label"])
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.custom_minimum_size = Vector2(0, 27)
+		pb.clip_text = true
+		pb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(pb, cur_pat == pidx, _font_sans, 10)
+		pb.pressed.connect(func() -> void: _apply_pattern_selection(cap_pidx))
+		pat_grid.add_child(pb)
+		_pattern_btns[pidx] = pb
+
+	var sl_grid: GridContainer = _make_slider_grid(2)
+	_content_vb.add_child(sl_grid)
+	_add_grid_slider(sl_grid, "pattern_intensity", "Pattern Opacity", 0.0, 1.0, 0.02, func(v: float) -> void:
+		_active_config["pattern_intensity"] = v
+		_commit_config_change()
+	)
+	_add_grid_slider(sl_grid, "pattern_scale", "Pattern Scale", 0.60, 1.60, 0.05, func(v: float) -> void:
+		_active_config["pattern_scale"] = v
+		_commit_config_change()
+	)
+
+	# 3. 6 Anatomical Coat & Marking Color Zones (3x2 Grid + Swatch Dots + Paw/Stocking Height)
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Coat & Anatomical Zone Colors", _font_sans))
+
+	var coat_keys: PackedStringArray = PackedStringArray([
+		"body_primary", "body_secondary", "muzzle_color",
+		"paw_tips_color", "body_trim", "pattern_color"
+	])
+	var coat_labels: PackedStringArray = PackedStringArray([
+		"Body", "Underbelly", "Muzzle",
+		"Paw / Leg Tips", "Dorsal / Trim", "Pattern"
+	])
+	_active_coat_channel = clampi(_active_coat_channel, 0, coat_keys.size() - 1)
+
+	var ch_grid: GridContainer = GridContainer.new()
+	ch_grid.columns = 3
+	ch_grid.add_theme_constant_override("h_separation", 5)
+	ch_grid.add_theme_constant_override("v_separation", 5)
+	_content_vb.add_child(ch_grid)
+
+	for ci: int in range(coat_keys.size()):
 		var cap_ci: int = ci
 		var ckey: String = coat_keys[ci]
 		var ccol: Color = _cfg_color(ckey)
@@ -1619,12 +1754,12 @@ func _build_mount_coat_and_wings() -> void:
 				RoyalAtelierThemeBuilder.GLASS_PILL_ACT_BG if is_act else RoyalAtelierThemeBuilder.GLASS_PILL_IDLE_BG,
 				RoyalAtelierThemeBuilder.GLASS_PILL_ACT_BORDER if is_act else RoyalAtelierThemeBuilder.GLASS_CARD_BORDER,
 				1,
-				14,
-				8.0,
+				12,
+				7.0,
 				3.0
 			)
 		)
-		ch_row.add_child(pill_wrap)
+		ch_grid.add_child(pill_wrap)
 
 		var phb: HBoxContainer = HBoxContainer.new()
 		phb.add_theme_constant_override("separation", 5)
@@ -1670,9 +1805,16 @@ func _build_mount_coat_and_wings() -> void:
 		ch_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		if _font_sans != null:
 			ch_btn.add_theme_font_override("font", _font_sans)
-		ch_btn.add_theme_font_size_override("font_size", 11)
+		ch_btn.add_theme_font_size_override("font_size", 10)
 		ch_btn.add_theme_color_override("font_color", COL_GOLD_TEXT if is_act else COL_IVORY_TEXT)
 		ch_btn.add_theme_color_override("font_hover_color", COL_GOLD_TEXT)
+		ch_btn.add_theme_color_override("font_focus_color", COL_GOLD_TEXT)
+		var ch_foc: StyleBoxFlat = StyleBoxFlat.new()
+		ch_foc.bg_color = Color(0.96, 0.84, 0.48, 0.08)
+		ch_foc.border_color = Color(0.96, 0.84, 0.48, 0.72)
+		ch_foc.set_border_width_all(1)
+		ch_foc.set_corner_radius_all(4)
+		ch_btn.add_theme_stylebox_override("focus", ch_foc)
 		ch_btn.pressed.connect(func() -> void:
 			_active_coat_channel = cap_ci
 			_populate_active_content()
@@ -1682,7 +1824,12 @@ func _build_mount_coat_and_wings() -> void:
 
 	var active_ckey: String = coat_keys[_active_coat_channel]
 	var active_ccol: Color = _cfg_color(active_ckey)
-	var swatch_src: Array[Dictionary] = COAT_PRIMARY_SWATCHES if _active_coat_channel == 0 else (COAT_SECONDARY_SWATCHES if _active_coat_channel == 1 else PATTERN_COLOR_SWATCHES)
+	var swatch_src: Array[Dictionary] = COAT_PRIMARY_SWATCHES
+	match _active_coat_channel:
+		0: swatch_src = COAT_PRIMARY_SWATCHES
+		1, 2: swatch_src = COAT_SECONDARY_SWATCHES
+		3: swatch_src = PAW_TIPS_SWATCHES
+		4, 5: swatch_src = PATTERN_COLOR_SWATCHES
 	var cflow: HFlowContainer = _make_dot_flow()
 	_content_vb.add_child(cflow)
 	for sw: Dictionary in swatch_src:
@@ -1704,9 +1851,81 @@ func _build_mount_coat_and_wings() -> void:
 		_commit_config_change()
 	)
 
+	var sh_grid: GridContainer = _make_slider_grid(1)
+	_content_vb.add_child(sh_grid)
+	_add_grid_slider(sh_grid, "stocking_height", "Paw / Stocking Height", 0.0, 1.0, 0.02, func(v: float) -> void:
+		_active_config["stocking_height"] = v
+		_commit_config_change()
+	)
+
+	# 4. Wings Section (Pattern Toggle + Wing Texture + Dual-Tone Swatches + 3 Custom Dots)
 	if has_wings:
 		_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
-		_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header(lbl_wings, _font_sans))
+		var whdr_hb: HBoxContainer = HBoxContainer.new()
+		whdr_hb.add_theme_constant_override("separation", 8)
+		_content_vb.add_child(whdr_hb)
+		var whdr: Control = RoyalAtelierThemeBuilder.make_section_header(lbl_wings, _font_sans)
+		whdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		whdr_hb.add_child(whdr)
+
+		var wp_on: bool = bool(_active_config.get("wing_pattern_enabled", true))
+		_wing_pattern_toggle_btn = Button.new()
+		_wing_pattern_toggle_btn.text = "[✓] Apply Pattern to Wings" if wp_on else "[ ] Apply Pattern to Wings"
+		_wing_pattern_toggle_btn.custom_minimum_size = Vector2(0, 24)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(_wing_pattern_toggle_btn, wp_on, _font_sans, 10)
+		_wing_pattern_toggle_btn.pressed.connect(func() -> void:
+			_push_undo_snapshot()
+			var next_on: bool = not bool(_active_config.get("wing_pattern_enabled", true))
+			_active_config["wing_pattern_enabled"] = next_on
+			_refresh_wing_pattern_toggle()
+			_commit_config_change()
+		)
+		whdr_hb.add_child(_wing_pattern_toggle_btn)
+
+		var wt_lbl: Label = Label.new()
+		wt_lbl.text = "Wing Texture"
+		_apply_sans(wt_lbl, 11, COL_MUTED_TEXT)
+		_content_vb.add_child(wt_lbl)
+
+		var cur_wst: int = clampi(int(_active_config.get("wing_surface_texture", -1)), -1, 5)
+		var match_coat_btn: Button = Button.new()
+		match_coat_btn.text = String(WING_SURFACE_TEXTURE_META[0]["label"])
+		match_coat_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		match_coat_btn.custom_minimum_size = Vector2(0, 26)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(match_coat_btn, cur_wst == -1, _font_sans, 10)
+		match_coat_btn.pressed.connect(func() -> void:
+			_push_undo_snapshot()
+			_active_config["wing_surface_texture"] = -1
+			_refresh_wing_surface_texture_buttons()
+			_commit_config_change()
+		)
+		_content_vb.add_child(match_coat_btn)
+		_wing_surface_tex_btns[-1] = match_coat_btn
+
+		var wst_grid: GridContainer = GridContainer.new()
+		wst_grid.columns = 3
+		wst_grid.add_theme_constant_override("h_separation", 5)
+		wst_grid.add_theme_constant_override("v_separation", 4)
+		_content_vb.add_child(wst_grid)
+		for wi: int in range(1, WING_SURFACE_TEXTURE_META.size()):
+			var wmeta: Dictionary = WING_SURFACE_TEXTURE_META[wi]
+			var widx: int = int(wmeta["idx"])
+			var wb: Button = Button.new()
+			wb.text = String(wmeta["label"])
+			wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			wb.custom_minimum_size = Vector2(0, 26)
+			wb.clip_text = true
+			wb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(wb, cur_wst == widx, _font_sans, 10)
+			wb.pressed.connect(func() -> void:
+				_push_undo_snapshot()
+				_active_config["wing_surface_texture"] = widx
+				_refresh_wing_surface_texture_buttons()
+				_commit_config_change()
+			)
+			wst_grid.add_child(wb)
+			_wing_surface_tex_btns[widx] = wb
+
 		var wflow: HFlowContainer = _make_dot_flow()
 		_content_vb.add_child(wflow)
 		var cur_wp: Color = _cfg_color("wing_primary")
@@ -1727,26 +1946,39 @@ func _build_mount_coat_and_wings() -> void:
 					_populate_active_content()
 					_sync_ui_from_config()
 			))
-		var wpick: HBoxContainer = HBoxContainer.new()
-		wpick.add_theme_constant_override("separation", 10)
+		var wpick: HFlowContainer = HFlowContainer.new()
+		wpick.add_theme_constant_override("h_separation", 10)
+		wpick.add_theme_constant_override("v_separation", 6)
 		_content_vb.add_child(wpick)
-		_add_inline_custom_dot(wpick, "wing_primary", "Coverts", _cfg_color("wing_primary"), func(c: Color) -> void:
+		_add_inline_custom_dot(wpick, "wing_primary", "Coverts / Arm", _cfg_color("wing_primary"), func(c: Color) -> void:
 			_active_config["wing_primary"] = c
 			_commit_config_change()
 		)
-		_add_inline_custom_dot(wpick, "wing_secondary", "Pinions", _cfg_color("wing_secondary"), func(c: Color) -> void:
+		_add_inline_custom_dot(wpick, "wing_secondary", "Pinions / Membrane", _cfg_color("wing_secondary"), func(c: Color) -> void:
 			_active_config["wing_secondary"] = c
 			_commit_config_change()
 		)
-		_add_inline_custom_dot(wpick, "wing_tips", "Tips", _cfg_color("wing_tips"), func(c: Color) -> void:
+		_add_inline_custom_dot(wpick, "wing_tips", "Feather / Wing Tips", _cfg_color("wing_tips"), func(c: Color) -> void:
 			_active_config["wing_tips"] = c
 			_commit_config_change()
 		)
 
 
+func _apply_pattern_selection(pidx: int) -> void:
+	_push_undo_snapshot()
+	_active_config["pattern_style"] = clampi(pidx, 0, 9)
+	if pidx > 0 and float(_active_config.get("pattern_intensity", 0.0)) < 0.08:
+		_active_config["pattern_intensity"] = 0.55
+		_suppress_callbacks = true
+		_set_slider_val("pattern_intensity", 0.55)
+		_suppress_callbacks = false
+	_refresh_pattern_buttons()
+	_commit_config_change()
+
+
 func _build_mount_mane_and_eyes() -> void:
 	var md: Resource = _active_mount_data
-	var lbl_mane: String = String(md.get("label_mane")) if (md != null and not String(md.get("label_mane")).is_empty()) else "Mane & Tail"
+	var lbl_mane: String = String(md.get("label_mane")) if (md != null and not String(md.get("label_mane")).is_empty()) else "Mane, Tail & Fur Ruff"
 	var lbl_acc: String = String(md.get("label_accents")) if (md != null and not String(md.get("label_accents")).is_empty()) else "Hooves & Horn"
 
 	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header(lbl_mane, _font_sans))
@@ -1754,6 +1986,7 @@ func _build_mount_mane_and_eyes() -> void:
 	_content_vb.add_child(mflow)
 	var cur_mr: Color = _cfg_color("mane_root")
 	var cur_mt: Color = _cfg_color("mane_tip")
+	var cur_fc: Color = _cfg_color("fur_collar_color")
 	for sw: Dictionary in MANE_SWATCHES:
 		var rc: Color = sw["root"] as Color
 		var tc: Color = sw["tip"] as Color
@@ -1768,8 +2001,9 @@ func _build_mount_mane_and_eyes() -> void:
 				_populate_active_content()
 				_sync_ui_from_config()
 		))
-	var mpick: HBoxContainer = HBoxContainer.new()
-	mpick.add_theme_constant_override("separation", 12)
+	var mpick: HFlowContainer = HFlowContainer.new()
+	mpick.add_theme_constant_override("h_separation", 12)
+	mpick.add_theme_constant_override("v_separation", 6)
 	_content_vb.add_child(mpick)
 	_add_inline_custom_dot(mpick, "mane_root", "Root", cur_mr, func(c: Color) -> void:
 		_active_config["mane_root"] = c
@@ -1777,6 +2011,10 @@ func _build_mount_mane_and_eyes() -> void:
 	)
 	_add_inline_custom_dot(mpick, "mane_tip", "Tip", cur_mt, func(c: Color) -> void:
 		_active_config["mane_tip"] = c
+		_commit_config_change()
+	)
+	_add_inline_custom_dot(mpick, "fur_collar_color", "Fur Ruff", cur_fc, func(c: Color) -> void:
+		_active_config["fur_collar_color"] = c
 		_commit_config_change()
 	)
 
@@ -1995,6 +2233,13 @@ func _build_accessories_tab() -> void:
 		ch_btn.add_theme_font_size_override("font_size", 11)
 		ch_btn.add_theme_color_override("font_color", COL_GOLD_TEXT if is_act else COL_IVORY_TEXT)
 		ch_btn.add_theme_color_override("font_hover_color", COL_GOLD_TEXT)
+		ch_btn.add_theme_color_override("font_focus_color", COL_GOLD_TEXT)
+		var ch_foc: StyleBoxFlat = StyleBoxFlat.new()
+		ch_foc.bg_color = Color(0.96, 0.84, 0.48, 0.08)
+		ch_foc.border_color = Color(0.96, 0.84, 0.48, 0.72)
+		ch_foc.set_border_width_all(1)
+		ch_foc.set_corner_radius_all(4)
+		ch_btn.add_theme_stylebox_override("focus", ch_foc)
 		ch_btn.pressed.connect(func() -> void:
 			_active_tack_channel = cap_ci
 			_populate_active_content()
@@ -2115,9 +2360,20 @@ func _randomize_scoped(scope_id: String) -> void:
 	if scope_id == "coat" or scope_id == "all":
 		_active_config["body_primary"] = COAT_PRIMARY_SWATCHES[rng.randi_range(0, COAT_PRIMARY_SWATCHES.size() - 1)]["c"] as Color
 		_active_config["body_secondary"] = COAT_SECONDARY_SWATCHES[rng.randi_range(0, COAT_SECONDARY_SWATCHES.size() - 1)]["c"] as Color
-		_active_config["pattern_style"] = rng.randi_range(0, 3)
+		_active_config["body_trim"] = PATTERN_COLOR_SWATCHES[rng.randi_range(0, PATTERN_COLOR_SWATCHES.size() - 1)]["c"] as Color
+		_active_config["muzzle_color"] = COAT_SECONDARY_SWATCHES[rng.randi_range(0, COAT_SECONDARY_SWATCHES.size() - 1)]["c"] as Color
+		_active_config["paw_tips_color"] = PAW_TIPS_SWATCHES[rng.randi_range(0, PAW_TIPS_SWATCHES.size() - 1)]["c"] as Color
+		_active_config["fur_collar_color"] = COAT_SECONDARY_SWATCHES[rng.randi_range(0, COAT_SECONDARY_SWATCHES.size() - 1)]["c"] as Color
+		_active_config["stocking_height"] = snappedf(rng.randf_range(0.15, 0.70), 0.02)
+		_active_config["surface_texture"] = rng.randi_range(0, 5)
+		_active_config["wing_surface_texture"] = rng.randi_range(-1, 5)
+		_active_config["texture_relief"] = snappedf(rng.randf_range(0.50, 0.90), 0.02)
+		var pat_i: int = rng.randi_range(0, 9)
+		_active_config["pattern_style"] = pat_i
 		_active_config["pattern_color"] = PATTERN_COLOR_SWATCHES[rng.randi_range(0, PATTERN_COLOR_SWATCHES.size() - 1)]["c"] as Color
-		_active_config["pattern_intensity"] = snappedf(rng.randf_range(0.35, 0.90), 0.05)
+		_active_config["pattern_intensity"] = 0.0 if pat_i == 0 else snappedf(rng.randf_range(0.35, 0.85), 0.02)
+		_active_config["pattern_scale"] = snappedf(rng.randf_range(0.75, 1.35), 0.05)
+		_active_config["wing_pattern_enabled"] = rng.randf() > 0.25
 		var msw: Dictionary = MANE_SWATCHES[rng.randi_range(0, MANE_SWATCHES.size() - 1)]
 		_active_config["mane_root"] = msw["root"] as Color
 		_active_config["mane_tip"] = msw["tip"] as Color
@@ -2205,18 +2461,67 @@ func hide_toast_immediate() -> void:
 func _sync_ui_from_config() -> void:
 	_suppress_callbacks = true
 	_refresh_card_group("mount", _active_mount_id)
-	_refresh_card_group("pattern", int(_active_config.get("pattern_style", 0)))
-	_set_slider_val("pattern_intensity", float(_active_config.get("pattern_intensity", 0.55)))
+	_refresh_surface_texture_buttons()
+	_refresh_wing_surface_texture_buttons()
+	_refresh_pattern_buttons()
+	_refresh_wing_pattern_toggle()
+	_set_slider_val("texture_relief", float(_active_config.get("texture_relief", 0.68)))
+	_set_slider_val("pattern_intensity", float(_active_config.get("pattern_intensity", 0.0)))
+	_set_slider_val("pattern_scale", float(_active_config.get("pattern_scale", 1.0)))
+	_set_slider_val("stocking_height", float(_active_config.get("stocking_height", 0.35)))
 	for ck: String in [
-		"body_primary", "body_secondary", "pattern_color",
+		"body_primary", "body_secondary", "body_trim",
+		"muzzle_color", "paw_tips_color", "pattern_color",
 		"wing_primary", "wing_secondary", "wing_tips",
-		"mane_root", "mane_tip", "eye_top", "eye_bottom",
+		"mane_root", "mane_tip", "fur_collar_color",
+		"eye_top", "eye_bottom",
 		"accent_primary", "accent_secondary",
 		"tack_primary", "tack_secondary", "tack_trim"
 	]:
 		_set_picker_val(ck, _cfg_color(ck))
 	_refresh_iris_buttons()
 	_suppress_callbacks = false
+
+
+func _refresh_surface_texture_buttons() -> void:
+	if _surface_tex_btns.is_empty():
+		return
+	var cur: int = clampi(int(_active_config.get("surface_texture", 1)), 0, 5)
+	for k: Variant in _surface_tex_btns.keys():
+		var sidx: int = int(k)
+		var b: Button = _surface_tex_btns[k] as Button
+		if is_instance_valid(b):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(b, sidx == cur, _font_sans, 11)
+
+
+func _refresh_wing_surface_texture_buttons() -> void:
+	if _wing_surface_tex_btns.is_empty():
+		return
+	var cur: int = clampi(int(_active_config.get("wing_surface_texture", -1)), -1, 5)
+	for k: Variant in _wing_surface_tex_btns.keys():
+		var widx: int = int(k)
+		var b: Button = _wing_surface_tex_btns[k] as Button
+		if is_instance_valid(b):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(b, widx == cur, _font_sans, 10)
+
+
+func _refresh_pattern_buttons() -> void:
+	if _pattern_btns.is_empty():
+		return
+	var cur: int = clampi(int(_active_config.get("pattern_style", 0)), 0, 9)
+	for k: Variant in _pattern_btns.keys():
+		var pidx: int = int(k)
+		var b: Button = _pattern_btns[k] as Button
+		if is_instance_valid(b):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(b, pidx == cur, _font_sans, 11 if pidx == 0 else 10)
+
+
+func _refresh_wing_pattern_toggle() -> void:
+	if _wing_pattern_toggle_btn == null or not is_instance_valid(_wing_pattern_toggle_btn):
+		return
+	var wp_on: bool = bool(_active_config.get("wing_pattern_enabled", true))
+	_wing_pattern_toggle_btn.text = "[✓] Apply Pattern to Wings" if wp_on else "[ ] Apply Pattern to Wings"
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_wing_pattern_toggle_btn, wp_on, _font_sans, 10)
 
 
 func _set_slider_val(key: String, val: float) -> void:
@@ -2541,7 +2846,7 @@ func _build_wind_and_cloth_tab(parent: VBoxContainer) -> void:
 
 	var gust_btn: Button = Button.new()
 	gust_btn.text = "Wind Gust"
-	gust_btn.custom_minimum_size = Vector2(88, 28)
+	gust_btn.custom_minimum_size = Vector2(82, 28)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(gust_btn, false, _font_sans, 11)
 	gust_btn.pressed.connect(func() -> void:
 		if _mount_char != null and _mount_char.has_method("trigger_wind_gust"):
@@ -2549,6 +2854,17 @@ func _build_wind_and_cloth_tab(parent: VBoxContainer) -> void:
 		_set_toast("Royal wind gust applied!")
 	)
 	qw_hb.add_child(gust_btn)
+
+	var jump_btn: Button = Button.new()
+	jump_btn.text = "Jump"
+	jump_btn.custom_minimum_size = Vector2(68, 28)
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(jump_btn, false, _font_sans, 11)
+	jump_btn.pressed.connect(func() -> void:
+		if _mount_char != null and _mount_char.has_method("trigger_jump_billow"):
+			_mount_char.call("trigger_jump_billow")
+		_set_toast("Royal leap & fur billow triggered!")
+	)
+	qw_hb.add_child(jump_btn)
 
 	var wind_grid: GridContainer = GridContainer.new()
 	wind_grid.columns = 3
@@ -2734,6 +3050,8 @@ func set_studio_tab(tab_idx: int) -> void:
 
 func set_studio_drawer_open(open: bool, tab_idx: int = -1) -> void:
 	_close_popovers()
+	if not open and _studio_settings_panel != null:
+		_studio_settings_panel.close_dropdown()
 	if tab_idx >= 0:
 		set_studio_tab(tab_idx)
 	if _studio_drawer != null:
@@ -2892,6 +3210,8 @@ func _apply_atmosphere_state() -> void:
 			_mount_char.call("apply_stage_atmosphere", _atmo_rim, _atmo_rim_color, _atmo_shade, _atmo_shadow_color, _atmo_dapple)
 		if _key_light != null and _mount_char.has_method("set_sun_direction"):
 			_mount_char.call("set_sun_direction", -_key_light.global_transform.basis.z)
+	if _stage_backdrop != null:
+		_stage_backdrop.update_live_sun_lighting(_atmo_sun_yaw, _atmo_sun_pitch, _atmo_sun_color, _atmo_shadow_color)
 
 
 # =============================================================================
@@ -3189,13 +3509,16 @@ func _add_flow_custom_dot(parent: Container, key: String, tip: String, initial_c
 	_picker_core_styles[key] = info["core_style"] as StyleBoxFlat
 
 
-func _add_inline_custom_dot(parent: HBoxContainer, key: String, label_text: String, initial_col: Color, on_change: Callable) -> void:
+func _add_inline_custom_dot(parent: Container, key: String, label_text: String, initial_col: Color, on_change: Callable) -> void:
+	var pair: HBoxContainer = HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 5)
+	parent.add_child(pair)
 	var lbl: Label = Label.new()
 	lbl.text = label_text
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_apply_sans(lbl, 11, COL_MUTED_TEXT)
-	parent.add_child(lbl)
-	_add_flow_custom_dot(parent, key, label_text, initial_col, on_change)
+	pair.add_child(lbl)
+	_add_flow_custom_dot(pair, key, label_text, initial_col, on_change)
 
 
 func _make_glass_check(label_text: String) -> CheckBox:

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_aupio"]
+
+[resource]
+script = ExtResource("1_aupio")
+id = &"inner_09a_cropped_baby_tee"
+display_name = "Cropped Baby-Tee"
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer1_inner/inner_09a_cropped_baby_tee.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_09a_cropped_baby_tee.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.12
+default_palette = PackedColorArray(0.98039216, 0.9607843, 0.972549, 1, 0.9019608, 0.24313726, 0.42745098, 1, 0.9490196, 0.7882353, 0.29803923, 1)

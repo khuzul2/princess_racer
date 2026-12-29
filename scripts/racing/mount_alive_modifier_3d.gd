@@ -18,9 +18,13 @@ extends SkeletonModifier3D
 @export var look_smooth_speed: float = 4.2
 
 var has_wings: bool = false
+var has_seated_rider: bool = false
 var wind_gust_energy: float = 0.0
 var override_look_target_ws: Vector3 = Vector3.ZERO
 var use_override_look_target: bool = false
+var _strike_bank_side: float = 0.0
+var _strike_bank_elapsed: float = 0.0
+var _strike_bank_duration: float = 0.0
 
 var _time: float = 0.0
 var _blink_timer: float = 2.4
@@ -68,6 +72,22 @@ func reset_procedural_state() -> void:
 	_current_yaw = 0.0
 	_current_pitch = 0.0
 	wind_gust_energy = 0.0
+	_strike_bank_side = 0.0
+	_strike_bank_elapsed = 0.0
+	_strike_bank_duration = 0.0
+
+
+func trigger_strike_wing_bank(side_sign: float, duration_sec: float = 0.38) -> void:
+	## Coordinated Sky-Knight Wing Reflex: banks the strike-side wing +18 deg aft-upward during forward saber cuts!
+	_strike_bank_side = signf(side_sign)
+	_strike_bank_elapsed = 0.0
+	_strike_bank_duration = maxf(0.12, duration_sec)
+
+
+func set_strike_wing_bank_deterministic(side_sign: float, normalized_env: float) -> void:
+	_strike_bank_side = signf(side_sign) if normalized_env > 0.005 else 0.0
+	_strike_bank_duration = 1.0 if normalized_env > 0.005 else 0.0
+	_strike_bank_elapsed = clampf(0.5 - 0.5 * (1.0 - normalized_env), 0.0, 1.0) if normalized_env > 0.005 else 0.0
 
 
 func _process_modification_with_delta(delta: float) -> void:
@@ -79,6 +99,11 @@ func _process_modification_with_delta(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.05)
 	_time += dt
 	wind_gust_energy = maxf(0.0, wind_gust_energy - dt * 1.8)
+	if _strike_bank_duration > 0.0 and _strike_bank_elapsed < _strike_bank_duration:
+		_strike_bank_elapsed += dt
+		if _strike_bank_elapsed >= _strike_bank_duration:
+			_strike_bank_side = 0.0
+			_strike_bank_duration = 0.0
 
 	if skel.get_instance_id() != _cached_skel_id:
 		_cache_bone_indices(skel)
@@ -367,10 +392,35 @@ func _apply_solid_wing_guard(skel: Skeleton3D) -> void:
 func _clamp_wing_side_outward(skel: Skeleton3D, sh_idx: int, el_idx: int, wr_idx: int, side_sign: float) -> void:
 	if sh_idx < 0 or el_idx < 0:
 		return
-	var min_lat_el: float = 0.28
-	var min_lat_wr: float = 0.30
 	var sh_o: Vector3 = skel.get_bone_global_pose(sh_idx).origin
 	var el_o: Vector3 = skel.get_bone_global_pose(el_idx).origin
+
+	# Seated-Rider Twist-Free Angelic V-Dihedral Guard:
+	# Measure shoulder-to-wrist span angle (wr_o - sh_o) so flexed-wrist avian recovery upstrokes are detected accurately,
+	# and rotate ONLY WingShoulder_L/R smoothly around model FORWARD to a 48-deg V-dihedral (zero WingElbow feather twist, 100% rider & lance clearance!).
+	if has_seated_rider:
+		var tip_o: Vector3 = skel.get_bone_global_pose(wr_idx).origin if wr_idx >= 0 else el_o
+		var dy_up: float = tip_o.y - sh_o.y
+		var bank_env: float = 0.0
+		if _strike_bank_duration > 0.0 and _strike_bank_side != 0.0 and signf(side_sign) == signf(_strike_bank_side):
+			var u_b: float = clampf(_strike_bank_elapsed / maxf(0.05, _strike_bank_duration), 0.0, 1.0)
+			bank_env = sin(u_b * PI)
+		if dy_up > 0.06:
+			var dx_out: float = maxf(0.0, (tip_o.x - sh_o.x) * side_sign)
+			var ang_from_vert: float = atan2(dx_out, dy_up)
+			var min_v_half_ang: float = deg_to_rad(lerpf(48.0, 72.0, bank_env))
+			var need_roll: float = maxf(0.0, min_v_half_ang - ang_from_vert) * smoothstep(0.06, 0.20, dy_up)
+			var aft_yaw: float = side_sign * _mount_forward_sign * (need_roll * 0.16 + deg_to_rad(24.0) * bank_env)
+			var total_roll: float = side_sign * (need_roll + deg_to_rad(14.0) * bank_env)
+			if absf(aft_yaw) > 0.001 or absf(total_roll) > 0.001:
+				_rotate_wing_root_dihedral_model_space(skel, sh_idx, aft_yaw, total_roll)
+		elif bank_env > 0.01:
+			var aft_y2: float = side_sign * _mount_forward_sign * deg_to_rad(10.0) * bank_env
+			_rotate_wing_root_dihedral_model_space(skel, sh_idx, aft_y2, 0.0)
+		return
+
+	var min_lat_el: float = 0.28
+	var min_lat_wr: float = 0.30
 	var el_lat: float = el_o.x * side_sign
 	if el_lat < min_lat_el:
 		var deficit: float = min_lat_el - el_lat
@@ -388,3 +438,14 @@ func _clamp_wing_side_outward(skel: Skeleton3D, sh_idx: int, el_idx: int, wr_idx
 			var push_w: float = clampf(asin(clampf(deficit_w / fore_len, 0.0, 0.92)), 0.0, 0.55)
 			var yaw_w: float = push_w * (-side_sign) * _mount_forward_sign
 			_rotate_bone_in_model_space(skel, el_idx, yaw_w, 0.0)
+
+
+static func _rotate_wing_root_dihedral_model_space(skel: Skeleton3D, b_idx: int, yaw_rad: float, roll_fwd_rad: float) -> void:
+	if b_idx < 0:
+		return
+	var q_model: Quaternion = Quaternion(Vector3.UP, yaw_rad) * Quaternion(Vector3.FORWARD, roll_fwd_rad)
+	var p_idx: int = skel.get_bone_parent(b_idx)
+	var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+	var cur_g_basis: Basis = skel.get_bone_global_pose(b_idx).basis.orthonormalized()
+	var new_l_basis: Basis = p_basis.inverse() * (Basis(q_model) * cur_g_basis)
+	skel.set_bone_pose_rotation(b_idx, new_l_basis.orthonormalized().get_rotation_quaternion().normalized())

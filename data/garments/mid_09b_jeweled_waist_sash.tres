@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_5dqst"]
+
+[resource]
+script = ExtResource("1_5dqst")
+id = &"mid_09b_jeweled_waist_sash"
+display_name = "Jeweled Royal Waist Sash"
+slot = 1
+sort_order = 100
+scene_path = "res://assets/characters/garments/layer2_mid/mid_09b_jeweled_waist_sash.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_09b_jeweled_waist_sash.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 4
+wind_flutter_strength = 0.35
+default_palette = PackedColorArray(0.61960787, 0.105882354, 0.25882354, 1, 0.96862745, 0.8392157, 0.8784314, 1, 0.9490196, 0.7882353, 0.29803923, 1)

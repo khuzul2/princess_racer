@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_y7kjd"]
+
+[resource]
+script = ExtResource("1_y7kjd")
+id = &"bottom_10b_highwaist_minishorts"
+display_name = "Tailored High-Waist Minishorts"
+slot = 3
+sort_order = 120
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_10b_highwaist_minishorts.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_10b_highwaist_minishorts.png"
+hidden_body_zones = 4
+active_cloth_chains = PackedStringArray()
+fabric_class = 1
+layer_tier = 3
+wind_flutter_strength = 0.08
+default_palette = PackedColorArray(0.98039216, 0.9607843, 0.93333334, 1, 0.8509804, 0.7647059, 0.6901961, 1, 0.9019608, 0.75686276, 0.3529412, 1)

@@ -54,7 +54,8 @@ static func configure_hair_module_instance(
 		if mi.skin != null:
 			mi.skin = mi.skin.duplicate() as Skin
 		var orig_am: ArrayMesh = mi.mesh as ArrayMesh
-		var need_island_bake: bool = is_dynamic_slot and (not is_royal_braids_back) and (orig_am != null)
+		var need_island_bake: bool = (orig_am != null)
+		var allow_gpu_wave: bool = is_dynamic_slot and (not is_royal_braids_back) and (orig_am != null)
 		var dup_m: ArrayMesh = null
 		var bs_count: int = 0
 		var saved_bs: PackedFloat32Array = PackedFloat32Array()
@@ -115,10 +116,12 @@ static func configure_hair_module_instance(
 				smat.set_shader_parameter("use_hair_flow", hair_flow_tex != null)
 				if hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
+				smat.set_shader_parameter("use_head_space_angel_ring", true)
 				smat.set_shader_parameter("hair_root_color", root_color)
 				smat.set_shader_parameter("hair_tip_color", tip_color)
+				smat.set_shader_parameter("hair_trim_color", trim_color)
 				hair_mats.append(smat)
-				if need_island_bake:
+				if allow_gpu_wave:
 					gpu_wave_mats.append(smat)
 			else:
 				smat.shader = uber_shader
@@ -128,11 +131,13 @@ static func configure_hair_module_instance(
 				smat.set_shader_parameter("use_hair_flow", hair_flow_tex != null)
 				if hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
+				smat.set_shader_parameter("use_head_space_angel_ring", true)
 				smat.set_shader_parameter("shadow_color", Color(0.76, 0.64, 0.72, 1.0))
 				smat.set_shader_parameter("hair_root_color", root_color)
 				smat.set_shader_parameter("hair_tip_color", tip_color)
+				smat.set_shader_parameter("hair_trim_color", trim_color)
 				hair_mats.append(smat)
-				if need_island_bake:
+				if allow_gpu_wave:
 					gpu_wave_mats.append(smat)
 
 			if outline_shader != null and not is_bare and not is_stubble:
@@ -145,12 +150,12 @@ static func configure_hair_module_instance(
 				smat.next_pass = omat
 				if not is_accessory:
 					hair_outline_mats.append(omat)
-					if need_island_bake:
+					if allow_gpu_wave:
 						gpu_wave_mats.append(omat)
 
 			built_mats.append(smat)
 			if need_island_bake:
-				_append_island_baked_surface(dup_m, orig_am, surf_i, is_hair_surf, slot == HAIR_SLOT_BANGS, bs_count)
+				_append_island_baked_surface(dup_m, orig_am, surf_i, is_hair_surf, slot, allow_gpu_wave, bs_count)
 
 		if need_island_bake and dup_m != null:
 			mi.mesh = dup_m
@@ -200,9 +205,12 @@ static func _append_island_baked_surface(
 	orig_m: ArrayMesh,
 	surf_i: int,
 	is_hair_surf: bool,
-	is_bangs_slot: bool,
+	slot: int,
+	allow_gpu_wave: bool,
 	bs_count: int
 ) -> void:
+	var is_bangs_slot: bool = (slot == HAIR_SLOT_BANGS)
+	var is_scalp_slot: bool = (slot == HAIR_SLOT_SCALP)
 	var orig_arr: Array = orig_m.surface_get_arrays(surf_i)
 	var verts: PackedVector3Array = orig_arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
 	var uvs: PackedVector2Array = orig_arr[Mesh.ARRAY_TEX_UV] as PackedVector2Array
@@ -240,22 +248,72 @@ static func _append_island_baked_surface(
 
 		var root_to_id: Dictionary = {}
 		var next_id: int = 0
+		var v_isl: PackedInt32Array = PackedInt32Array()
+		v_isl.resize(nv)
 		for vi: int in range(nv):
 			var r: int = _dsu_find(dsu, vi)
 			if not root_to_id.has(r):
 				root_to_id[r] = next_id
 				next_id += 1
-			var isl: int = int(root_to_id[r])
-			var phi: float = fposmod(float(isl) * 2.3999632 + (1.3 if is_bangs_slot else 0.0), TAU)
+			v_isl[vi] = int(root_to_id[r])
+
+		var isl_sum: PackedVector3Array = PackedVector3Array()
+		var isl_cnt: PackedInt32Array = PackedInt32Array()
+		isl_sum.resize(maxi(1, next_id))
+		isl_cnt.resize(maxi(1, next_id))
+		for vi: int in range(nv):
+			var id_c: int = v_isl[vi]
+			isl_sum[id_c] += verts[vi]
+			isl_cnt[id_c] += 1
+
+		var isl_cent: PackedVector3Array = PackedVector3Array()
+		var isl_rad: PackedFloat32Array = PackedFloat32Array()
+		isl_cent.resize(maxi(1, next_id))
+		isl_rad.resize(maxi(1, next_id))
+		var r_sum: float = 0.0
+		for id_i: int in range(next_id):
+			var c_p: Vector3 = isl_sum[id_i] / float(maxi(1, isl_cnt[id_i]))
+			isl_cent[id_i] = c_p
+			var rh: float = Vector2(c_p.x, c_p.z - 0.015).length()
+			isl_rad[id_i] = rh
+			r_sum += rh
+		var r_mean: float = (r_sum / float(next_id)) if next_id > 0 else 0.095
+
+		for vi: int in range(nv):
+			var isl: int = v_isl[vi]
+			var phi: float = fposmod(float(isl) * 2.3999632 + (1.3 if is_bangs_slot else (0.6 if is_scalp_slot else 0.0)), TAU)
 			var vy: float = uvs[vi].y if vi < uvs.size() else 0.5
-			var t_flex: float = clampf((vy - 0.14) / 0.71, 0.0, 1.0)
-			var lock_flex: float = t_flex * t_flex * (3.0 - 2.0 * t_flex)
-			if is_bangs_slot:
-				lock_flex *= 0.65
+			var lock_flex: float = 0.0
+			if allow_gpu_wave:
+				var t_flex: float = clampf((vy - 0.14) / 0.71, 0.0, 1.0)
+				lock_flex = t_flex * t_flex * (3.0 - 2.0 * t_flex)
+				if is_bangs_slot:
+					lock_flex *= 0.65
+
+			var inner_mask: float = 0.0
+			var side_mask: float = 0.0
+			if not is_scalp_slot:
+				var c_p: Vector3 = isl_cent[isl]
+				var p_v: Vector3 = verts[vi]
+				if is_bangs_slot:
+					if next_id >= 3:
+						side_mask = 1.0 if absf(c_p.x) >= 0.052 else 0.0
+						inner_mask = 0.75 if (next_id >= 4 and (isl % 3 == 1) and absf(c_p.x) < 0.050) else 0.0
+					else:
+						side_mask = smoothstep(0.054, 0.076, absf(p_v.x))
+				else:
+					if next_id >= 3:
+						inner_mask = 1.0 if (isl_rad[isl] < r_mean - 0.004 or (isl_rad[isl] <= r_mean + 0.006 and (isl % 2 == 1))) else 0.0
+						side_mask = 1.0 if (c_p.z < 0.028 and absf(c_p.x) >= 0.048) else 0.0
+					else:
+						var vr_h: float = Vector2(p_v.x, p_v.z - 0.015).length()
+						inner_mask = smoothstep(0.04, -0.05, p_v.y) * (1.0 - smoothstep(0.068, 0.108, vr_h))
+						side_mask = smoothstep(0.032, -0.015, p_v.z) * smoothstep(0.048, 0.072, absf(p_v.x))
+
 			custom0[vi * 4] = phi
 			custom0[vi * 4 + 1] = lock_flex
-			custom0[vi * 4 + 2] = 0.0
-			custom0[vi * 4 + 3] = 0.0
+			custom0[vi * 4 + 2] = inner_mask
+			custom0[vi * 4 + 3] = side_mask
 
 	var new_arr: Array = orig_arr.duplicate()
 	new_arr[Mesh.ARRAY_CUSTOM0] = custom0

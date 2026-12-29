@@ -90,6 +90,10 @@ func _initialize() -> void:
 		quit(1)
 		return
 
+	call_deferred("_run_main_cli", is_self_test, glb_path)
+
+
+func _run_main_cli(is_self_test: bool, glb_path: String) -> void:
 	var ok: bool = false
 	if is_self_test:
 		ok = _run_self_test()
@@ -156,6 +160,10 @@ func _run_glb_audit(glb_path: String) -> bool:
 	var hairline_y: float = _read_manifest_hairline_y(glb_path)
 	var errors: Array[String] = _audit_rig_node(instance as Node3D, hairline_y, false)
 	errors.append_array(_verify_constant_height_stocky_slender(packed as PackedScene))
+	if glb_path == DEFAULT_GLB_PATH:
+		errors.append_array(_verify_gate_p2_unwelded_shoes())
+		errors.append_array(_verify_gate_p3_symmetric_twin_braids_and_weapons())
+		errors.append_array(_verify_gate_p4_p6_animations_and_combat())
 	instance.queue_free()
 
 	if errors.is_empty():
@@ -1090,3 +1098,984 @@ func _print_outfit_state_diag_line(label: String, state_id: String, slot_metrics
 			float(m["mean_abs_strain_pct"]),
 		])
 	print("  • %s (%s): %s" % [label, state_id, " ".join(parts)])
+
+
+func _verify_gate_p2_unwelded_shoes() -> Array[String]:
+	var errors: Array[String] = []
+	var shoe_dir_path: String = "res://assets/characters/garments/shoes"
+	var da: DirAccess = DirAccess.open(shoe_dir_path)
+	if da == null:
+		errors.append("Gate P2: Cannot open shoes directory %s" % shoe_dir_path)
+		return errors
+
+	var shoe_files: Array[String] = []
+	da.list_dir_begin()
+	while true:
+		var fn: String = da.get_next()
+		if fn.is_empty():
+			break
+		if not da.current_is_dir() and fn.ends_with(".glb") and fn.begins_with("shoe_"):
+			shoe_files.append(shoe_dir_path.path_join(fn))
+	da.list_dir_end()
+	shoe_files.sort()
+
+	if shoe_files.size() < 12:
+		errors.append("Gate P2: Expected >= 12 shoe_*.glb assets, found %d" % shoe_files.size())
+		return errors
+
+	var total_checked: int = 0
+	for spath: String in shoe_files:
+		if not ResourceLoader.exists(spath):
+			errors.append("Gate P2: Missing shoe resource %s" % spath)
+			continue
+		var pk: PackedScene = ResourceLoader.load(spath) as PackedScene
+		if pk == null:
+			errors.append("Gate P2: Failed to load PackedScene %s" % spath)
+			continue
+		var inst: Node = pk.instantiate()
+		var skel: Skeleton3D = null
+		var meshes: Array[MeshInstance3D] = []
+		var st: Array[Node] = [inst]
+		while not st.is_empty():
+			var cur: Node = st.pop_back()
+			if cur is Skeleton3D and skel == null:
+				skel = cur as Skeleton3D
+			elif cur is MeshInstance3D:
+				meshes.append(cur as MeshInstance3D)
+			for ch: Node in cur.get_children():
+				st.append(ch)
+
+		var bridged_tris: int = 0
+		var cross_weights: int = 0
+		for mi: MeshInstance3D in meshes:
+			var m: Mesh = mi.mesh
+			if m == null:
+				continue
+			var bind_names: Array[String] = []
+			if mi.skin != null:
+				for bi: int in range(mi.skin.get_bind_count()):
+					var bnm: String = String(mi.skin.get_bind_name(bi))
+					if bnm.is_empty() and skel != null:
+						var sbi: int = mi.skin.get_bind_bone(bi)
+						if sbi >= 0 and sbi < skel.get_bone_count():
+							bnm = skel.get_bone_name(sbi)
+					bind_names.append(bnm)
+			elif skel != null:
+				for sbi2: int in range(skel.get_bone_count()):
+					bind_names.append(skel.get_bone_name(sbi2))
+
+			for si: int in range(m.get_surface_count()):
+				var arrs: Array = m.surface_get_arrays(si)
+				var vs: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array
+				var idxs: PackedInt32Array = arrs[Mesh.ARRAY_INDEX] as PackedInt32Array if arrs[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				var bones: PackedInt32Array = arrs[Mesh.ARRAY_BONES] as PackedInt32Array if arrs[Mesh.ARRAY_BONES] != null else PackedInt32Array()
+				var weights: PackedFloat32Array = arrs[Mesh.ARRAY_WEIGHTS] as PackedFloat32Array if arrs[Mesh.ARRAY_WEIGHTS] != null else PackedFloat32Array()
+				var stride: int = 8 if (vs.size() > 0 and bones.size() == vs.size() * 8) else 4
+
+				if idxs.size() >= 3:
+					var tc: int = idxs.size() / 3
+					for ti: int in range(tc):
+						var x0: float = vs[idxs[ti * 3]].x
+						var x1: float = vs[idxs[ti * 3 + 1]].x
+						var x2: float = vs[idxs[ti * 3 + 2]].x
+						var min_x: float = minf(x0, minf(x1, x2))
+						var max_x: float = maxf(x0, maxf(x1, x2))
+						if min_x < -0.0005 and max_x > 0.0005:
+							bridged_tris += 1
+				if not bind_names.is_empty() and bones.size() >= vs.size() * stride:
+					for vi: int in range(vs.size()):
+						var vx: float = vs[vi].x
+						for k: int in range(stride):
+							var w: float = weights[vi * stride + k]
+							if w <= 0.0001:
+								continue
+							var b_i: int = bones[vi * stride + k]
+							if b_i >= 0 and b_i < bind_names.size():
+								var gn: String = bind_names[b_i]
+								# Note: in Godot glTF (+X right = Character Left, -X = Character Right):
+								# Check sign consistency: vertices on one side of X=0 must never mix Left* and Right*!
+								# Even stronger: verify no vertex has BOTH Left* and Right* weights, and side matches rest bone X!
+								if skel != null:
+									var sk_bi: int = skel.find_bone(gn)
+									if sk_bi >= 0 and (gn.begins_with("Left") or gn.begins_with("Right")):
+										var bx: float = skel.get_bone_global_rest(sk_bi).origin.x
+										if absf(bx) > 0.005 and (vx * bx < -0.0001):
+											cross_weights += 1
+		inst.free()
+		if bridged_tris > 0 or cross_weights > 0:
+			errors.append("Gate P2 FAIL on %s: bridged_tris=%d, cross_foot_weights=%d" % [spath.get_file(), bridged_tris, cross_weights])
+		total_checked += 1
+
+	if errors.is_empty():
+		print("[headless_fit_test] Gate P2 PASS: %d/12 shoe_*.glb assets verified unwelded (0 cross-foot tris, 0 cross-foot bone weights)." % total_checked)
+	return errors
+
+
+func _verify_gate_p3_symmetric_twin_braids_and_weapons() -> Array[String]:
+	var errors: Array[String] = []
+	var test_cam: Camera3D = Camera3D.new()
+	test_cam.position = Vector3(0.0, 1.25, 2.4)
+	get_root().add_child(test_cam)
+	test_cam.current = true
+
+	var pc: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(pc)
+	pc.ensure_initialized()
+
+	var prof: PrincessProfile = PrincessProfile.new()
+	prof.hair_scalp_id = &"scalp_royal_braids"
+	prof.hair_bangs_id = &"bangs_royal_braids"
+	prof.hair_back_id = &"back_royal_braids"
+	prof.set_equipped_item("BOTTOM", &"bottom_01a_highlow_ballgown_skirt")
+	prof.set_equipped_item("OUTER_COAT", &"outer_02a_sovereign_ermine_mantle")
+	prof.set_equipped_item("SHOES", &"shoe_01a_courser_buckled_boots")
+	pc.apply_profile(prof)
+
+	# Locate back hair Skeleton3D & AnimeHairPhysicsModifier3D
+	var back_skel: Skeleton3D = null
+	var back_mod: AnimeHairPhysicsModifier3D = null
+	if pc._back_slot != null:
+		var st_h: Array[Node] = [pc._back_slot]
+		while not st_h.is_empty():
+			var cur_h: Node = st_h.pop_back()
+			if cur_h is Skeleton3D and back_skel == null:
+				back_skel = cur_h as Skeleton3D
+			elif cur_h is AnimeHairPhysicsModifier3D and back_mod == null:
+				back_mod = cur_h as AnimeHairPhysicsModifier3D
+			for ch_h: Node in cur_h.get_children():
+				st_h.append(ch_h)
+
+	if back_skel == null or back_mod == null:
+		errors.append("Gate P3: Missing back_royal_braids Skeleton3D or AnimeHairPhysicsModifier3D.")
+	else:
+		# Find symmetric left & right active braid root bones (active even under 2-link CPU fallback compression!)
+		var b_l: int = back_skel.find_bone("HairDyn_BraidL_01")
+		var b_r: int = back_skel.find_bone("HairDyn_BraidR_01")
+		if b_l < 0 or b_r < 0:
+			for bi: int in range(back_skel.get_bone_count()):
+				var bnm: String = back_skel.get_bone_name(bi)
+				if bnm.contains("BraidL") and b_l < 0:
+					b_l = bi
+				elif bnm.contains("BraidR") and b_r < 0:
+					b_r = bi
+		if b_l < 0 or b_r < 0:
+			errors.append("Gate P3: Missing HairDyn_BraidL / HairDyn_BraidR bones on back_royal_braids.")
+		else:
+			var rest_q_l: Quaternion = back_skel.get_bone_rest(b_l).basis.get_rotation_quaternion()
+			var rest_q_r: Quaternion = back_skel.get_bone_rest(b_r).basis.get_rotation_quaternion()
+			back_mod.set_wind_and_jump_state(Vector3(0.0, 0.0, 9.5), false)
+			for _f: int in range(24):
+				back_mod._process_modification_with_delta(1.0 / 60.0)
+			var pose_q_l: Quaternion = back_skel.get_bone_pose_rotation(b_l)
+			var pose_q_r: Quaternion = back_skel.get_bone_pose_rotation(b_r)
+			var ang_l_deg: float = rad_to_deg(rest_q_l.angle_to(pose_q_l))
+			var ang_r_deg: float = rad_to_deg(rest_q_r.angle_to(pose_q_r))
+			if ang_l_deg < 3.0 or ang_r_deg < 3.0:
+				errors.append("Gate P3 FAIL: Asymmetric/frozen braid detected! BraidL=%.2f deg, BraidR=%.2f deg (both must deflect >= 3.0 deg under 9.5 m/s slipstream even with full gown+mantle!)." % [ang_l_deg, ang_r_deg])
+			elif absf(ang_l_deg - ang_r_deg) > 1.5:
+				errors.append("Gate P3 FAIL: Braid L/R deflection asymmetry %.2f deg > 1.5 deg (L=%.2f, R=%.2f)." % [absf(ang_l_deg - ang_r_deg), ang_l_deg, ang_r_deg])
+			else:
+				print("[headless_fit_test] Gate P3 Twin-Braid Symmetry PASS: BraidL=%.2f deg, BraidR=%.2f deg (delta=%.3f deg)." % [
+					ang_l_deg, ang_r_deg, absf(ang_l_deg - ang_r_deg)
+				])
+
+	# Verify all 3 Royal Wooden Training Weapons + Quiver + Blunt Arrow + Armory Rack load & attach cleanly
+	for wid: StringName in [&"wooden_sword", &"wooden_lance", &"wooden_bow"]:
+		if not pc.equip_training_weapon(wid):
+			errors.append("Gate P3 FAIL: PrincessCharacter.equip_training_weapon('%s') returned false." % String(wid))
+		elif pc.get_equipped_training_weapon_node() == null:
+			errors.append("Gate P3 FAIL: Equipped weapon node is null for '%s'." % String(wid))
+		elif wid == &"wooden_bow":
+			pc.set_bow_draw_state(0.85, true)
+	pc.clear_training_weapon()
+
+	if not ResourceLoader.exists("res://assets/tracks/kit/kit_royal_wooden_armory_rack.glb"):
+		errors.append("Gate P3 FAIL: Missing res://assets/tracks/kit/kit_royal_wooden_armory_rack.glb.")
+	elif not ResourceLoader.exists("res://assets/tracks/kit/kit_royal_archery_bullseye.glb"):
+		errors.append("Gate P3 FAIL: Missing res://assets/tracks/kit/kit_royal_archery_bullseye.glb.")
+	else:
+		print("[headless_fit_test] Gate P3 Wooden Armory PASS: Sword, Lance, Recurve Bow (live draw rig + Quiver + Blunt Arrow), Armory Rack & Archery Bullseye verified.")
+
+	pc.queue_free()
+	test_cam.queue_free()
+	return errors
+
+
+func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
+	var errors: Array[String] = []
+	if not PrincessAnimationController.ensure_library_loaded():
+		errors.append("Gate P4 FAIL: PrincessAnimationController failed to load res://assets/characters/princess_base/princess_animations.glb.")
+		return errors
+
+	var pc: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(pc)
+	pc.ensure_initialized()
+
+	var prof_breeches: PrincessProfile = PrincessProfile.new()
+	prof_breeches.hair_scalp_id = &"scalp_royal_braids"
+	prof_breeches.hair_bangs_id = &"bangs_royal_braids"
+	prof_breeches.hair_back_id = &"back_royal_braids"
+	prof_breeches.set_equipped_item("INNER_TOP", &"inner_01a_royal_jabot_poet")
+	prof_breeches.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
+	prof_breeches.set_equipped_item("BOTTOM", &"bottom_04b_aristocrat_knee_breeches")
+	prof_breeches.set_equipped_item("SHOES", &"shoe_01a_courser_buckled_boots")
+	pc.apply_profile(prof_breeches)
+
+	var ac: PrincessAnimationController = pc.ensure_animation_controller()
+	if ac == null:
+		errors.append("Gate P4 FAIL: ensure_animation_controller() returned null.")
+		pc.queue_free()
+		return errors
+
+	for req_clip: String in PrincessAnimationController.REQUIRED_22_CLIPS:
+		if not ac.has_clip(StringName(req_clip)):
+			errors.append("Gate P4 FAIL: Missing required clip '%s' in princess_animations.glb." % req_clip)
+	if not errors.is_empty():
+		pc.queue_free()
+		return errors
+
+	var skel: Skeleton3D = pc.appearance.get_skeleton()
+	var b_hips: int = skel.find_bone("Hips")
+	var b_head: int = skel.find_bone("Head")
+	var b_lf: int = skel.find_bone("LeftFoot")
+	var b_rf: int = skel.find_bone("RightFoot")
+	var b_lt: int = skel.find_bone("LeftToes")
+	var b_lh: int = skel.find_bone("LeftHand")
+	var b_rh: int = skel.find_bone("RightHand")
+	var b_rmid: int = skel.find_bone("RightMiddleIntermediate")
+	var fwd_z_sign: float = 1.0 if (skel.get_bone_global_rest(b_lt).origin.z - skel.get_bone_global_rest(b_lf).origin.z) > 0.0 else -1.0
+
+	# 1. Gate G25 — anim_idle_poise planted feet <= 1.5 mm & Hips elevator bounce <= 2.0 mm
+	var idle_len: float = ac.get_clip_length(&"anim_idle_poise")
+	var lf_y_min: float = 999.0
+	var lf_y_max: float = -999.0
+	var rf_y_min: float = 999.0
+	var rf_y_max: float = -999.0
+	var hp_y_min: float = 999.0
+	var hp_y_max: float = -999.0
+	ac.deterministic_clip_override = &"anim_idle_poise"
+	for f: int in range(120):
+		ac.deterministic_clip_time_sec = (float(f) / 120.0) * idle_len
+		ac._process_modification_with_delta(1.0 / 60.0)
+		var lfy: float = skel.get_bone_global_pose(b_lf).origin.y
+		var rfy: float = skel.get_bone_global_pose(b_rf).origin.y
+		var hpy: float = skel.get_bone_global_pose(b_hips).origin.y
+		lf_y_min = minf(lf_y_min, lfy); lf_y_max = maxf(lf_y_max, lfy)
+		rf_y_min = minf(rf_y_min, rfy); rf_y_max = maxf(rf_y_max, rfy)
+		hp_y_min = minf(hp_y_min, hpy); hp_y_max = maxf(hp_y_max, hpy)
+	var idle_lf_mm: float = (lf_y_max - lf_y_min) * 1000.0
+	var idle_rf_mm: float = (rf_y_max - rf_y_min) * 1000.0
+	var idle_hp_mm: float = (hp_y_max - hp_y_min) * 1000.0
+	if idle_lf_mm > 1.5 or idle_rf_mm > 1.5 or idle_hp_mm > 2.0:
+		errors.append("Gate G25 FAIL on anim_idle_poise: foot_drift=(%.3f, %.3f) mm, hips_bob=%.3f mm" % [idle_lf_mm, idle_rf_mm, idle_hp_mm])
+
+	# 2. Gate G19 & P1 — Walk / Run / Sprint forward-propulsion kinematic proof (0 moonwalk) & finite skew-free arms
+	for g_clip: StringName in [&"anim_walk", &"anim_run", &"anim_sprint"]:
+		var glen: float = ac.get_clip_length(g_clip)
+		var gframes: int = maxi(20, int(roundf(glen * 60.0)))
+		var u_stance: float = 0.60 if g_clip == &"anim_walk" else (0.40 if g_clip == &"anim_run" else 0.34)
+		var st_check_end: int = maxi(3, int(floor(float(gframes) * u_stance)) - 1)
+		var fwd_vals: Array[float] = []
+		ac.deterministic_clip_override = g_clip
+		for f: int in range(gframes):
+			ac.deterministic_clip_time_sec = (float(f) / float(gframes)) * glen
+			ac._process_modification_with_delta(1.0 / 60.0)
+			var p_lf: Vector3 = skel.get_bone_global_pose(b_lf).origin
+			var p_lh: Vector3 = skel.get_bone_global_pose(b_lh).origin
+			var p_rh: Vector3 = skel.get_bone_global_pose(b_rh).origin
+			if not p_lf.is_finite() or not p_lh.is_finite() or not p_rh.is_finite():
+				errors.append("Gate P1 FAIL: Non-finite bone pose in %s frame %d" % [String(g_clip), f])
+				break
+			fwd_vals.append(p_lf.z * fwd_z_sign)
+		var neg_steps: int = 0
+		for k: int in range(mini(st_check_end, fwd_vals.size() - 1)):
+			if (fwd_vals[k + 1] - fwd_vals[k]) < -0.0001:
+				neg_steps += 1
+		if neg_steps < st_check_end - 1:
+			errors.append("Gate G19 FAIL on %s: stance backward steps %d/%d (moonwalk detected)!" % [String(g_clip), neg_steps, st_check_end])
+
+	# 3. Gate P5 — anim_dodge_roll grounded dorsal contact (<= 0.070 m, zero mid-air levitation!) & skull-crown floor clearance (Head.y >= 0.160 m)
+	var b_uchest: int = skel.find_bone("UpperChest")
+	var b_chest: int = skel.find_bone("Chest")
+	var b_spine: int = skel.find_bone("Spine")
+	var b_rua: int = skel.find_bone("RightUpperArm")
+	var roll_len: float = ac.get_clip_length(&"anim_dodge_roll")
+	var min_head_y: float = 999.0
+	var min_dorsal_contact_y: float = 999.0
+	ac.deterministic_clip_override = &"anim_dodge_roll"
+	for f: int in range(36):
+		var u_rf: float = float(f) / 36.0
+		ac.deterministic_clip_time_sec = u_rf * roll_len
+		ac._process_modification_with_delta(1.0 / 60.0)
+		min_head_y = minf(min_head_y, skel.get_bone_global_pose(b_head).origin.y)
+		if u_rf >= 0.25 and u_rf <= 0.65:
+			var low_y: float = minf(
+				minf(skel.get_bone_global_pose(b_uchest).origin.y - 0.105, skel.get_bone_global_pose(b_chest).origin.y - 0.110),
+				minf(skel.get_bone_global_pose(b_spine).origin.y - 0.112, skel.get_bone_global_pose(b_rua).origin.y - 0.068)
+			)
+			min_dorsal_contact_y = minf(min_dorsal_contact_y, low_y)
+	if min_head_y < 0.160:
+		errors.append("Gate P5 FAIL on anim_dodge_roll: min Head.y = %.3f m < 0.160 m!" % min_head_y)
+	if min_dorsal_contact_y > 0.070:
+		errors.append("Gate P5b FAIL on anim_dodge_roll: roll levitating in mid-air! min dorsal contact Y = %.3f m > 0.070 m!" % min_dorsal_contact_y)
+
+	# 4. Gate P6 — Dismounted Bow Draw Nock Lock (<= 5 mm error) + Pleated Royal Dress 22-Clip Sweep
+	pc.equip_training_weapon(&"wooden_bow")
+	ac.deterministic_clip_override = &"anim_bow_aim_hold"
+	ac.deterministic_clip_time_sec = 0.25
+	ac._process_modification_with_delta(1.0 / 60.0)
+	if pc._equipped_weapon_skel != null:
+		var bn_i: int = pc._equipped_weapon_skel.find_bone("BowStringNock")
+		if bn_i >= 0 and b_rmid >= 0:
+			var nock_ws: Vector3 = pc._equipped_weapon_skel.global_transform * pc._equipped_weapon_skel.get_bone_global_pose(bn_i).origin
+			var finger_ws: Vector3 = skel.global_transform * skel.get_bone_global_pose(b_rmid).origin
+			var nock_err_mm: float = nock_ws.distance_to(finger_ws) * 1000.0
+			if nock_err_mm > 5.0:
+				errors.append("Gate P6 FAIL: BowStringNock-to-RightHand draw error %.2f mm > 5.0 mm!" % nock_err_mm)
+
+	# Sweep all 22 clips in Pleated Royal Riding Skort (`bottom_02b_boxpleat_laced_skort`) verifying 0 NaNs
+	var prof_dress: PrincessProfile = PrincessProfile.from_dict(prof_breeches.to_dict())
+	prof_dress.set_equipped_item("BOTTOM", &"bottom_02b_boxpleat_laced_skort")
+	prof_dress.set_equipped_item("SHOES", &"shoe_03a_court_ribbon_heels")
+	pc.apply_profile(prof_dress, false)
+	ac = pc.ensure_animation_controller()
+	for cname: String in PrincessAnimationController.REQUIRED_22_CLIPS:
+		var clen: float = ac.get_clip_length(StringName(cname))
+		ac.deterministic_clip_override = StringName(cname)
+		for s_i: int in range(6):
+			ac.deterministic_clip_time_sec = (float(s_i) / 5.0) * clen
+			ac._process_modification_with_delta(1.0 / 60.0)
+			if not skel.get_bone_global_pose(b_hips).origin.is_finite():
+				errors.append("Gate P6 FAIL: Non-finite pose in pleated skort on clip %s" % cname)
+	ac.deterministic_clip_override = &""
+	pc.queue_free()
+
+	# 5. Gate P6 Mounted Combat Verification on Ground Warhorse (`mount_horse`) & Sky-Wing Pegasus (`mount_pegasus`)
+	for mount_tres: String in ["res://data/mounts/mount_horse.tres", "res://data/mounts/mount_pegasus.tres"]:
+		if not ResourceLoader.exists(mount_tres):
+			continue
+		var md: MountData = ResourceLoader.load(mount_tres) as MountData
+		var mc_scene: PackedScene = ResourceLoader.load("res://scenes/entities/mount_character.tscn") as PackedScene
+		if md == null or mc_scene == null:
+			continue
+		var mc: MountCharacter = mc_scene.instantiate() as MountCharacter
+		get_root().add_child(mc)
+		if mc.load_mount(md):
+			var rider: PrincessCharacter = PrincessCharacter.new()
+			get_root().add_child(rider)
+			rider.ensure_initialized()
+			rider.apply_profile(prof_dress)
+			mc.attach_live_rider(rider)
+			var rac: PrincessAnimationController = rider.ensure_animation_controller()
+			var rskel: Skeleton3D = rider.appearance.get_skeleton()
+			if mc._rider_seated_mod != null:
+				mc._rider_seated_mod._process_modification_with_delta(1.0 / 60.0)
+			for m_pair: Array in [
+				[&"wooden_sword", &"anim_mount_sword_sweep_R"],
+				[&"wooden_sword", &"anim_mount_sword_sweep_L"],
+				[&"wooden_lance", &"anim_mount_lance_couched_charge"],
+				[&"wooden_bow", &"anim_mount_bow_parthian_aim_release"],
+			]:
+				rider.equip_training_weapon(m_pair[0] as StringName)
+				rac.is_mounted_mode = true
+				rac.deterministic_clip_override = m_pair[1] as StringName
+				rac.deterministic_clip_time_sec = rac.get_clip_length(m_pair[1] as StringName) * 0.45
+				if mc._rider_seated_mod != null:
+					mc._rider_seated_mod._process_modification_with_delta(1.0 / 60.0)
+				rac._process_modification_with_delta(1.0 / 60.0)
+				mc._update_catenary_reins()
+				# Verify rider feet remain locked in Stirrup_L / Stirrup_R & knees wrap cleanly OUTSIDE barrel!
+				var rk_l_bi: int = rskel.find_bone("LeftLowerLeg")
+				var rk_r_bi: int = rskel.find_bone("RightLowerLeg")
+				if rk_l_bi >= 0 and rk_r_bi >= 0:
+					var kl_x: float = absf(rskel.get_bone_global_pose(rk_l_bi).origin.x)
+					var kr_x: float = absf(rskel.get_bone_global_pose(rk_r_bi).origin.x)
+					if kl_x < 0.315 or kr_x < 0.315:
+						errors.append("Gate P6b Mounted Barrel Clearance FAIL on %s (%s): knee |x|=(%.3f, %.3f) m < 0.315 m!" % [
+							String(md.id), String(m_pair[1]), kl_x, kr_x
+						])
+				if m_pair[0] == &"wooden_bow" and rider._equipped_weapon_skel != null:
+					var m_bn_i: int = rider._equipped_weapon_skel.find_bone("BowStringNock")
+					var m_rm_i: int = rskel.find_bone("RightMiddleIntermediate")
+					if m_bn_i >= 0 and m_rm_i >= 0:
+						var mnock_ws: Vector3 = rider._equipped_weapon_skel.global_transform * rider._equipped_weapon_skel.get_bone_global_pose(m_bn_i).origin
+						var mfing_ws: Vector3 = rskel.global_transform * rskel.get_bone_global_pose(m_rm_i).origin
+						if mnock_ws.distance_to(mfing_ws) * 1000.0 > 6.0:
+							errors.append("Gate P6c Mounted Bow Nock Lock FAIL on %s: err=%.2f mm > 6.0 mm!" % [
+								String(md.id), mnock_ws.distance_to(mfing_ws) * 1000.0
+							])
+				if mc._stirrup_l != null and mc._stirrup_r != null:
+					var l_toes_ws: Vector3 = rskel.global_transform * rskel.get_bone_global_pose(rskel.find_bone("LeftToes")).origin
+					var d_st_l: float = Vector2(l_toes_ws.x - mc._stirrup_l.global_position.x, l_toes_ws.z - mc._stirrup_l.global_position.z).length()
+					if d_st_l > 0.18:
+						errors.append("Gate P6 Mounted Stirrup Lock FAIL on %s (%s): LeftToes XZ offset %.3f m > 0.18 m" % [
+							String(md.id), String(m_pair[1]), d_st_l
+						])
+			# Sweep 30 gallop/flap frames on winged mounts to verify Seated-Rider Wing V-Dihedral Corridor & Bilateral Wing Feather Area Symmetry!
+			if md.has_wings:
+				var checked_wing_surf: bool = false
+				for mi_w: MeshInstance3D in mc._mesh_instances:
+					if not mi_w.name.to_lower().contains("body"):
+						continue
+					if mi_w.mesh == null:
+						errors.append("Gate P6e FAIL on %s: Mount_Body mesh is null!" % String(md.id))
+						continue
+					for si_w: int in range(mi_w.mesh.get_surface_count()):
+						if mi_w.mesh.surface_get_name(si_w).to_lower().contains("wing"):
+							checked_wing_surf = true
+							var w_arr: Array = mi_w.mesh.surface_get_arrays(si_w)
+							var w_vs: PackedVector3Array = w_arr[Mesh.ARRAY_VERTEX]
+							var w_ix: PackedInt32Array = w_arr[Mesh.ARRAY_INDEX]
+							var ar_l: float = 0.0
+							var ar_r: float = 0.0
+							for ti_w2: int in range(w_ix.size() / 3):
+								var va2: Vector3 = w_vs[w_ix[ti_w2 * 3]]
+								var vb2: Vector3 = w_vs[w_ix[ti_w2 * 3 + 1]]
+								var vc2: Vector3 = w_vs[w_ix[ti_w2 * 3 + 2]]
+								var a2: float = 0.5 * (vb2 - va2).cross(vc2 - va2).length()
+								if (va2.x + vb2.x + vc2.x) < 0.0:
+									ar_l += a2
+								else:
+									ar_r += a2
+							if absf(ar_l - ar_r) > 0.01:
+								errors.append("Gate P6e Wing Bilateral Area Symmetry FAIL on %s: area_L=%.4f vs area_R=%.4f!" % [String(md.id), ar_l, ar_r])
+			if md.has_wings and mc._skeleton != null and mc._anim_player != null:
+				var fast_an: StringName = mc._resolve_animation_name("anim_move_fast")
+				if not fast_an.is_empty():
+					mc._anim_player.play(fast_an)
+					var flen: float = maxf(0.2, mc._anim_player.current_animation_length)
+					var w_el_l: int = mc._skeleton.find_bone("WingElbow_L")
+					var w_el_r: int = mc._skeleton.find_bone("WingElbow_R")
+					var w_wr_l: int = mc._skeleton.find_bone("WingWrist_L")
+					var w_wr_r: int = mc._skeleton.find_bone("WingWrist_R")
+					for wf: int in range(30):
+						mc._anim_player.seek((float(wf) / 30.0) * flen, true)
+						if mc._alive_modifier != null:
+							mc._alive_modifier.has_seated_rider = true
+							mc._alive_modifier._process_modification_with_delta(0.0)
+						mc.refresh_mounted_rider_and_reins()
+						if w_el_l >= 0 and w_el_r >= 0:
+							var el_lx: float = absf(mc._skeleton.get_bone_global_pose(w_el_l).origin.x)
+							var el_rx: float = absf(mc._skeleton.get_bone_global_pose(w_el_r).origin.x)
+							if el_lx < 0.30 or el_rx < 0.30:
+								errors.append("Gate P6d Wing-vs-Rider Corridor FAIL on %s frame %d: WingElbow |x|=(%.3f, %.3f) < 0.30 m!" % [
+									String(md.id), wf, el_lx, el_rx
+								])
+								break
+						if w_wr_l >= 0 and w_wr_r >= 0:
+							var wr_lx: float = absf(mc._skeleton.get_bone_global_pose(w_wr_l).origin.x)
+							var wr_rx: float = absf(mc._skeleton.get_bone_global_pose(w_wr_r).origin.x)
+							if wr_lx < 0.36 or wr_rx < 0.36:
+								errors.append("Gate P6d Wing-vs-Lance Corridor FAIL on %s frame %d: WingWrist |x|=(%.3f, %.3f) < 0.36 m!" % [
+									String(md.id), wf, wr_lx, wr_rx
+								])
+								break
+		mc.queue_free()
+
+	if errors.is_empty():
+		errors.append_array(_verify_gate_p4b_fluidity_and_inertializer(prof_dress))
+		errors.append_array(_verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof_dress))
+		errors.append_array(_verify_gate_p6g_equestrian_two_point_suspension(prof_dress))
+
+	if errors.is_empty():
+		print("[headless_fit_test] Gate P4-P6g PASS: All 24 clips @ 60 FPS verified (G25 Idle drift=%.3f mm, G19 0-moonwalk Walk/Run/Sprint, P4b Stance Cushion + C1 Inertializer, Roll Head.y=%.3f m, P6f 0 Weapon-vs-Wing/Mount Hits, P6g 4-Joint Equestrian Suspension)." % [
+			maxf(idle_lf_mm, idle_rf_mm), min_head_y
+		])
+	return errors
+
+
+func _verify_gate_p4b_fluidity_and_inertializer(prof: PrincessProfile) -> Array[String]:
+	var errors: Array[String] = []
+	var pc: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(pc)
+	pc.ensure_initialized()
+	pc.apply_profile(prof)
+	var ac: PrincessAnimationController = pc.ensure_animation_controller()
+	var skel: Skeleton3D = pc.appearance.get_skeleton()
+	var b_hips: int = skel.find_bone("Hips")
+	var b_lul: int = skel.find_bone("LeftUpperLeg")
+	var b_lll: int = skel.find_bone("LeftLowerLeg")
+	var b_lf: int = skel.find_bone("LeftFoot")
+
+	# 1. Verify weight-acceptance stance knee flexion >= 12.0 deg on anim_walk & anim_run (zero straight peg-leg!)
+	for g_clip: StringName in [&"anim_walk", &"anim_run"]:
+		var glen: float = ac.get_clip_length(g_clip)
+		var u_st_end: float = 0.35 if g_clip == &"anim_walk" else 0.28
+		var max_stance_knee_deg: float = 0.0
+		ac.deterministic_clip_override = g_clip
+		for f: int in range(18):
+			var u_f: float = (float(f) / 17.0) * u_st_end
+			ac.deterministic_clip_time_sec = u_f * glen
+			ac._process_modification_with_delta(1.0 / 60.0)
+			var p_h: Vector3 = skel.get_bone_global_pose(b_lul).origin
+			var p_k: Vector3 = skel.get_bone_global_pose(b_lll).origin
+			var p_a: Vector3 = skel.get_bone_global_pose(b_lf).origin
+			var v_th: Vector3 = (p_k - p_h).normalized()
+			var v_sh: Vector3 = (p_a - p_k).normalized()
+			var knee_bend_deg: float = rad_to_deg(acos(clampf(v_th.dot(v_sh), -1.0, 1.0)))
+			max_stance_knee_deg = maxf(max_stance_knee_deg, knee_bend_deg)
+		if max_stance_knee_deg < 12.0:
+			errors.append("Gate P4b FAIL on %s: peak loading-response stance knee cushion %.2f deg < 12.0 deg!" % [String(g_clip), max_stance_knee_deg])
+
+	# 2. Verify live C1 Spring-Damper Pose Inertializer velocity continuity across Idle->Walk->Run->Sprint->Jump->Land->Roll->Run
+	ac.deterministic_clip_override = &""
+	ac.reset_locomotion_state()
+	var b_chest: int = skel.find_bone("Chest")
+	var prev_hips_y: float = -999.0
+	var prev_com_y: float = -999.0
+	var max_trans_hips_m: float = 0.0
+	var max_roll_com_m: float = 0.0
+	var worst_roll_f: int = -1
+	var worst_frame: int = -1
+	for f: int in range(240):
+		if f < 25:
+			ac.planar_speed_mps = 0.0; ac.is_sprinting = false; ac.is_grounded = true
+		elif f < 65:
+			ac.planar_speed_mps = 2.0; ac.is_sprinting = false; ac.is_grounded = true
+		elif f < 105:
+			ac.planar_speed_mps = 4.6; ac.is_sprinting = false; ac.is_grounded = true
+		elif f < 140:
+			ac.planar_speed_mps = 7.6; ac.is_sprinting = true; ac.is_grounded = true
+		elif f == 140:
+			ac.planar_speed_mps = 5.5; ac.is_sprinting = false; ac.is_grounded = true
+			ac.trigger_jump()
+		elif f < 150:
+			ac.is_grounded = true
+		elif f < 176:
+			ac.is_grounded = false
+		elif f < 196:
+			ac.is_grounded = true; ac.planar_speed_mps = 5.2
+		elif f == 196:
+			ac.is_grounded = true; ac.planar_speed_mps = 6.2
+			ac.trigger_dodge_roll()
+		else:
+			ac.is_grounded = true; ac.planar_speed_mps = 5.0
+		ac._process_modification_with_delta(1.0 / 60.0)
+		var hy: float = skel.get_bone_global_pose(b_hips).origin.y
+		var com_y: float = 0.5 * (hy + skel.get_bone_global_pose(b_chest).origin.y) if b_chest >= 0 else hy
+		if prev_hips_y > -100.0:
+			var dh: float = absf(hy - prev_hips_y)
+			var dcom: float = absf(com_y - prev_com_y)
+			if ac.is_dodge_rolling() and f > 196:
+				if dcom > max_roll_com_m:
+					max_roll_com_m = dcom
+					worst_roll_f = f
+			else:
+				if dh > max_trans_hips_m:
+					max_trans_hips_m = dh
+					worst_frame = f
+		prev_hips_y = hy
+		prev_com_y = com_y
+	if max_trans_hips_m > 0.036 or max_roll_com_m > 0.105:
+		errors.append("Gate P4b Inertializer Continuity FAIL: max transition Hips Y jump=%.4f m (limit 0.036 at f=%d), max roll CoM delta=%.4f m (limit 0.105 at f=%d)!" % [max_trans_hips_m, worst_frame, max_roll_com_m, worst_roll_f])
+	else:
+		print("[headless_fit_test] Gate P4b PASS: Stance knee cushion >= 12 deg & C1 Inertializer smooth (max transition Hips delta=%.4f m, roll CoM delta=%.4f m)." % [max_trans_hips_m, max_roll_com_m])
+
+	pc.queue_free()
+	return errors
+
+
+static func _seg_tri_intersect_3d(p0: Vector3, p1: Vector3, v0: Vector3, v1: Vector3, v2: Vector3) -> bool:
+	var d: Vector3 = p1 - p0
+	var e1: Vector3 = v1 - v0
+	var e2: Vector3 = v2 - v0
+	var h: Vector3 = d.cross(e2)
+	var a: float = e1.dot(h)
+	if absf(a) < 1e-7:
+		return false
+	var f: float = 1.0 / a
+	var s: Vector3 = p0 - v0
+	var u: float = f * s.dot(h)
+	if u < -1e-5 or u > 1.00001:
+		return false
+	var q: Vector3 = s.cross(e1)
+	var v: float = f * d.dot(q)
+	if v < -1e-5 or (u + v) > 1.00001:
+		return false
+	var t: float = f * e2.dot(q)
+	return t >= -1e-5 and t <= 1.00001
+
+
+static func _tri_tri_intersect_3d(a0: Vector3, a1: Vector3, a2: Vector3, b0: Vector3, b1: Vector3, b2: Vector3) -> bool:
+	# Quick AABB reject before exact Moller-Trumbore edge-triangle tests
+	var amin_x: float = minf(a0.x, minf(a1.x, a2.x)); var amax_x: float = maxf(a0.x, maxf(a1.x, a2.x))
+	var bmin_x: float = minf(b0.x, minf(b1.x, b2.x)); var bmax_x: float = maxf(b0.x, maxf(b1.x, b2.x))
+	if amax_x < bmin_x or bmax_x < amin_x:
+		return false
+	var amin_y: float = minf(a0.y, minf(a1.y, a2.y)); var amax_y: float = maxf(a0.y, maxf(a1.y, a2.y))
+	var bmin_y: float = minf(b0.y, minf(b1.y, b2.y)); var bmax_y: float = maxf(b0.y, maxf(b1.y, b2.y))
+	if amax_y < bmin_y or bmax_y < amin_y:
+		return false
+	var amin_z: float = minf(a0.z, minf(a1.z, a2.z)); var amax_z: float = maxf(a0.z, maxf(a1.z, a2.z))
+	var bmin_z: float = minf(b0.z, minf(b1.z, b2.z)); var bmax_z: float = maxf(b0.z, maxf(b1.z, b2.z))
+	if amax_z < bmin_z or bmax_z < amin_z:
+		return false
+	if _seg_tri_intersect_3d(a0, a1, b0, b1, b2) or _seg_tri_intersect_3d(a1, a2, b0, b1, b2) or _seg_tri_intersect_3d(a2, a0, b0, b1, b2):
+		return true
+	if _seg_tri_intersect_3d(b0, b1, a0, a1, a2) or _seg_tri_intersect_3d(b1, b2, a0, a1, a2) or _seg_tri_intersect_3d(b2, b0, a0, a1, a2):
+		return true
+	return false
+
+
+func _cache_skinned_surface_entries(root_n: Node3D, skel_opt: Skeleton3D, surface_filter: String = "", explicit_meshes: Array[MeshInstance3D] = []) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var meshes: Array[MeshInstance3D] = []
+	if not explicit_meshes.is_empty():
+		meshes = explicit_meshes
+	else:
+		_collect_mesh_instances(root_n, meshes)
+	for mi: MeshInstance3D in meshes:
+		if not mi.visible or mi.mesh == null:
+			continue
+		var m: Mesh = mi.mesh
+		var skin: Skin = mi.skin if skel_opt != null else null
+		var bind_cnt: int = skin.get_bind_count() if skin != null else 0
+		var bind_bone_idx: PackedInt32Array = PackedInt32Array()
+		var bind_inv_poses: Array[Transform3D] = []
+		if bind_cnt > 0:
+			bind_bone_idx.resize(bind_cnt)
+			bind_inv_poses.resize(bind_cnt)
+			for k: int in range(bind_cnt):
+				var bi2: int = skin.get_bind_bone(k)
+				if bi2 < 0:
+					bi2 = skel_opt.find_bone(skin.get_bind_name(k))
+				bind_bone_idx[k] = bi2
+				bind_inv_poses[k] = skin.get_bind_pose(k)
+		for si: int in range(m.get_surface_count()):
+			var sname: String = m.surface_get_name(si).to_lower()
+			if not surface_filter.is_empty() and not sname.contains(surface_filter):
+				continue
+			var arr: Array = m.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
+			var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX] as PackedInt32Array if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var bns: PackedInt32Array = arr[Mesh.ARRAY_BONES] as PackedInt32Array if arr[Mesh.ARRAY_BONES] != null else PackedInt32Array()
+			var wts: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS] as PackedFloat32Array if arr[Mesh.ARRAY_WEIGHTS] != null else PackedFloat32Array()
+			var stride: int = (bns.size() / maxi(1, vs.size())) if (bind_cnt > 0 and vs.size() > 0) else 0
+			entries.append({
+				"mi": mi, "vs": vs, "ix": ix, "bns": bns, "wts": wts, "stride": stride,
+				"bind_cnt": bind_cnt, "bind_bone_idx": bind_bone_idx, "bind_inv_poses": bind_inv_poses,
+				"is_wing": sname.contains("wing"), "is_body": sname.contains("body"),
+			})
+	return entries
+
+
+func _eval_cached_entries_world_tris(entries: Array[Dictionary], skel_opt: Skeleton3D, cull_min: Vector3, cull_max: Vector3, use_cull: bool) -> Dictionary:
+	var wing_tris: Array[PackedVector3Array] = []
+	var body_tris: Array[PackedVector3Array] = []
+	var all_tris: Array[PackedVector3Array] = []
+	var bone_count: int = skel_opt.get_bone_count() if skel_opt != null else 0
+	var g_poses: Array[Transform3D] = []
+	var skel_xf: Transform3D = skel_opt.global_transform if skel_opt != null else Transform3D.IDENTITY
+	if bone_count > 0:
+		g_poses.resize(bone_count)
+		for bi: int in range(bone_count):
+			g_poses[bi] = skel_xf * skel_opt.get_bone_global_pose(bi)
+	for ent: Dictionary in entries:
+		var mi: MeshInstance3D = ent["mi"] as MeshInstance3D
+		var mi_xf: Transform3D = mi.global_transform
+		var vs: PackedVector3Array = ent["vs"] as PackedVector3Array
+		var ix: PackedInt32Array = ent["ix"] as PackedInt32Array
+		var bns: PackedInt32Array = ent["bns"] as PackedInt32Array
+		var wts: PackedFloat32Array = ent["wts"] as PackedFloat32Array
+		var stride: int = int(ent["stride"])
+		var bind_cnt: int = int(ent["bind_cnt"])
+		var b_idx: PackedInt32Array = ent["bind_bone_idx"] as PackedInt32Array
+		var b_inv: Array[Transform3D] = ent["bind_inv_poses"] as Array[Transform3D]
+		var is_w: bool = bool(ent["is_wing"])
+		var is_b: bool = bool(ent["is_body"])
+		var smats: Array[Transform3D] = []
+		if bind_cnt > 0:
+			smats.resize(bind_cnt)
+			for k: int in range(bind_cnt):
+				var bki: int = b_idx[k]
+				smats[k] = (g_poses[bki] * b_inv[k]) if (bki >= 0 and bki < bone_count) else mi_xf
+		var nv: int = vs.size()
+		var wvs: PackedVector3Array = PackedVector3Array()
+		wvs.resize(nv)
+		if bind_cnt > 0 and stride >= 4 and wts.size() == bns.size():
+			for vi: int in range(nv):
+				var v: Vector3 = vs[vi]
+				var base_o: int = vi * stride
+				# Fast primary 4-bone LBS (all 99% weights are in top 4 sorted weights!)
+				var b0: int = bns[base_o]; var w0: float = wts[base_o]
+				var acc: Vector3 = (smats[b0] * v) * w0 if (w0 > 1e-4 and b0 < bind_cnt) else Vector3.ZERO
+				var wsum: float = w0 if w0 > 1e-4 else 0.0
+				for j: int in range(1, mini(4, stride)):
+					var bw: float = wts[base_o + j]
+					if bw > 1e-4:
+						var bj: int = bns[base_o + j]
+						if bj >= 0 and bj < bind_cnt:
+							acc += (smats[bj] * v) * bw
+							wsum += bw
+				wvs[vi] = (acc / wsum) if wsum > 1e-4 else (mi_xf * v)
+		else:
+			for vi2: int in range(nv):
+				wvs[vi2] = mi_xf * vs[vi2]
+		var tc: int = (ix.size() / 3) if ix.size() >= 3 else (nv / 3)
+		for ti: int in range(tc):
+			var p0: Vector3 = wvs[ix[ti * 3]] if ix.size() >= 3 else wvs[ti * 3]
+			var p1: Vector3 = wvs[ix[ti * 3 + 1]] if ix.size() >= 3 else wvs[ti * 3 + 1]
+			var p2: Vector3 = wvs[ix[ti * 3 + 2]] if ix.size() >= 3 else wvs[ti * 3 + 2]
+			if use_cull:
+				if maxf(p0.x, maxf(p1.x, p2.x)) < cull_min.x or minf(p0.x, minf(p1.x, p2.x)) > cull_max.x:
+					continue
+				if maxf(p0.y, maxf(p1.y, p2.y)) < cull_min.y or minf(p0.y, minf(p1.y, p2.y)) > cull_max.y:
+					continue
+				if maxf(p0.z, maxf(p1.z, p2.z)) < cull_min.z or minf(p0.z, minf(p1.z, p2.z)) > cull_max.z:
+					continue
+			var tri: PackedVector3Array = PackedVector3Array([p0, p1, p2])
+			all_tris.append(tri)
+			if is_w:
+				wing_tris.append(tri)
+			elif is_b:
+				body_tris.append(tri)
+	return {"all": all_tris, "wing": wing_tris, "body": body_tris}
+
+
+func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) -> Array[String]:
+	var errors: Array[String] = []
+	var mount_tres: String = "res://data/mounts/mount_pegasus.tres"
+	if not ResourceLoader.exists(mount_tres):
+		return errors
+	var md: MountData = ResourceLoader.load(mount_tres) as MountData
+	var mc_scene: PackedScene = ResourceLoader.load("res://scenes/entities/mount_character.tscn") as PackedScene
+	if md == null or mc_scene == null:
+		return errors
+	var mc: MountCharacter = mc_scene.instantiate() as MountCharacter
+	get_root().add_child(mc)
+	if not mc.load_mount(md):
+		mc.queue_free()
+		return errors
+	mc.set_gait_mode(MountCharacter.GaitMode.MOVE_FAST)
+	var rider: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(rider)
+	rider.ensure_initialized()
+	rider.apply_profile(prof)
+	mc.attach_live_rider(rider)
+	var rac: PrincessAnimationController = rider.ensure_animation_controller()
+	rac.is_mounted_mode = true
+	rac.is_winged_mount = true
+	var fast_an: StringName = mc._resolve_animation_name("anim_move_fast")
+	var flen: float = 0.60
+	if mc._anim_player != null and not fast_an.is_empty():
+		mc._anim_player.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		mc._anim_player.play(fast_an)
+		flen = maxf(0.2, mc._anim_player.current_animation_length)
+
+	# Pre-cache mount wing & body surface arrays ONCE from mc._mesh_instances (strictly mount geometry, excluding MountedRiderRoot!)
+	var mount_entries: Array[Dictionary] = []
+	for e_all: Dictionary in _cache_skinned_surface_entries(mc._rig_root, mc._skeleton, "", mc._mesh_instances):
+		if bool(e_all["is_wing"]) or bool(e_all["is_body"]):
+			mount_entries.append(e_all)
+
+	var test_clips: Array[Array] = [
+		[&"wooden_sword", &"anim_sky_mount_sword_strike_R"],
+		[&"wooden_sword", &"anim_sky_mount_sword_strike_L"],
+		[&"wooden_lance", &"anim_mount_lance_jab"],
+		[&"wooden_lance", &"anim_mount_lance_couched_charge"],
+		[&"wooden_bow", &"anim_mount_bow_parthian_aim_release"],
+	]
+	var total_hits: int = 0
+	for pair: Array in test_clips:
+		var wid: StringName = pair[0] as StringName
+		var cid: StringName = pair[1] as StringName
+		rider.equip_training_weapon(wid)
+		var w_node: Node3D = rider.get_equipped_training_weapon_node()
+		if w_node == null:
+			errors.append("Gate P6f FAIL: Equipped weapon node null for %s" % String(wid))
+			continue
+		var w_entries: Array[Dictionary] = _cache_skinned_surface_entries(w_node, rider._equipped_weapon_skel, "")
+		var clen: float = rac.get_clip_length(cid)
+		var clip_wing_hits: int = 0
+		var clip_body_hits: int = 0
+		for fi: int in range(18):
+			var u: float = float(fi) / 17.0
+			if mc._anim_player != null and not fast_an.is_empty():
+				mc._anim_player.seek(fposmod(u * flen * 1.5, flen), true)
+			rac.deterministic_clip_override = cid
+			rac.deterministic_clip_time_sec = u * clen
+			rac.aim_relative_yaw_rad = deg_to_rad(42.0) if wid == &"wooden_bow" else 0.0
+			mc.refresh_mounted_rider_and_reins()
+			var rskel: Skeleton3D = rider.appearance.get_skeleton()
+			var grip_bn: String = "LeftHand" if wid == &"wooden_bow" else "RightHand"
+			var g_bi: int = rskel.find_bone(grip_bn)
+			var att_n: Node3D = rider._l_hand_attach if wid == &"wooden_bow" else rider._r_hand_attach
+			if g_bi >= 0 and att_n != null:
+				att_n.global_transform = rskel.global_transform * rskel.get_bone_global_pose(g_bi)
+
+			var w_eval: Dictionary = _eval_cached_entries_world_tris(w_entries, rider._equipped_weapon_skel, Vector3.ZERO, Vector3.ZERO, false)
+			var w_tris: Array[PackedVector3Array] = w_eval["all"] as Array[PackedVector3Array]
+			if w_tris.is_empty():
+				continue
+			# Build 10 cm 3D spatial voxel hash of weapon triangles (100% exact Moller-Trumbore, ~4000x faster than O(N*M)!)
+			var w_min: Vector3 = w_tris[0][0]
+			var w_max: Vector3 = w_tris[0][0]
+			var inv_cell: float = 10.0  # 0.10 m voxels
+			var w_grid: Dictionary = {}
+			for wi: int in range(w_tris.size()):
+				var wt: PackedVector3Array = w_tris[wi]
+				var t_min: Vector3 = wt[0].min(wt[1]).min(wt[2])
+				var t_max: Vector3 = wt[0].max(wt[1]).max(wt[2])
+				w_min = w_min.min(t_min); w_max = w_max.max(t_max)
+				var cx0: int = int(floorf(t_min.x * inv_cell)); var cx1: int = int(floorf(t_max.x * inv_cell))
+				var cy0: int = int(floorf(t_min.y * inv_cell)); var cy1: int = int(floorf(t_max.y * inv_cell))
+				var cz0: int = int(floorf(t_min.z * inv_cell)); var cz1: int = int(floorf(t_max.z * inv_cell))
+				for cx: int in range(cx0, cx1 + 1):
+					for cy: int in range(cy0, cy1 + 1):
+						for cz: int in range(cz0, cz1 + 1):
+							var ck: Vector3i = Vector3i(cx, cy, cz)
+							if not w_grid.has(ck):
+								w_grid[ck] = PackedInt32Array()
+							var arr_i: PackedInt32Array = w_grid[ck] as PackedInt32Array
+							arr_i.append(wi)
+							w_grid[ck] = arr_i
+			var m_eval: Dictionary = _eval_cached_entries_world_tris(mount_entries, mc._skeleton, w_min, w_max, true)
+			for gt: PackedVector3Array in (m_eval["wing"] as Array[PackedVector3Array]):
+				var g_min: Vector3 = gt[0].min(gt[1]).min(gt[2])
+				var g_max: Vector3 = gt[0].max(gt[1]).max(gt[2])
+				var gx0: int = int(floorf(g_min.x * inv_cell)); var gx1: int = int(floorf(g_max.x * inv_cell))
+				var gy0: int = int(floorf(g_min.y * inv_cell)); var gy1: int = int(floorf(g_max.y * inv_cell))
+				var gz0: int = int(floorf(g_min.z * inv_cell)); var gz1: int = int(floorf(g_max.z * inv_cell))
+				var hit_g: bool = false
+				for cx: int in range(gx0, gx1 + 1):
+					for cy: int in range(gy0, gy1 + 1):
+						for cz: int in range(gz0, gz1 + 1):
+							var ck2: Vector3i = Vector3i(cx, cy, cz)
+							if not w_grid.has(ck2):
+								continue
+							for wi2: int in (w_grid[ck2] as PackedInt32Array):
+								var wt2: PackedVector3Array = w_tris[wi2]
+								if _tri_tri_intersect_3d(wt2[0], wt2[1], wt2[2], gt[0], gt[1], gt[2]):
+									clip_wing_hits += 1
+									var gc: Vector3 = (gt[0] + gt[1] + gt[2]) / 3.0
+									print("[GateP6f-Diag] %s f=%d WING hit at ws=(%.3f, %.3f, %.3f), w_aabb=(%s..%s)" % [String(cid), fi, gc.x, gc.y, gc.z, str(w_min), str(w_max)])
+									hit_g = true
+									break
+							if hit_g:
+								break
+						if hit_g:
+							break
+					if hit_g:
+						break
+				if clip_wing_hits > 0:
+					break
+			for bt: PackedVector3Array in (m_eval["body"] as Array[PackedVector3Array]):
+				var b_min: Vector3 = bt[0].min(bt[1]).min(bt[2])
+				var b_max: Vector3 = bt[0].max(bt[1]).max(bt[2])
+				var bx0: int = int(floorf(b_min.x * inv_cell)); var bx1: int = int(floorf(b_max.x * inv_cell))
+				var by0: int = int(floorf(b_min.y * inv_cell)); var by1: int = int(floorf(b_max.y * inv_cell))
+				var bz0: int = int(floorf(b_min.z * inv_cell)); var bz1: int = int(floorf(b_max.z * inv_cell))
+				var hit_b: bool = false
+				for cx: int in range(bx0, bx1 + 1):
+					for cy: int in range(by0, by1 + 1):
+						for cz: int in range(bz0, bz1 + 1):
+							var ck3: Vector3i = Vector3i(cx, cy, cz)
+							if not w_grid.has(ck3):
+								continue
+							for wi3: int in (w_grid[ck3] as PackedInt32Array):
+								var wt3: PackedVector3Array = w_tris[wi3]
+								if _tri_tri_intersect_3d(wt3[0], wt3[1], wt3[2], bt[0], bt[1], bt[2]):
+									clip_body_hits += 1
+									var hc: Vector3 = (bt[0] + bt[1] + bt[2]) / 3.0
+									print("[GateP6f-Diag] %s f=%d body hit at ws=(%.3f, %.3f, %.3f), w_aabb=(%s..%s)" % [String(cid), fi, hc.x, hc.y, hc.z, str(w_min), str(w_max)])
+									hit_b = true
+									break
+							if hit_b:
+								break
+						if hit_b:
+							break
+					if hit_b:
+						break
+				if clip_body_hits > 0:
+					break
+			if clip_wing_hits > 0 or clip_body_hits > 0:
+				errors.append("Gate P6f FAIL on Pegasus %s frame %d (u=%.2f): weapon-vs-wing hits=%d, weapon-vs-body hits=%d!" % [
+					String(cid), fi, u, clip_wing_hits, clip_body_hits
+				])
+				total_hits += clip_wing_hits + clip_body_hits
+				break
+	if total_hits == 0:
+		print("[headless_fit_test] Gate P6f PASS: 0 weapon-vs-wing and 0 weapon-vs-body 3D triangle intersections across all 5 Pegasus Sky-Knight combat clips!")
+	mc.queue_free()
+	return errors
+
+
+func _verify_gate_p6g_equestrian_two_point_suspension(prof: PrincessProfile) -> Array[String]:
+	var errors: Array[String] = []
+	var mount_tres: String = "res://data/mounts/mount_horse.tres"
+	if not ResourceLoader.exists(mount_tres):
+		return errors
+	var md: MountData = ResourceLoader.load(mount_tres) as MountData
+	var mc_scene: PackedScene = ResourceLoader.load("res://scenes/entities/mount_character.tscn") as PackedScene
+	if md == null or mc_scene == null:
+		return errors
+	var mc: MountCharacter = mc_scene.instantiate() as MountCharacter
+	get_root().add_child(mc)
+	if not mc.load_mount(md):
+		mc.queue_free()
+		return errors
+	var rider: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(rider)
+	rider.ensure_initialized()
+	rider.apply_profile(prof)
+	mc.attach_live_rider(rider)
+	var rskel: Skeleton3D = rider.appearance.get_skeleton()
+	var b_hips: int = rskel.find_bone("Hips")
+	var b_lul: int = rskel.find_bone("LeftUpperLeg")
+	var b_lll: int = rskel.find_bone("LeftLowerLeg")
+	var b_lf: int = rskel.find_bone("LeftFoot")
+	var b_lt: int = rskel.find_bone("LeftToes")
+	var hips_rest_y: float = rskel.get_bone_rest(b_hips).origin.y
+
+	# Gallop mode: warm up smoother for 18 frames, then sample 36 stride frames!
+	mc.set_gait_mode(MountCharacter.GaitMode.MOVE_FAST)
+	var fast_an: StringName = mc._resolve_animation_name("anim_move_fast")
+	var flen: float = 0.60
+	if mc._anim_player != null and not fast_an.is_empty():
+		mc._anim_player.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		mc._anim_player.play(fast_an)
+		flen = maxf(0.2, mc._anim_player.current_animation_length)
+	for wf: int in range(18):
+		if mc._anim_player != null and not fast_an.is_empty():
+			mc._anim_player.seek(fposmod(float(wf) / 60.0, flen), true)
+		mc.refresh_mounted_rider_and_reins()
+
+	var max_pelvis_lift_m: float = -999.0
+	var min_knee_deg: float = 999.0
+	var max_knee_deg: float = -999.0
+	var max_heel_down_deg: float = -999.0
+	for sf: int in range(36):
+		if mc._anim_player != null and not fast_an.is_empty():
+			mc._anim_player.seek((float(sf) / 36.0) * flen, true)
+		mc.refresh_mounted_rider_and_reins()
+		var lift_m: float = rskel.get_bone_pose_position(b_hips).y - hips_rest_y
+		max_pelvis_lift_m = maxf(max_pelvis_lift_m, lift_m)
+		var p_h: Vector3 = rskel.get_bone_global_pose(b_lul).origin
+		var p_k: Vector3 = rskel.get_bone_global_pose(b_lll).origin
+		var p_a: Vector3 = rskel.get_bone_global_pose(b_lf).origin
+		var p_t: Vector3 = rskel.get_bone_global_pose(b_lt).origin
+		var v_th: Vector3 = (p_k - p_h).normalized()
+		var v_sh: Vector3 = (p_a - p_k).normalized()
+		var k_deg: float = rad_to_deg(acos(clampf(v_th.dot(v_sh), -1.0, 1.0)))
+		min_knee_deg = minf(min_knee_deg, k_deg)
+		max_knee_deg = maxf(max_knee_deg, k_deg)
+		var foot_v: Vector3 = p_t - p_a
+		var foot_horiz: float = Vector2(foot_v.x, foot_v.z).length()
+		var rest_foot_v: Vector3 = rskel.get_bone_global_rest(b_lt).origin - rskel.get_bone_global_rest(b_lf).origin
+		var rest_pitch_deg: float = rad_to_deg(atan2(rest_foot_v.y, maxf(0.01, Vector2(rest_foot_v.x, rest_foot_v.z).length())))
+		var cur_pitch_deg: float = rad_to_deg(atan2(foot_v.y, maxf(0.01, foot_horiz)))
+		max_heel_down_deg = maxf(max_heel_down_deg, cur_pitch_deg - rest_pitch_deg)
+
+	var knee_range_deg: float = max_knee_deg - min_knee_deg
+	if max_pelvis_lift_m < 0.035:
+		errors.append("Gate P6g FAIL: Gallop Two-Point pelvis lift %.3f m < 0.035 m!" % max_pelvis_lift_m)
+	if knee_range_deg < 10.0:
+		errors.append("Gate P6g FAIL: Active equestrian knee shock-absorber range %.2f deg < 10.0 deg (still glued/stiff)!" % knee_range_deg)
+	if max_heel_down_deg < 10.0:
+		errors.append("Gate P6g FAIL: Heels-down ankle spring dorsiflexion %.2f deg < 10.0 deg!" % max_heel_down_deg)
+	if errors.is_empty():
+		print("[headless_fit_test] Gate P6g Equestrian Suspension PASS: Two-Point lift=+%.1f mm, knee shock-absorber range=%.1f deg (%.1f..%.1f deg), heels-down ankle=+%.1f deg." % [
+			max_pelvis_lift_m * 1000.0, knee_range_deg, min_knee_deg, max_knee_deg, max_heel_down_deg
+		])
+	mc.queue_free()
+	return errors

@@ -6,19 +6,20 @@ const BODY_ZONES_MASK_PATH: String = "res://assets/characters/princess_base/mask
 const PRINCESS_CHAR_SCENE: PackedScene = preload("res://scenes/entities/princess_character.tscn")
 
 const EXPECTED_SLOT_COUNTS: Dictionary = {
-	"INNER_TOP": 9,
-	"MID_TOP": 8,
-	"OUTER_COAT": 8,
-	"BOTTOM": 8,
-	"LEGWEAR": 8,
-	"GLOVES": 8,
-	"SHOES": 8,
-	"HAT": 10,
+	"INNER_TOP": 15,
+	"MID_TOP": 10,
+	"OUTER_COAT": 10,
+	"BOTTOM": 16,
+	"LEGWEAR": 11,
+	"GLOVES": 10,
+	"SHOES": 12,
+	"HAT": 12,
 	"CROWN": 8,
-	"EYEWEAR": 8,
-	"EARRINGS": 8,
+	"EYEWEAR": 9,
+	"EARRINGS": 10,
 	"BRACELETS": 8,
 	"RINGS": 8,
+	"NECKLACE": 6,
 }
 
 const PENETRATION_DEPTH_LIMIT_M: float = 0.0020 # 2.0 mm
@@ -54,8 +55,8 @@ func _run_all() -> void:
 
 	var db_errors: int = 0
 	var total_garments: int = (wdb.get("garments") as Dictionary).size()
-	if total_garments != 107:
-		printerr("[headless_m2_verify] FAIL: Expected 107 garments in WardrobeDB, found %d" % total_garments)
+	if total_garments != 145:
+		printerr("[headless_m2_verify] FAIL: Expected 145 garments in WardrobeDB, found %d" % total_garments)
 		db_errors += 1
 
 	var items_by_slot: Dictionary = {}
@@ -114,7 +115,7 @@ func _run_all() -> void:
 
 	errors += db_errors
 	if db_errors == 0:
-		print("[headless_m2_verify] PASS: Audited %d/107 GarmentData items across 13 slots (all 6 fabric classes + 5x 2048x2048 couture atlases)." % total_garments)
+		print("[headless_m2_verify] PASS: Audited %d/145 GarmentData items across 14 slots (all 6 fabric classes + 5x 2048x2048 couture atlases)." % total_garments)
 	else:
 		printerr("[headless_m2_verify] FAIL: WardrobeDB / Couture Atlas audit failed with %d error(s)." % db_errors)
 
@@ -145,7 +146,7 @@ func _run_all() -> void:
 		}},
 	]
 
-	var max_items_in_slot: int = 10
+	var max_items_in_slot: int = 16
 	for wave: int in range(max_items_in_slot):
 		var prof: PrincessProfile = _make_preset_profile(morph_presets[wave % morph_presets.size()])
 		prof.eyewear_perched = (wave % 2 == 1)
@@ -690,6 +691,9 @@ func _query_nearest_body_tri_sd(
 					var fn: Vector3 = ab.cross(ac)
 					var fn_len2: float = fn.length_squared()
 					if fn_len2 < 1e-12:
+						continue
+					# Skip interior stomach-facing double-sided modesty-liner backfaces inside the under-crotch saddle (evaluate real downward-facing exterior roof!)
+					if a.y > 0.71 and a.y < 0.87 and absf(a.x) < 0.028 and a.z > -0.108 and a.z < 0.035 and (-fn.y) > 0.70 * sqrt(fn_len2):
 						continue
 					var ap: Vector3 = gv - a
 					var d1: float = ab.dot(ap)

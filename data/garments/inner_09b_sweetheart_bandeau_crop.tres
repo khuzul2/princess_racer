@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_l0ggm"]
+
+[resource]
+script = ExtResource("1_l0ggm")
+id = &"inner_09b_sweetheart_bandeau_crop"
+display_name = "Sweetheart Bandeau Tube"
+sort_order = 110
+scene_path = "res://assets/characters/garments/layer1_inner/inner_09b_sweetheart_bandeau_crop.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_09b_sweetheart_bandeau_crop.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+wind_flutter_strength = 0.1
+default_palette = PackedColorArray(0.9098039, 0.2901961, 0.49803922, 1, 1, 0.9607843, 0.972549, 1, 0.9019608, 0.75686276, 0.3529412, 1)

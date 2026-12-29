@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_n7awp"]
+
+[resource]
+script = ExtResource("1_n7awp")
+id = &"shoe_05a_strappy_stiletto_sandals"
+display_name = "Strappy Stiletto Sandals"
+slot = 6
+sort_order = 90
+scene_path = "res://assets/characters/garments/shoes/shoe_05a_strappy_stiletto_sandals.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_05a_strappy_stiletto_sandals.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 4
+wind_flutter_strength = 0.1
+default_palette = PackedColorArray(0.9098039, 0.2901961, 0.49803922, 1, 0.9882353, 0.89411765, 0.9254902, 1, 0.9019608, 0.75686276, 0.3529412, 1)

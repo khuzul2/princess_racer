@@ -13,12 +13,15 @@ extends SkeletonModifier3D
 ##   - Connected-Island Per-Lock GPU Wave uniform sync (CUSTOM0)
 ##   - Exact 0.00000 mm calm sleep lock & per-Viewport LOD0/LOD1 budget scaling
 
-const LOD0_MAX_ACTIVE_CHARACTERS: int = 1
-const LOD0_HERO_DIST_M: float = 16.0
+const LOD0_MAX_ACTIVE_CHARACTERS: int = 8
+const LOD0_HERO_DIST_M: float = 18.0
 
 static var _registered_modifiers: Array[AnimeHairPhysicsModifier3D] = []
 static var _lod0_cache_frame: int = -1
 static var _lod0_winner_by_vp: Dictionary = {}
+static var _lod0_rigs_scratch: Dictionary = {}
+static var _lod0_sort_rigs: PackedInt64Array = PackedInt64Array()
+static var _lod0_sort_d2: PackedFloat32Array = PackedFloat32Array()
 
 var hair_physics_config: HairPhysicsConfig = null:
 	set(v):
@@ -43,13 +46,21 @@ var _b_head: int = -1
 var _b_neck: int = -1
 var _b_chest: int = -1
 var _b_uchest: int = -1
+var _b_lua: int = -1
+var _b_rua: int = -1
 var _body_bones_cached: bool = false
+var _bust_morph: float = 0.0
+var _shoulder_morph: float = 0.0
+var _body_bulk_morph: float = 0.0
 
 var _sim_time: float = 0.0
 var _activity_blend: float = 0.0
 var _was_calm_locked: bool = false
 var _was_lod1_gpu_only: bool = false
 var _prev_head_pos: Vector3 = Vector3.ZERO
+var _prev_head_quat: Quaternion = Quaternion.IDENTITY
+var _prev_head_omega_ws: Vector3 = Vector3.ZERO
+var _last_contact_normal: Vector3 = Vector3.ZERO
 var _last_gpu_amp: float = -1.0
 var _last_gpu_k: float = -1.0
 var _last_gpu_omega: float = -1.0
@@ -63,9 +74,11 @@ var _max_active_joints: int = 28
 var _max_deflection_deg: float = 0.0
 var _max_calm_drift_m: float = 0.0
 
-# 9th dynamic Hat-Brim collider state (in HairRoot / hair skeleton local space)
+# 9th dynamic Hat-Brim collider state (in HairRoot / hair skeleton local space) + 10th Ground-Plane Floor barrier (for Dodge-Roll!)
 var _hat_compress: float = 0.0
 var _hat_brim_y_local: float = 0.065
+var ground_floor_collision_enabled: bool = true
+var ground_floor_offset_y: float = 0.022
 
 # 8-body collision manifold + optional external mounted capsules
 var _col_a: PackedVector3Array = PackedVector3Array()
@@ -111,6 +124,27 @@ func set_hair_class(class_idx: int) -> void:
 
 func set_length_scale(scale_val: float) -> void:
 	length_scale = clampf(scale_val, 0.45, 1.55)
+
+
+func update_morph_profile(profile: PrincessProfile) -> void:
+	if profile == null:
+		_bust_morph = 0.0
+		_shoulder_morph = 0.0
+		_body_bulk_morph = 0.0
+		return
+	var mw: Dictionary = profile.morph_weights
+	_bust_morph = clampf(float(mw.get("Body_Bust_Size", 0.0)), -0.5, 1.25)
+	_shoulder_morph = clampf(float(mw.get("Body_Shoulder_Width", 0.0)), -0.5, 1.25)
+	var stocky_v: float = maxf(0.0, -profile.stocky_slender) + maxf(0.0, float(mw.get("Body_Frame_Stocky", 0.0)))
+	var slender_v: float = maxf(0.0, profile.stocky_slender) + maxf(0.0, float(mw.get("Body_Frame_Slender", 0.0)))
+	_body_bulk_morph = clampf(
+		0.55 * maxf(profile.fat_mass, float(mw.get("Body_Fat_Mass", 0.0)))
+		+ 0.45 * maxf(profile.muscle_mass, float(mw.get("Body_Muscle_Mass", 0.0)))
+		+ 0.40 * stocky_v
+		- 0.30 * slender_v,
+		-0.35,
+		1.25
+	)
 
 
 func set_wind_and_jump_state(wind_mps_world: Vector3, is_jumping_now: bool) -> void:
@@ -162,16 +196,68 @@ func get_total_joint_count() -> int:
 	return total
 
 
+func _compute_symmetric_chain_link_caps() -> PackedInt32Array:
+	var n_c: int = _chains.size()
+	var caps: PackedInt32Array = PackedInt32Array()
+	caps.resize(n_c)
+	if _max_active_joints <= 0 or n_c == 0:
+		return caps
+	var total_full: int = get_total_joint_count()
+	if total_full <= _max_active_joints:
+		for ci: int in range(n_c):
+			caps[ci] = (_chains[ci]["bones"] as PackedInt32Array).size()
+		return caps
+	if _max_active_joints >= 2 * n_c:
+		var per_chain: int = _max_active_joints / n_c
+		var rem_extra: int = _max_active_joints - (per_chain * n_c)
+		# Distribute any extra pairs symmetrically in pairs of 2 so bilateral L/R chains always match!
+		for ci: int in range(n_c):
+			var full_b: int = (_chains[ci]["bones"] as PackedInt32Array).size()
+			var bonus: int = 0
+			if rem_extra >= 2 and (ci % 2 == 0) and (ci + 1 < n_c):
+				var full_next: int = (_chains[ci + 1]["bones"] as PackedInt32Array).size()
+				if per_chain < full_b and per_chain < full_next:
+					bonus = 1
+			caps[ci] = mini(full_b, per_chain + bonus)
+			if bonus == 1:
+				caps[ci + 1] = mini((_chains[ci + 1]["bones"] as PackedInt32Array).size(), per_chain + 1)
+				rem_extra -= 2
+		# Ensure odd partner wasn't overwritten if bonus applied
+		var pair_idx: int = 0
+		var budget_rem: int = _max_active_joints - (per_chain * n_c)
+		while pair_idx + 1 < n_c:
+			var fb0: int = (_chains[pair_idx]["bones"] as PackedInt32Array).size()
+			var fb1: int = (_chains[pair_idx + 1]["bones"] as PackedInt32Array).size()
+			var add_b: int = 1 if (budget_rem >= 2 and per_chain < fb0 and per_chain < fb1) else 0
+			caps[pair_idx] = mini(fb0, per_chain + add_b)
+			caps[pair_idx + 1] = mini(fb1, per_chain + add_b)
+			if add_b == 1:
+				budget_rem -= 2
+			pair_idx += 2
+		if (n_c % 2) == 1:
+			var last_fb: int = (_chains[n_c - 1]["bones"] as PackedInt32Array).size()
+			caps[n_c - 1] = mini(last_fb, per_chain + (1 if budget_rem >= 1 and per_chain < last_fb else 0))
+		return caps
+	# Tight budget (< 2 links per chain): activate bilateral pairs (0,1), (2,3)... with 2 links each; never split a pair!
+	var rem: int = _max_active_joints
+	var pi: int = 0
+	while pi + 1 < n_c and rem >= 4:
+		caps[pi] = mini(2, (_chains[pi]["bones"] as PackedInt32Array).size())
+		caps[pi + 1] = mini(2, (_chains[pi + 1]["bones"] as PackedInt32Array).size())
+		rem -= (caps[pi] + caps[pi + 1])
+		pi += 2
+	if pi == n_c - 1 and rem >= 2:
+		caps[pi] = mini(2, (_chains[pi]["bones"] as PackedInt32Array).size())
+	return caps
+
+
 func get_active_joint_count() -> int:
 	if not active or _lod_throttled or _max_active_joints <= 0:
 		return 0
+	var caps: PackedInt32Array = _compute_symmetric_chain_link_caps()
 	var used: int = 0
-	for ch: Dictionary in _chains:
-		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
-		if used + bones.size() <= _max_active_joints:
-			used += bones.size()
-		else:
-			break
+	for c_len: int in caps:
+		used += c_len
 	return used
 
 
@@ -189,6 +275,7 @@ func reset_simulation() -> void:
 	_was_calm_locked = false
 	_was_lod1_gpu_only = false
 	_has_prev_head = false
+	_prev_head_omega_ws = Vector3.ZERO
 	_max_deflection_deg = 0.0
 	_max_calm_drift_m = 0.0
 	if skel != null:
@@ -248,12 +335,13 @@ func rebuild_rest_chains() -> void:
 
 		var bname0: String = hs.get_bone_name(bones[0])
 		var side_sign: float = 0.0
-		if bname0.contains("_L") or rest_pts_skel[0].x < -0.018:
+		if bname0.contains("_L") or bname0.contains("BraidL") or rest_pts_skel[0].x < -0.018:
 			side_sign = -1.0
-		elif bname0.contains("_R") or rest_pts_skel[0].x > 0.018:
+		elif bname0.contains("_R") or bname0.contains("BraidR") or rest_pts_skel[0].x > 0.018:
 			side_sign = 1.0
 		var is_braid: bool = bname0.to_lower().contains("braid")
-		var phi: float = fposmod(float(chain_idx) * 2.13 + (1.1 if is_bangs_slot else 0.0), TAU)
+		var sym_group: int = (chain_idx / 2) if (is_braid or absf(side_sign) > 0.5) else chain_idx
+		var phi: float = fposmod(float(sym_group) * 2.13 + (1.1 if is_bangs_slot else 0.0), TAU)
 		chain_idx += 1
 
 		var pos_ws: PackedVector3Array = PackedVector3Array()
@@ -280,6 +368,8 @@ func rebuild_rest_chains() -> void:
 
 		var pts_sk: PackedVector3Array = PackedVector3Array()
 		pts_sk.resize(n_pts)
+		var contact_nrms: PackedVector3Array = PackedVector3Array()
+		contact_nrms.resize(n_pts)
 
 		_chains.append({
 			"bones": bones,
@@ -295,6 +385,7 @@ func rebuild_rest_chains() -> void:
 			"prev_ws": prev_ws,
 			"vel_ws": vel_ws,
 			"pts_sk": pts_sk,
+			"contact_nrms": contact_nrms,
 			"is_bangs": is_bangs_slot or bname0.contains("Bangs"),
 			"is_braid": is_braid,
 			"side_sign": side_sign,
@@ -302,6 +393,7 @@ func rebuild_rest_chains() -> void:
 		})
 	_activity_blend = 0.0
 	_has_prev_head = false
+	_prev_head_omega_ws = Vector3.ZERO
 
 
 func _refresh_cached_params() -> void:
@@ -317,6 +409,8 @@ func _ensure_body_bones_cached() -> void:
 	_b_neck = _body_skel.find_bone("Neck")
 	_b_chest = _body_skel.find_bone("Chest")
 	_b_uchest = _body_skel.find_bone("UpperChest")
+	_b_lua = _body_skel.find_bone("LeftUpperArm")
+	_b_rua = _body_skel.find_bone("RightUpperArm")
 	_body_bones_cached = true
 
 
@@ -330,8 +424,10 @@ func _is_lod0() -> bool:
 	var cur_frame: int = Engine.get_process_frames()
 	if _lod0_cache_frame != cur_frame:
 		_lod0_cache_frame = cur_frame
-		_lod0_winner_by_vp.clear()
-		var best_dist_by_vp: Dictionary = {}
+		for vp_clear_k: Variant in _lod0_winner_by_vp.keys():
+			(_lod0_winner_by_vp[vp_clear_k] as Dictionary).clear()
+		for vp_scr_k: Variant in _lod0_rigs_scratch.keys():
+			(_lod0_rigs_scratch[vp_scr_k] as Dictionary).clear()
 		var max_d2: float = LOD0_HERO_DIST_M * LOD0_HERO_DIST_M
 		for m: AnimeHairPhysicsModifier3D in _registered_modifiers:
 			if not is_instance_valid(m) or not m.active or m._lod_throttled:
@@ -345,21 +441,57 @@ func _is_lod0() -> bool:
 			var mcam: Camera3D = mvp.get_camera_3d()
 			var vp_id: int = mvp.get_instance_id()
 			var rig_id: int = m._rig_root.get_instance_id() if m._rig_root != null else m.get_instance_id()
-			if mcam == null:
-				if not _lod0_winner_by_vp.has(vp_id):
-					_lod0_winner_by_vp[vp_id] = rig_id
+			if not _lod0_rigs_scratch.has(vp_id):
+				_lod0_rigs_scratch[vp_id] = {}
+			var vp_rigs: Dictionary = _lod0_rigs_scratch[vp_id] as Dictionary
+			var d2: float = 0.0
+			if mcam != null:
+				d2 = mcam.global_position.distance_squared_to(ms.global_position)
+				if d2 > max_d2:
+					continue
+			var prev_d2: float = float(vp_rigs.get(rig_id, INF))
+			if d2 < prev_d2:
+				vp_rigs[rig_id] = d2
+		for vp_key: Variant in _lod0_rigs_scratch.keys():
+			var vp_id_k: int = int(vp_key)
+			var vp_rigs_k: Dictionary = _lod0_rigs_scratch[vp_id_k] as Dictionary
+			var n_rigs: int = vp_rigs_k.size()
+			if n_rigs == 0:
 				continue
-			var d2: float = mcam.global_position.distance_squared_to(ms.global_position)
-			if d2 > max_d2:
-				continue
-			var prev_best: float = float(best_dist_by_vp.get(vp_id, INF))
-			var prev_rig: int = int(_lod0_winner_by_vp.get(vp_id, 0))
-			if d2 < prev_best - 0.0001 or (absf(d2 - prev_best) <= 0.0001 and (prev_rig == 0 or rig_id < prev_rig)):
-				best_dist_by_vp[vp_id] = d2
-				_lod0_winner_by_vp[vp_id] = rig_id
+			_lod0_sort_rigs.resize(n_rigs)
+			_lod0_sort_d2.resize(n_rigs)
+			var idx_r: int = 0
+			for rig_key: Variant in vp_rigs_k.keys():
+				_lod0_sort_rigs[idx_r] = int(rig_key)
+				_lod0_sort_d2[idx_r] = float(vp_rigs_k[rig_key])
+				idx_r += 1
+			for si: int in range(1, n_rigs):
+				var cur_r: int = _lod0_sort_rigs[si]
+				var cur_d: float = _lod0_sort_d2[si]
+				var sj: int = si - 1
+				while sj >= 0:
+					var prev_d: float = _lod0_sort_d2[sj]
+					var prev_r: int = _lod0_sort_rigs[sj]
+					var swap_needed: bool = (cur_d < prev_d - 0.0001) or (absf(cur_d - prev_d) <= 0.0001 and cur_r < prev_r)
+					if not swap_needed:
+						break
+					_lod0_sort_rigs[sj + 1] = prev_r
+					_lod0_sort_d2[sj + 1] = prev_d
+					sj -= 1
+				_lod0_sort_rigs[sj + 1] = cur_r
+				_lod0_sort_d2[sj + 1] = cur_d
+			if not _lod0_winner_by_vp.has(vp_id_k):
+				_lod0_winner_by_vp[vp_id_k] = {}
+			var winners_set: Dictionary = _lod0_winner_by_vp[vp_id_k] as Dictionary
+			var take_n: int = mini(n_rigs, LOD0_MAX_ACTIVE_CHARACTERS)
+			for ei: int in range(take_n):
+				winners_set[_lod0_sort_rigs[ei]] = true
 	var my_vp_id: int = vp.get_instance_id()
 	var my_rig_id: int = _rig_root.get_instance_id() if _rig_root != null else get_instance_id()
-	return int(_lod0_winner_by_vp.get(my_vp_id, my_rig_id)) == my_rig_id
+	if not _lod0_winner_by_vp.has(my_vp_id):
+		return false
+	var my_winners: Dictionary = _lod0_winner_by_vp[my_vp_id] as Dictionary
+	return my_winners.has(my_rig_id)
 
 
 func _update_8_colliders(head_t: Transform3D) -> void:
@@ -369,6 +501,21 @@ func _update_8_colliders(head_t: Transform3D) -> void:
 	var neck_p: Vector3 = ho + hb * Vector3(0.0, -0.09, 0.0)
 	var uo: Vector3 = ho + rb * Vector3(0.0, -0.20, 0.0)
 	var chest_p: Vector3 = ho + rb * Vector3(0.0, -0.31, 0.0)
+	var sh_x_ext: float = 0.155 + 0.018 * _shoulder_morph
+	var sh_l_p: Vector3 = uo + rb * Vector3(-sh_x_ext, 0.035, 0.0)
+	var sh_r_p: Vector3 = uo + rb * Vector3(sh_x_ext, 0.035, 0.0)
+	if _body_skel != null and _body_skel.is_inside_tree():
+		var b_xf: Transform3D = _body_skel.global_transform
+		if _b_neck >= 0:
+			neck_p = b_xf * _body_skel.get_bone_global_pose(_b_neck).origin
+		if _b_uchest >= 0:
+			uo = b_xf * _body_skel.get_bone_global_pose(_b_uchest).origin
+		if _b_chest >= 0:
+			chest_p = b_xf * _body_skel.get_bone_global_pose(_b_chest).origin
+		if _b_lua >= 0:
+			sh_l_p = b_xf * _body_skel.get_bone_global_pose(_b_lua).origin + rb * Vector3(-0.018 * _shoulder_morph, 0.010, 0.0)
+		if _b_rua >= 0:
+			sh_r_p = b_xf * _body_skel.get_bone_global_pose(_b_rua).origin + rb * Vector3(0.018 * _shoulder_morph, 0.010, 0.0)
 
 	var ext_n: int = _ext_world_a.size()
 	var total_n: int = 8 + ext_n
@@ -377,15 +524,16 @@ func _update_8_colliders(head_t: Transform3D) -> void:
 		_col_b.resize(total_n)
 		_col_r.resize(total_n)
 
-	# 0: Cranium, 1: Forehead/Face, 2: Chin/Jaw, 3: Neck, 4: UpperChest/Bust, 5: UpperBack/Gorget, 6: Shoulder L, 7: Shoulder R
+	var bust_pos: float = maxf(0.0, _bust_morph)
+	# 0: Cranium, 1: Forehead/Face, 2: Chin/Jaw, 3: Neck, 4: UpperChest/Bust, 5: UpperBack/Gorget, 6: Clavicle-Shoulder L, 7: Clavicle-Shoulder R
 	_col_a[0] = ho + hb * Vector3(0.0, 0.055, 0.005); _col_b[0] = _col_a[0]; _col_r[0] = 0.104
 	_col_a[1] = ho + hb * Vector3(0.0, 0.015, -0.018); _col_b[1] = _col_a[1]; _col_r[1] = 0.098
 	_col_a[2] = ho + hb * Vector3(0.0, -0.035, -0.030); _col_b[2] = _col_a[2]; _col_r[2] = 0.070
-	_col_a[3] = neck_p; _col_b[3] = ho; _col_r[3] = 0.058
-	_col_a[4] = chest_p; _col_b[4] = uo + rb * Vector3(0.0, -0.01, -0.032); _col_r[4] = 0.122
-	_col_a[5] = uo + rb * Vector3(0.0, 0.045, 0.025); _col_b[5] = _col_a[5]; _col_r[5] = 0.130
-	_col_a[6] = uo + rb * Vector3(-0.155, 0.035, 0.0); _col_b[6] = _col_a[6]; _col_r[6] = 0.084
-	_col_a[7] = uo + rb * Vector3(0.155, 0.035, 0.0); _col_b[7] = _col_a[7]; _col_r[7] = 0.084
+	_col_a[3] = neck_p; _col_b[3] = ho; _col_r[3] = 0.058 + 0.006 * _body_bulk_morph
+	_col_a[4] = chest_p + rb * Vector3(0.0, 0.0, -0.016 * bust_pos); _col_b[4] = uo + rb * Vector3(0.0, -0.01, -0.032 - 0.024 * bust_pos); _col_r[4] = 0.122 + 0.022 * _bust_morph + 0.014 * _body_bulk_morph
+	_col_a[5] = uo + rb * Vector3(0.0, 0.045, 0.025); _col_b[5] = chest_p + rb * Vector3(0.0, 0.020, 0.030); _col_r[5] = 0.130 + 0.014 * _body_bulk_morph
+	_col_a[6] = uo + rb * Vector3(-0.105, 0.038, 0.004); _col_b[6] = sh_l_p; _col_r[6] = 0.084 + 0.009 * _body_bulk_morph
+	_col_a[7] = uo + rb * Vector3(0.105, 0.038, 0.004); _col_b[7] = sh_r_p; _col_r[7] = 0.084 + 0.009 * _body_bulk_morph
 
 	for ei: int in range(ext_n):
 		_col_a[8 + ei] = _ext_world_a[ei]
@@ -394,6 +542,7 @@ func _update_8_colliders(head_t: Transform3D) -> void:
 
 
 func _resolve_colliders(p: Vector3, pad: float, is_bangs: bool, sx: Transform3D, sx_inv: Transform3D) -> Vector3:
+	_last_contact_normal = Vector3.ZERO
 	var out: Vector3 = p
 	var n_c: int = _col_a.size()
 	# Fast slot-filtered loop: bangs only ever contact 0..3 (Head/Face/Chin/Neck), back contacts 0, 3..n_c
@@ -405,7 +554,7 @@ func _resolve_colliders(p: Vector3, pad: float, is_bangs: bool, sx: Transform3D,
 		var a: Vector3 = _col_a[ci]
 		var r: float = _col_r[ci] + pad
 		var cl: Vector3 = a
-		if ci == 3 or ci == 4 or ci >= 8:
+		if ci >= 3:
 			var ab: Vector3 = _col_b[ci] - a
 			var ab2: float = ab.length_squared()
 			if ab2 > 1e-6:
@@ -417,6 +566,7 @@ func _resolve_colliders(p: Vector3, pad: float, is_bangs: bool, sx: Transform3D,
 			var dist: float = sqrt(maxf(d2, 1e-10))
 			var nrm: Vector3 = (d / dist) if dist > 1e-4 else Vector3(0.0, 1.0, 0.0)
 			out = cl + nrm * r
+			_last_contact_normal = nrm
 
 	# 9th dynamic Hat-Brim Upper-Plane/Dome collider when a hat is equipped
 	if _hat_compress > 0.01:
@@ -425,6 +575,17 @@ func _resolve_colliders(p: Vector3, pad: float, is_bangs: bool, sx: Transform3D,
 		if p_loc.y > brim_y:
 			p_loc.y = lerpf(p_loc.y, brim_y, _hat_compress)
 			out = sx * p_loc
+			_last_contact_normal = (sx.basis * Vector3(0.0, -1.0, 0.0)).normalized()
+
+	# 10th Ground-Plane Floor barrier (prevents twin braids from stabbing underground like rigid stilts during inverted Dodge-Roll!)
+	if ground_floor_collision_enabled and _ext_world_a.is_empty() and _rig_root != null and _rig_root.is_inside_tree():
+		var floor_y: float = _rig_root.global_position.y + ground_floor_offset_y + pad
+		if out.y < floor_y:
+			var pen_y: float = floor_y - out.y
+			out.y = floor_y
+			var aft_slide: Vector3 = _rig_root.global_basis.z.normalized()
+			out += aft_slide * minf(0.032, pen_y * 0.45)
+			_last_contact_normal = Vector3.UP
 	return out
 
 
@@ -450,19 +611,57 @@ func _step_hair_solver(delta_in: float) -> void:
 	if dt <= 0.0001 or dt > 0.10:
 		dt = 1.0 / 60.0
 
-	# Hair Skeleton3D is already parented under HairRoot (Head BoneAttachment3D) -> ZERO _body_skel.get_bone_global_pose() calls!
+	# Hair Skeleton3D is parented under HairRoot (Head BoneAttachment3D) -> Head transform comes from hs.global_transform
+	# (read-only _body_skel neck/chest/shoulder poses are queried only when active & LOD0 inside _update_8_colliders).
 	var sx: Transform3D = hs.global_transform
 	var head_t: Transform3D = sx
 	var head_pos: Vector3 = head_t.origin
 
+	var head_quat: Quaternion = head_t.basis.orthonormalized().get_rotation_quaternion()
 	var head_vel: Vector3 = Vector3.ZERO
+	var head_omega_ws: Vector3 = Vector3.ZERO
+	var head_alpha_ws: Vector3 = Vector3.ZERO
 	if _has_prev_head and dt > 0.0001:
+		var d_pos_raw: float = head_pos.distance_to(_prev_head_pos)
+		var dq: Quaternion = head_quat * _prev_head_quat.inverse()
+		if dq.w < 0.0:
+			dq = -dq
+		var dq_ang: float = 2.0 * acos(clampf(dq.w, -1.0, 1.0))
+		# Guard against instantaneous camera-cut / Quad-View turntable teleports (>0.40 m or >38 deg in a single frame):
+		# rigidly carry already-solved hair strands into the new head frame without double-stepping or synthetic 100 m/s impulse!
+		if d_pos_raw > 0.40 or dq_ang > deg_to_rad(38.0):
+			var prev_ht: Transform3D = Transform3D(Basis(_prev_head_quat), _prev_head_pos)
+			var rel_xf: Transform3D = head_t * prev_ht.affine_inverse()
+			for ch_tp: Dictionary in _chains:
+				var pos_tp: PackedVector3Array = ch_tp["pos_ws"] as PackedVector3Array
+				var prev_tp: PackedVector3Array = ch_tp["prev_ws"] as PackedVector3Array
+				var vel_tp: PackedVector3Array = ch_tp["vel_ws"] as PackedVector3Array
+				for kt: int in range(pos_tp.size()):
+					pos_tp[kt] = rel_xf * pos_tp[kt]
+					prev_tp[kt] = rel_xf * prev_tp[kt]
+					vel_tp[kt] = rel_xf.basis * vel_tp[kt]
+				ch_tp["pos_ws"] = pos_tp
+				ch_tp["prev_ws"] = prev_tp
+				ch_tp["vel_ws"] = vel_tp
+			_prev_head_pos = head_pos
+			_prev_head_quat = head_quat
+			var head_b_tp: Basis = head_t.basis.orthonormalized()
+			_update_gpu_wave_uniforms(head_b_tp.inverse() * _wind_vel_mps_world, _activity_blend)
+			return
 		head_vel = (head_pos - _prev_head_pos) / dt
+		if dq_ang > 1e-4 and dq_ang < PI:
+			var sin_half: float = sqrt(maxf(1.0 - dq.w * dq.w, 1e-8))
+			var dq_axis: Vector3 = Vector3(dq.x, dq.y, dq.z) / sin_half
+			head_omega_ws = (dq_axis * (dq_ang / dt)).limit_length(14.0)
+		head_alpha_ws = ((head_omega_ws - _prev_head_omega_ws) / dt).limit_length(48.0)
 	_prev_head_pos = head_pos
+	_prev_head_quat = head_quat
+	_prev_head_omega_ws = head_omega_ws
 	_has_prev_head = true
 
 	var wind_spd: float = _wind_vel_mps_world.length()
-	var excited: bool = (wind_spd > 0.05) or _is_jumping or (head_vel.length() > 0.08)
+	var omega_spd: float = head_omega_ws.length()
+	var excited: bool = (wind_spd > 0.05) or _is_jumping or (head_vel.length() > 0.08) or (omega_spd > 0.16)
 	if excited:
 		_activity_blend = minf(1.0, _activity_blend + dt * 6.0)
 	else:
@@ -494,7 +693,7 @@ func _step_hair_solver(delta_in: float) -> void:
 		_was_calm_locked = true
 		return
 
-	# LOD1 (non-hero racers beyond closest 1): skip _update_8_colliders() + CPU XPBD completely; run pure 60 FPS GPU CUSTOM0 wave
+	# LOD1 (distant racers beyond 8 active hero racers / > 18 m): skip _update_8_colliders() + CPU XPBD completely; run pure 60 FPS GPU CUSTOM0 wave
 	var lod0: bool = _is_lod0()
 	if not lod0:
 		_sim_time += dt
@@ -505,7 +704,8 @@ func _step_hair_solver(delta_in: float) -> void:
 					hs.reset_bone_pose(bi_l1)
 			_was_lod1_gpu_only = true
 		var head_b_l1: Basis = head_t.basis.orthonormalized()
-		var w_head_l1: Vector3 = head_b_l1.inverse() * _wind_vel_mps_world
+		var spin_l1_ws: Vector3 = -head_omega_ws.cross(head_b_l1 * Vector3(0.0, -0.14, 0.10)) * 0.85 if omega_spd > 0.16 else Vector3.ZERO
+		var w_head_l1: Vector3 = head_b_l1.inverse() * (_wind_vel_mps_world + spin_l1_ws)
 		_update_gpu_wave_uniforms(w_head_l1, _activity_blend)
 		return
 
@@ -566,20 +766,16 @@ func _step_hair_solver(delta_in: float) -> void:
 	var v_rel_base: Vector3 = _wind_vel_mps_world - head_vel * jump_air_m
 	var crown_center_ws: Vector3 = head_pos + head_b * Vector3(0.0, 0.04, 0.0)
 
-	# Determine how many chains fit within _max_active_joints
-	var active_chain_count: int = 0
-	var joint_acc: int = 0
-	for ch_b: Dictionary in _chains:
-		var bn: int = (ch_b["bones"] as PackedInt32Array).size()
-		if joint_acc + bn <= _max_active_joints:
-			joint_acc += bn
-			active_chain_count += 1
-		else:
-			break
+	# Symmetric per-chain link budgeting so bilateral L/R chains (e.g. twin braids) ALWAYS animate together!
+	var chain_caps: PackedInt32Array = _compute_symmetric_chain_link_caps()
+	var n_chains_total: int = _chains.size()
 
 	for _sub: int in range(substeps):
 		_sim_time += sub_dt
-		for ci: int in range(active_chain_count):
+		for ci: int in range(n_chains_total):
+			var active_b: int = chain_caps[ci]
+			if active_b < 2:
+				continue
 			var ch: Dictionary = _chains[ci]
 			var rest_pts: PackedVector3Array = ch["rest_pts_skel"] as PackedVector3Array
 			var seg_lens: PackedFloat32Array = ch["seg_lens"] as PackedFloat32Array
@@ -587,11 +783,12 @@ func _step_hair_solver(delta_in: float) -> void:
 			var pos_ws: PackedVector3Array = ch["pos_ws"] as PackedVector3Array
 			var prev_ws: PackedVector3Array = ch["prev_ws"] as PackedVector3Array
 			var vel_ws: PackedVector3Array = ch["vel_ws"] as PackedVector3Array
+			var contact_nrms: PackedVector3Array = ch["contact_nrms"] as PackedVector3Array
 			var is_bangs: bool = bool(ch["is_bangs"])
 			var is_braid: bool = bool(ch["is_braid"])
 			var side_sign: float = float(ch["side_sign"])
 			var phi: float = float(ch["phi"])
-			var n_pts: int = pos_ws.size()
+			var n_pts: int = mini(pos_ws.size(), active_b + 1)
 
 			var root_ws: Vector3 = sx * rest_pts[0]
 			pos_ws[0] = root_ws
@@ -633,18 +830,29 @@ func _step_hair_solver(delta_in: float) -> void:
 				var target_p: Vector3 = pos_ws[k - 1] + rest_dir_ws * seg_lens[k - 1]
 				var f_spring: Vector3 = (target_p - pos_ws[k]) * stiff_s
 
-				var rel_v: Vector3 = v_eff - vel_ws[k]
+				var r_head: Vector3 = pos_ws[k] - head_pos
+				var v_rot_node: Vector3 = head_omega_ws.cross(r_head)
+				var rel_v: Vector3 = v_eff - v_rot_node * 0.72 - vel_ws[k]
 				var rel_spd: float = minf(rel_v.length(), 28.0)
 				var seg_scale: float = (0.78 if is_bangs else (0.72 if is_braid else 1.0)) * (0.45 + 0.75 * s)
 				var f_aero: Vector3 = rel_v * (0.046 * drag_c * rel_spd * seg_scale)
 				if not is_bangs and v_mag > 1.0:
 					f_aero += up_dir_ws * (0.012 * lift_c * minf(v_mag * v_mag, 580.0) * (0.35 + 0.65 * s))
 
+				var f_rot: Vector3 = Vector3.ZERO
+				if omega_spd > 0.12:
+					var rot_scale: float = (0.30 if is_bangs else (0.72 if is_braid else 1.0)) * (0.35 + 0.65 * s)
+					var f_euler: Vector3 = -head_alpha_ws.cross(r_head) * 0.42
+					var f_centrifugal: Vector3 = -head_omega_ws.cross(v_rot_node) * 0.34
+					f_rot = (f_euler + f_centrifugal).limit_length(24.0) * rot_scale
+
+				var eff_wave_spd: float = maxf(v_mag, v_rot_node.length() * 0.85)
 				var f_wave: Vector3 = Vector3.ZERO
-				if v_mag > 0.8:
+				if eff_wave_spd > 0.8:
 					var w_ph: float = wave_k * s - wave_omega * _sim_time + phi
-					var w_env: float = minf(v_mag * v_mag, 560.0) * pow(s, 1.2) * (0.55 if is_bangs else 1.0)
-					f_wave = (n1 * sin(w_ph) + n2 * 0.45 * cos(1.6 * w_ph + 1.7 * phi)) * (wave_amp * 0.16 * w_env)
+					var w_env: float = minf(eff_wave_spd * eff_wave_spd, 560.0) * pow(s, 1.2) * (0.55 if is_bangs else 1.0)
+					var lat_mirror: float = side_sign if absf(side_sign) > 0.5 else 1.0
+					f_wave = (n1 * (lat_mirror * sin(w_ph)) + n2 * 0.45 * cos(1.6 * w_ph + 1.7 * phi)) * (wave_amp * 0.16 * w_env)
 
 				var f_halo: Vector3 = Vector3.ZERO
 				if float_w > 0.01:
@@ -655,7 +863,7 @@ func _step_hair_solver(delta_in: float) -> void:
 					f_halo = (rad_out * 0.85 + up_dir_ws * up_boost) * (jump_halo * float_w * (0.40 + 0.60 * s))
 
 				var f_grav: Vector3 = Vector3(0.0, -eff_grav * (0.45 + 0.55 * s), 0.0)
-				var acc: Vector3 = f_spring + f_aero + f_wave + f_halo + f_grav
+				var acc: Vector3 = f_spring + f_aero + f_rot + f_wave + f_halo + f_grav
 				if acc.length() > 125.0:
 					acc = acc.normalized() * 125.0
 
@@ -676,7 +884,9 @@ func _step_hair_solver(delta_in: float) -> void:
 					var cur_dir: Vector3 = (d / l) if l > 1e-5 else rest_d_ws
 
 					var s_k: float = float(k) / float(n_pts - 1)
-					var lim_rad: float = (bang_max_up_rad * lerpf(0.24, 1.0, s_k)) if is_bangs else (cone_max_rad * lerpf(0.48, 1.0, s_k))
+					var inv_roll_t: float = clampf((0.35 - head_b.y.y) / 0.85, 0.0, 1.0)
+					var eff_cone_rad: float = lerpf(cone_max_rad, deg_to_rad(138.0), inv_roll_t)
+					var lim_rad: float = (bang_max_up_rad * lerpf(0.24, 1.0, s_k)) if is_bangs else (eff_cone_rad * lerpf(0.48, 1.0, s_k))
 					var dot_r: float = clampf(cur_dir.dot(rest_d_ws), -1.0, 1.0)
 					var ang: float = acos(dot_r)
 					if ang > lim_rad:
@@ -694,24 +904,72 @@ func _step_hair_solver(delta_in: float) -> void:
 							cur_dir = cur_dir.normalized()
 
 					var proj_p: Vector3 = par + cur_dir * seg_lens[k - 1]
+					contact_nrms[k] = Vector3.ZERO
 					if do_collide:
 						var col_pad: float = 0.010 if is_bangs else 0.014
+						var mid_nrm: Vector3 = Vector3.ZERO
+						if not is_bangs and seg_lens[k - 1] > 0.075:
+							var mid_p: Vector3 = 0.5 * (par + proj_p)
+							var mid_res: Vector3 = _resolve_colliders(mid_p, col_pad * 0.92, false, sx, sx_inv)
+							if mid_res.distance_squared_to(mid_p) > 1e-8:
+								proj_p += (mid_res - mid_p) * 1.35
+								mid_nrm = _last_contact_normal
 						proj_p = _resolve_colliders(proj_p, col_pad, is_bangs, sx, sx_inv)
+						contact_nrms[k] = _last_contact_normal if _last_contact_normal.length_squared() > 0.25 else mid_nrm
 					var d2: Vector3 = proj_p - par
 					var l2: float = d2.length()
 					pos_ws[k] = (par + (d2 / l2) * seg_lens[k - 1]) if l2 > 1e-5 else (par + rest_d_ws * seg_lens[k - 1])
 
 			for k: int in range(1, n_pts):
-				vel_ws[k] = (pos_ws[k] - prev_ws[k]) / sub_dt
+				var vk: Vector3 = (pos_ws[k] - prev_ws[k]) / sub_dt
+				var cn: Vector3 = contact_nrms[k]
+				if cn.length_squared() > 0.25:
+					var vn_out: float = vk.dot(cn)
+					if vn_out > 0.0:
+						vk -= cn * (vn_out * 0.88)
+					var vt_slide: Vector3 = vk - cn * vk.dot(cn)
+					vk -= vt_slide * 0.04
+				vel_ws[k] = vk
 			ch["pos_ws"] = pos_ws
 			ch["prev_ws"] = prev_ws
 			ch["vel_ws"] = vel_ws
+			ch["contact_nrms"] = contact_nrms
+
+		# Neighbor-chain velocity cohesion (0.045) across adjacent back locks so strands glide & part coherently over shoulders
+		if n_chains_total >= 2:
+			for ci_a: int in range(n_chains_total - 1):
+				if chain_caps[ci_a] < 2 or chain_caps[ci_a + 1] < 2:
+					continue
+				var ch_a: Dictionary = _chains[ci_a]
+				if bool(ch_a["is_bangs"]):
+					continue
+				var ch_b2: Dictionary = _chains[ci_a + 1]
+				if bool(ch_b2["is_bangs"]):
+					continue
+				var pos_a: PackedVector3Array = ch_a["pos_ws"] as PackedVector3Array
+				var pos_b: PackedVector3Array = ch_b2["pos_ws"] as PackedVector3Array
+				if pos_a[0].distance_squared_to(pos_b[0]) > 0.0121:
+					continue
+				var vel_a: PackedVector3Array = ch_a["vel_ws"] as PackedVector3Array
+				var vel_b: PackedVector3Array = ch_b2["vel_ws"] as PackedVector3Array
+				var min_pts: int = mini(mini(vel_a.size(), vel_b.size()), mini(chain_caps[ci_a], chain_caps[ci_a + 1]) + 1)
+				for k_c: int in range(1, min_pts):
+					var dv_ab: Vector3 = (vel_b[k_c] - vel_a[k_c]) * 0.045
+					vel_a[k_c] += dv_ab
+					vel_b[k_c] -= dv_ab
+				ch_a["vel_ws"] = vel_a
+				ch_b2["vel_ws"] = vel_b
 
 	# Apply twist-free shortest-arc local rotations to hair Skeleton3D
 	var max_deg: float = 0.0
-	for ci: int in range(active_chain_count):
+	for ci: int in range(n_chains_total):
 		var ch: Dictionary = _chains[ci]
 		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
+		var active_b_out: int = mini(bones.size(), chain_caps[ci])
+		if active_b_out < 2:
+			for bi_off: int in bones:
+				hs.reset_bone_pose(bi_off)
+			continue
 		var parent_bi: int = int(ch["parent_bi"])
 		var b_rest_locals: Array = ch["b_rest_locals"] as Array
 		var q_rest_locals: Array = ch["q_rest_locals"] as Array
@@ -721,11 +979,11 @@ func _step_hair_solver(delta_in: float) -> void:
 		var n_b: int = bones.size()
 
 		var pts_sk: PackedVector3Array = ch["pts_sk"] as PackedVector3Array
-		for k: int in range(n_b + 1):
+		for k: int in range(active_b_out + 1):
 			pts_sk[k] = sx_inv * pos_ws[k]
 
 		var parent_g_basis: Basis = hs.get_bone_global_pose(parent_bi).basis.orthonormalized() if parent_bi >= 0 else Basis.IDENTITY
-		for k: int in range(n_b):
+		for k: int in range(active_b_out):
 			var bi: int = bones[k]
 			var b_rest_local: Basis = b_rest_locals[k] as Basis
 			var expected_g_b: Basis = parent_g_basis * b_rest_local
@@ -739,10 +997,13 @@ func _step_hair_solver(delta_in: float) -> void:
 			parent_g_basis = (parent_g_basis * Basis(q_blended)).orthonormalized()
 			var ang_deg: float = rad_to_deg(acos(clampf(rest_dirs[k].dot(cur_dir_sk), -1.0, 1.0)))
 			max_deg = maxf(max_deg, ang_deg)
+		for k_rem: int in range(active_b_out, n_b):
+			hs.reset_bone_pose(bones[k_rem])
 	_max_deflection_deg = max_deg
 
-	# Sync Connected-Island Per-Lock GPU Wave uniforms
-	var wind_head_loc: Vector3 = head_b_inv * v_rel_base
+	# Sync Connected-Island Per-Lock GPU Wave uniforms (including rotational head-spin slipstream)
+	var spin_wind_ws: Vector3 = -head_omega_ws.cross(head_b * Vector3(0.0, -0.14, 0.10)) * 0.85 if omega_spd > 0.16 else Vector3.ZERO
+	var wind_head_loc: Vector3 = head_b_inv * (v_rel_base + spin_wind_ws)
 	_update_gpu_wave_uniforms(wind_head_loc, _activity_blend)
 
 

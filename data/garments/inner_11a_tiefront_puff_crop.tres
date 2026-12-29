@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_02xtc"]
+
+[resource]
+script = ExtResource("1_02xtc")
+id = &"inner_11a_tiefront_puff_crop"
+display_name = "Tie-Front Puff-Sleeve Crop"
+sort_order = 140
+scene_path = "res://assets/characters/garments/layer1_inner/inner_11a_tiefront_puff_crop.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_11a_tiefront_puff_crop.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.35
+default_palette = PackedColorArray(1, 0.9647059, 0.98039216, 1, 0.95686275, 0.6509804, 0.75686276, 1, 0.9019608, 0.75686276, 0.3529412, 1)
