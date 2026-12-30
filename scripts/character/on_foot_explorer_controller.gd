@@ -139,8 +139,8 @@ func apply_combat_lunge(dir_ws: Vector3, speed_mps: float, duration_sec: float =
 
 
 ## Carries her over an exact distance towards the target, fast at first and slower at the end. A negative distance
-## is a step back. She faces the target in both cases.
-func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: float) -> void:
+## is a step back. She faces the target in both cases, and stands still for `wait_sec` before she starts.
+func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: float, wait_sec: float = 0.0) -> void:
 	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
 	if flat_d.length_squared() < 0.0001:
 		return
@@ -149,7 +149,7 @@ func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: f
 	_lunge_dir_ws = flat_d * signf(distance_m)
 	_lunge_distance_m = absf(distance_m)
 	_lunge_duration = clampf(duration_sec, 0.05, 0.40)
-	_lunge_timer = _lunge_duration if _lunge_distance_m > 0.01 else 0.0
+	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec) if _lunge_distance_m > 0.01 else 0.0
 
 
 func face_combat_direction(dir_ws: Vector3) -> void:

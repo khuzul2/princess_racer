@@ -770,12 +770,15 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 			var max_lunge_m: float = 3.4 + float(charge_tier) * 0.85
 			var step_m: float = clampf(gap_m, -LANCE_STEP_BACK_M if is_lance else 0.0, max_lunge_m)
 			if absf(step_m) > 0.05:
-				# She arrives just before the weapon does. On a long way the swing waits for her.
-				var contact_sec: float = ac.get_time_to_melee_contact()
-				var step_sec: float = maxf(absf(step_m) / LUNGE_SPEED_MPS, clampf(contact_sec - 0.03, 0.08, 0.20))
-				explorer_ref.apply_combat_step(dir_t, step_m, step_sec)
-				ac.delay_melee_strike(step_sec + 0.03 - contact_sec)
-				ac.begin_combat_step(step_m, step_sec)
+				# She arrives just before the weapon does. On a long way the swing waits for her, and after a slow
+				# wind-up on the spot she waits for the swing.
+				var ready_sec: float = ac.get_time_to_melee_contact() - 0.03
+				var is_running: bool = Vector2(explorer_ref.velocity.x, explorer_ref.velocity.z).length() > 1.0
+				var step_sec: float = maxf(absf(step_m) / LUNGE_SPEED_MPS, clampf(ready_sec, 0.08, 0.40 if is_running else 0.20))
+				var wait_sec: float = maxf(0.0, ready_sec - step_sec)
+				explorer_ref.apply_combat_step(dir_t, step_m, step_sec, wait_sec)
+				ac.begin_combat_step(step_m, step_sec, wait_sec)
+				ac.delay_melee_strike(step_sec - ready_sec)
 			else:
 				explorer_ref.face_combat_direction(dir_t)
 		return

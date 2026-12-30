@@ -346,9 +346,9 @@ func get_time_to_melee_contact() -> float:
 	return maxf(0.0, left_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0) + _melee_wait_sec
 
 
-## Moves her legs for a step towards the target, or away from it with a negative distance.
-func begin_combat_step(distance_m: float, duration_sec: float) -> void:
-	_footwork.begin_step(_state_clip, distance_m, duration_sec)
+## Moves her legs for a step towards the target after `wait_sec`, or away from it with a negative distance.
+func begin_combat_step(distance_m: float, duration_sec: float, wait_sec: float) -> void:
+	_footwork.begin_step(_state_clip, distance_m, duration_sec, wait_sec)
 
 
 ## Lets the swing wait at the end of its wind-up, so that it lands when she has come into reach.

@@ -42,10 +42,10 @@ var _leap: float = 0.0
 var _is_back_step: bool = false
 
 
-## Starts a step towards the target, or away from it with a negative distance.
-func begin_step(clip: StringName, distance_m: float, duration_sec: float) -> void:
+## Starts a step towards the target after `wait_sec`, or away from it with a negative distance.
+func begin_step(clip: StringName, distance_m: float, duration_sec: float, wait_sec: float = 0.0) -> void:
 	_clip = clip
-	_age_sec = 0.0
+	_age_sec = -wait_sec
 	_duration_sec = duration_sec
 	_is_back_step = distance_m < 0.0
 	_leap = smoothstep(SHORTEST_M, FULL_LEAP_M, absf(distance_m)) * (0.8 if _is_back_step else 1.0)
