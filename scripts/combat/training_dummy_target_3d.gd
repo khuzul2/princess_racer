@@ -10,6 +10,8 @@ signal dummy_weapon_hit(dummy: TrainingDummyTarget3D, damage: float, impact_spee
 @export var model_yaw_deg: float = 90.0
 
 var _spring_pivot: Node3D = null
+var _tilt_vec: Vector3 = Vector3.ZERO
+var _tilt_vec_vel: Vector3 = Vector3.ZERO
 var _tilt_axis: Vector3 = Vector3.RIGHT
 var _tilt_angle_rad: float = 0.0
 var _tilt_vel_rad_s: float = 0.0
@@ -26,26 +28,80 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _hit_cooldown > 0.0:
 		_hit_cooldown = maxf(0.0, _hit_cooldown - delta)
-	if absf(_tilt_angle_rad) > 0.001 or absf(_tilt_vel_rad_s) > 0.001:
-		var accel: float = -78.0 * _tilt_angle_rad - 6.8 * _tilt_vel_rad_s
-		_tilt_vel_rad_s += accel * delta
-		_tilt_angle_rad = clampf(_tilt_angle_rad + _tilt_vel_rad_s * delta, -1.05, 1.05)
+	if _tilt_vec != Vector3.ZERO or _tilt_vec_vel != Vector3.ZERO:
+		if _tilt_vec.length() < 0.001 and _tilt_vec_vel.length() < 0.001:
+			_tilt_vec = Vector3.ZERO
+			_tilt_vec_vel = Vector3.ZERO
+			_tilt_angle_rad = 0.0
+			_tilt_vel_rad_s = 0.0
+			if _spring_pivot != null:
+				_spring_pivot.basis = Basis.IDENTITY
+			return
+		var ax: float = -78.0 * _tilt_vec.x - 6.8 * _tilt_vec_vel.x
+		var ay: float = -140.0 * _tilt_vec.y - 9.0 * _tilt_vec_vel.y
+		var az: float = -78.0 * _tilt_vec.z - 6.8 * _tilt_vec_vel.z
+		_tilt_vec_vel += Vector3(ax, ay, az) * delta
+		_tilt_vec += _tilt_vec_vel * delta
+		var tilt_xz: Vector2 = Vector2(_tilt_vec.x, _tilt_vec.z)
+		var tilt_xz_len: float = tilt_xz.length()
+		if tilt_xz_len > 1.05:
+			var scale_xz: float = 1.05 / tilt_xz_len
+			_tilt_vec.x *= scale_xz
+			_tilt_vec.z *= scale_xz
+			tilt_xz *= scale_xz
+			tilt_xz_len = 1.05
+		_tilt_vec.y = clampf(_tilt_vec.y, -0.6, 0.6)
+		if _tilt_vec.length() < 0.001 and _tilt_vec_vel.length() < 0.001:
+			_tilt_vec = Vector3.ZERO
+			_tilt_vec_vel = Vector3.ZERO
+			_tilt_angle_rad = 0.0
+			_tilt_vel_rad_s = 0.0
+			if _spring_pivot != null:
+				_spring_pivot.basis = Basis.IDENTITY
+			return
+		_tilt_angle_rad = tilt_xz_len
+		if tilt_xz_len > 0.0001:
+			_tilt_axis = Vector3(tilt_xz.x / tilt_xz_len, 0.0, tilt_xz.y / tilt_xz_len)
+		_tilt_vel_rad_s = Vector2(_tilt_vec_vel.x, _tilt_vec_vel.z).length()
 		if _spring_pivot != null:
-			_spring_pivot.basis = Basis(_tilt_axis, _tilt_angle_rad)
+			var full_angle: float = _tilt_vec.length()
+			if full_angle < 0.0001:
+				_spring_pivot.basis = Basis.IDENTITY
+			else:
+				_spring_pivot.basis = Basis(_tilt_vec / full_angle, full_angle)
+
+
+func _add_strike_impulse(push_dir_ws: Vector3, tilt_speed_rad_s: float, twist_speed_rad_s: float) -> void:
+	var local_push: Vector3 = global_transform.basis.inverse() * Vector3(push_dir_ws.x, 0.0, push_dir_ws.z)
+	local_push.y = 0.0
+	if local_push.length_squared() < 0.001:
+		local_push = Vector3.BACK
+	local_push = local_push.normalized()
+	var impulse_axis: Vector3 = Vector3.UP.cross(local_push)
+	if impulse_axis.length_squared() < 0.001:
+		impulse_axis = Vector3.RIGHT
+	else:
+		impulse_axis = impulse_axis.normalized()
+	_tilt_vec_vel += impulse_axis * tilt_speed_rad_s + Vector3.UP * twist_speed_rad_s
+	var vel_len: float = _tilt_vec_vel.length()
+	if vel_len > 16.0:
+		_tilt_vec_vel *= (16.0 / vel_len)
+	var tilt_xz: Vector2 = Vector2(_tilt_vec.x, _tilt_vec.z)
+	_tilt_angle_rad = tilt_xz.length()
+	var vel_xz: Vector2 = Vector2(_tilt_vec_vel.x, _tilt_vec_vel.z)
+	_tilt_vel_rad_s = vel_xz.length()
+	if _tilt_angle_rad > 0.0001:
+		_tilt_axis = Vector3(tilt_xz.x / _tilt_angle_rad, 0.0, tilt_xz.y / _tilt_angle_rad)
+	elif _tilt_vel_rad_s > 0.0001:
+		_tilt_axis = Vector3(vel_xz.x / _tilt_vel_rad_s, 0.0, vel_xz.y / _tilt_vel_rad_s)
 
 
 func strike_from_direction(push_dir_ws: Vector3, speed_mps: float) -> void:
 	if _hit_cooldown > 0.0:
 		return
 	_hit_cooldown = 0.35
-	var local_push: Vector3 = (global_transform.basis.inverse() * Vector3(push_dir_ws.x, 0.0, push_dir_ws.z))
-	if local_push.length_squared() < 0.001:
-		local_push = Vector3.BACK
-	local_push = local_push.normalized()
-	_tilt_axis = Vector3.UP.cross(local_push).normalized()
-	if _tilt_axis.length_squared() < 0.001:
-		_tilt_axis = Vector3.RIGHT
-	_tilt_vel_rad_s = clampf(5.5 + speed_mps * 0.42, 5.5, 15.5)
+	var tilt_speed: float = clampf(5.5 + speed_mps * 0.42, 5.5, 15.5)
+	_add_strike_impulse(push_dir_ws, tilt_speed, 0.0)
 	if _hit_sparks != null:
 		_hit_sparks.restart()
 		_hit_sparks.emitting = true
@@ -63,8 +119,17 @@ func receive_weapon_strike(
 	impact_speed_mps: float,
 	weapon_label: String
 ) -> void:
-	_hit_cooldown = 0.0  # Direct weapon/arrow combos always register immediately!
-	strike_from_direction(push_dir_ws, maxf(4.5, impact_speed_mps + damage * 0.14))
+	var tilt_speed: float = clampf(3.3 + (damage - 22.0) * 0.215, 2.8, 15.0)
+	var lever: Vector3 = hit_pos_ws - global_position
+	lever.y = 0.0
+	var flat_push: Vector3 = Vector3(push_dir_ws.x, 0.0, push_dir_ws.z)
+	if flat_push.length_squared() > 0.0001:
+		flat_push = flat_push.normalized()
+	else:
+		flat_push = Vector3.ZERO
+	var twist_speed: float = clampf(lever.cross(flat_push).y * tilt_speed * 2.0, -6.0, 6.0)
+	_hit_cooldown = 0.35
+	_add_strike_impulse(push_dir_ws, tilt_speed, twist_speed)
 	if _hit_sparks != null:
 		_hit_sparks.global_position = hit_pos_ws
 		_hit_sparks.restart()
