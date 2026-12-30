@@ -10,6 +10,7 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import ground_body as gb  # noqa: E402
 import ground_hair as gh  # noqa: E402
 import ground_styles as gs  # noqa: E402
 
@@ -73,6 +74,8 @@ def save_mount(arm, path):
 def build(mount_id, src, dst, textures=True):
     arm = open_mount(src)
     body = part("Mount_Body")
+    if mount_id in gb.HEADS:
+        head, rig = gb.rebuild(arm, body, mount_id)
     old = part("Mount_Mane")
     mat = next(m for m in old.data.materials if m)
     for o in [o for o in bpy.data.objects if o.type == "MESH" and any(k in o.name for k in ("Mount_Mane", "Mount_FurCollar", "Mount_Fetlocks"))]:
