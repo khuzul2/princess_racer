@@ -181,14 +181,14 @@ res://
 ## 6. Project Tracking (mandatory)
 **Exception, delegated tasks:** if your prompt starts with `DELEGATED TASK`, Claude called you and does the tracking itself. The rest of this section does not apply. Do not commit, pull, push, switch branches or edit `implementation-plan.md`. Leave your changes uncommitted and end with a report of under 40 lines: files changed, checks run with their exit codes, what you could not test, and open problems.
 
-Before you start a task, run `git pull --no-rebase --no-edit`, so that you build on the pull requests the user has merged.
+Before you start a task, run `git pull --no-rebase --no-edit`, so that you build on the newest work on GitHub.
 
 A task is not finished, paused or presented at a human gate until all of this is done:
 
 1. Update `implementation-plan.md`: the status row and date in `"Current Verified State Snapshot"`, and the item's `[ ]` / `[~]` / `[x]` mark. Mark `[x]` only after the check ran and passed, and name the check.
 2. Keep resume notes (done, next step, open failures) in the plan itself, not only in your private `brain/` folder. Anything needed to resume must be inside the repository, or the plan must say where it is.
 3. Commit only the files of your task, with the plan update in the same commit. Unfinished work at a pause is committed with a `wip:` message. One task, one commit. Never wait to group several tasks.
-4. Run `git pull --no-rebase --no-edit`, then `git push`. The pull merges what reached GitHub since your last push, such as a pull request from Claude. If a pull or push fails, stop and tell the user; after a merge conflict, run `git merge --abort` first. Never force-push, rebase or stash, because another thread may have uncommitted work in this folder.
+4. Run `git pull --no-rebase --no-edit`, then `git push`. The pull merges what reached GitHub since your last push, such as work from Claude. If a pull or push fails, stop and tell the user; after a merge conflict, run `git merge --abort` first. Never force-push, rebase or stash, because another thread may have uncommitted work in this folder.
 5. End your report with: the commit hash, whether it is pushed, and the plan lines you changed.
 
 ---

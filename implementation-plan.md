@@ -27,12 +27,12 @@
 ---
 
 ## Claude Workstream: Graphics & Animation Steps
-Claude directs the whole project (see `CLAUDE.md`). These steps come with one `claude/...` branch and one pull request each. The owner starts each step. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
+Claude directs the whole project (see `CLAUDE.md`). Each step is built on its own `claude/...` branch and goes straight to `main` when it is finished. The owner starts each step. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
 
 * **Neon builds the code of a step when Claude hands it over.** Models, shaders, animations and effects are built by Claude Opus, with Neon X-high as the backup for modeling and animating.
 * **An Antigravity conversation that the owner starts does not build these steps.** If a task needs one of them, tell the user.
 * **Before each step, Claude checks for unpushed changes** in the files it needs, and waits for the push.
-* **Claude updates the row here in the same pull request as the step.**
+* **Claude updates the row here in the same commit as the step.**
 
 | Step | What changes | Main files | Waits for | Status |
 | :---: | :--- | :--- | :--- | :---: |

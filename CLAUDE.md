@@ -7,7 +7,7 @@ These rules cover who does what and how the work moves. For how to build the gam
 
 | Role | Model and effort |
 | :--- | :--- |
-| Coordination: planning, briefs, checking results, merging | Claude Opus, high effort |
+| Coordination: planning, briefs, checking results, bringing work to `main` | Claude Opus, high effort |
 | Workhorse: code, tools, tests, fixes | Gemini Neon, medium effort, through `agy` |
 | Workhorse when Neon runs low | Claude Sonnet |
 | All modeling, animation and graphics | Claude Opus, max effort |
@@ -25,14 +25,14 @@ These rules cover who does what and how the work moves. For how to build the gam
 Neon runs on the owner's PC, in Claude's own copy of the game, `C:\dev\princess_racer_claude`. Do not run it in `C:\dev\princess_racer`: a run that goes wrong must not touch the real game.
 
 1. **Prepare the copy once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet. Never put that file in the real folder.
-2. **Start clean.** Create a `claude/<topic>` branch from the newest state of the real folder. Run one building task at a time in the copy.
+2. **Start clean.** Create a `claude/<topic>` branch from the newest `main` of the real folder. Run one building task at a time in the copy.
 3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "You have no command shell in this run, and a shell call would end it. Use only your file tools to list folders, search text, read files and edit files." Without it, Neon calls the shell, `agy` denies that, and the run ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
 4. **Run it**, with standard input closed. The effort is part of the model name.
    - Build: `agy --model gemini-4-neon-medium --mode accept-edits --output-format json --print-timeout 15m -p $prompt`
    - Review: `agy --model gemini-4-neon-xhigh --mode plan --output-format json --print-timeout 15m -p $prompt`
 5. **Look for a result.** A failed or refused run still reports success and exits with 0. Judge it by its answer and its diff, and read the error output for refused permissions. An empty answer or diff is a failure. Never use `--dangerously-skip-permissions`.
 6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Verify each finding in the code: Neon calls everything certain, and its line numbers can be off. Send faults back once or twice. After two failed attempts, Claude finishes the task.
-7. **Commit it and bring it over.** Only Claude commits. Then fetch the branch into the real folder, as described under "Where Claude works".
+7. **Commit it and bring it over.** Only Claude commits. Then bring the branch to the real folder, as described under "Where Claude works".
 
 ## Balancing the two subscriptions
 
@@ -50,24 +50,24 @@ Keep Claude's share small: let Neon read the large files, and read its diff and 
 
 ## Where Claude works
 
-Work happens on the owner's PC, so that he can try every change at once. GitHub is the backup and the place for finished work, not a step in every change.
+Work happens on the owner's PC, so that he can try every change at once. There are no pull requests. Finished work goes straight to `main`, and GitHub is the backup.
 
 | Folder | Use |
 | :--- | :--- |
-| `C:\dev\princess_racer` | The real game. Claude edits, runs Godot and Blender, and commits here. |
-| `C:\dev\princess_racer_claude` | Neon's workplace, and experiments that may fail. |
+| `C:\dev\princess_racer` | The real game, on `main`. It always starts and can be played. Finished work arrives here. |
+| `C:\dev\princess_racer_claude` | The workshop for Claude and Neon, on `claude/<topic>` branches. Unfinished work and experiments stay here. |
 
-- **One writer at a time.** The owner can still use Antigravity in the real folder. Before you change anything there, run `git status` and look for recent changes that are not yours. If someone else is working, use the second folder until they are done. Never commit, stash, reset or overwrite changes that are not yours.
-- **Branches.** Work on a `claude/<topic>` branch, never directly on `main`. Switch branches only when the folder has no uncommitted changes. Go back to `main` after the pull request is merged.
-- **Commits.** Commit each finished task locally, together with its line in the plan.
-- **GitHub.** Push the branch at the end of a work session and before any risky step. Open a pull request when a topic is finished. Run `git fetch origin main` before you start a new topic.
-- **From the second folder to the first.** Fetch the branch directly: `git fetch C:/dev/princess_racer_claude claude/<topic>`. This does not go through GitHub.
-- **When the PC is off,** Claude can only prepare text and code in the cloud. That work goes through GitHub.
-- Never force-push or rewrite a branch that Claude did not create.
+- **When work is finished:** the checks that cover it are no worse than before, the reviews and audits in the table above are done, and the owner has approved what he has to judge by eye.
+- **Bring it over.** In the real folder: `git fetch C:/dev/princess_racer_claude claude/<topic>`, then merge it into `main` and run `git push`. Include the topic's line in the plan.
+- **One writer at a time.** Before you change anything in the real folder, run `git status` and look for recent changes that are not yours. If someone else is working there, wait. Never commit, stash, reset or overwrite changes that are not yours. Two topics that need the same file run one after the other.
+- **Small fixes** that need no experiment can be made directly in the real folder.
+- **Backup.** Push an unfinished branch to GitHub at the end of a work session, by naming the repository address.
+- **When the PC is off,** Claude can only prepare text and code in the cloud, on a `claude/<topic>` branch on GitHub.
+- Never force-push, and never rewrite a branch that Claude did not create.
 
 ## Files that need care
 
-- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same pull request as the work.
+- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same commit as the work.
 - **Design and rules:** `AGENTS.md`, `.agents/`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/` change only when the owner asked for what the change says.
 - **Binary files** (`.glb`, `.blend`, `.vrm`, `.png`): Git cannot merge them. Only one task at a time may touch a given file.
 - **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `assets/mounts/rider_envelopes/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
@@ -91,5 +91,5 @@ The validators are `headless_*.gd` and `verify_shaders.gd` in `tools/`. Some can
 
 Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The human approval gates in `AGENTS.md` apply to Claude's work too.
 
-State in the pull request which checks ran and which could not.
-For work built by Neon, also state the model, the tokens it used and the result of the review.
+Say in the commit message which checks ran and which could not.
+For work built by Neon, also name the model and the result of the review.
