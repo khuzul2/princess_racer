@@ -49,7 +49,7 @@ class Rig:
     # ---- weights ------------------------------------------------------------------------------------
 
     def station(self, q):
-        """Parameter along the trunk and neck of points (n, 3): 0 at the pelvis joint, 4 at the chest, 8 at the head."""
+        """Parameter along the trunk and neck of points (n, 3): 0 at the pelvis joint, 4 at the chest, 8 at the head's."""
         q = np.atleast_2d(q)
         y, p = q[:, 1], q[:, 1:]
         s = np.interp(y, self.spine_y, range(4))
@@ -66,22 +66,32 @@ class Rig:
         for i in range(len(dist) - 1):
             t = dist[i] / np.maximum(dist[i] - dist[i + 1], 1e-6)
             s = np.where((dist[i] > 0) & (dist[i + 1] <= 0), 3 + i + np.clip(t, 0, 1), s)
-        s = np.where(dist[-1] > 0, 9.0, s)
+        s = np.where(dist[-1] > 0, 12.0, s)  # the head stays rigid
         return s
 
     def torso(self, q):
-        """Weights of trunk and neck, (n, 9) in the order of TRUNK."""
-        s = np.clip(self.station(q), 0.5, 8.5)
-        k = np.clip(np.floor(s - 0.5).astype(int), 0, 7)
-        t = s - 0.5 - k
-        t = t * t * (3 - 2 * t)
+        """Weights of trunk and neck, (n, 9) in the order of TRUNK. The underside of the neck, which has the longest way
+        to go when the head nods, bends over a longer stretch than the crest."""
+        q = np.atleast_2d(q)
+        s = self.station(q)
+        share = [np.clip(((q[:, 1:] - a) @ (c - a)) / float((c - a) @ (c - a)), 0.0, 1.0) for a, c in self.lines]
+        i = np.clip(s - 4.0, 0.0, len(share) - 1.0)
+        j, rows = np.minimum(i.astype(int), len(share) - 2), np.arange(len(q))
+        share = np.array(share)
+        deep = share[j, rows] * (1 - (i - j)) + share[j + 1, rows] * (i - j)
+        wide = 1.15 * smooth(0.25, 0.95, deep) * smooth(4.6, 6.4, s)
         w = np.zeros((len(s), len(TRUNK)))
-        w[np.arange(len(s)), k] = 1 - t
-        w[np.arange(len(s)), k + 1] += t
+        for off in (-1.0, -0.5, 0.0, 0.5, 1.0):
+            x = np.clip(s + off * wide, 0.5, 8.5)
+            k = np.clip(np.floor(x - 0.5).astype(int), 0, 7)
+            t = x - 0.5 - k
+            t = t * t * (3 - 2 * t)
+            w[rows, k] += 0.2 * (1 - t)
+            w[rows, k + 1] += 0.2 * t
         return w
 
     def front_leg(self, q):
-        """Share of the fore leg and of the shoulder blade."""
+        """Share of the fore legs and of the shoulder blade."""
         q, k = np.atleast_2d(q), self.scale
         S, C = self.shoulder, np.array(self.legs["front", 1]["knee"][1:])
         d = C - S
@@ -90,7 +100,8 @@ class Rig:
         off = q[:, 1] - axis
         ax = np.abs(q[:, 0])
         belly = smooth(self.belly - 0.004, self.belly - 0.05, q[:, 2])  # below the trunk everything belongs to the leg
-        leg = smooth(0.0, 0.44, u) * np.maximum(belly, smooth(0.035 * k, 0.11 * k, ax) * (1 - smooth(0.12 * k, 0.27 * k, off)) * smooth(-0.27 * k, -0.11 * k, off))
+        ribs = (0.55 + 0.45 * smooth(0.02 * k, 0.10 * k, ax)) * (1 - smooth(0.07 * k, 0.34 * k, off)) * smooth(-0.27 * k, -0.10 * k, off)
+        leg = smooth(0.0, 0.46, u) * np.maximum(belly, ribs)
         c = 0.52 * S + 0.48 * self.withers
         r2 = ((q[:, 1] - c[0]) / (0.23 * k)) ** 2 + ((q[:, 2] - c[1]) / (0.33 * k)) ** 2
         blade = 0.85 * np.clip(1 - r2, 0, 1) ** 1.2 * smooth(0.04 * k, 0.14 * k, ax)
@@ -98,13 +109,19 @@ class Rig:
         return leg * near, blade * (1 - leg)
 
     def rear_leg(self, q):
+        """Share of the hind legs."""
         q, k = np.atleast_2d(q), self.scale
-        down = (self.hip[1] - q[:, 2]) / k
-        flank = 1 - smooth(self.stifle[0] + 0.05 * k, self.stifle[0] + 0.21 * k, q[:, 1])
+        y, down, ax = q[:, 1] - self.hip[0], self.hip[1] - q[:, 2], np.abs(q[:, 0])
+        flank = 1 - smooth(self.stifle[0] + 0.02 * k, self.stifle[0] + 0.25 * k, q[:, 1])
+        behind = smooth(-112.0, -38.0, np.degrees(np.arctan2(y, np.maximum(down, 1e-4))))  # the buttock stretches
         z0 = min(self.stifle[1] - 0.04 * k, self.belly - 0.004)
         below = smooth(z0, z0 - 0.06 * k, q[:, 2])
-        w = smooth(-0.06, 0.27, down) * np.maximum(flank * smooth(0.02 * k, 0.09 * k, np.abs(q[:, 0])), below)
+        w = smooth(-0.08 * k, 0.29 * k, down) * np.maximum(flank * behind * (0.72 + 0.28 * smooth(0.02 * k, 0.09 * k, ax)), below)
         return w * (q[:, 1] < self.stifle[0] + 0.40 * k)
+
+    def right(self, q):
+        """Share of the right one of two legs; skin in the middle follows both."""
+        return smooth(-0.075 * self.scale, 0.075 * self.scale, np.atleast_2d(q)[:, 0])
 
     def along(self, side, q):
         """Weights of the bones of one leg for points on it."""
@@ -131,18 +148,17 @@ class Rig:
         q = np.atleast_2d(np.asarray(q, float))
         front, blade = self.front_leg(q)
         rear = self.rear_leg(q)
-        body = 1 - front - rear
+        body, right = 1 - front - rear, self.right(q)
         torso, fr, re = self.torso(q), self.along("front", q), self.along("rear", q)
         out = []
         for i in range(len(q)):
-            side = "_R" if q[i, 0] > 0 else "_L"
             w = {n: float(x * body[i] * (1 - blade[i])) for n, x in zip(TRUNK, torso[i]) if x > 1e-3}
             if blade[i] > 1e-3:
-                w["Scapula" + side] = float(blade[i] * body[i])
-            for part, share in ((fr, front[i]), (re, rear[i])):
-                if share > 1e-3:
+                w["Scapula_R" if q[i, 0] > 0 else "Scapula_L"] = float(blade[i] * body[i])
+            for side, half in (("_R", right[i]), ("_L", 1.0 - right[i])):
+                for part, share in ((fr, front[i] * half), (re, rear[i] * half)):
                     for n, x in part.items():
-                        if x[i] > 1e-3:
+                        if x[i] * share > 1e-3:
                             w[n + side] = w.get(n + side, 0.0) + float(x[i] * share)
             out.append(w)
         return out
