@@ -36,7 +36,7 @@ func _run_all() -> void:
 	else:
 		print("[headless_m1_verify] PASS: Frozen base_princess.glb SHA-256 verified (%s)." % actual_sha.left(16))
 
-	# 2. Verify all 18 hair .tres & .glb modules (<= 2,500 tris, 0 NaNs, 0 Height_*/Face_* morphs)
+	# 2. Verify all hair .tres & .glb modules (<= 2,500 tris, 0 NaNs, 0 Height_*/Face_* morphs)
 	var scalp_ids: Array[StringName] = []
 	var bangs_ids: Array[StringName] = []
 	var back_ids: Array[StringName] = []
@@ -95,7 +95,7 @@ func _run_all() -> void:
 
 	print("[headless_m1_verify] Audited %d hair modules (errors so far: %d)." % [ARCHETYPES.size() * 3, errors.size()])
 
-	# 3. Verify all 6x7x7 = 294 slot combinations (including None Bangs and Cap-Only Back)
+	# 3. Verify all slot combinations (scalp x bangs x back, including None Bangs and Cap-Only Back)
 	var bangs_options: Array[StringName] = bangs_ids.duplicate()
 	bangs_options.append(&"none")
 	var back_options: Array[StringName] = back_ids.duplicate()
@@ -129,14 +129,15 @@ func _run_all() -> void:
 	var heights: PackedFloat32Array = PackedFloat32Array([1.48, 1.63, 1.78])
 	var builds: PackedFloat32Array = PackedFloat32Array([-1.0, 0.0, 1.0])
 	var jaws: Array[StringName] = [&"pointy", &"round", &"square", &"heart", &"oval"]
-	for i: int in range(8):
+	var sweep_count: int = scalp_ids.size() + 2
+	for i: int in range(sweep_count):
 		var p: PrincessProfile = PrincessProfile.new()
 		p.height_meters = heights[i % heights.size()]
 		p.stocky_slender = builds[i % builds.size()]
 		p.jaw_shape = jaws[i % jaws.size()]
-		p.hair_scalp_id = scalp_ids[i % 6]
-		p.hair_bangs_id = &"none" if i == 6 else bangs_ids[(i + 1) % 6]
-		p.hair_back_id = &"none" if i == 7 else back_ids[(i + 2) % 6]
+		p.hair_scalp_id = scalp_ids[i % scalp_ids.size()]
+		p.hair_bangs_id = &"none" if i == scalp_ids.size() else bangs_ids[(i + 1) % bangs_ids.size()]
+		p.hair_back_id = &"none" if i == scalp_ids.size() + 1 else back_ids[(i + 2) % back_ids.size()]
 		sweep_char.apply_profile(p, true)
 		await process_frame
 		if sweep_char.get_active_spring_bone_count() > MAX_ACTIVE_SPRING_BONES:
@@ -214,7 +215,7 @@ func _audit_scalp_coverage_and_bangs_clipping(
 				elif v.y >= head_origin.y - 0.03 and v.y < HAIRLINE_Y and v.z < -0.04 and absf(v.x) < 0.075:
 					front_face_pts.append(Vector3(v.x, v.y - hr_local_y, v.z))
 
-	# Test all 6 scalp modules for 360-deg coverage (including crown & back occipital)
+	# Test all scalp modules for 360-deg coverage (including crown & back occipital)
 	for s_id: Variant in scalp_verts_by_id.keys():
 		var s_verts: PackedVector3Array = scalp_verts_by_id[s_id] as PackedVector3Array
 		var s_dirs: PackedVector3Array = PackedVector3Array()
@@ -263,7 +264,7 @@ func _audit_scalp_coverage_and_bangs_clipping(
 				String(s_id), cov_pct, uncovered, tested, head_origin.y, uncov_min_y, uncov_max_y
 			])
 
-	# Test all 6 bangs modules for face penetration
+	# Test all bangs modules for face penetration
 	for b_id: Variant in bangs_verts_by_id.keys():
 		var b_verts: PackedVector3Array = bangs_verts_by_id[b_id] as PackedVector3Array
 		var severe_clips: int = 0
@@ -283,7 +284,7 @@ func _audit_scalp_coverage_and_bangs_clipping(
 			errors.append("Bangs %s has %d vertices penetrating >4mm into face skin." % [String(b_id), severe_clips])
 
 	if errors.is_empty():
-		print("[headless_m1_verify] PASS: 360-deg scalp/occipital coverage (>=98%%) & bangs-vs-face clipping verified across all 6 archetypes.")
+		print("[headless_m1_verify] PASS: 360-deg scalp/occipital coverage (>=98%%) & bangs-vs-face clipping verified across all %d archetypes." % scalp_verts_by_id.size())
 	return errors
 
 
