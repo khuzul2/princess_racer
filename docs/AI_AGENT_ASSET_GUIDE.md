@@ -5,7 +5,7 @@ Every 3D asset and texture mask in **Princess Combat Racer** belongs to one of t
 
 | Asset Class | Examples | Authorized Pipeline | Prohibited Actions |
 | :--- | :--- | :--- | :--- |
-| **Tier 0: Canonical Base Rigs & UV Masks** | `base_princess.glb`, `tex_face_sdf.png`, `tex_face_makeup_rgba.png`, `tex_body_zones_mask.png`, `mount_base.glb`, `mount_winged_base.glb` | **Deterministic Seed Bootstrap (`Milestone 0` / `Sprint 3.1` / `Sprint 9.2`):** Clean open-licensed VRM 1.0 / CC0 base seeds → `bootstrap_canonical_princess.py` / `bootstrap_canonical_mounts.py` → `bake_canonical_uv_masks.py` → `headless_fit_test.gd`, `headless_uv_mask_audit.gd` & `headless_flight_test.gd` | **NEVER** use Tripo MCP / image-to-3D meshes or freehand LLM vertex sculpting for canonical base rigs. |
+| **Tier 0: Canonical Base Rigs & UV Masks** | `base_princess.glb`, `tex_face_sdf.png`, `tex_face_makeup_rgba.png`, `tex_body_zones_mask.png`, `mount_base.glb`, `mount_winged_base.glb` | **Deterministic Seed Bootstrap (`Milestone 0` / `Sprint 3.1` / `Sprint 9.2`):** Clean open-licensed VRM 1.0 / CC0 base seeds → `bootstrap_canonical_princess.py` / `bootstrap_canonical_mounts.py` → `bake_canonical_uv_masks.py` → `headless_fit_test.gd`, `headless_uv_mask_audit.gd` & `headless_mount_audit.gd` | **NEVER** use Tripo MCP / image-to-3D meshes or freehand LLM vertex sculpting for canonical base rigs. |
 | **Tier 1: Deforming Wardrobe & Modular Hair** | `Hair_Scalp`, `Hair_Bangs`, `Hair_Back`, Light/Medium/Heavy dresses & armor | Flat-lit Reference Render → Tripo MCP (or clean modular base) → `clean_and_decimate.py` → `fit_garment_to_princess.py` (garments) OR `rig_accessory_chain.py` (hair/plumes) → `anime_import_postprocess.gd` | Never add custom bones to `base_princess.glb`; never modify canonical base UVs. |
 | **Tier 2: Rigid Weapons, Headpieces, Props, Trees & Track Kits** | Lances, fans, bows, tiaras, stuffed dummies, stalls, cottages, bridges, arches, trees, environment props | Flat-lit Nano-Banana Studio Sheet → Tripo MCP (`delight=true, texture=true`) + Blender 5.3 → `clean_and_decimate.py --bake-outline-colors` → `bake_socket_transforms.py` / `.glb` kit binder → `anime_toon_uber.gdshader` + `anime_toon_outline.gdshader` → `asset-step-auditor` parity gate | **NEVER** assemble props, buildings, bridges, or trees from GDScript `BoxMesh`/`CylinderMesh`/`SphereMesh` primitives; never ship flat procedural math textures in place of 2K painted + normal-mapped surfaces; never bake directional shadows into diffuse albedo textures. |
 
@@ -27,7 +27,7 @@ Place or generate via headless CLI template an open-licensed **CC0 / VRM 1.0 neu
 ### 2.2 What `tools/blender_mcp/bootstrap_canonical_princess.py` Executes
 Running:
 ```bash
-blender --background --python tools/blender_mcp/bootstrap_canonical_princess.py -- \
+blender --background --python-exit-code 1 --python tools/blender_mcp/bootstrap_canonical_princess.py -- \
   --seed assets/characters/princess_base/raw_seed/seed_vroid_v1.vrm \
   --out-blend assets/characters/princess_base/base_princess_cage.blend \
   --out-glb assets/characters/princess_base/base_princess.glb
@@ -36,8 +36,8 @@ deterministically performs 6 reproducible steps:
 1. **Skeleton Normalization (55 Core Bones):** Maps and renames all humanoid, eye, jaw, and finger bones to exact VRM 1.0 / Godot `SkeletonProfileHumanoid` names with zeroed roll drift and unit scale (`1.0, 1.0, 1.0`).
 2. **Canonical Cloth Cage Injection (+44 Bones = 99 Total Bones):** Procedurally generates 8 radial 4-bone split-skirt chains (`Skirt_F_L`, `Skirt_F_R`, `Skirt_FL`, `Skirt_FR`, `Skirt_BL`, `Skirt_BR`, `Skirt_B_L`, `Skirt_B_R`) around the pelvis perimeter and 3 dorsal 4-bone cape chains (`Cape_L`, `Cape_C`, `Cape_R`) off `UpperChest`, plus a hidden reference `ClothTransferCage` mesh inside `base_princess_cage.blend` pre-weighted to those 44 bones for instant garment weight transfer.
 3. **Socket Marker Creation:** Creates exact attachment empties (`HairRoot`, `HeadpieceSocket`, `WeaponGrip_R`, `WeaponGrip_L`, `BackHolster`, `PelvisSaddleAnchor`).
-4. **19 Parametric Shape Keys Generation:**
-   * Applies smooth anatomical radial-basis / lattice deform fields calibrated against `docs/reference_art/01_characters_and_outfits/02_body_archetype_lineup.jpg`, `03_body_morphs_front_back.jpg`, and `04_face_and_eye_portraits.jpg` to create the **7 Body**, **4 Face**, **6 Eye**, and **2 Height** BlendShapes.
+4. **42 Parametric Shape Keys Generation:**
+   * Applies smooth anatomical radial-basis / lattice deform fields calibrated against `docs/reference_art/01_characters_and_outfits/02_body_archetype_lineup.jpg`, `03_body_morphs_front_back.jpg`, and `04_face_and_eye_portraits.jpg` to create the **12 Body**, **4 Face/Jaw**, **24 Facial Feature**, and **2 Height** BlendShapes (listed in `architecture.md` §2.3).
    * **Cranium Seam Freeze:** Multiplies all `Face_Round`, `Face_Heart`, `Face_Oval`, and `Face_Square` vertex deltas by a smoothstep mask that clamps to `0.0` at and above the forehead/temple hairline plane so modular `Hair_Scalp` meshes never gap or intersect.
 5. **Tangent-Smoothed Outline Normals:** Computes averaged smooth normals and bakes view-safe outline expansion vectors into `COLOR` (RGB) and outline thickness mask into `COLOR.a` (thinning outlines on inner lips, nostrils, and eyelids).
 6. **GLB Export & Audit Manifest:** Exports `base_princess.glb` (with morph targets, tangents, vertex colors, and 99 bones) alongside `base_princess_manifest.json` (bone count, polycount, AABB height, BlendShape bounds).
@@ -52,10 +52,10 @@ Hand-painting or AI-diffusing UV masks causes seam mismatches against the actual
 Running:
 ```bash
 blender --background assets/characters/princess_base/base_princess_cage.blend \
-  --python tools/blender_mcp/bake_canonical_uv_masks.py -- \
+  --python-exit-code 1 --python tools/blender_mcp/bake_canonical_uv_masks.py -- \
   --out-dir assets/characters/princess_base/masks/ --resolution 2048
 ```
-produces three `2048×2048` 8-bit/16-bit linear PNGs:
+produces the 12 canonical linear masks and atlases listed in `architecture.md` §3.1. The three that everything else depends on:
 
 1. **`tex_face_sdf.png` (Face Shadow SDF Map):**
    * Constructs an analytic anime "virtual spheroid + nose-bridge wedge" normal proxy fitted to the head mesh landmarks (`Eye_L`, `Eye_R`, `NoseTip`, `Chin`, `Cheek_L/R`).
@@ -76,13 +76,15 @@ Before Sprint 0.2 can close, agents must run:
 godot --headless --script res://tools/headless_uv_mask_audit.gd
 ```
 which asserts:
-* All 3 masks exist at `2048×2048` and import as **Linear / Uncompressed** (no sRGB gamma curve distortion on SDF or Zone IDs).
+* All 12 masks and atlases exist at their expected size and import as **Linear / Uncompressed** (no sRGB gamma curve distortion on SDF or Zone IDs).
 * `tex_face_sdf.png` maintains $< 1.5\%$ bilateral asymmetry error and smooth monotonic shadow sweeps from $-90^\circ$ to $+90^\circ$ yaw.
 * `tex_body_zones_mask.png` contains only the 8 valid quantized zone values (`0..7`) with zero blurred intermediate edge pixels inside active UV islands.
 
 ---
 
 ## 4. Mandatory Hard-Gated Video-Audited 3D Modeling & Animation Pipeline (Enforced V6 Studio Standard)
+
+The gates themselves are defined in `docs/QUALITY_GATES.md`, which wins if the two differ. This section says how to work through them.
 
 Whenever creating or overhauling a 3D creature/mount, garment, or animated prop, agents MUST obey the **3 Hard Human Gates (`Gate A` → `Gate B` → `Gate C`)** below, with **every gate preceded by an independent critique from the tool-less `asset-step-auditor`** (`tools: [read_file]` ONLY — zero access to Tripo MCP, Blender, Godot CLI, Nano Banana 3, shell commands, or file writes):
 
@@ -104,7 +106,7 @@ Whenever creating or overhauling a 3D creature/mount, garment, or animated prop,
 3. **Mandatory Zero-Tolerance Automated Gates (`G23–G26` Hard `EXIT 1` Blockers Before Any Auditor Call):**
    * **`G23` (Exact 3D Triangle-Triangle Solid Wing Gate):** `0` Moller-Trumbore triangle-triangle intersections between `Wings` and (`Mount_Body` torso + hindquarters + limbs + `Mount_Tack` + clothed rider) across rest pose and all 60 frames of all 4 animation clips on all 5 flying mounts.
    * **`G24` (Exact 3D Triangle-Triangle Solid Tack/Accessory Gate):** `0` Moller-Trumbore triangle-triangle intersections between `Mount_Tack` (girth, breastplate, shabrack, saddle, flaps, stirrups, bridle/diadem) and (`Mount_Body` torso + **ALL 4/6 limbs `FrontThigh/Shin/Foot` & `RearThigh/Shin/Foot`** + neck + head + wings + clothed rider) across rest pose and all 60 frames of all 4 clips on all 10 mounts.
-   * **`G25` (Turntable Frame-Lock & `anim_idle` Planted-Foot Zero-Bounce Gate):** Turntable videos MUST lock camera `pos`/`center`/`fov` at Frame 0 (`0.0000` per-frame AABB camera drift) with pose frozen at `t = 0.0` (`dt = 0` for Gate B static turntables; fixed `dt = 1/60 s` for Gate C animations), and `anim_idle` + `MountAliveModifier3D` MUST keep all ground-contact hooves/paws/talons planted within `<= 1.5 mm` of `Y = 0` across all frames (`0` whole-body `Pelvis` elevator bobbing).
+   * **`G25` (Turntable Frame-Lock & `anim_idle` Planted-Foot Zero-Bounce Gate):** Turntable videos MUST lock camera `pos`/`center`/`fov` at Frame 0 (`0.0000` per-frame AABB camera drift) with pose frozen at `t = 0.0` (`dt = 0` for Gate B static turntables; fixed `dt = 1/60 s` for Gate C animations), and `anim_idle` + `MountAliveModifier3D` MUST keep all ground-contact hooves/paws/talons planted within `<= 1.5 mm` of `Y = 0` across all frames (`0` whole-body `Pelvis` elevator bobbing; breathing and weight shift of the `Pelvis` up to `<= 20.0 mm` is allowed).
    * **`G26` (Facial Anatomy Completeness Gate):** Verifies `Dragon`/`Wyvern` articulated `Jaw` vertex binding (`>= 60` verts), oral cavity/fang geometry, and clean `20°` jaw-open pose, plus `Griffin` 3D cere step/hooked beak separation and supraorbital forward-lateral eye vectors.
 4. **Multi-Angle `60 FPS` `.mp4` Model Turntable Videos + 16-Frame Filmstrips + Worst-Clearance Macros → `asset-step-auditor` → HUMAN GATE B (`STOP`):**
    * Render fixed-timestep `60 FPS` `4× MSAA` Vulkan Forward+ `.mp4` 360° turntable & close-up inspection videos (camera locked at Frame 0, pose frozen at `t = 0.0`) **PLUS** a **16-frame uniform filmstrip PNG (`*_filmstrip_16f.png`)** and **worst-clearance macro diagnostic sheet (`*_min_clearance_macro.png`)** for every mount.
@@ -123,11 +125,11 @@ Whenever creating or overhauling a 3D creature/mount, garment, or animated prop,
 ---
 
 ## 5. Godot Post-Import, `.tres` Schema & Headless Fit-Test
-* **`res://tools/anime_import_postprocess.gd`:** Assigned to `.glb` files; auto-binds `anime_toon_uber.gdshader`, configures `SpringBoneSimulator3D` chains from bone naming prefixes (`HairDyn_*`, `Skirt_*`, `Cape_*`, `Plume_*`), and sets up transparent stencil-read surface overrides on brow/lash meshes.
+* **`res://tools/anime_import_postprocess.gd`:** For modular hair `.glb` files only: it runs `HairRigHelper.configure_hair_module_instance()` for the scalp, bangs or back slot. Never assign it to garments, mounts or props.
 * **`.tres` Wardrobe & Mount Schema (`GarmentData` / `HairModuleData` / `MountData`):**
   * Wardrobe (`GarmentData`): `id: StringName`, `slot: Enum`, `scene_path: String`, `hidden_body_zones: int` (bitmask `0..127`), `active_cloth_chains: PackedStringArray` (always bilateral left/right pairs; up to 11 chains / `22 <= 28` joints), `armor_weight_class: Enum (LIGHT, MEDIUM, HEAVY)`, `fabric_class: FabricMaterialClass (0..5: SILK_POPLIN, ROYAL_BROCADE, PLUSH_VELVET_DRAPE, SUPPLE_LEATHER, FORGED_PLATE_METAL, GLASS_ORGANZA_LACE)`, `default_palette: PackedColorArray` (3 colors).
-  * **Neutral Couture Atlases (`res://assets/characters/garments/textures/`):** All 5 `2048×2048` linear lossless textures (`tex_couture_filigree_lace_rgba.png`, `tex_couture_ilm_ao_rgba.png`, `tex_couture_brocade_normal.png`, `tex_couture_drape_normal.png`, `tex_couture_drape_ao.png`) MUST contain zero hardcoded diffuse colors so all 107 pieces remain 100% 3-channel player-recolorable (`wardrobe_item_palettes[item_id]`) across both `anime_toon_uber.gdshader` and `anime_cloth_translucent.gdshader`.
-  * Mounts (`MountData`): `id: StringName`, `domain: Enum (GROUND, SKY)`, `tier: Enum (CORE, MASTER_SOVEREIGN)`, `wingspan_m: float`, `ignores_heavy_armor_penalty: bool`, `aerial_profile: AerialFlightProfile` (for Sky Division mounts: `Pegasus`, `Griffin`, `Wyvern`, and higher-tier `Dragon`).
-* **Headless Fit, Morph & Flight Validators (`res://tools/headless_fit_test.gd` & `res://tools/headless_flight_test.gd`):**
+  * **Neutral Couture Atlases (`res://assets/characters/garments/textures/`):** All 5 `2048×2048` linear lossless textures (`tex_couture_filigree_lace_rgba.png`, `tex_couture_ilm_ao_rgba.png`, `tex_couture_brocade_normal.png`, `tex_couture_drape_normal.png`, `tex_couture_drape_ao.png`) MUST contain zero hardcoded diffuse colors so all pieces remain 100% 3-channel player-recolorable (`wardrobe_item_palettes[item_id]`) across both `anime_toon_uber.gdshader` and `anime_cloth_translucent.gdshader`.
+  * Mounts (`MountData`): `id: StringName`, `domain: Enum (GROUND, SKY)`, `tier: Enum (CORE, MASTER_SOVEREIGN)`, `wingspan_m: float`, `ignores_heavy_armor_penalty: bool`, `aerial_profile: AerialFlightProfile` (for Sky Division mounts: `Pegasus`, `Griffin`, `Wyvern`, and the elites `Alicorn` and `Dragon`).
+* **Headless Fit, Morph & Flight Validators (`res://tools/headless_fit_test.gd`; `res://tools/headless_flight_test.gd` is planned for Milestone 9 and does not exist yet):**
   * `headless_fit_test.gd` instantiates `base_princess.glb` + target hair/garment, sweeps extreme BlendShape combinations (`Min/Max Bust, Waist, Hips, Face, Height 1.48 m & 1.78 m`) across test poses (`A-Pose`, `Mounted Straddle`, `Side-Saddle`, `Lance Charge`), checks for NaN transforms, missing bones, and unculled inner-skin ray intersections, and renders contact sheets for visual parity inspection against `docs/reference_art/`.
-  * `headless_flight_test.gd` simulates 8 active Sky-Division racers (`Pegasus`, `Griffin`, `Wyvern`, `Dragon`) with varied-height riders (`1.48 m – 1.78 m`) along 3D `Curve3D` Wind Roads and extreme bank/dive turns, asserting zero NaNs, terrain and arch wing-tuck clearance, wingspan camera framing bounds, and strict Ground vs. Sky race-unlock gating.
+  * `headless_flight_test.gd` will simulate 8 active Sky-Division racers (`Pegasus`, `Griffin`, `Wyvern`, `Dragon`) with varied-height riders (`1.48 m – 1.78 m`) along 3D `Curve3D` Wind Roads and extreme bank/dive turns, asserting zero NaNs, terrain and arch wing-tuck clearance, wingspan camera framing bounds, and strict Ground vs. Sky race-unlock gating.

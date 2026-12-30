@@ -1,7 +1,7 @@
 # Technical Architecture — Princess Combat Racer
 
 ## 1. Engine Stack & Frame Budget
-* **Engine:** Godot 4.6+ (`4.7-stable` active local CLI, `Forward+` Clustered Renderer).
+* **Engine:** Godot 4.7 stable (`Forward+` Clustered Renderer).
 * **Physics:** Built-in **Jolt Physics 3D** (deterministic constraint solver, high-speed CCD for mounted lances/projectiles, zero ragdoll explosion).
 * **Color Pipeline:** Linear rendering with **AgX** tonemapping + cel-shaded anime post-grade; MSAA 4x + FXAA fallback managed by `res://scripts/autoloads/graphics_manager.gd`.
 * **VRM Ecosystem:** `godot-vrm` (`addons/vrm/` + companion `addons/Godot-MToon-Shader/` importer dependency; all runtime materials re-bound to `res://shaders/anime_toon_uber.gdshader`) for VRM 1.0 humanoid bone mapping, spring-bone metadata interop, and expression bindings.
@@ -80,9 +80,9 @@ All **12** canonical linear masks & atlases live in `assets/characters/princess_
 * **Neutral Packed Couture Atlas Invariant (`res://assets/characters/garments/textures/`):**
   * All 5 canonical `2048×2048` linear lossless couture atlases (`tex_couture_filigree_lace_rgba.png`, `tex_couture_ilm_ao_rgba.png`, `tex_couture_brocade_normal.png`, `tex_couture_drape_normal.png`, `tex_couture_drape_ao.png`) store **strictly neutral linear masks, tangent normals, and curvature/AO (`0` hardcoded diffuse colors)**. Every garment and accessory is recolored at runtime purely via 3-channel shader uniforms (`primary_color`, `secondary_color`, `trim_color`) mapped onto `UV2` + packed filigree/damask/lace masks — never via duplicated per-color textures.
 * **Per-Piece 3-Channel Player Color Invariant (`PrincessProfile` v5):**
-  * Every single outfit piece and accessory across all 13 wardrobe slots (`107` items: 57 skinned garments/shoes + 50 socket hats/crowns/eyewear/earrings/bracelets/rings) exposes independent player-selectable 3-channel colors (**`1. Primary`**, **`2. Secondary`**, **`3. Trim / Gold / Gem`**).
+  * Every single outfit piece and accessory across all 14 wardrobe slots (skinned garments and shoes, plus socket hats, crowns, eyewear, earrings, bracelets and rings) exposes independent player-selectable 3-channel colors (**`1. Primary`**, **`2. Secondary`**, **`3. Trim / Gold / Gem`**).
   * Custom per-piece palettes persist **keyed by piece ID** in `PrincessProfile.wardrobe_item_palettes[item_id]` (`user://princess_profile.json` `version: 5`, backward-compatible with v4) and sync seamlessly to `wardrobe_palettes[slot_key]` so swapping pieces never loses a piece's saved colors and never leaks another piece's dye onto a newly selected garment.
-  * The `Royal Persona` Character Creator (`scripts/ui/character_creator.gd`) presents all 13 wardrobe slots + base undergarments in a **`7×2` 14-Tile Visual Paperdoll Loadout** above an auto-expanding 3-column `4× MSAA` browser and keeps the **Per-Piece 3-Channel `Piece Colors` Atelier** (`Primary`, `Secondary`, `Trim` live-dot channel pills with bound `wpal_0..2` `ColorPickerButton`s, `10` flat circular dye dots with `2 px` offset gold active selection rings, live rainbow custom-picker dot, `4` dual-split harmony dots, `[ Sync All ]`, and `[ Default ]`) **always visible without scrolling** across every slot.
+  * The `Royal Persona` Character Creator (`scripts/ui/character_creator.gd`) presents all 14 wardrobe slots + base undergarments in a **`7×2` 14-Tile Visual Paperdoll Loadout** above an auto-expanding 3-column `4× MSAA` browser and keeps the **Per-Piece 3-Channel `Piece Colors` Atelier** (`Primary`, `Secondary`, `Trim` live-dot channel pills with bound `wpal_0..2` `ColorPickerButton`s, `10` flat circular dye dots with `2 px` offset gold active selection rings, live rainbow custom-picker dot, `4` dual-split harmony dots, `[ Sync All ]`, and `[ Default ]`) **always visible without scrolling** across every slot.
 * **6 Couture Fabric Material Classes (`GarmentData.FabricMaterialClass` — Option B+C Hybrid):**
   1. `SILK_POPLIN (0)`: Crisp anime cel silk/poplin (`anime_toon_uber.gdshader`, satin sheen, filigree/ink gated off on clean hosiery & glossy satin court heels).
   2. `ROYAL_BROCADE (1)`: Tailored Option B woven Rose-Damask Jacquard (`tex_couture_brocade_normal.png`), high-contrast damask silk sheen, baroque filigree, and dual-band Gold/Silver MatCap on trim.
@@ -126,12 +126,12 @@ All 3D assets follow `docs/AI_AGENT_ASSET_GUIDE.md`. Blender automation uses onl
 2. `bake_canonical_uv_masks.py` — Bakes all 12 canonical linear facial SDF, makeup, iris, brow, lip, hair-flow, undergarment, modesty, and 7-zone body occlusion masks directly from `base_princess_cage.blend` (`Sprint 0.2` + `M1`).
 3. `bootstrap_canonical_mounts.py` — Deterministically constructs all 10 canonical Ground & Sky mount rigs (`mount_base.glb` / `mount_winged_base.glb` + 6 species families, `Sprint 3.1–3.2`) from clean CC0 base seeds.
 4. `clean_and_decimate.py` — Mesh repair, quad/tri budget enforcement, normal smoothing, UV island margin enforcement.
-5. `fit_garment_to_princess.py` — Builds and fits all 57 concentric-shell skinned garments & shoes to `base_princess_cage.blend`, enforces BVH body clearance across morph extremes, transfers all 12 Body BlendShapes + corrective `Tuck_*` morphs, transfers humanoid + 44-bone Cloth Cage weights, and computes `hidden_body_zones` + `active_cloth_chains`.
+5. `fit_garment_to_princess.py` — Builds and fits all concentric-shell skinned garments & shoes to `base_princess_cage.blend`, enforces BVH body clearance across morph extremes, transfers all 12 Body BlendShapes + corrective `Tuck_*` morphs, transfers humanoid + 44-bone Cloth Cage weights, and computes `hidden_body_zones` + `active_cloth_chains`.
 6. `rig_accessory_chain.py` — Generates deterministic root-to-tip bone chains and skin weights for `Hair_Bangs`, `Hair_Back`, plumes, ribbons, and mount tack.
-7. `bake_socket_transforms.py` — Computes and writes exact grip, holster, headpiece, eyewear, earring, wrist, ring, and saddle socket offset transforms (`socket_transforms.json`), and builds/rigs all 50 socket-attached hats & royal accessories with `*Dyn_*` spring chains.
+7. `bake_socket_transforms.py` — Computes and writes exact grip, holster, headpiece, eyewear, earring, wrist, ring, and saddle socket offset transforms (`socket_transforms.json`), and builds/rigs all socket-attached hats & royal accessories with `*Dyn_*` spring chains.
 * **Local Headless & Visual Parity Toolchain:**
   * Headless Blender CLI resolves to `BLENDER_BIN` (default `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe --background`, Python 3.13 + NumPy).
-  * Headless Godot CLI (`godot --headless`) validates scene imports, static typing, morphs (`headless_fit_test.gd`), linear UV masks (`headless_uv_mask_audit.gd`), and 8-racer 3D flight clearance / division gating (`headless_flight_test.gd`).
+  * Headless Godot CLI (`godot --headless`) validates scene imports, static typing, morphs (`headless_fit_test.gd`), linear UV masks (`headless_uv_mask_audit.gd`), and mounts (`headless_mount_audit.gd`). A flight check for 8 racers (`headless_flight_test.gd`) is planned for Milestone 9.
   * Because `--headless` uses Godot's Dummy renderer, Forward+ AgX toon-shaded contact sheets for visual audits and Human Taste Gates are captured automatically via `res://tools/visual_render_capture.gd` running on the Vulkan Forward+ driver (`godot --rendering-driver vulkan ... -- --quit-after-capture`).
 
 ---
@@ -156,11 +156,5 @@ All 3D assets follow `docs/AI_AGENT_ASSET_GUIDE.md`. Blender automation uses onl
 
 ---
 
-## 7. Multi-Agent Studio Orchestration & Quality Gates
-* **Studio Configuration (`.agents/plugins/princess-studio/`):**
-  * **Audit Model Rule:** Work built by **Antigravity** is audited by **`Gemini Neon X-high`** (`Gemini Neon (XHigh)`). Work built by **Claude** is audited by **`Claude Opus 5.6` at max effort**.
-  * **Director & Coordinator (`Gemini Carbon (High)`):** Context-slices reference art and architecture into compact briefs, manages `/swarm` task routing, and drives interactive **Human Taste Gates** (Gate 0 on `base_princess.glb` + UV masks prior to Master Skeleton Freeze; Gate 1 on modular hair + Milestone 1 Character Creator playtest; Gate 2 on `mount_winged_base.glb` across `Pegasus`, `Griffin`, `Wyvern`, and `Dragon` prior to Wave 4 Sky-Cup track integration).
-  * **Workhorse Agents (`Neon (Medium)` — `godot-workhorse`, `tech-art-workhorse`):** Author GDScript, Forward+ shaders, UI scenes, and deterministic `tools/blender_mcp/*.py` pipelines with mandatory headless validation before handoff.
-  * **Independent 3D Asset & Animation Step Auditor (`asset-step-auditor` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Strictly tool-less (`read_file` only) visual, video, and biomechanics auditor invoked before every Human Gate (`Gate A`, `Gate B`, `Gate C`).
-  * **Sprint Technical Reviewer (`sprint-reviewer` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Performs static-typing, `Skin.duplicate()`, Forward+ stencil-queue, and 8-racer frame-budget (`< 16.6 ms`) diff reviews at the close of each Sprint.
-  * **Independent Milestone Auditor (`milestone-auditor` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Runs once per completed Milestone in isolated cold context to re-verify all headless tests, exit criteria, and visual parity contact sheets before playtest release.
+## 7. Roles & Quality Gates
+Who builds, reviews and approves is in `CLAUDE.md` and `AGENTS.md` §7. The gates for assets, environments and milestones are in `docs/QUALITY_GATES.md`. The auditors' checklists are in `.agents/plugins/princess-studio/agents/`.

@@ -80,10 +80,11 @@ Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished wo
 
 ## Files that need care
 
-- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same commit as the work.
+- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same commit as the work. Keep it under 25 KB: when a milestone or sprint is finished, move its details to `docs/milestones_archive.md`.
 - **Design and rules:** `AGENTS.md`, `.agents/`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/` change only when the owner asked for what the change says.
 - **Binary files** (`.glb`, `.blend`, `.vrm`, `.png`): Git cannot merge them. Only one task at a time may touch a given file.
-- **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `assets/mounts/rider_envelopes/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
+- **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
+- **Rider envelopes** (`assets/mounts/rider_envelopes/`, about 80 MB) are generated and not in Git. A fresh clone has none, and without them the Blender mount builder skips the clearance to the rider. Create them after the first import, and again after a mount's `.glb` changes: `godot --headless --script res://tools/export_rider_envelopes.gd` (one mount: `-- --mount=mount_pony`).
 - **`project.godot` and `export_presets.cfg`:** only a line that the task needs.
 
 The largest scripts, such as `character_creator.gd`, `princess_character.gd`, `mount_character.gd` and `anime_toon_uber.gdshader`, are changed by many tasks. Prefer a new file with a small hook over edits spread through them, and never reformat them.
@@ -102,7 +103,7 @@ The first import of a fresh clone can crash inside Godot (signal 11). Run it aga
 
 The validators are `headless_*.gd` and `verify_shaders.gd` in `tools/`. Some can already fail on `main`. Run them on `main` first and compare, so that an existing failure is not blamed on the change or hidden by it.
 
-Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The human approval gates in `AGENTS.md` apply to Claude's work too.
+Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The owner's approval gates (`docs/QUALITY_GATES.md`) apply to Claude's work too.
 
 Say in the commit message which checks ran and which could not.
 For work built by Neon, also name the model and the result of the review.

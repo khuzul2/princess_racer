@@ -22,7 +22,7 @@ description: >-
   ```
 - **Sprint 0.1 — Bootstrap Canonical Base Princess:**
   ```powershell
-  & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background `
+  & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python-exit-code 1 `
     --python tools/blender_mcp/bootstrap_canonical_princess.py -- `
     --seed assets/characters/princess_base/raw_seed/seed_vroid_v1.vrm `
     --out-blend assets/characters/princess_base/base_princess_cage.blend `
@@ -30,7 +30,7 @@ description: >-
   ```
 - **Sprint 0.2 — Bake Canonical UV Masks (`2048x2048` Linear PNGs):**
   ```powershell
-  & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background `
+  & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python-exit-code 1 `
     assets/characters/princess_base/base_princess_cage.blend `
     --python tools/blender_mcp/bake_canonical_uv_masks.py -- `
     --out-dir assets/characters/princess_base/masks --resolution 2048
@@ -40,7 +40,7 @@ description: >-
   godot --headless --script res://tools/headless_fit_test.gd
   godot --headless --script res://tools/headless_uv_mask_audit.gd
   ```
-- **Headless Mount Audit (`G1–G26` Zero-Tolerance Symmetry, Clean-UV, Exact Triangle-Triangle Wing/Tack/Limb Clipping, Zero-Bounce & Facial Anatomy Gates):**
+- **Headless Mount Audit (`G1–G38` Zero-Tolerance Symmetry, Clean-UV, Exact Triangle-Triangle Wing/Tack/Limb Clipping, Zero-Bounce & Facial Anatomy Gates):**
   ```powershell
   godot --headless --script res://tools/headless_mount_audit.gd
   ```
