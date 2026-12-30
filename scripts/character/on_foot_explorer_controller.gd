@@ -284,7 +284,12 @@ func _physics_process(delta: float) -> void:
 			global_rotation.y = r_yaw
 			_prev_yaw = r_yaw
 
+	if is_on_floor() and _roll_timer <= 0.0 and wish_mag > 0.30 and anim_controller != null:
+		anim_controller.cancel_melee_recovery()
+
 	var is_bow_aiming: bool = anim_controller != null and anim_controller.is_bow_aiming_or_drawing()
+	var is_melee_committed: bool = anim_controller != null and anim_controller.is_melee_committed()
+	var is_melee_swing_air: bool = (not is_on_floor()) and anim_controller != null and anim_controller.is_melee_attacking() and not anim_controller.is_melee_charging()
 	var horiz_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	var ctrl_k: float = 1.0 if is_on_floor() else air_control_factor
 
@@ -298,6 +303,10 @@ func _physics_process(delta: float) -> void:
 		_lunge_timer = maxf(0.0, _lunge_timer - delta)
 		var l_spd: float = _lunge_speed_mps * clampf(_lunge_timer / 0.12, 0.35, 1.0)
 		horiz_vel = _lunge_dir_ws * l_spd
+	elif is_melee_committed and is_on_floor():
+		horiz_vel = horiz_vel.move_toward(Vector3.ZERO, deceleration_mps2 * delta)
+	elif is_melee_swing_air:
+		pass
 	else:
 		var max_move_spd: float = sprint_speed_mps if sprinting else run_speed_mps
 		if is_bow_aiming:
@@ -342,7 +351,7 @@ func _physics_process(delta: float) -> void:
 				var lock_yaw: float = atan2(-to_lock.x, -to_lock.z)
 				global_rotation.y = lerp_angle(global_rotation.y, lock_yaw, minf(1.0, 16.0 * delta))
 				_prev_yaw = global_rotation.y
-		elif wish_mag > 0.06 and wish_dir.length_squared() > 0.001:
+		elif not (is_melee_committed and is_on_floor()) and wish_mag > 0.06 and wish_dir.length_squared() > 0.001:
 			# Canonical Princess forward is -Z, so atan2(-x, -z) aligns -global_basis.z with wish_dir
 			var target_yaw: float = atan2(-wish_dir.x, -wish_dir.z)
 			var new_yaw: float = lerp_angle(global_rotation.y, target_yaw, minf(1.0, turn_speed_rad_s * delta))

@@ -37,6 +37,29 @@ const REQUIRED_22_CLIPS: PackedStringArray = [
 	"anim_mount_bow_parthian_aim_release",
 ]
 
+const MELEE_CONTACT_FRACTIONS: Dictionary = {
+	&"anim_sword_slash_1": 0.41,
+	&"anim_sword_slash_2": 0.35,
+	&"anim_sword_slash_3": 0.41,
+	&"anim_sword_heavy_lunge": 0.48,
+	&"anim_lance_thrust_combo": 0.37,
+	&"anim_lance_charge_thrust": 0.50,
+	&"anim_mount_sword_sweep_R": 0.38,
+	&"anim_mount_sword_sweep_L": 0.47,
+	&"anim_sky_mount_sword_strike_R": 0.43,
+	&"anim_sky_mount_sword_strike_L": 0.44,
+	&"anim_mount_lance_jab": 0.36,
+}
+
+const MELEE_CHAIN_FRACTIONS: Dictionary = {
+	&"anim_sword_slash_1": 0.56,
+	&"anim_sword_slash_2": 0.52,
+	&"anim_sword_slash_3": 0.60,
+	&"anim_sword_heavy_lunge": 0.65,
+	&"anim_lance_thrust_combo": 0.58,
+	&"anim_lance_charge_thrust": 0.68,
+}
+
 enum BaseState {
 	LOCOMOTION = 0,
 	JUMP_ANTICIPATION = 1,
@@ -279,6 +302,54 @@ func is_melee_attacking() -> bool:
 	if is_mounted_mode:
 		return not _mounted_clip.is_empty() and not _mounted_looping and _mounted_blend_w > 0.15
 	return _base_state == BaseState.MELEE_ACTION
+
+
+func get_melee_contact_fraction(clip_name: StringName) -> float:
+	return float(MELEE_CONTACT_FRACTIONS.get(clip_name, 0.36))
+
+
+func can_start_melee_attack() -> bool:
+	if is_dodge_rolling():
+		return false
+	if _melee_charge_active:
+		return true
+	if is_mounted_mode:
+		if not _mounted_clip.is_empty() and not _mounted_looping:
+			var m_len: float = get_clip_length(_mounted_clip)
+			var m_chain_t: float = m_len * float(MELEE_CHAIN_FRACTIONS.get(_mounted_clip, 0.62))
+			if not _mounted_hit_emitted or _mounted_time_sec < m_chain_t:
+				return false
+		return true
+	if _base_state == BaseState.MELEE_ACTION:
+		var s_len: float = get_clip_length(_state_clip)
+		var s_chain_t: float = s_len * float(MELEE_CHAIN_FRACTIONS.get(_state_clip, 0.62))
+		if not _melee_hit_emitted or _state_time_sec < s_chain_t:
+			return false
+	return true
+
+
+func is_melee_committed() -> bool:
+	if is_mounted_mode or _base_state != BaseState.MELEE_ACTION or _melee_charge_active:
+		return false
+	var s_len: float = get_clip_length(_state_clip)
+	var s_chain_t: float = s_len * float(MELEE_CHAIN_FRACTIONS.get(_state_clip, 0.62))
+	return (not _melee_hit_emitted) or (_state_time_sec < s_chain_t)
+
+
+func cancel_melee_recovery() -> bool:
+	if is_mounted_mode or _base_state != BaseState.MELEE_ACTION or _melee_charge_active:
+		return false
+	var s_len: float = get_clip_length(_state_clip)
+	var s_chain_t: float = s_len * float(MELEE_CHAIN_FRACTIONS.get(_state_clip, 0.62))
+	if not _melee_hit_emitted or _state_time_sec < s_chain_t:
+		return false
+	var done_c: StringName = _state_clip
+	_trigger_inertialize(0.115)
+	_base_state = BaseState.LOCOMOTION
+	_state_blend_w = 0.0
+	last_melee_charge_tier = 0
+	action_finished.emit(done_c)
+	return true
 
 
 func is_couched_lance_active() -> bool:
@@ -812,7 +883,7 @@ func _process_modification_with_delta(delta: float) -> void:
 					_mounted_blend_w = move_toward(_mounted_blend_w, 1.0, dt * 8.5)
 				else:
 					var rem: float = m_len - _mounted_time_sec
-					if not _mounted_hit_emitted and _mounted_time_sec >= m_len * 0.36:
+					if not _mounted_hit_emitted and _mounted_time_sec >= m_len * get_melee_contact_fraction(_mounted_clip):
 						_mounted_hit_emitted = true
 						melee_hit_frame_reached.emit(_mounted_clip, _melee_is_heavy)
 					if rem <= 0.14:
@@ -936,7 +1007,7 @@ func _process_modification_with_delta(delta: float) -> void:
 			elif not hold_melee_pose:
 				if last_melee_charge_tier >= 1:
 					_state_time_sec += dt * 0.24  # Snappy 1.24x explosive release snap!
-				if not _melee_hit_emitted and _state_time_sec >= s_len * 0.34:
+				if not _melee_hit_emitted and _state_time_sec >= s_len * get_melee_contact_fraction(_state_clip):
 					_melee_hit_emitted = true
 					melee_hit_frame_reached.emit(_state_clip, _melee_is_heavy)
 				var rem_m: float = s_len - _state_time_sec
