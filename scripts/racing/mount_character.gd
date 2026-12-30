@@ -2135,10 +2135,8 @@ func _apply_mount_materials() -> void:
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
 				var sheen_val: float = 0.08
-				if id_l == "mount_horse":
-					sheen_val = 0.10
-				elif id_l == "mount_unicorn" or id_l == "mount_kirin":
-					sheen_val = 0.12
+				if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"]:
+					sheen_val = 0.0 # their strand texture has the light painted in; the band would cross every lock as a bar
 				elif id_l == "mount_pony":
 					sheen_val = 0.14
 				elif is_closed_fm2_mane:
@@ -4859,6 +4857,12 @@ func _detect_mount_forward_sign() -> float:
 
 func _sync_atmosphere_to_materials() -> void:
 	var all_groups: Array[Array] = [_body_mats, _mane_mats, _collar_mats, _fetlock_mats, _wing_mats, _accent_mats, _tack_mats, _teeth_mats, _oral_mats]
+	# A white rim turns the edges of dark hair chalky, so the rebuilt manes take the rim light in their own colour
+	var mane_rim_color: Color = _atmo_rim_color
+	var mid_rim: String = String(_mount_data.id) if _mount_data != null else ""
+	if mid_rim in ["mount_horse", "mount_unicorn", "mount_kirin"]:
+		var root_c: Color = _current_config.get("mane_root", _atmo_rim_color) as Color
+		mane_rim_color = _atmo_rim_color * root_c.lerp(_current_config.get("mane_tip", _atmo_rim_color) as Color, 0.5)
 	for g_idx: int in range(all_groups.size()):
 		var group: Array = all_groups[g_idx]
 		var is_mane_group: bool = (g_idx == 1 or g_idx == 2 or g_idx == 3)
@@ -4868,7 +4872,7 @@ func _sync_atmosphere_to_materials() -> void:
 			if sm == null:
 				continue
 			sm.set_shader_parameter("backlight_rim_intensity", eff_rim)
-			sm.set_shader_parameter("backlight_rim_color", _atmo_rim_color)
+			sm.set_shader_parameter("backlight_rim_color", mane_rim_color if is_mane_group else _atmo_rim_color)
 			sm.set_shader_parameter("shadow_depth", _atmo_shadow_depth)
 			sm.set_shader_parameter("shadow_color", _atmo_shadow_color)
 			sm.set_shader_parameter("dapple_intensity", _atmo_dapple_intensity)

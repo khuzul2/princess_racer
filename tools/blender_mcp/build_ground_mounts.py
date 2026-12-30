@@ -1,0 +1,96 @@
+"""Builds hair, tack and gaits of the ground mounts on top of their approved bodies.
+
+    blender --background --python tools/blender_mcp/build_ground_mounts.py -- --mount=mount_horse [--out=...]
+"""
+import os
+import sys
+
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import ground_hair as gh  # noqa: E402
+import ground_styles as gs  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+GLB = os.path.join(ROOT, "assets", "mounts", "ground", "{}.glb")
+MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
+
+STRANDS = {
+    "mount_horse": dict(root=0.25, mid=0.33, tip=0.37, line=0.13, shine=0.27, seed=61, gloss=0.62),
+    "mount_unicorn": dict(root=0.26, mid=0.42, tip=0.66, line=0.15, shine=0.12, seed=71),
+    "mount_kirin": dict(root=0.26, mid=0.46, tip=0.66, line=0.16, shine=0.12, seed=81),
+}
+
+
+def open_mount(path):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.render.fps = 60  # before the import, or clips lose their 60 Hz keys
+    bpy.ops.import_scene.gltf(filepath=path)
+    for o in [o for o in bpy.data.objects if o.name.startswith(("Icosphere", "Cube"))]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    if arm.animation_data:
+        arm.animation_data.use_nla = False
+        arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    bpy.context.view_layer.update()
+    return arm
+
+
+def part(name):
+    return next((o for o in bpy.data.objects if o.type == "MESH" and name in o.name), None)
+
+
+def drop_mesh(obj):
+    me = obj.data
+    bpy.data.objects.remove(obj, do_unlink=True)
+    if me.users == 0:
+        bpy.data.meshes.remove(me)
+
+
+def save_mount(arm, path):
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    if arm.animation_data:
+        arm.animation_data.action = None
+        arm.animation_data.use_nla = True
+        for tr in arm.animation_data.nla_tracks:
+            tr.mute = False
+    bpy.context.view_layer.update()
+    tmp = path + ".tmp.glb"
+    bpy.ops.export_scene.gltf(
+        filepath=tmp, export_format="GLB", export_yup=True, export_apply=False, export_texcoords=True, export_normals=True,
+        export_tangents=False, export_materials="EXPORT", export_vertex_color="ACTIVE", export_all_vertex_colors=True,
+        export_active_vertex_color_when_no_material=True, export_skins=True, export_all_influences=False, export_morph=False,
+        export_animations=True, export_animation_mode="NLA_TRACKS", export_bake_animation=True, export_force_sampling=True,
+        export_optimize_animation_size=False, export_anim_slide_to_zero=True)
+    os.replace(tmp, path)
+
+
+def build(mount_id, src, dst, textures=True):
+    arm = open_mount(src)
+    body = part("Mount_Body")
+    old = part("Mount_Mane")
+    mat = next(m for m in old.data.materials if m)
+    for o in [o for o in bpy.data.objects if o.type == "MESH" and any(k in o.name for k in ("Mount_Mane", "Mount_FurCollar", "Mount_Fetlocks"))]:
+        drop_mesh(o)
+    surf = gh.RestSurface(body, arm)
+    chains, parts = getattr(gs, mount_id.replace("mount_", ""))(surf)
+    gh.replace_spring_bones(arm, chains)
+    for name, hair in parts.items():
+        hair.to_object(name, mat, arm)
+    if textures:
+        gh.paint_strands(os.path.join(MASKS, f"{mount_id}_mane_detail.png"), **STRANDS[mount_id])
+    tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH"}
+    print(f"[ground] {mount_id}: {tris} total {sum(tris.values())} of 9000, bones {len(arm.data.bones)}")
+    save_mount(arm, dst)
+
+
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
+    opt = dict(a.lstrip("-").split("=", 1) for a in args if "=" in a)
+    mid = opt["mount"]
+    build(mid, opt.get("src", GLB.format(mid)), opt.get("out", GLB.format(mid)), textures=opt.get("textures", "1") == "1")
