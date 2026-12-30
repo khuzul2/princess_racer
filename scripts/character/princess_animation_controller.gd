@@ -120,6 +120,7 @@ var attack_hitstop_active: bool = false
 var melee_aim_target_ws: Vector3 = Vector3.ZERO
 var has_melee_aim_target: bool = false
 var _lance_pose: LanceAttackPose = LanceAttackPose.new()
+var _footwork: CombatFootworkPose = CombatFootworkPose.new()
 var _melee_wait_sec: float = 0.0
 
 # Direct deterministic clip preview override (used by headless Gate C audits & fixed-dt 60 FPS video capture)
@@ -343,6 +344,11 @@ func get_time_to_melee_contact() -> float:
 		return 0.0
 	var left_sec: float = get_clip_length(_state_clip) * get_melee_contact_fraction(_state_clip) - _state_time_sec
 	return maxf(0.0, left_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0) + _melee_wait_sec
+
+
+## Moves her legs for a step towards the target, or away from it with a negative distance.
+func begin_combat_step(distance_m: float, duration_sec: float) -> void:
+	_footwork.begin_step(_state_clip, distance_m, duration_sec)
 
 
 ## Lets the swing wait at the end of its wind-up, so that it lands when she has come into reach.
@@ -1090,6 +1096,13 @@ func _process_modification_with_delta(delta: float) -> void:
 				base_hpos = base_hpos.lerp(st_hp[0], _state_blend_w)
 	elif _lance_pose.is_active():
 		_step_lance_pose(skel, dt, base_rot, base_hpos)
+
+	if _base_state == BaseState.MELEE_ACTION and is_grounded and not _melee_charge_active:
+		var swing: float = _state_time_sec / maxf(0.01, get_clip_length(_state_clip))
+		var step_dt: float = 0.0 if attack_hitstop_active else dt
+		base_hpos = _footwork.apply(self, skel, step_dt, _state_clip, swing, get_melee_contact_fraction(_state_clip), last_melee_charge_tier >= 1, base_rot, base_hpos)
+	else:
+		_footwork.stop()
 
 	_apply_inertialized_full_pose(skel, base_rot, base_hpos, dt)
 

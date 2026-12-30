@@ -775,6 +775,7 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 				var step_sec: float = maxf(absf(step_m) / LUNGE_SPEED_MPS, clampf(contact_sec - 0.03, 0.08, 0.20))
 				explorer_ref.apply_combat_step(dir_t, step_m, step_sec)
 				ac.delay_melee_strike(step_sec + 0.03 - contact_sec)
+				ac.begin_combat_step(step_m, step_sec)
 			else:
 				explorer_ref.face_combat_direction(dir_t)
 		return
