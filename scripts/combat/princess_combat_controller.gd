@@ -60,6 +60,8 @@ var _locked_target: Node3D = null
 var _soft_lock_target: Node3D = null
 var _couched_hit_cooldown: float = 0.0
 var _hitstop_timer: float = 0.0
+var _hitstop_anim_controller: PrincessAnimationController = null
+var _hitstop_held_targets: Dictionary = {}
 var _slash_vfx_nodes: Array[Dictionary] = []
 
 # Hold-to-Charge Melee State (Sword & Lance — Primary LMB & Secondary RMB)
@@ -103,6 +105,11 @@ func _ready() -> void:
 	RoyalInputBindings.ensure_registered()
 	_setup_arc_preview_nodes()
 	_setup_procedural_charge_chimes()
+
+
+func _exit_tree() -> void:
+	if _hitstop_timer > 0.0 or not _hitstop_held_targets.is_empty() or _hitstop_anim_controller != null:
+		_end_hitstop()
 
 
 func register_armory_rack_position(pos_ws: Vector3) -> void:
@@ -286,6 +293,8 @@ func _reset_all_charge_and_bow_states() -> void:
 	_bow_rmb_hold_sec = 0.0
 	_bow_rmb_fired_while_aiming = false
 	_bow_focus_ratio = 0.0
+	if _hitstop_timer > 0.0 or not _hitstop_held_targets.is_empty() or _hitstop_anim_controller != null:
+		_end_hitstop()
 	if explorer_ref != null and is_instance_valid(explorer_ref):
 		explorer_ref.is_charging_melee = false
 	_set_arc_preview_visible(false)
@@ -297,6 +306,8 @@ func _process(delta: float) -> void:
 	_step_slash_ribbons(delta)
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		if _hitstop_timer <= 0.0:
+			_end_hitstop()
 	if _couched_hit_cooldown > 0.0:
 		_couched_hit_cooldown = maxf(0.0, _couched_hit_cooldown - delta)
 
@@ -958,7 +969,7 @@ func _evaluate_melee_cone_hits(
 ) -> bool:
 	if not is_inside_tree() or get_tree() == null:
 		return false
-	var hit_any: bool = false
+	var hit_targets: Array[Node3D] = []
 	var candidates: Array[Node3D] = _gather_combat_targets()
 	for tgt: Node3D in candidates:
 		var tp: Vector3 = _get_target_aim_point(tgt)
@@ -969,7 +980,7 @@ func _evaluate_melee_cone_hits(
 			continue
 		if dist > 0.35 and delta_v.normalized().dot(strike_dir_ws) < min_dot:
 			continue
-		hit_any = true
+		hit_targets.append(tgt)
 		var push_d: Vector3 = delta_v.normalized() if dist > 0.05 else strike_dir_ws
 		var kmh: int = int(roundf(spd_mps * 3.6))
 		var head_txt: String = "%d DMG" % int(damage_val)
@@ -1002,9 +1013,47 @@ func _evaluate_melee_cone_hits(
 			(tgt as ArcheryBullseyeTarget3D).register_arrow_hit(tp, push_d, damage_val)
 		combat_hit_scored.emit(tp, head_txt, sub_txt, is_crit or charge_tier >= 1 or tag == "couched_joust")
 
-	if hit_any:
-		_hitstop_timer = 0.065 if charge_tier >= 2 else (0.045 if charge_tier == 1 else 0.028)
-	return hit_any
+	if not hit_targets.is_empty():
+		var hitstop_dur: float = 0.065 if charge_tier >= 2 else (0.045 if charge_tier == 1 else 0.028)
+		_begin_hitstop(hitstop_dur, hit_targets)
+	return not hit_targets.is_empty()
+
+
+func _begin_hitstop(duration_sec: float, hit_targets: Array[Node3D]) -> void:
+	_hitstop_timer = maxf(_hitstop_timer, duration_sec)
+	var ac: PrincessAnimationController = get_active_anim_controller()
+	if _hitstop_anim_controller != null and _hitstop_anim_controller != ac and is_instance_valid(_hitstop_anim_controller):
+		_hitstop_anim_controller.attack_hitstop_active = false
+	_hitstop_anim_controller = ac
+	if _hitstop_anim_controller != null and is_instance_valid(_hitstop_anim_controller):
+		_hitstop_anim_controller.attack_hitstop_active = true
+	for tgt: Node3D in hit_targets:
+		if tgt == null or not is_instance_valid(tgt):
+			continue
+		var tid: int = tgt.get_instance_id()
+		if not _hitstop_held_targets.has(tid):
+			_hitstop_held_targets[tid] = {
+				"node": tgt,
+				"proc": tgt.is_processing(),
+				"phys": tgt.is_physics_processing(),
+			}
+		tgt.set_process(false)
+		tgt.set_physics_process(false)
+
+
+func _end_hitstop() -> void:
+	_hitstop_timer = 0.0
+	if _hitstop_anim_controller != null and is_instance_valid(_hitstop_anim_controller):
+		_hitstop_anim_controller.attack_hitstop_active = false
+	_hitstop_anim_controller = null
+	for entry: Variant in _hitstop_held_targets.values():
+		var d: Dictionary = entry as Dictionary
+		var tgt_obj: Variant = d.get("node", null)
+		if tgt_obj != null and is_instance_valid(tgt_obj) and tgt_obj is Node3D:
+			var tgt: Node3D = tgt_obj as Node3D
+			tgt.set_process(bool(d.get("proc", false)))
+			tgt.set_physics_process(bool(d.get("phys", false)))
+	_hitstop_held_targets.clear()
 
 
 func _on_bow_arrow_released(_rel_yaw: float, _pitch: float, draw_ratio: float) -> void:

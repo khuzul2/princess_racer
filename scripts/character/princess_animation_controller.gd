@@ -87,6 +87,7 @@ var _melee_charge_is_secondary: bool = false
 var _melee_charge_time_acc: float = 0.0
 var last_melee_charge_tier: int = 0
 var last_melee_is_secondary: bool = false
+var attack_hitstop_active: bool = false
 
 # Direct deterministic clip preview override (used by headless Gate C audits & fixed-dt 60 FPS video capture)
 var deterministic_clip_override: StringName = &""
@@ -463,6 +464,7 @@ func reset_locomotion_state() -> void:
 	_mounted_blend_w = 0.0
 	_mounted_looping = false
 	_was_grounded = true
+	attack_hitstop_active = false
 	_inert_initialized = false
 	_inert_pending_snapshot = false
 	_prev_loco_band = 0
@@ -803,7 +805,7 @@ func _process_modification_with_delta(delta: float) -> void:
 				var hold_t_m: float = m_len * 0.22
 				_mounted_time_sec = minf(hold_t_m, _mounted_time_sec + dt * 1.15)
 				_mounted_blend_w = move_toward(_mounted_blend_w, 1.0, dt * 11.0)
-			else:
+			elif not attack_hitstop_active:
 				var m_speed: float = 1.24 if last_melee_charge_tier >= 1 else 1.0
 				_mounted_time_sec += dt * m_speed
 				if _mounted_looping:
@@ -887,7 +889,9 @@ func _process_modification_with_delta(delta: float) -> void:
 
 	# 2. Step one-shot agility / melee full-body state & crossfade cleanly over base locomotion
 	if _base_state != BaseState.LOCOMOTION:
-		_state_time_sec += dt
+		var hold_melee_pose: bool = (_base_state == BaseState.MELEE_ACTION and not _melee_charge_active and attack_hitstop_active)
+		if not hold_melee_pose:
+			_state_time_sec += dt
 		var s_len: float = get_clip_length(_state_clip)
 		if _base_state == BaseState.JUMP_ANTICIPATION:
 			_state_blend_w = 1.0
@@ -929,7 +933,7 @@ func _process_modification_with_delta(delta: float) -> void:
 				_state_time_sec = minf(hold_apex, _state_time_sec) + sin(_melee_charge_time_acc * 22.0) * 0.008 * _melee_charge_ratio
 				_state_time_sec = clampf(_state_time_sec, 0.0, hold_apex + 0.015)
 				_state_blend_w = move_toward(_state_blend_w, 1.0, dt * 12.0)
-			else:
+			elif not hold_melee_pose:
 				if last_melee_charge_tier >= 1:
 					_state_time_sec += dt * 0.24  # Snappy 1.24x explosive release snap!
 				if not _melee_hit_emitted and _state_time_sec >= s_len * 0.34:
