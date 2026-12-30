@@ -505,6 +505,61 @@ class MountJumpBasculeModifier3D:
 	var _r_shin_l: int = -1
 	var _r_shin_r: int = -1
 
+	## Jump of the mounts whose leg bones bend at the drawn knee, hock and fetlock, in degrees from the standing pose.
+	## The lion and the older winged rigs keep the values further down.
+	## u, forearm, knee, fore fetlock, hip, stifle, hock, hind fetlock, neck, head
+	const HOOFED_JUMP: Array[Array] = [
+		[0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+		[0.06, 28.0, -57.0, -12.0, 9.0, -17.0, 15.0, 3.0, 9.0, -6.0],
+		[0.19, 36.0, -88.0, -36.0, 0.0, -6.0, 4.0, 0.0, 7.0, -5.0],
+		[0.30, 50.0, -108.0, -48.0, -28.0, 4.0, -4.0, -36.0, -7.0, 2.0],
+		[0.42, 52.0, -112.0, -48.0, -31.0, -24.0, 28.0, -46.0, -15.0, 5.0],
+		[0.54, 48.0, -84.0, -30.0, -20.0, -52.0, 54.0, -44.0, -14.0, 4.0],
+		[0.66, 40.0, -28.0, -4.0, 4.0, -50.0, 52.0, -26.0, -5.0, 0.0],
+		[0.78, 25.0, -4.0, 10.0, 20.0, -34.0, 34.0, -4.0, 7.0, -5.0],
+		[0.89, 11.0, -24.0, 14.0, 11.0, -14.0, 10.0, 4.0, 4.0, -4.0],
+		[1.00, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+	]
+	const HOOFED_LIMBS: Array[String] = ["FrontThigh_", "FrontShin_", "FrontFetlock_", "RearThigh_", "RearShin_", "RearHock_", "RearPastern_"]
+	var _hoofed_left: PackedInt32Array = PackedInt32Array()
+	var _hoofed_right: PackedInt32Array = PackedInt32Array()
+
+	## The joints of the seven limb parts on one side, or nothing when the fetlock bone does not sit at the fetlock.
+	static func _find_hoofed_limbs(skel: Skeleton3D, side: String) -> PackedInt32Array:
+		var found: PackedInt32Array = PackedInt32Array()
+		for part: String in HOOFED_LIMBS:
+			var bi: int = skel.find_bone(part + side)
+			if bi < 0:
+				return PackedInt32Array()
+			found.append(bi)
+		if skel.get_bone_global_rest(found[2]).origin.y > 0.30 * skel.get_bone_global_rest(found[0]).origin.y:
+			return PackedInt32Array()
+		return found
+
+	static func _sample_hoofed_jump(u: float, column: int) -> float:
+		var last: int = HOOFED_JUMP.size() - 1
+		var i: int = 0
+		while i < last - 1 and u > float(HOOFED_JUMP[i + 1][0]):
+			i += 1
+		var a: Array = HOOFED_JUMP[maxi(i - 1, 0)]
+		var b: Array = HOOFED_JUMP[i]
+		var c: Array = HOOFED_JUMP[i + 1]
+		var d: Array = HOOFED_JUMP[mini(i + 2, last)]
+		var span: float = float(c[0]) - float(b[0])
+		var before: float = float(a[0]) - float(b[0]) if i > 0 else -span
+		var after: float = float(d[0]) - float(b[0]) if i + 2 <= last else span * 2.0
+		return cubic_interpolate_in_time(float(b[column]), float(c[column]), float(a[column]), float(d[column]), clampf((u - float(b[0])) / span, 0.0, 1.0), span, before, after)
+
+	func _apply_hoofed_jump(skel: Skeleton3D, u: float, w: float) -> void:
+		for part: int in range(HOOFED_LIMBS.size()):
+			# One leg of each pair leads a little.
+			_blend_pitch_from_rest(skel, _hoofed_left[part], deg_to_rad(_sample_hoofed_jump(clampf(u - 0.012, 0.0, 1.0), part + 1)), w)
+			_blend_pitch_from_rest(skel, _hoofed_right[part], deg_to_rad(_sample_hoofed_jump(clampf(u + 0.012, 0.0, 1.0), part + 1)), w)
+		var neck: float = deg_to_rad(_sample_hoofed_jump(u, 8))
+		_blend_pitch_from_rest(skel, _neck_1, neck * 0.60, w * 0.85)
+		_blend_pitch_from_rest(skel, _neck_2, neck * 0.45, w * 0.85)
+		_blend_pitch_from_rest(skel, _head, deg_to_rad(_sample_hoofed_jump(u, 9)), w * 0.85)
+
 	static func _blend_pitch_from_rest(skel: Skeleton3D, bi: int, pitch_rad: float, w: float) -> void:
 		if bi < 0 or w <= 0.001:
 			return
@@ -534,6 +589,8 @@ class MountJumpBasculeModifier3D:
 			_r_thigh_r = skel.find_bone("RearThigh_R")
 			_r_shin_l = skel.find_bone("RearShin_L")
 			_r_shin_r = skel.find_bone("RearShin_R")
+			_hoofed_left = _find_hoofed_limbs(skel, "L")
+			_hoofed_right = _find_hoofed_limbs(skel, "R")
 			var pv: int = skel.find_bone("Pelvis")
 			if _head >= 0 and pv >= 0:
 				var dz: float = skel.get_bone_global_rest(_head).origin.z - skel.get_bone_global_rest(pv).origin.z
@@ -543,6 +600,9 @@ class MountJumpBasculeModifier3D:
 		# Envelope w rises smoothly across takeoff -> airborne bascule -> landing reach, returning cleanly to 0 at u=0 and u=1
 		var w: float = sin(clampf(u / 0.16, 0.0, 1.0) * PI * 0.5) if u < 0.16 else (1.0 if u < 0.78 else cos(clampf((u - 0.78) / 0.22, 0.0, 1.0) * PI * 0.5))
 		if w <= 0.001:
+			return
+		if not _hoofed_left.is_empty() and not _hoofed_right.is_empty():
+			_apply_hoofed_jump(skel, u, w)
 			return
 
 		# Sign convention verified on canonical equine/feline armatures (local +X = RIGHT):
