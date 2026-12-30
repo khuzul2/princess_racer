@@ -33,6 +33,7 @@ var _gust_strength: float = 0.0
 var _jump_active: bool = false
 var _jump_time: float = 0.0
 var _base_rig_y: float = 0.0
+var suppress_rig_jump_y: bool = false
 var _prev_yaw: float = 0.0
 var _has_prev_yaw: bool = false
 
@@ -241,7 +242,7 @@ func step_aerodynamics(delta: float) -> void:
 			jump_force_y = lerpf(0.85, 0.0, t3)
 			jump_billow = lerpf(0.55, 0.0, t3)
 
-		if _rig_root != null:
+		if _rig_root != null and not suppress_rig_jump_y:
 			_rig_root.position.y = _base_rig_y + y_off
 
 		if _jump_time >= JUMP_DURATION:
