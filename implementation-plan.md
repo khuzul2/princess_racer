@@ -1,191 +1,216 @@
 # Implementation Plan — Princess Combat Racer
 
+**Status Legend:** `[x]` Verified complete in project (checks passing) | `[~]` In progress / partially implemented / open check failure | `[ ]` Not started
+
+## Current Verified State Snapshot (2026-12-30)
+
+| Area / Milestone | Status | Verified Checks & Current Notes |
+| :--- | :---: | :--- |
+| **Milestone 0** — Base Princess Rig & 12 Canonical UV Masks | `[x]` | `headless_uv_mask_audit.gd` **`EXIT 0`** (`12/12` masks). `headless_fit_test.gd` passes base rig (`99/99` bones, `42/42` morphs, `6/6` sockets, frozen SHA-256 `C310044C...`, `0` cranium violations), shoes, twin-braid symmetry, wooden armory, and equestrian suspension — *full script currently exits `1` solely on mounted-combat `Gate P6f` vs `mount_pegasus.glb` (mid-rework in Milestone 3)*. |
+| **Milestone 1** — Engine Scaffold, Shaders, Hair & Character Creator | `[x]` | `verify_shaders.gd` **`EXIT 0`** (`24/24` shaders), `headless_settings_shader_verify.gd` **`EXIT 0`**, `headless_m1_verify.gd` **`EXIT 0`** (`42` hair modules / `3,150` combos, `9` orthogonal 3D body handles, `Skin.duplicate()`, JSON persistence). |
+| **Milestone 2** — Garment Fitting Pipeline & 14-Slot Royal Wardrobe | `[~]` | `145/145` items across `14` slots (`84` garments + `61` accessories), `5x` 2K couture atlases, `0` CPU-skinned body/inter-layer penetrations, `Option C` restyling & JSON round-trip verified; **open failure in `headless_m2_verify.gd` (`EXIT 1`):** `W1-GPU wind sweep jerk/NaN failure on organza (max_jerk=24.03 deg/f)`. |
+| **Milestone 3** — 10-Mount Roster, Rigs, Configurator & Rework | `[~]` | **OPEN — Mount rework actively in progress** across two cleanly paused resumable threads (`d989851d` Sky visual polish + `f28cf28a` modular mount fur/manes). Default `headless_mount_audit.gd` exits `0` (`10/10` mounts, `0` errors) **but** emits `5` `G23r WARN` stale Sky rider-envelope warnings; `headless_fit_test.gd` fails `Gate P6f` on `mount_pegasus.glb`; Gate B/C video renders & audits remain open. |
+| **Royal Proving Grounds** (Cross-Milestone Playable Sandbox) | `[x]` | Wired to Main Menu Blade #2 (`Royal Proving Grounds`). `headless_proving_grounds_verify.gd` **`EXIT 0`** (`T1–T8`, `R11–R12`, `M1`, `F1`, `W1`, `A1`, `L1`, `H1`, `F2`, `C1`) & `headless_road_and_path_audit.gd` **`EXIT 0`** (`R1–R10`, `R13`). Contributes verified foundations to **Milestones 4, 5, 8, and 9** (mapped below). |
+| **Milestones 4, 5, 8, 9** — Racing, Combat, Hub & Flight | `[~]` | Core locomotion, Countryside `.glb` track kit, wooden practice combat, on-foot explorer, and 120 Hz flight systems verified inside **Royal Proving Grounds**; dedicated Track G1 race scene, `RaceDirector` race flow/HUD, Dual-HP & 5 final weapons, full 3D Royal Hub, economy/progression, and 8-flyer `headless_flight_test.gd` remain `[ ]`. |
+| **Milestones 6, 7, 10, 11** — Rivals, Real Mobs/Snatch, Cups, Release | `[ ]` | Not started (`scenes/hub/` and `assets/rivals_and_princes/` empty; no Tracks G1–G3 or S1–S3 race scenes yet). |
+
+---
+
 ## Roadmap Overview
-* **Wave 0 (Autonomous Canonical Asset Bootstrap):** Milestone 0 (Sprints 0.1–0.2) — Unblocks all downstream character, shader, hair, and wardrobe sprints with zero human-in-the-loop modeling gaps.
-* **Wave 1 (Character, Kid-Simple Wardrobe Restyling & Mounts Configurator Foundation):** Milestones 1–3 (Sprints 1.1–3.7) — Godot 4.6+ scaffold, Anime Toon Uber-Shader, Princess Character Creator, Modular Hair & Wardrobe, **Kid-Simple Wardrobe Restyling & Boutique Anime Sticker Cards (`Option C` Floating Paintbox)**, **10-Mount Canonical Rigs (5 Terrestrial & 5 Flying, Base & Elite), Mounts Configurator & Mounted Rider IK**.
-* **Wave 2 (Track 1 Production-Quality Racing & Mounted Combat Slice — Zero Greyboxes):** Milestones 4–7 (Sprints 4.1–7.2) — Royal Proving Grounds & Track 1 (*Fantasy English Countryside* sculpted `.glb` architectural/foliage kit, 2K painted height-blended surfaces & Creator-parity lighting from Iteration 1), Dual-HP Combat, Sculpted Stuffed Dummies → Real Mobs, 7 Rival AI Racers, and Prince Snatch Climax.
-* **Wave 3 (3D Royal Hub, High Eyrie Progression, Aerial Flight Engine & Economy):** Milestones 8–9 (Sprints 8.1–9.3) — 3D Royal Hub & High Eyrie Sky-Dock integration, Boutique/Stables progression locks, Royal Wing License, **120 Hz Aerial Flight Engine** for the Sky-Wing Division (**Pegasus**, **Griffin**, **Wyvern** base trio + **Alicorn** & **Sovereign Dragon** elites), Audio & Juice.
-* **Wave 4 (Ground & Sky Championship Cups + Release):** Milestones 10–11 (Sprints 10.1–11.2) — Ground Cup Tracks G2–G3 (*Ironcrest*, *Warlock's Descent*), Flight-Gated **Sky-Wing Regatta Cup** Tracks S1–S3 (*Reedcrown Valley*, *Nimbus Skyway*, *Stormspire Eyrie* + *High-Sky Kingdom Regattas*), Shader Baker pre-compilation, dual Ground & Sky 8-racer 60 FPS soak & release packaging.
+* **Wave 0 (Autonomous Canonical Asset Bootstrap):** `[x]` Milestone 0 (Sprints 0.1–0.2) — Unblocks all downstream character, shader, hair, and wardrobe sprints with zero human-in-the-loop modeling gaps.
+* **Wave 1 (Character, Wardrobe Restyling & Mounts Configurator Foundation):** `[~]` Milestones 1–3 (Sprints 1.1–3.7) — `[x]` Godot 4.7 scaffold, 24 Anime Toon/Environment Shaders, Princess Character Creator (9 orthogonal 3D body handles + 42 modular hair items), `[~]` 14-slot 145-item Wardrobe & Kid-Simple Restyling (`Option C` Floating Paintbox; 1 open organza cloth-jerk check), and `[~]` **10-Mount Canonical Rigs (5 Terrestrial & 5 Flying, Base & Elite), Mounts Configurator, Mounted Rider IK & Active Mount Rework (Sky polish + modular fur/manes)**.
+* **Cross-Milestone Playable Sandbox (Royal Proving Grounds):** `[x]` `res://scenes/tracks/royal_proving_grounds.tscn` — Live playable dual-division sandbox & reusable Track Kit showcase validating features owned by **Milestones 4, 5, 8, and 9**.
+* **Wave 2 (Track G1 Production-Quality Racing & Mounted Combat Slice — Zero Greyboxes):** `[~]` Milestones 4–7 (Sprints 4.1–7.2) — Track G1 (*Fantasy English Countryside* race course built on the verified Proving Grounds sculpted `.glb` kit), Dual-HP Combat & 5 final weapons, Stuffed Dummies → Real Mobs, 7 Rival AI Racers, and Prince Snatch Climax.
+* **Wave 3 (3D Royal Hub, High Eyrie Progression, Aerial Flight Engine & Economy):** `[~]` Milestones 8–9 (Sprints 8.1–9.3) — 3D Royal Hub & High Eyrie Sky-Dock integration, Boutique/Stables progression locks, Royal Wing License, **120 Hz Aerial Flight Engine** for the Sky-Wing Division (**Pegasus**, **Griffin**, **Wyvern** base trio + **Alicorn** & **Sovereign Dragon** elites), Audio & Juice.
+* **Wave 4 (Ground & Sky Championship Cups + Release):** `[ ]` Milestones 10–11 (Sprints 10.1–11.2) — Ground Cup Tracks G2–G3 (*Ironcrest*, *Warlock's Descent*), Flight-Gated **Sky-Wing Regatta Cup** Tracks S1–S3 (*Reedcrown Valley*, *Nimbus Skyway*, *Stormspire Eyrie* + *High-Sky Kingdom Regattas*), Shader Baker pre-compilation, dual Ground & Sky 8-racer 60 FPS soak & release packaging.
 
 ---
 
 ## Wave 0: Autonomous Canonical Asset Bootstrap
 
-### Milestone 0: Canonical Base Princess Rig & UV Mask Pipeline
+### `[x]` Milestone 0: Canonical Base Princess Rig & UV Mask Pipeline
 **Goal:** Deterministically construct `base_princess.glb` (`~14k–16k quads`, `99-bone Frozen Master Skeleton`, `42 BlendShapes` — `12 Body + 4 Jaw + 24 Facial Feature + 2 Height`) and bake its 12 pixel-aligned canonical linear UV masks & atlases before Milestone 1 begins.
 
-#### Sprint 0.1 — Deterministic Base Princess Bootstrap (`base_princess.glb`)
-* **Deliverables:**
-  * Stage open-licensed CC0 / VRM 1.0 neutral A-pose anime humanoid seed at `assets/characters/princess_base/raw_seed/seed_vroid_v1.vrm`.
-  * Author `tools/blender_mcp/bootstrap_canonical_princess.py` to normalize the 55 VRM 1.0 humanoid bones, inject the 44 Canonical Cloth Cage bones (8 radial split-skirt chains + 3 cape chains = **99 bones**), author socket markers (`HairRoot`, `HeadpieceSocket`, `WeaponGrip_R/L`, `BackHolster`, `PelvisSaddleAnchor`), generate all **19 BlendShapes** (`7 Body + 4 Face + 6 Eye + 2 Height`) with the **Cranium Seam Lock**, bake tangent-smoothed outline vertex colors, and export `base_princess_cage.blend` + `base_princess.glb`.
-  * Author initial `res://tools/headless_fit_test.gd` (base-rig validation mode) and render front/side/back/portrait contact sheets across morph extremes to compare against `docs/reference_art/01_characters_and_outfits/01..04_*.jpg`.
+#### `[x]` Sprint 0.1 — Deterministic Base Princess Bootstrap (`base_princess.glb`)
+* **Deliverables (Verified in Project):**
+  * Open-licensed CC0 / VRM 1.0 neutral A-pose anime humanoid seed staged at `assets/characters/princess_base/raw_seed/seed_vroid_v1.vrm` (`PROVENANCE.md` recorded).
+  * `tools/blender_mcp/bootstrap_canonical_princess.py` normalizes the 55 VRM 1.0 humanoid bones, injects the 44 Canonical Cloth Cage bones (8 radial split-skirt chains + 3 cape chains = **99 bones**), authors socket markers (`HairRoot`, `HeadpieceSocket`, `WeaponGrip_R/L`, `BackHolster`, `PelvisSaddleAnchor`), generates all **42 BlendShapes** (`12 Body + 4 Face/Jaw + 24 Facial Feature + 2 Height`) with the **Cranium Seam Lock**, bakes tangent-smoothed outline vertex colors, and exports `base_princess_cage.blend` + `base_princess.glb`.
+  * `res://tools/headless_fit_test.gd` verifies the frozen base rig (SHA-256 `C310044C27F52B6295A27B16997FAE0A93624811C4F38FF26E84CC82942C215B`, `99/99` bones, `6/6` sockets, `31,676 / 32,000` tris, `42/42` morphs, `0` cranium violations, `0` height-hand violations).
 * **Exit Criteria:**
-  * `base_princess.glb` imports cleanly in headless Godot 4.7 (`14,000–16,000 quads`, exact 99 bones, all 42 BlendShapes present, zero NaN normals/tangents).
-  * Cranium hairline vertices exhibit `0.0` displacement across all 4 `Face_*` morphs.
-  * **Master Skeleton Freeze takes effect** upon Sprint 0.1 sign-off.
+  * `[x]` `base_princess.glb` imports cleanly in headless Godot 4.7 (`99/99` bones, `42/42` BlendShapes, zero NaN normals/tangents).
+  * `[x]` Cranium hairline vertices exhibit `0.0` displacement across all `Face_*` morphs.
+  * `[x]` **Master Skeleton Freeze** active and enforced by SHA-256 checks across `headless_fit_test.gd`, `headless_m1_verify.gd`, and `headless_m2_verify.gd`. *(Note: `headless_fit_test.gd` currently exits `1` on a later Milestone 3/5 mounted-combat check — `Gate P6f` vs `mount_pegasus.glb` — unrelated to the frozen Milestone 0 base rig.)*
 
-#### Sprint 0.2 — Canonical UV Texture Mask Baking & Verification
-* **Deliverables:**
-  * Author `tools/blender_mcp/bake_canonical_uv_masks.py` operating directly on `base_princess_cage.blend` (`UV0_Face` and `UV0_Body`).
-  * Bake `tex_face_sdf.png` (`2048×2048` symmetric yaw-swept Euclidean Signed Distance Field face shadow map).
-  * Bake `tex_face_makeup_rgba.png` (`2048×2048` packed `R` blush, `G` eyeshadow/lash, `B` lip tint, `A` Poisson freckles + beauty marks).
-  * Bake `tex_body_zones_mask.png` (`2048×2048` quantized nearest-neighbor 7-zone anatomical body culling ID map with 8 px UV dilation).
-  * Author `res://tools/headless_uv_mask_audit.gd` to enforce linear import (`srgb = disable`), bilateral SDF symmetry, and zero bilinear edge bleed on body zone IDs.
+#### `[x]` Sprint 0.2 — Canonical UV Texture Mask Baking & Verification
+* **Deliverables (Verified in Project):**
+  * `tools/blender_mcp/bake_canonical_uv_masks.py` operating directly on `base_princess_cage.blend`.
+  * All **12** canonical linear UV masks & atlases present in `assets/characters/princess_base/masks/` (`tex_face_sdf.png`, `tex_face_makeup_rgba.png`, `tex_body_zones_mask.png`, `tex_body_skin_mask.png`, `tex_body_clean_skin.png`, `tex_iris_mask_rgba.png`, `tex_brow_styles_rgba.png`, `tex_face_features_atlas.png`, `tex_lip_detail_rgba.png`, `tex_hair_strand_flow_rgba.png`, `tex_under_tops_atlas.png`, `tex_under_bottoms_atlas.png`).
+  * `res://tools/headless_uv_mask_audit.gd` enforces linear import (`srgb = disable`), bilateral SDF symmetry, and zero bilinear edge bleed on body zone IDs.
 * **Exit Criteria:**
-  * `godot --headless --script res://tools/headless_uv_mask_audit.gd` passes with 0 errors.
-  * Headless turntable renders confirm artifact-free cel face shadow transitions across $-180^\circ..+180^\circ$ light yaw and exact per-zone body culling for all 7 zones.
+  * `[x]` `godot --headless --script res://tools/headless_uv_mask_audit.gd` verified **`EXIT 0`** (`best_asym_err=0.00041`, `invalid_pixels=0`, `all 12 canonical masks/atlases verified`).
 
 ---
 
 ## Wave 1: Character, Shader, Wardrobe & Mount Foundation
 
-### Milestone 1: Engine Scaffold, Anime Toon Shader & Character Creator
+### `[x]` Milestone 1: Engine Scaffold, Anime Toon Shader & Character Creator
 **Goal:** Ship a playable 60 FPS Character Creator where players customize body, height, face, eyes, makeup, and 3-slot physics-driven modular hair, and persist profiles to JSON.
 
-#### Sprint 1.1 — Godot 4.6 Scaffold, Master Toon Shader & Main Menu
-* **Deliverables:**
-  * Initialize `project.godot` (Godot 4.6, `Forward+`, built-in Jolt Physics 3D, AgX tonemapping, `addons/vrm/`).
-  * Implement `res://scripts/autoloads/graphics_manager.gd` and `res://scripts/autoloads/save_manager.gd`.
-  * Author `res://shaders/anime_toon_uber.gdshader` (cel ramp, Face SDF branch, RGBA makeup compositing, 7-zone `hidden_body_zones` bitmask discard, 3-channel palette tinting, vertex-color inverted-hull outline) and `res://shaders/anime_eye_brow_stencil.gdshader` (transparent-queue stencil-read brow/lash overlay).
-  * Build Main Menu UI leading into the Character Creator stage scene in full compliance with `docs/UI_STYLE_GUIDE.md` (*Royal Tournament Heraldry* chrome, live 3D Princess stage, `Cinzel-Bold` / `Nunito-SemiBold` typography) and `docs/reference_art/05_tracks_and_ui/07_ui_creator_and_race_hud_mockup.jpg`.
+#### `[x]` Sprint 1.1 — Godot 4.7 Scaffold, Master Toon Shader & Main Menu
+* **Deliverables (Verified in Project):**
+  * `project.godot` configured for Godot 4.7 `Forward+`, built-in Jolt Physics 3D, AgX tonemapping, `addons/vrm/`, and registered autoloads (`GraphicsManager`, `SaveManager`, `WardrobeDB`, `RaceDirector`, `WindManager`).
+  * `res://shaders/anime_toon_uber.gdshader`, `res://shaders/anime_eye_brow_stencil.gdshader`, `res://shaders/anime_hair_bangs_stencil.gdshader`, `res://shaders/anime_eye_iris.gdshader`, `res://shaders/anime_screen_crease.gdshader`, and companion stage/environment shaders (24 shaders total).
+  * `res://scenes/ui/main_menu.tscn` + `res://scripts/ui/royal_settings_panel.gd` styled in `Style 1 — Refined Royal Glass` (`RoyalAtelierThemeBuilder`) with unified 3-layer composable anime shader style & optical controls.
 * **Exit Criteria:**
-  * Both shaders compile cleanly in Forward+ with zero stencil render-queue warnings; Main Menu boots cleanly in headless validation.
+  * `[x]` `godot --headless --script res://tools/verify_shaders.gd` verified **`EXIT 0`** (`All 24 shaders loaded and rendered cleanly`).
+  * `[x]` `godot --headless --script res://tools/headless_settings_shader_verify.gd` verified **`EXIT 0`**.
 
-#### Sprint 1.2 — Base Princess Integration, 19 Morph Sliders & Instance-Safe Height System
-* **Deliverables:**
-  * Wire `assets/characters/princess_base/base_princess.glb` and Sprint 0.2 UV masks into `PrincessCharacter.tscn` + `PrincessAppearance.gd`.
-  * Implement real-time UI sliders for the 7 Body Volume, 4 Face Structure, and 6 Eye BlendShapes (`docs/reference_art/01_characters_and_outfits/05_face_eye_makeup_palettes.jpg`).
-  * Implement continuous Height scaling (`1.48 m – 1.78 m`) combining bone-rest scaling, `Height_Short` / `Height_Tall` BlendShapes, and **per-instance `Skin.duplicate()`** `set_bind_pose()` updates on slider release.
+#### `[x]` Sprint 1.2 — Base Princess Integration, Orthogonal 3D Body Handles, 42 Morphs & Instance-Safe Height System
+* **Deliverables (Verified in Project):**
+  * `base_princess.glb` and all 12 UV masks wired into `scenes/entities/princess_character.tscn`, `scripts/character/princess_appearance.gd`, and `scenes/ui/character_creator.tscn`.
+  * Real-time customization for all 42 BlendShapes plus upgraded **9 orthogonal 3D outer-silhouette body handles**, vertical Stadiometer rail (`1.48 m – 1.78 m`), floating 2D Body Tone Pad, and Mannequin Peek.
+  * Continuous Height scaling (`1.48 m – 1.78 m`) combining `set_bone_rest()` scaling, `Height_Short` / `Height_Tall` BlendShapes, and **per-instance `Skin.duplicate()`**.
 * **Exit Criteria:**
-  * Spawning 8 Princess instances at distinct heights (`1.48 m` to `1.78 m`) mutates each instance independently with zero shared-`Skin` corruption and maintains 60 FPS.
+  * `[x]` Verified via `headless_m1_verify.gd` (`EXIT 0`: 9/9 handles `0.00000` cross-talk, 8-instance `Skin.duplicate()` isolation).
 
-#### Sprint 1.3 — Hair Pipeline Tools (Pulled Forward), 3-Slot Modular Hair, Palettes & JSON Persistence
-* **Deliverables:**
-  * **Pulled Forward from Milestone 2 to resolve dependency ordering:** Author `tools/blender_mcp/clean_and_decimate.py`, `tools/blender_mcp/rig_accessory_chain.py`, and `res://tools/anime_import_postprocess.gd`.
-  * Produce, rig, and import the 6 starter hair archetypes (straight, wavy, ringlets, afro puffs, twin-tails, royal braids) split across composable `Hair_Scalp`, `Hair_Bangs` (opaque stencil-write `1`), and `Hair_Back` slots (`docs/reference_art/01_characters_and_outfits/06_modular_hair_system.jpg`) with `SpringBoneSimulator3D` + head/neck `SpringBoneCollisionCapsule3D`.
-  * Wire skin tone, dual-gradient iris, hair root-to-tip gradient, RGBA makeup sliders/toggles, and JSON profile save/load (`user://princess_profile.json`).
+#### `[x]` Sprint 1.3 — Hair Pipeline Tools, 3-Slot Modular Hair (`42 Modules`), Palettes & JSON Persistence
+* **Deliverables (Verified in Project):**
+  * `tools/blender_mcp/clean_and_decimate.py`, `tools/blender_mcp/rig_accessory_chain.py`, and `res://tools/anime_import_postprocess.gd`.
+  * Expanded beyond the initial 6 archetypes to **14 hair archetypes / 42 modular hair items** (`data/hair/*.tres` + `.glb`) across `Hair_Scalp`, `Hair_Bangs` (opaque stencil-write `1`), and `Hair_Back` (`3,150` combinations including None/Cap-Only) with `AnimeHairPhysicsModifier` continuum hair physics (`max_spring_bones = 18/28`, `0` skull penetrations).
+  * Skin tone, dual-gradient iris, hair root-to-tip gradient, RGBA makeup sliders/toggles, and JSON profile persistence (`user://princess_profile.json`).
 * **Exit Criteria:**
-  * All 6×3 hair combinations attach cleanly to `HairRoot` across all face morphs and heights (`1.48 m – 1.78 m`) without double-translation or forehead clipping; profile saves, reloads, and restores identical appearance headlessly.
+  * `[x]` `godot --headless --script res://tools/headless_m1_verify.gd` verified **`EXIT 0`** (`42` hair modules, `3,150` combos, continuum physics `calm_drift=0.00000 mm`, `100%`-field JSON round-trip).
 
 ---
 
-### Milestone 2: Garment Fitting Pipeline & 3-Weight Royal Wardrobe
-* **Sprint 2.1 — Garment Fitting Automation (`fit_garment_to_princess.py`) & Wardrobe DB:**
-  * Author `tools/blender_mcp/fit_garment_to_princess.py` (builds/fits 57 concentric-shell skinned garments & shoes to `base_princess_cage.blend`, transfers all 12 Body BlendShapes + corrective `Tuck_*` morphs + 44-bone Canonical Cloth Cage weights, computes `hidden_body_zones` bitmask & `active_cloth_chains`) and `tools/blender_mcp/bake_socket_transforms.py` (bakes `socket_transforms.json` + builds/rigs 50 socket hats & accessories).
-  * Implement `res://scripts/autoloads/wardrobe_db.gd` and expand `res://tools/headless_fit_test.gd` for full garment-culling & morph-sweep regression checks.
-* **Sprint 2.2 — Light, Medium & Heavy Outfits + Headpieces:**
-  * Produce and validate starter Light (Silk Riding Habit), Medium ( Armored Courser Dress), and Heavy (Jousting Plate Ballgown) outfits + 4 tiaras/helms (`07_armor_and_dress_tiers.jpg`), wired to `SpringBoneSimulator3D` split-skirt chains and 3-channel shader palettes.
-* **[x] Sprint 2.3 — Kid-Simple Wardrobe Restyling (`Locked Option C`) & Boutique Anime Sticker Card Overhaul (Completed & Verified `EXIT 0`):**
-  * **Deliverables:**
-    * Remove UV/custom-tailoring authoring complexity (`Royal Couturier`) so all outfits rely exclusively on the 107 pre-built canonical garments with rich runtime restyling.
-    * Author `BoutiqueCardBaker` (`res://scripts/ui/boutique_card_baker.gd`) and upgrade `res://tools/generate_wardrobe_resources.gd` to render all **107** `res://scenes/ui/art/cards/wardrobe/*.png` thumbnails as `512→256` `4× MSAA` **Transparent RGBA Boutique Anime Stickers** (`33°` relaxed boutique sleeve hang, AABB-clamped matte velvet dressmaker form, bold cel outline + `2 px` dark-ink sticker contour & drop shadow, `-14°` 3/4 framing, `86%` Lanczos crop) plus **14 champagne-gold heraldic slot icons** (`res://scenes/ui/art/slots/icon_slot_*.png`).
-    * Extend `res://shaders/anime_toon_uber.gdshader` and `res://shaders/anime_cloth_translucent.gdshader` with procedural SDF Fun Patterns (`0..9`: *Plain*, *Royal Plaid*, *Lace*, *Damask*, *Diamonds*, *Brocade*, *Polka Dots*, *Twinkle Stars*, *Sweet Hearts*, *Royal Stripes*), `garment_pattern_scale` (*Small / Med / Big*), and `✨ Sparkle` stardust glints (`couture_glint_intensity`), persisted per garment in `PrincessProfile.wardrobe_item_styles` (`fabric`, `pattern`, `scale`, `sparkle`).
-    * Implement **Locked `Option C`** in `res://scripts/ui/character_creator.gd` + `res://scripts/ui/wardrobe_restyle_widgets.gd`: full-height `146 px` Boutique Garment Cards on the left + floating right-side **`"Style Your <Piece>"`** glass paintbox (*1. Magic Color Themes* 3-slice color pies + `Main | Pattern | Trim` + `Match All`, *2. Cloth Feel* tactile orbs dynamically updating both shader BRDF/sheer translucency and Planar-DAT `ClothMaterialPhysicsConfig` wind/drape physics, *3. Fun Pattern* live-dyed tiles + `Size` + `✨ Sparkle`, and **`[ ✨ Magic Remix! ✨ ]`**) with live offscreen Boutique Card thumbnail refresh.
-  * **Exit Criteria:**
-    * Zero UV/custom-tailoring files or shader uniforms remain; all 107 Boutique Anime Sticker cards and 14 golden slot icons render cleanly; `verify_shaders.gd`, `headless_m1_verify.gd`, and `headless_m2_verify.gd` pass (`EXIT 0`); `wardrobe_item_styles` round-trips 1:1 through JSON save/load; and standalone `builds/PrincessCombatRacer.exe` exports and launches cleanly.
+### `[~]` Milestone 2: Garment Fitting Pipeline & 14-Slot Royal Wardrobe
+* **`[x]` Sprint 2.1 — Garment Fitting Automation (`fit_garment_to_princess.py`) & Wardrobe DB:**
+  * `tools/blender_mcp/fit_garment_to_princess.py`, `tools/blender_mcp/bake_socket_transforms.py`, and `res://scripts/autoloads/wardrobe_db.gd` implemented and verified (`145/145` `GarmentData` items across **14 slots** — `84` garments + `61` accessories, all 6 `FabricMaterialClass` types, `5x` `2048×2048` neutral linear couture atlases, `0` NaNs, `0` CPU-skinned penetrations across 84 garments × 6 morph extremes and 908 inter-layer pairs, `28/28` worst-case spring joints, 8-Princess `Skin.duplicate()` isolation).
+* **`[x]` Sprint 2.2 — Full 14-Slot Royal Wardrobe, Translucent Couture & Continuum Cloth Physics:**
+  * Full multi-tier outfit & accessory catalog (`data/garments/`, `data/accessories/`) wired to `anime_toon_uber.gdshader`, `anime_cloth_translucent.gdshader`, `ContinuumClothGpuSolver` (`shaders/continuum_cloth_dat.glsl` Planar-DAT), and `LayeredClothPhysicsModifier3D`.
+* **`[~]` Sprint 2.3 — Kid-Simple Wardrobe Restyling (`Locked Option C`) & Boutique Anime Sticker Card Overhaul (Implemented — 1 Open Headless Check Failure):**
+  * **Verified Implemented:**
+    * Legacy `Royal Couturier` UV/custom-tailoring files removed (`clothes_creator.*`, `couture_layer_baker.gd`, `custom_garment_design.gd`, `headless_couturier_verify.gd`).
+    * `BoutiqueCardBaker` (`res://scripts/ui/boutique_card_baker.gd`) + `res://tools/generate_wardrobe_resources.gd` render transparent RGBA Boutique Anime Sticker cards (`res://scenes/ui/art/cards/wardrobe/*.png`) and 14 champagne-gold slot icons (`res://scenes/ui/art/slots/icon_slot_*.png`).
+    * Procedural SDF Fun Patterns, `garment_pattern_scale`, and sparkle glints in `anime_toon_uber.gdshader` / `anime_cloth_translucent.gdshader`; **Locked `Option C`** UI in `character_creator.gd` + `wardrobe_restyle_widgets.gd`; per-piece `wardrobe_item_palettes` / `wardrobe_item_styles` JSON round-trip and `wpal_0/1/2` dye pickers verified in `headless_m2_verify.gd`.
+  * **Open Check Blocking Milestone 2 Sign-Off:**
+    * `godot --headless --script res://tools/headless_m2_verify.gd` currently returns **`EXIT 1`** (`1 error`): `FAIL: W1-GPU wind sweep jerk/NaN failure on organza (max_jerk=24.03 deg/f)` in the Option P3 dynamic cloth physics audit. All other M2 sub-checks (frozen base SHA-256, 145/145 items, CPU-skinned penetration, 908 inter-layer pairs, 60-frame Calm drift `0.00000 mm`, Option C-A 5-pillar zero-clip, 8-Princess `Skin.duplicate()`, JSON v5 round-trip, dye UI) pass.
 
-### Milestone 3: Canonical 10-Mount Roster, Smooth Animation Rigs, Mounts Configurator & Rider IK
-**Goal:** Deliver a playable 60 FPS **Mounts Configurator** (*Royal Stables & High Eyrie*) featuring **10 fixed, high-craft, ultra-smoothly animated mounts** across Terrestrial and Flying divisions (**3 Base Terrestrial**: `Pony`, `Horse`, `Unicorn` + **2 Elite Terrestrial**: `Celestial Kirin`, `Sun-Mane Royal Lion`; **3 Base Flying**: `Griffin`, `Wyvern`, `Pegasus` + **2 Elite Flying**: `Alicorn`, `Sovereign Dragon`), dynamic multi-region color/pattern customization (eyes, coat/fur/plumage/scales, manes/tails, wings, horns/claws/hooves, and tack), JSON persistence, and Mounted Princess `IKModifier3D` saddle integration.
+---
 
-#### Sprint 3.1 — Mount Data Schema, Multi-Zone Shader Extensions & Terrestrial Mounts (`5 Mounts`)
-* **Deliverables:**
-  * Author `MountData` (`.tres` definitions in `res://data/mounts/` partitioned by `MountDomain.GROUND` vs. `MountDomain.SKY` and `MountTier.CORE` [Base] vs. `MountTier.MASTER_SOVEREIGN` [Elite]), `MountsProfile` per-mount color/pattern persistence in `res://scripts/autoloads/save_manager.gd` (`user://mounts_profile.json` + equipped Ground & Flying mount IDs), and mount registration in `res://scripts/autoloads/wardrobe_db.gd`.
-  * Extend `res://shaders/anime_toon_uber.gdshader` with species coat/scale pattern mask blending, draconic scale/feather specular sheen, and backlit wing membrane/pinion translucency; wire separated mount eye geometry to `res://shaders/anime_eye_iris.gdshader`.
-  * Author `tools/blender_mcp/bootstrap_canonical_mounts.py` (Terrestrial Quadruped pipeline) to construct `assets/mounts/mount_base/mount_base.glb` (with floating `Scapula_L/R`, separated blinking eyelids & jewel eyes, `SpringBoneSimulator3D` mane/tail chains, standardized tack sockets, and baked 60 FPS quaternion gait loops) and export the **5 Terrestrial Mounts**: **3 Base** (`Pony`, `Horse`, `Unicorn`) + **2 Elite** (`Celestial Kirin`, `Sun-Mane Royal Lion`; `<= 9,000 tris` each) with linear region/pattern UV masks.
-* **Exit Criteria:**
-  * All 5 Terrestrial `.glb` mounts and `.tres` definitions import cleanly in headless Godot 4.7 (`<= 9,000 tris`, zero NaN transforms, clean 60 FPS `anim_idle`, `anim_move_slow`, `anim_move_fast`, and `anim_signature` animation loops).
+### `[~]` Milestone 3: Canonical 10-Mount Roster, Smooth Animation Rigs, Mounts Configurator & Rider IK *(OPEN — Active Mount Rework In Progress)*
+**Goal:** Deliver a playable 60 FPS **Mounts Configurator** (*Royal Stables & High Eyrie*) featuring **10 fixed, high-craft, ultra-smoothly animated mounts** across Terrestrial and Flying divisions (**3 Base Terrestrial**: `Pony`, `Horse`, `Unicorn` + **2 Elite Terrestrial**: `Celestial Kirin`, `Sun-Mane Royal Lion`; **3 Base Flying**: `Griffin`, `Wyvern`, `Pegasus` + **2 Elite Flying**: `Alicorn`, `Sovereign Dragon`), dynamic multi-region color/pattern customization, JSON persistence, and Mounted Princess `IKModifier3D` saddle integration.
 
-#### Sprint 3.2 — Sky-Wing Flying Mounts (`5 Mounts`: `Griffin`, `Wyvern`, `Pegasus`, `Alicorn`, `Sovereign Dragon`) & `MountAliveModifier3D`
-* **Deliverables:**
-  * Extend `tools/blender_mcp/bootstrap_canonical_mounts.py` (Winged Quadruped & 2-Legged Wyvern pipelines) to build `assets/mounts/mount_base/mount_winged_base.glb` (with bilateral 14-bone articulated folding wings + undulating `Tail_01..06`) and export the **5 Flying Mounts**: **3 Base Flying** (`Griffin`, `Wyvern`, `Pegasus`) + **2 Elite Flying** (`Alicorn`, `Sovereign Dragon`; `<= 11,000 tris` LOD0 / `<= 4,500 tris` LOD1 at `30 m`) with baked 60 FPS `anim_idle`, `anim_move_slow` (Hover), `anim_move_fast` (Soar), and `anim_signature` (Dive-Fold) loops.
-  * Implement `MountCharacter` (`res://scenes/entities/mount_character.tscn` + `res://scripts/racing/mount_character.gd`) with `AnimationPlayer` smooth cross-fades, `MountAliveModifier3D` (continuous breathing, blinking, ear flicks, camera look-at, wingtip micro-flutter), `SpringBoneSimulator3D` wind gusts, and `res://tools/headless_mount_audit.gd`.
-  * Render multi-angle Forward+ turnaround and wing-fold contact sheets across all 10 mounts for **Human Taste Gate** visual parity review.
-* **Exit Criteria:**
-  * `godot --headless --script res://tools/headless_mount_audit.gd` passes across all 10 mounts (5 Terrestrial + 5 Flying) with 0 errors, verified poly/bone budgets, and smooth wing-fold kinematics.
+> **Milestone Gate Rule:** Milestone 3 remains **OPEN** until all mount checks (`headless_mount_audit.gd --v6-strict` with fresh `G23r` rider envelopes on all 10 mounts, `headless_fit_test.gd` `Gate P6f` mounted-combat clearance, and `asset-step-auditor` [`Gemini Neon X-high`] + Human Gate B/C video sign-offs) pass. The prior hold on mount manes/fur is **lifted** — modular mount mane/fur work is actively underway in Workstream B below.
 
-#### Sprint 3.3 — 3-Tab Mounts Configurator UI (`mounts_configurator.tscn`) & Rider `IKModifier3D` Saddle Stack
-* **Deliverables:**
-  * Build the playable 60 FPS **3-Tab Royal Stables Mounts Configurator** (`res://scenes/ui/mounts_configurator.tscn` + `res://scripts/ui/mounts_configurator.gd`) wired from `main_menu.tscn`, styled per `docs/UI_STYLE_GUIDE.md` §5.2–5.3 (*Royal Tournament Heraldry* unified configurator shell, `Cinzel-Bold` / `Nunito-SemiBold`, `66.5%` open Forward+ AgX 3D turntable stage):
-    * **Tab 1 (`Mounts`):** `[ ✦ Terrestrial (5) | ✦ Flying (5) ]` switcher + `4× MSAA` 3D portrait cards (`res://scenes/ui/art/cards/mount_*.png`) grouped into `Base` (3) and `Elite Sovereign` (2), compact stat bars, and `[ Show Royal Saddle & Tack ]` / `[ Preview Princess Rider ]` toggles.
-    * **Tab 2 (`Coat & Wings`) & Tab 3 (`Mane, Eyes & Tack`):** Species-labeled jewel swatches + custom color pickers for Coat/Fur/Plumage/Scales, Pattern Masks (`Solid`, `Blaze & Socks`, `Dappled / Rosettes`, `Draconic / Stripes`), Wing Coverts/Membranes/Tips, Root-to-Tip Mane/Tail gradients, Anime Jewel Eyes + 6 Iris Styles, Horns/Claws/Beak/Hooves, and toggleable Royal Saddle/Tack.
-    * **Live Stage Controls:** Domain-adaptive animation gait/flight switcher (`Idle`, `Trot / Hover`, `Gallop / Soar`, `Rear / Dive`), Atmosphere presets, `[ Wind Gust ]`, and `Randomize / Reset / Equip & Save` (`user://mounts_profile.json`).
-  * Implement Mounted Princess `SaddleAnchor` attachment with Godot 4.7 `TwoBoneIK3D` (`Stirrup_L/R` & `ReinBit_L/R`), per-instance `Skin.duplicate()` height compensation (`1.48 m – 1.78 m`), and seated straddle pose.
-* **Exit Criteria:**
-  * All 10 mounts customize, animate at locked 60 FPS (`< 16.6 ms` 8-mount budget verified), seat custom Princess riders across `1.48 m – 1.78 m` heights without shared-`Skin` corruption, and round-trip cleanly to `user://mounts_profile.json` in headless & Vulkan Forward+ verification.
+#### `[x]` Sprint 3.1 — Mount Data Schema, Multi-Zone Shader Extensions & Terrestrial Mounts (`5 Mounts` Base Build)
+* **Verified in Project:** All 5 Ground `MountData` `.tres` (`data/mounts/mount_{pony,horse,unicorn,kirin,lion}.tres`), `MountsProfile` JSON persistence (`user://mounts_profile.json`), `WardrobeDB` registration, `anime_toon_uber.gdshader` coat/scale/wing extensions, and `tools/blender_mcp/bootstrap_canonical_mounts.py` Terrestrial pipeline exporting `assets/mounts/ground/mount_*.glb` (`<= 9,000` tris each, 60 Hz 4-clip loops). *(Modular fur/mane upgrades continuing under Sprints 3.5–3.7 below.)*
 
-#### Sprint 3.4 — V6 Hard-Gated Pipeline Tooling, Multi-Angle `60 FPS` `.mp4` Video Harness & Dynamic Saddle Zero-Clipping
-* **Deliverables:**
-  * Upgrade `res://tools/render_mount_cards_and_sheets.gd` (`--mode=video-models` & `--mode=video-anims` + `ffmpeg` `H.264 yuv420p` `60 FPS` encoder) to render multi-angle `4× MSAA` Vulkan Forward+ `.mp4` 360° model turntables (bare `Mount_Body` + assembled) and 4-angle animation `.mp4` videos (`True Side Profile`, `Front 3/4`, `Rear 3/4`, `Close-Up Saddle/Wings`, bare & with clothed rider) for independent `asset-step-auditor` and Human Gate B/C reviews.
-  * Upgrade `res://tools/headless_mount_audit.gd` with hard V6 gates: `G18` (`X = 0` bilateral bare-body symmetry & zero open/concave neck-shoulder cavities), `G19` (clean non-Voronoi UV island count/area smoothness — `0` patchwork shard UVs), `G20` (60-frame dynamic BVH `Mount_Body`-vs-`Mount_Tack` girth/pad/skirt zero-penetration check across all 4 clips), `G21` (kinematic forward-propulsion foot-velocity assertion: `mean(d(foot_forward)/dt) < 0` in ground stance & `> 0` in aerial swing — **zero backwards gaits**), and `G22` (avian 2-D `(u_span, v_chord)` feather-bone flex + flexed-wrist recovery upstroke & pronation/supination invariants).
-  * Fix dynamic saddle/girth clipping across `mount_horse`, `mount_unicorn`, `mount_kirin`, `mount_pony`, and `mount_pegasus` via torso-vs-limb weight isolation + barycentric `Mount_Body` → `Mount_Tack` girth/pad/skirt weight transfer (`+12 mm` normal clearance).
+#### `[x]` Sprint 3.2 — Sky-Wing Flying Mounts (`5 Mounts` Base Build) & `MountAliveModifier3D`
+* **Verified in Project:** All 5 Sky `MountData` `.tres` (`data/mounts/mount_{pegasus,griffin,wyvern,alicorn,dragon}.tres`), `assets/mounts/mount_base/mount_winged_base.glb`, `assets/mounts/sky/mount_*.glb`, `scenes/entities/mount_character.tscn` + `scripts/racing/mount_character.gd`, `mount_alive_modifier_3d.gd`, `mount_fur_physics_modifier_3d.gd` (120 Hz Cosserat continuum fur solver), and `tools/headless_mount_audit.gd` (expanded to Gates `G1–G35`). *(Sky visual polish & Gate B/C video sign-offs continuing under Sprints 3.5–3.7 below.)*
 
-#### Sprint 3.5 — Gate A Reference Package (`NO MODELING BEFORE HUMAN GATE A APPROVAL`)
-* **Deliverables:**
-  * Gather real-world species anatomical & locomotion video breakdowns (feline walk/2-beat trot/circular rotary gallop; equine 4-beat gallop; eagle/swan power-downstroke primary-feather upward flex & flexed-wrist recovery upstroke feather slotting; draconic hexapod/wyvern patagium anatomy).
-  * Generate clean Nano Banana 3 orthographic multiview studio turnaround sheets (`Front`, `Left Side`, `Back`, `3/4` — bare `Mount_Body` strictly separated from modular `Mount_Mane`/`Mount_Tack`) for the **4 Full Ground-Up Model Rebuilds** (`Sun-Mane Royal Lion`, `Suncrest Griffin`, `Sovereign Dragon`, `Tempest Wyvern`) plus **Nano Banana locomotion/wingbeat keyframe reference sheets** for feline gaits, avian feathered wingbeats, and draconic bat-wing flight.
-  * Pass independent `asset-step-auditor` Gate A critique and **PAUSE for Human Gate A Reference Review**.
+#### `[x]` Sprint 3.3 — 3-Tab Mounts Configurator UI (`mounts_configurator.tscn`) & Rider `IKModifier3D` Saddle Stack
+* **Verified in Project:** `res://scenes/ui/mounts_configurator.tscn` + `res://scripts/ui/mounts_configurator.gd` shipped in `Style 1 — Refined Royal Glass` with symmetric `[ ← Back ] + [ Royal Persona | Royal Stables ]` top nav, 3 gold-underline sub-tabs (`Mount | Accessories | Armory [Soon]`), unified `Studio ▾` drawer (`Lighting | Wind & Cloth | Graphics`) 1:1 with `Royal Persona`, `4× MSAA` portrait cards (`scenes/ui/art/cards/mount_*.png`), live `RiderSeatedModifier3D` + `TwoBoneIK3D` stirrup/rein stack, and 8-mount multi-height `Skin.duplicate()` verification (`headless_mount_audit.gd`).
 
-#### Sprint 3.6 — Gate B Symmetrical 3D Model Rebuilds & Multi-Angle `.mp4` Turntable Sign-Off (`NO ANIMATIONS BEFORE HUMAN GATE B APPROVAL`)
-* **Deliverables (Executed Strictly AFTER Human Gate A Approval):**
-  * **`Sun-Mane Royal Lion` (`mount_lion`):** Multiview Tripo HD + Quad Remesh → strict Blender `X = 0` bilateral symmetrization, watertight bare neck/shoulder musculature (`0` cavities), clean seam-unwrapped non-Voronoi UVs (`0` geometric patchwork texture shards), ~5,400-tri smooth body + separate modular `Mount_Mane` + barycentric `Mount_Tack`.
-  * **`Suncrest Griffin` (`mount_griffin` — Complete Ground-Up Redo):** Retire severed Wolf+Eagle Franken-mesh; build cohesive unified eagle-lion chimera body (`~5,000` tris, `X = 0` symmetrical, clean UVs) + separate modular neck/chest ruff + 2-D `(u_span, v_chord)` feathered 4-tier wings + barycentric `Mount_Tack`.
-  * **`Sovereign Dragon` (`mount_dragon`) & `Tempest Wyvern` (`mount_wyvern` — Full Rebuilds):** Retire `2,550`-tri amputated Dragon and misplaced-eye Velociraptor Wyvern; build cohesive X-symmetrical bodies (`~5,000–5,400` tris) with true upper-temporal orbital jewel eyes, dorsal scapular wing-root sockets (`-15 mm` welded), and continuous vertex-stitched 5-panel patagium membranes (`propatagium` + `plagiopatagium` welded to actual ribcage + `3` inter-digit webs, `0` gaps).
-  * **`Astral Alicorn` & `Celestial Pegasus` Wing Rig Upgrade:** Upgrade `Avian4TierWings` to 2-D `(u_span, v_chord)` parametric skinning across `WingPrimary1..3_L/R`, `WingSecondary1..2_L/R`, and `WingCovert1..2_L/R`.
-  * Render `60 FPS` `4× MSAA` `.mp4` 360° bare & assembled turntable + close-up videos for every model, pass independent `asset-step-auditor` Gate B `.mp4` audit, and **PAUSE for Human Gate B Model Video Review**.
+#### `[x]` Sprint 3.4 — V6 Hard-Gated Pipeline Tooling, Multi-Angle `60 FPS` `.mp4` Video Harness & Zero-Clipping Gates
+* **Verified in Project:** `res://tools/render_mount_cards_and_sheets.gd` (`1080p60` `.mp4` + 16-frame filmstrips + worst-clearance macros + `bench8`), `res://tools/export_rider_envelopes.gd`, and `res://tools/headless_mount_audit.gd` (`G1–G35`, including `G18–G22`, `G23–G28`, and `G35` Sky floor/appendage coherence).
 
-#### Sprint 3.7 — Gate C Biomechanical Animations, Forward-Gait Proof & Multi-Angle `.mp4` Animation Sign-Off
-* **Deliverables (Executed Strictly AFTER Human Gate B Approval):**
-  * Author forward-propelling feline gaits on `mount_lion` (correct stance-backward / swing-forward phase kinematics verified by `G21`), realistic supple-feathered avian wingbeats on `Alicorn`, `Pegasus`, and `Griffin` (asymmetric wingtip scoop arc, full-span power downstroke with upward primary-feather bend, flexed-wrist inward recovery upstroke with supination & Venetian-blind feather slotting, plus slow flap-and-glide `Soar` verified by `G22`), and cohesive draconic flight/ground cycles on `Dragon` and `Wyvern`.
-  * Render `60 FPS` `4× MSAA` 4-angle `.mp4` animation videos (`Side Profile`, `Front 3/4`, `Rear 3/4`, `Close-Up Saddle/Wings`, bare & with clothed rider) for every clip across all affected mounts, pass `headless_mount_audit.gd` (`G13–G22`), pass independent `asset-step-auditor` Gate C `.mp4` video audit, and **PAUSE for Human Gate C Animation Video Review** before final `.exe` bundle & Milestone 3 re-audit.
+#### `[~]` Sprints 3.5–3.7 — Active Mount Rework In Progress (Gates A, B & C — Two Cleanly Paused Resumable Threads)
+* **Verified Check Status (2026-12-30):**
+  * `godot --headless --script res://tools/headless_mount_audit.gd` (default): `EXIT 0` (`10/10` mounts, `0` errors, `G23–G28: 0 findings`), **with 5 `G23r WARN` stale rider-envelope warnings** on all 5 Sky mounts (`mount_pegasus`, `mount_griffin`, `mount_wyvern`, `mount_alicorn`, `mount_dragon`).
+  * `godot --headless --script res://tools/headless_fit_test.gd`: **`EXIT 1`** on `Gate P6f` mounted-combat weapon-vs-wing/body clearance against `mount_pegasus.glb` (currently holding its pre-polish backup seed mid-rework).
+  * Uncommitted mount rework changes reside in the local working tree (`assets/mounts/*`, `data/mounts/*`, `scenes/ui/art/cards/mount_*.png`, `scripts/racing/mount_character.gd`, `scripts/racing/mount_fur_physics_modifier_3d.gd`, `tools/blender_mcp/bootstrap_canonical_mounts.py`, `tools/blender_mcp/rig_accessory_chain.py`, `tools/headless_mount_audit.gd`, `tools/render_mount_cards_and_sheets.gd`).
+* **Workstream A — Sky Division Visual Polish & Video Sign-Off (Thread `d989851d-eeb2-4310-a18a-8a2765a18a3b` — Cleanly Paused & Idle):**
+  * *Done:* Ground Division `5/5` base bodies frozen under Clean Split boundary; Sky Round 2A passed `10/10` Blender `--verify-all` & unfiltered `headless_mount_audit.gd` (`G1–G35`); Round 2B 6-fix visual polish implemented in `tools/blender_mcp/bootstrap_canonical_mounts.py` (wing-root `Chest` weight removal, draped swan-arch `anim_idle` wing fold, sealed Pegasus/Griffin neck slits, martingale removal & smooth cosine girths, Griffin face/beak/breastplate/stirrups, Wyvern throat/saddle drop, Dragon breastplate/elbow polish) and built for `mount_alicorn.glb`, `mount_wyvern.glb`, `mount_dragon.glb` (`data/mounts/mount_wyvern.tres` updated). `mount_pegasus.glb` and `mount_griffin.glb` cleanly hold their pre-polish seeds from `brain/d989851d.../scratch/sky_pre_v2_backup/`.
+  * *Resume Steps:*
+    1. Rebuild `mount_pegasus` & `mount_griffin` from `sky_pre_v2_backup` via `--polish-sky-visual-aaa --only=mount_pegasus,mount_griffin`, run Blender `--verify-all` (`10/10`), `godot --headless --import`, `export_rider_envelopes.gd --mount=mount_pegasus,mount_alicorn,mount_griffin,mount_wyvern,mount_dragon`, full `headless_mount_audit.gd` (`--v6-strict`), and `headless_fit_test.gd` (`Gate P6f`).
+    2. Re-render & inspect the 5 Sky `--mode=macros` and `--mode=cards` sheets.
+    3. Render all 50 Sky `1080p60` `.mp4` videos + 16-frame filmstrips + `textures_showcase`.
+    4. Run cold-context `asset-step-auditor` (`Gemini Neon X-high` per `AGENTS.md` §6.1) to `5/5 APPROVED` and submit for Human Gate B/C review before freezing Sky `.glb`s for Workstream B handoff.
+* **Workstream B — Modular Mount Fur, Manes, Collars, Fetlocks & 120 Hz Cosserat Fur Physics (Thread `f28cf28a-9440-483d-b469-d550405bac52` — Cleanly Paused & Idle):**
+  * *Done:*
+    * `mount_lion` (`Sun-Mane Royal Lion`): **Gates A, B & C Human-Approved & Complete** (`8,699` tris, `84` bones, `22` springs).
+    * `mount_pony` (`Royal Pony`): **Gates A & B Human-Approved** (`8,958` tris, `70` bones, `14` springs); Gate C Round 2 physics/stirrup fixes implemented in `rig_accessory_chain.py`, `mount_fur_physics_modifier_3d.gd`, `mount_character.gd`, and `render_mount_cards_and_sheets.gd`.
+    * Ground Trio (`mount_horse`, `mount_unicorn`, `mount_kirin`): **Gate A Human-Approved**; `Alt FM2` modular manes/collars/fetlocks/tails, linear `mount_{horse,unicorn,kirin}_mane_detail.png` masks, `data/mounts/mount_{horse,kirin}.tres` palettes, `4× MSAA` portrait cards, and Gate B `1080p60` `.mp4` turntables/filmstrips/macros/Before-vs-After sheets rendered & staged (`--filter=mount_lion,mount_pony,mount_horse,mount_unicorn,mount_kirin --v6-strict` passed `EXIT 0`; 8-mount Vulkan `bench8` `avg 6.26 ms`).
+    * `mount_alicorn`: **Gate A Human-Approved** (parked for Workstream A Sky base rig completion). Remaining 4 Sky mounts (`mount_pegasus`, `mount_griffin`, `mount_wyvern`, `mount_dragon`) not yet started for W3 Gate A.
+  * *Resume Steps:*
+    1. Run `asset-step-auditor` (`Gemini Neon X-high` per `AGENTS.md` §6.1) on the staged Ground Trio Gate B packages (`brain/f28cf28a.../w3_gate_b_mount_{horse,unicorn,kirin}_*`).
+    2. Render `mount_pony` Gate C Round 2 `1080p60` animation & fur-physics videos + proof sheets and earn `asset-step-auditor` Gate C approval.
+    3. Present Human Gate C (`mount_pony`) and Human Gate B (`mount_horse`, `mount_unicorn`, `mount_kirin`), then author Ground Trio Gate C animations after Gate B approval, followed by `mount_alicorn` and the remaining 4 Sky mounts once Workstream A freezes the Sky base rigs.
 
-> **Tracked Open Cross-Thread Task [HOLD — Princess Hair Shading & Wind/Movement Physics R&D]:**
-> Mount fur, manes, chest ruffs, and tail plumes — particularly `mount_lion`'s `Mount_Mane` — remain modular separate meshes ready for a unified fur/hair upgrade. Once the parallel Princess Hair R&D conversation finalizes realistic anime hair rendering and wind/movement physics, port and apply that solution across all mount manes/collars/tails.
+---
+
+## `[x]` Royal Proving Grounds — Cross-Milestone Playable Sandbox & Feature Ownership Map
+**Scene & Entry Point:** `res://scenes/tracks/royal_proving_grounds.tscn` (`scripts/racing/royal_proving_grounds.gd`), launched directly from **Main Menu Blade #2 (`Royal Proving Grounds`)** or `--start-training`.  
+**Verified Automated Checks (2026-12-30):**
+* `godot --headless --script res://tools/headless_proving_grounds_verify.gd` -> **`EXIT 0`** (`T1–T8`, `Gates R11–R12`, `M1`, `F1`, `V12 Gates W1/A1/L1/H1/F2/C1`).
+* `godot --headless --script res://tools/headless_road_and_path_audit.gd` -> **`EXIT 0`** (`Gates R1–R10` & `R13`: zero curb overflow, bridge/portal collinearity, UV Jacobian/POM-free roads, stone luminance harmony, 7-lane Jolt terrain clearance, canopy mask, crystal water, watertight props, `374` cached Jolt prop colliders, `2480 m` Alpine Cathedral Horizon & boundary containment).
+
+Each Proving Grounds system belongs to its corresponding roadmap milestone (reusable across Track G1, the 3D Royal Hub, and Sky-Wing Regatta Tracks S1–S3):
+
+| Proving Grounds Feature (Verified in Project) | Primary Code / Scene / Assets | Belongs To Milestone | Still Remaining in That Milestone |
+| :--- | :--- | :--- | :--- |
+| Polymorphic `RacerEntity`, `LocomotionController`, `GroundLocomotionController` (3-tier Drift-Gallop, jump ramps, water ford), `MountHandlingProfile`, `RacerChaseCamera3D`, `RoyalInputBindings`, `WindManager` | `scenes/entities/racer_entity.tscn`, `scripts/racing/{racer_entity,ground_locomotion_controller,mount_handling_profile,racer_chase_camera_3d,royal_input_bindings}.gd`, `scripts/autoloads/wind_manager.gd` | **Milestone 4** (Sprint 4.1) | Race start/countdown, rival bump/rubber-band integration, Track G1 race tuning |
+| Sculpted Fantasy English Countryside `.glb` kit (`34` `.glb` props), `TrackKitBuilder`, `TrackSplineRibbon3D` (>650 m Figure-8), `TrackJumpRamp3D`, `TrackSpeedArch3D`, Meadowbrook Courtyard & Stone Arch Bridge, Tudor Hamlet, `TrackWaterfallCascade3D`, Option W2 crystal brook water, Poly Haven meadows & Ghibli groves, octahedral distant-forest impostors, `StylizedGaussianCloudField3D`, Alpine Cathedral Horizon + `WorldBoundaryWindGuard3D`, Pro-Mist/bokeh optical profiles, `R1–R13` QA gates, `TrainingGroundHud` (Feel & Stage Lab + ESC overlay) | `assets/tracks/{kit,textures,impostors}/`, `scripts/racing/{track_kit_builder,track_spline_ribbon_3d,track_jump_ramp_3d,track_speed_arch_3d,track_waterfall_cascade_3d,stylized_gaussian_cloud_field_3d,world_boundary_wind_guard}.gd`, `scripts/ui/training_ground_hud.gd` | **Milestone 4** (Sprint 4.2) | Dedicated 3-act **Track G1 (*Meadowbrook Royal Chase*)** race scene, `RaceDirector` `RaceDomain` gating & `Curve3D` progress, In-Race 1P/2P Race HUD |
+| `PrincessCombatController` (mounted & dismounted), `WeaponData`, 3 wooden practice weapons (`wooden_sword`, `wooden_lance`, `wooden_bow` + quiver & `BluntPracticeArrow3D`), Tier 0/1/2 Hold-to-Charge LMB/RMB attacks, Option A1–A3 converged bow aiming (+ 3D parabolic arc), Option L1–L3 hard/soft melee target lock, `PrincessAnimationController` combat/locomotion animations, 8 `TrainingDummyTarget3D` (Scarecrow Knights), 3 `ArcheryBullseyeTarget3D`, `DynamicPatrolDummy3D` (Clockwork Knights), `AerialSkyTargetDrone3D` | `scripts/combat/*.gd`, `scripts/character/princess_animation_controller.gd`, `data/weapons/*.tres`, `assets/weapons/*.glb`, `assets/mobs_and_obstacles/*.glb` | **Milestone 5** (Sprints 5.1–5.2) | 5 final tournament weapons (incl. War-Fan/Parasol block & Whip/Mace/Wand classes), Weapon Clash, Dual-HP gauges (*Tumble* / *Winded* & recovery), stuffed target Prince |
+| `OnFootExplorerController` (`walk/run/sprint/dodge-roll/jump`, proximity prompts, zero-allocation live handoff across all 10 mounts & safe dismount), `PrincessFootLocomotionModifier3D`, 10 live `PaddockMountStation3D` stalls (5 Ground in Courtyard Pavilion + 5 Sky on `+22 m` High Eyrie Colonnade Rotunda), NE Courtyard Golden Thermal Sky-Lift | `scenes/entities/player_explorer.tscn`, `scripts/character/{on_foot_explorer_controller,princess_foot_locomotion_modifier}.gd`, `scenes/tracks/kit/paddock_mount_station.tscn`, `scripts/racing/paddock_mount_station_3d.gd` | **Milestone 8** (Sprints 8.1–8.2) | Dedicated `scenes/hub/` 3D Royal Hub courtyard, Dressmaker Boutique, Armory, Trophy Pavilion, two-division Championship Cup Board, Stables/Eyrie progression locks |
+| `AerialLocomotionController` (120 Hz energy flight, cliff leap/takeoff, Option F1/F2/F3 flight modes, Air-Brake Sky-Drifts, Skim Rush, inward aerodynamic banking, solid aerial Jolt collisions, Wind-Road Assist, flare landing), `WingClearanceModifier3D`, `WingtipWakeRibbon3D`, `FlightCamera3D`, 8 `WindBellRing3D` hoops, `ThermalUpdraftColumn3D`, sky Wind-Road ribbons | `scripts/racing/{aerial_locomotion_controller,wing_clearance_modifier_3d,wingtip_wake_ribbon_3d,flight_camera_3d,wind_bell_ring_3d,thermal_updraft_column_3d}.gd`, `scenes/tracks/kit/{wind_bell_ring,thermal_updraft_column}.tscn` | **Milestone 9** (Sprint 9.2) | Economy (Ribbons/Star Oats), Royal Wing License, `headless_flight_test.gd` 8-flyer soak, Flying Mount combat attacks, mid-air anti-DNF recovery, Sky audio juice, Human Taste Gate 2 |
 
 ---
 
 ## Wave 2: Track G1 Ground Racing, Dual-HP Combat, Rivals & Prince Snatch Slice
 
-### Milestone 4: Track G1 (*Fantasy English Countryside*) Production Track Kit & Polymorphic Mount Handling
-* **Sprint 4.1:** Polymorphic `RacerEntity` `LocomotionController` interface (`GroundLocomotionController` Jolt raycast/suspension active for Ground Races; clean seam reserved for Milestone 9 `AerialLocomotionController`), 4-button arcade controls + optional steering/aim assists, drift-boost charges, jump pads, and camera juice — delivered at 1st-iteration studio motion feel & VFX quality.
-* **Sprint 4.2:** Production-art 3-act spline & sculpted `.glb` environment kit for **Track G1: *Fantasy English Countryside — "Meadowbrook Royal Chase"*** (`05_tracks_and_ui/01..03_*` — zero greybox primitives; 2K painted height-blended terrain/road textures, 3D wildflower/tree clusters, 360° painted anime sky vista, and 1:1 Creator-stage 3-point lighting + `anime_screen_crease.gdshader`), 3D `Curve3D` arc-length progress tracking + strict `RaceDomain` (`GROUND` vs. `SKY`) entry gating in `race_director.gd`, and Race HUD (`04_in_race_hud_mockup.jpg`, `docs/UI_STYLE_GUIDE.md` §5.5).
+### `[~]` Milestone 4: Track G1 (*Fantasy English Countryside*) Production Track Kit & Polymorphic Mount Handling
+* **`[~]` Sprint 4.1 (Core Locomotion Verified in Proving Grounds; Race Integration Open):**
+  * `[x]` Polymorphic `RacerEntity` `LocomotionController` interface (`GroundLocomotionController` Jolt suspension + `AerialLocomotionController` active), arcade controls + optional assists, 3-tier Drift-Gallop boosts, jump ramps, `RacerChaseCamera3D` camera juice, and reactive hoof/drift/water/petal VFX verified in Proving Grounds (`headless_proving_grounds_verify.gd` `EXIT 0`).
+  * `[ ]` Full race-mode countdown, multi-racer collision/drafting tuning, and Track G1 soak verification.
+* **`[~]` Sprint 4.2 (Production Countryside `.glb` Kit & `R1–R13` Gates Verified in Proving Grounds; Track G1 Scene & Race HUD Open):**
+  * `[x]` Sculpted `.glb` **Fantasy English Countryside** environment kit (`34` `.glb` assets), 2K painted height-blended terrain/road textures, `TrackSplineRibbon3D`, wildflower/tree clusters + octahedral distant-forest impostors, 360° painted anime sky + Alpine Cathedral Horizon, 1:1 Creator-stage 3-point lighting + `anime_screen_crease.gdshader`, and `R1–R13` QA gates verified in `royal_proving_grounds.tscn` (`headless_road_and_path_audit.gd` `EXIT 0`).
+  * `[ ]` Dedicated 3-act **Track G1: *Fantasy English Countryside — "Meadowbrook Royal Chase"*** scene (`scenes/tracks/`), `RaceDirector` strict `RaceDomain` (`GROUND` vs. `SKY`) entry gating & 3D `Curve3D` race progress tracking, and 1P/2P In-Race HUD (`docs/UI_STYLE_GUIDE.md` §5.5).
 
-### Milestone 5: Dual-HP Combat (*Tumble* / *Winded*), 5 Weapons & Stuffed Dummy Range
-* **Sprint 5.1:** Implement the 5 royal weapons (Jousting Lance, Steel War-Fan, Ribbon Whip, Royal Recurve Bow, Scepter Mace) with socket swaps and hitbox/hurtbox state machines.
-* **Sprint 5.2:** Implement Dual-HP gauges (*Tumble* posture break vs. *Winded* stamina drain) and populate Track 1 with M5 stuffed-doll training dummies and stuffed target Prince (`04_mobs_and_obstacles/01..02_*`).
+### `[~]` Milestone 5: Dual-HP Combat (*Tumble* / *Winded*), 5 Weapons & Stuffed Dummy Range
+* **`[~]` Sprint 5.1 (Wooden Practice Combat Verified in Proving Grounds; Final 5 Weapons & Clash Open):**
+  * `[x]` `PrincessCombatController` (mounted & dismounted), 3 wooden practice weapons (`wooden_sword`, `wooden_lance`, `wooden_bow` + quiver & blunt arrow), Tier 0/1/2 Hold-to-Charge primary/secondary attacks, Option A1–A3 converged bow aiming, and Option L1–L3 melee target lock verified in Proving Grounds (`headless_proving_grounds_verify.gd` `EXIT 0`).
+  * `[ ]` Complete 5 tournament weapon classes (Sword/Saber, Jousting Lance, Magic Wand/Staff or Recurve Bow, Flail/Scepter Mace, Battle Parasol/War-Fan with directional block/reflect), Weapon Clash, and full hitbox/hurtbox racer-vs-racer combat state machines.
+* **`[~]` Sprint 5.2 (Sculpted Training Targets Verified in Proving Grounds; Dual-HP & Stuffed Prince Open):**
+  * `[x]` Sculpted Scarecrow Knight dummies (`TrainingDummyTarget3D`), archery bullseyes (`ArcheryBullseyeTarget3D`), dynamic Clockwork Ground Patrol Knights (`DynamicPatrolDummy3D`), and Winged Aerial Sky-Target Drones (`AerialSkyTargetDrone3D`) verified in Proving Grounds.
+  * `[ ]` Dual-HP gauges (*Tumble* posture break vs. *Winded* stamina drain & anti-DNF recovery), Track G1 dummy placement, and stuffed target Prince.
 
-### Milestone 6: 7 Rival Princess AI Racers & Track 1 Art Pass
-* **Sprint 6.1:** Implement the complete **7 Rival Princesses** (presets built on `base_princess.glb` + signature outfits/mounts/AI combat personalities defined in `storyboard.md`).
-* **Sprint 6.2:** Full anime environment art pass on Track 1 (*Fantasy English Countryside*) while maintaining `< 16.6 ms` frame times with 8 active mounted racers.
+### `[ ]` Milestone 6: 7 Rival Princess AI Racers & Track G1 Art Pass
+* **`[ ]` Sprint 6.1:** Implement the complete **7 Rival Princesses** (presets built on `base_princess.glb` + signature outfits/mounts/AI combat personalities defined in `storyboard.md`).
+* **`[ ]` Sprint 6.2:** Full anime environment art pass on Track G1 (*Fantasy English Countryside*) while maintaining `< 16.6 ms` frame times with 8 active mounted racers.
 
-### Milestone 7: Real Track Mobs, Hazards & The Prince Snatch Climax
-* **Sprint 7.1:** Replace Track 1 stuffed dummies with animated real mobs and hazards (`04_mobs_and_obstacles/03_*`).
-* **Sprint 7.2:** Implement Act 3 Carriage / Tower **Prince Snatch Climax** (Track 1 target: **Prince Cedric of Meadowbrook**), side-saddle passenger carry physics, sprint-to-altar finish, and Podium cutscenes.
+### `[ ]` Milestone 7: Real Track Mobs, Hazards & The Prince Snatch Climax
+* **`[ ]` Sprint 7.1:** Replace Track G1 stuffed dummies with animated real mobs and hazards (`04_mobs_and_obstacles/03_*`).
+* **`[ ]` Sprint 7.2:** Implement Act 3 Carriage / Tower **Prince Snatch Climax** (Track G1 target: **Prince Cedric of Meadowbrook**), side-saddle passenger carry physics, sprint-to-altar finish, and Podium cutscenes.
 
 ---
 
 ## Wave 3 & Wave 4: Royal Hub, Sky-Wing Flying Mounts, Two-Division Cups & Release
 
-### Milestone 8: 3D Royal Hub, Royal Stables & High Eyrie Sky-Dock Integration
-* **Sprint 8.1:** 3D Royal Hub courtyard, Dressmaker Boutique, Armory, Trophy Pavilion, and two-division Championship Cup Board displaying **Ground Races** and locked **Sky Races** (*"Requires an Unlocked Flying Mount"*) styled per `docs/UI_STYLE_GUIDE.md` §5.3–5.4.
-* **Sprint 8.2:** Embed the Milestone 3 **Mounts Configurator** directly into the 3D Hub's **Royal Stables** (Terrestrial Mounts) and **High Eyrie Sky-Dock** (elevated launch terrace above the Stables wired to `SaveManager.has_unlocked_flying_mount()`, dual equipped `Ground Mount` / `Sky Mount` slots, progression unlock badges, and the Royal Wing License starter choice stage).
+### `[~]` Milestone 8: 3D Royal Hub, Royal Stables & High Eyrie Sky-Dock Integration
+* **`[~]` Sprint 8.1 (On-Foot Explorer & Paddock/Eyrie Prototypes Verified in Proving Grounds; Royal Hub Scene Open):**
+  * `[x]` Reusable `OnFootExplorerController` (`player_explorer.tscn`), `PrincessFootLocomotionModifier3D`, and live 10-mount `PaddockMountStation3D` stalls (Courtyard Pavilion + `+22 m` Celestial High Eyrie Colonnade) verified in Proving Grounds.
+  * `[ ]` Dedicated 3D Royal Hub courtyard (`scenes/hub/`), Dressmaker Boutique, Armory, Trophy Pavilion, and two-division Championship Cup Board displaying **Ground Races** and locked **Sky Races** (*"Requires an Unlocked Flying Mount"*) styled per `docs/UI_STYLE_GUIDE.md` §5.4.
+* **`[ ]` Sprint 8.2:** Embed the Milestone 3 **Mounts Configurator** directly into the 3D Hub's **Royal Stables** (Terrestrial Mounts) and **High Eyrie Sky-Dock** (elevated launch terrace above the Stables wired to `SaveManager.has_unlocked_flying_mount()`, dual equipped `Ground Mount` / `Sky Mount` slots, progression unlock badges, and the Royal Wing License starter choice stage).
 
-### Milestone 9: Economy, Royal Wing License & 120 Hz Aerial Flight Engine
-* **Sprint 9.1 — Economy, Royal Wing License & Elite Mount Progression Gates:**
-  * Implement Royal Ribbons & Star Oats economy, Prince Boon passive perks, dual-path **Royal Wing License** unlock trigger (Track G2 win OR Star Oats milestone), starter flyer claim UI (**Pegasus, Griffin, or Wyvern**), and campaign progression unlock gates for the Elite Terrestrial mount and Elite Flying mounts (**Alicorn** & **Sovereign Dragon**).
-* **Sprint 9.2 — 120 Hz Flight Engine, `WingClearanceModifier3D` & Wingspan Camera (**Human Taste Gate 2**):**
-  * Bind the Milestone 3 Flying Mounts (**Pegasus**, **Griffin**, **Wyvern**, **Alicorn**, and **Sovereign Dragon**) to `AerialLocomotionController` (cliff-ledge `Perched → Leap` launch, pitch-for-speed dive/climb energy exchange, Air-Brake Tail-Flare **Sky-Drifts**, Low-Altitude Skim Rush, 8-ray curved trajectory floor look-ahead, gate-lintel ducking, and `WindRoadAssist` 3D spline corridor trim), `WingClearanceModifier3D` (asymmetric inside-wing wall tuck), wingspan-bounding `FlightCamera3D`, `WingtipWakeRibbon3D`, and `res://tools/headless_flight_test.gd`.
-  * Pause for **Human Taste Gate 2** in-flight contact-sheet review across active Sky-Drift banking, canyon inside-wing tuck, and dive-fold poses.
-* **Sprint 9.3 — Aerial Combat, Mid-Air Anti-DNF Recovery & Sky Audio Juice:**
+### `[~]` Milestone 9: Economy, Royal Wing License & 120 Hz Aerial Flight Engine
+* **`[ ]` Sprint 9.1 — Economy, Royal Wing License & Elite Mount Progression Gates:**
+  * Implement Royal Ribbons & Star Oats economy, Prince Boon passive perks, dual-path **Royal Wing License** unlock trigger (Track G2 win OR Star Oats milestone), starter flyer claim UI (**Pegasus, Griffin, or Wyvern**), and campaign progression unlock gates for Elite Terrestrial and Elite Flying mounts (**Alicorn** & **Sovereign Dragon**).
+* **`[~]` Sprint 9.2 — 120 Hz Flight Engine, `WingClearanceModifier3D` & Wingspan Camera (**Human Taste Gate 2**):**
+  * `[x]` Core `AerialLocomotionController` (120 Hz energy flight, cliff leap/takeoff, Option F1/F2/F3 flight modes, Air-Brake Sky-Drifts, Low-Altitude Skim Rush, inward banking, solid aerial Jolt collisions, `WindRoadAssist`), `WingClearanceModifier3D` (asymmetric inside-wing wall tuck & dive fold), `WingtipWakeRibbon3D`, `FlightCamera3D`, `WindBellRing3D` 8-ring sky circuit, and `ThermalUpdraftColumn3D` verified in Proving Grounds (`headless_proving_grounds_verify.gd` `EXIT 0`).
+  * `[ ]` Author `res://tools/headless_flight_test.gd` (8-flyer multi-height soak & strict Ground/Sky unlock gating), verify all 5 Flying Mounts post-Milestone 3 rework, and pause for **Human Taste Gate 2** in-flight contact-sheet & video review.
+* **`[ ]` Sprint 9.3 — Aerial Combat, Mid-Air Anti-DNF Recovery & Sky Audio Juice:**
   * Implement Flying Mount primary & signature attacks (Gale Buffet / Valkyrie Sky-Dive, Talon Swoop / Screech & Pounce, Barbed Tail-Lash / Stormscale Blitz, Cinder Breath / Sovereign Ember Jet), 3D ellipsoidal Auto-Flank weapon targeting, mid-air *Aerial Swoop-Catch* & *Gliding Catch-Breath* recovery, turn-panned ground-skim wind rush, musical Wind-Bell harmonics, and hit-stop juice.
 
-### Milestone 10: Ground Royal Cup & Flight-Gated Sky-Wing Regatta Cup Expansion
-* **Sprint 10.1 — Ground Royal Cup Tracks G2 & G3:**
+### `[ ]` Milestone 10: Ground Royal Cup & Flight-Gated Sky-Wing Regatta Cup Expansion
+* **`[ ]` Sprint 10.1 — Ground Royal Cup Tracks G2 & G3:**
   * Author **Track G2 (*Ironcrest Citadel — "Forgefire Viaduct"*)** + **Prince Alaric** (triggers Royal Wing License) and **Track G3 (*Warlock's Descent — "Thornspire Gauntlet"*)** + **Prince Dorian** (completes Ground Cup toward the Elite Terrestrial Mount).
-* **Sprint 10.2 — Sky-Wing Regatta Cup Tracks S1 & S2 (Flight-Gated):**
+* **`[ ]` Sprint 10.2 — Sky-Wing Regatta Cup Tracks S1 & S2 (Flight-Gated):**
   * Author **Track S1 (*Reedcrown Valley — "Maple Mist & Sea of Clouds"*)** (*Above the Forgotten Kingdom*-inspired 8-flyer cliff-ledge leap, opaque dithered maple canopy cutaway, river waterfall arches, ascending musical Wind-Bell rings through the cloud deck, and Imperial Sky-Barge Snatch of **Prince Kaelen**) and **Track S2 (*Nimbus Skyway — "Celestial Regatta"*)** (cloud-whale thermals and Royal Sky-Galleon Snatch of **Prince Lucian**).
-* **Sprint 10.3 — Sky Cup Finale Track S3, High-Sky Kingdom Regattas & 7-Rival Sky AI:**
+* **`[ ]` Sprint 10.3 — Sky Cup Finale Track S3, High-Sky Kingdom Regattas & 7-Rival Sky AI:**
   * Author **Track S3 (*Stormspire Eyrie — "Sovereign's Roost"*)** + **Prince Cassian** (unlocking the **Higher-Tier Sovereign Dragon**), author **Meadowbrook High-Sky Regatta** & **Ironcrest Cloud-Forge Regatta** aerial ring courses, and wire 7-Rival Sky Mount AI flight/combat personalities.
 
-### Milestone 11: Shader Baker, Dual Ground/Sky 8-Racer 60 FPS Soak & Release
-* **Sprint 11.1:** Godot 4.6+ Shader Baker pre-compilation (including wing translucency & opaque sightline dither variants) and distance-based spring-bone (`35 m`) + winged-mount/wake (`30 m`) LOD scaling verification.
-* **Sprint 11.2:** Execute automated **8-Racer Ground Soak Test** AND **8-Flyer Sky Soak Test** (`< 16.6 ms` locked 60 FPS in Vulkan Forward+ under full wingspan, dual vortex wakes, and cloud-deck load) and package desktop release builds.
+### `[ ]` Milestone 11: Shader Baker, Dual Ground/Sky 8-Racer 60 FPS Soak & Release
+* **`[ ]` Sprint 11.1:** Godot 4.7 Shader Baker pre-compilation (including wing translucency & opaque sightline dither variants) and distance-based spring-bone (`35 m`) + winged-mount/wake (`30 m`) LOD scaling verification.
+* **`[ ]` Sprint 11.2:** Execute automated **8-Racer Ground Soak Test** AND **8-Flyer Sky Soak Test** (`< 16.6 ms` locked 60 FPS in Vulkan Forward+ under full wingspan, dual vortex wakes, and cloud-deck load) and package desktop release builds.

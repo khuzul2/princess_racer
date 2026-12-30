@@ -95,7 +95,7 @@ Build all UI controls through `RoyalAtelierThemeBuilder` (`res://scripts/ui/roya
   * **5 Tactile 4-State `Refined Royal Glass` Navigation Blades** (preserving indices `0..4` for `focus_button_index(idx)`):
     0. **`Royal Persona`** — *"Princess, Hair & 107-Piece Wardrobe"* (`icon_menu_crown.png` → `character_creator.tscn`)
     1. **`Royal Stables`** — *"Terrestrial & Flying Mounts"* (`icon_menu_steed.png` → `mounts_configurator.tscn`)
-    2. **`Championship Race`** — *"Meadowbrook Royal Chase"* + subtle `Soon` glass badge (`icon_menu_wing.png`)
+    2. **`Royal Proving Grounds`** — *"Free Ride, Sky Flight & Track Feel Lab"* + `Play` glass badge (`icon_menu_wing.png` → `res://scenes/tracks/royal_proving_grounds.tscn`)
     3. **`Settings`** — *"<Quality> • <Anime Style> • Display & Controls"* (`icon_menu_sparkle.png` → opens the Stage-First Option A `RoyalSettingsPanel`: `Graphics | Gameplay & Controls | Audio [Soon]`)
     4. **`Quit Game`** — *"Exit to Desktop"* (`icon_menu_close.png`)
   * Active/focused/hovered blades display a rich crimson-glass wash (`Color(0.44, 0.13, 0.25, 0.90)`), `4 px` champagne-gold left accent bar, illuminated icon medallion, champagne-gold `Cinzel-Bold` title, and smooth `8 px` anchor-bounded rightward micro-slide.

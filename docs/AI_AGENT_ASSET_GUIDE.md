@@ -120,8 +120,6 @@ Whenever creating or overhauling a 3D creature/mount, garment, or animated prop,
    * Render `60 FPS` `4× MSAA` Vulkan Forward+ `.mp4` videos from **4 camera angles** (`True Side Profile`, `Front 3/4`, `Rear 3/4`, `Close-Up Saddle/Wings`, bare & with clothed rider) for **every animation clip on every model**.
    * Earn independent `asset-step-auditor` `.mp4` video critique against Gate A movement references, then **STOP for Human Gate C Animation Video Approval**.
 
-> **Open Cross-Thread Task (Fur & Mane Rendering / Wind Physics Hold):** Final AAA hair/fur/mane rendering & wind/movement dynamics (especially `mount_lion`'s `Mount_Mane`) are tracked on hold pending completion of the parallel Princess Hair R&D conversation; keep `Mount_Mane` / `Mount_FurCollar` cleanly modular so the approved Princess hair architecture ports over 1:1.
-
 ---
 
 ## 5. Godot Post-Import, `.tres` Schema & Headless Fit-Test

@@ -70,7 +70,8 @@ res://
 │   │   ├── graphics_manager.gd
 │   │   ├── save_manager.gd
 │   │   ├── race_director.gd
-│   │   └── wardrobe_db.gd
+│   │   ├── wardrobe_db.gd
+│   │   └── wind_manager.gd
 │   ├── character/
 │   ├── racing/
 │   ├── combat/
@@ -168,6 +169,7 @@ res://
 * `SaveManager` → `res://scripts/autoloads/save_manager.gd`
 * `WardrobeDB` → `res://scripts/autoloads/wardrobe_db.gd`
 * `RaceDirector` → `res://scripts/autoloads/race_director.gd`
+* `WindManager` → `res://scripts/autoloads/wind_manager.gd`
 
 ## 5. Coding & Signal Conventions
 * Static typing is mandatory across all GDScript (`var speed: float = 0.0`, `func apply_hit(dmg: float) -> void:`).
@@ -178,18 +180,21 @@ res://
 
 ## 6. Multi-Agent Studio Hierarchy, Token Discipline & Human Taste Gates
 
-### 6.1 Model-Pinned Studio Roster (`/swarm` Orchestration)
-* **Main Director, Coordinator & Final Auditor (`Gemini Carbon (High)`):** Owns sprint planning, visual reference distillation, task slicing, human taste-gate communication, and final milestone sign-off.
+### 6.1 Model-Pinned Studio Roster (`/swarm` Orchestration) & Audit Routing
+* **Audit Model Rule (Applies to All Reviews & Audits):**
+  * **Work built by Antigravity** is audited by **`Gemini Neon X-high`** (`Gemini Neon (XHigh)`).
+  * **Work built by Claude** is audited by **`Claude Opus 5.6` at max effort**.
+* **Main Director & Coordinator (`Gemini Carbon (High)`):** Owns sprint planning, visual reference distillation, task slicing, human taste-gate communication, and milestone coordination.
 * **Coding & Tech-Art Workhorses (`Neon (Medium)` — `godot-workhorse`, `tech-art-workhorse`):** Execute focused GDScript, shader, UI, and deterministic Blender 5.3 (`tools/blender_mcp/*.py`) authoring + headless CLI validation loops.
-* **Independent 3D Asset & Animation Step Auditor (`Gemini Carbon (High)` — `asset-step-auditor`, ZERO Authoring Tools):** Strictly read-only (`tools: [read_file]` only — zero access to Tripo MCP, Blender, Godot CLI, Nano Banana 3, or file writes). Invoked **after every individual step (`Steps 1–6`)** of the 3D Modeling & Animation Pipeline to judge visual/anatomical/fur/animation quality objectively and drive iterations. Never use Claude Opus for reviews or audits.
-* **Sprint Technical Reviewer (`Gemini Carbon (High)` — `sprint-reviewer`):** Audits every completed Sprint diff against `AGENTS.md` and `architecture.md` invariants (static typing, `Skin.duplicate()`, Forward+ stencil transparent pass, 99-bone freeze, `< 16.6 ms` 8-racer budget) before a Sprint closes. Never use Claude Opus for reviews.
-* **Independent Milestone Auditor (`Gemini Carbon (High)` — `milestone-auditor`):** Invoked **strictly once at the end of each Milestone** in cold context to re-run all validators, verify every Exit Criterion, inspect rendered contact sheets against `docs/reference_art/`, and issue an independent `APPROVED | REJECTED` verdict. Never use Claude Opus for audits.
+* **Independent 3D Asset & Animation Step Auditor (`asset-step-auditor`, ZERO Authoring Tools — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Strictly read-only (`tools: [read_file]` only — zero access to Tripo MCP, Blender, Godot CLI, Nano Banana 3, or file writes). Invoked **after every individual step (`Steps 1–6`)** of the 3D Modeling & Animation Pipeline to judge visual/anatomical/fur/animation quality objectively and drive iterations.
+* **Sprint Technical Reviewer (`sprint-reviewer` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Audits every completed Sprint diff against `AGENTS.md` and `architecture.md` invariants (static typing, `Skin.duplicate()`, Forward+ stencil transparent pass, 99-bone freeze, `< 16.6 ms` 8-racer budget) before a Sprint closes.
+* **Independent Milestone Auditor (`milestone-auditor` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Invoked **strictly once at the end of each Milestone** in cold context to re-run all validators, verify every Exit Criterion, inspect rendered contact sheets against `docs/reference_art/`, and issue an independent `APPROVED | REJECTED` verdict.
 
 ### 6.2 Token-Cost Guardrails
 1. **Director Context Slicing:** Only the Director (and the Milestone-end Auditor) inspects `docs/reference_art/*.jpg` (~2–3 MB each). Workhorses receive concise `< 80-line` text briefs with exact file targets, uniform names, and numeric budgets.
 2. **Archive Exclusion:** `_archive_v1/` is strictly historical; no agent may read files inside `_archive_v1/`.
 3. **Compact Handoffs:** Workhorses and reviewers must report in `< 40 lines` (files touched, key metrics, validator exit codes, actionable blockers) rather than pasting raw terminal logs.
-4. **On-Demand Swarm Lifecycle:** Spawn only the workers needed for the active wave; keep idle workers asleep (`waiting` on the board = zero token cost) and wake `milestone-auditor` (`Gemini Carbon (High)`) solely at Milestone completion.
+4. **On-Demand Swarm Lifecycle:** Spawn only the workers needed for the active wave; keep idle workers asleep (`waiting` on the board = zero token cost) and wake `milestone-auditor` (`Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work) solely at Milestone completion.
 
 ### 6.3 Mandatory Pre-Implementation Visual Alternatives & Human Taste Gates
 1. **Standing Visual-First Rule (Every Visual Feature or Change):**
@@ -198,14 +203,7 @@ res://
    * **Verify Visually After Building:** Always render multi-angle / close-up contact sheets of every completed visual change so visual parity against the approved reference is proven.
 2. **Milestone Human Taste & Asset Review Gates:** Autonomous execution MUST pause and present rendered multi-angle contact sheets to the user for interactive taste & art-direction review at:
    * **Taste Gate 0 (`Milestone 0` — Base Princess Rig, Proportions & UV Masks):** Present orthographic/3-quarter turnaround renders of `base_princess.glb` across neutral proportions, morph extremes, and cel-shaded Face SDF light sweeps. **Do not freeze the 99-bone Master Skeleton until the human approves the base princess look.**
-   * **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after `Gemini Carbon (High)` sprint review and `Gemini Carbon (High)` Milestone 1 audit.
+   * **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after sprint review and Milestone 1 audit (per §6.1 audit model rules).
    * **Taste Gate 2 (`Milestone 9` — Sky-Wing Division Flying Mounts):** Present multi-angle `60 FPS` `.mp4` videos and contact sheets of `mount_winged_base.glb` across the core Flying Trio (**Pegasus, Griffin, Wyvern**) and higher-tier **Dragon** showing full wingspan power-downstroke / flexed-wrist recovery upstroke, primary feather flex, wall-clearance inside-wing tuck, high-speed dive fold, and backlit wing membrane/pinion shading before Sky-Cup track integration.
 3. **Hard Per-Asset 3-Gate Video Pipeline Lock (`Gate A: References` → `Gate B: 3D Model Videos` → `Gate C: Animation Videos`):**
    * Autonomous multi-step execution from concept straight to finished animated `.glb` without intermediate human approval is **FORBIDDEN**. Agents MUST pause for human approval at **Gate A** (all found & Nano-Banana-generated anatomy + movement reference sheets), **Gate B** (multi-angle `60 FPS` `.mp4` 3D model turntable & close-up videos, after `asset-step-auditor` approval and BEFORE any animation work), and **Gate C** (multi-angle `60 FPS` `.mp4` animation videos for every clip on every model, after kinematic forward-gait validation + `asset-step-auditor` video approval).
-
----
-
-## 7. Tracked Open Cross-Thread Tasks & R&D Holds
-1. **OPEN TASK [HOLD — Pending Princess Hair Shading & Wind/Movement Physics R&D Thread]:**
-   * **Scope:** High-craft anime fur, manes, chest ruffs, and tail plumes across the 10-mount roster — **especially the `Sun-Mane Royal Lion`'s mane (`Mount_Mane`)**.
-   * **Rule:** A dedicated R&D analysis on realistic anime hair rendering, strand breakup, and natural movement/wind physics for the Princesses is currently underway in a separate conversation thread. Keep all mount manes/collars/tail-plumes cleanly modular (`Mount_Mane` / `Mount_FurCollar` separate from `Mount_Body` with `ManeDyn_*` / `TailDyn_*` spring chains intact), **do NOT spend cycles inventing ad-hoc interim fur shader hacks**, and immediately port the approved Princess hair rendering & wind-dynamics architecture onto all mount manes/fur once that thread concludes.

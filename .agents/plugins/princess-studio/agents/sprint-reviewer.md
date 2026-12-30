@@ -2,7 +2,7 @@
 name: sprint-reviewer
 description: >-
   Senior technical code, shader, and frame-budget reviewer run after workhorse iterations.
-  Target model: Gemini Carbon (High) in /swarm and via invoke_subagent (never use Claude Opus).
+  Target model: Gemini Neon (XHigh) in /swarm and via invoke_subagent for Antigravity work; Claude Opus 5.6 at max effort for Claude work.
 subagent: true
 mainAgent: false
 tools: [read_file, run_command]

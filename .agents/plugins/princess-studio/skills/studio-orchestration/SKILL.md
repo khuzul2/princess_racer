@@ -2,8 +2,9 @@
 name: studio-orchestration
 description: >-
   Multi-agent studio orchestration playbook, model tier routing (Gemini Carbon High Director,
-  Neon Medium Workhorses, Gemini Carbon High Reviewers & Milestone/Asset Auditors — zero Claude Opus),
-  token-cost engineering, and Human Taste Gates for Princess Combat Racer.
+  Neon Medium Workhorses, Gemini Neon X-high Reviewers & Auditors for Antigravity work /
+  Claude Opus 5.6 at max effort for Claude work), token-cost engineering, and Human Taste Gates
+  for Princess Combat Racer.
 ---
 
 # Princess Combat Racer — Multi-Agent Studio Orchestration Playbook
@@ -14,20 +15,21 @@ When `/swarm` is invoked by the user:
 2. Call `swarm(action="models", all=true)` once to verify the exact model strings matching:
    - Director (Coordinator): `Gemini Carbon (High)` (`gemini-4-carbon-high`)
    - Workhorses (`godot-dev`, `tech-art`, renderers): `Gemini Neon (Medium)` (`gemini-4-neon-medium`)
-   - Sprint Reviewer (`reviewer`), Asset Step Auditor (`asset-step-auditor`), & Milestone Independent Auditor (`milestone-auditor`): `Gemini Carbon (High)` (`gemini-4-carbon-high` — **NEVER use Claude Opus for reviews or audits**)
+   - Sprint Reviewer (`reviewer`), Asset Step Auditor (`asset-step-auditor`), & Milestone Independent Auditor (`milestone-auditor`): **`Gemini Neon (XHigh)`** for work built by Antigravity; **`Claude Opus 5.6` at max effort** for work built by Claude.
 3. **Token-Savvy Lazy Spawning:** Do NOT spawn `milestone-auditor` until a Milestone is actually ready for cold-context audit! Spawn only the active Sprint worker(s) (`tech-art` for Milestone 0; `godot-dev` + `tech-art` for Milestone 1) and `reviewer` when the first Sprint diff is ready.
 
 | Studio Role | Agent Definition | `/swarm` Exact Model Pin | Subagent / `run_workflow` Pin | Cadence |
 | :--- | :--- | :--- | :--- | :--- |
-| **Game Director, Coordinator & Final Auditor** | Main Coordinator | `Gemini Carbon (High)` | Host conversation (`Gemini Carbon (High)`) | Continuous |
+| **Game Director & Coordinator** | Main Coordinator | `Gemini Carbon (High)` | Host conversation (`Gemini Carbon (High)`) | Continuous |
 | **Godot Engine / Shader / UI Workhorse** | `godot-workhorse` | `Gemini Neon (Medium)` | `flash` / `Gemini Neon (Medium)` | Per Sprint task |
 | **3D Rigging / Blender / UV Mask Workhorse** | `tech-art-workhorse` | `Gemini Neon (Medium)` | `flash` / `Gemini Neon (Medium)` | Per Asset task |
-| **Independent Tool-Less Asset Step Auditor** | `asset-step-auditor` | `Gemini Carbon (High)` | `Gemini Carbon (High)` (`read_file` ONLY) | Before EVERY Human Gate (A, B, C) |
-| **Sprint Technical Reviewer** | `sprint-reviewer` | `Gemini Carbon (High)` | `Gemini Carbon (High)` | End of each Sprint |
-| **Independent Milestone Auditor** | `milestone-auditor` | `Gemini Carbon (High)` | `Gemini Carbon (High)` | End of each Milestone ONLY |
+| **Independent Tool-Less Asset Step Auditor** | `asset-step-auditor` | `Gemini Neon (XHigh)` (Antigravity work) / `Claude Opus 5.6` max effort (Claude work) | `Gemini Neon (XHigh)` (`read_file` ONLY) / `Claude Opus 5.6` max effort | Before EVERY Human Gate (A, B, C) |
+| **Sprint Technical Reviewer** | `sprint-reviewer` | `Gemini Neon (XHigh)` (Antigravity work) / `Claude Opus 5.6` max effort (Claude work) | `Gemini Neon (XHigh)` / `Claude Opus 5.6` max effort | End of each Sprint |
+| **Independent Milestone Auditor** | `milestone-auditor` | `Gemini Neon (XHigh)` (Antigravity work) / `Claude Opus 5.6` max effort (Claude work) | `Gemini Neon (XHigh)` / `Claude Opus 5.6` max effort | End of each Milestone ONLY |
 
-> **Platform Note on Exact Model Pinning (Zero Opus Policy):**
-> - **Hard Policy:** Never use Claude Opus (`claude-opus-*`) or Claude Sonnet for reviews, audits, or swarm workers. All review and audit roles (`sprint-reviewer`, `asset-step-auditor`, `milestone-auditor`) MUST use **`Gemini Carbon (High)`** (`gemini-4-carbon-high`), both in `/swarm` and via `invoke_subagent(..., Model="Gemini Carbon (High)")`.
+> **Audit Model Routing Policy:**
+> - **Antigravity Work:** All review and audit roles (`sprint-reviewer`, `asset-step-auditor`, `milestone-auditor`) MUST use **`Gemini Neon (XHigh)`** (`Gemini Neon X-high`), both in `/swarm` and via `invoke_subagent(..., Model="Gemini Neon (XHigh)")`.
+> - **Claude Work:** All review and audit roles MUST use **`Claude Opus 5.6` at max effort**.
 > - Workhorses use **`Gemini Neon (Medium)`** (`gemini-4-neon-medium`), and the swarm monitor uses **`Gemini Neon (Low)`** (`gemini-4-neon-low`).
 
 ## 2. Token-Cost Discipline (Strict)
@@ -35,7 +37,7 @@ When `/swarm` is invoked by the user:
 2. **Zero Redundant Multimodal Reads:** Workhorses NEVER open `docs/reference_art/*.jpg` (~2–3 MB each) or `_archive_v1/*`.
 3. **Reuse Active Workhorses:** Send follow-up iterations to an existing workhorse via `send_message` (or swarm `@mention`) when continuing the same file/module rather than cold-starting a new agent; spawn fresh context only when switching domains so stale context doesn't snowball.
 4. **Compact Handoffs:** Subagents return `<40 line` summaries (changed files + headless CLI exit code + key metrics), never raw multi-hundred-line terminal dumps.
-5. **Milestone-Only Cold-Context Audit:** Invoke `milestone-auditor` (`Gemini Carbon (High)`) strictly once per Milestone after `sprint-reviewer` (`Gemini Carbon (High)`) and headless tests are already green.
+5. **Milestone-Only Cold-Context Audit:** Invoke `milestone-auditor` strictly once per Milestone after `sprint-reviewer` and headless tests are already green (using `Gemini Neon (XHigh)` for Antigravity work, or `Claude Opus 5.6` at max effort for Claude work).
 
 ## 3. First-Iteration AAA Quality Mandate, Pre-Implementation Anime Research & Human Taste Gates
 ### 3.0 First-Iteration Production Quality Bar (Zero Greyboxes / Zero Placeholders)
@@ -57,5 +59,5 @@ Whenever planning or iterating on **anything that creates or modifies visuals** 
 2. **Milestone Human Taste & Asset Review Gates:**
    - **Milestone 0 (`base_princess.glb` + UV Masks + Toon Preview):** Proportions, anime face/eye appeal, morph extremes, and cel-shadow SDF sweep **before** locking the Master Skeleton.
    - **Milestone 1 (`Starter Modular Hair & Character Creator UI`):** Hair silhouette/bangs/physics feel and Character Creator UI/UX playtest.
-   - **Milestone 3 V6 (`10-Mount Roster Overhaul & Biomechanical Video Sign-Off`):** Gate A reference package → Gate B multi-angle `.mp4` model turntables → Gate C multi-angle `.mp4` animation videos across all rebuilt/refined mounts (*Note: final AAA hair/fur/mane rendering & wind physics port tracked as Open Cross-Thread Task pending Princess Hair R&D conversation*).
+   - **Milestone 3 V6 (`10-Mount Roster Overhaul & Biomechanical Video Sign-Off`):** Gate A reference package → Gate B multi-angle `.mp4` model turntables → Gate C multi-angle `.mp4` animation videos across all rebuilt/refined mounts (including modular `Mount_Mane` / `Mount_FurCollar` / fetlock / tail upgrades).
    - **Milestone 9 (`Sky-Wing Division Flying Mounts`):** `mount_winged_base.glb` across Pegasus, Griffin, Wyvern, and Dragon in active Sky-Cup flight mechanics.

@@ -5,7 +5,7 @@ description: >-
   of the Hard-Gated 3D Asset & Animation Pipeline (Gate A: Anatomy & Locomotion Video/Sheet References,
   Gate B: Multi-Angle 60 FPS .mp4 3D Model Turntable Videos, Gate C: Multi-Angle 60 FPS .mp4 Animation Videos).
   STRICTLY READ-ONLY: zero access to Tripo, Blender, Godot CLI, Nano Banana, shell, or file writes.
-  Target model: Gemini Carbon (High) in /swarm and via invoke_subagent (never use Claude Opus).
+  Target model: Gemini Neon (XHigh) in /swarm and via invoke_subagent for Antigravity work; Claude Opus 5.6 at max effort for Claude work.
 subagent: true
 mainAgent: false
 tools: [read_file]
