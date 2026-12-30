@@ -1,0 +1,11 @@
+{
+  "project-tracking": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ./hooks/project_tracking_stop.py",
+        "timeout": 15
+      }
+    ]
+  }
+}

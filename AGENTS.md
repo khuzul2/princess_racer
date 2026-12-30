@@ -178,9 +178,20 @@ res://
 
 ---
 
-## 6. Multi-Agent Studio Hierarchy, Token Discipline & Human Taste Gates
+## 6. Project Tracking (mandatory)
+A task is not finished, paused or presented at a human gate until all of this is done:
 
-### 6.1 Model-Pinned Studio Roster (`/swarm` Orchestration) & Audit Routing
+1. Update `implementation-plan.md`: the status row and date in `"Current Verified State Snapshot"`, and the item's `[ ]` / `[~]` / `[x]` mark. Mark `[x]` only after the check ran and passed, and name the check.
+2. Keep resume notes (done, next step, open failures) in the plan itself, not only in your private `brain/` folder. Anything needed to resume must be inside the repository, or the plan must say where it is.
+3. Commit only the files of your task, with the plan update in the same commit. Unfinished work at a pause is committed with a `wip:` message. One task, one commit. Never wait to group several tasks.
+4. Run `git pull --ff-only`, then `git push`. If either fails, stop and tell the user. Never force-push.
+5. End your report with: the commit hash, whether it is pushed, and the plan lines you changed.
+
+---
+
+## 7. Multi-Agent Studio Hierarchy, Token Discipline & Human Taste Gates
+
+### 7.1 Model-Pinned Studio Roster (`/swarm` Orchestration) & Audit Routing
 * **Audit Model Rule (Applies to All Reviews & Audits):**
   * **Work built by Antigravity** is audited by **`Gemini Neon X-high`** (`Gemini Neon (XHigh)`).
   * **Work built by Claude** is audited by **`Claude Opus 5.6` at max effort**.
@@ -190,20 +201,20 @@ res://
 * **Sprint Technical Reviewer (`sprint-reviewer` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Audits every completed Sprint diff against `AGENTS.md` and `architecture.md` invariants (static typing, `Skin.duplicate()`, Forward+ stencil transparent pass, 99-bone freeze, `< 16.6 ms` 8-racer budget) before a Sprint closes.
 * **Independent Milestone Auditor (`milestone-auditor` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Invoked **strictly once at the end of each Milestone** in cold context to re-run all validators, verify every Exit Criterion, inspect rendered contact sheets against `docs/reference_art/`, and issue an independent `APPROVED | REJECTED` verdict.
 
-### 6.2 Token-Cost Guardrails
+### 7.2 Token-Cost Guardrails
 1. **Director Context Slicing:** Only the Director (and the Milestone-end Auditor) inspects `docs/reference_art/*.jpg` (~2–3 MB each). Workhorses receive concise `< 80-line` text briefs with exact file targets, uniform names, and numeric budgets.
 2. **Archive Exclusion:** `_archive_v1/` is strictly historical; no agent may read files inside `_archive_v1/`.
 3. **Compact Handoffs:** Workhorses and reviewers must report in `< 40 lines` (files touched, key metrics, validator exit codes, actionable blockers) rather than pasting raw terminal logs.
 4. **On-Demand Swarm Lifecycle:** Spawn only the workers needed for the active wave; keep idle workers asleep (`waiting` on the board = zero token cost) and wake `milestone-auditor` (`Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work) solely at Milestone completion.
 
-### 6.3 Mandatory Pre-Implementation Visual Alternatives & Human Taste Gates
+### 7.3 Mandatory Pre-Implementation Visual Alternatives & Human Taste Gates
 1. **Standing Visual-First Rule (Every Visual Feature or Change):**
    * **Research First:** Always research authentic Anime / 3D cel-shaded visual styles, topology conventions, and art direction before proposing visual designs or fixes.
    * **Propose & Render Alternatives Before Building:** Never jump straight to implementing a single unreviewed visual choice. For **every** task that affects visuals, generate reference sheets and rendered visual alternatives (`image-generator` / Nano-Banana concept boards and/or prototype engine renders) during planning so the human can pick options and give art-direction feedback **before** workhorses execute implementation.
    * **Verify Visually After Building:** Always render multi-angle / close-up contact sheets of every completed visual change so visual parity against the approved reference is proven.
 2. **Milestone Human Taste & Asset Review Gates:** Autonomous execution MUST pause and present rendered multi-angle contact sheets to the user for interactive taste & art-direction review at:
    * **Taste Gate 0 (`Milestone 0` — Base Princess Rig, Proportions & UV Masks):** Present orthographic/3-quarter turnaround renders of `base_princess.glb` across neutral proportions, morph extremes, and cel-shaded Face SDF light sweeps. **Do not freeze the 99-bone Master Skeleton until the human approves the base princess look.**
-   * **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after sprint review and Milestone 1 audit (per §6.1 audit model rules).
+   * **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after sprint review and Milestone 1 audit (per §7.1 audit model rules).
    * **Taste Gate 2 (`Milestone 9` — Sky-Wing Division Flying Mounts):** Present multi-angle `60 FPS` `.mp4` videos and contact sheets of `mount_winged_base.glb` across the core Flying Trio (**Pegasus, Griffin, Wyvern**) and higher-tier **Dragon** showing full wingspan power-downstroke / flexed-wrist recovery upstroke, primary feather flex, wall-clearance inside-wing tuck, high-speed dive fold, and backlit wing membrane/pinion shading before Sky-Cup track integration.
 3. **Hard Per-Asset 3-Gate Video Pipeline Lock (`Gate A: References` → `Gate B: 3D Model Videos` → `Gate C: Animation Videos`):**
    * Autonomous multi-step execution from concept straight to finished animated `.glb` without intermediate human approval is **FORBIDDEN**. Agents MUST pause for human approval at **Gate A** (all found & Nano-Banana-generated anatomy + movement reference sheets), **Gate B** (multi-angle `60 FPS` `.mp4` 3D model turntable & close-up videos, after `asset-step-auditor` approval and BEFORE any animation work), and **Gate C** (multi-angle `60 FPS` `.mp4` animation videos for every clip on every model, after kinematic forward-gait validation + `asset-step-auditor` video approval).
