@@ -507,6 +507,7 @@ func _gate_lance_blows() -> void:
 func _check_blows(weapon: StringName, blows: Array, distances_m: Array) -> void:
 	_cc.equip_weapon(weapon)
 	var farthest_m: float = 0.0
+	var damages: Dictionary = {}
 	for from_m: float in distances_m:
 		for row: Array in blows:
 			var blow: Blow = await _strike(row[1] as StringName, int(row[2]), from_m)
@@ -514,7 +515,13 @@ func _check_blows(weapon: StringName, blows: Array, distances_m: Array) -> void:
 			if blow != null:
 				farthest_m = maxf(farthest_m, _get_weapon_gap_m(blow))
 				faults = _find_faults(blow, from_m, float(row[3]), bool(row[4]))
+				(damages.get_or_add(row[0], []) as Array).append(_read_damage())
 			_assert(faults.is_empty(), "%s, %s from %.1f m: %s" % [weapon, row[0], from_m, "; ".join(faults)])
+	# Up close there is no run-up. From afar a charged blow gains the most from it.
+	for row: Array in blows:
+		var points: Array = damages.get(row[0], [0]) as Array
+		var gain: float = float(points[points.size() - 1]) / maxf(1.0, float(points[0]))
+		_assert(gain > (1.6 if int(row[2]) > 2 else 1.2), "%s, %s: a long run-up makes the blow harder (damage %s)" % [weapon, row[0], str(points)])
 	print("  %s: %d blows, the weapon stops at most %.2f m from the middle of the target" % [weapon, blows.size() * distances_m.size(), farthest_m])
 
 
@@ -544,6 +551,12 @@ func _find_faults(blow: Blow, from_m: float, standoff_m: float, has_arc: bool) -
 	if _cc.get_melee_feedback().is_showing():
 		faults.append("the effects don't end")
 	return faults
+
+
+## The number in the message of the last hit, such as "ROYAL CRESCENT! 53 DMG".
+func _read_damage() -> int:
+	var words: PackedStringArray = _hits[_hits.size() - 1].split(" ") if not _hits.is_empty() else PackedStringArray()
+	return int(words[words.size() - 2]) if words.size() >= 2 else 0
 
 
 ## Distance between the striking part of the weapon and the middle line of the dummy.

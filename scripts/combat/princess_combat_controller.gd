@@ -41,6 +41,12 @@ const LANCE_STANDOFF_M: float = 3.22
 const LANCE_SWEEP_STANDOFF_M: float = 2.35
 const LANCE_STEP_BACK_M: float = 1.10
 const LUNGE_SPEED_MPS: float = 13.0
+
+## The further she comes from, the harder the blow. She stands still when the weapon lands, so the damage takes the
+## speed of her run-up instead: all of it for a charged blow, a third for a quick one.
+const LANCE_RUN_UP_END_M: float = 2.15
+const RUN_UP_SEC: float = 0.18
+const QUICK_RUN_UP_SHARE: float = 0.35
 const MELEE_RELEASE_GLOW_FADE_SEC: float = 0.15
 
 signal weapon_changed(weapon_id: StringName, display_name: String)
@@ -86,6 +92,7 @@ var _sec_charging_entered: bool = false
 var _active_charge_tier_announced: int = 0
 var _pending_melee_charge_tier: int = 0
 var _pending_melee_is_secondary: bool = false
+var _melee_run_up_mps: float = 0.0
 var _couched_lance_charge_sec: float = 0.0
 var _queued_melee_valid: bool = false
 var _queued_melee_is_lance: bool = false
@@ -750,6 +757,7 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 
 
 func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, is_lance: bool, charge_tier: int) -> void:
+	_melee_run_up_mps = 0.0
 	if is_currently_mounted() or explorer_ref == null or not is_instance_valid(explorer_ref):
 		return
 	var lock_mode: int = get_melee_lock_mode()
@@ -772,6 +780,8 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 			var standoff_m: float = SWORD_STANDOFF_M
 			if is_lance:
 				standoff_m = LANCE_SWEEP_STANDOFF_M if LanceAttackPose.is_sweep(ac.get_active_melee_clip()) else LANCE_STANDOFF_M
+			var run_up_m: float = maxf(0.0, dist_t - (LANCE_RUN_UP_END_M if is_lance else SWORD_STANDOFF_M))
+			_melee_run_up_mps = minf(run_up_m / RUN_UP_SEC, LUNGE_SPEED_MPS) * (1.0 if charge_tier >= 1 else QUICK_RUN_UP_SHARE)
 			var gap_m: float = dist_t - standoff_m
 			var max_lunge_m: float = 3.4 + float(charge_tier) * 0.85
 			var step_m: float = clampf(gap_m, -LANCE_STEP_BACK_M if is_lance else 0.0, max_lunge_m)
@@ -797,6 +807,7 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 			cam_f = cam_f.normalized()
 			if charge_tier >= 1:
 				var lunge_spd: float = 10.5 if (is_lance and charge_tier >= 2) else 6.8
+				_melee_run_up_mps = lunge_spd
 				explorer_ref.apply_combat_lunge(cam_f, lunge_spd, 0.18)
 			else:
 				explorer_ref.global_rotation.y = atan2(-cam_f.x, -cam_f.z)
@@ -1113,7 +1124,7 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 	var charge_mult: float = 2.40 if c_tier >= 2 else (1.60 if c_tier == 1 else 1.0)
 	var reach_m: float = get_melee_reach_m(is_lance, is_sec, is_heavy, c_tier)
 	var base_dmg: float = (28.0 if is_sec else 22.0) if is_lance else (32.0 if is_sec else 22.0)
-	var spd_mps: float = get_carrier_speed_mps()
+	var spd_mps: float = maxf(get_carrier_speed_mps(), _melee_run_up_mps)
 	var spd_mult: float = 1.0 + clampf(spd_mps / 14.0, 0.0, 1.35)
 	var final_dmg: float = roundf(base_dmg * charge_mult * spd_mult)
 
