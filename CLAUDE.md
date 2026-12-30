@@ -17,6 +17,7 @@ These rules cover who does what and how the work moves. For how to build the gam
 - Modeling and graphics go to Opus at max effort even when the task is otherwise routine.
 - Neon must not be the only judge of Neon's work. Claude reads every Neon diff and runs the checks itself.
 - The human approval gates in `AGENTS.md` stay with the owner. No review or audit replaces them.
+- Show the owner pictures and videos directly in the conversation, never as links or file paths.
 
 ## Handing a task to Neon
 
