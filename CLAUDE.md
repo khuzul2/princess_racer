@@ -24,15 +24,15 @@ Neon runs on the owner's PC, in Claude's own copy of the game, `C:\dev\princess_
 
 1. **Prepare the copy once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet.
 2. **Start clean.** Create a `claude/<topic>` branch from `origin/main`. Run one building task at a time in the copy.
-3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour, the limits and the checks to run. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
+3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Say that Neon may use its file tools only and must not call the shell: `agy` denies the shell in such runs, and the run then ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
 4. **Run it.** `agy -p "<brief>" --model <name from agy models> --effort <level> --mode accept-edits --output-format json --print-timeout 15m`, with standard input closed. Reviews use `--mode plan`.
-5. **Read the error output.** A run that was refused a permission still exits with 0 and names the refusal only there. Never use `--dangerously-skip-permissions`.
+5. **Look for a result.** A failed or refused run still reports success and exits with 0. Judge it by its answer and its diff, and read the error output for refused permissions. An empty answer or diff is a failure. Never use `--dangerously-skip-permissions`.
 6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Send faults back once or twice. After two failed attempts, Claude finishes the task.
 7. **Commit and push.** Only Claude does this, by naming the repository address in the `git push` command, and only to the `claude/<topic>` branch.
 
 ## Balancing the two subscriptions
 
-Read what is left before each task: `agy usage --json` for Gemini. Use Claude's own figures where they can be read, or the last ones the owner gave.
+Read what is left before each task: `agy usage --json` for Gemini. Claude's own limits cannot be read by a command, so use the last figures the owner gave.
 
 Compare the share of the weekly limit that is left with the share of the week that is left. The subscription that is further ahead takes the next task that either could do.
 
@@ -42,7 +42,7 @@ Compare the share of the weekly limit that is left with the share of the week th
 - **Both low:** stop at a safe point, push, and tell the owner when the limits reset.
 - **Never spend paid extra credits** on either side unless the owner asks for it.
 
-Keep Claude's share small: let Neon read the large files and run the long loops, and read its diff and report instead of the whole files.
+Keep Claude's share small: let Neon read the large files, and read its diff and report instead of the whole files.
 
 ## Where Claude works
 
