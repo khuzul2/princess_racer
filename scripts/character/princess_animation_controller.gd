@@ -308,6 +308,23 @@ func get_melee_contact_fraction(clip_name: StringName) -> float:
 	return float(MELEE_CONTACT_FRACTIONS.get(clip_name, 0.36))
 
 
+## Clip of the swing that is running now. Empty without one, and while it is still being charged.
+func get_active_melee_clip() -> StringName:
+	if _melee_charge_active:
+		return &""
+	if is_mounted_mode:
+		return _mounted_clip if not _mounted_looping else &""
+	return _state_clip if _base_state == BaseState.MELEE_ACTION else &""
+
+
+## How far that swing has run, from 0 to 1.
+func get_active_melee_fraction() -> float:
+	var clip: StringName = get_active_melee_clip()
+	if clip.is_empty():
+		return 0.0
+	return clampf((_mounted_time_sec if is_mounted_mode else _state_time_sec) / maxf(0.01, get_clip_length(clip)), 0.0, 1.0)
+
+
 func can_start_melee_attack() -> bool:
 	if is_dodge_rolling():
 		return false

@@ -117,7 +117,8 @@ func receive_weapon_strike(
 	push_dir_ws: Vector3,
 	damage: float,
 	impact_speed_mps: float,
-	weapon_label: String
+	weapon_label: String,
+	with_puff: bool = true
 ) -> void:
 	var tilt_speed: float = clampf(3.3 + (damage - 22.0) * 0.215, 2.8, 15.0)
 	var lever: Vector3 = hit_pos_ws - global_position
@@ -130,7 +131,7 @@ func receive_weapon_strike(
 	var twist_speed: float = clampf(lever.cross(flat_push).y * tilt_speed * 2.0, -6.0, 6.0)
 	_hit_cooldown = 0.35
 	_add_strike_impulse(push_dir_ws, tilt_speed, twist_speed)
-	if _hit_sparks != null:
+	if with_puff and _hit_sparks != null:
 		_hit_sparks.global_position = hit_pos_ws
 		_hit_sparks.restart()
 		_hit_sparks.emitting = true

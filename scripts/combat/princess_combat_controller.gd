@@ -65,7 +65,7 @@ var _couched_hit_cooldown: float = 0.0
 var _hitstop_timer: float = 0.0
 var _hitstop_anim_controller: PrincessAnimationController = null
 var _hitstop_held_targets: Dictionary = {}
-var _slash_vfx_nodes: Array[Dictionary] = []
+var _melee_feedback: MeleeFeedback3D = null
 
 # Hold-to-Charge Melee State (Sword & Lance — Primary LMB & Secondary RMB)
 var _prim_down: bool = false
@@ -120,6 +120,10 @@ func _ready() -> void:
 	RoyalInputBindings.ensure_registered()
 	_setup_arc_preview_nodes()
 	_setup_procedural_charge_chimes()
+	_melee_feedback = MeleeFeedback3D.new()
+	_melee_feedback.name = "MeleeFeedback"
+	_melee_feedback.setup(self)
+	add_child(_melee_feedback)
 
 
 func _exit_tree() -> void:
@@ -167,6 +171,28 @@ func get_active_anim_controller() -> PrincessAnimationController:
 
 func is_currently_mounted() -> bool:
 	return active_racer_ref != null and is_instance_valid(active_racer_ref) and active_racer_ref.is_player_controlled
+
+
+## True while attacker and target stand still after a blow.
+func is_hit_frozen() -> bool:
+	return _hitstop_timer > 0.0
+
+
+## The full-charge attacks that hit all around her.
+func is_whirl_attack(charge_tier: int, is_secondary: bool) -> bool:
+	var is_lance: bool = active_weapon_id == &"wooden_lance"
+	return charge_tier >= 2 and ((not is_lance and not is_secondary) or (is_lance and is_secondary and not is_currently_mounted()))
+
+
+func get_melee_reach_m(is_lance: bool, is_secondary: bool, is_heavy: bool, charge_tier: int) -> float:
+	var base_reach: float = 3.20 if is_lance else 2.25
+	if is_currently_mounted():
+		base_reach += 1.65  # Generous aerial & cavalry blade/lance sweep clearance for soaring Sky-Target Drones!
+	return base_reach + (1.75 if (is_lance and not is_secondary and charge_tier >= 2) else (0.95 if charge_tier >= 2 else (0.45 if (is_heavy or charge_tier == 1) else 0.0)))
+
+
+func get_melee_feedback() -> MeleeFeedback3D:
+	return _melee_feedback
 
 
 func get_carrier_world_position() -> Vector3:
@@ -325,7 +351,6 @@ func _reset_all_charge_and_bow_states() -> void:
 
 
 func _process(delta: float) -> void:
-	_step_slash_ribbons(delta)
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
 		if _hitstop_timer <= 0.0:
@@ -1058,10 +1083,7 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 
 	var is_lance: bool = String(clip_name).contains("lance")
 	var charge_mult: float = 2.40 if c_tier >= 2 else (1.60 if c_tier == 1 else 1.0)
-	var base_reach: float = 3.20 if is_lance else 2.25
-	if is_currently_mounted():
-		base_reach += 1.65  # Generous aerial & cavalry blade/lance sweep clearance for soaring Sky-Target Drones!
-	var reach_m: float = base_reach + (1.75 if (is_lance and not is_sec and c_tier >= 2) else (0.95 if c_tier >= 2 else (0.45 if (is_heavy or c_tier == 1) else 0.0)))
+	var reach_m: float = get_melee_reach_m(is_lance, is_sec, is_heavy, c_tier)
 	var base_dmg: float = (28.0 if is_sec else 22.0) if is_lance else (32.0 if is_sec else 22.0)
 	var spd_mps: float = get_carrier_speed_mps()
 	var spd_mult: float = 1.0 + clampf(spd_mps / 14.0, 0.0, 1.35)
@@ -1079,10 +1101,9 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 	elif clip_name == &"anim_mount_sword_sweep_L" or clip_name == &"anim_sky_mount_sword_strike_L":
 		strike_dir = (-right_ws * 0.72 + fwd_ws * 0.68).normalized()
 
-	var is_wide_360: bool = (c_tier >= 2 and ((not is_lance and not is_sec) or (is_lance and is_sec and not is_currently_mounted())))
+	var is_wide_360: bool = is_whirl_attack(c_tier, is_sec)
 	var cone_min_dot: float = -1.0 if is_wide_360 else (-0.15 if (c_tier >= 1 or is_currently_mounted()) else 0.08)
 
-	_spawn_anime_slash_arc_vfx(origin_ws + strike_dir * 0.58, strike_dir, clip_name, is_lance and not is_wide_360, c_tier, is_wide_360)
 	_evaluate_melee_cone_hits(origin_ws, strike_dir, reach_m, cone_min_dot, final_dmg, spd_mps, String(clip_name), is_heavy or c_tier >= 1, c_tier, is_sec)
 
 
@@ -1100,7 +1121,7 @@ func _poll_couched_lance_charge_impact(charge_tier: int = 0) -> void:
 	var reach_c: float = 3.65 if charge_tier >= 2 else 2.85
 	if _evaluate_melee_cone_hits(tip_probe_ws - fwd_ws * 1.0, fwd_ws, reach_c, -0.05, joust_dmg, spd_mps, "couched_joust", true, charge_tier, true):
 		_couched_hit_cooldown = 0.44
-		_spawn_anime_slash_arc_vfx(tip_probe_ws, fwd_ws, &"anim_mount_lance_couched_charge", true, maxi(1, charge_tier), false)
+		_melee_feedback.flash_thrust(maxi(1, charge_tier))
 
 
 func _evaluate_melee_cone_hits(
@@ -1118,6 +1139,8 @@ func _evaluate_melee_cone_hits(
 	if not is_inside_tree() or get_tree() == null:
 		return false
 	var hit_targets: Array[Node3D] = []
+	var first_contact_ws: Vector3 = origin_ws
+	var first_push_ws: Vector3 = strike_dir_ws
 	var candidates: Array[Node3D] = _gather_combat_targets()
 	for tgt: Node3D in candidates:
 		var tp: Vector3 = _get_target_aim_point(tgt)
@@ -1130,6 +1153,13 @@ func _evaluate_melee_cone_hits(
 			continue
 		hit_targets.append(tgt)
 		var push_d: Vector3 = delta_v.normalized() if dist > 0.05 else strike_dir_ws
+		var contact_ws: Vector3 = tp
+		if _melee_feedback != null:
+			contact_ws = _melee_feedback.predict_contact_ws(tgt, tp)
+			push_d = _melee_feedback.get_push_dir_ws(push_d, StringName(tag))
+		if hit_targets.size() == 1:
+			first_contact_ws = contact_ws
+			first_push_ws = push_d
 		var kmh: int = int(roundf(spd_mps * 3.6))
 		var head_txt: String = "%d DMG" % int(damage_val)
 		var sub_txt: String = "WOODEN SWORD"
@@ -1153,10 +1183,10 @@ func _evaluate_melee_cone_hits(
 				head_txt = "HEAVY STRIKE! %d DMG" % int(damage_val)
 
 		if tgt.has_method("is_aerial_target") and tgt.has_method("receive_weapon_strike"):
-			tgt.call("receive_weapon_strike", tp, push_d, damage_val, maxf(10.0, spd_mps + float(charge_tier) * 6.0), sub_txt)
+			tgt.call("receive_weapon_strike", contact_ws, push_d, damage_val, maxf(10.0, spd_mps + float(charge_tier) * 6.0), sub_txt, false)
 			head_txt = "AIR " + head_txt
 		elif tgt is TrainingDummyTarget3D:
-			(tgt as TrainingDummyTarget3D).receive_weapon_strike(tp, push_d, damage_val, maxf(5.0, spd_mps + float(charge_tier) * 5.0), sub_txt)
+			(tgt as TrainingDummyTarget3D).receive_weapon_strike(contact_ws, push_d, damage_val, maxf(5.0, spd_mps + float(charge_tier) * 5.0), sub_txt, false)
 		elif tgt is ArcheryBullseyeTarget3D:
 			(tgt as ArcheryBullseyeTarget3D).register_arrow_hit(tp, push_d, damage_val)
 		combat_hit_scored.emit(tp, head_txt, sub_txt, is_crit or charge_tier >= 1 or tag == "couched_joust")
@@ -1164,7 +1194,9 @@ func _evaluate_melee_cone_hits(
 	if not hit_targets.is_empty():
 		var hitstop_dur: float = 0.075 if charge_tier >= 2 else (0.056 if charge_tier == 1 else 0.040)
 		_begin_hitstop(hitstop_dur, hit_targets)
-		melee_impact_landed.emit(_get_target_aim_point(hit_targets[0]), strike_dir_ws, charge_tier, is_crit, hit_targets.size())
+		if _melee_feedback != null:
+			_melee_feedback.report_blow(hit_targets, first_contact_ws, strike_dir_ws, charge_tier, is_crit, StringName(tag))
+		melee_impact_landed.emit(first_contact_ws, first_push_ws, charge_tier, is_crit, hit_targets.size())
 	return not hit_targets.is_empty()
 
 
@@ -1463,98 +1495,6 @@ func _update_option_a3_trajectory_arc(p: PrincessCharacter, charge_tier: int, is
 	_arc_ring_mi.scale = Vector3.ONE * clampf(dist_t * 0.055, 0.90, 2.4)
 	_arc_ring_mat.albedo_color = col_core
 	_arc_ring_mi.visible = true
-
-
-func _spawn_anime_slash_arc_vfx(center_ws: Vector3, dir_ws: Vector3, clip_name: StringName, is_thrust: bool, charge_tier: int = 0, is_wide_360: bool = false) -> void:
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.top_level = true
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(1.0, 0.94, 0.76, 0.96)
-	mi.material_override = mat
-
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var scale_tier: float = 1.65 if charge_tier >= 2 else (1.28 if charge_tier == 1 else 1.0)
-	var rim_c: Color = Color(1.0, 0.64, 0.74, 0.96) if charge_tier >= 2 else Color(1.0, 0.94, 0.66, 0.92)
-	var inner_c: Color = Color(0.96, 0.80, 0.34, 0.24) if charge_tier >= 2 else Color(0.90, 0.22, 0.38, 0.14)
-	if is_thrust:
-		var segs: int = 14
-		var len_t: float = 1.75 * scale_tier
-		for i: int in range(segs):
-			var a0: float = TAU * float(i) / float(segs)
-			var a1: float = TAU * float(i + 1) / float(segs)
-			var r_b: float = 0.24 * scale_tier
-			var p_tip: Vector3 = Vector3(0.0, 0.0, -len_t * 0.68)
-			var b0: Vector3 = Vector3(cos(a0) * r_b, sin(a0) * r_b, len_t * 0.32)
-			var b1: Vector3 = Vector3(cos(a1) * r_b, sin(a1) * r_b, len_t * 0.32)
-			st.set_color(rim_c); st.add_vertex(p_tip)
-			st.set_color(inner_c); st.add_vertex(b0)
-			st.set_color(inner_c); st.add_vertex(b1)
-	else:
-		var arc_segs: int = 24 if is_wide_360 else 16
-		var r_outer: float = 1.08 * scale_tier
-		var half_span: float = 2.65 if is_wide_360 else 1.24
-		for i: int in range(arc_segs):
-			var u0: float = float(i) / float(arc_segs)
-			var u1: float = float(i + 1) / float(arc_segs)
-			var ang0: float = lerpf(-half_span, half_span, u0)
-			var ang1: float = lerpf(-half_span, half_span, u1)
-			var w0: float = 0.32 * scale_tier * sin(u0 * PI)
-			var w1: float = 0.32 * scale_tier * sin(u1 * PI)
-			var o0: Vector3 = Vector3(sin(ang0) * r_outer, 0.0, -cos(ang0) * r_outer)
-			var o1: Vector3 = Vector3(sin(ang1) * r_outer, 0.0, -cos(ang1) * r_outer)
-			var i0: Vector3 = Vector3(sin(ang0) * (r_outer - w0), 0.0, -cos(ang0) * (r_outer - w0))
-			var i1: Vector3 = Vector3(sin(ang1) * (r_outer - w1), 0.0, -cos(ang1) * (r_outer - w1))
-			var c_out0: Color = Color(rim_c.r, rim_c.g, rim_c.b, rim_c.a * sin(u0 * PI))
-			var c_out1: Color = Color(rim_c.r, rim_c.g, rim_c.b, rim_c.a * sin(u1 * PI))
-			var c_in0: Color = Color(inner_c.r, inner_c.g, inner_c.b, inner_c.a * sin(u0 * PI))
-			var c_in1: Color = Color(inner_c.r, inner_c.g, inner_c.b, inner_c.a * sin(u1 * PI))
-			st.set_color(c_in0); st.add_vertex(i0)
-			st.set_color(c_out0); st.add_vertex(o0)
-			st.set_color(c_out1); st.add_vertex(o1)
-			st.set_color(c_in0); st.add_vertex(i0)
-			st.set_color(c_out1); st.add_vertex(o1)
-			st.set_color(c_in1); st.add_vertex(i1)
-
-	mi.mesh = st.commit()
-	add_child(mi)
-	var up_v: Vector3 = Vector3.UP
-	var s_str: String = String(clip_name)
-	if not is_wide_360:
-		if s_str.contains("slash_1"):
-			up_v = Vector3(-0.62, 0.78, 0.0).normalized()
-		elif s_str.contains("slash_2"):
-			up_v = Vector3(0.62, 0.78, 0.0).normalized()
-		elif s_str.contains("slash_3"):
-			up_v = Vector3(-0.82, 0.56, 0.0).normalized()
-	mi.look_at_from_position(center_ws, center_ws + dir_ws, up_v)
-	_slash_vfx_nodes.append({"node": mi, "mat": mat, "t": 0.0, "dur": 0.30 if charge_tier >= 2 else 0.22})
-
-
-func _step_slash_ribbons(delta: float) -> void:
-	var idx: int = _slash_vfx_nodes.size() - 1
-	while idx >= 0:
-		var d: Dictionary = _slash_vfx_nodes[idx]
-		var t: float = float(d["t"]) + delta
-		var dur: float = float(d["dur"])
-		var mi: MeshInstance3D = d["node"] as MeshInstance3D
-		var mat: StandardMaterial3D = d["mat"] as StandardMaterial3D
-		if t >= dur or mi == null or not is_instance_valid(mi):
-			if mi != null and is_instance_valid(mi):
-				mi.mesh = null
-				mi.queue_free()
-			_slash_vfx_nodes.remove_at(idx)
-		else:
-			d["t"] = t
-			var u: float = t / dur
-			mat.albedo_color.a = (1.0 - u) * (1.0 - u)
-			mi.scale = Vector3.ONE * lerpf(0.92, 1.22, u)
-		idx -= 1
 
 
 func _update_armory_rack_sensor() -> void:
