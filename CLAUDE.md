@@ -26,13 +26,26 @@ Neon runs on the owner's PC, in the workshop of the topic (see "Where Claude wor
 
 1. **Prepare the workshop once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet. Never put that file in the real folder.
 2. **Start clean.** Create a `claude/<topic>` branch from the newest `main` of the real folder. Run one building task at a time in a workshop.
-3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "You have no command shell in this run, and a shell call would end it. Use only your file tools to list folders, search text, read files and edit files." Without it, Neon calls the shell, `agy` denies that, and the run ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
+3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "Do not commit, pull or push, even if a hook asks for it. Never open anything under .git or .godot, or outside this folder." Such a read is refused and ends the run without a result, and nothing technical stops a local commit. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
 4. **Run it**, with standard input closed. The effort is part of the model name.
    - Build: `agy --model gemini-4-neon-medium --mode accept-edits --output-format json --print-timeout 15m -p $prompt`
    - Review: `agy --model gemini-4-neon-xhigh --mode plan --output-format json --print-timeout 15m -p $prompt`
+   - Modeling needs more than 15 minutes: raise `--print-timeout`, or continue the conversation.
 5. **Look for a result.** A failed or refused run still reports success and exits with 0. Judge it by its answer and its diff, and read the error output for refused permissions. An empty answer or diff is a failure. Never use `--dangerously-skip-permissions`.
 6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Verify each finding in the code: Neon calls everything certain, and its line numbers can be off. Send faults back once or twice. After two failed attempts, Claude finishes the task.
 7. **Commit it and bring it over.** Only Claude commits. Then bring the branch to the real folder, as described under "Where Claude works".
+
+### What Neon can run itself
+
+- **Build runs** (`--mode accept-edits`) have a command shell in a sandbox, with the owner's own Antigravity settings. Do not change those settings. The sandbox blocks web requests, and reading and writing outside the workshop. Only programs in `C:\Program Files` can be used from there.
+- **Review runs** (`--mode plan`) are not tested with a shell, so run the checks yourself and put their results into the brief. Add to the brief: "You have no command shell in this run, and a shell call would end it. Use only your file tools."
+- **Blender**, with the script and its results in a folder of the workshop:
+  `& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --python-exit-code 1 --python .\<folder>\script.py -- "$PWD\<folder>"`
+- **Godot** lies in the owner's user folder, which the sandbox cannot read. Copy `C:\Users\aless\bin\godot47` once to `.agy_tools\godot47` in the workshop, and list `.agy_tools/` in `.git\info\exclude`. Start it like this, in one command, which also keeps the owner's savegame out of reach:
+  `$u="$PWD\.agy_tools\user"; $env:APPDATA=$u; $env:LOCALAPPDATA=$u; $env:TEMP=$u; $env:TMP=$u; & .\.agy_tools\godot47\Godot_v4.7-stable_win64_console.exe --headless --path . --script res://tools/<name>.gd`
+  The mount audit needs `-- --v6-strict` at the end, or it skips G18 to G22. `headless_m2_verify` needs `--fixed-fps 60` before `--script`.
+- **After an import** Git shows several hundred changed `.import` files, only because of line endings. Restore them before you read the diff.
+- Claude still runs the checks itself before it accepts the work.
 
 ## Balancing the two subscriptions
 
@@ -80,10 +93,11 @@ Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished wo
 
 ## Files that need care
 
-- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same commit as the work.
+- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same commit as the work. Keep it under 25 KB: when a milestone or sprint is finished, move its details to `docs/milestones_archive.md`.
 - **Design and rules:** `AGENTS.md`, `.agents/`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/` change only when the owner asked for what the change says.
 - **Binary files** (`.glb`, `.blend`, `.vrm`, `.png`): Git cannot merge them. Only one task at a time may touch a given file.
-- **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `assets/mounts/rider_envelopes/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
+- **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
+- **Rider envelopes** (`assets/mounts/rider_envelopes/`, about 80 MB) are generated and not in Git. A fresh clone has none, and a folder that still had them from Git loses them when it takes the commit that removed them. If that merge stops because of these files, run `git checkout -- assets/mounts/rider_envelopes` and merge again. Without them the Blender mount builder and the mount audit only warn and skip the clearance to the rider. Create them after the first import, after that merge, and again after a mount's `.glb` changes: `godot --headless --script res://tools/export_rider_envelopes.gd` (one mount: `-- --mount=mount_pony`).
 - **`project.godot` and `export_presets.cfg`:** only a line that the task needs.
 
 The largest scripts, such as `character_creator.gd`, `princess_character.gd`, `mount_character.gd` and `anime_toon_uber.gdshader`, are changed by many tasks. Prefer a new file with a small hook over edits spread through them, and never reformat them.
@@ -98,11 +112,13 @@ godot --headless --quit
 godot --headless --script res://tools/<name>.gd
 ```
 
+`python tools/run_checks.py --scope all` runs all checks and prints one line for each. `--scope fast`, `character`, `mounts`, `world` or `shaders` runs a part, `--only <name>` a single one. The full output is in `test_output/check_logs/`. Prefer it to single calls: it runs the mount audit in strict mode and the wardrobe check at a fixed frame rate, and it notices errors that Godot reports with exit code 0.
+
 The first import of a fresh clone can crash inside Godot (signal 11). Run it again, and check that it exits with 0 before running anything else.
 
 The validators are `headless_*.gd` and `verify_shaders.gd` in `tools/`. Some can already fail on `main`. Run them on `main` first and compare, so that an existing failure is not blamed on the change or hidden by it.
 
-Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The human approval gates in `AGENTS.md` apply to Claude's work too.
+Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The owner's approval gates (`docs/QUALITY_GATES.md`) apply to Claude's work too.
 
 Say in the commit message which checks ran and which could not.
 For work built by Neon, also name the model and the result of the review.
