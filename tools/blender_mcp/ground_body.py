@@ -1,6 +1,6 @@
 """Bodies of the ground mounts horse, unicorn and kirin.
 
-The skin comes from the shared template in `ground_template.py`; eyes and horn are kept from the old models. Joints
+The skin comes from the shared template in `ground_template.py`; the horn of the unicorn is kept from the old model. Joints
 and weights come from `ground_rig.py`, texture coordinates from `ground_coat.py`. Used by `build_ground_mounts.py`.
 Coordinates are Blender's: +Y forward, +Z up, right side +X.
 """
@@ -163,6 +163,9 @@ def add_template(shape, t, paper):
         return right, left, [(a + i, a + len(faces) + i) for i in range(len(faces))]
 
     right, left, shape.twins = halves(t.co, paper.faces, skin, t.tag, paper.pixel(np.array(paper.co)))
+    for pair in shape.twins:  # no drawn outline around eyeballs and nostrils
+        for i in pair:
+            shape.alpha[i] = [0.0 if shape.part[v] in ("lid", "pit") else 0.85 for v in shape.faces[i]]
     feet = {}
     for (side, lf), (_, pf) in zip(t.hooves, paper.hooves):
         r, l, pairs = halves(lf.co, pf.faces, horn)
@@ -186,12 +189,13 @@ def rebuild(arm, obj, mount_id, masks=None):
     accents = [i for i in shape.of("mat_mount_accents") if mount_id != "mount_unicorn" or min(shape.co[v][2] for v in shape.faces[i]) < 0.5]
     shape.drop(shape.of("mat_mount_body") + accents)
     right, left, feet = add_template(shape, t, paper)
+    uv, zones = ground_coat.layout(paper)
+    ground_coat.skin_uv(shape, uv)  # before any face is dropped: `twins` counts faces
     if mount_id == "mount_kirin":
         new_antlers(shape, t.head)
     if mount_id == "mount_unicorn":
         move_horn(shape, t.head)
-    place_eyes(shape, arm, t)
-    thin_eyes(shape)
+    new_eyes(shape, arm, t)
     rig = ground_rig.Rig(arm, t)
     rig.place_bones(arm)
     skin = sorted(shape.part)
@@ -203,14 +207,14 @@ def rebuild(arm, obj, mount_id, masks=None):
             w = {"Jaw": 0.35 + 0.65 * x, "Head": 0.65 - 0.65 * x}
         elif part in ("ear_R", "ear_L"):
             w = {"Ear_" + s: 1.0}
+        elif part in ("lid", "pit"):
+            w = {"Head": 1.0}
         elif part in ("leg_f", "leg_r") and q[2] < (1.04 * feet["front" if part == "leg_f" else "rear"]):
             w = {("Front" if part == "leg_f" else "Rear") + "Foot_" + s: 1.0}
         shape.w[v] = w
     pattern_uv(shape)
-    uv, part = ground_coat.layout(paper)
-    ground_coat.skin_uv(shape, uv)
     if masks:
-        ground_coat.paint(mount_id, t, paper, uv, part, os.path.join(masks, f"{mount_id}_body_mask.png"), os.path.join(masks, f"{mount_id}_ilm_rgba.png"))
+        ground_coat.paint(mount_id, t, paper, uv, zones, os.path.join(masks, f"{mount_id}_body_mask.png"), os.path.join(masks, f"{mount_id}_ilm_rgba.png"))
     shape.smooth("mat_mount_body")
     shape.smooth("mat_mount_accents")
     shape.write(obj, arm)
@@ -231,50 +235,85 @@ def place_socket(name, q):
     o.matrix_world = m
 
 
-EYE_AT = (350.0, 291.5)  # sheet pixel of the pupil
-EYE_SCALE = {"mount_horse": 1.05, "mount_unicorn": 1.05, "mount_kirin": 1.05}
+def new_eyes(shape, arm, t):
+    """Eyes that sit in the sockets of the template, and every bone of the head at its new place.
 
+    The dark lid line runs from the skin into the eye. Its upper edge follows the bone EyelidUpper, which turns by 30
+    degrees for a blink, so that bone lies far enough behind the lid to carry it all the way down."""
+    head, ear, look = t.head, t.spec["ear"], t.head.look
+    k, n = PX * head.s, len(look["rim"])
+    white, iris, dark = (shape.index("mat_mount_" + m) for m in ("eye_sclera", "eye_iris", "eyelash"))
+    shape.drop(shape.of("mat_mount_eye_sclera") + shape.of("mat_mount_eye_iris") + shape.of("mat_mount_eyelash"))
+    out, up, back = head.gaze()
+    drop = max(y for _, y in look["lid"]) - min(y for _, y in look["lid"])
+    pivot = head.eye_at(0.0, 0.5 * sum(y for _, y in look["lid"][2:5]) / 3 + 1.0) - out * (drop / 0.5176 * 0.966) * k
 
-def place_eyes(shape, arm, t):
-    """Set the eyes on the new cheeks and move every bone of the head to its new place."""
-    skin, head, mount_id, ear = shape.of("mat_mount_body"), t.head, t.id, t.spec["ear"]
-    tree = BVHTree.FromPolygons([Vector(q) for q in shape.co], [shape.faces[i] for i in skin])
-    moved = {}
     for s, sgn in (("R", 1.0), ("L", -1.0)):
-        ids = sorted({v for name in ("mat_mount_eye_sclera", "mat_mount_eye_iris", "mat_mount_eyelash") for i in shape.of(name) for v in shape.faces[i] if shape.co[v][0] * sgn > 0})
-        iris = sorted({v for i in shape.of("mat_mount_eye_iris") for v in shape.faces[i] if shape.co[v][0] * sgn > 0})
-        scl = sorted({v for i in shape.of("mat_mount_eye_sclera") for v in shape.faces[i] if shape.co[v][0] * sgn > 0})
-        pts = np.array([shape.co[v] for v in iris])
-        c0 = pts.mean(0)
-        n0 = np.linalg.svd(pts - c0)[2][2]
-        n0 = n0 * math.copysign(1.0, n0[0] * sgn)
-        k = EYE_SCALE[mount_id] * head.s / 1.05
-        # skin around the pupil: average plane of a few rays
-        target = head.p(*EYE_AT)
-        hits = []
-        for dy, dz in ((0, 0), (0.026, 0), (-0.026, 0), (0, 0.014), (0, -0.014)):
-            h = tree.ray_cast(Vector((sgn * 1.0, target[1] + dy, target[2] + dz)), Vector((-sgn, 0, 0)))
-            hits.append((np.array(h[0][:]), np.array(h[1][:])))
-        n1 = sum(h[1] for h in hits)
-        n1 = n1 * math.copysign(1.0, n1[0] * sgn)
-        n1 = n1 / np.linalg.norm(n1) + np.array([0.0, 0.26, 0.06])
-        n1 /= np.linalg.norm(n1)
-        rot = np.array(Vector(n0).rotation_difference(Vector(n1)).to_matrix())
-        rim = min(float((shape.co[v] - c0) @ n0) for v in scl) * k  # back edge of the white
-        c1 = hits[0][0] + n1 * (-rim - 0.009)
-        for v in ids:
-            shape.co[v] = c1 + rot @ ((shape.co[v] - c0) * k)
-        idset = set(ids)
-        for i, f in enumerate(shape.faces):
-            if f[0] in idset and shape.nrm[i][0] is not None:
-                shape.nrm[i] = [rot @ n for n in shape.nrm[i]]
-        moved[s] = (c0, rot, k, c1)
+
+        def points(rows):
+            at = len(shape.co)
+            for q, w in rows:
+                shape.co.append(q * (sgn, 1, 1))
+                shape.w.append(w)
+            return list(range(at, at + len(rows)))
+
+        def add(faces, mat, uv=None, view=None):
+            """Faces turned so that they can be seen from outside, or away from the point `view`."""
+            def seen(f):
+                a, b, c = (shape.co[v] for v in f)
+                way = out * (sgn, 1, 1) if view is None else a + b + c - 3 * view
+                return float(np.cross(b - a, c - a) @ way)
+
+            total = sum(seen(f) for f in faces)
+            faces = [f if (total if view is None else seen(f)) > 0 else f[::-1] for f in faces]
+            at = len(shape.faces)
+            shape.add(faces, mat, 0)
+            for i in range(at, len(shape.faces)):
+                shape.alpha[i] = [0.0] * 3
+                if uv:
+                    shape.uv[i] = [uv[v] for v in shape.faces[i]]
+
+        def band(a, b, ring=True):
+            out_ = []
+            for i in range(len(a) if ring else len(a) - 1):
+                j = (i + 1) % len(a)
+                out_ += [(a[i], b[i], b[j]), (a[i], b[j], a[j])]
+            return out_
+
+        fixed, upper, lower, ball = {"Head": 1.0}, "EyelidUpper_" + s, "EyelidLower_" + s, {"Eye_" + s: 1.0}
+        lid_w = [fixed] + [{upper: a, "Head": 1.0 - a} if a < 1 else {upper: 1.0} for a in (0.75, 1, 1, 1, 0.75)] + [fixed] + [{lower: 1.0}] * (n - 7)
+        rim = points([(head.eye_at(x, y, 0.55), fixed) for x, y in look["rim"]])
+        lid = points([(head.eye_at(x, y, -0.55), w) for (x, y), w in zip(look["lid"], lid_w)])
+        add(band(rim, lid), dark)
+        # eyeball: one shallow dome with iris and white in one material
+        rings, uv = [], {}
+        for scale, lift in ((1.10, -1.15), (0.58, 0.15), (0.0, 0.55)):
+            offs = [(x * scale, y * scale) for x, y in look["lid"]][: n if scale else 1]
+            ids = points([(head.eye_at(x, y, lift), ball) for x, y in offs])
+            for v, (x, y) in zip(ids, offs):
+                p, q = x * math.hypot(1.0, 0.70) / look["iris"] * 0.18, y / look["iris"] * 0.324
+                uv[v] = (0.25 + p, 0.5 - q) if sgn > 0 else (0.75 - p, 0.5 - q)
+            rings.append(ids)
+        add(band(rings[0], rings[1]) + [(rings[1][i], rings[2][0], rings[1][(i + 1) % n]) for i in range(n)], iris, uv)
+        # light edge of the lower lid
+        low = [i % n for i in range(7, n + 1)]
+        edge = points([(head.eye_at(look["lid"][i][0] * 0.88, look["lid"][i][1] * 0.86, -0.50), {lower: 1.0}) for i in low[:-1]])
+        add(band([lid[i] for i in low[:-1]], edge, ring=False), white)
+        # lashes: thin spikes at the outer corner
+        for (x0, y0), (x1, y1) in look["lashes"]:
+            d = np.array([x1 - x0, y1 - y0]) / math.hypot(x1 - x0, y1 - y0)
+            foot = points([(head.eye_at(x0 - d[1] * a, y0 + d[0] * a, h), fixed) for a, h in ((-0.75, 0.45), (0.75, 0.45), (0.0, 1.1))])
+            tip = points([(head.eye_at(x1, y1, 1.9), fixed)])[0]
+            add([(foot[0], foot[1], tip), (foot[1], foot[2], tip), (foot[2], foot[0], tip)], dark, view=sum(shape.co[v] for v in foot + [tip]) / 4)
+    for m in ("mat_mount_eye_sclera", "mat_mount_eye_iris", "mat_mount_eyelash"):
+        shape.smooth(m)
     where = {}
     for b in arm.data.bones:
         h, t = np.array(b.head_local[:]), np.array(b.tail_local[:])
         if b.name.startswith(("Eye_", "EyelidUpper_", "EyelidLower_")):
-            c0, rot, k, c1 = moved[b.name[-1]]
-            where[b.name] = (c1 + rot @ ((h - c0) * k), rot @ (t - h), rot @ np.array(b.matrix_local.col[2][:3]))
+            m = np.array([1.0 if b.name[-1] == "R" else -1.0, 1.0, 1.0])
+            q = pivot if "Upper" in b.name else head.eye_at(0.0, 0.0) - out * 4.0 * k
+            where[b.name] = (q * m, out * m * np.linalg.norm(t - h), up * m)
         elif b.name in ("Ear_L", "Ear_R"):
             sgn = 1.0 if b.name[-1] == "R" else -1.0
             q = head.p(*ear["base"]) * (sgn, 1, 1)
@@ -333,21 +372,6 @@ def move_horn(shape, head):
     to = head.p(345.5, 274.0) - foot
     for v in ids:
         shape.co[v] = shape.co[v] + to
-
-
-def thin_eyes(shape):
-    """Drop the back of the eyeballs, which nobody can see."""
-    out = []
-    for s in (1.0, -1.0):
-        iris = np.array([shape.co[v] for i in shape.of("mat_mount_eye_iris") for v in shape.faces[i] if shape.co[v][0] * s > 0])
-        c = iris.mean(0)
-        n = np.linalg.svd(iris - c)[2][2]
-        n = n * math.copysign(1.0, n[0] * s)
-        for i in shape.of("mat_mount_eye_sclera"):
-            q = [shape.co[v] for v in shape.faces[i]]
-            if q[0][0] * s > 0 and max(float((x - c) @ n) for x in q) < -0.012:
-                out.append(i)
-    shape.drop(out)
 
 
 def pattern_uv(shape):

@@ -2076,7 +2076,8 @@ func _apply_mount_materials() -> void:
 				im.set_shader_parameter("left_iris_uv", LEFT_IRIS_UV)
 				im.set_shader_parameter("right_iris_uv", RIGHT_IRIS_UV)
 				im.set_shader_parameter("parallax_depth", 0.012)
-				var iris_rad_sc: float = 1.64 if id_l == "mount_horse" else (1.48 if (id_l == "mount_unicorn" or id_l == "mount_kirin") else 1.38)
+				# Horse, unicorn and kirin: iris and white of the eye are one dome, whose texture coordinates are laid out for 0.9.
+				var iris_rad_sc: float = 0.9 if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"] else 1.38
 				im.set_shader_parameter("iris_radius_scale", iris_rad_sc)
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)

@@ -39,6 +39,28 @@ LOWER = [  # M, V, half width at M, half width and share of the side point
     ((319.0, 364.2), (324.4, 368.2), 8.4, 7.6, 0.58),
 ]
 NOSTRIL = (2, 3)  # ring of UPPER and place on it
+SOCKET = (  # skin around the eye, from the front over the top: ring of MAIN, place on it, pixel and half width
+    (4, 3, 337.6, 305.6, 17.6), (4, 2, 336.6, 294.6, 14.6), (3, 2, 345.6, 279.6, 22.4), (2, 2, 357.4, 271.8, 22.6),
+    (2, 3, 364.2, 284.0, 27.4), (2, 4, 365.4, 299.0, 27.2), (3, 4, 351.6, 308.2, 23.8), (4, 4, 340.8, 317.0, 21.0),
+)
+EYES = {  # offsets from the pupil in pixels of the side view (tail +, down +), from the tear duct over the upper lid:
+    # `rim` is the edge of the skin, `lid` the inner edge of the dark lid line; radius of the iris; lashes (foot, tip)
+    "horse": dict(
+        at=(349.7, 292.4), iris=6.2,
+        rim=((-8.2, 5.6), (-6.9, 1.0), (-4.6, -2.9), (-1.2, -4.6), (2.6, -4.4), (5.6, -2.9), (8.4, -1.4), (5.9, 1.2), (3.2, 3.6), (-0.4, 4.7), (-3.6, 4.7), (-6.0, 4.6)),
+        lid=((-6.3, 3.9), (-5.5, 0.9), (-3.6, -1.4), (-1.0, -2.7), (2.0, -2.6), (4.4, -1.4), (5.6, -0.4), (4.7, 1.1), (2.7, 2.8), (-0.3, 3.8), (-3.2, 3.9), (-5.2, 4.0)),
+        lashes=(((6.4, -2.2), (10.8, -3.2)),)),
+    "unicorn": dict(
+        at=(350.0, 292.2), iris=6.4,
+        rim=((-7.4, 7.2), (-6.9, 1.6), (-5.6, -3.4), (-1.6, -6.0), (3.2, -6.2), (7.0, -5.4), (10.8, -4.2), (8.0, 0.0), (5.6, 4.0), (1.6, 6.4), (-2.6, 6.8), (-5.4, 6.4)),
+        lid=((-5.7, 5.4), (-5.4, 1.3), (-4.2, -2.0), (-1.3, -3.8), (2.6, -4.0), (5.6, -3.2), (7.4, -2.0), (6.6, 0.4), (4.8, 3.3), (1.4, 5.5), (-2.2, 5.9), (-4.6, 5.6)),
+        lashes=(((4.6, -5.6), (8.4, -9.0)), ((7.0, -5.0), (12.0, -7.6)), ((9.2, -4.4), (14.6, -5.4)))),
+    "kirin": dict(
+        at=(350.0, 292.2), iris=5.7,
+        rim=((-8.6, 7.6), (-7.2, 2.0), (-5.8, -2.4), (-1.8, -5.0), (3.0, -5.2), (7.0, -5.4), (11.2, -6.6), (8.0, -1.0), (5.2, 2.8), (1.2, 5.0), (-2.8, 5.6), (-6.0, 6.2)),
+        lid=((-6.2, 4.8), (-5.6, 1.2), (-4.2, -1.2), (-1.3, -2.8), (2.4, -3.0), (5.2, -3.0), (7.2, -3.2), (6.0, -0.4), (4.2, 2.1), (1.0, 4.0), (-2.4, 4.5), (-5.0, 4.9)),
+        lashes=(((7.4, -5.6), (13.6, -9.0)),)),
+}
 
 
 class Loft:
@@ -149,9 +171,9 @@ class Head(Loft):
         left = self.put([q * (-1, 1, 1) for q in half[-2:0:-1]], tag)
         return ids + left
 
-    def build(self, ear):
-        """Builds everything in front of the neck and returns the first ring; `ear` is a dict of ear settings."""
-        rings = []
+    def build(self, ear, eye):
+        """Builds everything in front of the neck and returns the first ring; `ear` is a dict of ear settings, `eye` a name of EYES."""
+        rings, self.look = [], EYES[eye]
         for (d, v, ws, bow) in MAIN:
             half = []
             for h, w in zip(H9, ws):
@@ -202,6 +224,7 @@ class Head(Loft):
             self.faces.append((rim[k], rim[(k + 1) % len(rim)], c))
         for side in range(2):
             self.nostril(grid, side)
+            self.socket(rings, side)
         for sgn in (1, -1):
             self.ear(sgn, **ear)
         return rings[0]
@@ -214,6 +237,38 @@ class Head(Loft):
     def up(self, px):
         """Vector of `px` pixels from the mouth line toward the bridge of the nose."""
         return self.p(350 - 0.62 * px, 292 - 0.78 * px) - self.p(350, 292)
+
+    def eye_at(self, dx, dy, lift=0.0):
+        """Point on the curved front of the right eye, `dx`, `dy` pixels from the pupil and raised by `lift` pixels."""
+        x, y = self.look["at"]
+        q = self.p(x + dx, y + dy, 22.4 + 0.70 * dx - 0.014 * dx * dx - 0.10 * dy - 0.010 * dy * dy)
+        return q + self.gaze()[0] * lift * PX * self.s
+
+    def gaze(self):
+        """Axes of the right eye: outward, up in its plane, toward the tail in its plane."""
+        a, b, c = self.p(0, 0, 0), self.p(1, 0, 0.70), self.p(0, 1, -0.10)
+        n = np.cross(b - a, c - a)
+        n *= np.sign(n[0]) / np.linalg.norm(n)
+        back = (b - a) / np.linalg.norm(b - a)
+        up = np.cross(back, n)
+        return n, up * np.sign(up[2]), back
+
+    def socket(self, rings, side):
+        """Open the skin around the eye: a rim in the shape of the lids and a closed pit behind the eyeball."""
+        sgn = 1.0 if side == 0 else -1.0
+        for i, k, x, y, w in SOCKET:
+            self.co[rings[i][k if side == 0 else 16 - k]] = self.p(x, y, w) * (sgn, 1, 1)
+        around = [rings[i][k if side == 0 else 16 - k] for i, k, *_ in SOCKET]
+        patch = set(around) | {rings[3][3 if side == 0 else 13]}
+        self.faces = [f for f in self.faces if not patch.issuperset(f)]
+        rim = self.put([self.eye_at(x, y, 0.5) * (sgn, 1, 1) for x, y in self.look["rim"]], "lid")
+        end = self.put([self.eye_at(0.0, 0.0, -13.0) * (sgn, 1, 1)], "pit")[0]
+        at = len(self.faces)
+        self.zipper(around, rim)
+        self.faces += [(rim[k], rim[(k + 1) % len(rim)], end) for k in range(len(rim))]
+        a, b, c = (self.co[v] for v in self.faces[at])
+        if float(np.cross(b - a, c - a) @ (self.gaze()[0] * (sgn, 1, 1))) < 0:
+            self.faces[at:] = [f[::-1] for f in self.faces[at:]]
 
     def nostril(self, grid, side):
         """Replace the four quads around one grid point by a raised rim and a deep, comma-shaped hole."""

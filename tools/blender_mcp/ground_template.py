@@ -144,11 +144,11 @@ def hoof_ring(n, ahead, behind, half, toe, heel):
 # --------------------------------------------------------------------------------------------------
 
 MOUNTS = {
-    "mount_horse": dict(sheet=6, k=0.00506, saddle=(537.0, 0.100), ground=667.0, eye=(350.0, 292.0), head=dict(scale=1.075),
+    "mount_horse": dict(sheet=6, k=0.00506, saddle=(537.0, 0.100), ground=667.0, eye=(350.0, 292.0), head=dict(scale=1.075), lids="horse",
                         ear=dict(base=(366.0, 259, 17.0), tip=(354.0, 227, 22.0), width=8.0, depth=6.2, bend=1.2)),
-    "mount_unicorn": dict(sheet=7, k=0.00497, saddle=(515.9, 0.031), ground=652.0, eye=(338.0, 312.0), head=dict(scale=0.965, slim=0.97),
+    "mount_unicorn": dict(sheet=7, k=0.00497, saddle=(515.9, 0.031), ground=652.0, eye=(338.0, 312.0), head=dict(scale=0.965, slim=0.97), lids="unicorn",
                           ear=dict(base=(366.0, 259, 17.0), tip=(355.0, 222, 23.0), width=7.8, depth=6.0, bend=1.0)),
-    "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), head=dict(scale=0.845, tilt=4.0, slim=1.02),
+    "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), head=dict(scale=0.845, tilt=4.0, slim=1.02), lids="kirin",
                         ear=dict(base=(368.5, 262, 20.0), tip=(390.0, 249, 47.0), width=8.6, depth=5.8, face=(0.10, 0.92, -0.10))),
 }
 
@@ -244,7 +244,7 @@ class Template(Loft):
         s = self.spec
         eye = self.at(*s["eye"])
         head = Head(eye=eye[1:], **s["head"])
-        first = head.build(s["ear"])
+        first = head.build(s["ear"], s["lids"])
         self.head = head
         used = [f for f in head.faces if all(head.co[v][0] > -1e-9 for v in f)]
         base = len(self.co)

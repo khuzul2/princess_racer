@@ -47,8 +47,8 @@ def regions(t):
             out.append("ear_in" if any(v in inner for v in f) and not t.is_base(f) else "ear")
         elif all(v in crown["front"] or v in crown["rear"] for v in f):
             out.append("sole")
-        elif any(x in ("head", "chin", "nostril") for x in tags):
-            out.append("head" if all(x in ("head", "chin", "nostril") for x in tags) else "trunk")
+        elif any(x in ("head", "chin", "nostril", "lid") for x in tags):
+            out.append("head" if all(x in ("head", "chin", "nostril", "lid") for x in tags) else "trunk")
         elif "leg_f" in tags:
             out.append("leg_f")
         elif "leg_r" in tags:
@@ -261,8 +261,6 @@ INK = {
         (1.7, 0.95, (385.8, 282), (388.4, 291), (388.8, 302), (387.2, 313), (383.2, 324), (377.5, 331)),
         (1.4, 0.80, (378, 331), (370, 332.3), (361, 330), (355.5, 324.5), (352.5, 317)),
         (1.2, 0.65, (337.5, 317), (342, 320.2), (347, 319.8), (351, 316)),
-        (1.3, 0.70, (340.5, 285.5), (347, 281.8), (355.5, 282.4), (361.5, 286.5)),
-        (1.1, 0.65, (341, 297), (338.4, 300.5), (337.2, 305)),
         (1.4, 0.80, (315.5, 339.5), (318.8, 345), (317.6, 352), (312.5, 355.8)),
         # neck: windpipe groove, second line, base of the neck
         (1.9, 0.95, (383, 276), (387.7, 291.7), (393.9, 306.5), (398.9, 321.4), (402.6, 338.7), (405, 357.3), (408.3, 375), (411.8, 393), (414, 409)),
@@ -333,7 +331,7 @@ SHADE = {  # strength, softness, outline
         (0.34, 0.8, (466.4, 586), (474, 582), (476, 628), (469, 627)),
         (0.34, 0.8, (688.4, 580), (697, 578), (700, 628), (691, 624)),
         (0.45, 0.8, (482.8, 440), (490, 452), (492.4, 470), (487, 482), (483.6, 480), (486, 470), (485.8, 460)),
-        (0.40, 0.8, (342, 284), (349, 281.4), (357, 282.6), (364, 288), (360, 287.6), (352, 285)),
+        (0.55, 0.9, (356, 284.6), (363, 280.6), (371, 279.6), (369, 284.4), (362, 288.4)),
     ),
     "front": (
         (0.60, 0.7, (-3, 496), (8, 498), (20, 491), (27, 484), (34, 491), (38, 505), (20, 510), (-3, 508)),
@@ -377,10 +375,10 @@ LIGHT = {
     ),
 }
 
-STAR = ((-3, 268), (6, 270), (13.6, 278), (11, 284), (6.4, 290.6), (3.2, 297.6), (2, 306), (2, 314), (3.4, 320), (5.2, 325), (3.6, 331), (1.4, 336), (-3, 338))
+STAR = ((-3, 265), (4, 266), (9.4, 273), (9.8, 279), (7.6, 285), (4.2, 290), (1.8, 295), (1.0, 301), (0.6, 309), (-3, 310))
 CREAM = (  # throat, chest and belly of the kirin, side view
     ((380, 334), (386, 335), (392, 347), (397, 362), (402, 380), (407, 398), (412, 414), (414, 434), (416, 452), (422, 466), (432, 480), (441, 492), (441, 506), (396, 506), (384, 420), (376, 350)),
-    ((478, 486), (490, 484.6), (500, 487), (512, 483), (524, 486), (536, 481.6), (548, 483), (560, 477), (572, 474), (582, 467), (592, 463.6), (602, 467), (606, 478), (604, 506), (478, 508)),
+    ((478, 495), (490, 493.6), (502, 495), (514, 491.6), (526, 493), (538, 489), (550, 489.6), (562, 483), (574, 479), (584, 471.6), (593, 466.6), (602, 469), (606, 479), (604, 510), (478, 512)),
 )
 SCALES = (  # clusters of drawn scales of the kirin: centre, half size
     (410, 336, 15, 26), (424, 372, 13, 14), (446, 404, 22, 14), (444, 452, 17, 16), (550, 455, 15, 8), (616, 386, 22, 13), (632, 462, 17, 14), (650, 506, 8, 11), (447, 505, 6, 14), (376, 268, 7, 8), (404, 296, 10, 14),
@@ -522,7 +520,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     faces = np.array(paper.faces)
     px = paper.pixel(np.array(paper.co))
     head = np.array([p in ("head", "ear", "ear_in", "mouth", "pit") for p in part])
-    hx, hy, hw = paper.head.pixel(np.array(paper.co))
+    hx, hy, hw = t.head.pixel(np.array(t.co))
     px2 = np.stack([hx, hy, hw], 1)
     corner = np.where(head[:, None, None], px2[faces], px[faces])
     sx, sy, w = tx.lerp(corner).T
@@ -556,9 +554,17 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     lip = Canvas(*SIDE)
     lip.line(2.2, 1.0, (341, 340), (336, 345.6), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 366))
     ink = np.maximum(ink, lip.at(sx, sy) * is_head)
-    # skin around the eye
-    ring = np.hypot((sx - 349.6) / 11.5, (sy - 292.0) / 7.8)
-    ink = np.maximum(ink, 0.9 * (1 - smooth(0.86, 1.18, ring)) * is_head * side)
+    # skin around the eye: a soft dark rim, the fold of the lid above it and the tear line toward the nose
+    ex, ey = t.head.look["at"]
+    rim = np.array(t.head.look["rim"]) + (ex, ey)
+    lids = Canvas(*SIDE)
+    lids.area(1.0, 1.1, *[(ex + 1.12 * (x - ex), ey + 1.14 * (y - ey)) for x, y in rim])
+    shade = np.maximum(shade, 0.62 * lids.at(sx, sy) * is_head)
+    fold = Canvas(*SIDE)
+    top = [tuple(rim[i]) for i in (1, 2, 3, 4, 5)]
+    fold.line(1.1, 0.75, *[(x + 0.10 * (x - ex), y - d) for (x, y), d in zip(top, (0.6, 2.2, 2.7, 2.6, 2.2))], (rim[6][0] + 1.5, rim[6][1] - 2.6))
+    fold.line(1.0, 0.70, tuple(rim[0]), (rim[0][0] - 1.8, rim[0][1] + 2.2), (rim[0][0] - 2.6, rim[0][1] + 5.0))
+    ink = np.maximum(ink, fold.at(sx, sy) * is_head)
     ink = np.maximum(ink, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
 
     rng = np.random.default_rng(7)
@@ -592,8 +598,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     elif mount_id == "mount_unicorn":
         muzzle = 0.95 * smooth(-10.0, 12.0, snout) * is_head
         muzzle = np.maximum(muzzle, np.where(region == "ear_in", 0.85, 0.0))
-        belly = np.maximum(0.75 * smooth(476.0, 500.0, sy) * is_trunk, 0.5 * shade)
-        trim = np.maximum(0.40 * ink, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
+        belly = np.maximum(0.85 * smooth(478.0, 500.0, sy) * is_trunk, 0.85 * shade)
+        trim = np.maximum(0.34 * ink * skin, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
     else:
         cream = Canvas(*SIDE)
         for poly in CREAM:
@@ -602,13 +608,14 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         front = Canvas(*FRONT)
         front.area(1.0, 1.0, (-3, 330), (13, 334), (17, 360), (18, 385), (21, 402), (23, 420), (24, 440), (26, 460), (25, 478), (20, 492), (12, 503), (-3, 506))
         belly = np.maximum(belly, front.at(np.abs(w), sy) * ahead * is_trunk)
-        belly = np.maximum(belly, smooth(0.25, 0.65, -nrm[:, 2]) * is_trunk * smooth(462.0, 482.0, sy))
+        belly = np.maximum(belly, smooth(0.45, 0.80, -nrm[:, 2]) * is_trunk * smooth(462.0, 482.0, sy))
         brow = Canvas(*SIDE)
-        brow.line(3.2, 1.0, (341, 282.4), (347.6, 277.6), (355.6, 277.2), (362, 280.4))
+        brow.line(3.4, 1.0, (339.6, 291.0), (340.2, 285.6), (343.8, 281.4), (350.4, 279.2), (356.0, 279.6))
+        brow.line(1.8, 0.8, (346.5, 300.8), (352.6, 299.4), (357.6, 295.6), (360.6, 290.6))
         belly = np.maximum(belly, brow.at(sx, sy) * is_head * side)
         muzzle = 0.95 * smooth(-6.0, 9.0, snout + 0.2 * tufts) * is_head
         muzzle = np.maximum(muzzle, np.where(region == "ear_in", 0.9, 0.0))
-        trim = 0.85 * scale_lines().at(sx, sy) * side * (is_trunk | leg | is_head) * (1 - belly)
+        trim = 0.72 * scale_lines().at(sx, sy) * side * (is_trunk | leg | is_head) * (1 - belly)
         ink = np.maximum(ink, np.where(region == "ear_in", 0.55, 0.0))
 
     verts, polys = [], []
