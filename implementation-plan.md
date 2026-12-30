@@ -26,6 +26,35 @@
 
 ---
 
+## Claude Workstream: Graphics & Animation Steps
+Claude builds these steps next to the waves, with one `claude/...` branch and one pull request per step. The owner starts each step and decides when it merges. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
+
+* **Antigravity does not build the steps in this table.** If a task needs one of them, tell the user.
+* **On a shared file, Antigravity goes first.** Antigravity may change any file below for its own tasks. Before each step, Claude checks for unpushed changes in the files it needs and waits for the push.
+* **Claude updates its row here in the same pull request as the step.** Antigravity leaves this section as it is.
+
+| Step | What changes | Main files | Waits for | Status |
+| :---: | :--- | :--- | :--- | :---: |
+| 1 | **Living face:** blinking, eyes that lead into a turn, a smile after a win, a wince on a hit | new script in `scripts/character/`, hook in `scripts/character/princess_character.gd` | - | `[ ]` |
+| 2 | **Hits with force:** the hit freeze that is already set takes effect, sparks where the blow lands, a trail that follows the blade | `scripts/combat/princess_combat_controller.gd`, `scripts/combat/training_dummy_target_3d.gd`, new trail script in `scripts/combat/` | - | `[ ]` |
+| 3 | **Camera that feels speed:** a pulse with the stride, lean in bends, speed lines and blurred edges on a boost, a slider for each | `scripts/racing/racer_chase_camera_3d.gd`, `scripts/ui/royal_settings_panel.gd`, `scripts/autoloads/save_manager.gd`, new overlay shader in `shaders/` | - | `[ ]` |
+| 4 | **Rider who looks ahead:** her head turns into the bend or towards a rival (keeping it level belongs to Antigravity's new gallops) | `RiderSeatedModifier3D` in `scripts/racing/mount_character.gd` | Antigravity's new gallops on GitHub | `[ ]` |
+| 5 | **Dust at every hoof strike:** dust, grass and splashes where each hoof lands, longer trails in a drift | `scripts/racing/racer_entity.gd`, new effect script in `scripts/racing/` | - | `[ ]` |
+| 6 | **Relaxed stance:** breathing, shifting weight, soft hands and a glance around, in the game and in the menus | `scripts/character/princess_character.gd`, `scripts/character/princess_animation_controller.gd` | - | `[ ]` |
+| 7 | **Real jumps and changes of pace:** the existing jump movement while racing, backward steps in reverse, each new pace starts on the matching leg | `scripts/racing/mount_character.gd` (`update_motion_visuals`), `scripts/racing/racer_entity.gd` | Antigravity's new gallops on GitHub | `[ ]` |
+| 8 | **Shadow under the feet:** a soft dark patch under shoes and hooves, also in the shade | new script in `scripts/character/`, hooks in `scripts/racing/racer_entity.gd` and `scripts/character/on_foot_explorer_controller.gd` | - | `[ ]` |
+| 9 | **Visible faults:** the straight edge of the blush, white strips on the hair, burnt orange highlights, mottled trunks, pale shrubs | `shaders/anime_toon_uber.gdshader`, `shaders/anime_hair_bangs_stencil.gdshader`, `scripts/racing/track_kit_builder.gd` | push of `anime_toon_uber.gdshader` | `[ ]` |
+| 13 | **Princess who reacts:** hit, fall, get up, mount, dismount, cheer and win | new clip file in `assets/characters/princess_base/` (`princess_animations.glb` stays as it is), `scripts/character/princess_animation_controller.gd` | - | `[ ]` |
+| 14 | **Steps that match her speed:** walk, run and sprint that plant her feet, also on slopes and stairs | `scripts/character/princess_animation_controller.gd`, `scripts/character/on_foot_explorer_controller.gd` | - | `[ ]` |
+| 15 | **Layered hair:** separate painted locks with thin ends, one hairstyle first | one new style in `assets/characters/hair/` and `data/hair/`, `scripts/character/anime_hair_physics_modifier.gd` | push of `anime_hair_physics_modifier.gd` | `[ ]` |
+| 16 | **Clothes with depth:** thick hems, folds and a fine weave, one outfit first; the movement in the wind stays as approved | one outfit in `assets/characters/garments/`, `shaders/anime_toon_uber.gdshader` | push of `anime_toon_uber.gdshader` | `[ ]` |
+| 17 | **Light that fits the place:** green under trees, blue at the water, gold at dusk | `apply_atmosphere_params` in `scripts/character/princess_character.gd` and `scripts/racing/mount_character.gd`, `scripts/racing/royal_proving_grounds.gd` | push of `mount_character.gd` | `[ ]` |
+| 18 | **Effects in one drawn style:** boosts, magic, splashes, petals and impact stars from one set | new sprite set in `assets/`, `scripts/racing/racer_entity.gd`, `scripts/combat/princess_combat_controller.gd` | - | `[ ]` |
+
+Steps 10, 11, 12 and 21 are about the mounts and are not Claude's. Antigravity already has step 11 as the new gallop rules; the others wait until the owner asks for them. Steps 19, 20, 22 and 23 are not assigned yet.
+
+---
+
 ## Wave 0: Autonomous Canonical Asset Bootstrap
 
 ### `[x]` Milestone 0: Canonical Base Princess Rig & UV Mask Pipeline
