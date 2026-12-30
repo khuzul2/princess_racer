@@ -87,7 +87,8 @@ def _mid(a, b):
 
 
 class _Topo:
-    def __init__(self, V, F, plane):
+    def __init__(self, V, F, plane, pins=()):
+        self.pins = pins
         self.V = [tuple(v) for v in np.asarray(V, float).tolist()]
         self.plane = list(plane)
         self.T = {i: tuple(f) for i, f in enumerate(F.tolist())}
@@ -151,6 +152,10 @@ class _Topo:
         if pb and not pa:
             a, b, na, nb, pa, pb = b, a, nb, na, pb, pa
         p = _mid(self.V[a], self.V[b]) if pa == pb else self.V[a]
+        if self.pins and (self.V[a] in self.pins or self.V[b] in self.pins):
+            if self.V[a] in self.pins and self.V[b] in self.pins or p == self.V[a] and self.V[b] in self.pins:
+                return False
+            p = self.V[a] if self.V[a] in self.pins else self.V[b]
         if len(na | nb) - 2 < 3:
             return False
         for q in (na | nb) - {a, b}:
@@ -216,8 +221,11 @@ class _Topo:
         return np.array(self.V)[used], m[F], np.array(self.plane)[used]
 
 
-def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None):
-    """Half mesh (x >= 0) of a Shape with triangles sized by the curvature of the form."""
+def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, pins=()):
+    """Half mesh (x >= 0) of a Shape with triangles sized by the curvature of the form.
+
+    pins: ends of thin parts (tail, toes) that must not melt away.
+    """
     ax, D = shape.grid(h0) if grid is None else grid
     V, F = surface_nets(ax, D)
     plane = np.abs(V[:, 0]) < 0.51 * h0
@@ -230,10 +238,11 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None):
     plane &= rim
     V[plane, 0] = 0
     V = shape.project(V, 3, plane)
+    pins = {tuple(V[np.argmin(((V - np.asarray(q)) ** 2).sum(1) + (0 if abs(q[0]) > 1e-9 else np.where(plane, 0, 1)))].tolist()) for q in pins}
     N = shape.normal(V)
     hs = size_field(V, F, N, chord, lo, hi, extra)
     near = Nearest(V)
-    T = _Topo(V, F, plane)
+    T = _Topo(V, F, plane, pins)
     H = lambda P: hs[near.query(np.atleast_2d(P))[1]]
     for it in range(iters):
         A = np.array(T.V)
@@ -260,17 +269,19 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None):
         for a, b in T.edges():
             T.flip(a, b)
         V, F, plane = T.arrays()
-        V = relax(V, F, plane, shape, H, 3)
-        T = _Topo(V, F, plane)
+        V = relax(V, F, plane, shape, H, 3, pins)
+        T = _Topo(V, F, plane, pins)
         if log:
             log(f'  remesh {it}: {len(F)} tris')
     V, F, plane = T.arrays()
-    V = relax(V, F, plane, shape, H, 6)
+    V = relax(V, F, plane, shape, H, 6, pins)
     return V, F, plane
 
 
-def relax(V, F, plane, shape, H, it):
+def relax(V, F, plane, shape, H, it, pins=()):
     E = edges_of(F)
+    hold = np.array([tuple(v) in pins for v in V.tolist()])
+    V0 = V.copy()
     for _ in range(it):
         hv = H(V)
         w = 1.0 / np.maximum(0.5 * (hv[E[:, 0]] + hv[E[:, 1]]), 1e-4)
@@ -290,6 +301,7 @@ def relax(V, F, plane, shape, H, it):
         V = V + 0.6 * d
         V[plane, 0] = 0
         V = shape.project(V, 2, plane)
+        V[hold] = V0[hold]
     return V
 
 

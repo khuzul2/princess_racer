@@ -75,7 +75,7 @@ def ring_feather(rows, L, lift, box, h=.006, roll=0.0, mat='mane', tag='ruff'):
 
 
 # ---------------------------------------------------------------- grey map
-def stamp_feather(res, seed=0, root=.24, tip=.60, dark_tip=0.0, splits=3):
+def stamp_feather(res, seed=0, root=.40, tip=.65, dark_tip=0.0, splits=3):
     """One feather, root at the top of the image, point at the bottom."""
     h, w = res
     t, x = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
@@ -95,7 +95,7 @@ def stamp_feather(res, seed=0, root=.24, tip=.60, dark_tip=0.0, splits=3):
     return np.clip(g * (1 - ink) + .13 * ink, 0, 1)
 
 
-def stamp_lock(res, seed=0, root=.22, tip=.64, strands=5):
+def stamp_lock(res, seed=0, root=.34, tip=.66, strands=5):
     """One lock of hair: long strands that run together at the point."""
     h, w = res
     t, x = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]

@@ -139,7 +139,7 @@ class Fitter:
             n = len(keep)
             f = np.array([[i, i + 1, n + i + 1] for i in range(n - 1)] + [[i, n + i + 1, n + i] for i in range(n - 1)])
             M = np.concatenate([ML, MR])
-            Q = lift(np.concatenate([L, R]) + M * gap, f, M, on, gap)
+            Q = lift(np.concatenate([L, R]) + M * gap, f, M, on, gap, 10)
             L, R = Q[:n], Q[n:]
         V = np.stack([L, R, R + MR * thick, L + ML * thick], 1).reshape(-1, 3)
         arc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(.5 * (L + R), axis=0), axis=1))])
@@ -161,6 +161,7 @@ class Fitter:
     # ---------------------------------------------------------- saddle
     def cloth(self, y0, y1, low, rows=6, cols=6, off=.010, corner=.055, band=.015, u=.6995):
         """Quilted cloth down to the height `low`, with rounded corners, a gold band and a rim that reaches the skin."""
+        self.low = low
         ys = np.concatenate([[y0], np.linspace(y0 + band, y1 - band, rows - 1), [y1]])
         zc = self.middle(ys)
         an = np.radians(np.linspace(0, 150, 100))
@@ -189,7 +190,8 @@ class Fitter:
         idx = [(0, j) for j in range(nc)] + [(i, nc - 1) for i in range(1, nr)] + [(nr - 1, j) for j in range(nc - 2, -1, -1)] + [(i, 0) for i in range(nr - 2, 0, -1)]
         k = np.array([i * nc + j for i, j in idx])
         m = len(k)
-        R = np.vstack([V[k], V[k] - N[k] * (off - .0026)])
+        low_ = lift(V[k] - N[k] * (off - .0030), np.array([[i, (i + 1) % m, (i + 1) % m] for i in range(m)]), N[k], [self.skin], .0016)
+        R = np.vstack([V[k], low_])
         g = np.array([[i, (i + 1) % m, m + (i + 1) % m] for i in range(m)] + [[i, m + (i + 1) % m, m + i] for i in range(m)])
         out = V[k] - V.mean(0)
         fn = np.cross(R[g[:, 1]] - R[g[:, 0]], R[g[:, 2]] - R[g[:, 0]])
@@ -205,7 +207,7 @@ class Fitter:
         c.W = self.skin.weights(c.V)
         return [c]
 
-    def flaps(self, yc, half, z0, height, slant=0.0, off=.0065, thick=.006, nu=5, nv=5, bone='Spine_02'):
+    def flaps(self, yc, half, z0, height, slant=0.0, off=.0075, thick=.0065, nu=4, nv=4, bone='Spine_02'):
         u, v = np.meshgrid(np.linspace(-1, 1, nu), np.linspace(0, 1, nv))
         r = np.sqrt(np.clip(1 - (np.maximum(v - .62, 0) / .40) ** 2 * .75, 0, 1))
         y = yc + slant * v + u * half * (1 - .10 * v) * r
@@ -216,16 +218,16 @@ class Fitter:
         P = P + N * .010
         d, X, _, _, _ = self.top.closest(P)
         P = lift(P, F, N, [self.top, self.skin], [off, .012])
-        edge = [i * nu for i in range(nv)] + [(nv - 1) * nu + j for j in range(1, nu)] + [i * nu + nu - 1 for i in range(nv - 2, -1, -1)]
-        lip = P[edge] - N[edge] * (off - .0012)
-        V = np.vstack([P, lip])
-        o = len(P)
-        G = [[a, b, o + i + 1] for i, (a, b) in enumerate(zip(edge[:-1], edge[1:]))] + [[a, o + i + 1, o + i] for i, a in enumerate(edge[:-1])]
-        G = np.array(G)
-        c = P.mean(0)
+        edge = [i * nu for i in range(nv)] + [(nv - 1) * nu + j for j in range(1, nu)] + [i * nu + nu - 1 for i in range(nv - 2, -1, -1)] + list(range(nu - 2, 0, -1))
+        o, m = len(P), len(edge)
+        # the inside has the same outline and a coarse grid of its own
+        B = lift(P - N * thick, F, N, [self.top, self.skin], .0006)
+        V = np.vstack([P, B])
+        G = np.array([[a, b, o + b] for a, b in zip(edge, edge[1:] + edge[:1])] + [[a, o + b, o + a] for a, b in zip(edge, edge[1:] + edge[:1])])
         fn = np.cross(V[G[:, 1]] - V[G[:, 0]], V[G[:, 2]] - V[G[:, 0]])
-        if (fn * (V[G].mean(1) - c)).sum() < 0:
+        if (fn * (V[G].mean(1) - P.mean(0))).sum() < 0:
             G = G[:, ::-1]
+        G = np.vstack([G, F[:, ::-1] + o])
         F = np.vstack([F, G])
         uv = np.stack([.06 + .24 * (V[:, 1] - V[:, 1].min()) / np.ptp(V[:, 1]), (V[:, 2] - V[:, 2].min()) / np.ptp(V[:, 1]) * .24], 1)
         p = self.rigid(Part('tack', V, F, uv=uv, crease=48, tag='flap'), bone)
@@ -234,53 +236,57 @@ class Fitter:
         q.uv = p.uv.copy()
         return [p, q]
 
-    def seat(self, rows, skirt=.135, bone='Spine_02', rim=(1, -2), lip=.012):
+    def seat(self, rows, skirt=.170, bone='Spine_02', rim=(1, -2)):
         """rows: (forward of the anchor, height above it, half width, drop at the edge)."""
         a = self.a
-        G, N = [], []
-        for k, (dy, dz, w, drop) in enumerate(rows):
+        G, W = [], []
+
+        def arc(y, th):
+            """The cloth at y under the angles th from the vertical."""
+            t = np.radians(th)
+            return self.top.cast(np.tile([0, y, self.middle(y)[0]], (len(t), 1)), np.stack([np.sin(t), 0 * t, np.cos(t)], 1))
+        th = np.linspace(0, 80, 81)
+        for j, (dy, dz, w, drop) in enumerate(rows):
             y, z0 = a[1] + dy, a[2] + dz
-            zs = a[2] - skirt
-            s, n = self.side(np.full(3, y), [zs + .045, zs, zs - .003])
-            on = self.top.closest(s)[1]
-            s = np.maximum(s, on)
-            s = s + n * np.array([.026, .017, .009])[:, None]
-            s[0, 0] = max(s[0, 0], .55 * w + .45 * s[1, 0])
-            G.append(np.vstack([[[0, y, z0], [.42 * w, y, z0 - .05 * drop], [.78 * w, y, z0 - .36 * drop], [w, y, z0 - drop]], s]))
-        G = np.array(G)
-        # front and back turn down onto the cloth
-        ends = []
-        for e, t in ((0, -.006), (-1, .006)):
-            q = G[e] + [0, t, 0]
-            c = np.stack([np.zeros(7), q[:, 1], self.middle(q[:, 1])], 1)
-            p, n = self.cast(c, q - c)
-            ends.append(np.where(((p + n * lip - c) ** 2).sum(1)[:, None] < ((q - c) ** 2).sum(1)[:, None], p + n * lip, q))
-        G = both(np.concatenate([[ends[0]], G, [ends[1]]]))
+            q, n = arc(y, th)
+            i = np.argmax(q[:, 2] < min(a[2] - skirt, q[50, 2]))        # lower edge of the skirt
+            top = np.array([[0, y, z0], [.42 * w, y, z0 - .05 * drop], [.78 * w, y, z0 - .36 * drop], [w, y, z0 - drop]])
+            s = np.array([q[i - 9] + n[i - 9] * .022, q[i] + n[i] * .009])
+            m = .5 * (top[3] + s[0]) + unit(n[i - 14]) * .010
+            G.append(np.vstack([top, m, s]))
+            W.append(np.vstack([np.tile([0, 0, 1.0], (4, 1)), n[[i - 14, i - 9, i]]]))
+            W[-1][3] = unit(n[i - 14] + [0, 0, .5])
+            if j in (0, len(rows) - 1):                                 # front and back run down onto the cloth
+                back = 1 if j else -1
+                k = np.array([0, .18, .35, .52, .70, .86, 1.0])
+                e = [arc(y + back * (.020 - .010 * u), [u * th[i]]) for u in k]
+                e = [np.concatenate([o[h] for o in e]) for h in (0, 1)]
+                G.insert(0 if back < 0 else len(G), e[0] + e[1] * .0045)
+                W.insert(0 if back < 0 else len(W), e[1])
+        G, W = both(np.array(G)), both(np.array(W))
         nr, nc = G.shape[:2]
-        V = G.reshape(-1, 3)
-        up = np.tile([0.0, 0, 1], (len(V), 1)) + V * [2, 0, 0]
-        F = grid(nr, nc, V, up)
-        out = unit(np.stack([V[:, 0] * 2.5, 0 * V[:, 0], 0 * V[:, 0] + .4], 1))
-        low = np.abs(V[:, 0]) > .06
-        V = np.where(low[:, None], lift(V, F, out, [self.top], .004, 10), V)
+        V, W = G.reshape(-1, 3), W.reshape(-1, 3)
+        F = grid(nr, nc, V, np.tile([0.0, 0, 1], (len(V), 1)) + V * [2, 0, 0])
+        V = lift(V, F, W, [self.top], .003, 12)
         uv = np.stack([np.tile(np.interp(np.abs(np.arange(nc) - nc // 2), [0, nc // 2], [.06, .30]), nr), np.repeat(np.linspace(.1, .34, nr), nc)], 1)
         out = [self.rigid(Part('tack', V, F, uv=uv, crease=55, tag='seat'), bone)]
         for e, r, t in ((rim[0] + 1, .0105, -.004), (nr - 1 + rim[1], .0100, .004)):
-            C = spline(G[e, nc // 2 - 3:nc // 2 + 4], 2) + [0, t, .004]
+            C = G[e, nc // 2 - 3:nc // 2 + 4] + [0, t, .004]
             q = np.full(len(C), r)
             q[[0, -1]] = r * .55
             out.append(self.rigid(tube('tack', np.column_stack([C, q]), 4, side=(0, 1, 0), uvbox=(GOLD, .1, GOLD + .06, .9), crease=60, tag='rim'), bone))
         return out
 
-    def girth(self, y, width=.052, top=65, n=9):
-        """Strap under the belly, from cloth to cloth."""
+    def girth(self, y, width=.052, over=.020, n=9):
+        """Strap under the belly; its ends lie on the lower edge of the cloth."""
         zc = self.middle(y)[0]
-        a = np.radians(np.linspace(top, 180, n))
-        a = np.concatenate([a, -a[-2::-1]])
-        P, N = self.cast(np.tile([0, y, zc], (len(a), 1)), np.stack([np.sin(a), 0 * a, np.cos(a)], 1))
-        return [self.strap(P, N, width, on=[self.skin], tag='girth', sym=True, tol=.003)]
+        ray = lambda a: self.cast(np.tile([0, y, zc], (len(a), 1)), np.stack([np.sin(a), 0 * a, np.cos(a)], 1))
+        t = np.radians(np.arange(60, 130))
+        a = np.linspace(t[np.argmax(ray(t)[0][:, 2] < self.low + over)], np.pi, n)
+        P, N = ray(np.concatenate([a, -a[-2::-1]]))
+        return [self.strap(P, N, width, gap=.0012, on=[self.skin, self.top], tag='girth', sym=True, tol=.003)]
 
-    def stirrups(self, sock, y_top, z_top, bone='Spine_02', half=.058, height=.165):
+    def stirrups(self, sock, y_top, z_top, bone='Spine_02', half=.058, height=.140):
         """Leathers and irons on both sides."""
         s = np.asarray(sock, float)
         z = np.array([z_top, .5 * (z_top + s[2] + height + .06), s[2] + height + .055])

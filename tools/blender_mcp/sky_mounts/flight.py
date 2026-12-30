@@ -137,9 +137,9 @@ class Flyer:
         breath = m.wave(1.0, .05)
         sway = m.wave(1.0, .30)
         P = self.rig.idx['Pelvis']
-        m.move[:, P] = np.stack([.005 * sway, 0 * sway, .0035 * breath - .003], 1)
-        m.turn('Pelvis', x=.25 * breath, y=.35 * sway)
-        for n, a in (('Spine_02', .25), ('Spine_03', .45), ('Chest', .55)):
+        m.move[:, P] = np.stack([.005 * sway, 0 * sway, .0025 * breath - .008], 1)     # knees a little bent, so that the feet stay put
+        m.turn('Pelvis', x=.10 * breath, y=.30 * sway)
+        for n, a in (('Spine_02', .12), ('Spine_03', .20), ('Chest', .5)):
             m.turn(n, x=a * m.wave(1.0, .10))
         look = m.keys([0, .22, .46, 1.05, 1.32, 1.80], [0, 0, 1, 1.05, -.45, -.30], soft=3.0)
         nod = m.keys([0, .30, .46, 1.05, 1.32, 1.70], [0, -.6, .5, .3, -1.0, 0], soft=3.0)
@@ -155,12 +155,12 @@ class Flyer:
         if 'Ear_R' in self.rig.idx:
             m.turn('Ear_R', x=o['ears'] * ear + 1.5 * breath)
             m.turn('Ear_L', x=o['ears'] * np.concatenate([np.roll(ear[:-1], 34), np.roll(ear[:-1], 34)[:1]]) + 1.5 * breath)
+        # the tail swings to both sides and hangs straight again before the next round
         T = o['tail']
-        i = np.arange(len(T))
-        g = (i + 1) / len(T)
-        w = 2 * np.pi * (m.t[:, None] / m.L - .075 * i)
         for k, n in enumerate(T):
-            m.turn(n, x=o['tail_idle'] * .16 * g[k] * np.sin(w[:, k] * 1 + .6), z=o['tail_idle'] * .42 * g[k] * np.sin(w[:, k]))
+            g, l = (k + 1) / len(T), .05 * k
+            swing = m.keys([0, .10 + l, .45 + l, .95 + l, 1.38 + l, 1.90], [0, 0, 1, -1, .28, 0], soft=2.5)
+            m.turn(n, x=-o['tail_idle'] * .10 * g * swing ** 2, z=o['tail_idle'] * .42 * g * swing)
         # the wings rise a little with every breath
         fold = self.folded(m)
         fold['WingShoulder'] = about(Y, -.7 * m.wave(1.0, .08) - .7) @ fold['WingShoulder']

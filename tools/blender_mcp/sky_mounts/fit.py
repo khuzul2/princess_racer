@@ -18,6 +18,13 @@ class Skin:
         for k in range(3):
             np.add.at(N, key[self.F[:, k]], n)
         self.N = unit(N)[key]
+        # edges at the rim of an open surface, by the corner they lie opposite to
+        e = np.sort(key[self.F][:, [[1, 2], [2, 0], [0, 1]]], 2)
+        _, i, c = np.unique(e.reshape(-1, 2), axis=0, return_inverse=True, return_counts=True)
+        self.rim = (c[i.ravel()] == 1).reshape(-1, 3)
+        end = np.zeros(key.max() + 1, bool)
+        end[e[self.rim]] = True
+        self.end = end[key[self.F]]                      # corners that lie on the rim
         self.c = self.T.mean(1)
         self.r = np.linalg.norm(self.T - self.c[:, None], axis=2).max(1)
 
@@ -72,6 +79,13 @@ class Skin:
         d = np.sqrt(best[r, i]) * np.where(((P - X) * pn).sum(1) < 0, -1, 1)
         return d, X, unit((self.N[self.F[tri]] * bar[..., None]).sum(1)), tri, bar
 
+    def height(self, P):
+        """Signed distance; beside the rim of an open surface there is no inside."""
+        d, _, _, t, b = self.closest(P)
+        b = b < 1e-6
+        beside = (self.rim[t] & b).any(1) | (self.end[t] & ~b & (b.sum(1) == 2)[:, None]).any(1)
+        return np.where(beside, np.abs(d), d)
+
     def weights(self, P):
         _, _, _, t, b = self.closest(P)
         return (self.W[self.F[t]] * b[..., None]).sum(1)
@@ -103,8 +117,7 @@ class Skin:
         return hit, nor
 
 
-SAMPLES = np.array([[1, 1, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1], [2, 1, 1], [1, 2, 1], [1, 1, 2]], float)
-SAMPLES /= SAMPLES.sum(1, keepdims=True)
+SAMPLES = np.array([[i, j, 6 - i - j] for i in range(7) for j in range(7 - i)], float) / 6
 
 
 def lift(V, F, N, skins, gap, it=6):
@@ -116,8 +129,8 @@ def lift(V, F, N, skins, gap, it=6):
         need = np.full(len(S), 0.0)
         nv = np.zeros(len(V))
         for s, g in zip(skins, np.broadcast_to(gap, len(skins))):
-            need = np.maximum(need, g - s.closest(S)[0])
-            nv = np.maximum(nv, g - s.closest(V)[0])
+            need = np.maximum(need, g - s.height(S))
+            nv = np.maximum(nv, g - s.height(V))
         if max(need.max(), nv.max()) < 1e-5:
             break
         need = need.reshape(len(F), -1).max(1)
@@ -125,3 +138,82 @@ def lift(V, F, N, skins, gap, it=6):
             np.maximum.at(nv, F[:, k], need)
         V += N * np.maximum(nv, 0)[:, None]
     return V
+
+
+def settle(parts, V, F, W, poses, gap=.0010, reach=.06, it=6, most=.022, run=map):
+    """Lift tack until the moving skin stays below it in every pose. Returns the largest lift per part in mm.
+
+    poses: joint matrices (frames, joints, 3, 4) of the clips; V, F, W: the skin at rest. Both sides get the same
+    lift. `run` can be the map function of a process pool.
+    """
+    from .rig import limit
+    M = np.array([-1.0, 1, 1])
+    W, jobs, i = limit(W), [], 0
+    while i < len(parts):
+        p = parts[i]
+        pair = i + 1 < len(parts) and parts[i + 1].V.shape == p.V.shape and np.allclose(parts[i + 1].V, p.V * M, atol=1e-6)
+        jobs.append(parts[i:i + 2] if pair else [p])
+        i += 1 + pair
+    log = {}
+    for both, P in zip(jobs, run(_settle, [(j, V, F, W, poses, gap, reach, it, most) for j in jobs])):
+        far = np.linalg.norm(P - both[0].V, axis=1).max() * 1000
+        for q, m in zip(both, (1, M)):
+            q.V = P * m
+        if far > .05:
+            log[both[0].tag] = max(log.get(both[0].tag, 0), round(float(far), 1))
+    return log
+
+
+def _settle(job):
+    from .motion import deform
+    from .rig import limit
+    both, V, F, W, poses, gap, reach, it, most = job
+    p, M = both[0], np.array([-1.0, 1, 1])
+    P, w = p.V.copy(), [limit(k.W) for k in both]
+    d = np.linalg.norm(P[:, None] * M - P[None], axis=2)
+    other = d.argmin(1) if len(both) == 1 and d.min(1).max() < 2e-4 else np.arange(len(P))
+    stiff = np.ptp(p.W, 0).max() < 1e-6                  # moves as one piece: lift it as one piece
+    skin = Skin(V, F)
+    way = skin.closest(P)[2]
+    way = np.tile(unit(way.mean(0)), (len(way), 1)) if stiff else unit(way + way[other] * (M if len(both) == 1 else 1))
+    near = np.flatnonzero(np.linalg.norm(skin.c[:, None] - P[None, ::2], axis=2).min(1) < .30)
+    if len(both) == 2:
+        near = np.unique(np.concatenate([near, np.flatnonzero(np.linalg.norm(skin.c[:, None] * M - P[None, ::2], axis=2).min(1) < .30)]))
+    F = F[near]
+    use, G = np.unique(F, return_inverse=True)
+    G = G.reshape(-1, 3)
+    body = deform(V[use], W[use], poses)
+
+    def sunk(V, w, k):
+        """How far every vertex has to rise in pose k."""
+        q = deform(V, w, poses[k:k + 1])[0]
+        c = body[k][G].mean(1)
+        sel = np.flatnonzero(((c > q.min(0) - .10) & (c < q.max(0) + .10)).all(1))
+        if len(sel):
+            sel = sel[((c[sel][:, None] - q[None, ::2]) ** 2).sum(-1).min(1) < .0121]
+        need = np.zeros(len(q))
+        if len(sel) > 3:
+            h = gap - Skin(body[k], G[sel]).height(np.einsum('sk,fkd->fsd', SAMPLES[::2], q[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
+            for j in range(3):
+                np.maximum.at(need, p.F[:, j], h)
+        return need
+
+    todo, start = range(len(poses)), P.copy()
+    for _ in range(it):
+        need, busy = np.zeros(len(P)), []
+        for k in todo:
+            n = np.max([sunk(P * m, b, k) for m, b in zip((1, M), w)], 0)
+            if n.max() > 1e-4:
+                busy.append(k)
+                need = np.maximum(need, n)
+        if not busy:
+            break
+        todo, need = busy, np.maximum(need, need[other])
+        if stiff:
+            need[:] = need.max()
+        else:                                            # a soft bump instead of a step
+            need = (need[None] * np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)).max(1)
+        P = P + way * need[:, None]
+        far = np.linalg.norm(P - start, axis=1)
+        P = np.where((far > most)[:, None], start + way * most, P)
+    return P

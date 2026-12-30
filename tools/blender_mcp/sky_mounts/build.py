@@ -33,7 +33,7 @@ def body_mesh(sp, cache=None, log=None):
     h.update(np.round(sp.detail(g), 6).tobytes() + repr(sorted(m.items())).encode())
 
     def make():
-        half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log)
+        half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log, pins=m.get('pins', ()))
         return half
     return s, cached(cache, sp.ID + '_' + h.hexdigest()[:12], make)
 
@@ -109,13 +109,26 @@ def assemble(sp, mesh, shape, rig, res=1024, maps=True):
     return groups, maps
 
 
-def export(sp, out_dir, mask_dir, cache=None, res=1024, maps=True, log=print):
-    shape, mesh = body_mesh(sp, cache, log=None)
+def finished(sp, cache=None, res=1024, maps=True, frames=12, log=None, run=map):
+    """The whole mount: rig, groups of parts, painted maps and movements, with the tack clear of the moving skin."""
+    from .fit import settle
+    shape, mesh = body_mesh(sp, cache)
     rig = sp.skeleton()
     groups, maps = assemble(sp, mesh, shape, rig, res, maps)
+    moves = sp.motions(rig)
+    B = [p for p in groups['Mount_Body'] if p.mat == 'body']
+    n = np.cumsum([0] + [len(p.V) for p in B])
+    K = np.concatenate([m.skin(np.linspace(0, m.n - 1, frames + 1)[:-1].round().astype(int)) for m in moves.values()])
+    up = settle(groups['Mount_Tack'], np.vstack([p.V for p in B]), np.vstack([p.F + o for p, o in zip(B, n)]), np.vstack([p.W for p in B]), K, run=run)
+    if log:
+        log('tack lifted (mm):', up)
+    return rig, groups, maps, moves
+
+
+def export(sp, out_dir, mask_dir, cache=None, res=1024, maps=True, log=print, run=map):
+    rig, groups, maps, moves = finished(sp, cache, res, maps, log=log, run=run)
     objects = [(k, k, [tidy(p) for p in by_material(v)]) for k, v in groups.items()]
-    clips = {k: m.clip() for k, m in sp.motions(rig).items()}
-    glb.write(os.path.join(out_dir, sp.ID + '.glb'), rig, objects, clips)
+    glb.write(os.path.join(out_dir, sp.ID + '.glb'), rig, objects, {k: m.clip() for k, m in moves.items()})
     for k, A in maps.items():
         paint.write_png(os.path.join(mask_dir, '%s_%s.png' % (sp.ID, k)), A)
     n = {o[0]: sum(len(p.F) for p in o[2]) for o in objects}

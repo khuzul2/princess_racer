@@ -68,11 +68,11 @@
     },
     {
       "id": "mount_griffin",
-      "seed": "tripo_v6_griffin_unified_quad.glb",
+      "seed": "tools/blender_mcp/sky_mounts/species/griffin.py",
       "domain": "sky",
-      "tris": 8601,
+      "tris": 8856,
       "budget": 11000,
-      "bones": 90,
+      "bones": 113,
       "sockets": 7,
       "animations": 4,
       "nans": 0

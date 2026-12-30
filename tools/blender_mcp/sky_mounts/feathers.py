@@ -15,12 +15,12 @@ COVERT = ((0, .66), (.46, 1.0), (.86, .66), (1, 0))
 
 class Wing:
     def __init__(self, root, dihedral, S, E, W, H, arm, primaries, secondaries, coverts, roll=6.0, fold=.003, lift=.035, arch=0.0):
-        """arm: rows (s, front, rear, half thickness). Feather rows: dicts, see `feather_rows`."""
+        """arm: rows (s, front, rear, thickness above the plane, thickness below it)."""
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
         self.S, self.E, self.W, self.H = [np.asarray(p, float) for p in (S, E, W, H)]
-        self.arm = np.asarray(arm, float)
+        self.arm = np.array([r if len(r) == 5 else (*r, r[3] * .85) for r in arm], float)
         self.pr, self.se, self.cov = primaries, secondaries, coverts
         self.roll, self.crease, self.lift, self.arch = np.radians(roll), fold, lift, arch
 
@@ -31,6 +31,12 @@ class Wing:
 
     def rear(self, s):
         return np.interp(s, self.arm[:, 0], self.arm[:, 2])
+
+    def root(self, s, half, a):
+        """Where a flight feather can start without cutting into the rear edge of the arm."""
+        x = s + np.linspace(-1, 1, 9) * half * np.sin(np.radians(a))
+        y = np.linspace(-1, 1, 9) * half * np.cos(np.radians(a))
+        return (self.rear(x) - y).min() - .003
 
     def front(self, s):
         return np.interp(s, self.arm[:, 0], self.arm[:, 1])
@@ -113,7 +119,7 @@ class Wing:
         dt = np.diff(t, prepend=0) * l
         th_m = np.radians(a + bend * (t - np.diff(t, prepend=0) * .5))
         cs = s + np.cumsum(dt * np.cos(th_m))
-        cf = (self.rear(s) + .02 if f is None else f) - np.cumsum(dt * np.sin(th_m))
+        cf = (self.root(s, o[0, 1] * w, a) if f is None else f) - np.cumsum(dt * np.sin(th_m))
         h = h0 + (h1 - h0) * t + up * t * t
         # across: + towards the leading edge
         ns, nf = np.sin(th), np.cos(th)
@@ -155,8 +161,8 @@ class Wing:
         """Closed arm with a round leading edge that runs out thin towards the feathers."""
         A = self.arm
         rows = []
-        for s, fr, re, b in A:
-            rows.append([*self.at(s, .5 * (fr + re)), .5 * (fr - re), b, b * .85])
+        for s, fr, re, b, c in A:
+            rows.append([*self.at(s, .5 * (fr + re)), .5 * (fr - re), b, c])
         e = A[-1]
         rows.append([*self.at(e[0] + .05, .5 * (e[1] + e[2]) - .02), 0, 0, 0])
         a = 2 * np.pi * np.arange(segs) / segs
@@ -188,16 +194,17 @@ class Wing:
             n = len(self.pr) if pr else len(self.se)
             box = atlas[q['kind']][(q['i'] * 2 + (0 if pr else 1)) % len(atlas[q['kind']])]
             x = q['i'] / max(n - 1, 1)
-            out.append(self.feather(rig, q['s'], q['a'], q['l'], q['w'], PRIMARY if pr else SECONDARY, box=box, bend=(9 - 5 * x) if pr else 4,
+            out.append(self.feather(rig, q['s'], q['a'], q['l'], q['w'], PRIMARY if pr else SECONDARY, box=box, bend=(9 - 5 * x) if pr else 4, h0=.010 - .0034 * min(q['i'], 4) - .0018 * max(q['i'] - 4, 0) if pr else -.013,
                                     up=self.lift * (1 - x) if pr else -.012, lead=.36 + .08 * x if pr else .45, tag=q['kind']))
         for c in self.cov:
             for i, s in enumerate(np.linspace(c['s1'], c['s0'], c['n'])):
                 a, l = self.direction(s)
                 boxes = atlas[c['paint']]
+                dh = c.get('step', 0) * i + (c.get('first', 0) if i == 0 else 0)   # keeps the layers apart
                 if c.get('still'):
                     a, l = 88.0, .56
                 ln = c['l'] * l * (1 + .10 * (hash01(i, len(out)) - .5))
-                out.append(self.feather(rig, s, a, ln, c['w'], COVERT, h0=c['h0'], h1=c['h1'], f=self.rear(s) + c['f'], bend=4, box=boxes[(i * 2 + 1) % len(boxes)], stiff=True, tag=c['paint']))
+                out.append(self.feather(rig, s, a, ln, c['w'], COVERT, h0=c['h0'] + dh, h1=c['h1'] + dh, f=self.rear(s) + c['f'], bend=4, box=boxes[(i * 2 + 1) % len(boxes)], stiff=True, tag=c['paint']))
                 if c.get('still'):  # close to the body: moves with the upper arm
                     q = out[-1]
                     q.W = rig.along(q.V, ['WingShoulder_R', 'WingElbow_R'], .30)

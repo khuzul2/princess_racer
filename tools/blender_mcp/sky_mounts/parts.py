@@ -248,30 +248,28 @@ def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1,
     s = unit(np.cross(g, up))
     w = np.cross(s, g)
     a = np.linspace(-half, half, nu + 1)
-    V = []
-    for k in range(nv + 2):
-        for aa in a:
-            e = edge(aa)
-            if k == 0:
-                psi, rr = e, r - thick * 1.2
-            else:
-                f = (k - 1) / nv
-                psi, rr = e + (back - e) * f, r + thick * (1.0 - 0.15 * f)
-            ar, pr = np.radians(aa), np.radians(psi)
-            V.append(np.asarray(c) + rr * (np.cos(ar) * (np.cos(pr) * g + np.sin(pr) * w) + np.sin(ar) * s))
-    F = []
-    n = nu + 1
-    for k in range(nv + 1):
-        for i in range(nu):
-            p, q = k * n + i, k * n + i + 1
-            F += [[p, q, q + n], [p, q + n, p + n]]
-    F = np.array(F)
-    V = np.array(V)
+    n = nv + 2                                  # rim inside, rim outside, then up to where it disappears
+
+    def at(aa, k):
+        e, f = edge(aa), max(k - 1, 0) / nv
+        psi, rr = (e, r - thick * 1.2) if k == 0 else (e + (back - e) * f, r + thick * (1.0 - 0.15 * f))
+        ar, pr = np.radians(aa), np.radians(psi)
+        return np.asarray(c) + rr * (np.cos(ar) * (np.cos(pr) * g + np.sin(pr) * w) + np.sin(ar) * s)
+    # closed: a ring per station and a point at both corners of the eye
+    V = [at(a[0], 1)] + [at(aa, k) for aa in a[1:-1] for k in range(n)] + [at(a[-1], 1)]
+    q = [[0, .3]] + [[(i + 1) / nu, k / (nv + 1)] for i in range(nu - 1) for k in range(n)] + [[1, .3]]
+    e = len(V) - 1
+    o = 1 + (nu - 2) * n
+    F = [[0, 1 + k, 1 + (k + 1) % n] for k in range(n)] + [[e, o + (k + 1) % n, o + k] for k in range(n)]
+    for i in range(nu - 2):
+        for k in range(n):
+            x, y = 1 + i * n + k, 1 + i * n + (k + 1) % n
+            F += [[x, x + n, y + n], [x, y + n, y]]
+    F, V = np.array(F), np.array(V)
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    if ((V[F].mean(1) - c) * fn).sum() < 0:
+    if ((V[F].mean(1) - V.mean(0)) * fn).sum() < 0:
         F = F[:, ::-1]
-    q = np.array([[i / nu, k / (nv + 1)] for k in range(nv + 2) for i in range(n)])
-    return Part(mat, V, F, uv=q, crease=60, tag=tag)
+    return Part(mat, V, F, uv=np.array(q), crease=60, tag=tag)
 
 
 def lash(c, r, gaze, up, edge, half, nu=8, width=9.0, lift=0.004, sign=1, wing=0.0, tag='lash'):

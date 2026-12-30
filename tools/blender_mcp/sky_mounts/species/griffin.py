@@ -83,7 +83,7 @@ def detail(P):
     return np.minimum(h, np.minimum(f, t))
 
 
-MESH = dict(h0=.011, chord=.0066, lo=.0165, hi=.115, iters=7)
+MESH = dict(h0=.011, chord=.0066, lo=.0165, hi=.115, iters=7, pins=[[0, -.90, .25]])
 
 
 # ---------------------------------------------------------------- skeleton
@@ -123,18 +123,18 @@ def skeleton():
 
 # ---------------------------------------------------------------- wings
 WING = feathers.Wing(
-    [.212, .660, 1.045], 18, S=(0, 0), E=(.40, -.085), W=(.88, .055), H=(1.18, -.04),
-    arm=[(-.045, .040, -.040, .040), (.015, .076, -.074, .072), (.085, .108, -.092, .072), (.18, .122, -.112, .063), (.30, .104, -.122, .054), (.44, .092, -.185, .047), (.66, .092, -.130, .040),
+    [.272, .682, 1.054], 18, S=(0, 0), E=(.40, -.085), W=(.88, .055), H=(1.18, -.04),
+    arm=[(-.045, .040, -.040, .040), (.015, .070, -.070, .066, .046), (.070, .082, -.082, .062, .038), (.195, .114, -.112, .060, .036), (.30, .104, -.122, .054, .040), (.44, .092, -.185, .047), (.66, .092, -.130, .040),
          (.88, .118, -.030, .036), (1.04, .072, -.050, .026), (1.18, .005, -.078, .015)],
     #           s, direction, length, width - from the tip inwards
     primaries=[(1.195, 9, .70, .098), (1.165, 16, .85, .102), (1.133, 24, .93, .106), (1.101, 32, .93, .110), (1.069, 40, .88, .112), (1.037, 48, .81, .114),
                (1.005, 56, .75, .114), (.973, 63.5, .70, .114), (.941, 70.5, .66, .114), (.909, 77, .63, .114)],
     secondaries=[(.862, 83, .60, .116), (.810, 86, .585, .116), (.756, 88, .57, .116), (.700, 89.5, .555, .116), (.644, 90.5, .54, .116), (.588, 91.5, .52, .114),
                  (.532, 92, .49, .112), (.476, 92.5, .44, .108), (.424, 92.5, .37, .100), (.378, 92.5, .28, .090)],
-    coverts=[dict(paint='greater', n=14, s0=.36, s1=1.150, l=.46, w=.104, h0=.022, h1=.016, f=.055),
-             dict(paint='median', n=12, s0=.34, s1=1.120, l=.27, w=.094, h0=.036, h1=.030, f=.085),
-             dict(paint='median', n=3, s0=.12, s1=.28, l=.20, w=.100, h0=.052, h1=.034, f=.075, still=True),
-             dict(paint='under', n=12, s0=.36, s1=1.145, l=.60, w=.120, h0=-.020, h1=-.017, f=.050)])
+    coverts=[dict(paint='greater', n=14, s0=.36, s1=1.150, l=.46, w=.104, h0=.034, h1=.018, f=.055, first=-.002),
+             dict(paint='median', n=12, s0=.34, s1=1.120, l=.27, w=.094, h0=.046, h1=.037, f=.085),
+             dict(paint='median', n=3, s0=.12, s1=.28, l=.20, w=.100, h0=.058, h1=.040, f=.075, still=True),
+             dict(paint='under', n=12, s0=.36, s1=1.145, l=.60, w=.120, h0=-.034, h1=-.014, f=.050, step=-.0008, first=.005)])
 
 ATLAS = dict(arm=(.512, .012, .760, .550), primary=feathers.grid_boxes(.772, .012, .216, .538, 3), secondary=feathers.grid_boxes(.512, .564, .228, .336, 3),
              greater=feathers.grid_boxes(.750, .564, .238, .196, 3), median=feathers.grid_boxes(.750, .774, .118, .126, 2), under=feathers.grid_boxes(.880, .774, .108, .214, 2))
@@ -183,7 +183,7 @@ def zones():
 def special(V, W, g, rig):
     """The skin under the lower beak follows the jaw."""
     j, h = rig.jidx['Jaw'], rig.jidx['Head']
-    k = smoothstep(1.205, 1.300, V[:, 1]) * smoothstep(1.246, 1.216, V[:, 2]) * (np.abs(V[:, 0]) < .12)
+    k = smoothstep(1.228, 1.305, V[:, 1]) * smoothstep(1.246, 1.216, V[:, 2]) * (np.abs(V[:, 0]) < .12)
     m = W[:, h] * k
     W[:, j] += m
     W[:, h] -= m
@@ -226,8 +226,8 @@ def eyes():
     # angry upper lid: low at the beak, higher outside
     up_edge = lambda a: 22 + .20 * a - .0018 * a * a
     lo_edge = lambda a: -31 - .02 * a + .0026 * a * a
-    out.append(lid('body', EYE, EYE_R, GAZE, UP, up_edge, 95, 84, 7, 2, .0055, tag='lid_up'))
-    out.append(lid('body', EYE, EYE_R, GAZE, UP, lo_edge, -92, 84, 7, 2, .0048, tag='lid_low'))
+    out.append(lid('body', EYE, EYE_R, GAZE, UP, up_edge, 95, 84, 6, 2, .0055, tag='lid_up'))
+    out.append(lid('body', EYE, EYE_R, GAZE, UP, lo_edge, -92, 84, 6, 2, .0048, tag='lid_low'))
     out.append(lash(EYE, EYE_R + .0055, GAZE, UP, up_edge, 78, 7, 10, .0025, wing=8))
     return out
 
@@ -386,8 +386,8 @@ def paint_accents(res=512):
 # ---------------------------------------------------------------- saddle and bridle
 ANCHOR = np.array([0, .224, 1.122])
 STIRRUP = np.array([.357, .198, .694])
-SEAT = [(-.135, .022, .148, .080), (-.120, .050, .165, .088), (-.075, .000, .185, .074), (-.020, -.028, .205, .064), (.050, -.041, .216, .060), (.120, -.042, .212, .062),
-        (.172, -.018, .180, .074), (.206, .034, .130, .088), (.222, .018, .116, .080)]
+SEAT = [(-.135, .022, .148, .080), (-.120, .050, .165, .088), (-.070, -.002, .188, .073), (.000, -.037, .206, .059), (.100, -.041, .208, .060),
+        (.160, -.014, .180, .070), (.191, .036, .132, .080), (.206, .022, .118, .072)]
 BIT = np.array([.143, 1.222, 1.226])
 
 
@@ -395,13 +395,13 @@ def tack(fit):
     M, up = [-1, 1, 1], lambda q: fit.cast(np.column_stack([np.asarray(q, float), np.full(len(q), 1.25)]), [0, 0, 1])
     both = lambda P, N: (np.vstack([P[:0:-1] * M, P]), np.vstack([N[:0:-1] * M, N]))   # rows start on the middle line
     on = dict(on=[fit.skin], sym=True)
-    out = fit.cloth(-.045, .452, .770) + fit.flaps(.228, .138, 1.005, .212, .010) + fit.seat(SEAT) + fit.girth(.300) + fit.stirrups(STIRRUP, .240, .985)
+    out = fit.cloth(-.045, .468, .770) + fit.flaps(.228, .138, 1.005, .212, .010) + fit.seat(SEAT) + fit.girth(.300) + fit.stirrups(STIRRUP, .240, .985)
     # breastplate: under the wings to a medal on the breast, then between the legs to the girth
     b = np.radians([0, 15, 30, 45, 60, 76])
-    P, N = fit.cast(np.stack([0 * b, 0 * b + .80, np.linspace(.780, .862, 6)], 1), np.stack([np.sin(b), np.cos(b), 0 * b], 1))
-    P2, N2 = fit.cast([[0, y, z] for y, z in ((.70, .882), (.60, .902), (.51, .925), (.425, .955))], [1, 0, 0])
-    out.append(fit.strap(*both(np.vstack([P, P2]), np.vstack([N, N2])), .038, .006, tag='breast', tol=.003, **on))
-    f, n = fit.cast([0, .80, .780], [0, 1, 0])
+    P, N = fit.cast(np.stack([0 * b, 0 * b + .80, np.linspace(.800, .886, 6)], 1), np.stack([np.sin(b), np.cos(b), 0 * b], 1))
+    P2, N2 = fit.cast([[0, y, z] for y, z in ((.70, .906), (.60, .924), (.52, .940), (.440, .956))], [1, 0, 0])
+    out.append(fit.strap(*both(np.vstack([P, P2]), np.vstack([N, N2])), .038, .006, .0020, tag='breast', tol=.0026, on=[fit.skin, fit.top], sym=True))
+    f, n = fit.cast([0, .80, .800], [0, 1, 0])
     out += fit.medal(f[0] + n[0] * .009, n[0], .044)
     d = f[0] + n[0] * .008
     out.append(tube('tack', [[*(d + [0, .001, -.036]), .010, .004], [*(d + [0, -.001, -.056]), .017, .005], [*(d + [0, -.006, -.092]), 0, 0]], 4, side=(1, 0, 0), uvbox=(GOLD, .3, GOLD + .05, .6), crease=35, tag='drop'))
@@ -418,8 +418,8 @@ def tack(fit):
     out.append(fit.strap(*both(P, N), .021, .006, u=GOLD, rigid='Head', tag='circlet', **on))
     p, n = P[0], unit(N[0] + [0, .15, 0])
     out += fit.medal(p + n * .006, n, .021, up=(0, -1, .3), bone='Head')
-    q, s = p + [0, -.012, .004], unit([0, -.42, 1])
-    out.append(fit.rigid(tube('tack', [[*(q + s * h), w, .005] for h, w in ((0, .012), (.012, .012))] + [[*(q + s * .034), 0, 0]], 4, side=(1, 0, 0), uvbox=(GOLD, .3, GOLD + .05, .6), crease=35, tag='point'), 'Head'))
+    q, s = p + [0, -.012, .0085], unit([0, -.42, 1])
+    out.append(fit.rigid(tube('tack', [[*(q + s * h), w, .005] for h, w in ((0, .012), (.012, .012))] + [[*(q + s * .029), 0, 0]], 4, side=(1, 0, 0), uvbox=(GOLD, .3, GOLD + .05, .6), crease=35, tag='point'), 'Head'))
     return out
 
 
@@ -431,7 +431,7 @@ def mane(fit, rig):
     J = rig.jidx
     # neck feathers: two rings that follow the cross-sections of the neck
     at = lambda s: int(np.argmin(np.abs(TRUNK.arc - s)))
-    for row, (n, s0, s1, l0, l1, up0, up1) in enumerate(((22, 1.478, 1.528, .120, .132, .030, .034), (24, 1.385, 1.448, .128, .140, .036, .040))):
+    for row, (n, s0, s1, l0, l1, up0, up1) in enumerate(((20, 1.478, 1.528, .122, .134, .030, .034), (22, 1.385, 1.448, .130, .142, .036, .040))):
         f = lambda t: at(s0 + (s1 - s0) * (1 - np.cos(np.radians(t))) / 2)
         for t, L, rows, i in plumes.collar(skin, lambda t: TRUNK.C[f(t)], lambda t: TRUNK.U[f(t)], lambda t: np.array([1.0, 0, 0]), lambda t: -TRUNK.T[f(t)], n,
                                            lambda t: l0 + (l1 - l0) * t / 180, None, None, phase=.5 * row, seed=row):
@@ -460,24 +460,30 @@ def mane(fit, rig):
         p = plumes.leaf(C, np.tile(side, (4, 1)), np.tile(n, (4, 1)), [w * .7, w, w * .72, 0], [.005, .007, .005, 0], plumes.box(4 + j % 2), tag='eartuft')
         p.W = rig.one('Ear_R', len(p.V))
         out += fit.pair(p)
-    # tail tuft: a core and locks that sweep up at the end
-    line = spline_([[0, -.845, .252], [0, -.90, .252], [0, -.965, .272], [0, -1.035, .320], [0, -1.10, .392], [0, -1.135, .455]])
+    # tail tuft: a core and six locks that sweep up at the end like a flame
+    line = spline_([[0, -.845, .252], [0, -.90, .252], [0, -.965, .270], [0, -1.035, .318], [0, -1.095, .392], [0, -1.125, .470], [0, -1.120, .535]])
     names = ['Tail_07', 'TailDyn_01', 'TailDyn_02', 'TailDyn_03']
     T, L = unit(np.gradient(line, axis=0)), len(line) - 1
-    core = tube('mane', np.column_stack([line[(np.array([0, .16, .36, .60, .82]) * L).round().astype(int)], np.array([[.020], [.040], [.050], [.038], [.016]])]), 6, uvbox=(.5, .0, .5, .0), crease=80, tag='tuft')
+    core = tube('mane', np.column_stack([line[(np.array([0, .14, .32, .52, .72]) * L).round().astype(int)], np.array([[.020], [.042], [.054], [.040], [.018]])]), 6, uvbox=(.5, .0, .5, .0), crease=80, tag='tuft')
     core.uv = np.column_stack([np.full(len(core.V), .5 * (plumes.box(6)[0] + plumes.box(6)[2])), plumes.box(6)[1] + .40 * np.clip((core.V[:, 1] + .845) / -.29, 0, 1)])
     out.append(core)
-    for j in range(8):
-        a = 2 * np.pi * (j + .5) / 8
-        r = np.array([.014, .040, .040, .018, .0]) * (1 + .18 * (hash01(j, 5) - .5))
-        s = np.array([.02, .26, .54, .80, 1.0]) * (1 - .16 * hash01(j, 9)) * (1 if np.cos(a) > -.3 else .82)
+    #        angle around the tail (0 = on top), length, spread, width; left and right are mirrored
+    for j, (a, ln, sp, w) in enumerate(((0, .80, 1.0, .056), (62, 1.0, 1.0, .060), (122, .84, 1.15, .058), (180, .70, 1.3, .056))):
+        a = np.radians(a)
+        r = np.array([.014, .044, .050, .034, .012]) * sp
+        s = np.array([.02, .24, .50, .76, 1.0]) * ln
         k = np.clip((s * L).round().astype(int), 0, L)
         U = np.cross(T[k], [1, 0, 0])
         U = U * np.sign(U[:, 2:3] + 1e-9)
+        if abs(U[:, 2]).min() < .2:                                  # the line turns upwards: keep one side
+            U = np.cross(T[k], [1, 0, 0]) * np.sign(np.cross(T[0], [1, 0, 0])[2])
         o = unit(np.sin(a) * np.array([1.0, 0, 0]) + np.cos(a) * U)
         C = line[k] + o * r[:, None]
-        p = plumes.leaf(C, unit(np.cross(T[k], o)), o, [.030, .052, .046, .026, 0], [.008, .016, .014, .008, 0], plumes.box(6 + j % 2), tag='tuft')
-        out.append(p)
+        C[-1] += o[-1] * .020 + [0, 0, .012]
+        p = plumes.leaf(C, unit(np.cross(T[k], o)), o, [w * .55, w, w * .92, w * .52, 0], [.008, .016, .015, .009, 0], plumes.box(6 + j % 2), tag='tuft')
+        out += [p] if j in (0, 3) else [p, p.mirrored(rig.twin)]
+        if j not in (0, 3):
+            out[-1].uv = p.uv.copy()
     for p in out:
         if p.tag == 'tuft':
             p.W = rig.along(p.V, names, .06, line[-1])
@@ -492,14 +498,14 @@ def spline_(P, n=8):
 def paint_mane():
     from .. import plumes
     f, k = plumes.stamp_feather, plumes.stamp_lock
-    return plumes.atlas([lambda r, i=i: f(r, i) for i in range(4)] + [lambda r, i=i: f(r, 7 + i, root=.20, tip=.52, dark_tip=.14, splits=2) for i in range(2)] + [lambda r, i=i: k(r, i) for i in range(2)])
+    return plumes.atlas([lambda r, i=i: f(r, i) for i in range(4)] + [lambda r, i=i: f(r, 7 + i, root=.34, tip=.60, dark_tip=.16, splits=2) for i in range(2)] + [lambda r, i=i: k(r, i) for i in range(2)])
 
 
 # ---------------------------------------------------------------- movement
 MOVE = dict(
-    fold=dict(E=(.500, .500, 1.262), W=(.505, .945, 1.055), hand=(0, -.965, -.26), inner=(.05, -.93, -.36)),
-    front_foot=('FrontFoot', 30.0, -10.0), rear_foot=('RearFoot', 40.0, -60.0),
-    front_call=(74, 34, 40, 44), rear_call=(20, -40, -10, -6), foot_call=108.0,
+    fold=dict(E=(.505, .505, 1.285), W=(.510, .950, 1.070), hand=(0, -.965, -.26), inner=(.05, -.93, -.36)),
+    front_foot=('FrontFoot', 30.0, -10.0), rear_foot=('RearFoot', 40.0, -60.0), front_fast=(52, -46, -82, -92),
+    front_call=(50, 58, 58, 50), rear_call=(20, -40, -10, -6), foot_call=108.0,
     toes=[('Talon%d' % (i + 1), np.cross(toe_dir(a), UP)) for i, (a, l) in enumerate(TOES)])
 
 
