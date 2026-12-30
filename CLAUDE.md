@@ -22,10 +22,10 @@ These rules cover who does what and how the work moves. For how to build the gam
 
 ## Handing a task to Neon
 
-Neon runs on the owner's PC, in Claude's own copy of the game, `C:\dev\princess_racer_claude`. Do not run it in `C:\dev\princess_racer`: a run that goes wrong must not touch the real game.
+Neon runs on the owner's PC, in the workshop of the topic (see "Where Claude works"). Do not run it in `C:\dev\princess_racer`: a run that goes wrong must not touch the real game.
 
-1. **Prepare the copy once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet. Never put that file in the real folder.
-2. **Start clean.** Create a `claude/<topic>` branch from the newest `main` of the real folder. Run one building task at a time in the copy.
+1. **Prepare the workshop once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet. Never put that file in the real folder.
+2. **Start clean.** Create a `claude/<topic>` branch from the newest `main` of the real folder. Run one building task at a time in a workshop.
 3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "You have no command shell in this run, and a shell call would end it. Use only your file tools to list folders, search text, read files and edit files." Without it, Neon calls the shell, `agy` denies that, and the run ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
 4. **Run it**, with standard input closed. The effort is part of the model name.
    - Build: `agy --model gemini-4-neon-medium --mode accept-edits --output-format json --print-timeout 15m -p $prompt`
@@ -55,15 +55,28 @@ Work happens on the owner's PC, so that he can try every change at once. There a
 | Folder | Use |
 | :--- | :--- |
 | `C:\dev\princess_racer` | The real game, on `main`. It always starts and can be played. Finished work arrives here. |
-| `C:\dev\princess_racer_claude` | The workshop for Claude and Neon, on `claude/<topic>` branches. Unfinished work and experiments stay here. |
+| `C:\dev\princess_racer_claude` | Workshop for graphics and animation steps. |
+| `C:\dev\princess_racer_ground` | Workshop for the ground mounts. |
+| `C:\dev\princess_racer_sky` | Workshop for the flying mounts. |
+
+Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished work and experiments stay there. Each workshop is a clone of its own and belongs to one conversation at a time.
 
 - **When work is finished:** the checks that cover it are no worse than before, the reviews and audits in the table above are done, and the owner has approved what he has to judge by eye.
-- **Bring it over.** In the real folder: `git fetch C:/dev/princess_racer_claude claude/<topic>`, then merge it into `main` and run `git push`. Include the topic's line in the plan.
-- **One writer at a time.** Before you change anything in the real folder, run `git status` and look for recent changes that are not yours. If someone else is working there, wait. Never commit, stash, reset or overwrite changes that are not yours. Two topics that need the same file run one after the other.
+- **Bring it over.** First merge the newest `main` into your branch in the workshop and run the checks again. Then, in the real folder: `git pull --ff-only`, `git fetch <workshop folder> claude/<topic>`, `git merge --ff-only FETCH_HEAD`, `git push`. If a step refuses because `main` has moved, start again from the first merge. Include the topic's line in the plan.
+- **One writer at a time in the real folder.** Before you change anything in the real folder, run `git status` and look for recent changes that are not yours. If someone else is working there, wait. Never commit, stash, reset or overwrite changes that are not yours. Two topics that need the same file run one after the other.
 - **Small fixes** that need no experiment can be made directly in the real folder.
 - **Backup.** Push an unfinished branch to GitHub at the end of a work session, by naming the repository address.
 - **When the PC is off,** Claude can only prepare text and code in the cloud, on a `claude/<topic>` branch on GitHub.
 - Never force-push, and never rewrite a branch that Claude did not create.
+
+## Several conversations at once
+
+- **Own files.** Ground mounts: everything about pony, horse, unicorn, kirin and lion, `mount_base.glb`, `rig_accessory_chain.py`, `mount_character.gd`, `mount_fur_physics_modifier_3d.gd` and `headless_mount_audit.gd`. Flying mounts: everything about Pegasus, griffin, wyvern, alicorn and dragon, and `mount_winged_base.glb`.
+- **A change in a file that belongs to the other conversation:** tell it first, keep the change small, and bring it to `main` soon.
+- **`bootstrap_canonical_mounts.py`** is used by both. Put new functions in a helper file next to it that it imports, and touch only the parts for your own mounts.
+- **Shared textures** (`assets/mounts/masks/tex_*`) stay as they are unless both conversations agree. `mounts_manifest.json` is generated: after a merge conflict, build it again.
+- **The plan:** each conversation edits only its own status section. `CLAUDE.md`, `AGENTS.md` and `.agents/` are changed by the conversation that runs the project setup.
+- **One long render at a time.** Check for running Blender and Godot processes before you start a video capture.
 
 ## Files that need care
 
