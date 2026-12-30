@@ -10,11 +10,12 @@ These rules cover who does what and how the work moves. For how to build the gam
 | Coordination: planning, briefs, checking results, merging | Claude Opus, high effort |
 | Workhorse: code, tools, tests, fixes | Gemini Neon, medium effort, through `agy` |
 | Workhorse when Neon runs low | Claude Sonnet |
-| All modeling and graphics | Claude Opus, max effort |
+| All modeling, animation and graphics | Claude Opus, max effort |
+| Backup for modeling and animating | Gemini Neon, xhigh effort |
 | Review of every task, and second opinions | Gemini Neon, xhigh effort, in a fresh session |
 | Audit of what Claude built | Claude Opus 5.6, max effort, once, after the Neon review is clean |
 
-- Modeling and graphics go to Opus at max effort even when the task is otherwise routine.
+- Modeling, animation and graphics go to Opus at max effort even when the task is otherwise routine. When Claude's limits run low, Neon at xhigh effort takes over modeling and animating. It can also double-check a model that Opus built.
 - Neon must not be the only judge of Neon's work. Claude reads every Neon diff and runs the checks itself.
 - The human approval gates in `AGENTS.md` stay with the owner. No review or audit replaces them.
 - Show the owner pictures and videos directly in the conversation, never as links or file paths.
@@ -41,7 +42,7 @@ Compare the share of the weekly limit that is left with the share of the week th
 
 - **Default:** Neon builds and reviews. Claude's tokens go to planning, checking, modeling and graphics.
 - **Gemini under 15% of its week, or under 20% of its 5 hours:** Sonnet builds. Neon only reviews.
-- **Claude running low:** Neon takes all code, tools and tests. Modeling and graphics wait; they do not move to Neon unless the owner says so.
+- **Claude running low:** Neon takes all code, tools and tests, and Neon at xhigh effort takes modeling and animating. Claude keeps enough to check the results.
 - **Both low:** stop at a safe point, push, and tell the owner when the limits reset.
 - **Never spend paid extra credits** on either side unless the owner asks for it.
 
