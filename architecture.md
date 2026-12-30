@@ -121,7 +121,7 @@ All 10 mounts are authored in Blender 5.3 from **real upstream CC0 artist-sculpt
 ---
 
 ## 5. Deterministic Asset Pipeline & Allowed Blender MCP Scripts
-All 3D assets follow `docs/AI_AGENT_ASSET_GUIDE.md`. Blender automation is strictly limited to these **7 deterministic scripts** in `tools/blender_mcp/` (resolving previous reference drift — `atlas_recolor_prep.py` is deprecated in favor of shader palette uniforms and `fit_garment_to_princess.py`):
+All 3D assets follow `docs/AI_AGENT_ASSET_GUIDE.md`. Blender automation uses only **deterministic, version-controlled scripts** in `tools/blender_mcp/`. New passes go into small files of their own next to these main scripts (resolving previous reference drift — `atlas_recolor_prep.py` is deprecated in favor of shader palette uniforms and `fit_garment_to_princess.py`):
 1. `bootstrap_canonical_princess.py` — Builds `base_princess.glb` (99 bones, 42 BlendShapes, sockets) from the clean VRM/CC0 seed (`Sprint 0.1`).
 2. `bake_canonical_uv_masks.py` — Bakes all 12 canonical linear facial SDF, makeup, iris, brow, lip, hair-flow, undergarment, modesty, and 7-zone body occlusion masks directly from `base_princess_cage.blend` (`Sprint 0.2` + `M1`).
 3. `bootstrap_canonical_mounts.py` — Deterministically constructs all 10 canonical Ground & Sky mount rigs (`mount_base.glb` / `mount_winged_base.glb` + 6 species families, `Sprint 3.1–3.2`) from clean CC0 base seeds.

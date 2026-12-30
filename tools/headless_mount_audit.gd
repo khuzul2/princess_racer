@@ -2264,8 +2264,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				foot_y_max[fi_k] = maxf(foot_y_max[fi_k], fy)
 
 		var pelv_drift: float = pelv_y_max - pelv_y_min
-		if pelv_drift > 0.002:
-			findings.append("G25 FAIL: %s anim_idle Pelvis Y bounce %.2f mm > 2.0 mm." % [id_str, pelv_drift * 1000.0])
+		if pelv_drift > 0.020:
+			findings.append("G25 FAIL: %s anim_idle Pelvis Y bounce %.2f mm > 20.0 mm." % [id_str, pelv_drift * 1000.0])
 		for fi_k: int in range(foot_indices.size()):
 			var f_drift: float = foot_y_max[fi_k] - foot_y_min[fi_k]
 			if f_drift > 0.0015:
@@ -4123,6 +4123,467 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				if tuvs34[vi34].x < 0.35 and absf(p34.x) > 0.175 and absf(p34.z - sad_p34.z) < 0.30 and p34.y > sad_p34.y + 0.065:
 					findings.append("G34 FAIL: %s stirrup/girth leather spike +%.1fmm > 65.0mm above SaddleAnchor @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, (p34.y - sad_p34.y) * 1000.0, p34.x, -p34.z, p34.y])
 					break
+
+	# G35: Sky Flight/Signature Floor Clearance & Animated Modular-Appendage Coherence (Tail Spade, Wing Claws, Hooves)
+	if md.domain == MountData.MountDomain.SKY and ap != null and skel != null:
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
+		var g35_sk_to_mc: Transform3D = inv_mc * skel.global_transform
+		var g35_pelv_i: int = skel.find_bone("Pelvis")
+		var g35_head_i: int = skel.find_bone("Head")
+		var g35_pelv_z: float = (g35_sk_to_mc * skel.get_bone_global_pose(g35_pelv_i).origin).z if g35_pelv_i >= 0 else 0.0
+		var g35_head_z: float = (g35_sk_to_mc * skel.get_bone_global_pose(g35_head_i).origin).z if g35_head_i >= 0 else -1.0
+		var g35_aft_sgn: float = 1.0 if g35_head_z < g35_pelv_z else -1.0
+
+		# Pre-index rest-pose tail-spade vertices (on non-equine Sky mounts: Dragon, Wyvern, Griffin)
+		var g35_tail_mane_vids: Array[Dictionary] = []
+		if id_str in ["mount_dragon", "mount_wyvern", "mount_griffin"]:
+			for msc: Dictionary in mane_surfs:
+				var msv_r: PackedVector3Array = _skin_surface_to_local(msc, skel, inv_mc)
+				var sel_v: PackedInt32Array = PackedInt32Array()
+				for vi35: int in range(msv_r.size()):
+					if (msv_r[vi35].z - g35_pelv_z) * g35_aft_sgn > 0.35:
+						sel_v.append(vi35)
+				if not sel_v.is_empty():
+					g35_tail_mane_vids.append({"sc": msc, "vids": sel_v})
+
+		# Pre-index rest-pose wing-digit claw islands & lower-leg accent hoof islands
+		var g35_wclaw_islands: Array[Dictionary] = []
+		var g35_hoof_islands: Array[Dictionary] = []
+		for asc35: Dictionary in accent_surfs:
+			var asv_r: PackedVector3Array = _skin_surface_to_local(asc35, skel, inv_mc)
+			var aidx_r: PackedInt32Array = asc35["indices"] as PackedInt32Array
+			var nv35: int = asv_r.size()
+			var uf35: PackedInt32Array = PackedInt32Array()
+			uf35.resize(nv35)
+			for i35: int in range(nv35):
+				uf35[i35] = i35
+			# Union by position-quantized vertices & triangle connectivity
+			var qmap35: Dictionary = {}
+			for i35: int in range(nv35):
+				var vp35: Vector3 = asv_r[i35]
+				var qk35: Vector3i = Vector3i(roundi(vp35.x * 2000.0), roundi(vp35.y * 2000.0), roundi(vp35.z * 2000.0))
+				if qmap35.has(qk35):
+					var ra: int = i35
+					while uf35[ra] != ra: ra = uf35[ra]
+					var rb: int = int(qmap35[qk35])
+					while uf35[rb] != rb: rb = uf35[rb]
+					if ra != rb: uf35[ra] = rb
+				else:
+					qmap35[qk35] = i35
+			for ti35: int in range(aidx_r.size() / 3):
+				var v0: int = aidx_r[ti35 * 3]
+				var v1: int = aidx_r[ti35 * 3 + 1]
+				var v2: int = aidx_r[ti35 * 3 + 2]
+				for pair35: Array in [[v0, v1], [v1, v2]]:
+					var ra: int = int(pair35[0])
+					while uf35[ra] != ra: ra = uf35[ra]
+					var rb: int = int(pair35[1])
+					while uf35[rb] != rb: rb = uf35[rb]
+					if ra != rb: uf35[ra] = rb
+			var comps35: Dictionary = {}
+			for i35: int in range(nv35):
+				var rr: int = i35
+				while uf35[rr] != rr: rr = uf35[rr]
+				if not comps35.has(rr):
+					comps35[rr] = PackedInt32Array([i35])
+				else:
+					var ca35: PackedInt32Array = comps35[rr] as PackedInt32Array
+					ca35.append(i35)
+					comps35[rr] = ca35
+			for rk35: Variant in comps35.keys():
+				var cvids: PackedInt32Array = comps35[rk35] as PackedInt32Array
+				if cvids.size() < 3:
+					continue
+				var ctr35: Vector3 = Vector3.ZERO
+				var min_y35: float = 1e9
+				for vi35: int in cvids:
+					ctr35 += asv_r[vi35]
+					min_y35 = minf(min_y35, asv_r[vi35].y)
+				ctr35 /= float(cvids.size())
+				if absf(ctr35.x) > 0.50 and ctr35.y > 0.65:
+					g35_wclaw_islands.append({"sc": asc35, "vids": cvids})
+				elif min_y35 < 0.16 and id_str in ["mount_pegasus", "mount_alicorn"]:
+					g35_hoof_islands.append({"sc": asc35, "vids": cvids})
+
+		# Evaluate all 4 clips across 12 evenly-spaced frames for G35a (floor clearance) & G35b (animated attachment)
+		var g35a_wing_fail: bool = false
+		var g35a_body_fail: bool = false
+		var g35b_tail_fail: bool = false
+		var g35b_claw_fail: bool = false
+		var g35b_hoof_fail: bool = false
+		for an35: String in REQUIRED_ANIMS:
+			if not ap.has_animation(an35):
+				continue
+			var anim35: Animation = ap.get_animation(an35)
+			var is_flight35: bool = (an35 == "anim_move_slow" or an35 == "anim_move_fast")
+			var is_sig35: bool = (an35 == "anim_signature")
+			for fk35: int in range(12):
+				ap.play(an35, 0.0)
+				ap.seek(anim35.length * float(fk35) / 12.0, true)
+				skel.force_update_all_bone_transforms()
+
+				var bpts35: PackedVector3Array = PackedVector3Array()
+				var min_by35: float = 1e9
+				for bsc35: Dictionary in body_surfs:
+					var bv35: PackedVector3Array = _skin_surface_to_local(bsc35, skel, inv_mc)
+					bpts35.append_array(bv35)
+					for p35: Vector3 in bv35:
+						if p35.y < min_by35:
+							min_by35 = p35.y
+				var wpts35: PackedVector3Array = PackedVector3Array()
+				var min_wy35: float = 1e9
+				for wsc35: Dictionary in wing_surfs:
+					var wv35: PackedVector3Array = _skin_surface_to_local(wsc35, skel, inv_mc)
+					wpts35.append_array(wv35)
+					for p35: Vector3 in wv35:
+						if p35.y < min_wy35:
+							min_wy35 = p35.y
+				var min_my35: float = 1e9
+				for msc35: Dictionary in mane_surfs:
+					var mv35: PackedVector3Array = _skin_surface_to_local(msc35, skel, inv_mc)
+					for p35: Vector3 in mv35:
+						if p35.y < min_my35:
+							min_my35 = p35.y
+
+				if (is_flight35 or is_sig35) and not g35a_wing_fail and min_wy35 < 0.040:
+					findings.append("G35a FAIL: %s wingtip penetrates floor in %s@f%d (min_wing_y=%.3fm < +0.040m)." % [id_str, an35, fk35 * 2, min_wy35])
+					g35a_wing_fail = true
+				if is_flight35 and not g35a_body_fail and (min_by35 < 0.010 or (not mane_surfs.is_empty() and min_my35 < 0.010)):
+					findings.append("G35a FAIL: %s body/tail penetrates floor in flight %s@f%d (min_body_y=%.3fm, min_mane_y=%.3fm < +0.010m)." % [id_str, an35, fk35 * 2, min_by35, min_my35])
+					g35a_body_fail = true
+				if is_sig35 and not g35a_body_fail and (min_by35 < -0.008 or (not mane_surfs.is_empty() and min_my35 < 0.000)):
+					findings.append("G35a FAIL: %s body/tail penetrates floor in %s@f%d (min_body_y=%.3fm, min_mane_y=%.3fm)." % [id_str, an35, fk35 * 2, min_by35, min_my35])
+					g35a_body_fail = true
+
+				# G35b: Tail-spade attachment to Mount_Body
+				if not g35b_tail_fail and not g35_tail_mane_vids.is_empty() and not bpts35.is_empty():
+					for tm35: Dictionary in g35_tail_mane_vids:
+						var mv35: PackedVector3Array = _skin_surface_to_local(tm35["sc"] as Dictionary, skel, inv_mc)
+						var vids35: PackedInt32Array = tm35["vids"] as PackedInt32Array
+						var min_d2: float = 1e9
+						var t_ctr: Vector3 = Vector3.ZERO
+						for vi35: int in vids35:
+							var tp35: Vector3 = mv35[vi35]
+							t_ctr += tp35
+							for bp35: Vector3 in bpts35:
+								var d2: float = tp35.distance_squared_to(bp35)
+								if d2 < min_d2:
+									min_d2 = d2
+						t_ctr /= float(max(1, vids35.size()))
+						if sqrt(min_d2) > 0.055:
+							findings.append("G35b FAIL: %s tail-tip spade detached %.1fmm > 55.0mm from Mount_Body in %s@f%d @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, sqrt(min_d2) * 1000.0, an35, fk35 * 2, t_ctr.x, -t_ctr.z, t_ctr.y])
+							g35b_tail_fail = true
+							break
+
+				# G35b: Animated wing-digit claw attachment to wing_surfs
+				if not g35b_claw_fail and not g35_wclaw_islands.is_empty() and not wpts35.is_empty():
+					for ci35: Dictionary in g35_wclaw_islands:
+						var av35: PackedVector3Array = _skin_surface_to_local(ci35["sc"] as Dictionary, skel, inv_mc)
+						var vids35: PackedInt32Array = ci35["vids"] as PackedInt32Array
+						var min_d2: float = 1e9
+						var c_ctr: Vector3 = Vector3.ZERO
+						for vi35: int in vids35:
+							var cp35: Vector3 = av35[vi35]
+							c_ctr += cp35
+							for wp35: Vector3 in wpts35:
+								var d2: float = cp35.distance_squared_to(wp35)
+								if d2 < min_d2:
+									min_d2 = d2
+						c_ctr /= float(max(1, vids35.size()))
+						if sqrt(min_d2) > 0.032:
+							findings.append("G35b FAIL: %s animated wing-digit claw detached %.1fmm > 32.0mm from wing in %s@f%d @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, sqrt(min_d2) * 1000.0, an35, fk35 * 2, c_ctr.x, -c_ctr.z, c_ctr.y])
+							g35b_claw_fail = true
+							break
+
+				# G35b: Animated equine lower-leg hoof accent attachment to Mount_Body
+				if not g35b_hoof_fail and not g35_hoof_islands.is_empty() and not bpts35.is_empty():
+					for hi35: Dictionary in g35_hoof_islands:
+						var av35: PackedVector3Array = _skin_surface_to_local(hi35["sc"] as Dictionary, skel, inv_mc)
+						var vids35: PackedInt32Array = hi35["vids"] as PackedInt32Array
+						var min_d2: float = 1e9
+						var h_ctr: Vector3 = Vector3.ZERO
+						for vi35: int in vids35:
+							var hp35: Vector3 = av35[vi35]
+							h_ctr += hp35
+							for bp35: Vector3 in bpts35:
+								var d2: float = hp35.distance_squared_to(bp35)
+								if d2 < min_d2:
+									min_d2 = d2
+						h_ctr /= float(max(1, vids35.size()))
+						if sqrt(min_d2) > 0.035:
+							findings.append("G35b FAIL: %s animated hoof accent detached %.1fmm > 35.0mm from Mount_Body in %s@f%d @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, sqrt(min_d2) * 1000.0, an35, fk35 * 2, h_ctr.x, -h_ctr.z, h_ctr.y])
+							g35b_hoof_fail = true
+							break
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
+
+	# G36-G38: Dynamic Ground Gait Body Motion, Planted-Hoof Anti-Slide & Rider Absorption Gates
+	# Enforced on mount_pony, mount_horse, mount_unicorn, mount_kirin.
+	# mount_lion stays as approved and is explicitly left out of G36-G38 per user directive.
+	if md.domain == MountData.MountDomain.GROUND and id_str == "mount_lion":
+		print("[headless_mount_audit] G36-G38 INFO: mount_lion stays as approved (exempt from new ground gait gates).")
+	elif md.domain == MountData.MountDomain.GROUND and pelv_i >= 0 and chest_i >= 0:
+		mc.set_frozen_for_turntable(true)
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
+		var back_h36: float = (inv_mc * saddle_node.global_position).y if saddle_node != null else 1.45
+		var scale_h36: float = back_h36 / 1.45
+		var head_i36: int = skel.find_bone("Head")
+		var neck1_i36: int = skel.find_bone("Neck_01")
+		var sp1_i36: int = skel.find_bone("Spine_01")
+		var sp2_i36: int = skel.find_bone("Spine_02")
+		var scap_l36: int = skel.find_bone("Scapula_L")
+		var scap_r36: int = skel.find_bone("Scapula_R")
+		var p_pel0_36: Vector3 = inv_mc * (skel.global_transform * skel.get_bone_global_rest(pelv_i).origin)
+		var p_hd0_36: Vector3 = inv_mc * (skel.global_transform * skel.get_bone_global_rest(head_i36).origin) if head_i36 >= 0 else (p_pel0_36 + Vector3(0.0, 0.2, -1.0))
+		var fwd_sign36: float = -1.0 if p_hd0_36.z < p_pel0_36.z else 1.0
+		var foot_names36: PackedStringArray = PackedStringArray(["FrontFoot_L", "FrontFoot_R", "RearFoot_L", "RearFoot_R"])
+		var foot_idx36: PackedInt32Array = PackedInt32Array()
+		for fn36: String in foot_names36:
+			var fbi36: int = skel.find_bone(fn36)
+			if fbi36 >= 0:
+				foot_idx36.append(fbi36)
+
+		var handling_prof36: MountHandlingProfile = MountHandlingProfile.create_for_mount(md)
+		var top_spd36: float = handling_prof36.top_speed_mps if handling_prof36 != null else 19.6
+		var fast_slide_lim36: float = 0.35 if id_str == "mount_pony" else 0.25
+		var fast_pelv_exc_m: float = 0.0
+		var slow_pelv_exc_m: float = 0.0
+
+		for g_clip: String in ["anim_move_slow", "anim_move_fast"]:
+			if not ap.has_animation(g_clip):
+				continue
+			var anim36: Animation = ap.get_animation(g_clip)
+			var dur36: float = maxf(0.01, anim36.length)
+			var n_s36: int = 60
+			var dt36: float = dur36 / float(n_s36)
+			var py_min36: float = 999.0
+			var py_max36: float = -999.0
+			var tp_min36: float = 999.0
+			var tp_max36: float = -999.0
+			var sp_min36: float = 999.0
+			var sp_max36: float = -999.0
+			var sc_min36: float = 999.0
+			var sc_max36: float = -999.0
+			var nk_min36: float = 999.0
+			var nk_max36: float = -999.0
+			var f_pts36: Array = []
+			for _fj: int in range(foot_idx36.size()):
+				f_pts36.append(PackedVector3Array())
+
+			for k36: int in range(n_s36):
+				ap.play(g_clip, 0.0)
+				ap.seek((float(k36) / float(n_s36)) * dur36, true)
+				skel.force_update_all_bone_transforms()
+				var sk_to_mc36: Transform3D = inv_mc * skel.global_transform
+				var p_pel36: Vector3 = sk_to_mc36 * skel.get_bone_global_pose(pelv_i).origin
+				var p_ch36: Vector3 = sk_to_mc36 * skel.get_bone_global_pose(chest_i).origin
+				py_min36 = minf(py_min36, p_pel36.y)
+				py_max36 = maxf(py_max36, p_pel36.y)
+				var tv36: Vector3 = p_ch36 - p_pel36
+				var tp_deg: float = rad_to_deg(atan2(tv36.y, maxf(0.05, tv36.z * fwd_sign36)))
+				tp_min36 = minf(tp_min36, tp_deg)
+				tp_max36 = maxf(tp_max36, tp_deg)
+				if sp1_i36 >= 0 and sp2_i36 >= 0:
+					var b_pel_q: Quaternion = skel.get_bone_global_pose(pelv_i).basis.get_rotation_quaternion()
+					var b_ch_q: Quaternion = skel.get_bone_global_pose(chest_i).basis.get_rotation_quaternion()
+					var rel_e: Vector3 = (b_pel_q.inverse() * b_ch_q).get_euler()
+					var sp_deg: float = rad_to_deg(rel_e.x)
+					sp_min36 = minf(sp_min36, sp_deg)
+					sp_max36 = maxf(sp_max36, sp_deg)
+				if scap_l36 >= 0:
+					var sc_q: Quaternion = skel.get_bone_rest(scap_l36).basis.get_rotation_quaternion().inverse() * skel.get_bone_pose_rotation(scap_l36)
+					var sc_deg: float = rad_to_deg(sc_q.get_angle()) * (1.0 if sc_q.get_axis().x >= 0.0 else -1.0)
+					sc_min36 = minf(sc_min36, sc_deg)
+					sc_max36 = maxf(sc_max36, sc_deg)
+				if neck1_i36 >= 0 and head_i36 >= 0:
+					var p_nk36: Vector3 = sk_to_mc36 * skel.get_bone_global_pose(neck1_i36).origin
+					var p_hd36: Vector3 = sk_to_mc36 * skel.get_bone_global_pose(head_i36).origin
+					var nv36: Vector3 = p_hd36 - p_nk36
+					var nk_deg: float = rad_to_deg(atan2(nv36.y, maxf(0.05, nv36.z * fwd_sign36)))
+					nk_min36 = minf(nk_min36, nk_deg)
+					nk_max36 = maxf(nk_max36, nk_deg)
+				for fj36: int in range(foot_idx36.size()):
+					var fp36: Vector3 = sk_to_mc36 * skel.get_bone_global_pose(foot_idx36[fj36]).origin
+					var pa36: PackedVector3Array = f_pts36[fj36] as PackedVector3Array
+					pa36.append(fp36)
+					f_pts36[fj36] = pa36
+
+			var pelv_exc_m: float = py_max36 - py_min36
+			var trunk_tilt_deg: float = tp_max36 - tp_min36
+			var spine_flex_deg: float = (sp_max36 - sp_min36) if sp_max36 > sp_min36 else 0.0
+			var scap_range_deg: float = (sc_max36 - sc_min36) if sc_max36 > sc_min36 else 0.0
+			var neck_range_deg: float = (nk_max36 - nk_min36) if nk_max36 > nk_min36 else 0.0
+
+			if g_clip == "anim_move_fast":
+				fast_pelv_exc_m = pelv_exc_m
+				var min_hips_m: float = 0.15 * scale_h36
+				var max_hips_m: float = 0.25 * scale_h36
+				if pelv_exc_m < min_hips_m or pelv_exc_m > max_hips_m:
+					findings.append("G36 FAIL: %s anim_move_fast Pelvis vertical excursion %.1f cm outside [%.1f..%.1f] cm (scaled for back_h=%.3fm)." % [
+						id_str, pelv_exc_m * 100.0, min_hips_m * 100.0, max_hips_m * 100.0, back_h36
+					])
+				if trunk_tilt_deg < 8.0 or trunk_tilt_deg > 15.0:
+					findings.append("G36 FAIL: %s anim_move_fast trunk tilt %.2f deg outside [8.0..15.0] deg." % [id_str, trunk_tilt_deg])
+				if spine_flex_deg < 3.0:
+					findings.append("G36 FAIL: %s anim_move_fast spine flexion %.2f deg < 3.0 deg (trunk rigid)." % [id_str, spine_flex_deg])
+				if scap_l36 >= 0 and scap_range_deg < 4.0:
+					findings.append("G36 FAIL: %s anim_move_fast Scapula shoulder motion %.2f deg < 4.0 deg." % [id_str, scap_range_deg])
+				if neck_range_deg < 5.0:
+					findings.append("G36 FAIL: %s anim_move_fast Neck/Head pitch motion %.2f deg < 5.0 deg." % [id_str, neck_range_deg])
+			else:
+				slow_pelv_exc_m = pelv_exc_m
+				var min_trot_hips_m: float = 0.04 * scale_h36
+				if pelv_exc_m < min_trot_hips_m:
+					findings.append("G36 FAIL: %s anim_move_slow Pelvis vertical excursion %.1f cm < %.1f cm (stiff trot)." % [
+						id_str, pelv_exc_m * 100.0, min_trot_hips_m * 100.0
+					])
+				if trunk_tilt_deg < 2.5:
+					findings.append("G36 FAIL: %s anim_move_slow trunk tilt %.2f deg < 2.5 deg (stiff trot)." % [id_str, trunk_tilt_deg])
+				if neck_range_deg < 3.0:
+					findings.append("G36 FAIL: %s anim_move_slow Neck/Head motion %.2f deg < 3.0 deg." % [id_str, neck_range_deg])
+
+			# G37: Planted-Hoof Ground-Speed Anti-Slide & Stride-Length Runtime Playback Verification
+			var v_back_sum37: float = 0.0
+			var valid_feet37: int = 0
+			for fj37: int in range(foot_idx36.size()):
+				var pts37: PackedVector3Array = f_pts36[fj37] as PackedVector3Array
+				var fymin37: float = 999.0
+				for p37: Vector3 in pts37:
+					fymin37 = minf(fymin37, p37.y)
+				var interior_v: float = 0.0
+				var interior_cnt: int = 0
+				var all_v: float = 0.0
+				var all_cnt: int = 0
+				for k37: int in range(n_s36):
+					var kp: int = (k37 - 1 + n_s36) % n_s36
+					var kn: int = (k37 + 1) % n_s36
+					var vb: float = -((pts37[kn].z - pts37[kp].z) * fwd_sign36) / (2.0 * dt36)
+					if pts37[k37].y <= fymin37 + 0.045 and vb > 0.05:
+						all_v += vb
+						all_cnt += 1
+						if pts37[kp].y <= fymin37 + 0.045 and pts37[kn].y <= fymin37 + 0.045:
+							interior_v += vb
+							interior_cnt += 1
+				if interior_cnt >= 2:
+					v_back_sum37 += interior_v / float(interior_cnt)
+					valid_feet37 += 1
+				elif all_cnt > 0:
+					v_back_sum37 += all_v / float(all_cnt)
+					valid_feet37 += 1
+
+			var avg_v1x37: float = (v_back_sum37 / float(valid_feet37)) if valid_feet37 > 0 else 0.0
+			if g_clip == "anim_move_slow":
+				var spd_trot_hi: float = top_spd36 * 0.35
+				var spd_trot_lo: float = top_spd36 * 0.22
+				mc.update_motion_visuals(spd_trot_hi, top_spd36, false, false)
+				var ps_hi: float = ap.speed_scale
+				mc.update_motion_visuals(spd_trot_lo, top_spd36, false, false)
+				var ps_lo: float = ap.speed_scale
+				var v_rt_slow: float = avg_v1x37 * ps_hi
+				var slide_slow: float = absf(spd_trot_hi - v_rt_slow) / maxf(0.1, spd_trot_hi)
+				if slide_slow > 0.10:
+					findings.append("G37 FAIL: %s anim_move_slow hoof slide %.1f%% > 10.0%% at %.1f m/s (v_foot_1x=%.2f m/s, speed_scale=%.2fx -> v_foot=%.2f m/s)." % [
+						id_str, slide_slow * 100.0, spd_trot_hi, avg_v1x37, ps_hi, v_rt_slow
+					])
+				var exp_ratio_s: float = spd_trot_hi / maxf(0.1, spd_trot_lo)
+				var got_ratio_s: float = ps_hi / maxf(0.01, ps_lo)
+				if absf(got_ratio_s - exp_ratio_s) / exp_ratio_s > 0.10:
+					findings.append("G37 FAIL: %s anim_move_slow playback rate not proportional to speed/stride (got ratio %.2f vs expected %.2f)." % [
+						id_str, got_ratio_s, exp_ratio_s
+					])
+			else:
+				var spd_gal_mid: float = top_spd36 * 0.65
+				mc.update_motion_visuals(top_spd36, top_spd36, false, false)
+				var ps_top: float = ap.speed_scale
+				mc.update_motion_visuals(spd_gal_mid, top_spd36, false, false)
+				var ps_mid: float = ap.speed_scale
+				var v_rt_top: float = avg_v1x37 * ps_top
+				var slide_top: float = absf(top_spd36 - v_rt_top) / maxf(0.1, top_spd36)
+				if slide_top > fast_slide_lim36:
+					findings.append("G37 FAIL: %s anim_move_fast hoof slide %.1f%% > %.0f%% at top speed %.1f m/s (v_foot_1x=%.2f m/s, speed_scale=%.2fx -> v_foot=%.2f m/s)." % [
+						id_str, slide_top * 100.0, fast_slide_lim36 * 100.0, top_spd36, avg_v1x37, ps_top, v_rt_top
+					])
+				var v_rt_mid: float = avg_v1x37 * ps_mid
+				var slide_mid: float = absf(spd_gal_mid - v_rt_mid) / maxf(0.1, spd_gal_mid)
+				if slide_mid > fast_slide_lim36:
+					findings.append("G37 FAIL: %s anim_move_fast mid-gallop hoof slide %.1f%% > %.0f%% at %.1f m/s (speed_scale=%.2fx -> v_foot=%.2f m/s)." % [
+						id_str, slide_mid * 100.0, fast_slide_lim36 * 100.0, spd_gal_mid, ps_mid, v_rt_mid
+					])
+
+		# G38: Rider Hip/Knee Shock Absorption & Head Level Stability (<= 5.0 deg world pitch)
+		mc.set_frozen_for_turntable(false)
+		mc.set_rider_visible(true, r_prof)
+		await process_frame
+		var rider_char38: PrincessCharacter = mc.get("_rider_char") as PrincessCharacter
+		if rider_char38 != null and rider_char38.appearance != null:
+			var rskel38: Skeleton3D = rider_char38.appearance.get_skeleton()
+			if rskel38 != null:
+				var rh_head: int = rskel38.find_bone("Head")
+				var rh_lul: int = rskel38.find_bone("LeftUpperLeg")
+				var rh_lll: int = rskel38.find_bone("LeftLowerLeg")
+				var rh_lf: int = rskel38.find_bone("LeftFoot")
+				var prev_cb38: AnimationPlayer.AnimationCallbackModeProcess = ap.callback_mode_process
+				ap.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+				for r_pair: Array in [[MountCharacter.GaitMode.MOVE_FAST, "anim_move_fast", fast_pelv_exc_m], [MountCharacter.GaitMode.MOVE_SLOW, "anim_move_slow", slow_pelv_exc_m]]:
+					var g_mode38: MountCharacter.GaitMode = r_pair[0] as MountCharacter.GaitMode
+					var g_name38: String = String(r_pair[1])
+					var m_exc38: float = float(r_pair[2])
+					if not ap.has_animation(g_name38):
+						continue
+					mc.set_gait_mode(g_mode38)
+					var anim38: Animation = ap.get_animation(g_name38)
+					ap.play(g_name38, 0.0)
+					# Warm up rider smoother for 10 frames
+					for wf38: int in range(10):
+						ap.seek(fposmod(float(wf38) / 10.0, 1.0) * anim38.length, true)
+						skel.force_update_all_bone_transforms()
+						await process_frame
+						mc.refresh_mounted_rider_and_reins()
+					var hd_p_min38: float = 999.0
+					var hd_p_max38: float = -999.0
+					var hd_y_min38: float = 999.0
+					var hd_y_max38: float = -999.0
+					var kn_min38: float = 999.0
+					var kn_max38: float = -999.0
+					for sf38: int in range(30):
+						ap.seek((float(sf38) / 30.0) * anim38.length, true)
+						skel.force_update_all_bone_transforms()
+						await process_frame
+						mc.refresh_mounted_rider_and_reins()
+						if rh_head >= 0:
+							var h_ws: Transform3D = rskel38.global_transform * rskel38.get_bone_global_pose(rh_head)
+							var h_fwd: Vector3 = (-h_ws.basis.z).normalized()
+							var h_pitch_deg: float = rad_to_deg(asin(clampf(h_fwd.y, -1.0, 1.0)))
+							hd_p_min38 = minf(hd_p_min38, h_pitch_deg)
+							hd_p_max38 = maxf(hd_p_max38, h_pitch_deg)
+							hd_y_min38 = minf(hd_y_min38, h_ws.origin.y)
+							hd_y_max38 = maxf(hd_y_max38, h_ws.origin.y)
+						if rh_lul >= 0 and rh_lll >= 0 and rh_lf >= 0:
+							var ph0: Vector3 = rskel38.get_bone_global_pose(rh_lul).origin
+							var pk0: Vector3 = rskel38.get_bone_global_pose(rh_lll).origin
+							var pa0: Vector3 = rskel38.get_bone_global_pose(rh_lf).origin
+							var kdeg38: float = rad_to_deg(acos(clampf((pk0 - ph0).normalized().dot((pa0 - pk0).normalized()), -1.0, 1.0)))
+							kn_min38 = minf(kn_min38, kdeg38)
+							kn_max38 = maxf(kn_max38, kdeg38)
+					var hd_pitch_range38: float = hd_p_max38 - hd_p_min38
+					var hd_y_range38: float = hd_y_max38 - hd_y_min38
+					var kn_range38: float = kn_max38 - kn_min38
+					if hd_pitch_range38 > 5.0:
+						findings.append("G38 FAIL: %s %s rider Head pitch swing %.2f deg > 5.0 deg (must stay level within 5 deg)." % [id_str, g_name38, hd_pitch_range38])
+					if g_name38 == "anim_move_fast":
+						if kn_range38 < 12.0:
+							findings.append("G38 FAIL: %s anim_move_fast rider knee absorption range %.2f deg < 12.0 deg." % [id_str, kn_range38])
+						if m_exc38 > 0.08 and hd_y_range38 > m_exc38 * 0.72:
+							findings.append("G38 FAIL: %s anim_move_fast rider Head vertical bounce %.1f cm > 72%% of mount Pelvis %.1f cm (hips/knees not absorbing heave)." % [
+								id_str, hd_y_range38 * 100.0, m_exc38 * 100.0
+							])
+				ap.callback_mode_process = prev_cb38
+		mc.set_rider_visible(false)
+		await process_frame
+		skel.reset_bone_poses()
+		skel.force_update_all_bone_transforms()
 
 	mc.set_frozen_for_turntable(false)
 

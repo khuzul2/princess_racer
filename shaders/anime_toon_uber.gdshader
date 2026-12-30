@@ -1691,7 +1691,7 @@ void light() {
 			float back_s1 = (METALLIC > 0.25) ? 0.10 : 1.0;
 			bool is_trim_g1 = (
 				(is_tack_gold_matcap && use_palette_mask && texture(palette_mask_tex, v_uv).b > 0.35)
-				|| is_accent_gold
+				|| (is_accent_gold && (!use_palette_mask || texture(palette_mask_tex, v_uv).g > 0.35 || texture(palette_mask_tex, v_uv).b > 0.35))
 				|| (use_uv2_palette && v_uv2_trim > 0.45)
 				|| (use_couture_atlas && (c_fl_l.r * couture_filigree_intensity) > 0.35)
 			);
@@ -1756,7 +1756,7 @@ void light() {
 			float back_s2 = (METALLIC > 0.25) ? 0.10 : 1.0;
 			bool is_trim_g2 = (
 				(is_tack_gold_matcap && use_palette_mask && texture(palette_mask_tex, v_uv).b > 0.35)
-				|| is_accent_gold
+				|| (is_accent_gold && (!use_palette_mask || texture(palette_mask_tex, v_uv).g > 0.35 || texture(palette_mask_tex, v_uv).b > 0.35))
 				|| (use_uv2_palette && v_uv2_trim > 0.45)
 				|| (use_couture_atlas && (c_fl_l.r * couture_filigree_intensity) > 0.35)
 			);
@@ -1871,7 +1871,7 @@ void light() {
 			float back_s4 = (METALLIC > 0.25) ? 0.10 : 1.0;
 			bool is_trim_g4 = (
 				(is_tack_gold_matcap && use_palette_mask && texture(palette_mask_tex, v_uv).b > 0.35)
-				|| is_accent_gold
+				|| (is_accent_gold && (!use_palette_mask || texture(palette_mask_tex, v_uv).g > 0.35 || texture(palette_mask_tex, v_uv).b > 0.35))
 				|| (use_uv2_palette && v_uv2_trim > 0.45)
 				|| (use_couture_atlas && (c_fl_l.r * couture_filigree_intensity) > 0.35)
 			);
@@ -1985,7 +1985,7 @@ void light() {
 			float mc_dome = clamp(1.0 - length(NORMAL.xy - vec2(-0.18, 0.32)), 0.0, 1.0);
 			bool is_trim_gold = (
 				(is_tack_gold_matcap && use_palette_mask && texture(palette_mask_tex, v_uv).b > 0.35)
-				|| is_accent_gold
+				|| (is_accent_gold && (!use_palette_mask || texture(palette_mask_tex, v_uv).g > 0.35 || texture(palette_mask_tex, v_uv).b > 0.35))
 				|| (use_uv2_palette && v_uv2_trim > 0.45)
 				|| (use_couture_atlas && (c_fl_l.r * couture_filigree_intensity) > 0.35)
 			);

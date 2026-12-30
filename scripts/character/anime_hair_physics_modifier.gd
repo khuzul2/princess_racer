@@ -35,6 +35,7 @@ var hair_physics_config: HairPhysicsConfig = null:
 var hair_class_idx: int = HairPhysicsConfig.HairPhysicsClass.SILKY_CURTAIN
 var is_bangs_slot: bool = false
 var length_scale: float = 1.0
+var manual_step_mode: bool = false
 
 var _body_skel: Skeleton3D = null
 var _rig_root: Node3D = null
@@ -390,6 +391,7 @@ func rebuild_rest_chains() -> void:
 			"is_braid": is_braid,
 			"side_sign": side_sign,
 			"phi": phi,
+			"cur_q_locals": q_rest_locals.duplicate(),
 		})
 	_activity_blend = 0.0
 	_has_prev_head = false
@@ -590,7 +592,30 @@ func _resolve_colliders(p: Vector3, pad: float, is_bangs: bool, sx: Transform3D,
 
 
 func _process_modification_with_delta(delta: float) -> void:
+	if manual_step_mode:
+		_apply_cached_chain_rotations()
+		return
 	_step_hair_solver(delta)
+
+
+func _apply_cached_chain_rotations() -> void:
+	var hs: Skeleton3D = get_skeleton()
+	if hs == null:
+		return
+	var chain_caps: PackedInt32Array = _compute_symmetric_chain_link_caps()
+	for ci: int in range(_chains.size()):
+		var ch: Dictionary = _chains[ci]
+		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
+		var cur_q: Array = ch["cur_q_locals"] as Array
+		var active_b_c: int = mini(bones.size(), mini(chain_caps[ci], cur_q.size()))
+		if active_b_c < 2 or _activity_blend <= 0.001:
+			for bi_r: int in bones:
+				hs.reset_bone_pose(bi_r)
+			continue
+		for k: int in range(active_b_c):
+			hs.set_bone_pose_rotation(bones[k], cur_q[k] as Quaternion)
+		for k_rem: int in range(active_b_c, bones.size()):
+			hs.reset_bone_pose(bones[k_rem])
 
 
 func _step_hair_solver(delta_in: float) -> void:
@@ -983,6 +1008,7 @@ func _step_hair_solver(delta_in: float) -> void:
 			pts_sk[k] = sx_inv * pos_ws[k]
 
 		var parent_g_basis: Basis = hs.get_bone_global_pose(parent_bi).basis.orthonormalized() if parent_bi >= 0 else Basis.IDENTITY
+		var cur_q_locals: Array = ch["cur_q_locals"] as Array
 		for k: int in range(active_b_out):
 			var bi: int = bones[k]
 			var b_rest_local: Basis = b_rest_locals[k] as Basis
@@ -993,12 +1019,15 @@ func _step_hair_solver(delta_in: float) -> void:
 			var new_g_b: Basis = Basis(q_delta_sk) * expected_g_b
 			var local_pose_b: Basis = (parent_g_basis.inverse() * new_g_b).orthonormalized()
 			var q_blended: Quaternion = (q_rest_locals[k] as Quaternion).slerp(local_pose_b.get_rotation_quaternion(), _activity_blend)
+			cur_q_locals[k] = q_blended
 			hs.set_bone_pose_rotation(bi, q_blended)
 			parent_g_basis = (parent_g_basis * Basis(q_blended)).orthonormalized()
 			var ang_deg: float = rad_to_deg(acos(clampf(rest_dirs[k].dot(cur_dir_sk), -1.0, 1.0)))
 			max_deg = maxf(max_deg, ang_deg)
 		for k_rem: int in range(active_b_out, n_b):
+			cur_q_locals[k_rem] = q_rest_locals[k_rem]
 			hs.reset_bone_pose(bones[k_rem])
+		ch["cur_q_locals"] = cur_q_locals
 	_max_deflection_deg = max_deg
 
 	# Sync Connected-Island Per-Lock GPU Wave uniforms (including rotational head-spin slipstream)

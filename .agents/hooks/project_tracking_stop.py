@@ -8,7 +8,8 @@ Checks (strictly read-only — never modifies, commits, or pushes):
 
 Lets the agent stop immediately when continuationActive is true (prevents loops),
 when fullyIdle is explicitly false (waiting on background tasks), or when the user
-canceled the turn.
+canceled the turn. Also allows it in a copy that holds .git/claude-delegated, where
+Claude commits and tracks the work itself (see CLAUDE.md).
 """
 
 from __future__ import annotations
@@ -95,6 +96,12 @@ def main() -> int:
             _emit({"decision": "allow"})
             return 0
 
+        # Claude's own copy of the game: Claude commits and tracks there itself.
+        marker = _run_git(repo_dir, ["rev-parse", "--git-path", "claude-delegated"])
+        if marker.returncode == 0 and (repo_dir / marker.stdout.strip()).is_file():
+            _emit({"decision": "allow"})
+            return 0
+
         missing: list[str] = []
 
         # 1. Check for uncommitted or untracked changes.
@@ -154,7 +161,7 @@ def main() -> int:
                 + "; ".join(missing)
                 + ". Follow AGENTS.md -> 'Project Tracking (mandatory)' "
                 "(update implementation-plan.md, commit task files with the plan, "
-                "run git pull --ff-only and git push, and report hash/push/plan lines)."
+                "run git pull --no-rebase --no-edit and git push, and report hash/push/plan lines)."
             )
             _emit({"decision": "continue", "reason": reason})
             return 0

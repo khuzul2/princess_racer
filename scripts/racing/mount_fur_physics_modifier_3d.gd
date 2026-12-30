@@ -47,6 +47,7 @@ var _yaw_omega: float = 0.0
 var _sim_time: float = 0.0
 var _activity_blend: float = 0.0
 var _was_calm_locked: bool = false
+var _was_lod_throttled: bool = false
 
 var _b_head: int = -1
 var _b_neck1: int = -1
@@ -112,29 +113,33 @@ func reset_simulation() -> void:
 	var skel: Skeleton3D = get_skeleton()
 	_sim_time = 0.0
 	_activity_blend = 0.0
-	_was_calm_locked = false
+	_was_calm_locked = true
+	_was_lod_throttled = false
+	_last_contact_nrm = Vector3.ZERO
 	_jump_vel_y = 0.0
 	_jump_acc_y = 0.0
 	_jump_billow = 0.0
 	_is_jumping = false
 	_yaw_omega = 0.0
-	if skel != null:
-		for ch: Dictionary in _chains:
-			var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
-			var rest_pts: PackedVector3Array = ch["rest_pts_skel"] as PackedVector3Array
-			var pos_sk: PackedVector3Array = ch["pos_sk"] as PackedVector3Array
-			var prev_sk: PackedVector3Array = ch["prev_sk"] as PackedVector3Array
-			var vel_sk: PackedVector3Array = ch["vel_sk"] as PackedVector3Array
+	for ch: Dictionary in _chains:
+		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
+		var rest_pts: PackedVector3Array = ch["rest_pts_skel"] as PackedVector3Array
+		var pos_sk: PackedVector3Array = ch["pos_sk"] as PackedVector3Array
+		var prev_sk: PackedVector3Array = ch["prev_sk"] as PackedVector3Array
+		var vel_sk: PackedVector3Array = ch["vel_sk"] as PackedVector3Array
+		var q_rest_locals: Array = ch["q_rest_locals"] as Array
+		if skel != null:
 			for bi: int in bones:
 				skel.reset_bone_pose(bi)
-			for k: int in range(pos_sk.size()):
-				pos_sk[k] = rest_pts[k]
-				prev_sk[k] = rest_pts[k]
-				vel_sk[k] = Vector3.ZERO
-			ch["pos_sk"] = pos_sk
-			ch["prev_sk"] = prev_sk
-			ch["vel_sk"] = vel_sk
-			ch["has_prev_parent"] = false
+		for k: int in range(pos_sk.size()):
+			pos_sk[k] = rest_pts[k]
+			prev_sk[k] = rest_pts[k]
+			vel_sk[k] = Vector3.ZERO
+		ch["pos_sk"] = pos_sk
+		ch["prev_sk"] = prev_sk
+		ch["vel_sk"] = vel_sk
+		ch["cur_q_locals"] = q_rest_locals.duplicate()
+		ch["has_prev_parent"] = false
 	_sync_gpu_uniforms(Vector3.ZERO, 0.0, 0.0)
 
 
@@ -193,10 +198,15 @@ func rebuild_rest_chains() -> void:
 		var parent_bi: int = skel.get_bone_parent(bones[0])
 		var p_g_rest: Transform3D = skel.get_bone_global_rest(parent_bi) if parent_bi >= 0 else Transform3D.IDENTITY
 		var p_g_inv: Transform3D = p_g_rest.affine_inverse()
+		var p_b_inv: Basis = p_g_rest.basis.orthonormalized().inverse()
 		var root_in_parent: Vector3 = p_g_inv * rest_pts_skel[0]
 		var rest_dirs_in_parent: PackedVector3Array = PackedVector3Array()
 		for k: int in range(rest_dirs.size()):
-			rest_dirs_in_parent.append((p_g_rest.basis.orthonormalized().inverse() * rest_dirs[k]).normalized())
+			rest_dirs_in_parent.append((p_b_inv * rest_dirs[k]).normalized())
+		var rest_offs_in_parent: PackedVector3Array = PackedVector3Array()
+		rest_offs_in_parent.resize(n_pts)
+		for k_o: int in range(n_pts):
+			rest_offs_in_parent[k_o] = p_b_inv * (rest_pts_skel[k_o] - p_g_rest.origin)
 
 		var b_rest_locals: Array[Basis] = []
 		var q_rest_locals: Array[Quaternion] = []
@@ -213,6 +223,19 @@ func rebuild_rest_chains() -> void:
 			side_sign = -1.0
 		elif bname0.contains("_R") or rest_pts_skel[0].x > 0.04:
 			side_sign = 1.0
+
+		# Precompute unilateral outward half-space normal in parent-bone rest basis (p_b_inv * out_skel)
+		# so Blender +Y-along-bone rest axes transform into exact skeleton-space outward normals at runtime!
+		var out_skel_rest: Vector3 = Vector3.ZERO
+		var out_pen_tol: float = 0.0
+		if absf(side_sign) > 0.5 and zone != FurZone.TAIL:
+			out_skel_rest = Vector3(side_sign, 0.14, 0.0).normalized()
+		elif zone == FurZone.CROWN or zone == FurZone.DORSAL:
+			out_skel_rest = Vector3.UP
+			out_pen_tol = -0.002
+		elif zone == FurZone.BRISKET:
+			out_skel_rest = Vector3(0.0, 0.28, _fwd_sign * 0.96).normalized()
+		var out_nrm_in_parent: Vector3 = (p_b_inv * out_skel_rest).normalized() if out_skel_rest.length_squared() > 0.25 else Vector3.ZERO
 
 		var pos_sk: PackedVector3Array = rest_pts_skel.duplicate()
 		var prev_sk: PackedVector3Array = rest_pts_skel.duplicate()
@@ -232,6 +255,9 @@ func rebuild_rest_chains() -> void:
 			"phi": fposmod(float(c_idx) * 1.93 + (0.7 if side_sign > 0.0 else 0.0), TAU),
 			"root_in_parent": root_in_parent,
 			"rest_dirs_in_parent": rest_dirs_in_parent,
+			"rest_offs_in_parent": rest_offs_in_parent,
+			"out_nrm_in_parent": out_nrm_in_parent,
+			"out_pen_tol": out_pen_tol,
 			"b_rest_locals": b_rest_locals,
 			"q_rest_locals": q_rest_locals,
 			"rest_dirs_in_bone": rest_dirs_in_bone,
@@ -270,12 +296,28 @@ func _process_modification_with_delta(delta: float) -> void:
 	if frozen_for_turntable:
 		return
 	if lod_throttled:
-		# Distant LOD1 (>22m): skip 120Hz CPU XPBD & 9-capsule sweeps; drive lightweight 60 FPS GPU CUSTOM0 wave only
+		# Distant LOD1 (>22m): reset bone poses cleanly on entry so distant mounts NEVER freeze mid-gust; drive 60 FPS GPU CUSTOM0 wave only
+		if not _was_lod_throttled:
+			var skel_l1: Skeleton3D = get_skeleton()
+			for ch_l1: Dictionary in _chains:
+				var bones_l1: PackedInt32Array = ch_l1["bones"] as PackedInt32Array
+				var q_rest_l1: Array = ch_l1["q_rest_locals"] as Array
+				if skel_l1 != null:
+					for bi_l1: int in bones_l1:
+						skel_l1.reset_bone_pose(bi_l1)
+				ch_l1["cur_q_locals"] = q_rest_l1.duplicate()
+				ch_l1["has_prev_parent"] = false
+			_activity_blend = 0.0
+			_was_calm_locked = true
+			_was_lod_throttled = true
 		_sim_time += clampf(delta, 0.0, 0.05)
 		var air_l1: Vector3 = _wind_mps_local + _slipstream_mps_local
 		var b_l1: float = 1.0 if (air_l1.length_squared() > 0.01 or absf(_jump_billow) > 0.01) else 0.0
 		_sync_gpu_uniforms(air_l1, b_l1, _jump_billow)
 		return
+	if _was_lod_throttled:
+		_was_lod_throttled = false
+		_was_calm_locked = true
 	if manual_step_mode:
 		_apply_cached_chain_rotations()
 		return
@@ -320,8 +362,10 @@ func step_fur_physics(delta_in: float) -> void:
 		if not _was_calm_locked:
 			for ch_r: Dictionary in _chains:
 				var bones_r: PackedInt32Array = ch_r["bones"] as PackedInt32Array
+				var q_rest_r: Array = ch_r["q_rest_locals"] as Array
 				for bi_r: int in bones_r:
 					skel.reset_bone_pose(bi_r)
+				ch_r["cur_q_locals"] = q_rest_r.duplicate()
 				ch_r["has_prev_parent"] = false
 			_sync_gpu_uniforms(Vector3.ZERO, 0.0, 0.0)
 			_was_calm_locked = true
@@ -375,6 +419,7 @@ func step_fur_physics(delta_in: float) -> void:
 			var phi: float = float(ch["phi"])
 			var seg_lens: PackedFloat32Array = ch["seg_lens"] as PackedFloat32Array
 			var rdirs_p: PackedVector3Array = ch["rest_dirs_in_parent"] as PackedVector3Array
+			var roffs_p: PackedVector3Array = ch["rest_offs_in_parent"] as PackedVector3Array
 			var pos_sk: PackedVector3Array = ch["pos_sk"] as PackedVector3Array
 			var prev_sk: PackedVector3Array = ch["prev_sk"] as PackedVector3Array
 			var vel_sk: PackedVector3Array = ch["vel_sk"] as PackedVector3Array
@@ -398,85 +443,86 @@ func step_fur_physics(delta_in: float) -> void:
 			prev_sk[0] = root_sk
 			vel_sk[0] = p_vel_sk
 
-			# Per-zone biomechanical fur parameters:
-			# Calibrated to ~1.6 Hz natural frequency (k_root ~ 210..270 for 12-16cm fur segments) so 14.5 m/s gallop slipstream
-			# sits mid-cone (~18 deg) instead of pegging against the cone stop, allowing full ~35-42 deg resonant gallop heave
-			# while 26.5 m/s storm gusts still sweep all the way to 36-42 deg!
-			var k_root: float = 235.0
-			var damp_c: float = 0.030
-			var grav_sc: float = 0.72
-			var drag_c: float = 1.75
-			var cone_deg: float = 30.0
-			var wave_amp: float = 0.24
+			# Per-zone biomechanical fur parameters (exact lower-triangular coupled eigenvalue damping zeta >= 0.65 across ALL zones):
+			# Matched critical viscous damping + quadratic aerodynamic drag holds a buoyant 55-74 deg elevated S-stream
+			# in sustained 14.5 m/s gallop & 26.5 m/s storm wind with +/-12 deg traveling Karman ripples (ZERO ~3 Hz collapse!).
+			var k_root: float = 195.0
+			var target_zeta: float = 0.66
+			var grav_sc: float = 0.68
+			var drag_c: float = 1.95
+			var cone_deg: float = 32.0
+			var wave_amp: float = 0.11
 			var vel_phase_skew: float = 0.0
 			if zone == FurZone.CROWN:
-				k_root = 260.0
-				damp_c = 0.030
-				grav_sc = 0.44
-				drag_c = 1.68
-				cone_deg = 34.0
-				wave_amp = 0.24
+				k_root = 138.0
+				target_zeta = 0.66
+				grav_sc = 0.40
+				drag_c = 2.45
+				cone_deg = 40.0
+				wave_amp = 0.13
 				vel_phase_skew = 2.2
 			elif zone == FurZone.TEMPLE:
-				k_root = 295.0
-				damp_c = 0.025
-				grav_sc = 0.52
-				drag_c = 1.88
+				k_root = 185.0
+				target_zeta = 0.66
+				grav_sc = 0.48
+				drag_c = 2.15
 				cone_deg = 38.0
-				wave_amp = 0.30
-				vel_phase_skew = 3.4
+				wave_amp = 0.12
+				vel_phase_skew = 3.0
 			elif zone == FurZone.CHEEK:
-				k_root = 245.0
-				damp_c = 0.026
-				grav_sc = 0.72
-				drag_c = 1.95
-				cone_deg = 34.0
-				wave_amp = 0.30
+				k_root = 168.0
+				target_zeta = 0.66
+				grav_sc = 0.62
+				drag_c = 2.25
+				cone_deg = 36.0
+				wave_amp = 0.12
 				vel_phase_skew = 1.4
 			elif zone == FurZone.RUFF_SIDE:
-				k_root = 195.0
-				damp_c = 0.027
-				grav_sc = 0.80
-				drag_c = 1.90
-				cone_deg = 34.0
-				wave_amp = 0.28
-				vel_phase_skew = -2.4
+				k_root = 126.0
+				target_zeta = 0.67
+				grav_sc = 0.66
+				drag_c = 2.55
+				cone_deg = 40.0
+				wave_amp = 0.14
+				vel_phase_skew = -2.2
 			elif zone == FurZone.BRISKET:
-				k_root = 180.0
-				damp_c = 0.028
-				grav_sc = 0.94
-				drag_c = 1.92
-				cone_deg = 42.0
-				wave_amp = 0.30
-				vel_phase_skew = -3.8
+				k_root = 98.0
+				target_zeta = 0.67
+				grav_sc = 0.64
+				drag_c = 2.75
+				cone_deg = 44.0
+				wave_amp = 0.15
+				vel_phase_skew = -3.0
 			elif zone == FurZone.TAIL:
-				k_root = 165.0
-				damp_c = 0.028
-				grav_sc = 0.65
-				drag_c = 2.25
-				cone_deg = 50.0
-				wave_amp = 0.32
+				k_root = 64.0
+				target_zeta = 0.74
+				grav_sc = 0.48
+				drag_c = 3.05
+				cone_deg = 72.0
+				wave_amp = 0.14
 
-			var damp_fac: float = exp(-damp_c * sub_dt * 60.0)
 			var eff_grav: float = 9.81 * grav_sc * lerpf(1.0, 0.22, float_w)
 
 			# Relative airflow including parent bone motion, jump vertical velocity, and outward breastplate/pommel-clearing streamline parting
 			var v_eff: Vector3 = total_air_sk - p_vel_sk * 1.15 - Vector3(0.0, _jump_vel_y * 1.45, 0.0)
 			var aft_comp: float = v_eff.dot(aft_dir_sk)
 			if (zone == FurZone.RUFF_SIDE or zone == FurZone.CHEEK) and aft_comp > 0.25:
-				# Sweep cheek/shoulder ruffs moderately outward & upward, staying cleanly inside the outer-bowed live catenary rein corridor!
-				var out_mul: float = 0.48 if zone == FurZone.CHEEK else 0.44
-				v_eff += right_dir_sk * (side_sign * aft_comp * out_mul) + up_dir_sk * (aft_comp * 0.24)
+				# Sweep cheek/shoulder ruffs outward & upward, NEVER inward into neck skin!
+				var out_mul: float = 0.54 if zone == FurZone.CHEEK else 0.52
+				v_eff += right_dir_sk * (side_sign * aft_comp * out_mul) + up_dir_sk * (aft_comp * 0.28)
 			elif zone == FurZone.TEMPLE and aft_comp > 0.25:
-				v_eff += right_dir_sk * (side_sign * aft_comp * 0.58) + up_dir_sk * (aft_comp * 0.34)
+				v_eff += right_dir_sk * (side_sign * aft_comp * 0.62) + up_dir_sk * (aft_comp * 0.36)
 			elif zone == FurZone.CROWN and aft_comp > 0.25:
-				v_eff += up_dir_sk * (aft_comp * 0.34)
+				v_eff += up_dir_sk * (aft_comp * 0.48)
 			elif zone == FurZone.DORSAL and aft_comp > 0.25:
 				# Lift dorsal cape UPWARD & clear of the saddle pommel arch
-				v_eff += up_dir_sk * (aft_comp * 0.56) - aft_dir_sk * (aft_comp * 0.35)
+				v_eff += up_dir_sk * (aft_comp * 0.58) - aft_dir_sk * (aft_comp * 0.32)
 			elif zone == FurZone.BRISKET and aft_comp > 0.25:
-				# Keep sternum brisket V-cape billowing cleanly ahead of the breastplate center
-				v_eff -= aft_dir_sk * (aft_comp * 0.38)
+				# Stagnation pressure on front chest collar flares scalloped chest ruff upward & forward-outward over breastplate!
+				v_eff = up_dir_sk * (aft_comp * 0.78) - aft_dir_sk * (aft_comp * 0.34) + Vector3(v_eff.x * 1.15, 0.0, 0.0)
+			elif zone == FurZone.TAIL and aft_comp > 0.25:
+				# Buoyant aerodynamic tail lift so gallop & storm wind float plume into steady 58-74 deg horizontal S-stream
+				v_eff += up_dir_sk * (aft_comp * 0.58)
 
 			var v_mag: float = v_eff.length()
 			var v_dir: Vector3 = (v_eff / v_mag) if v_mag > 0.05 else aft_dir_sk
@@ -498,7 +544,8 @@ func step_fur_physics(delta_in: float) -> void:
 				var v_rot: Vector3 = omega_vec_sk.cross(pos_sk[k])
 				var rel_v: Vector3 = v_eff - v_rot * 0.78 - vel_sk[k]
 				var rel_spd: float = minf(rel_v.length(), 28.0)
-				var f_aero: Vector3 = rel_v * (0.0092 * drag_c * rel_spd * (0.48 + 0.76 * s))
+				var aero_k: float = 0.028 if zone == FurZone.TAIL else 0.0145
+				var f_aero: Vector3 = rel_v * (aero_k * drag_c * rel_spd * (0.48 + 0.76 * s))
 
 				var f_cent: Vector3 = Vector3.ZERO
 				if absf(_yaw_omega) > 0.08:
@@ -506,11 +553,15 @@ func step_fur_physics(delta_in: float) -> void:
 
 				var f_wave: Vector3 = Vector3.ZERO
 				if v_mag > 0.75:
-					var w_ph: float = 7.4 * s - 12.566 * _sim_time + phi
-					var w_env: float = minf(v_mag * v_mag, 560.0) * pow(s, 1.05)
-					f_wave = (n1 * sin(w_ph) + n2 * 0.62 * cos(1.5 * w_ph + 1.5 * phi)) * (wave_amp * 0.14 * w_env)
+					var w_ph: float = 7.4 * s - 11.2 * _sim_time + phi
+					var w_env: float = minf(v_mag * v_mag, 560.0) * pow(s, 1.15)
+					var lat_wave: float = sin(w_ph)
+					if absf(side_sign) > 0.5:
+						# Unilateral outward ripple on neck flanks so Karman waves NEVER drive lateral locks inward toward neck skin!
+						lat_wave = side_sign * (0.25 + 0.75 * absf(lat_wave))
+					f_wave = (n1 * lat_wave + n2 * 0.36 * cos(1.4 * w_ph + 1.5 * phi)) * (wave_amp * 0.12 * w_env)
 
-				# 3-phase feline jump, landing & gallop-bound inertial response (launch tuck -> apex halo -> touchdown slam)
+				# 3-phase feline/equine jump, landing & gallop-bound inertial response
 				var f_jump: Vector3 = Vector3.ZERO
 				if float_w > 0.01:
 					var halo_dir: Vector3 = aft_dir_sk * 0.40 + up_dir_sk * 0.94
@@ -520,29 +571,37 @@ func step_fur_physics(delta_in: float) -> void:
 						halo_dir = (up_dir_sk * 0.86 - aft_dir_sk * 0.48).normalized()
 					f_jump += halo_dir * (11.5 * float_w * (0.42 + 0.58 * s))
 				if launch_tuck_w > 0.01:
-					f_jump += (aft_dir_sk * 0.72 - up_dir_sk * 0.88) * (9.2 * launch_tuck_w * (0.40 + 0.60 * s))
+					var tuck_dir: Vector3 = (aft_dir_sk * 0.72 - up_dir_sk * 0.88) if zone != FurZone.BRISKET else (-aft_dir_sk * 0.45 - up_dir_sk * 0.75)
+					if absf(side_sign) > 0.5:
+						tuck_dir += right_dir_sk * (side_sign * 0.38)
+					f_jump += tuck_dir.normalized() * (8.5 * launch_tuck_w * (0.40 + 0.60 * s))
 				if absf(_jump_acc_y) > 0.05 or absf(_jump_vel_y) > 0.05:
-					# D'Alembert vertical + radial + fore/aft fur whip with staggered per-zone velocity quadrature
-					# so Temple, Crown, Cheek, Shoulder, and Brisket clumps whip asynchronously instead of moving in lockstep!
-					var heave_y: float = clampf(-_jump_acc_y * 0.94 + _jump_vel_y * vel_phase_skew, -36.0, 34.0)
+					var heave_scale: float = 0.32 if zone == FurZone.TAIL else 0.78
+					var heave_y: float = clampf((-_jump_acc_y * 0.82 + _jump_vel_y * vel_phase_skew) * heave_scale, -24.0, 24.0)
 					f_jump.y += heave_y * (0.45 + 0.55 * s)
 					if zone == FurZone.RUFF_SIDE or zone == FurZone.CHEEK or zone == FurZone.TEMPLE:
-						f_jump += right_dir_sk * (side_sign * maxf(0.0, heave_y) * 0.56 * s) + aft_dir_sk * (-heave_y * 0.26 * s)
+						f_jump += right_dir_sk * (side_sign * maxf(0.0, heave_y) * 0.56 * s) + aft_dir_sk * (-heave_y * 0.22 * s)
 					elif zone == FurZone.BRISKET:
-						f_jump -= aft_dir_sk * (heave_y * 0.46 * s)
+						f_jump -= aft_dir_sk * (maxf(0.0, heave_y) * 0.48 * s)
 					elif zone == FurZone.CROWN or zone == FurZone.DORSAL:
-						f_jump += aft_dir_sk * (-heave_y * 0.30 * s)
+						f_jump += aft_dir_sk * (-heave_y * 0.26 * s)
 
 				var f_grav: Vector3 = Vector3(0.0, -eff_grav * (0.45 + 0.55 * s), 0.0)
 				var acc: Vector3 = (f_spring + f_aero + f_cent + f_wave + f_jump + f_grav).limit_length(120.0)
+				# Exact eigenvalue damping rate c_crit = 2 * zeta * sqrt(stiff_s) guarantees zeta >= 0.66 on every node & zone
+				var damp_fac_k: float = exp(-2.0 * target_zeta * sqrt(maxf(1.0, stiff_s)) * sub_dt)
 
 				var p_cur: Vector3 = pos_sk[k]
 				prev_sk[k] = p_cur
-				var v_next: Vector3 = ((vel_sk[k] + acc * sub_dt) * damp_fac).limit_length(8.5)
+				var v_next: Vector3 = ((vel_sk[k] + acc * sub_dt) * damp_fac_k).limit_length(8.5)
 				pos_sk[k] = p_cur + v_next * sub_dt
 
 			# Inextensible XPBD cone + rest-calibrated 9-capsule collision projection
 			var col_max_r: PackedFloat32Array = ch["col_max_r"] as PackedFloat32Array
+			var out_nrm_p: Vector3 = ch["out_nrm_in_parent"] as Vector3
+			var out_pen_tol_c: float = float(ch["out_pen_tol"])
+			var has_out_hs: bool = out_nrm_p.length_squared() > 0.25
+			var out_hs_sk: Vector3 = (pb * out_nrm_p).normalized() if has_out_hs else Vector3.ZERO
 			for k: int in range(1, n_pts):
 				var par: Vector3 = pos_sk[k - 1]
 				var d: Vector3 = pos_sk[k] - par
@@ -557,8 +616,22 @@ func step_fur_physics(delta_in: float) -> void:
 					if axis.length_squared() > 1e-6:
 						cur_dir = rest_d_sk2.rotated(axis.normalized(), lim_rad)
 				var proj_p: Vector3 = par + cur_dir * seg_lens[k - 1]
-				var col_pad: float = 0.012 if zone != FurZone.TAIL else 0.008
+				# Reset per-particle contact normal first so contacts NEVER leak across particles, chains, or frames!
+				_last_contact_nrm = Vector3.ZERO
+				# Strict unilateral skin-conformed outward half-space barrier in exact parent-bone rest frame (pb * out_nrm_in_parent):
+				if has_out_hs:
+					var anim_rest_k: Vector3 = pg.origin + pb * roffs_p[k]
+					var pen_hs: float = (proj_p - anim_rest_k).dot(out_hs_sk)
+					if pen_hs < out_pen_tol_c:
+						proj_p -= out_hs_sk * (pen_hs - out_pen_tol_c)
+						_last_contact_nrm = out_hs_sk
+				var col_pad: float = 0.014 if zone != FurZone.TAIL else 0.008
+				var prev_nrm_hs: Vector3 = _last_contact_nrm
 				proj_p = _resolve_colliders(proj_p, col_pad, zone, col_max_r, k)
+				if _last_contact_nrm.length_squared() < 0.25 and prev_nrm_hs.length_squared() > 0.25:
+					_last_contact_nrm = prev_nrm_hs
+				if zone == FurZone.TAIL and proj_p.y < 0.08:
+					proj_p.y = 0.08
 				contact_nrms[k] = _last_contact_nrm
 				var d2: Vector3 = proj_p - par
 				var l2: float = d2.length()
@@ -613,6 +686,8 @@ func step_fur_physics(delta_in: float) -> void:
 func _apply_cached_chain_rotations() -> void:
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null:
+		return
+	if _activity_blend <= 0.001 or _was_calm_locked:
 		return
 	for ch: Dictionary in _chains:
 		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
@@ -746,8 +821,8 @@ func _sync_gpu_uniforms(wind_loc: Vector3, blend: float, jump_billow_val: float)
 	if _gpu_mats.is_empty():
 		return
 	var wmag: float = wind_loc.length()
-	var wave_gain: float = clampf(wmag / 11.5 + absf(jump_billow_val) * 0.85, 0.0, 1.50)
-	var amp: float = (0.0320 * wave_gain if (wmag > 0.05 or absf(jump_billow_val) > 0.01) else 0.0) * blend
+	var wave_gain: float = clampf(wmag / 10.2 + absf(jump_billow_val) * 0.92, 0.0, 1.65)
+	var amp: float = (0.0420 * wave_gain if (wmag > 0.05 or absf(jump_billow_val) > 0.01) else 0.0) * blend
 	var t_send: float = _sim_time if amp > 0.00001 else 0.0
 	var jb_send: float = jump_billow_val * blend
 	if is_equal_approx(amp, _last_gpu_amp) \
