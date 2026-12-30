@@ -130,7 +130,28 @@ func _run_self_test() -> bool:
 	return false
 
 
+var _gate_results: Array[Dictionary] = []
+
+
+func _record_gate(gate_name: String, status: String, reason: String = "") -> void:
+	for entry: Dictionary in _gate_results:
+		if String(entry["gate"]) == gate_name:
+			if String(entry["status"]) != "FAIL":
+				entry["status"] = status
+				entry["reason"] = reason
+			return
+	_gate_results.append({"gate": gate_name, "status": status, "reason": reason})
+
+
+func _has_skipped_gates() -> bool:
+	for entry: Dictionary in _gate_results:
+		if String(entry["status"]) == "SKIPPED":
+			return true
+	return false
+
+
 func _run_glb_audit(glb_path: String) -> bool:
+	_gate_results.clear()
 	print("[headless_fit_test] Auditing GLB: %s" % glb_path)
 	if not ResourceLoader.exists(glb_path):
 		printerr("[headless_fit_test] FAIL: GLB not found at %s" % glb_path)
@@ -161,16 +182,38 @@ func _run_glb_audit(glb_path: String) -> bool:
 	var errors: Array[String] = _audit_rig_node(instance as Node3D, hairline_y, false)
 	errors.append_array(_verify_constant_height_stocky_slender(packed as PackedScene))
 	if glb_path == DEFAULT_GLB_PATH:
-		errors.append_array(_verify_gate_p2_unwelded_shoes())
-		errors.append_array(_verify_gate_p3_symmetric_twin_braids_and_weapons())
+		var p2_errs: Array[String] = _verify_gate_p2_unwelded_shoes()
+		_record_gate("P2", "PASS" if p2_errs.is_empty() else "FAIL")
+		errors.append_array(p2_errs)
+		var p3_errs: Array[String] = _verify_gate_p3_symmetric_twin_braids_and_weapons()
+		_record_gate("P3", "PASS" if p3_errs.is_empty() else "FAIL")
+		errors.append_array(p3_errs)
 		errors.append_array(_verify_gate_p4_p6_animations_and_combat())
 	instance.queue_free()
 
-	if errors.is_empty():
+	var gate_skip_count: int = 0
+	if not _gate_results.is_empty():
+		var gate_fail_count: int = 0
+		for entry: Dictionary in _gate_results:
+			var gname: String = String(entry["gate"])
+			var st: String = String(entry["status"])
+			if st == "SKIPPED":
+				gate_skip_count += 1
+				print("SKIPPED %s: %s" % [gname, String(entry["reason"])])
+			elif st == "FAIL":
+				gate_fail_count += 1
+				print("FAIL %s" % gname)
+			else:
+				print("PASS %s" % gname)
+		print("[headless_fit_test] Gate summary: %d failed, %d skipped (%d total error(s))." % [gate_fail_count, gate_skip_count, errors.size()])
+
+	if errors.is_empty() and gate_skip_count == 0:
 		print("[headless_fit_test] AUDIT PASS: %s meets all Milestone 0 rig contracts." % glb_path)
 		return true
 	for err: String in errors:
 		printerr("[headless_fit_test] FAIL: %s" % err)
+	if gate_skip_count > 0:
+		printerr("[headless_fit_test] FAIL: %d gate(s) SKIPPED — cannot pass with skipped gates." % gate_skip_count)
 	return false
 
 
@@ -1303,14 +1346,6 @@ func _verify_gate_p3_symmetric_twin_braids_and_weapons() -> Array[String]:
 
 func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 	var errors: Array[String] = []
-	if not PrincessAnimationController.ensure_library_loaded():
-		errors.append("Gate P4 FAIL: PrincessAnimationController failed to load res://assets/characters/princess_base/princess_animations.glb.")
-		return errors
-
-	var pc: PrincessCharacter = PrincessCharacter.new()
-	get_root().add_child(pc)
-	pc.ensure_initialized()
-
 	var prof_breeches: PrincessProfile = PrincessProfile.new()
 	prof_breeches.hair_scalp_id = &"scalp_royal_braids"
 	prof_breeches.hair_bangs_id = &"bangs_royal_braids"
@@ -1319,20 +1354,45 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 	prof_breeches.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
 	prof_breeches.set_equipped_item("BOTTOM", &"bottom_04b_aristocrat_knee_breeches")
 	prof_breeches.set_equipped_item("SHOES", &"shoe_01a_courser_buckled_boots")
+
+	var prof_dress: PrincessProfile = PrincessProfile.from_dict(prof_breeches.to_dict())
+	prof_dress.set_equipped_item("BOTTOM", &"bottom_02b_boxpleat_laced_skort")
+	prof_dress.set_equipped_item("SHOES", &"shoe_03a_court_ribbon_heels")
+
+	if not PrincessAnimationController.ensure_library_loaded():
+		errors.append("Gate P4 FAIL: PrincessAnimationController failed to load res://assets/characters/princess_base/princess_animations.glb.")
+		_record_gate("P4", "FAIL")
+		for skipped_g: String in ["G25", "G19", "P1", "P5", "P5b", "P6", "P6b", "P6c", "P6d", "P6e", "P4b", "P6f"]:
+			_record_gate(skipped_g, "SKIPPED", "princess_animations.glb failed to load")
+		errors.append_array(_verify_gate_p6g_equestrian_two_point_suspension(prof_dress))
+		return errors
+
+	var pc: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(pc)
+	pc.ensure_initialized()
 	pc.apply_profile(prof_breeches)
 
 	var ac: PrincessAnimationController = pc.ensure_animation_controller()
 	if ac == null:
 		errors.append("Gate P4 FAIL: ensure_animation_controller() returned null.")
+		_record_gate("P4", "FAIL")
+		for skipped_g: String in ["G25", "G19", "P1", "P5", "P5b", "P6", "P6b", "P6c", "P6d", "P6e", "P4b", "P6f"]:
+			_record_gate(skipped_g, "SKIPPED", "PrincessAnimationController unavailable")
 		pc.queue_free()
+		errors.append_array(_verify_gate_p6g_equestrian_two_point_suspension(prof_dress))
 		return errors
 
 	for req_clip: String in PrincessAnimationController.REQUIRED_22_CLIPS:
 		if not ac.has_clip(StringName(req_clip)):
 			errors.append("Gate P4 FAIL: Missing required clip '%s' in princess_animations.glb." % req_clip)
 	if not errors.is_empty():
+		_record_gate("P4", "FAIL")
+		for skipped_g: String in ["G25", "G19", "P1", "P5", "P5b", "P6", "P6b", "P6c", "P6d", "P6e", "P4b", "P6f"]:
+			_record_gate(skipped_g, "SKIPPED", "missing required clip(s) in princess_animations.glb")
 		pc.queue_free()
+		errors.append_array(_verify_gate_p6g_equestrian_two_point_suspension(prof_dress))
 		return errors
+	_record_gate("P4", "PASS")
 
 	var skel: Skeleton3D = pc.appearance.get_skeleton()
 	var b_hips: int = skel.find_bone("Hips")
@@ -1368,8 +1428,13 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 	var idle_hp_mm: float = (hp_y_max - hp_y_min) * 1000.0
 	if idle_lf_mm > 1.5 or idle_rf_mm > 1.5 or idle_hp_mm > 2.0:
 		errors.append("Gate G25 FAIL on anim_idle_poise: foot_drift=(%.3f, %.3f) mm, hips_bob=%.3f mm" % [idle_lf_mm, idle_rf_mm, idle_hp_mm])
+		_record_gate("G25", "FAIL")
+	else:
+		_record_gate("G25", "PASS")
 
 	# 2. Gate G19 & P1 — Walk / Run / Sprint forward-propulsion kinematic proof (0 moonwalk) & finite skew-free arms
+	var g19_failed: bool = false
+	var p1_failed: bool = false
 	for g_clip: StringName in [&"anim_walk", &"anim_run", &"anim_sprint"]:
 		var glen: float = ac.get_clip_length(g_clip)
 		var gframes: int = maxi(20, int(roundf(glen * 60.0)))
@@ -1385,6 +1450,7 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 			var p_rh: Vector3 = skel.get_bone_global_pose(b_rh).origin
 			if not p_lf.is_finite() or not p_lh.is_finite() or not p_rh.is_finite():
 				errors.append("Gate P1 FAIL: Non-finite bone pose in %s frame %d" % [String(g_clip), f])
+				p1_failed = true
 				break
 			fwd_vals.append(p_lf.z * fwd_z_sign)
 		var neg_steps: int = 0
@@ -1393,6 +1459,9 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 				neg_steps += 1
 		if neg_steps < st_check_end - 1:
 			errors.append("Gate G19 FAIL on %s: stance backward steps %d/%d (moonwalk detected)!" % [String(g_clip), neg_steps, st_check_end])
+			g19_failed = true
+	_record_gate("G19", "FAIL" if g19_failed else "PASS")
+	_record_gate("P1", "FAIL" if p1_failed else "PASS")
 
 	# 3. Gate P5 — anim_dodge_roll grounded dorsal contact (<= 0.070 m, zero mid-air levitation!) & skull-crown floor clearance (Head.y >= 0.160 m)
 	var b_uchest: int = skel.find_bone("UpperChest")
@@ -1416,10 +1485,18 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 			min_dorsal_contact_y = minf(min_dorsal_contact_y, low_y)
 	if min_head_y < 0.160:
 		errors.append("Gate P5 FAIL on anim_dodge_roll: min Head.y = %.3f m < 0.160 m!" % min_head_y)
+		_record_gate("P5", "FAIL")
+	else:
+		_record_gate("P5", "PASS")
 	if min_dorsal_contact_y > 0.070:
 		errors.append("Gate P5b FAIL on anim_dodge_roll: roll levitating in mid-air! min dorsal contact Y = %.3f m > 0.070 m!" % min_dorsal_contact_y)
+		_record_gate("P5b", "FAIL")
+	else:
+		_record_gate("P5b", "PASS")
 
 	# 4. Gate P6 — Dismounted Bow Draw Nock Lock (<= 5 mm error) + Pleated Royal Dress 22-Clip Sweep
+	var p6_failed: bool = false
+	var p6_dismounted_bow_checked: bool = false
 	pc.equip_training_weapon(&"wooden_bow")
 	ac.deterministic_clip_override = &"anim_bow_aim_hold"
 	ac.deterministic_clip_time_sec = 0.25
@@ -1427,16 +1504,15 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 	if pc._equipped_weapon_skel != null:
 		var bn_i: int = pc._equipped_weapon_skel.find_bone("BowStringNock")
 		if bn_i >= 0 and b_rmid >= 0:
+			p6_dismounted_bow_checked = true
 			var nock_ws: Vector3 = pc._equipped_weapon_skel.global_transform * pc._equipped_weapon_skel.get_bone_global_pose(bn_i).origin
 			var finger_ws: Vector3 = skel.global_transform * skel.get_bone_global_pose(b_rmid).origin
 			var nock_err_mm: float = nock_ws.distance_to(finger_ws) * 1000.0
 			if nock_err_mm > 5.0:
 				errors.append("Gate P6 FAIL: BowStringNock-to-RightHand draw error %.2f mm > 5.0 mm!" % nock_err_mm)
+				p6_failed = true
 
 	# Sweep all 22 clips in Pleated Royal Riding Skort (`bottom_02b_boxpleat_laced_skort`) verifying 0 NaNs
-	var prof_dress: PrincessProfile = PrincessProfile.from_dict(prof_breeches.to_dict())
-	prof_dress.set_equipped_item("BOTTOM", &"bottom_02b_boxpleat_laced_skort")
-	prof_dress.set_equipped_item("SHOES", &"shoe_03a_court_ribbon_heels")
 	pc.apply_profile(prof_dress, false)
 	ac = pc.ensure_animation_controller()
 	for cname: String in PrincessAnimationController.REQUIRED_22_CLIPS:
@@ -1447,11 +1523,25 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 			ac._process_modification_with_delta(1.0 / 60.0)
 			if not skel.get_bone_global_pose(b_hips).origin.is_finite():
 				errors.append("Gate P6 FAIL: Non-finite pose in pleated skort on clip %s" % cname)
+				p6_failed = true
 	ac.deterministic_clip_override = &""
 	pc.queue_free()
 
 	# 5. Gate P6 Mounted Combat Verification on Ground Warhorse (`mount_horse`) & Sky-Wing Pegasus (`mount_pegasus`)
-	for mount_tres: String in ["res://data/mounts/mount_horse.tres", "res://data/mounts/mount_pegasus.tres"]:
+	var expected_mounts: PackedStringArray = PackedStringArray(["res://data/mounts/mount_horse.tres", "res://data/mounts/mount_pegasus.tres"])
+	var mounted_checked: int = 0
+	var p6_stirrup_checks: int = 0
+	var p6b_checks: int = 0
+	var p6b_failed: bool = false
+	var p6c_checks: int = 0
+	var p6c_failed: bool = false
+	var p6d_ran_mounts: int = 0
+	var p6d_elbow_checked_mounts: int = 0
+	var p6d_wrist_checked_mounts: int = 0
+	var p6d_failed: bool = false
+	var p6e_ran: bool = false
+	var p6e_failed: bool = false
+	for mount_tres: String in expected_mounts:
 		if not ResourceLoader.exists(mount_tres):
 			continue
 		var md: MountData = ResourceLoader.load(mount_tres) as MountData
@@ -1461,56 +1551,65 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 		var mc: MountCharacter = mc_scene.instantiate() as MountCharacter
 		get_root().add_child(mc)
 		if mc.load_mount(md):
+			mounted_checked += 1
 			var rider: PrincessCharacter = PrincessCharacter.new()
 			get_root().add_child(rider)
 			rider.ensure_initialized()
 			rider.apply_profile(prof_dress)
 			mc.attach_live_rider(rider)
 			var rac: PrincessAnimationController = rider.ensure_animation_controller()
-			var rskel: Skeleton3D = rider.appearance.get_skeleton()
+			var rskel: Skeleton3D = rider.appearance.get_skeleton() if rider.appearance != null else null
 			if mc._rider_seated_mod != null:
 				mc._rider_seated_mod._process_modification_with_delta(1.0 / 60.0)
-			for m_pair: Array in [
-				[&"wooden_sword", &"anim_mount_sword_sweep_R"],
-				[&"wooden_sword", &"anim_mount_sword_sweep_L"],
-				[&"wooden_lance", &"anim_mount_lance_couched_charge"],
-				[&"wooden_bow", &"anim_mount_bow_parthian_aim_release"],
-			]:
-				rider.equip_training_weapon(m_pair[0] as StringName)
-				rac.is_mounted_mode = true
-				rac.deterministic_clip_override = m_pair[1] as StringName
-				rac.deterministic_clip_time_sec = rac.get_clip_length(m_pair[1] as StringName) * 0.45
-				if mc._rider_seated_mod != null:
-					mc._rider_seated_mod._process_modification_with_delta(1.0 / 60.0)
-				rac._process_modification_with_delta(1.0 / 60.0)
-				mc._update_catenary_reins()
-				# Verify rider feet remain locked in Stirrup_L / Stirrup_R & knees wrap cleanly OUTSIDE barrel!
-				var rk_l_bi: int = rskel.find_bone("LeftLowerLeg")
-				var rk_r_bi: int = rskel.find_bone("RightLowerLeg")
-				if rk_l_bi >= 0 and rk_r_bi >= 0:
-					var kl_x: float = absf(rskel.get_bone_global_pose(rk_l_bi).origin.x)
-					var kr_x: float = absf(rskel.get_bone_global_pose(rk_r_bi).origin.x)
-					if kl_x < 0.315 or kr_x < 0.315:
-						errors.append("Gate P6b Mounted Barrel Clearance FAIL on %s (%s): knee |x|=(%.3f, %.3f) m < 0.315 m!" % [
-							String(md.id), String(m_pair[1]), kl_x, kr_x
-						])
-				if m_pair[0] == &"wooden_bow" and rider._equipped_weapon_skel != null:
-					var m_bn_i: int = rider._equipped_weapon_skel.find_bone("BowStringNock")
-					var m_rm_i: int = rskel.find_bone("RightMiddleIntermediate")
-					if m_bn_i >= 0 and m_rm_i >= 0:
-						var mnock_ws: Vector3 = rider._equipped_weapon_skel.global_transform * rider._equipped_weapon_skel.get_bone_global_pose(m_bn_i).origin
-						var mfing_ws: Vector3 = rskel.global_transform * rskel.get_bone_global_pose(m_rm_i).origin
-						if mnock_ws.distance_to(mfing_ws) * 1000.0 > 6.0:
-							errors.append("Gate P6c Mounted Bow Nock Lock FAIL on %s: err=%.2f mm > 6.0 mm!" % [
-								String(md.id), mnock_ws.distance_to(mfing_ws) * 1000.0
+			if rac != null and rskel != null:
+				for m_pair: Array in [
+					[&"wooden_sword", &"anim_mount_sword_sweep_R"],
+					[&"wooden_sword", &"anim_mount_sword_sweep_L"],
+					[&"wooden_lance", &"anim_mount_lance_couched_charge"],
+					[&"wooden_bow", &"anim_mount_bow_parthian_aim_release"],
+				]:
+					rider.equip_training_weapon(m_pair[0] as StringName)
+					rac.is_mounted_mode = true
+					rac.deterministic_clip_override = m_pair[1] as StringName
+					rac.deterministic_clip_time_sec = rac.get_clip_length(m_pair[1] as StringName) * 0.45
+					if mc._rider_seated_mod != null:
+						mc._rider_seated_mod._process_modification_with_delta(1.0 / 60.0)
+					rac._process_modification_with_delta(1.0 / 60.0)
+					mc._update_catenary_reins()
+					# Verify rider feet remain locked in Stirrup_L / Stirrup_R & knees wrap cleanly OUTSIDE barrel!
+					var rk_l_bi: int = rskel.find_bone("LeftLowerLeg")
+					var rk_r_bi: int = rskel.find_bone("RightLowerLeg")
+					if rk_l_bi >= 0 and rk_r_bi >= 0:
+						p6b_checks += 1
+						var kl_x: float = absf(rskel.get_bone_global_pose(rk_l_bi).origin.x)
+						var kr_x: float = absf(rskel.get_bone_global_pose(rk_r_bi).origin.x)
+						if kl_x < 0.315 or kr_x < 0.315:
+							errors.append("Gate P6b Mounted Barrel Clearance FAIL on %s (%s): knee |x|=(%.3f, %.3f) m < 0.315 m!" % [
+								String(md.id), String(m_pair[1]), kl_x, kr_x
 							])
-				if mc._stirrup_l != null and mc._stirrup_r != null:
-					var l_toes_ws: Vector3 = rskel.global_transform * rskel.get_bone_global_pose(rskel.find_bone("LeftToes")).origin
-					var d_st_l: float = Vector2(l_toes_ws.x - mc._stirrup_l.global_position.x, l_toes_ws.z - mc._stirrup_l.global_position.z).length()
-					if d_st_l > 0.18:
-						errors.append("Gate P6 Mounted Stirrup Lock FAIL on %s (%s): LeftToes XZ offset %.3f m > 0.18 m" % [
-							String(md.id), String(m_pair[1]), d_st_l
-						])
+							p6b_failed = true
+					if m_pair[0] == &"wooden_bow" and rider._equipped_weapon_skel != null:
+						var m_bn_i: int = rider._equipped_weapon_skel.find_bone("BowStringNock")
+						var m_rm_i: int = rskel.find_bone("RightMiddleIntermediate")
+						if m_bn_i >= 0 and m_rm_i >= 0:
+							p6c_checks += 1
+							var mnock_ws: Vector3 = rider._equipped_weapon_skel.global_transform * rider._equipped_weapon_skel.get_bone_global_pose(m_bn_i).origin
+							var mfing_ws: Vector3 = rskel.global_transform * rskel.get_bone_global_pose(m_rm_i).origin
+							if mnock_ws.distance_to(mfing_ws) * 1000.0 > 6.0:
+								errors.append("Gate P6c Mounted Bow Nock Lock FAIL on %s: err=%.2f mm > 6.0 mm!" % [
+									String(md.id), mnock_ws.distance_to(mfing_ws) * 1000.0
+								])
+								p6c_failed = true
+					var l_toes_bi: int = rskel.find_bone("LeftToes")
+					if mc._stirrup_l != null and mc._stirrup_r != null and l_toes_bi >= 0:
+						p6_stirrup_checks += 1
+						var l_toes_ws: Vector3 = rskel.global_transform * rskel.get_bone_global_pose(l_toes_bi).origin
+						var d_st_l: float = Vector2(l_toes_ws.x - mc._stirrup_l.global_position.x, l_toes_ws.z - mc._stirrup_l.global_position.z).length()
+						if d_st_l > 0.18:
+							errors.append("Gate P6 Mounted Stirrup Lock FAIL on %s (%s): LeftToes XZ offset %.3f m > 0.18 m" % [
+								String(md.id), String(m_pair[1]), d_st_l
+							])
+							p6_failed = true
 			# Sweep 30 gallop/flap frames on winged mounts to verify Seated-Rider Wing V-Dihedral Corridor & Bilateral Wing Feather Area Symmetry!
 			if md.has_wings:
 				var checked_wing_surf: bool = false
@@ -1519,10 +1618,13 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 						continue
 					if mi_w.mesh == null:
 						errors.append("Gate P6e FAIL on %s: Mount_Body mesh is null!" % String(md.id))
+						p6e_ran = true
+						p6e_failed = true
 						continue
 					for si_w: int in range(mi_w.mesh.get_surface_count()):
 						if mi_w.mesh.surface_get_name(si_w).to_lower().contains("wing"):
 							checked_wing_surf = true
+							p6e_ran = true
 							var w_arr: Array = mi_w.mesh.surface_get_arrays(si_w)
 							var w_vs: PackedVector3Array = w_arr[Mesh.ARRAY_VERTEX]
 							var w_ix: PackedInt32Array = w_arr[Mesh.ARRAY_INDEX]
@@ -1539,15 +1641,21 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 									ar_r += a2
 							if absf(ar_l - ar_r) > 0.01:
 								errors.append("Gate P6e Wing Bilateral Area Symmetry FAIL on %s: area_L=%.4f vs area_R=%.4f!" % [String(md.id), ar_l, ar_r])
+								p6e_failed = true
 			if md.has_wings and mc._skeleton != null and mc._anim_player != null:
 				var fast_an: StringName = mc._resolve_animation_name("anim_move_fast")
 				if not fast_an.is_empty():
+					p6d_ran_mounts += 1
 					mc._anim_player.play(fast_an)
 					var flen: float = maxf(0.2, mc._anim_player.current_animation_length)
 					var w_el_l: int = mc._skeleton.find_bone("WingElbow_L")
 					var w_el_r: int = mc._skeleton.find_bone("WingElbow_R")
 					var w_wr_l: int = mc._skeleton.find_bone("WingWrist_L")
 					var w_wr_r: int = mc._skeleton.find_bone("WingWrist_R")
+					if w_el_l >= 0 and w_el_r >= 0:
+						p6d_elbow_checked_mounts += 1
+					if w_wr_l >= 0 and w_wr_r >= 0:
+						p6d_wrist_checked_mounts += 1
 					for wf: int in range(30):
 						mc._anim_player.seek((float(wf) / 30.0) * flen, true)
 						if mc._alive_modifier != null:
@@ -1561,6 +1669,7 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 								errors.append("Gate P6d Wing-vs-Rider Corridor FAIL on %s frame %d: WingElbow |x|=(%.3f, %.3f) < 0.30 m!" % [
 									String(md.id), wf, el_lx, el_rx
 								])
+								p6d_failed = true
 								break
 						if w_wr_l >= 0 and w_wr_r >= 0:
 							var wr_lx: float = absf(mc._skeleton.get_bone_global_pose(w_wr_l).origin.x)
@@ -1569,15 +1678,60 @@ func _verify_gate_p4_p6_animations_and_combat() -> Array[String]:
 								errors.append("Gate P6d Wing-vs-Lance Corridor FAIL on %s frame %d: WingWrist |x|=(%.3f, %.3f) < 0.36 m!" % [
 									String(md.id), wf, wr_lx, wr_rx
 								])
+								p6d_failed = true
 								break
 		mc.queue_free()
 
-	if errors.is_empty():
-		errors.append_array(_verify_gate_p4b_fluidity_and_inertializer(prof_dress))
-		errors.append_array(_verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof_dress))
-		errors.append_array(_verify_gate_p6g_equestrian_two_point_suspension(prof_dress))
+	var expected_mount_count: int = expected_mounts.size()
+	var expected_clip_checks: int = expected_mount_count * 4
+	if p6_failed:
+		_record_gate("P6", "FAIL")
+	elif p6_dismounted_bow_checked and mounted_checked == expected_mount_count and p6_stirrup_checks == expected_clip_checks:
+		_record_gate("P6", "PASS")
+	else:
+		var p6_reasons: Array[String] = []
+		if not p6_dismounted_bow_checked:
+			p6_reasons.append("dismounted bow weapon skeleton or BowStringNock/RightMiddleIntermediate bone unavailable")
+		if mounted_checked < expected_mount_count:
+			p6_reasons.append("only %d/%d mounts loaded" % [mounted_checked, expected_mount_count])
+		elif p6_stirrup_checks < expected_clip_checks:
+			p6_reasons.append("stirrup or LeftToes checks ran %d/%d" % [p6_stirrup_checks, expected_clip_checks])
+		_record_gate("P6", "SKIPPED", "; ".join(p6_reasons))
 
-	if errors.is_empty():
+	if p6b_failed:
+		_record_gate("P6b", "FAIL")
+	elif mounted_checked == expected_mount_count and p6b_checks == expected_clip_checks:
+		_record_gate("P6b", "PASS")
+	else:
+		var p6b_reason: String = "only %d/%d mounts loaded" % [mounted_checked, expected_mount_count] if mounted_checked < expected_mount_count else "knee clearance checks ran %d/%d (missing rider skeleton or LeftLowerLeg/RightLowerLeg)" % [p6b_checks, expected_clip_checks]
+		_record_gate("P6b", "SKIPPED", p6b_reason)
+
+	if p6c_failed:
+		_record_gate("P6c", "FAIL")
+	elif mounted_checked == expected_mount_count and p6c_checks == expected_mount_count:
+		_record_gate("P6c", "PASS")
+	else:
+		var p6c_reason: String = "only %d/%d mounts loaded" % [mounted_checked, expected_mount_count] if mounted_checked < expected_mount_count else "mounted bow nock checks ran %d/%d (missing weapon skeleton or BowStringNock/RightMiddleIntermediate)" % [p6c_checks, expected_mount_count]
+		_record_gate("P6c", "SKIPPED", p6c_reason)
+
+	if p6d_failed:
+		_record_gate("P6d", "FAIL")
+	elif p6d_ran_mounts > 0 and p6d_elbow_checked_mounts == p6d_ran_mounts and p6d_wrist_checked_mounts == p6d_ran_mounts:
+		_record_gate("P6d", "PASS")
+	else:
+		var p6d_reason: String = "winged mount animation or skeleton unavailable" if p6d_ran_mounts == 0 else "missing WingElbow or WingWrist bones on winged mount"
+		_record_gate("P6d", "SKIPPED", p6d_reason)
+
+	if p6e_ran:
+		_record_gate("P6e", "FAIL" if p6e_failed else "PASS")
+	else:
+		_record_gate("P6e", "SKIPPED", "winged mount body/wing surface unavailable")
+
+	errors.append_array(_verify_gate_p4b_fluidity_and_inertializer(prof_dress))
+	errors.append_array(_verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof_dress))
+	errors.append_array(_verify_gate_p6g_equestrian_two_point_suspension(prof_dress))
+
+	if errors.is_empty() and not _has_skipped_gates():
 		print("[headless_fit_test] Gate P4-P6g PASS: All 24 clips @ 60 FPS verified (G25 Idle drift=%.3f mm, G19 0-moonwalk Walk/Run/Sprint, P4b Stance Cushion + C1 Inertializer, Roll Head.y=%.3f m, P6f 0 Weapon-vs-Wing/Mount Hits, P6g 4-Joint Equestrian Suspension)." % [
 			maxf(idle_lf_mm, idle_rf_mm), min_head_y
 		])
@@ -1668,9 +1822,10 @@ func _verify_gate_p4b_fluidity_and_inertializer(prof: PrincessProfile) -> Array[
 		prev_com_y = com_y
 	if max_trans_hips_m > 0.036 or max_roll_com_m > 0.105:
 		errors.append("Gate P4b Inertializer Continuity FAIL: max transition Hips Y jump=%.4f m (limit 0.036 at f=%d), max roll CoM delta=%.4f m (limit 0.105 at f=%d)!" % [max_trans_hips_m, worst_frame, max_roll_com_m, worst_roll_f])
-	else:
+	elif errors.is_empty():
 		print("[headless_fit_test] Gate P4b PASS: Stance knee cushion >= 12 deg & C1 Inertializer smooth (max transition Hips delta=%.4f m, roll CoM delta=%.4f m)." % [max_trans_hips_m, max_roll_com_m])
 
+	_record_gate("P4b", "PASS" if errors.is_empty() else "FAIL")
 	pc.queue_free()
 	return errors
 
@@ -1836,14 +1991,17 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 	var errors: Array[String] = []
 	var mount_tres: String = "res://data/mounts/mount_pegasus.tres"
 	if not ResourceLoader.exists(mount_tres):
+		_record_gate("P6f", "SKIPPED", "missing %s" % mount_tres)
 		return errors
 	var md: MountData = ResourceLoader.load(mount_tres) as MountData
 	var mc_scene: PackedScene = ResourceLoader.load("res://scenes/entities/mount_character.tscn") as PackedScene
 	if md == null or mc_scene == null:
+		_record_gate("P6f", "SKIPPED", "failed to load %s or mount_character.tscn" % mount_tres)
 		return errors
 	var mc: MountCharacter = mc_scene.instantiate() as MountCharacter
 	get_root().add_child(mc)
 	if not mc.load_mount(md):
+		_record_gate("P6f", "SKIPPED", "MountCharacter.load_mount failed for %s" % mount_tres)
 		mc.queue_free()
 		return errors
 	mc.set_gait_mode(MountCharacter.GaitMode.MOVE_FAST)
@@ -1856,17 +2014,37 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 	rac.is_mounted_mode = true
 	rac.is_winged_mount = true
 	var fast_an: StringName = mc._resolve_animation_name("anim_move_fast")
-	var flen: float = 0.60
-	if mc._anim_player != null and not fast_an.is_empty():
-		mc._anim_player.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-		mc._anim_player.play(fast_an)
-		flen = maxf(0.2, mc._anim_player.current_animation_length)
+	if mc._anim_player == null or fast_an.is_empty():
+		_record_gate("P6f", "SKIPPED", "Pegasus anim_move_fast or AnimationPlayer unavailable")
+		mc.queue_free()
+		return errors
+	mc._anim_player.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	mc._anim_player.play(fast_an)
+	var flen: float = maxf(0.2, mc._anim_player.current_animation_length)
+
+	if rider.appearance == null or rider.appearance.get_skeleton() == null:
+		_record_gate("P6f", "SKIPPED", "rider appearance or skeleton unavailable")
+		mc.queue_free()
+		return errors
 
 	# Pre-cache mount wing & body surface arrays ONCE from mc._mesh_instances (strictly mount geometry, excluding MountedRiderRoot!)
 	var mount_entries: Array[Dictionary] = []
+	var mount_wing_tri_count: int = 0
+	var mount_body_tri_count: int = 0
 	for e_all: Dictionary in _cache_skinned_surface_entries(mc._rig_root, mc._skeleton, "", mc._mesh_instances):
 		if bool(e_all["is_wing"]) or bool(e_all["is_body"]):
 			mount_entries.append(e_all)
+			var ix_m: PackedInt32Array = e_all["ix"] as PackedInt32Array
+			var vs_m: PackedVector3Array = e_all["vs"] as PackedVector3Array
+			var tc_m: int = (ix_m.size() / 3) if ix_m.size() >= 3 else (vs_m.size() / 3)
+			if bool(e_all["is_wing"]):
+				mount_wing_tri_count += tc_m
+			if bool(e_all["is_body"]):
+				mount_body_tri_count += tc_m
+	if mount_wing_tri_count == 0 or mount_body_tri_count == 0:
+		_record_gate("P6f", "SKIPPED", "Pegasus mount missing wing or body triangles (wing_tris=%d, body_tris=%d)" % [mount_wing_tri_count, mount_body_tri_count])
+		mc.queue_free()
+		return errors
 
 	var test_clips: Array[Array] = [
 		[&"wooden_sword", &"anim_sky_mount_sword_strike_R"],
@@ -1876,6 +2054,8 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 		[&"wooden_bow", &"anim_mount_bow_parthian_aim_release"],
 	]
 	var total_hits: int = 0
+	var total_weapon_tris_tested: int = 0
+	var empty_weapon_clips: Array[String] = []
 	for pair: Array in test_clips:
 		var wid: StringName = pair[0] as StringName
 		var cid: StringName = pair[1] as StringName
@@ -1888,10 +2068,10 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 		var clen: float = rac.get_clip_length(cid)
 		var clip_wing_hits: int = 0
 		var clip_body_hits: int = 0
+		var clip_weapon_tris_tested: int = 0
 		for fi: int in range(18):
 			var u: float = float(fi) / 17.0
-			if mc._anim_player != null and not fast_an.is_empty():
-				mc._anim_player.seek(fposmod(u * flen * 1.5, flen), true)
+			mc._anim_player.seek(fposmod(u * flen * 1.5, flen), true)
 			rac.deterministic_clip_override = cid
 			rac.deterministic_clip_time_sec = u * clen
 			rac.aim_relative_yaw_rad = deg_to_rad(42.0) if wid == &"wooden_bow" else 0.0
@@ -1907,6 +2087,8 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 			var w_tris: Array[PackedVector3Array] = w_eval["all"] as Array[PackedVector3Array]
 			if w_tris.is_empty():
 				continue
+			clip_weapon_tris_tested += w_tris.size()
+			total_weapon_tris_tested += w_tris.size()
 			# Build 10 cm 3D spatial voxel hash of weapon triangles (100% exact Moller-Trumbore, ~4000x faster than O(N*M)!)
 			var w_min: Vector3 = w_tris[0][0]
 			var w_max: Vector3 = w_tris[0][0]
@@ -1994,8 +2176,15 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 				])
 				total_hits += clip_wing_hits + clip_body_hits
 				break
-	if total_hits == 0:
+		if clip_weapon_tris_tested == 0:
+			empty_weapon_clips.append(String(cid))
+	if not errors.is_empty():
+		_record_gate("P6f", "FAIL")
+	elif total_weapon_tris_tested == 0 or not empty_weapon_clips.is_empty():
+		_record_gate("P6f", "SKIPPED", "no weapon triangles tested for clip(s): %s" % ", ".join(empty_weapon_clips))
+	else:
 		print("[headless_fit_test] Gate P6f PASS: 0 weapon-vs-wing and 0 weapon-vs-body 3D triangle intersections across all 5 Pegasus Sky-Knight combat clips!")
+		_record_gate("P6f", "PASS")
 	mc.queue_free()
 	return errors
 
@@ -2004,14 +2193,17 @@ func _verify_gate_p6g_equestrian_two_point_suspension(prof: PrincessProfile) -> 
 	var errors: Array[String] = []
 	var mount_tres: String = "res://data/mounts/mount_horse.tres"
 	if not ResourceLoader.exists(mount_tres):
+		_record_gate("P6g", "SKIPPED", "missing %s" % mount_tres)
 		return errors
 	var md: MountData = ResourceLoader.load(mount_tres) as MountData
 	var mc_scene: PackedScene = ResourceLoader.load("res://scenes/entities/mount_character.tscn") as PackedScene
 	if md == null or mc_scene == null:
+		_record_gate("P6g", "SKIPPED", "failed to load %s or mount_character.tscn" % mount_tres)
 		return errors
 	var mc: MountCharacter = mc_scene.instantiate() as MountCharacter
 	get_root().add_child(mc)
 	if not mc.load_mount(md):
+		_record_gate("P6g", "SKIPPED", "MountCharacter.load_mount failed for %s" % mount_tres)
 		mc.queue_free()
 		return errors
 	var rider: PrincessCharacter = PrincessCharacter.new()
@@ -2019,7 +2211,19 @@ func _verify_gate_p6g_equestrian_two_point_suspension(prof: PrincessProfile) -> 
 	rider.ensure_initialized()
 	rider.apply_profile(prof)
 	mc.attach_live_rider(rider)
+	if rider.appearance == null:
+		_record_gate("P6g", "SKIPPED", "rider.appearance is null")
+		if is_instance_valid(rider) and not mc.is_ancestor_of(rider):
+			rider.queue_free()
+		mc.queue_free()
+		return errors
 	var rskel: Skeleton3D = rider.appearance.get_skeleton()
+	if rskel == null:
+		_record_gate("P6g", "SKIPPED", "rider skeleton is null")
+		if is_instance_valid(rider) and not mc.is_ancestor_of(rider):
+			rider.queue_free()
+		mc.queue_free()
+		return errors
 	var b_hips: int = rskel.find_bone("Hips")
 	var b_lul: int = rskel.find_bone("LeftUpperLeg")
 	var b_lll: int = rskel.find_bone("LeftLowerLeg")
@@ -2077,5 +2281,6 @@ func _verify_gate_p6g_equestrian_two_point_suspension(prof: PrincessProfile) -> 
 		print("[headless_fit_test] Gate P6g Equestrian Suspension PASS: Two-Point lift=+%.1f mm, knee shock-absorber range=%.1f deg (%.1f..%.1f deg), heels-down ankle=+%.1f deg." % [
 			max_pelvis_lift_m * 1000.0, knee_range_deg, min_knee_deg, max_knee_deg, max_heel_down_deg
 		])
+	_record_gate("P6g", "PASS" if errors.is_empty() else "FAIL")
 	mc.queue_free()
 	return errors

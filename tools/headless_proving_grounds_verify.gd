@@ -618,6 +618,9 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 		var err_deg: float = rad_to_deg(bow_fwd.angle_to(want_fwd))
 		_assert(err_deg <= 2.5, "Gate A1.e Physical Recurve Bow & nocked arrow aim within <= 2.5 deg of crosshair (got %.2f deg)" % err_deg)
 	pg.combat_controller.external_preview_bow_aim = false
+	var ac_a1e: PrincessAnimationController = pg.combat_controller.get_active_anim_controller()
+	if ac_a1e != null:
+		ac_a1e.cancel_bow_aim()
 
 	# Verify Aerial Sky-Target Drone hit via converged bow shot too!
 	_assert(pg.aerial_sky_drones.size() == 8, "Gate L1.a 8 AerialSkyTargetDrone3D targets spawned (got %d)" % pg.aerial_sky_drones.size())
@@ -628,24 +631,83 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 		sky_d.sky_drone_struck.connect(func(_d: AerialSkyTargetDrone3D, _dmg: float, _spd: float, _w: String) -> void:
 			sky_hit_state["hit"] = true
 		, CONNECT_ONE_SHOT)
+		sky_d._flight_t = sky_d.phase_offset_rad
+		sky_d._stagger_timer = 0.0
+		sky_d._velocity_ws = Vector3.ZERO
+		sky_d._snap_to_flight_sample(0.0)
 		await physics_frame
 		await physics_frame
 		var sky_p0: Vector3 = sky_d.get_target_lock_world_position()
-		pg.explorer.global_position = Vector3(sky_p0.x, RoyalProvingGrounds.sample_terrain_height(sky_p0.x, sky_p0.z - 12.0) + 0.08, sky_p0.z - 12.0)
-		await physics_frame
-		var p_sh: PrincessCharacter = pg.combat_controller.get_active_princess()
-		var sh_ws: Vector3 = p_sh.get_bow_arrow_shelf_world() if p_sh != null else (pg.explorer.global_position + Vector3(0.0, 1.38, 0.0))
-		var cur_sky_p: Vector3 = sky_d.get_target_lock_world_position()
-		var cur_sky_v: Vector3 = sky_d.get_velocity_world()
-		var t_lead: float = sh_ws.distance_to(cur_sky_p) / 76.88
-		var lead_intercept: Vector3 = cur_sky_p + cur_sky_v * t_lead
-		var sky_arr: BluntPracticeArrow3D = pg.combat_controller.trigger_converged_bow_shot_at_point(lead_intercept, 2, true)
-		_assert(sky_arr != null, "Gate A1.c Tier 2 Sovereign Piercer sky arrow spawned")
-		for _sf: int in range(45):
+		var sky_v0: Vector3 = sky_d.get_velocity_world()
+		var vantage_pos: Vector3 = Vector3.ZERO
+		var found_clear: bool = false
+		var space_sky: PhysicsDirectSpaceState3D = pg.get_world_3d().direct_space_state if pg.get_world_3d() != null else null
+		if space_sky != null:
+			var excl_sky: Array[RID] = [pg.explorer.get_rid()]
+			for rad_m: float in [8.5, 12.0]:
+				for ang_i: int in range(8):
+					var ang_r: float = float(ang_i) * (TAU / 8.0)
+					var cx: float = sky_p0.x + cos(ang_r) * rad_m
+					var cz: float = sky_p0.z + sin(ang_r) * rad_m
+					var cy: float = RoyalProvingGrounds.sample_terrain_height(cx, cz)
+					if cy <= RoyalProvingGrounds.WATER_SURFACE_Y + 0.55:
+						continue
+					var slope_c: float = absf(RoyalProvingGrounds.sample_terrain_height(cx + 0.5, cz) - cy) + absf(RoyalProvingGrounds.sample_terrain_height(cx, cz + 0.5) - cy)
+					if slope_c > 0.65:
+						continue
+					var q_stand: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(Vector3(cx, cy + 0.25, cz), Vector3(cx, cy + 2.2, cz))
+					q_stand.collide_with_areas = false
+					q_stand.collide_with_bodies = true
+					q_stand.exclude = excl_sky
+					if not space_sky.intersect_ray(q_stand).is_empty():
+						continue
+					var launch_est: Vector3 = Vector3(cx, cy + 1.46, cz)
+					var q_los0: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(launch_est, sky_p0)
+					q_los0.collide_with_areas = false
+					q_los0.collide_with_bodies = true
+					q_los0.exclude = excl_sky
+					if not space_sky.intersect_ray(q_los0).is_empty():
+						continue
+					var q_los1: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(launch_est, sky_p0 + sky_v0 * 0.40)
+					q_los1.collide_with_areas = false
+					q_los1.collide_with_bodies = true
+					q_los1.exclude = excl_sky
+					if not space_sky.intersect_ray(q_los1).is_empty():
+						continue
+					vantage_pos = Vector3(cx, cy + 0.08, cz)
+					found_clear = true
+					break
+				if found_clear:
+					break
+		if not found_clear:
+			_assert(false, "Gate A1.d No clear line-of-sight vantage point found for AerialSkyTargetDrone3D at %s" % str(sky_p0))
+		else:
+			pg.explorer.global_position = vantage_pos
+			pg.explorer.velocity = Vector3.ZERO
+			pg.explorer.look_at(Vector3(sky_p0.x, vantage_pos.y, sky_p0.z), Vector3.UP)
 			await physics_frame
-			if bool(sky_hit_state["hit"]):
-				break
-		_assert(bool(sky_hit_state["hit"]), "Gate A1.d Converged Tier 2 Sky Arrow impacts moving AerialSkyTargetDrone3D")
+			await process_frame
+			await physics_frame
+			var prev_sky_v: Vector3 = sky_d.get_velocity_world()
+			await physics_frame
+			var p_sh: PrincessCharacter = pg.combat_controller.get_active_princess()
+			var sh_ws: Vector3 = p_sh.get_bow_arrow_shelf_world() if p_sh != null else (pg.explorer.global_position + Vector3(0.0, 1.38, 0.0))
+			var cur_sky_p: Vector3 = sky_d.get_target_lock_world_position()
+			var cur_sky_v: Vector3 = sky_d.get_velocity_world()
+			var phys_dt: float = 1.0 / float(maxi(1, Engine.physics_ticks_per_second))
+			var cur_sky_a: Vector3 = (cur_sky_v - prev_sky_v) / phys_dt
+			var t_lead: float = sh_ws.distance_to(cur_sky_p) / 76.88
+			var lead_intercept: Vector3 = cur_sky_p
+			for _li: int in range(3):
+				lead_intercept = cur_sky_p + cur_sky_v * t_lead + 0.5 * cur_sky_a * t_lead * t_lead
+				t_lead = sh_ws.distance_to(lead_intercept) / 76.88
+			var sky_arr: BluntPracticeArrow3D = pg.combat_controller.trigger_converged_bow_shot_at_point(lead_intercept, 2, true)
+			_assert(sky_arr != null, "Gate A1.c Tier 2 Sovereign Piercer sky arrow spawned")
+			for _sf: int in range(45):
+				await physics_frame
+				if bool(sky_hit_state["hit"]):
+					break
+			_assert(bool(sky_hit_state["hit"]), "Gate A1.d Converged Tier 2 Sky Arrow impacts moving AerialSkyTargetDrone3D")
 
 	# -------------------------------------------------------------------------
 	# Gate L1: Dynamic Patrol Knights & Aerial Drones Movement + Hard Target-Lock

@@ -11786,6 +11786,7 @@ def _load_rider_env_v2(spec_id: str, inflate: float = 0.015):
     import struct
     bin_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "mounts", "rider_envelopes", f"{spec_id}_rider_env.bin")
     if not os.path.exists(bin_path):
+        print(f"[bootstrap_canonical_mounts] WARN: no rider envelope for {spec_id}, so clearance to the rider is skipped. Run tools/export_rider_envelopes.gd first.")
         return None
     with open(bin_path, "rb") as f:
         ver, n_sets, n_wt, n_tt = struct.unpack("<4i", f.read(16))
