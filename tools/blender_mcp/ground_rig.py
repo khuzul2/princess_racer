@@ -10,21 +10,10 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+import ground_template as gt
+
 TRUNK = ("Pelvis", "Spine_01", "Spine_02", "Spine_03", "Chest", "Neck_01", "Neck_02", "Neck_03", "Head")
 
-# Lines across the body in side view, crest point first, where Chest, Neck_01..03 and Head take over; the pivots of the
-# neck lie `NECK_DEPTH` of the way down these lines. Then hip, stifle and shoulder joint (y, z), and the scapula patch.
-RIGS = {
-    "mount_horse": dict(
-        lines=(((0.760, 1.700), (0.900, 0.900)), ((0.880, 1.785), (1.060, 1.250)), ((1.000, 1.840), (1.130, 1.400)), ((1.120, 1.895), (1.200, 1.500)), ((1.250, 1.945), (1.275, 1.560))),
-        hip=(-0.435, 1.200), stifle=(-0.320, 0.905), shoulder=(0.880, 1.130), withers=(0.690, 1.500)),
-    "mount_unicorn": dict(
-        lines=(((0.290, 1.580), (0.420, 0.900)), ((0.400, 1.680), (0.580, 1.240)), ((0.500, 1.760), (0.650, 1.370)), ((0.600, 1.840), (0.710, 1.460)), ((0.735, 1.935), (0.785, 1.530))),
-        hip=(-0.815, 1.190), stifle=(-0.700, 0.900), shoulder=(0.440, 1.110), withers=(0.250, 1.440)),
-    "mount_kirin": dict(
-        lines=(((0.225, 1.330), (0.370, 0.800)), ((0.290, 1.400), (0.560, 1.050)), ((0.345, 1.485), (0.610, 1.180)), ((0.405, 1.570), (0.625, 1.260)), ((0.490, 1.680), (0.640, 1.340))),
-        hip=(-0.745, 1.060), stifle=(-0.655, 0.800), shoulder=(0.330, 0.990), withers=(0.150, 1.260)),
-}
 NECK_DEPTH = 0.50
 
 
@@ -37,15 +26,25 @@ def smooth(a, b, x):
 class Rig:
     """Joint positions of one mount and the weight functions that belong to them."""
 
-    def __init__(self, arm, mount_id, legs, belly):
-        """`legs` are the joints from `ground_legs`, `belly` is the lowest point of the trunk."""
-        spec = RIGS[mount_id]
-        b = arm.data.bones
-        self.id, self.legs, self.belly, self.scale = mount_id, legs, belly, legs["front", 1]["knee"][2] / 0.476
-        self.spine_y = [b[n].head_local.y for n in TRUNK[:4]]
-        self.lines = [(np.array(p), np.array(q)) for p, q in spec["lines"]]
+    def __init__(self, arm, t):
+        """`t` is the template of the mount."""
+        self.id, self.t = t.id, t
+        yz = lambda name: t.joint(gt.RIG[name])[1:]
+        self.spine = [yz(n) for n in TRUNK[:4]]
+        self.spine_y = [q[0] for q in self.spine]
+        self.lines = [(t.co[t.rows[r][0]][1:], t.co[t.rows[r][-1]][1:]) for r in gt.LINES]
         self.neck = [p + (q - p) * NECK_DEPTH for p, q in self.lines[1:4]]
-        self.hip, self.stifle, self.shoulder, self.withers = (np.array(spec[k]) for k in ("hip", "stifle", "shoulder", "withers"))
+        self.chest = self.lines[0][0] + (self.lines[0][1] - self.lines[0][0]) * 0.36
+        self.hip, self.stifle, self.shoulder, self.withers = (yz(k) for k in ("hip", "stifle", "shoulder", "withers"))
+        self.legs = {}
+        for side, joints in (("front", ("knee", "front_fetlock")), ("rear", ("hock", "rear_fetlock"))):
+            hoof = t.at(*gt.HOOF[side][t.seven], gt.HOOF[side][2])
+            for sgn in (1, -1):
+                x = np.array([hoof[0] * sgn, 0.0, 0.0])
+                d = {n.split("_")[-1]: x + t.joint(gt.JOINTS[n]) * (0, 1, 1) for n in joints}
+                self.legs[side, sgn] = dict(d, hoof=x + hoof * (0, 1, 1))
+        self.scale = self.legs["front", 1]["knee"][2] / 0.476
+        self.belly = t.co[t.rows["B4"][-1]][2]  # lowest point of the trunk
 
     # ---- weights ------------------------------------------------------------------------------------
 
@@ -163,12 +162,15 @@ class Rig:
     # ---- bones --------------------------------------------------------------------------------------
 
     def place_bones(self, arm):
-        """Move the joints of neck and legs. The sideways axis of every bone stays the world's."""
-        k, where = self.scale, {}
-        n1, n2, n3 = self.neck
-        hd = np.array(arm.data.bones["Head"].head_local[1:])
-        for name, a, b in (("Neck_01", n1, n2), ("Neck_02", n2, n3), ("Neck_03", n3, hd)):
-            where[name] = (np.array([0.0, *a]), np.array([0.0, *b]))
+        """Move all joints to the template. The sideways axis of the bones stays the world's."""
+        k, t, where, bones = self.scale, self.t, {}, arm.data.bones
+        flat = lambda q: np.array([0.0, *q])
+        chain = self.spine + [self.chest] + self.neck + [np.array(bones["Head"].head_local[1:])]
+        for name, a, b in zip(TRUNK, chain[:-1], chain[1:]):
+            where[name] = (flat(a), flat(b))
+        tail = [t.joint(q) * (0, 1, 1) for q in gt.TAIL]
+        for i in range(len(tail) - 1):
+            where[f"Tail_{i + 1:02d}"] = (tail[i], tail[i + 1])
         for s, sgn in (("R", 1.0), ("L", -1.0)):
             f, r = self.legs["front", int(sgn)], self.legs["rear", int(sgn)]
             fx, rx = f["knee"][0], r["hock"][0]
@@ -186,23 +188,24 @@ class Rig:
             where["RearFoot_" + s] = (rhoof, rhoof + np.array([0, 0.09 * k, 0]))
             for side, foot in (("Front", hoof), ("Rear", rhoof)):
                 for toe, dx in (("ToeInner_", -0.035), ("ToeOuter_", 0.035)):
-                    if side + toe + s in arm.data.bones:
-                        where[side + toe + s] = (foot, foot + np.array([dx * sgn, 0.09 * k, 0.0]))
-            tuft = arm.data.bones.get("FetlockTuft_" + s)
+                    where[side + toe + s] = (foot, foot + np.array([dx * sgn, 0.09 * k, 0.0]))
+            tuft = bones.get("FetlockTuft_" + s)
             if tuft and tuft.parent:
                 at = rfet if tuft.parent.name.startswith("Rear") else fet
                 where["FetlockTuft_" + s] = (at + np.array([0, -0.05 * k, 0.0]), at + np.array([0, -0.07 * k, -0.035 * k]))
+        where = {n: q for n, q in where.items() if n in bones}
+        for b in arm.data.bones:  # the rest keeps its place next to its parent; parents come first
+            if b.name not in where and b.parent and b.parent.name in where and "Dyn" not in b.name and b.parent.name != "Head" and not b.name.startswith("Whisker"):
+                d = where[b.parent.name][0] - np.array(b.parent.head_local[:])
+                where[b.name] = (np.array(b.head_local[:]) + d, np.array(b.tail_local[:]) + d)
         bpy.context.view_layer.objects.active = arm
         bpy.ops.object.mode_set(mode="EDIT")
-        for name in where:
-            e = arm.data.edit_bones[name]
+        for e in arm.data.edit_bones:
             e.use_connect = False
-            for c in e.children:
-                c.use_connect = False
-        for name, (h, t) in where.items():
+        for name, (h, q) in where.items():
             e = arm.data.edit_bones[name]
-            e.head, e.tail = Vector(h), Vector(t)
-            y = np.asarray(t - h, float)
+            e.head, e.tail = Vector(h), Vector(q)
+            y = np.asarray(q - h, float)
             y /= np.linalg.norm(y)
             x = np.array([1.0, 0.0, 0.0])
             z = np.cross(x - y * float(x @ y), y)
