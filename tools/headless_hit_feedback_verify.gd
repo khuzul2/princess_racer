@@ -14,7 +14,6 @@ const SECONDARY: StringName = &"action_secondary_aim_heavy"
 const FRAME_SEC: float = 1.0 / 60.0
 
 const DUMMY_RADIUS_M: float = 0.30
-const LONGEST_STEP_M: float = 3.4
 
 # A roll or jump blends out of the pose before it for a third of a second and lasts for more than half a second.
 const MOVE_SETTLED_FRAME: int = 22
@@ -63,6 +62,8 @@ var _contact: Vector3 = Vector3.ZERO
 var _her_xf: Transform3D = Transform3D.IDENTITY
 var _weapon_xf: Transform3D = Transform3D.IDENTITY
 var _foot_ws: Vector3 = Vector3.ZERO
+var _chest: Quaternion = Quaternion.IDENTITY
+var _largest_turn_rad: float = 0.0
 var _hits: PackedStringArray = PackedStringArray()
 var _impacts: int = 0
 var _body_reports: int = 0
@@ -95,9 +96,12 @@ func _run() -> void:
 			only = a.substr(7).split(",", false)
 	var in_the_grounds: Array[Callable] = _pick(only, [
 		_gate_fast_clicks, _gate_click_at_any_moment, _gate_hold_during_swing, _gate_dodge, _gate_glow,
-		_gate_commitment, _gate_freeze, _gate_interrupted_freeze, _gate_mounted_clicks, _gate_mounted_freeze,
+		_gate_commitment, _gate_freeze, _gate_interrupted_freeze, _gate_mount_in_swing, _gate_mounted_clicks, _gate_mounted_freeze,
 	])
-	var on_the_floor: Array[Callable] = _pick(only, [_gate_sword_blows, _gate_lance_blows, _gate_broken_off_thrust, _gate_freed_in_freeze])
+	var on_the_floor: Array[Callable] = _pick(only, [
+		_gate_sword_blows, _gate_lance_blows, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_early_release,
+		_gate_run_up_damage, _gate_freed_in_freeze,
+	])
 	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
 
 	if not in_the_grounds.is_empty() and await _open_proving_grounds():
@@ -434,6 +438,25 @@ func _gate_interrupted_freeze() -> void:
 	_assert(not _cc.is_currently_mounted(), "She stands on her own feet again")
 
 
+## Nothing of an attack that she broke off by mounting comes back when she gets off again.
+func _gate_mount_in_swing() -> void:
+	var on_foot: PrincessAnimationController = _cc.get_active_anim_controller()
+	_cc.equip_weapon(&"wooden_lance")
+	await _place_at_dummy(4.6)
+	await _click()
+	await _frames(5)
+	var is_in_step: bool = on_foot.is_melee_attacking() and _ex._lunge_timer > 0.0
+	_pg.whistle_and_mount_by_id(&"mount_horse")
+	await _frames(40)
+	_pg.active_racer.request_dismount(true)
+	await _frames(2)
+	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+	_assert(is_in_step and not _cc.is_currently_mounted(), "She mounts in the middle of a step and gets off again")
+	_assert(not ac.is_melee_attacking() and not ac._lance_pose.is_active() and is_zero_approx(_ex._lunge_timer), "Getting off doesn't bring back the thrust or the step")
+	await _frames(60)
+	_assert(_hits.is_empty(), "A thrust that mounting broke off doesn't hit (%s)" % ", ".join(_hits))
+
+
 ## Lands a fully charged cut, which freezes for the longest time, and stops in the frame after the hit.
 func _strike_until_frozen() -> bool:
 	await _place_at_dummy()
@@ -526,6 +549,9 @@ func _read_pose() -> void:
 	var weapon: Node3D = _cc.get_active_princess().get_equipped_training_weapon_node()
 	_her_xf = _cc.get_active_princess().global_transform.orthonormalized()
 	_foot_ws = skel.global_transform * skel.get_bone_global_pose(skel.find_bone("LeftFoot")).origin
+	var chest: Quaternion = skel.get_bone_global_pose(skel.find_bone("UpperChest")).basis.get_rotation_quaternion()
+	_largest_turn_rad = maxf(_largest_turn_rad, chest.angle_to(_chest))
+	_chest = chest
 	if weapon != null:
 		_weapon_xf = skel.global_transform * skel.get_bone_global_pose(skel.find_bone("RightHand")) * weapon.transform
 
@@ -621,7 +647,7 @@ func _find_faults(blow: Blow, from_m: float, standoff_m: float, has_arc: bool) -
 		faults.append("the sparks fly at %s, not on her side of the target" % str(out))
 	var gap_to_close_m: float = from_m - standoff_m
 	var longest_back_m: float = PrincessCombatController.LANCE_STEP_BACK_M if _cc.active_weapon_id == &"wooden_lance" else 0.0
-	if gap_to_close_m >= -longest_back_m and gap_to_close_m <= LONGEST_STEP_M and absf(blow.distance_m - standoff_m) > 0.05:
+	if gap_to_close_m >= -longest_back_m and gap_to_close_m <= PrincessCombatController.LONGEST_STEP_M and absf(blow.distance_m - standoff_m) > 0.05:
 		faults.append("she stands %.2f m away instead of %.2f m" % [blow.distance_m, standoff_m])
 	if has_arc and (blow.arc_gap_m < 0.0 or maxf(blow.arc_gap_m, blow.arc_gap_later_m) > 0.05):
 		faults.append("the arc of light ends %.2f m from the blade, and %.2f m at the end of the freeze" % [blow.arc_gap_m, blow.arc_gap_later_m])
@@ -682,6 +708,131 @@ func _gate_broken_off_thrust() -> void:
 				worst_m = maxf(worst_m, clean[i].distance_to(broken_off[i]))
 			_assert(_hits.is_empty(), "A thrust that %s breaks off after %d frames doesn't hit (%d hits)" % [move, swing_frames, _hits.size()])
 			_assert(worst_m < 0.05, "Nothing of the thrust is left in %s (%.3f m off)" % [move, worst_m])
+
+
+## A sweep or full circle turns her whole body. Ending it early must not throw her upper body around in a single frame.
+func _gate_broken_off_sweep() -> void:
+	_cc.equip_weapon(&"wooden_lance")
+	var circle: float = await _measure_turn(54, &"", 0)
+	print("  a full circle turns her chest by up to %.0f degrees in a frame" % circle)
+	for row: Array in [
+		["Walking on after a sweep", 24, &"move_forward", 1], ["A roll out of a full circle", 54, &"action_dodge_roll", 9],
+		["A jump out of a full circle", 54, &"action_jump_drift", 9], ["A jump early in a full circle", 54, &"action_jump_drift", 4],
+	]:
+		var turn: float = await _measure_turn(int(row[1]), row[2] as StringName, int(row[3]))
+		print("  %s: up to %.0f degrees in a frame" % [row[0], turn])
+		_assert(turn < circle * 1.25, "%s turns her chest smoothly (%.0f degrees in a frame, a full circle %.0f)" % [row[0], turn, circle])
+
+
+## Largest turn of her chest in one frame, in degrees, from the hit of a sweep on. `key` is pressed `after` frames later.
+func _measure_turn(hold_frames: int, key: StringName, after: int) -> float:
+	await _place_at_dummy(2.4)
+	Input.action_press(SECONDARY)
+	await _frames(hold_frames)
+	Input.action_release(SECONDARY)
+	var guard: int = 0
+	while _impacts == 0 and guard < 60:
+		await _frames(1)
+		guard += 1
+	_largest_turn_rad = 0.0
+	for f: int in range(70):
+		if not key.is_empty() and f == after:
+			Input.action_press(key)
+		await _frames(1)
+	_release_all()
+	return rad_to_deg(_largest_turn_rad)
+
+
+## Another weapon in the middle of a swing ends the swing: no hit, no slide, and the new weapon can strike at once.
+func _gate_weapon_change() -> void:
+	for row: Array in [["thrust", PRIMARY, 2, 4], ["sweep", SECONDARY, 24, 3], ["full circle", SECONDARY, 54, 3]]:
+		_cc.equip_weapon(&"wooden_lance")
+		await _place_at_dummy(4.6)
+		Input.action_press(row[1])
+		await _frames(int(row[2]))
+		Input.action_release(row[1])
+		await _frames(int(row[3]))
+		_largest_turn_rad = 0.0
+		_cc.equip_weapon(&"wooden_sword")
+		await _frames(1)
+		var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+		_assert(ac.can_start_melee_attack() and not ac.is_melee_attacking(), "Taking the sword ends a %s with the lance" % row[0])
+		await _frames(12)
+		var speed: float = Vector2(_ex.velocity.x, _ex.velocity.z).length()
+		_assert(speed < 0.5, "She doesn't slide on after changing the weapon in a %s (%.1f m/s)" % [row[0], speed])
+		await _frames(40)
+		_assert(_hits.is_empty(), "A %s that a weapon change broke off doesn't hit (%s)" % [row[0], ", ".join(_hits)])
+		_assert(rad_to_deg(_largest_turn_rad) < 20.0, "Her chest turns smoothly after a weapon change in a %s (%.0f degrees in a frame)" % [row[0], rad_to_deg(_largest_turn_rad)])
+
+
+## Buttons that are let go at an odd moment: after a roll or jump, or during a swing before the charge has begun.
+func _gate_early_release() -> void:
+	_cc.equip_weapon(&"wooden_sword")
+	for move: StringName in [&"action_dodge_roll", &"action_jump_drift"]:
+		for hold_frames: int in [4, 40]:
+			await _place_at_dummy(3.0)
+			Input.action_press(PRIMARY)
+			await _frames(hold_frames)
+			Input.action_press(move)
+			await _frames(3)
+			var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+			_assert(not ac.is_melee_charging() and _read_glow() < 0.01, "%s ends a charge of %d frames (glow %.2f)" % [move, hold_frames, _read_glow()])
+			await _frames(20)
+			Input.action_release(move)
+			Input.action_release(PRIMARY)
+			await _frames(70)
+			# The charge stance of the long press counts as a swing.
+			_assert(_swings == (1 if hold_frames > 11 else 0) and _hits.is_empty(), "Letting go of the button after %s doesn't strike (%d swings, held for %d frames before it)" % [move, _swings, hold_frames])
+	# She holds the button during a swing and lets it go before the charge stance: a quick cut, and no charged one.
+	await _place_at_dummy()
+	await _click()
+	await _frames(2)
+	Input.action_press(PRIMARY)
+	await _frames(12)
+	Input.action_release(PRIMARY)
+	await _frames(70)
+	_assert(_hits.size() == 2 and not "".join(_hits).contains("SUNLIT"), "A press that ends before the charge stance gives a quick cut (%s)" % ", ".join(_hits))
+	# A jump in the middle of a long step ends the step.
+	await _place_at_dummy(4.6)
+	await _click()
+	await _frames(5)
+	Input.action_press(&"action_jump_drift")
+	await _frames(3)
+	Input.action_release(&"action_jump_drift")
+	var speed: float = Vector2(_ex.velocity.x, _ex.velocity.z).length()
+	_assert(speed <= _ex.run_speed_mps + 0.1, "A jump out of a step takes no more speed along than she can run (%.1f m/s)" % speed)
+
+
+## Damage from every distance and gait. The values are those of the game before the weapons got their exact steps.
+func _gate_run_up_damage() -> void:
+	var least: Dictionary = {
+		&"wooden_sword": [[PRIMARY, 2, [22, 24, 25, 28, 29]], [PRIMARY, 54, [53, 66, 69, 85, 104]], [SECONDARY, 54, [77, 96, 100, 124, 151]]],
+		&"wooden_lance": [[PRIMARY, 2, [22, 22, 22, 23, 27]], [PRIMARY, 54, [53, 53, 53, 71, 92]]],
+	}
+	var from: Array[float] = [1.6, 1.7, 2.2, 3.0, 4.0]
+	for weapon: StringName in least:
+		_cc.equip_weapon(weapon)
+		for row: Array in least[weapon] as Array:
+			var got: Array[int] = []
+			for from_m: float in from:
+				var blow: Blow = await _strike(row[0] as StringName, int(row[1]), from_m)
+				got.append(_read_damage() if blow != null else 0)
+			var is_enough: bool = true
+			for i: int in range(from.size()):
+				is_enough = is_enough and got[i] >= int((row[2] as Array)[i])
+			_assert(is_enough, "%s, %s for %d frames from %s m: damage %s, at least %s" % [weapon, row[0], row[1], str(from), str(got), str(row[2])])
+	# Out of a run, also right in front of the target
+	_cc.equip_weapon(&"wooden_sword")
+	await _place_at_dummy(6.0)
+	Input.action_press(&"move_forward")
+	var guard: int = 0
+	while _ex.global_position.z - _dummy.global_position.z > 1.7 and guard < 120:
+		await _frames(1)
+		guard += 1
+	await _click()
+	await _frames(30)
+	_release_all()
+	_assert(_read_damage() >= 29, "A cut out of a run hits harder (%s)" % ", ".join(_hits))
 
 
 ## Path of her right hand and left foot, seen from herself, for a move that starts after `swing_frames` of a thrust.

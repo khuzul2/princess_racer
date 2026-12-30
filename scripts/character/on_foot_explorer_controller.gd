@@ -109,7 +109,7 @@ func set_water_ford_level(y_level: float) -> void:
 
 
 func get_active_princess() -> PrincessCharacter:
-	return princess
+	return princess if is_instance_valid(princess) else null
 
 
 func get_visual_pivot() -> Node3D:
@@ -152,6 +152,16 @@ func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: f
 	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec) if _lunge_distance_m > 0.01 else 0.0
 
 
+## Ends a lunge or step at once. She keeps no more speed from it than she can run.
+func cancel_combat_step() -> void:
+	if _lunge_timer > 0.0:
+		var flat: Vector2 = Vector2(velocity.x, velocity.z).limit_length(run_speed_mps)
+		velocity.x = flat.x
+		velocity.z = flat.y
+	_lunge_timer = 0.0
+	_lunge_distance_m = 0.0
+
+
 func face_combat_direction(dir_ws: Vector3) -> void:
 	var tgt_y: float = atan2(-dir_ws.x, -dir_ws.z)
 	global_rotation.y = tgt_y
@@ -175,6 +185,7 @@ func handoff_princess_for_mounting() -> PrincessCharacter:
 		foot_modifier.active = false
 		foot_modifier.influence = 0.0
 	_roll_timer = 0.0
+	cancel_combat_step()
 	is_active_explorer = false
 	visible = false
 	if _collider != null:
@@ -358,6 +369,7 @@ func _physics_process(delta: float) -> void:
 
 	if is_on_floor():
 		if jump_pressed and _roll_timer <= 0.0:
+			cancel_combat_step()
 			velocity.y = jump_velocity_mps
 			if anim_controller != null and is_instance_valid(anim_controller):
 				anim_controller.trigger_jump()

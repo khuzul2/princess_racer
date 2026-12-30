@@ -41,11 +41,22 @@ const LANCE_STANDOFF_M: float = 3.22
 const LANCE_SWEEP_STANDOFF_M: float = 2.35
 const LANCE_STEP_BACK_M: float = 1.10
 const LUNGE_SPEED_MPS: float = 13.0
+const LONGEST_STEP_M: float = 3.8
+const LONGER_STEP_PER_TIER_M: float = 0.85
+
+## Step towards a locked target that is out of reach, and the height above her shoulders from which no step helps.
+const FAR_TARGET_STEP_M: float = 1.2
+const TOO_HIGH_M: float = 2.2
 
 ## The further she comes from, the harder the blow. She stands still when the weapon lands, so the damage takes the
-## speed of her run-up instead: all of it for a charged blow, a third for a quick one.
+## speed of her run-up instead: all of it for a charged blow, a third for a quick one. The way counts from the distance
+## at which the weapon hits without a step.
 const LANCE_RUN_UP_END_M: float = 2.15
-const RUN_UP_SEC: float = 0.18
+const RUN_UP_MIN_M: float = 0.20
+const RUN_UP_MIN_MPS: float = 3.5
+const RUN_UP_MAX_MPS: float = 13.5
+const CHARGED_RUN_UP_SEC: float = 0.18
+const QUICK_RUN_UP_SEC: float = 0.14
 const QUICK_RUN_UP_SHARE: float = 0.35
 const MELEE_RELEASE_GLOW_FADE_SEC: float = 0.15
 
@@ -97,7 +108,6 @@ var _couched_lance_charge_sec: float = 0.0
 var _queued_melee_valid: bool = false
 var _queued_melee_is_lance: bool = false
 var _queued_melee_is_secondary: bool = false
-var _queued_melee_charge_tier: int = 0
 var _queued_melee_age_sec: float = 0.0
 var _was_dodge_rolling: bool = false
 var _was_jumping: bool = false
@@ -243,13 +253,18 @@ func get_carrier_speed_mps() -> float:
 
 func equip_weapon(weapon_id: StringName) -> void:
 	var clean_id: StringName = weapon_id if WEAPON_DISPLAY_NAMES.has(String(weapon_id)) else &"unarmed"
+	var is_other_weapon: bool = clean_id != active_weapon_id
 	_reset_all_charge_and_bow_states()
 	active_weapon_id = clean_id
 	var p: PrincessCharacter = get_active_princess()
 	var ac: PrincessAnimationController = get_active_anim_controller()
+	if is_other_weapon and explorer_ref != null and is_instance_valid(explorer_ref):
+		explorer_ref.cancel_combat_step()
 	if ac != null:
 		ac.cancel_bow_aim()
 		ac.cancel_melee_charge()
+		if is_other_weapon:
+			ac.cancel_melee_attack()
 		ac.set_mounted_couched_lance(false)
 		_connect_anim_signals_if_needed(ac)
 	if p != null:
@@ -428,16 +443,20 @@ func _process(delta: float) -> void:
 	var is_rolling_now: bool = ac.is_dodge_rolling()
 	var roll_just_started: bool = is_rolling_now and not _was_dodge_rolling
 	_was_dodge_rolling = is_rolling_now
-	var is_jumping_now: bool = (not is_currently_mounted()) and (ac._base_state == PrincessAnimationController.BaseState.JUMP_ANTICIPATION or ac._base_state == PrincessAnimationController.BaseState.JUMP_AIR)
+	# Walking off a ledge is no jump, so a click at that moment still counts.
+	var is_jumping_now: bool = (not is_currently_mounted()) and (ac._base_state == PrincessAnimationController.BaseState.JUMP_ANTICIPATION or (_was_jumping and ac._base_state == PrincessAnimationController.BaseState.JUMP_AIR))
 	var jump_just_started: bool = is_jumping_now and not _was_jumping
 	_was_jumping = is_jumping_now
 
-	# Cancel active melee charge cleanly if player just executed a Dodge-Roll [Alt]
-	if is_rolling_now and (_prim_charging_entered or _sec_charging_entered):
+	# Cancel active melee charge cleanly if player just executed a Dodge-Roll [Alt] or a jump
+	if (is_rolling_now or jump_just_started) and (_prim_charging_entered or _sec_charging_entered):
 		_reset_all_charge_and_bow_states()
 		p.set_weapon_charge_glow(0.0)
 
 	if roll_just_started or jump_just_started:
+		# A button that she already held doesn't strike when it is let go later.
+		_prim_down = false
+		_sec_down = false
 		_clear_queued_melee_attack()
 	elif not is_currently_mounted() and explorer_ref != null and is_instance_valid(explorer_ref) and explorer_ref.is_on_floor():
 		if not is_rolling_now and explorer_ref._roll_cooldown <= 0.0 and Input.is_action_just_pressed(&"action_dodge_roll"):
@@ -521,21 +540,18 @@ func _clear_queued_melee_attack() -> void:
 	_queued_melee_valid = false
 	_queued_melee_is_lance = false
 	_queued_melee_is_secondary = false
-	_queued_melee_charge_tier = 0
 	_queued_melee_age_sec = 0.0
 
 
 func _request_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool, is_secondary: bool, charge_tier: int) -> void:
 	if ac.is_melee_charging() or ac.can_start_melee_attack():
 		_clear_queued_melee_attack()
-		if charge_tier >= 1 and not ac.is_melee_charging():
-			ac.begin_melee_charge(active_weapon_id, is_secondary, _resolve_mounted_flank_right())
 		_release_melee_attack(p, ac, is_lance, is_secondary, charge_tier)
 		return
+	# Only quick attacks wait here. A charge starts when the swing before it is over.
 	_queued_melee_valid = true
 	_queued_melee_is_lance = is_lance
 	_queued_melee_is_secondary = is_secondary
-	_queued_melee_charge_tier = charge_tier
 	_queued_melee_age_sec = 0.0
 
 
@@ -551,11 +567,8 @@ func _step_queued_melee_attack(delta: float, p: PrincessCharacter, ac: PrincessA
 		return
 	var q_is_lance: bool = _queued_melee_is_lance
 	var q_is_secondary: bool = _queued_melee_is_secondary
-	var q_charge_tier: int = _queued_melee_charge_tier
 	_clear_queued_melee_attack()
-	if q_charge_tier >= 1:
-		ac.begin_melee_charge(active_weapon_id, q_is_secondary, _resolve_mounted_flank_right())
-	_release_melee_attack(p, ac, q_is_lance, q_is_secondary, q_charge_tier)
+	_release_melee_attack(p, ac, q_is_lance, q_is_secondary, 0)
 
 
 func _clear_release_glow(p: PrincessCharacter = null) -> void:
@@ -659,10 +672,8 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 						_prim_charging_entered = false
 		else:
 			var tier_out: int = 0
-			if _prim_hold_sec >= TIER_2_SEC:
-				tier_out = 2
-			elif _prim_hold_sec >= TAP_THRESHOLD_SEC:
-				tier_out = 1
+			if _prim_charging_entered:
+				tier_out = 2 if _prim_hold_sec >= TIER_2_SEC else 1
 			_request_melee_attack(p, ac, is_lance, false, tier_out)
 			_prim_down = false
 			_prim_hold_sec = 0.0
@@ -698,10 +709,8 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 						_sec_charging_entered = false
 		else:
 			var tier_s_out: int = 0
-			if _sec_hold_sec >= TIER_2_SEC:
-				tier_s_out = 2
-			elif _sec_hold_sec >= TAP_THRESHOLD_SEC:
-				tier_s_out = 1
+			if _sec_charging_entered:
+				tier_s_out = 2 if _sec_hold_sec >= TIER_2_SEC else 1
 			_request_melee_attack(p, ac, is_lance, true, tier_s_out)
 			_sec_down = false
 			_sec_hold_sec = 0.0
@@ -756,10 +765,37 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 	_apply_melee_attack_orientation_and_lunge(ac, is_lance, charge_tier)
 
 
+## How hard the way to the target makes a blow, as a speed.
+func _get_run_up_mps(distance_m: float, is_lance: bool, is_charged: bool) -> float:
+	var way_m: float = distance_m - (LANCE_RUN_UP_END_M if is_lance else SWORD_STANDOFF_M)
+	if way_m <= RUN_UP_MIN_M:
+		return 0.0
+	if is_charged:
+		return clampf(way_m / CHARGED_RUN_UP_SEC, RUN_UP_MIN_MPS, RUN_UP_MAX_MPS)
+	return clampf(way_m / QUICK_RUN_UP_SEC, RUN_UP_MIN_MPS, RUN_UP_MAX_MPS) * QUICK_RUN_UP_SHARE
+
+
+## Length of the step that brings the weapon to its target. Below zero she steps back, because the lance needs its length.
+func _get_combat_step_m(ac: PrincessAnimationController, is_lance: bool, charge_tier: int, distance_m: float, height_m: float) -> float:
+	if absf(height_m) > TOO_HIGH_M:
+		return 0.0
+	var standoff_m: float = SWORD_STANDOFF_M
+	if is_lance:
+		standoff_m = LANCE_SWEEP_STANDOFF_M if LanceAttackPose.is_sweep(ac.get_active_melee_clip()) else LANCE_STANDOFF_M
+	var gap_m: float = distance_m - standoff_m
+	var longest_m: float = LONGEST_STEP_M + float(charge_tier) * LONGER_STEP_PER_TIER_M
+	if gap_m > longest_m + RUN_UP_MIN_M:
+		return FAR_TARGET_STEP_M
+	return clampf(gap_m, -LANCE_STEP_BACK_M if is_lance and explorer_ref.is_on_floor() else 0.0, longest_m)
+
+
 func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, is_lance: bool, charge_tier: int) -> void:
 	_melee_run_up_mps = 0.0
 	if is_currently_mounted() or explorer_ref == null or not is_instance_valid(explorer_ref):
 		return
+	# A blow out of a run keeps the speed of the run, although she stops for it.
+	var running_mps: float = Vector2(explorer_ref.velocity.x, explorer_ref.velocity.z).length()
+	_melee_run_up_mps = running_mps
 	var lock_mode: int = get_melee_lock_mode()
 	var target_node: Node3D = null
 	if _locked_target != null and is_instance_valid(_locked_target):
@@ -772,25 +808,18 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 
 	if target_node != null:
 		var to_t: Vector3 = _get_target_aim_point(target_node) - explorer_ref.global_position
+		var height_m: float = to_t.y - 1.20
 		to_t.y = 0.0
 		var dist_t: float = to_t.length()
 		if dist_t > 0.15:
 			var dir_t: Vector3 = to_t / dist_t
-			# The lance needs its length: too close, she steps back while she draws it.
-			var standoff_m: float = SWORD_STANDOFF_M
-			if is_lance:
-				standoff_m = LANCE_SWEEP_STANDOFF_M if LanceAttackPose.is_sweep(ac.get_active_melee_clip()) else LANCE_STANDOFF_M
-			var run_up_m: float = maxf(0.0, dist_t - (LANCE_RUN_UP_END_M if is_lance else SWORD_STANDOFF_M))
-			_melee_run_up_mps = minf(run_up_m / RUN_UP_SEC, LUNGE_SPEED_MPS) * (1.0 if charge_tier >= 1 else QUICK_RUN_UP_SHARE)
-			var gap_m: float = dist_t - standoff_m
-			var max_lunge_m: float = 3.4 + float(charge_tier) * 0.85
-			var step_m: float = clampf(gap_m, -LANCE_STEP_BACK_M if is_lance else 0.0, max_lunge_m)
+			_melee_run_up_mps = maxf(running_mps, _get_run_up_mps(dist_t, is_lance, charge_tier >= 1))
+			var step_m: float = _get_combat_step_m(ac, is_lance, charge_tier, dist_t, height_m)
 			if absf(step_m) > 0.05:
 				# She arrives just before the weapon does. On a long way the swing waits for her, and after a slow
 				# wind-up on the spot she waits for the swing.
 				var ready_sec: float = ac.get_time_to_melee_contact() - 0.03
-				var is_running: bool = Vector2(explorer_ref.velocity.x, explorer_ref.velocity.z).length() > 1.0
-				var step_sec: float = maxf(absf(step_m) / LUNGE_SPEED_MPS, clampf(ready_sec, 0.08, 0.40 if is_running else 0.20))
+				var step_sec: float = maxf(absf(step_m) / LUNGE_SPEED_MPS, clampf(ready_sec, 0.08, 0.40 if running_mps > 1.0 else 0.20))
 				var wait_sec: float = maxf(0.0, ready_sec - step_sec)
 				explorer_ref.apply_combat_step(dir_t, step_m, step_sec, wait_sec)
 				ac.begin_combat_step(step_m, step_sec, wait_sec)
@@ -807,7 +836,7 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 			cam_f = cam_f.normalized()
 			if charge_tier >= 1:
 				var lunge_spd: float = 10.5 if (is_lance and charge_tier >= 2) else 6.8
-				_melee_run_up_mps = lunge_spd
+				_melee_run_up_mps = maxf(running_mps, lunge_spd)
 				explorer_ref.apply_combat_lunge(cam_f, lunge_spd, 0.18)
 			else:
 				explorer_ref.global_rotation.y = atan2(-cam_f.x, -cam_f.z)

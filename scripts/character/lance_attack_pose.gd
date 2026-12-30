@@ -59,6 +59,11 @@ const HAND_CHAIN: Array[StringName] = [
 	&"Hips", &"Spine", &"Chest", &"UpperChest", &"RightShoulder", &"RightUpperArm", &"RightLowerArm", &"RightHand",
 ]
 
+## Every bone that this layer turns.
+const MOVED_BONES: Array[StringName] = [
+	&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head", &"RightShoulder", &"RightUpperArm", &"RightLowerArm", &"RightHand",
+]
+
 
 ## One attack, split into its parts. Most values run from 0 to 1, `drive` goes a little beyond.
 class Timeline:

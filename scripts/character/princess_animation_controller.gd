@@ -64,6 +64,9 @@ const MELEE_CHAIN_FRACTIONS: Dictionary = {
 	&"anim_lance_tempest_wheel": 0.92,
 }
 
+## From this turn on a body that breaks off a spin finishes it forwards.
+const BODY_SPIN_MIN_RAD: float = 1.9
+
 enum BaseState {
 	LOCOMOTION = 0,
 	JUMP_ANTICIPATION = 1,
@@ -508,6 +511,7 @@ func _apply_inertialized_full_pose(skel: Skeleton3D, target_rot: Dictionary, tar
 			var dq_snap: Quaternion = (q_old * q_new.inverse()).normalized()
 			_inert_off_vec[bi] = _quat_to_rotvec(dq_snap)
 			_inert_off_vel[bi] = (_prev_out_angvel.get(bi, Vector3.ZERO) as Vector3).limit_length(9.0)
+		_finish_body_spin(int(_bone_idx_by_name.get("Hips", -1)))
 
 	var hp_dec: Array[Vector3] = _decay_spring_vec(_inert_hips_off, _inert_hips_vel, _inert_half_life, dt)
 	_inert_hips_off = hp_dec[0]
@@ -534,6 +538,13 @@ func _apply_inertialized_full_pose(skel: Skeleton3D, target_rot: Dictionary, tar
 		final_rot[bi] = q_fin
 
 	_apply_full_pose_to_skeleton(skel, final_rot, final_hips)
+
+
+## A body that is still spinning goes on around the short rest of the turn instead of unwinding a long part of it.
+func _finish_body_spin(hips_bi: int) -> void:
+	var off: Vector3 = _inert_off_vec.get(hips_bi, Vector3.ZERO) as Vector3
+	if off.length() > BODY_SPIN_MIN_RAD and off.dot(_inert_off_vel[hips_bi] as Vector3) > 0.0:
+		_inert_off_vec[hips_bi] = off - off.normalized() * TAU
 
 
 func _apply_horizon_gaze_stabilization(skel: Skeleton3D, weight: float) -> void:
@@ -566,6 +577,8 @@ func _apply_horizon_gaze_stabilization(skel: Skeleton3D, weight: float) -> void:
 
 
 func reset_locomotion_state() -> void:
+	cancel_melee_attack()
+	_lance_pose.reset()
 	planar_speed_mps = 0.0
 	vertical_velocity_mps = 0.0
 	is_grounded = true
@@ -592,6 +605,7 @@ func reset_locomotion_state() -> void:
 func trigger_jump() -> void:
 	if is_mounted_mode or _base_state == BaseState.DODGE_ROLL:
 		return
+	cancel_melee_attack()
 	_trigger_inertialize(0.085)
 	_base_state = BaseState.JUMP_ANTICIPATION
 	_state_clip = &"anim_jump_anticipation"
@@ -622,6 +636,7 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 		return false
 	_melee_charge_active = true
 	_melee_wait_sec = 0.0
+	_footwork.stop()
 	_melee_charge_ratio = 0.0
 	_melee_charge_tier = 0
 	_melee_charge_is_secondary = is_secondary
@@ -668,13 +683,22 @@ func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
 
 
 func cancel_melee_charge() -> void:
-	if not _melee_charge_active:
-		return
+	if _melee_charge_active:
+		cancel_melee_attack()
+
+
+## Breaks off a charge or a swing at any moment. Nothing of it hits any more.
+func cancel_melee_attack() -> void:
 	_melee_charge_active = false
 	_melee_charge_ratio = 0.0
 	_melee_charge_tier = 0
+	_melee_wait_sec = 0.0
+	last_melee_charge_tier = 0
+	last_melee_is_secondary = false
+	_footwork.stop()
 	if is_mounted_mode:
 		_mounted_clip = &""
+		_mounted_looping = false
 		_mounted_blend_w = 0.0
 	elif _base_state == BaseState.MELEE_ACTION:
 		_trigger_inertialize(0.095)
@@ -686,7 +710,7 @@ func trigger_dodge_roll() -> bool:
 	if is_mounted_mode or not is_grounded or _base_state == BaseState.DODGE_ROLL:
 		return false
 	# Cancel melee charge, melee recovery, or bow draw cleanly into evasive combat roll with C1 inertial momentum!
-	cancel_melee_charge()
+	cancel_melee_attack()
 	cancel_bow_aim()
 	_trigger_inertialize(0.095)
 	_base_state = BaseState.DODGE_ROLL
@@ -791,6 +815,7 @@ func _start_dismounted_melee(clip_n: StringName, is_heavy: bool) -> bool:
 	if not has_clip(clip_n):
 		return false
 	_melee_wait_sec = 0.0
+	_footwork.stop()
 	_base_state = BaseState.MELEE_ACTION
 	_state_clip = clip_n
 	_state_time_sec = 0.0
@@ -1104,6 +1129,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	else:
 		_footwork.stop()
 
+	var last_rot: Dictionary = _prev_out_rot.duplicate() if _lance_pose.is_active() else {}
 	_apply_inertialized_full_pose(skel, base_rot, base_hpos, dt)
 
 	# 2b. Vestibulo-Ocular Horizon Gaze Stabilization during upright locomotion & landing (disabled during inverted roll!)
@@ -1117,7 +1143,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		skel.set_bone_pose_rotation(chest_bi, (qc * Quaternion(Vector3.FORWARD, clampf(turn_lean_rad * 0.45, -0.20, 0.20))).normalized())
 
 	if _lance_pose.is_active():
-		_apply_lance_pose(skel)
+		_apply_lance_pose(skel, last_rot, dt)
 
 	# 4. Upper-Body Strafe-Archery Blend Layer (walk/strafe in 360° while drawing & firing Wooden Recurve Bow!)
 	_step_bow_upper_state(dt, false)
@@ -1143,13 +1169,27 @@ func _step_lance_pose(skel: Skeleton3D, dt: float, rot: Dictionary, hips: Vector
 		_lance_pose.capture_carry(skel, rot, hips, weapon.transform, princess_owner._get_socket_transform("weapon_grip_r").origin)
 
 
-func _apply_lance_pose(skel: Skeleton3D) -> void:
+## The lance moves her body after the inertializer has smoothed the pose. `last_rot` is the final pose of the last frame.
+## The inertializer then takes the result over as its own. Otherwise the turn of her body would vanish in a single frame
+## when another movement starts in the middle of an attack.
+func _apply_lance_pose(skel: Skeleton3D, last_rot: Dictionary, dt: float) -> void:
 	var weapon: Node3D = _get_lance_node()
 	if weapon == null:
 		_lance_pose.reset()
 		return
+	var smoothed: Dictionary = {}
+	for bone: StringName in LanceAttackPose.MOVED_BONES:
+		var bi: int = int(_bone_idx_by_name.get(String(bone), -1))
+		if bi >= 0:
+			smoothed[bi] = skel.get_bone_pose_rotation(bi)
 	var aim: Vector3 = skel.global_transform.affine_inverse() * melee_aim_target_ws if has_melee_aim_target else LanceAttackPose.AIM_AHEAD
 	_lance_pose.apply(skel, weapon.transform, princess_owner._get_socket_transform("weapon_grip_r").origin, aim, 0.25 if has_melee_aim_target else INF)
+	for bi: int in smoothed:
+		var moved: Quaternion = skel.get_bone_pose_rotation(bi) * (smoothed[bi] as Quaternion).inverse()
+		var final: Quaternion = (moved * (_prev_out_rot[bi] as Quaternion)).normalized()
+		var last: Quaternion = last_rot.get(bi, final) as Quaternion
+		_prev_out_rot[bi] = final
+		_prev_out_angvel[bi] = (_quat_to_rotvec((final * last.inverse()).normalized()) / maxf(0.004, dt)).limit_length(18.0)
 
 
 func _get_lance_node() -> Node3D:
