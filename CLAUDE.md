@@ -24,10 +24,12 @@ Neon runs on the owner's PC, in Claude's own copy of the game, `C:\dev\princess_
 
 1. **Prepare the copy once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet.
 2. **Start clean.** Create a `claude/<topic>` branch from `origin/main`. Run one building task at a time in the copy.
-3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Say that Neon may use its file tools only and must not call the shell: `agy` denies the shell in such runs, and the run then ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
-4. **Run it.** `agy -p "<brief>" --model <name from agy models> --effort <level> --mode accept-edits --output-format json --print-timeout 15m`, with standard input closed. Reviews use `--mode plan`.
+3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "You have no command shell in this run, and a shell call would end it. Use only your file tools to list folders, search text, read files and edit files." Without it, Neon calls the shell, `agy` denies that, and the run ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
+4. **Run it**, with standard input closed. The effort is part of the model name.
+   - Build: `agy --model gemini-4-neon-medium --mode accept-edits --output-format json --print-timeout 15m -p $prompt`
+   - Review: `agy --model gemini-4-neon-xhigh --mode plan --output-format json --print-timeout 15m -p $prompt`
 5. **Look for a result.** A failed or refused run still reports success and exits with 0. Judge it by its answer and its diff, and read the error output for refused permissions. An empty answer or diff is a failure. Never use `--dangerously-skip-permissions`.
-6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Send faults back once or twice. After two failed attempts, Claude finishes the task.
+6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Verify each finding in the code: Neon calls everything certain, and its line numbers can be off. Send faults back once or twice. After two failed attempts, Claude finishes the task.
 7. **Commit and push.** Only Claude does this, by naming the repository address in the `git push` command, and only to the `claude/<topic>` branch.
 
 ## Balancing the two subscriptions
