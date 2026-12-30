@@ -26,13 +26,25 @@ Neon runs on the owner's PC, in the workshop of the topic (see "Where Claude wor
 
 1. **Prepare the workshop once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet. Never put that file in the real folder.
 2. **Start clean.** Create a `claude/<topic>` branch from the newest `main` of the real folder. Run one building task at a time in a workshop.
-3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "You have no command shell in this run, and a shell call would end it. Use only your file tools to list folders, search text, read files and edit files." Without it, Neon calls the shell, `agy` denies that, and the run ends without a result. Claude runs Godot, Blender and git. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
+3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour and the limits. Always include: "Do not commit, pull or push, even if a hook asks for it. Never open anything under .git or .godot, or outside this folder." Such a read is refused and ends the run without a result, and nothing technical stops a local commit. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
 4. **Run it**, with standard input closed. The effort is part of the model name.
    - Build: `agy --model gemini-4-neon-medium --mode accept-edits --output-format json --print-timeout 15m -p $prompt`
    - Review: `agy --model gemini-4-neon-xhigh --mode plan --output-format json --print-timeout 15m -p $prompt`
+   - Modeling needs more than 15 minutes: raise `--print-timeout`, or continue the conversation.
 5. **Look for a result.** A failed or refused run still reports success and exits with 0. Judge it by its answer and its diff, and read the error output for refused permissions. An empty answer or diff is a failure. Never use `--dangerously-skip-permissions`.
 6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Verify each finding in the code: Neon calls everything certain, and its line numbers can be off. Send faults back once or twice. After two failed attempts, Claude finishes the task.
 7. **Commit it and bring it over.** Only Claude commits. Then bring the branch to the real folder, as described under "Where Claude works".
+
+### What Neon can run itself
+
+- **Build runs** (`--mode accept-edits`) have a command shell in a sandbox, with the owner's own Antigravity settings. Do not change those settings. The sandbox blocks web requests, and reading and writing outside the workshop. Only programs in `C:\Program Files` can be used from there.
+- **Review runs** (`--mode plan`) are not tested with a shell. Add to the brief: "You have no command shell in this run, and a shell call would end it. Use only your file tools."
+- **Blender**, with the script and its results in a folder of the workshop:
+  `& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --python-exit-code 1 --python .\<folder>\script.py -- "$PWD\<folder>"`
+- **Godot** lies in the owner's user folder, which the sandbox cannot read. Copy `C:\Users\aless\bin\godot47` once to `.agy_tools\godot47` in the workshop, and list `.agy_tools/` in `.git\info\exclude`. Start it like this, in one command, which also keeps the owner's savegame out of reach:
+  `$u="$PWD\.agy_tools\user"; $env:APPDATA=$u; $env:LOCALAPPDATA=$u; $env:TEMP=$u; $env:TMP=$u; & .\.agy_tools\godot47\Godot_v4.7-stable_win64_console.exe --headless --path . --script res://tools/<name>.gd`
+- **After an import** Git shows several hundred changed `.import` files, only because of line endings. Restore them before you read the diff.
+- Claude still runs the checks itself before it accepts the work.
 
 ## Balancing the two subscriptions
 
