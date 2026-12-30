@@ -44,12 +44,14 @@ const WHIRL_SEC: float = 0.20
 const THRUST_FADE_SEC: float = 0.13
 const SPIRAL_SEC: float = 0.13
 const MAX_IMPACTS_PER_BLOW: int = 4
+const WARM_UP_FRAMES: int = 3
 
 
 class Reaction:
 	extends RefCounted
 	var pivot: Node3D = null
-	var offset: Vector3 = Vector3.ZERO
+	var rest: Vector3 = Vector3.ZERO
+	var is_shifted: bool = false
 	var axis_local: Vector3 = Vector3.RIGHT
 	var amplitude_m: float = 0.02
 	var age: float = 0.0
@@ -102,6 +104,7 @@ var _spiral_age: float = -1.0
 var _swing_clip: StringName = &""
 var _swing_fraction: float = 0.0
 var _swing_tier: int = 0
+var _was_frozen: bool = false
 
 var _thrust_node: MeshInstance3D = null
 var _thrust_mesh: ArrayMesh = null
@@ -114,6 +117,7 @@ var _thrust_dir: Vector3 = Vector3.FORWARD
 var _impact: MeleeImpactVfx3D = null
 var _pending: Array[PendingImpact] = []
 var _reactions: Array[Reaction] = []
+var _warm_up_left: int = 0
 
 
 func setup(controller: PrincessCombatController) -> void:
@@ -211,6 +215,22 @@ func flash_thrust(tier: int) -> void:
 	_thrust_dir = _dir
 
 
+## Draws every effect once, so that the first blow does not have to wait until the graphics card has prepared the
+## shaders. The scene calls it behind its loading curtain.
+func warm_up(targets: Array[Node3D]) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return
+	_warm_up_left = WARM_UP_FRAMES
+	var spot: Vector3 = cam.global_position - cam.global_transform.basis.z * 3.0
+	_impact.spawn_impact(spot, cam.global_transform.basis.z, Vector3.RIGHT, 2, true, false, MeleeImpactVfx3D.TargetKind.STRAW)
+	_spiral_trail.begin_stroke(0.10, 0.40, 1.0, BODY_COLORS[0], 1.0, 1.0, 0.10)
+	_spiral_trail.add_sample(Vector3.UP, Vector3.RIGHT, 1.0)
+	_spiral_trail.add_sample(Vector3.UP, Vector3.BACK, 1.0)
+	for target: Node3D in targets:
+		_begin_reaction(target, target.global_position, Vector3.RIGHT, 0, false)
+
+
 func is_showing() -> bool:
 	if _impact.is_alive() or _thrust_strength > 0.0:
 		return true
@@ -236,6 +256,12 @@ func _process(delta: float) -> void:
 		return
 	_frame_delta = maxf(delta, 0.0005)
 	_bind_active_princess()
+	if _warm_up_left > 0:
+		_warm_up_left -= 1
+		if _warm_up_left == 0:
+			_impact.clear_all()
+			_spiral_trail.clear_stroke()
+			_end_all_reactions()
 	var is_frozen: bool = _controller.is_hit_frozen()
 	if not is_frozen:
 		for trail: WeaponTrail3D in _trails:
@@ -328,7 +354,10 @@ func _step_swing(is_frozen: bool) -> void:
 		_swing_clip = clip
 		_swing_tier = clampi(_anim.last_melee_charge_tier, 0, 2)
 	_swing_fraction = fraction
-	if clip.is_empty() or is_frozen or not _has_previous_pose:
+	# The weapon still moves in the frame of the hit, so that the arc ends at the blade while both stand still.
+	var stands_still: bool = is_frozen and _was_frozen
+	_was_frozen = is_frozen
+	if clip.is_empty() or stands_still or not _has_previous_pose:
 		return
 	var span: Vector2 = BLADE_SPANS[_princess.get_equipped_training_weapon_id()]
 	var tip_speed: float = ((_grip + _dir * span.y) - (_grip_before + _dir_before * span.y)).length() / _frame_delta
@@ -562,15 +591,14 @@ func _step_reactions(delta: float, is_frozen: bool) -> void:
 			continue
 		if is_frozen:
 			# One step to each side per frame, smaller every time.
-			var next: Vector3 = r.axis_local * r.side * r.amplitude_m
-			r.pivot.position += next - r.offset
-			r.offset = next
+			if not r.is_shifted:
+				r.rest = r.pivot.position
+				r.is_shifted = true
+			r.pivot.position = r.rest + r.axis_local * r.side * r.amplitude_m
 			r.side = -r.side
 			r.amplitude_m *= 0.86
 		else:
-			if r.offset != Vector3.ZERO:
-				r.pivot.position -= r.offset
-				r.offset = Vector3.ZERO
+			_put_back(r)
 			r.age += delta
 		var k: float = clampf(1.0 - r.age / r.flash_sec, 0.0, 1.0)
 		r.material.set_shader_parameter("strength", r.energy * k * k)
@@ -579,10 +607,14 @@ func _step_reactions(delta: float, is_frozen: bool) -> void:
 			_reactions.remove_at(i)
 
 
+func _put_back(r: Reaction) -> void:
+	if r.is_shifted and r.pivot != null and is_instance_valid(r.pivot):
+		r.pivot.position = r.rest
+	r.is_shifted = false
+
+
 func _end_reaction(r: Reaction) -> void:
-	if r.pivot != null and is_instance_valid(r.pivot) and r.offset != Vector3.ZERO:
-		r.pivot.position -= r.offset
-		r.offset = Vector3.ZERO
+	_put_back(r)
 	for i: int in range(r.meshes.size()):
 		var mi: MeshInstance3D = r.meshes[i]
 		if mi != null and is_instance_valid(mi) and mi.material_overlay == r.material:

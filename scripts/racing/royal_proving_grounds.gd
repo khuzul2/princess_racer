@@ -161,6 +161,7 @@ func _begin_8azimuth_gpu_warmup() -> void:
 	camera_rig.mouse_look_blocked = true
 	if combat_controller != null:
 		combat_controller.input_blocked = true
+		combat_controller.warm_up_melee_feedback()
 
 
 func _is_ui_menu_blocking_input() -> bool:

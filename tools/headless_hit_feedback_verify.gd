@@ -1,19 +1,68 @@
 extends SceneTree
 
 # Headless validator for melee hits: attacks run to their hit, hits stop for a moment, and one blow gives one report.
-# It plays with real button input in the Proving Grounds.
+# It plays with real button input, first in the Proving Grounds, then on an empty floor with one dummy, where every
+# attack is measured: does the weapon touch the target, do the effects sit there, and does the arc follow the blade.
 # Usage (the fixed frame rate matters, because the gates count frames):
 #   godot --headless --fixed-fps 60 --script res://tools/headless_hit_feedback_verify.gd
+#   godot --headless --fixed-fps 60 --script res://tools/headless_hit_feedback_verify.gd -- --only=freeze,lance_blows
 
 const PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
+const EXPLORER_SCENE: String = "res://scenes/entities/player_explorer.tscn"
 const PRIMARY: StringName = &"action_primary_attack"
 const SECONDARY: StringName = &"action_secondary_aim_heavy"
+const FRAME_SEC: float = 1.0 / 60.0
+
+const DUMMY_RADIUS_M: float = 0.30
+const LONGEST_STEP_M: float = 3.4
+
+# A roll or jump blends out of the pose before it for a third of a second and lasts for more than half a second.
+const MOVE_SETTLED_FRAME: int = 22
+const MOVE_COMPARED_FRAMES: int = 32
+
+# Name, button, frames to hold it, distance at which she stands when the blow lands, whether an arc of light shows it
+const SWORD_BLOWS: Array = [
+	["cut", PRIMARY, 2, PrincessCombatController.SWORD_STANDOFF_M, true],
+	["heavy cut", SECONDARY, 2, PrincessCombatController.SWORD_STANDOFF_M, false],
+	["charged cut", PRIMARY, 24, PrincessCombatController.SWORD_STANDOFF_M, true],
+	["fully charged cut", PRIMARY, 54, PrincessCombatController.SWORD_STANDOFF_M, true],
+	["charged lunge", SECONDARY, 24, PrincessCombatController.SWORD_STANDOFF_M, false],
+	["fully charged lunge", SECONDARY, 54, PrincessCombatController.SWORD_STANDOFF_M, false],
+]
+const LANCE_BLOWS: Array = [
+	["thrust", PRIMARY, 2, PrincessCombatController.LANCE_STANDOFF_M, false],
+	["heavy thrust", SECONDARY, 2, PrincessCombatController.LANCE_STANDOFF_M, false],
+	["charged thrust", PRIMARY, 24, PrincessCombatController.LANCE_STANDOFF_M, false],
+	["fully charged thrust", PRIMARY, 54, PrincessCombatController.LANCE_STANDOFF_M, false],
+	["sweep", SECONDARY, 24, PrincessCombatController.LANCE_SWEEP_STANDOFF_M, true],
+	["full circle", SECONDARY, 54, PrincessCombatController.LANCE_SWEEP_STANDOFF_M, true],
+]
+
+
+## What one blow did, measured in the frame in which it lands and until it is over.
+class Blow:
+	extends RefCounted
+	var contact: Vector3 = Vector3.ZERO
+	var grip: Vector3 = Vector3.ZERO
+	var blade_dir: Vector3 = Vector3.FORWARD
+	var distance_m: float = 0.0
+	var arc_gap_m: float = -1.0
+	var arc_gap_later_m: float = -1.0
+	var shiver_m: float = 0.0
+	var has_flash: bool = false
+	var frozen_frames: int = 0
+
 
 var _failures: int = 0
 var _checks: int = 0
 var _pg: RoyalProvingGrounds = null
+var _ex: OnFootExplorerController = null
 var _cc: PrincessCombatController = null
 var _dummy: TrainingDummyTarget3D = null
+var _contact: Vector3 = Vector3.ZERO
+var _her_xf: Transform3D = Transform3D.IDENTITY
+var _weapon_xf: Transform3D = Transform3D.IDENTITY
+var _foot_ws: Vector3 = Vector3.ZERO
 var _hits: PackedStringArray = PackedStringArray()
 var _impacts: int = 0
 var _body_reports: int = 0
@@ -36,34 +85,32 @@ func _assert(cond: bool, msg: String) -> void:
 
 func _run() -> void:
 	await process_frame
-	_pg = (ResourceLoader.load(PROVING_GROUNDS_SCENE) as PackedScene).instantiate() as RoyalProvingGrounds
-	get_root().add_child(_pg)
-	for _i: int in range(8):
-		await physics_frame
-		await process_frame
-	_cc = _pg.combat_controller
-	for cand: TrainingDummyTarget3D in _pg.dummy_targets:
-		if not (cand is DynamicPatrolDummy3D):
-			_dummy = cand
-			break
-	_assert(_cc != null and _dummy != null, "The Proving Grounds provide a combat controller and a standing dummy")
-	if _cc == null or _dummy == null:
-		quit(1)
+	if not await _has_fixed_frame_rate():
+		printerr("[headless_hit_feedback_verify] Start it with --fixed-fps 60. The gates count frames, so other results mean nothing.")
+		quit(2)
 		return
-	_cc.combat_hit_scored.connect(func(_pos: Vector3, head: String, _sub: String, _crit: bool) -> void: _hits.append(head))
-	_cc.melee_impact_landed.connect(func(_c: Vector3, _d: Vector3, _t: int, _h: bool, _n: int) -> void: _impacts += 1)
-	_dummy.dummy_struck.connect(func(_d: TrainingDummyTarget3D, _s: float) -> void: _body_reports += 1)
-	_pg.camera_rig.bind_explorer(_pg.explorer, true)
-	_cc.equip_weapon(&"wooden_sword")
+	var only: PackedStringArray = PackedStringArray()
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.substr(7).split(",", false)
+	var in_the_grounds: Array[Callable] = _pick(only, [
+		_gate_fast_clicks, _gate_click_at_any_moment, _gate_hold_during_swing, _gate_dodge, _gate_glow,
+		_gate_commitment, _gate_freeze, _gate_mounted_clicks,
+	])
+	var on_the_floor: Array[Callable] = _pick(only, [_gate_sword_blows, _gate_lance_blows, _gate_broken_off_thrust])
+	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
 
-	await _gate_fast_clicks()
-	await _gate_click_at_any_moment()
-	await _gate_hold_during_swing()
-	await _gate_dodge()
-	await _gate_glow()
-	await _gate_commitment()
-	await _gate_freeze()
-	await _gate_mounted_clicks()
+	if not in_the_grounds.is_empty() and await _open_proving_grounds():
+		for gate: Callable in in_the_grounds:
+			await gate.call()
+		_release_all()
+		_pg.queue_free()
+		_pg = null
+		await _wait(3)
+	if not on_the_floor.is_empty():
+		await _open_empty_floor()
+		for gate: Callable in on_the_floor:
+			await gate.call()
 
 	if _failures > 0:
 		printerr("[headless_hit_feedback_verify] FAILED: %d of %d checks." % [_failures, _checks])
@@ -71,6 +118,81 @@ func _run() -> void:
 		return
 	print("[headless_hit_feedback_verify] PASS: %d checks." % _checks)
 	quit(0)
+
+
+func _pick(only: PackedStringArray, gates: Array[Callable]) -> Array[Callable]:
+	return gates.filter(func(g: Callable) -> bool: return only.is_empty() or only.has(String(g.get_method()).trim_prefix("_gate_")))
+
+
+func _has_fixed_frame_rate() -> bool:
+	for _i: int in range(6):
+		await process_frame
+		if absf(get_root().get_process_delta_time() - FRAME_SEC) > 1e-5:
+			return false
+	return true
+
+
+func _open_proving_grounds() -> bool:
+	_pg = (ResourceLoader.load(PROVING_GROUNDS_SCENE) as PackedScene).instantiate() as RoyalProvingGrounds
+	get_root().add_child(_pg)
+	for _i: int in range(8):
+		await physics_frame
+		await process_frame
+	_cc = _pg.combat_controller
+	_ex = _pg.explorer
+	for cand: TrainingDummyTarget3D in _pg.dummy_targets:
+		if not (cand is DynamicPatrolDummy3D):
+			_dummy = cand
+			break
+	_assert(_cc != null and _dummy != null, "The Proving Grounds provide a combat controller and a standing dummy")
+	if _cc == null or _dummy == null:
+		return false
+	_listen()
+	_pg.camera_rig.bind_explorer(_ex, true)
+	_cc.equip_weapon(&"wooden_sword")
+	return true
+
+
+func _open_empty_floor() -> void:
+	var stage: Node3D = Node3D.new()
+	get_root().add_child(stage)
+	var floor_body: StaticBody3D = StaticBody3D.new()
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = Vector3(80.0, 1.0, 80.0)
+	shape.shape = box
+	shape.position = Vector3(0.0, -0.5, 0.0)
+	floor_body.add_child(shape)
+	stage.add_child(floor_body)
+	_ex = (load(EXPLORER_SCENE) as PackedScene).instantiate() as OnFootExplorerController
+	stage.add_child(_ex)
+	_ex.global_position = Vector3(0.0, 0.05, 3.0)
+	_ex.setup_princess_from_save()
+	_dummy = TrainingDummyTarget3D.new()
+	stage.add_child(_dummy)
+	var cam: Camera3D = Camera3D.new()
+	stage.add_child(cam)
+	cam.look_at_from_position(Vector3(0.0, 2.0, 9.0), Vector3(0.0, 1.2, 0.0), Vector3.UP)
+	cam.make_current()
+	_cc = PrincessCombatController.new()
+	_cc.explorer_ref = _ex
+	_cc.camera_ref = cam
+	_cc.projectile_parent = stage
+	stage.add_child(_cc)
+	_listen()
+	await _wait(6)
+	_cc.get_active_anim_controller().get_skeleton().skeleton_updated.connect(_read_pose)
+
+
+func _listen() -> void:
+	_cc.combat_hit_scored.connect(func(_pos: Vector3, head: String, _sub: String, _crit: bool) -> void: _hits.append(head))
+	_cc.melee_impact_landed.connect(_on_impact)
+	_dummy.dummy_struck.connect(func(_d: TrainingDummyTarget3D, _s: float) -> void: _body_reports += 1)
+
+
+func _on_impact(contact_ws: Vector3, _strike_dir_ws: Vector3, _charge_tier: int, _is_heavy: bool, _target_count: int) -> void:
+	_impacts += 1
+	_contact = contact_ws
 
 
 # -----------------------------------------------------------------------------
@@ -88,11 +210,11 @@ func _reset_counters() -> void:
 
 func _place_at_dummy(dist_m: float = 1.5) -> void:
 	_release_all()
-	var ex: OnFootExplorerController = _pg.explorer
-	ex.velocity = Vector3.ZERO
-	ex.global_position = _dummy.global_position + Vector3(0.0, 0.05, dist_m)
-	ex.look_at(Vector3(_dummy.global_position.x, ex.global_position.y, _dummy.global_position.z), Vector3.UP)
-	_pg.camera_rig._orbit_yaw_rad = ex.global_rotation.y
+	_ex.velocity = Vector3.ZERO
+	_ex.global_position = _dummy.global_position + Vector3(0.0, 0.05, dist_m)
+	_ex.look_at(Vector3(_dummy.global_position.x, _ex.global_position.y, _dummy.global_position.z), Vector3.UP)
+	if _pg != null:
+		_pg.camera_rig._orbit_yaw_rad = _ex.global_rotation.y
 	await _frames(75)
 	_reset_counters()
 
@@ -100,6 +222,11 @@ func _place_at_dummy(dist_m: float = 1.5) -> void:
 func _release_all() -> void:
 	for a: StringName in [PRIMARY, SECONDARY, &"action_dodge_roll", &"action_jump_drift", &"move_forward"]:
 		Input.action_release(a)
+
+
+func _wait(n: int) -> void:
+	for _i: int in range(n):
+		await process_frame
 
 
 ## Steps the game and counts the swings that start.
@@ -234,7 +361,7 @@ func _gate_glow() -> void:
 
 func _gate_commitment() -> void:
 	await _place_at_dummy(12.0)
-	var ex: OnFootExplorerController = _pg.explorer
+	var ex: OnFootExplorerController = _ex
 	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
 	Input.action_press(&"move_forward")
 	await _frames(30)
@@ -308,3 +435,153 @@ func _gate_mounted_clicks() -> void:
 		print("  mounted, a click every %d frames: %d swings, %d reach their hit" % [gap, _swings, _hit_frames])
 		_assert(_swings >= 4 and _hit_frames == _swings, "Mounted, a click every %d frames: every swing reaches its hit (%d swings, %d hits)" % [gap, _swings, _hit_frames])
 	ac.melee_hit_frame_reached.disconnect(counter)
+
+
+## The pose of her bones is final only while the skeleton reports it.
+func _read_pose() -> void:
+	var skel: Skeleton3D = _cc.get_active_anim_controller().get_skeleton()
+	var weapon: Node3D = _cc.get_active_princess().get_equipped_training_weapon_node()
+	_her_xf = _cc.get_active_princess().global_transform.orthonormalized()
+	_foot_ws = skel.global_transform * skel.get_bone_global_pose(skel.find_bone("LeftFoot")).origin
+	if weapon != null:
+		_weapon_xf = skel.global_transform * skel.get_bone_global_pose(skel.find_bone("RightHand")) * weapon.transform
+
+
+func _strike(button: StringName, hold_frames: int, from_m: float) -> Blow:
+	await _place_at_dummy(from_m)
+	Input.action_press(button)
+	await _frames(hold_frames)
+	Input.action_release(button)
+	var guard: int = 0
+	while _impacts == 0 and guard < 80:
+		await _frames(1)
+		guard += 1
+	if _impacts == 0:
+		return null
+	var blow: Blow = Blow.new()
+	blow.contact = _contact
+	blow.grip = _weapon_xf.origin
+	blow.blade_dir = _weapon_xf.basis.y.normalized()
+	blow.distance_m = Vector2(_ex.global_position.x - _dummy.global_position.x, _ex.global_position.z - _dummy.global_position.z).length()
+	blow.arc_gap_m = _get_arc_gap_m()
+	while _cc.is_hit_frozen() and blow.frozen_frames < 20:
+		blow.arc_gap_later_m = _get_arc_gap_m()
+		blow.shiver_m = maxf(blow.shiver_m, _dummy.get_spring_pivot().position.length())
+		blow.has_flash = blow.has_flash or _count_overlays() > 0
+		blow.frozen_frames += 1
+		await _frames(1)
+	await _frames(80)
+	return blow
+
+
+## Distance between the newest edge of the light arc and the tip of the weapon. Below zero without an arc.
+func _get_arc_gap_m() -> float:
+	var trail: WeaponTrail3D = _cc.get_melee_feedback().get_active_trail()
+	if trail == null or trail.get_sample_count() < 2:
+		return -1.0
+	var length_m: float = (MeleeFeedback3D.BLADE_SPANS[_cc.active_weapon_id] as Vector2).y
+	var last: int = trail.get_sample_count() - 1
+	var edge: Vector3 = _her_xf * (trail._sample_hub[last] + trail._sample_dir[last] * length_m)
+	return edge.distance_to(_weapon_xf * Vector3(0.0, length_m, 0.0))
+
+
+func _count_overlays() -> int:
+	var found: int = 0
+	for n: Node in _dummy.get_spring_pivot().find_children("*", "MeshInstance3D", true, false):
+		if (n as MeshInstance3D).material_overlay != null:
+			found += 1
+	return found
+
+
+# -----------------------------------------------------------------------------
+# Gates on the empty floor
+# -----------------------------------------------------------------------------
+func _gate_sword_blows() -> void:
+	await _check_blows(&"wooden_sword", SWORD_BLOWS, [1.0, 1.6, 4.4])
+
+
+func _gate_lance_blows() -> void:
+	await _check_blows(&"wooden_lance", LANCE_BLOWS, [1.6, 3.0, 4.5, 6.0])
+
+
+func _check_blows(weapon: StringName, blows: Array, distances_m: Array) -> void:
+	_cc.equip_weapon(weapon)
+	var farthest_m: float = 0.0
+	for from_m: float in distances_m:
+		for row: Array in blows:
+			var blow: Blow = await _strike(row[1] as StringName, int(row[2]), from_m)
+			var faults: PackedStringArray = PackedStringArray(["it doesn't hit"])
+			if blow != null:
+				farthest_m = maxf(farthest_m, _get_weapon_gap_m(blow))
+				faults = _find_faults(blow, from_m, float(row[3]), bool(row[4]))
+			_assert(faults.is_empty(), "%s, %s from %.1f m: %s" % [weapon, row[0], from_m, "; ".join(faults)])
+	print("  %s: %d blows, the weapon stops at most %.2f m from the middle of the target" % [weapon, blows.size() * distances_m.size(), farthest_m])
+
+
+func _find_faults(blow: Blow, from_m: float, standoff_m: float, has_arc: bool) -> PackedStringArray:
+	var faults: PackedStringArray = PackedStringArray()
+	if _impacts != 1 or _hits.size() != 1:
+		faults.append("%d impacts and %d messages for one blow" % [_impacts, _hits.size()])
+	var gap_m: float = _get_weapon_gap_m(blow)
+	if gap_m > DUMMY_RADIUS_M + 0.02:
+		faults.append("the weapon stops %.2f m from the middle of the target" % gap_m)
+	var out: Vector3 = blow.contact - _dummy.global_position
+	var out_m: float = Vector2(out.x, out.z).length()
+	if absf(out_m - DUMMY_RADIUS_M) > 0.02 or out.y < 0.8 or out.y > 1.5 or out.z < 0.0:
+		faults.append("the sparks fly at %s, not on her side of the target" % str(out))
+	var gap_to_close_m: float = from_m - standoff_m
+	var longest_back_m: float = PrincessCombatController.LANCE_STEP_BACK_M if _cc.active_weapon_id == &"wooden_lance" else 0.0
+	if gap_to_close_m >= -longest_back_m and gap_to_close_m <= LONGEST_STEP_M and absf(blow.distance_m - standoff_m) > 0.05:
+		faults.append("she stands %.2f m away instead of %.2f m" % [blow.distance_m, standoff_m])
+	if has_arc and (blow.arc_gap_m < 0.0 or maxf(blow.arc_gap_m, blow.arc_gap_later_m) > 0.05):
+		faults.append("the arc of light ends %.2f m from the blade, and %.2f m at the end of the freeze" % [blow.arc_gap_m, blow.arc_gap_later_m])
+	if not has_arc and blow.arc_gap_m >= 0.0:
+		faults.append("a thrust draws an arc")
+	if blow.shiver_m < 0.01 or not blow.has_flash:
+		faults.append("the target doesn't react during the freeze (shiver %.3f m, flash %s)" % [blow.shiver_m, blow.has_flash])
+	if _dummy.get_spring_pivot().position != Vector3.ZERO or _count_overlays() > 0:
+		faults.append("the shiver or the flash of the target stays")
+	if _cc.get_melee_feedback().is_showing():
+		faults.append("the effects don't end")
+	return faults
+
+
+## Distance between the striking part of the weapon and the middle line of the dummy.
+func _get_weapon_gap_m(blow: Blow) -> float:
+	var span: Vector2 = MeleeFeedback3D.BLADE_SPANS[_cc.active_weapon_id]
+	var foot: Vector3 = _dummy.global_position
+	var closest: PackedVector3Array = Geometry3D.get_closest_points_between_segments(
+		blow.grip + blow.blade_dir * span.x, blow.grip + blow.blade_dir * span.y, foot + Vector3(0.0, 0.5, 0.0), foot + Vector3(0.0, 1.7, 0.0)
+	)
+	return closest[0].distance_to(closest[1])
+
+
+## A roll or a jump ends a running thrust. After a short blend it must look like the same move without a thrust.
+func _gate_broken_off_thrust() -> void:
+	_cc.equip_weapon(&"wooden_lance")
+	for move: StringName in [&"action_dodge_roll", &"action_jump_drift"]:
+		var clean: PackedVector3Array = await _record_move(move, 0)
+		for swing_frames: int in [5, 12]:
+			var broken_off: PackedVector3Array = await _record_move(move, swing_frames)
+			var worst_m: float = 0.0
+			for i: int in range(2 * MOVE_SETTLED_FRAME, clean.size()):
+				worst_m = maxf(worst_m, clean[i].distance_to(broken_off[i]))
+			_assert(_hits.is_empty(), "A thrust that %s breaks off after %d frames doesn't hit (%d hits)" % [move, swing_frames, _hits.size()])
+			_assert(worst_m < 0.05, "Nothing of the thrust is left in %s (%.3f m off)" % [move, worst_m])
+
+
+## Path of her right hand and left foot, seen from herself, for a move that starts after `swing_frames` of a thrust.
+func _record_move(move: StringName, swing_frames: int) -> PackedVector3Array:
+	await _place_at_dummy(4.5)
+	if swing_frames > 0:
+		await _click()
+		await _frames(swing_frames - 2)
+	var path: PackedVector3Array = PackedVector3Array()
+	Input.action_press(move)
+	for f: int in range(MOVE_COMPARED_FRAMES):
+		await _frames(1)
+		if f == 1:
+			Input.action_release(move)
+		path.append(_her_xf.affine_inverse() * _weapon_xf.origin)
+		path.append(_her_xf.affine_inverse() * _foot_ws)
+	return path

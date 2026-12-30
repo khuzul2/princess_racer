@@ -200,6 +200,12 @@ func get_melee_reach_m(is_lance: bool, is_secondary: bool, is_heavy: bool, charg
 	return base_reach + (1.75 if (is_lance and not is_secondary and charge_tier >= 2) else (0.95 if charge_tier >= 2 else (0.45 if (is_heavy or charge_tier == 1) else 0.0)))
 
 
+## Prepares the effects of a blow behind a loading curtain, see `MeleeFeedback3D.warm_up`.
+func warm_up_melee_feedback() -> void:
+	if _melee_feedback != null:
+		_melee_feedback.warm_up(_gather_combat_targets())
+
+
 func get_melee_feedback() -> MeleeFeedback3D:
 	return _melee_feedback
 
