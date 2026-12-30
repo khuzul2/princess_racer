@@ -49,6 +49,15 @@ ALL_CHECKS: tuple[str, ...] = tuple(
 )
 SCOPES["all"] = ALL_CHECKS
 
+# Arguments a check needs after "--", and the least time it needs in seconds.
+# Without --v6-strict the mount audit silently skips gates G18 to G22.
+CHECK_USER_ARGS: dict[str, tuple[str, ...]] = {"headless_mount_audit": ("--v6-strict",)}
+CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0}
+
+# Godot arguments a check needs. A fixed frame rate makes the wind measurement of
+# m2 the same on every run; with real frame times it varies several-fold.
+CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {"headless_m2_verify": ("--fixed-fps", "60")}
+
 SCRIPT_ERROR_MARKERS = ("SCRIPT ERROR", "Parse Error", "SHADER ERROR")
 ERROR_LINE_MARKERS = ("FAIL", "ERROR", "SCRIPT ERROR", "Parse Error", "SHADER ERROR")
 
@@ -111,9 +120,13 @@ def run_check(godot: str, name: str, timeout: float) -> tuple[str, float, int | 
         "--headless",
         "--audio-driver",
         "Dummy",
+        *CHECK_ENGINE_ARGS.get(name, ()),
         "--script",
         f"res://tools/{name}.gd",
     ]
+    user_args = CHECK_USER_ARGS.get(name, ())
+    if user_args:
+        cmd += ["--", *user_args]
     popen_kwargs: dict[str, object] = {
         "stdin": subprocess.DEVNULL,
         "stderr": subprocess.STDOUT,
@@ -182,12 +195,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=900.0,
+        default=None,
         metavar="SECONDS",
-        help="Timeout per check in seconds (default: 900).",
+        help="Timeout per check in seconds (default: 900, mount audit 1800).",
     )
     args = parser.parse_args(argv)
-    if args.timeout <= 0:
+    if args.timeout is not None and args.timeout <= 0:
         parser.error("--timeout must be greater than 0")
     return args
 
@@ -229,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     total_start = time.monotonic()
 
     for name in checks:
-        status, elapsed, exit_code, errors = run_check(godot, name, args.timeout)
+        status, elapsed, exit_code, errors = run_check(godot, name, args.timeout or max(900.0, CHECK_MIN_TIMEOUT.get(name, 0.0)))
         code_str = "-" if exit_code is None else str(exit_code)
         print(f"{status:<7} {elapsed:6.1f}s  exit={code_str:<4}  {name}", flush=True)
         for line in errors:
