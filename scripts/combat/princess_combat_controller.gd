@@ -36,6 +36,7 @@ const BOW_STANCE_YAW_COMP_RAD: float = 0.5427974  # Exact measured 31.1 deg RH->
 signal weapon_changed(weapon_id: StringName, display_name: String)
 signal bow_aim_mode_changed(is_aiming: bool, draw_ratio: float)
 signal combat_hit_scored(world_pos: Vector3, headline: String, subline: String, is_critical: bool)
+signal melee_impact_landed(contact_ws: Vector3, strike_dir_ws: Vector3, charge_tier: int, is_heavy: bool, target_count: int)
 signal armory_rack_prompt_changed(near_rack: bool, prompt_text: String)
 signal target_lock_changed(locked_target: Node3D)
 signal combat_lock_visual_updated(hard_target: Node3D, soft_target: Node3D, lead_point_ws: Vector3, has_lead: bool)
@@ -1014,8 +1015,9 @@ func _evaluate_melee_cone_hits(
 		combat_hit_scored.emit(tp, head_txt, sub_txt, is_crit or charge_tier >= 1 or tag == "couched_joust")
 
 	if not hit_targets.is_empty():
-		var hitstop_dur: float = 0.065 if charge_tier >= 2 else (0.045 if charge_tier == 1 else 0.028)
+		var hitstop_dur: float = 0.075 if charge_tier >= 2 else (0.056 if charge_tier == 1 else 0.040)
 		_begin_hitstop(hitstop_dur, hit_targets)
+		melee_impact_landed.emit(_get_target_aim_point(hit_targets[0]), strike_dir_ws, charge_tier, is_crit, hit_targets.size())
 	return not hit_targets.is_empty()
 
 
