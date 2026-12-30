@@ -19,6 +19,19 @@ Before starting a task:
 - Deliver through a small pull request with one topic. The owner decides when it merges.
 - Never force-push or rewrite a branch that Claude did not create.
 
+## Which models Claude uses
+
+When Claude does the building, these choices apply in place of the Gemini director and workhorse roles named in `AGENTS.md` and `.agents/`.
+
+| Role | Model and effort |
+| :--- | :--- |
+| Coordination | Claude Opus, high effort |
+| Workhorse tasks | Claude Sonnet |
+| All modeling and graphics | Claude Opus, max effort |
+| Audits of Claude's work | Claude Opus 5.6, max effort |
+
+Modeling and graphics go to Opus at max effort even when the task is otherwise routine. Audits of Antigravity's work are Gemini Neon X-high, as `AGENTS.md` says.
+
 ## Files to leave alone unless the owner asks for that change
 
 - Antigravity's setup: `AGENTS.md` and `.agents/`.
