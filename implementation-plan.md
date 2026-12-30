@@ -75,7 +75,7 @@ How they were built, their checks and which later milestone reuses each part of 
 * 2026-12-30: taken over by Claude. Next: the `G1–G35` findings on horse and unicorn, then the new gaits (Priority 1 in the notes), then Gate B for horse, unicorn and kirin and Gate C for all four.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
-* 2026-12-30: taken over by Claude. Next: the 7 mm on Pegasus and the rejected griffin, wyvern and dragon (Priority 2 in the notes), then Gate B, then manes and fur, then Gate C.
+* 2026-12-30: taken over by Claude. Next: the 7 mm on Pegasus and the rejected griffin, wyvern and dragon (Priority 2 in the notes), then Gate B. After that the manes and fur with their own Gates A and B (alicorn: A is approved), then Gate C.
 
 ##### Approvals by the owner (state of 2026-12-30)
 | Mount | A: references | B: model on video | C: animations on video |

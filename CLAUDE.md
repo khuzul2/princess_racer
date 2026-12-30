@@ -43,6 +43,7 @@ Neon runs on the owner's PC, in the workshop of the topic (see "Where Claude wor
   `& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --python-exit-code 1 --python .\<folder>\script.py -- "$PWD\<folder>"`
 - **Godot** lies in the owner's user folder, which the sandbox cannot read. Copy `C:\Users\aless\bin\godot47` once to `.agy_tools\godot47` in the workshop, and list `.agy_tools/` in `.git\info\exclude`. Start it like this, in one command, which also keeps the owner's savegame out of reach:
   `$u="$PWD\.agy_tools\user"; $env:APPDATA=$u; $env:LOCALAPPDATA=$u; $env:TEMP=$u; $env:TMP=$u; & .\.agy_tools\godot47\Godot_v4.7-stable_win64_console.exe --headless --path . --script res://tools/<name>.gd`
+  The mount audit needs `-- --v6-strict` at the end, or it skips G18 to G22. `headless_m2_verify` needs `--fixed-fps 60` before `--script`.
 - **After an import** Git shows several hundred changed `.import` files, only because of line endings. Restore them before you read the diff.
 - Claude still runs the checks itself before it accepts the work.
 
@@ -96,7 +97,7 @@ Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished wo
 - **Design and rules:** `AGENTS.md`, `.agents/`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/` change only when the owner asked for what the change says.
 - **Binary files** (`.glb`, `.blend`, `.vrm`, `.png`): Git cannot merge them. Only one task at a time may touch a given file.
 - **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
-- **Rider envelopes** (`assets/mounts/rider_envelopes/`, about 80 MB) are generated and not in Git. A fresh clone has none, and without them the Blender mount builder skips the clearance to the rider. Create them after the first import, and again after a mount's `.glb` changes: `godot --headless --script res://tools/export_rider_envelopes.gd` (one mount: `-- --mount=mount_pony`).
+- **Rider envelopes** (`assets/mounts/rider_envelopes/`, about 80 MB) are generated and not in Git. A fresh clone has none, and a folder that still had them from Git loses them when it takes the commit that removed them. If that merge stops because of these files, run `git checkout -- assets/mounts/rider_envelopes` and merge again. Without them the Blender mount builder and the mount audit only warn and skip the clearance to the rider. Create them after the first import, after that merge, and again after a mount's `.glb` changes: `godot --headless --script res://tools/export_rider_envelopes.gd` (one mount: `-- --mount=mount_pony`).
 - **`project.godot` and `export_presets.cfg`:** only a line that the task needs.
 
 The largest scripts, such as `character_creator.gd`, `princess_character.gd`, `mount_character.gd` and `anime_toon_uber.gdshader`, are changed by many tasks. Prefer a new file with a small hook over edits spread through them, and never reformat them.

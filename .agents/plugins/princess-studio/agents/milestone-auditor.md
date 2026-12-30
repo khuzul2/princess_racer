@@ -2,7 +2,7 @@
 name: milestone-auditor
 description: >-
   Independent cold-context Milestone Auditor invoked after each milestone is implemented.
-  Which model runs it: see the roles table in CLAUDE.md.
+  Which model runs it: see the roles table in CLAUDE.md, and AGENTS.md §7 for work that Antigravity builds without Claude.
 subagent: true
 mainAgent: false
 tools: [read_file, run_command]

@@ -24,6 +24,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
     ),
     "mounts": (
         "headless_mount_audit",
+        "headless_fit_test",  # holds the P6 gates for the rider and lance on horse and Pegasus
     ),
     "world": (
         "headless_proving_grounds_verify",
@@ -59,6 +60,8 @@ CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0}
 CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {"headless_m2_verify": ("--fixed-fps", "60")}
 
 SCRIPT_ERROR_MARKERS = ("SCRIPT ERROR", "Parse Error", "SHADER ERROR")
+# Findings that do not fail a check, but must not go unseen.
+NOTICE_MARKERS = ("G23r WARN",)
 ERROR_LINE_MARKERS = ("FAIL", "ERROR", "SCRIPT ERROR", "Parse Error", "SHADER ERROR")
 
 
@@ -100,19 +103,32 @@ def kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
                 pass
 
 
-def extract_error_lines(text: str, limit: int = 5) -> list[str]:
-    lines: list[str] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line and any(marker in line for marker in ERROR_LINE_MARKERS):
-            lines.append(line)
-            if len(lines) >= limit:
-                break
-    return lines
+def matching_lines(text: str, markers: tuple[str, ...]) -> list[str]:
+    stripped = (raw.strip() for raw in text.splitlines())
+    return [line for line in stripped if any(marker in line for marker in markers)]
+
+
+def summarize_errors(text: str, limit: int = 5) -> list[str]:
+    """First error lines, how many there are, and the last line of the log."""
+    found = matching_lines(text, ERROR_LINE_MARKERS)
+    summary = found[:limit]
+    summary.append(f"({len(found)} error lines in the log)")
+    last = next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "")
+    if last and last not in summary:
+        summary.append(f"last line: {last}")
+    return summary
+
+
+def unlisted_checks() -> list[str]:
+    tools = PROJECT_DIR / "tools"
+    names = {p.stem for pattern in ("headless_*.gd", "verify_*.gd") for p in tools.glob(pattern)}
+    return sorted(names - set(ALL_CHECKS))
 
 
 def run_check(godot: str, name: str, timeout: float) -> tuple[str, float, int | None, list[str]]:
     log_path = LOG_DIR / f"{name}.log"
+    if log_path.exists():  # keep the last run for a before-and-after comparison
+        log_path.replace(LOG_DIR / f"{name}.previous.log")
     cmd = [
         godot,
         "--path",
@@ -169,8 +185,9 @@ def run_check(godot: str, name: str, timeout: float) -> tuple[str, float, int | 
     else:
         status = "PASS"
 
-    errors = [] if status == "PASS" else extract_error_lines(output)
-    return status, elapsed, exit_code, errors
+    details = [] if status == "PASS" else summarize_errors(output)
+    details += [line for line in dict.fromkeys(matching_lines(output, NOTICE_MARKERS)) if line not in details]
+    return status, elapsed, exit_code, details
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -260,6 +277,9 @@ def main(argv: list[str] | None = None) -> int:
         f"({len(checks)} checks, {total_elapsed:.1f}s)",
         flush=True,
     )
+    if not args.only:
+        for name in unlisted_checks():
+            print(f"WARNING: tools/{name}.gd is in no scope and was not run", flush=True)
     return 1 if (failed or timed_out) else 0
 
 

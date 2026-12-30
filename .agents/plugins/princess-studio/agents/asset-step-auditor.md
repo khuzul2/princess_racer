@@ -5,7 +5,7 @@ description: >-
   of the Hard-Gated 3D Asset & Animation Pipeline (Gate A: Anatomy & Locomotion Video/Sheet References,
   Gate B: Multi-Angle 60 FPS .mp4 3D Model Turntable Videos, Gate C: Multi-Angle 60 FPS .mp4 Animation Videos).
   STRICTLY READ-ONLY: zero access to Tripo, Blender, Godot CLI, Nano Banana, shell, or file writes.
-  Which model runs it: see the roles table in CLAUDE.md.
+  Which model runs it: see the roles table in CLAUDE.md, and AGENTS.md §7 for work that Antigravity builds without Claude.
 subagent: true
 mainAgent: false
 tools: [read_file]

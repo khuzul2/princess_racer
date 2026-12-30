@@ -2,7 +2,7 @@
 name: sprint-reviewer
 description: >-
   Senior technical code, shader, and frame-budget reviewer run after workhorse iterations.
-  Which model runs it: see the roles table in CLAUDE.md.
+  Which model runs it: see the roles table in CLAUDE.md, and AGENTS.md §7 for work that Antigravity builds without Claude.
 subagent: true
 mainAgent: false
 tools: [read_file, run_command]

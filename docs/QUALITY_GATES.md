@@ -6,7 +6,7 @@ How to build an asset step by step is in `docs/AI_AGENT_ASSET_GUIDE.md`. If the 
 
 **Rule and check are not always the same.** `tools/headless_mount_audit.gd` samples 12 to 30 frames per clip instead of all 60, allows a girth 26 mm below the belly instead of 8 mm, and does not measure how the wrist turns. A pass there does not prove the stricter rule, so the auditor has to look at these points in the videos and filmstrips.
 
-**When Gate A applies:** new designs, and rebuilds that change an approved look. A repair, or work towards a reference the owner has already approved, needs no new reference package. It still needs the automated gates, an audit, and Gates B and C when the model or its movement visibly changes.
+**When Gate A applies:** new designs, and rebuilds that change an approved look. A repair, or work towards a reference the owner has already approved, needs no new reference package. It still needs the automated gates and an audit. Gates B and C stay required for every model or animation that has not passed them yet, and again whenever a repair visibly changes it. If in doubt, ask the owner.
 
 ---
 
@@ -51,7 +51,7 @@ How to build an asset step by step is in `docs/AI_AGENT_ASSET_GUIDE.md`. If the 
 ---
 
 ## 3. Roads, Bridges, Water, Props & Collisions: `R1–R10` (`AGENTS.md` §3.11)
-* Every spline road, path, bridge, jump ramp, speed arch, aerial pasture, anime water body, and world prop MUST pass `res://tools/headless_road_and_path_audit.gd` (`exit 0`) and its diagnostic contact sheets (`road_and_grass_qa_6panel_diagnostic.png` + `prop_watertight_qa_5panel.png`) before reaching human review:
+* Every spline road, path, bridge, jump ramp, speed arch, aerial pasture, anime water body, and world prop MUST pass `res://tools/headless_road_and_path_audit.gd` (`exit 0`) and its diagnostic contact sheets (`road_and_grass_qa_6panel_diagnostic.png` + `prop_watertight_qa_5panel.png`) before reaching human review. A headless run does not make these two pictures and does not cover R6 or the picture of R9, even when it prints that all gates are green. Render them with a display: `godot --rendering-driver vulkan --script res://tools/headless_road_and_path_audit.gd -- --render-diagnostics --out-dir=test_output`
   - **`Gate R1` (Zero Curb Overflow):** Curbed road meshes MUST terminate strictly at `±half_width` inside the inner face of the stone curb (`0.000 m` exterior verge mesh on curbed segments; `max_curbed_overflow_m <= 0.015 m`, `0` stone pixels outside curbs).
   - **`Gate R2` (Bridge, Ramp & Arch Collinearity):** Across every bridge/arch/ramp corridor (`[-L/2 - 6 m, +L/2 + 6 m]`), road centerline lateral offset vs. structure axis MUST be `<= 0.035 m`, horizontal yaw delta `<= 0.80°`, roadway-to-inner-parapet half-width delta `<= 0.08 m`, and vertical deck handover step `<= 0.025 m`.
   - **`Gate R3` (UV Jacobian, Isotropic Aspect & 360° POM-Free Perspective Invariance):** Curved-UV Parallax Occlusion Mapping is strictly forbidden on anime roads (`pom_depth_scale == 0.0`); world-to-stone-UV Jacobian aspect ratio MUST stay within `[0.92 .. 1.08]` (`1:1` isotropic stone courses) with verified MikkTSpace OpenGL `+Y` normal orientation across all 4 cardinal camera headings and smooth dynamic terrain-color grass dissolve (`[54 .. 140 m]`).
