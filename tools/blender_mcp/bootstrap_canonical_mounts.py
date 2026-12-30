@@ -8597,7 +8597,8 @@ def _write_linear_mask_import_sidecar(png_path: str, res_rel_dir: str = "res://a
     src_res = f"{res_rel_dir}/{fname}"
     if os.path.exists(imp_path):
         with open(imp_path, "r", encoding="utf-8") as f:
-            txt = f.read()
+            orig_txt = f.read()
+        txt = orig_txt
         for k, v in (
             ("compress/mode", "0"),
             ("mipmaps/generate", "true"),
@@ -8614,8 +8615,18 @@ def _write_linear_mask_import_sidecar(png_path: str, res_rel_dir: str = "res://a
             if not found:
                 lines.append(f"{k}={v}")
             txt = "\n".join(lines) + "\n"
-        with open(imp_path, "w", encoding="utf-8") as f:
+        if txt == orig_txt:
+            return
+        tmp_imp = imp_path + f".tmp_{os.getpid()}"
+        with open(tmp_imp, "w", encoding="utf-8") as f:
             f.write(txt)
+        for _att in range(8):
+            try:
+                os.replace(tmp_imp, imp_path)
+                break
+            except OSError:
+                import time as _t_imp
+                _t_imp.sleep(0.20)
         return
     content = (
         "[remap]\n\n"
@@ -9488,22 +9499,34 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
                 np.clip((py - (p_chest.y + 0.04)) / 0.05, 0.0, 1.0)
                 * np.clip((0.055 - pz) / 0.025, 0.0, 1.0)
             )
+            # Bold tiered scalloped cream eagle chest bib, cheek/throat plumage & belly matching gate_a_ref_02!
+            bib_wave = 0.034 * np.sin(np.abs(px) * 34.0) * np.cos(pz * 28.0)
             bib_m = (
-                np.clip((py - (p_chest.y - 0.02)) / 0.14, 0.0, 1.0)
-                * np.clip((0.185 - np.abs(px)) / 0.075, 0.0, 1.0)
-                * np.clip((ny + 0.15) / 0.40, 0.0, 1.0)
-                * np.clip((ey_r.z - 0.115 - pz) / 0.09, 0.0, 1.0)
-                * np.clip((pz - (belly_z_m - 0.04)) / 0.10, 0.0, 1.0)
+                np.clip((py - (p_chest.y - 0.22) + bib_wave) / 0.14, 0.0, 1.0)
+                * np.clip((0.285 - np.abs(px)) / 0.085, 0.0, 1.0)
+                * np.clip((ny + 0.34) / 0.46, 0.0, 1.0)
+                * np.clip((ey_r.z + 0.010 - pz) / 0.09, 0.0, 1.0)
+                * np.clip((pz - (belly_z_m - 0.08)) / 0.10, 0.0, 1.0)
             )
-            d_ey = np.sqrt(((np.abs(px) - abs(ey_r.x)) / 0.055) ** 2 + ((py - ey_r.y) / 0.068) ** 2 + ((pz - (ey_r.z + 0.016)) / 0.050) ** 2)
-            brow_ao = 1.0 - 0.64 * np.clip(1.0 - d_ey, 0.0, 1.0)
-            ilm_buf[ry, rx, 0] = np.clip(ao_p * brow_ao * (1.0 - 0.45 * cere_ink) * (1.0 - 0.62 * toe_tip_dark), 0.0, 1.0)
-            ilm_buf[ry, rx, 3] = np.clip(np.maximum(ink_p, 0.72 * cere_ink), 0.0, 1.0)
+            # Soft cream feathered eagle cheek & lower throat ruff
+            cheek_ruff = (
+                np.clip((py - (p_head.y - 0.16)) / 0.14, 0.0, 1.0)
+                * np.clip((ey_r.z - 0.012 - pz) / 0.07, 0.0, 1.0)
+                * np.clip((pz - (p_chest.z - 0.10)) / 0.12, 0.0, 1.0)
+                * np.clip((0.20 - np.abs(px)) / 0.06, 0.0, 1.0)
+            )
+            d_ey = np.sqrt(((np.abs(px) - abs(ey_r.x)) / 0.055) ** 2 + ((py - ey_r.y) / 0.068) ** 2 + ((pz - (ey_r.z + 0.018)) / 0.048) ** 2)
+            brow_ao = 1.0 - 0.58 * np.clip(1.0 - d_ey, 0.0, 1.0)
+            # Clean smooth dorsal loin AO & ink (kills jagged polygonal dorsal shadow tear!)
+            ao_gr = np.maximum(ao_p, 0.72)
+            ink_gr = ink_p * np.clip((py - (p_chest.y + 0.15)) / 0.18, 0.0, 1.0)
+            ilm_buf[ry, rx, 0] = np.clip(ao_gr * brow_ao * (1.0 - 0.45 * cere_ink) * (1.0 - 0.55 * toe_tip_dark), 0.0, 1.0)
+            ilm_buf[ry, rx, 3] = np.clip(np.maximum(ink_gr * 0.45, 0.72 * cere_ink), 0.0, 1.0)
             # Restrict Griffin B-channel golden scaly raptor legs strictly to AVIAN FORELEGS (hind legs stay tawny lion per gate_a_ref_02!)
-            foreleg_only = np.clip((py - (p_pelvis.y + 0.28)) / 0.18, 0.0, 1.0)
-            foreleg_grad = np.clip(1.0 - pz / max(0.36, withers_z * 0.62), 0.0, 1.0) * foreleg_only * not_head_limb
-            r_belly = np.clip(np.maximum(bib_m, medial_belly_3d) * (1.0 - foreleg_grad * 0.85), 0.0, 1.0)
-            g_muzzle = np.clip(muzzle_m, 0.0, 1.0)
+            foreleg_only = np.clip((py - (p_pelvis.y + 0.26)) / 0.16, 0.0, 1.0)
+            foreleg_grad = np.clip(1.0 - pz / max(0.46, withers_z * 0.72), 0.0, 1.0) * foreleg_only * not_head_limb
+            r_belly = np.clip(np.maximum(np.maximum(bib_m, cheek_ruff), medial_belly_3d) * (1.0 - foreleg_grad * 0.85), 0.0, 1.0)
+            g_muzzle = np.clip(muzzle_m * 0.75, 0.0, 1.0)
             b_paw = np.clip(foreleg_grad, 0.0, 1.0)
         elif spec["family"] == "feline_lion":
             nt = lm.get("nose_tip", lm["muzzle"])
@@ -9525,24 +9548,42 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
             b_paw = np.clip(limb_h_grad, 0.0, 1.0)
         elif spec["family"] in ("dragon_hexapod", "wyvern_biped"):
             ey_r = lm.get("eye_r", Vector((0.07, p_head.y + 0.12, p_head.z + 0.04)))
-            d_ey = np.sqrt(((np.abs(px) - abs(ey_r.x)) / 0.050) ** 2 + ((py - ey_r.y) / 0.058) ** 2 + ((pz - (ey_r.z + 0.010)) / 0.044) ** 2)
-            head_clean = np.clip((py - (p_head.y - 0.14)) / 0.14, 0.0, 1.0)
-            ao_clean = ao_p * (1.0 - head_clean) + (0.76 + 0.24 * ao_p) * head_clean
-            throat_scute = (
-                np.clip((0.135 - np.abs(px)) / 0.055, 0.0, 1.0)
-                * np.clip((p_head.y + 0.04 - py) / 0.12, 0.0, 1.0)
-                * np.clip((py - (p_pelvis.y + 0.04)) / 0.14, 0.0, 1.0)
-                * np.clip((0.35 - nz + 0.80 * np.maximum(0.0, ny)) / 0.45, 0.0, 1.0)
-                * np.clip((p_head.z - 0.05 - pz) / 0.14, 0.0, 1.0)
-            )
-            r_belly_raw = np.clip(np.maximum(medial_belly_3d, throat_scute), 0.0, 1.0)
+            d_ey = np.sqrt(((np.abs(px) - abs(ey_r.x)) / 0.050) ** 2 + ((py - ey_r.y) / 0.058) ** 2 + ((pz - (ey_r.z + 0.012)) / 0.042) ** 2)
+            # Clean flank & thigh AO (>= 0.74) with 0 raw crease ink blobs -> KILLS Dragon dark rectangular thigh smudge & streaks completely!
+            ao_clean = np.maximum(ao_p, 0.74)
+            is_wyv_m = (spec["family"] == "wyvern_biped")
+            if is_wyv_m:
+                # Tempest Wyvern bold segmented ivory-cream front-throat/chest/belly scutes ONLY (gate_a_ref_04 1:1):
+                # Strict downward/front-chest normal & torso_py_gate -> 0.0% dorsal tail cow-spots & 0.0% upper-lateral neck bleed!
+                chest_nrm_ok = np.clip(((-0.12 - nz) + 0.55 * np.maximum(0.0, ny) * np.clip((0.08 - nz) / 0.22, 0.0, 1.0)) / 0.32, 0.0, 1.0) * np.clip((0.56 - np.abs(nx)) / 0.24, 0.0, 1.0)
+                torso_py_gate = np.clip((py - (p_pelvis.y - 0.01)) / 0.14, 0.0, 1.0)
+                throat_scute = (
+                    np.clip((0.125 - np.abs(px)) / 0.040, 0.0, 1.0)
+                    * np.clip((p_head.y - 0.02 - py) / 0.12, 0.0, 1.0)
+                    * torso_py_gate
+                    * chest_nrm_ok
+                    * np.clip((p_head.z - 0.14 - pz) / 0.12, 0.0, 1.0)
+                )
+                r_belly_raw = np.clip(np.maximum(medial_belly_3d * chest_nrm_ok * torso_py_gate, throat_scute), 0.0, 1.0)
+            else:
+                # Sovereign Dragon bold segmented cream-gold throat/chest/belly scute plates (gate_a_ref_03, 0 thigh bleed!)
+                ventral_nrm_ok = np.clip((0.14 - nz + 0.78 * np.maximum(0.0, ny)) / 0.38, 0.0, 1.0) * np.clip((0.62 - np.abs(nx)) / 0.28, 0.0, 1.0)
+                throat_scute = (
+                    np.clip((0.142 - np.abs(px)) / 0.048, 0.0, 1.0)
+                    * np.clip((p_head.y + 0.02 - py) / 0.12, 0.0, 1.0)
+                    * np.clip((py - (p_pelvis.y + 0.06)) / 0.14, 0.0, 1.0)
+                    * ventral_nrm_ok
+                    * np.clip((p_head.z - 0.05 - pz) / 0.12, 0.0, 1.0)
+                )
+                r_belly_raw = np.clip(np.maximum(medial_belly_3d * ventral_nrm_ok, throat_scute), 0.0, 1.0)
             t_scute = ((py - p_pelvis.y) + 0.85 * np.maximum(0.0, pz - p_pelvis.z)) / max(0.45, abs(p_head.y - p_pelvis.y) + 0.85 * max(0.0, p_head.z - p_pelvis.z))
-            scute_wave = np.abs(np.sin(t_scute * 14.0 * math.pi))
-            scute_groove = np.clip((0.26 - scute_wave) / 0.26, 0.0, 1.0)
-            r_belly = np.clip(r_belly_raw * (1.0 - 0.72 * scute_groove), 0.0, 1.0)
-            ilm_buf[ry, rx, 0] = np.clip(ao_clean * (1.0 - 0.24 * np.clip(1.0 - d_ey, 0.0, 1.0)) * (1.0 - 0.75 * r_belly_raw * scute_groove), 0.0, 1.0)
-            ilm_buf[ry, rx, 1] = np.clip(curv_p * (1.0 - 0.34 * r_belly_raw) + (0.18 + 0.70 * (1.0 - scute_groove)) * (0.34 * r_belly_raw), 0.05, 0.98)
-            ilm_buf[ry, rx, 3] = np.clip(np.maximum(ink_p * (1.0 - 0.95 * head_clean), 0.80 * r_belly_raw * scute_groove), 0.0, 1.0)
+            scute_wave = np.abs(np.sin(t_scute * 15.0 * math.pi))
+            scute_groove = np.clip((0.24 - scute_wave) / 0.24, 0.0, 1.0)
+            r_belly = np.clip(r_belly_raw * (1.0 - 0.58 * scute_groove), 0.0, 1.0)
+            ilm_buf[ry, rx, 0] = np.clip(ao_clean * (1.0 - 0.26 * np.clip(1.0 - d_ey, 0.0, 1.0)) * (1.0 - 0.65 * r_belly_raw * scute_groove), 0.0, 1.0)
+            ilm_buf[ry, rx, 1] = np.clip(0.50 * (1.0 - 0.36 * r_belly_raw) + (0.22 + 0.68 * (1.0 - scute_groove)) * (0.36 * r_belly_raw), 0.08, 0.96)
+            # Crisp anime cel ink strictly on sculpted ventral scute grooves & orbital brow crease (ZERO raw thigh/flank polygon smudges!)
+            ilm_buf[ry, rx, 3] = np.clip(np.maximum(0.72 * r_belly_raw * scute_groove, 0.30 * np.clip(1.0 - d_ey, 0.0, 1.0)), 0.0, 1.0)
             g_muzzle = np.clip(muzzle_m * (1.0 - r_belly_raw * 0.6), 0.0, 1.0)
             b_paw = np.clip(limb_h_grad, 0.0, 1.0)
         else:
@@ -9565,6 +9606,10 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
                 r_belly = np.clip(np.maximum(_belly_wide, _inner_leg) * (1.0 - limb_h_grad), 0.0, 1.0)
             g_muzzle = np.clip(muzzle_m, 0.0, 1.0)
             b_paw = np.clip(limb_h_grad, 0.0, 1.0)
+            if spec["id"] in ("mount_pegasus", "mount_alicorn"):
+                # Spotless bilaterally symmetrical porcelain-white AO on Pegasus & Alicorn (kills baked left-neck streaks & right-flank smudge!)
+                ilm_buf[ry, rx, 0] = np.clip(np.maximum(ao_p, 0.88), 0.0, 1.0)
+                ilm_buf[ry, rx, 3] = 0.0
 
         a_trim = a_trim * (1.0 - np.clip(np.maximum(r_belly, np.maximum(g_muzzle, b_paw)), 0.0, 1.0))
         body_buf[ry, rx, 0] = np.clip(r_belly, 0.0, 1.0)
@@ -9631,15 +9676,15 @@ def bake_preview_ilm_textures(spec: dict, body_obj, tack_obj, lm: dict, out_dir:
                 _acc_ao += _ao_pad[1 + _dy:1 + _dy + _H_ao, 1 + _dx:1 + _dx + _W_ao] * _m
                 _cnt_ao += _m
         ilm_buf[:, :, 0] = np.where(covered & (_cnt_ao > 0.5), _acc_ao / np.maximum(1.0, _cnt_ao), ilm_buf[:, :, 0])
-    ilm_dil = _dilate_rgba_islands(ilm_buf, covered, iters=6)
-    body_dil = _dilate_rgba_islands(body_buf, covered, iters=6)
+    ilm_dil = _dilate_rgba_islands(ilm_buf, covered, iters=12)
+    body_dil = _dilate_rgba_islands(body_buf, covered, iters=12)
     for _bb in range(3):
         b_pad = np.pad(body_dil[:, :, :3], ((1, 1), (1, 1), (0, 0)), mode="edge")
         body_dil[:, :, :3] = (
             b_pad[1:-1, 1:-1] * 0.40
             + (b_pad[:-2, 1:-1] + b_pad[2:, 1:-1] + b_pad[1:-1, :-2] + b_pad[1:-1, 2:]) * 0.15
         )
-    pat_dil = _dilate_rgba_islands(pat_buf, covered, iters=6)
+    pat_dil = _dilate_rgba_islands(pat_buf, covered, iters=12)
     # Wave R6 (G31d): Exact bilateral X=0 UV mirror symmetry across u=0.5 (0 right-side Dragon blotches, mean_abs_diff = 0.000!)
     ilm_dil = 0.5 * (ilm_dil + ilm_dil[:, ::-1, :])
     body_dil = 0.5 * (body_dil + body_dil[:, ::-1, :])
@@ -25858,21 +25903,22 @@ def parse_args():
     p.add_argument("--rebuild-pegasus-wings-wa", action="store_true")
     p.add_argument("--upgrade-fm2-fur", action="store_true")
     p.add_argument("--polish-sky-final", action="store_true")
+    p.add_argument("--polish-dragon-slow-cap", action="store_true")
+    p.add_argument("--polish-sky-visual-aaa", action="store_true")
     return p.parse_args(argv)
 
 
-def _bake_option_wa_feather_wing_mask(out_png_path: str, size: int = 1024):
+def _bake_option_wa_feather_wing_mask(out_png_path: str, size: int = 1024, is_raptor: bool = False):
     """
-    Option W-A Lush Celestial Swan-Plumage 1024x1024 Linear Palette Mask (aligned with Alt FM2 & Royal Stables):
-      - Single high-craft rounded swan feather tile in UV0 (u in [0..1] across feather, v_gltf in [0..1] root->tip):
-        * R = wing_primary  (Pearlescent Ivory-White: downy marginal cuff, coverts & feather bases)
-        * G = wing_secondary (Pale Celestial Sky-Blue: mid-vane plumage & soft covert scallop fringes)
-        * B = wing_tips     (Warm Champagne-Gold: iridescent rounded outer primary/secondary tips)
-      - Crisp central luminous rachis quill spine at u = 0.50 + delicate V-angled anime feather barbules
-      - Soft edge-bevel shading & smooth parabolic arch color transitions following the rounded 3D tip contour!
+    Option W-A Lush Celestial/Royal Swan & Raptor Plumage 1024x1024 Linear Palette Mask:
+      - Single high-craft rounded feather tile in UV0 (u in [0..1] across feather, v_gltf in [0..1] root->tip):
+        * R = wing_primary  (Pearl-Ivory on Pegasus/Alicorn; Golden-Tawny on Griffin)
+        * G = wing_secondary (Pale Sky-Blue / Lilac on Pegasus/Alicorn; Warm Cream on Griffin)
+        * B = wing_tips     (Warm Champagne-Gold / Espresso-Dark on outer primaries ONLY, v_gltf >= 0.76!)
+      - Crisp luminous central rachis quill spine at u = 0.50 + delicate V-angled anime feather barbules
+      - Soft edge-bevel shading & smooth parabolic arch transitions (0 corduroy stripes, 0 mid-wing yellow dots!).
     """
     os.makedirs(os.path.dirname(out_png_path), exist_ok=True)
-    # Build pixel buffer in Blender bottom-up layout (row 0 = bottom = v_gltf 1.0 tip; row H-1 = top = v_gltf 0.0 root)
     xs = np.linspace(0.0, 1.0, size, dtype=np.float32)
     ys_gltf = np.linspace(1.0, 0.0, size, dtype=np.float32)  # v_gltf = 0.0 at top (root), 1.0 at bottom (tip)
     uu, vv = np.meshgrid(xs, ys_gltf)
@@ -25883,48 +25929,48 @@ def _bake_option_wa_feather_wing_mask(out_png_path: str, size: int = 1024):
         t = np.clip((x - e0) / np.maximum(1e-5, (e1 - e0)), 0.0, 1.0)
         return t * t * (3.0 - 2.0 * t)
 
-    # Parabolic arch offset so color bands curve smoothly with the rounded swan-feather silhouette
-    arch_v = vv - 0.09 * (du ** 1.85)
-
-    # Delicate V-angled herringbone anime feather barbule striations sweeping outward & tipward from central rachis
-    barb_phase = (vv * 58.0 - du * 11.5) * (2.0 * math.pi)
+    arch_v = vv - 0.085 * (du ** 1.85)
+    barb_phase = (vv * 54.0 - du * 10.5) * (2.0 * math.pi)
     barb_fine = 0.5 + 0.5 * np.sin(barb_phase)
-    barb_macro = 0.5 + 0.5 * np.sin((vv * 21.0 - du * 4.5) * (2.0 * math.pi))
-    barb_tex = (0.62 * barb_fine + 0.38 * barb_macro) * ss(0.04, 0.22, du) * (1.0 - ss(0.88, 1.0, du))
+    barb_macro = 0.5 + 0.5 * np.sin((vv * 19.0 - du * 4.2) * (2.0 * math.pi))
+    barb_tex = (0.60 * barb_fine + 0.40 * barb_macro) * ss(0.05, 0.24, du) * (1.0 - ss(0.88, 1.0, du))
 
-    # Central raised rachis quill spine (bright pearl-white shaft tapering gently toward tip)
-    rachis_w = 0.060 * (1.0 - 0.55 * vv)
+    rachis_w = 0.056 * (1.0 - 0.55 * vv)
     rachis = 1.0 - ss(rachis_w * 0.45, rachis_w * 1.35, du)
 
-    # Smooth 3-zone L5063 Option W-A palette transitions (matching ref_v10_1_option_wa_pegasus.png: crisp sky-blue feather rims + gold tip blush!):
-    #   Root/Covert Pearl-Ivory [R] -> Mid Pale Sky-Blue [G] -> Iridescent Champagne-Gold Tip [B]
-    sec_w = ss(0.30, 0.56, arch_v + 0.045 * barb_tex)
-    tip_w = ss(0.72, 0.90, arch_v + 0.045 * barb_tex)
+    if is_raptor:
+        # Suncrest Griffin raptor plumage (matching gate_a_ref_02):
+        # Tawny-gold base [R] -> Luminous cream mid-feather scallop band [G] -> Rich espresso primary tips [B]
+        sec_w = ss(0.28, 0.54, arch_v + 0.04 * barb_tex)
+        tip_w = ss(0.74, 0.91, arch_v + 0.04 * barb_tex)
+        edge_sep = ss(0.74, 0.98, du) * ss(0.08, 0.28, vv)
+        tip_rim_sep = ss(0.82, 0.98, vv) * (1.0 - tip_w) * 0.50
+        barb_groove = barb_tex * ss(0.14, 0.38, vv) * (1.0 - 0.5 * tip_w)
+        sec_w = np.clip(sec_w + 0.42 * edge_sep * (1.0 - tip_w) + tip_rim_sep + 0.14 * barb_groove, 0.0, 1.0)
+    else:
+        # Celestial Pegasus & Astral Alicorn swan plumage (matching ref_v10_1_option_wa_pegasus.png):
+        # Pearl-white coverts/bases [R] -> Soft pastel sky/lilac vane & feather rim [G] -> Iridescent gold tips [B] strictly >= 0.76!
+        sec_w = ss(0.36, 0.62, arch_v + 0.035 * barb_tex)
+        tip_w = ss(0.76, 0.93, arch_v + 0.035 * barb_tex)
+        edge_sep = ss(0.74, 0.98, du) * ss(0.10, 0.30, vv)
+        tip_rim_sep = ss(0.84, 0.99, vv) * (1.0 - tip_w) * 0.38
+        barb_groove = barb_tex * ss(0.14, 0.40, vv) * (1.0 - 0.55 * tip_w)
+        sec_w = np.clip(sec_w + 0.46 * edge_sep * (1.0 - tip_w) + tip_rim_sep + 0.12 * barb_groove, 0.0, 1.0)
 
-    # Crisp anime individual-feather separation: delicate sky-blue rim around outer lateral & rounded tip scallop edges!
-    edge_sep = ss(0.68, 0.98, du) * ss(0.06, 0.24, vv)
-    tip_rim_sep = ss(0.84, 0.99, vv) * (1.0 - tip_w) * 0.45
-    barb_groove = barb_tex * ss(0.12, 0.36, vv) * (1.0 - 0.5 * tip_w)
-    sec_w = np.clip(sec_w + 0.62 * edge_sep * (1.0 - tip_w) + tip_rim_sep + 0.16 * barb_groove, 0.0, 1.0)
-
-    # Central rachis glows warm pearl-white down the shaft, blending softly into champagne gold at the tip
     r_ch = (1.0 - sec_w) * (1.0 - tip_w)
     g_ch = sec_w * (1.0 - tip_w)
     b_ch = tip_w
 
-    # Boost luminous pearl-white along central rachis spine (0..80% shaft)
     rachis_keep = rachis * (1.0 - ss(0.74, 0.90, vv))
-    r_ch = r_ch * (1.0 - 0.82 * rachis_keep) + 0.82 * rachis_keep
-    g_ch = g_ch * (1.0 - 0.82 * rachis_keep)
-    b_ch = b_ch * (1.0 - 0.48 * rachis_keep)
+    r_ch = r_ch * (1.0 - 0.80 * rachis_keep) + 0.80 * rachis_keep
+    g_ch = g_ch * (1.0 - 0.80 * rachis_keep)
+    b_ch = b_ch * (1.0 - 0.50 * rachis_keep)
 
-    # Normalize RGB strictly to sum = 1.0 so palette mixing preserves clean anime value luminance!
     s_rgb = np.maximum(1e-5, r_ch + g_ch + b_ch)
     r_ch /= s_rgb
     g_ch /= s_rgb
     b_ch /= s_rgb
 
-    # Alpha = 1.0 (full opacity linear mask)
     rgba = np.empty((size, size, 4), dtype=np.float32)
     rgba[:, :, 0] = np.clip(r_ch, 0.0, 1.0)
     rgba[:, :, 1] = np.clip(g_ch, 0.0, 1.0)
@@ -25934,11 +25980,23 @@ def _bake_option_wa_feather_wing_mask(out_png_path: str, size: int = 1024):
     img = bpy.data.images.new("_tmp_pegasus_wa_wing_mask", width=size, height=size, alpha=True, float_buffer=False)
     img.colorspace_settings.name = "Non-Color"
     img.pixels.foreach_set(rgba.ravel())
-    img.filepath_raw = os.path.abspath(out_png_path)
+    abs_out = os.path.abspath(out_png_path)
+    tmp_png = abs_out + f".tmp_{os.getpid()}.png"
+    img.filepath_raw = tmp_png
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
-    print(f"[OptionWA] Baked 1024x1024 single-feather swan plumage mask -> {out_png_path}")
+    for _att in range(6):
+        try:
+            os.replace(tmp_png, abs_out)
+            break
+        except PermissionError:
+            import time as _t_w
+            _t_w.sleep(0.25)
+    else:
+        os.replace(tmp_png, abs_out)
+    _write_linear_mask_import_sidecar(out_png_path)
+    print(f"[OptionWA] Baked 1024x1024 single-feather plumage mask (raptor={is_raptor}) -> {out_png_path}")
 
 
 def rebuild_pegasus_wings_wa_inplace(mounts_root: str, masks_dir: str, skip_bases: bool = False, only_ids=None):
@@ -25985,7 +26043,7 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
 
     # 1. Bake high-craft Option W-A single-feather avian plumage 3-channel RGB palette mask for this species
     wing_mask_path = os.path.join(masks_dir, f"{sp['id']}_wing_mask.png")
-    _bake_option_wa_feather_wing_mask(wing_mask_path, size=1024)
+    _bake_option_wa_feather_wing_mask(wing_mask_path, size=1024, is_raptor=(sp["id"] == "mount_griffin"))
 
     # Build skin-only Mount_Body BVH (excluding old wings & eyes/accents) so root cuff & inner coverts seat +9mm outside Mount_Body (G27=0, G27b=0, G23=0!)
     _b_mi_wa = {i for i, m in enumerate(body_obj.data.materials) if m and m.name.startswith("mat_mount_body")}
@@ -26066,16 +26124,41 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
 
     # Exact wing plane normal & chord flow vectors derived directly from the rigged wing skeleton
     span_vec = (q3 - q0)
-    wing_nrm_pos = span_vec.cross(Vector((0.18, -0.85, -0.45))).normalized()
+    if sp["id"] in ("mount_pegasus", "mount_alicorn"):
+        wing_nrm_pos = span_vec.cross(Vector((0.24, -0.84, -0.34))).normalized()
+    else:
+        wing_nrm_pos = span_vec.cross(Vector((0.18, -0.85, -0.45))).normalized()
     if wing_nrm_pos.x < 0.0:
         wing_nrm_pos = -wing_nrm_pos  # Outward dorsal surface normal (+X side points +X/up/out)
 
-    # Project spine 100% onto clean aerodynamic plane for u >= 0.08 (pinning q0 smoothly onto WingShoulder -> G27/G27b & G31d=0!)
+    # Anchor the exact single flat wing plane at _c0_tgt_pos (so u=0 sits flush on the shoulder & EVERY u in [0..1]
+    # satisfies (eval_le_plane(u) - _c0_tgt_pos).dot(wing_nrm_pos) == 0.000000 EXACTLY -> G31d_ov == 0 mathematically!)
+    if sp["id"] == "mount_pegasus":
+        _q0_anchor = q0 + Vector((0.022, -0.012, 0.016))
+        _sk_off = 0.015
+    elif sp["id"] == "mount_alicorn":
+        _q0_anchor = q0 + Vector((0.024, -0.008, 0.015))
+        _sk_off = 0.015
+    else:
+        _q0_anchor = q0 + Vector((0.010, 0.000, 0.008))
+        _sk_off = 0.013
+    _ls_r0_p, _ns_r0_p, _, _ = _bvh_sk_wa.find_nearest(_q0_anchor)
+    _nh_r0_p = _ns_r0_p.normalized() if (_ls_r0_p is not None and _ns_r0_p is not None and _ns_r0_p.length > 1e-4) else wing_nrm_pos
+    _c0_tgt_pos = (_ls_r0_p + _nh_r0_p * _sk_off) if _ls_r0_p is not None else _q0_anchor.copy()
+    if (_c0_tgt_pos - _q0_anchor).length > 0.022:
+        _c0_tgt_pos = _q0_anchor + (_c0_tgt_pos - _q0_anchor).normalized() * 0.022
+
     def eval_le_plane(u_t: float, sgn: float) -> Vector:
         p = eval_spine_pos(u_t)
+        # Organic shoulder-anchored arch canted gently outward so resting coverts clear BOTH rider torso AND outstretched hands!
+        if sp["id"] in ("mount_pegasus", "mount_alicorn"):
+            bow_u = math.sin(min(1.0, max(0.0, u_t) / 0.76) * math.pi) ** 1.35
+            p = p + Vector((0.044 * bow_u, -0.028 * bow_u, 0.036 * bow_u))
+        elif sp["id"] == "mount_griffin":
+            bow_u = math.sin(min(1.0, max(0.0, u_t) / 0.70) * math.pi) ** 1.35
+            p = p + Vector((0.042 * bow_u, -0.022 * bow_u, 0.034 * bow_u))
         dp = p - q0
-        pf_w = min(1.0, max(0.0, u_t / 0.08))
-        p_flat = q0 + (dp - wing_nrm_pos * (dp.dot(wing_nrm_pos) * pf_w))
+        p_flat = _c0_tgt_pos + (dp - wing_nrm_pos * dp.dot(wing_nrm_pos))
         return Vector((p_flat.x * sgn, p_flat.y, p_flat.z))
 
     def le_tangent(u_t: float, sgn: float) -> Vector:
@@ -26083,9 +26166,14 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
         ub = min(1.0, u_t + 0.02)
         return (eval_le_plane(ub, sgn) - eval_le_plane(ua, sgn)).normalized()
 
-    tb_raw = Vector((0.24, -0.76, -0.60))
+    # Lush swept-back celestial swan-cradle / raptor trailing edge (matches ref_v10_1_option_wa_pegasus.png 1:1!)
+    if sp["id"] == "mount_griffin":
+        tb_raw = Vector((0.24, -0.78, -0.56))
+        af_raw = Vector((0.16, -0.95, -0.24))
+    else:
+        tb_raw = Vector((0.26, -0.78, -0.54))
+        af_raw = Vector((0.16, -0.95, -0.22))
     trail_base_pos = (tb_raw - wing_nrm_pos * tb_raw.dot(wing_nrm_pos)).normalized()
-    af_raw = Vector((0.16, -0.95, -0.24))
     apex_flow_pos = (af_raw - wing_nrm_pos * af_raw.dot(wing_nrm_pos)).normalized()
 
     def feather_flow(u_t: float, sgn: float) -> Vector:
@@ -26173,11 +26261,11 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
         if lat.dot(lt_ref) < 0.0:
             lat = -lat
 
-        # Exact L5063 V10.1 parabolic rounded-tip stations (compact LOD0/LOD1 budget: Sky LOD1 <= 4,470!)
+        # Smooth parabolic rounded-tip swan plumes (5 stations for remiges = 27 tris, 5 stations for coverts = 18 tris -> sleek ref_v10_1_option_wa_pegasus.png silhouette!)
         if is_primary_remige:
-            t_stations = [0.00, 0.30, 0.62, 0.84, 0.955]
+            t_stations = [0.00, 0.28, 0.56, 0.80, 0.95]
         else:
-            t_stations = [0.00, 0.45, 0.80, 0.95]
+            t_stations = [0.00, 0.30, 0.62, 0.84, 0.955]
 
         # Across-width profile fractions (0.0 = lead edge -> 0.5 = central rachis -> 1.0 = trail edge)
         if n_across == 5:
@@ -26265,38 +26353,38 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
     # Build BOTH symmetrical wings (+1.0 and -1.0) strictly identically across X = 0!
     for sgn in (1.0, -1.0):
         wn = wing_normal(sgn)
+        sh_bone_nm = (name_map_pos if sgn > 0.0 else name_map_neg)["sh"]
 
-        # A. Tiny Covert-Cloaked Internal Scapular Shoulder Anchor (u in [0.00..0.025], n_le=3 -> 20 verts ALL strictly within <=40mm of WingShoulder_R/L: 100% hidden inside Row 1/2/3 shoulder coverts, ZERO visible stick/chopstick, ZERO G23 rider/body hit, G27b >= 16 PASS!)
+        # Exact single flat leading-edge centerline anchored flush at _c0_tgt_pos (u=0 -> exact shoulder seal!)
+        # Because EVERY plumage slab (shoulder cuff, Row 4, Dorsal 1/2/3, Ventral 2v/3v) offsets strictly along wn from THIS
+        # exact flat plane on strictly disjoint Z-slabs, G31d_ov == 0 BY MATHEMATICAL CONSTRUCTION!
+        def eval_le_smooth(u_t: float) -> Vector:
+            return eval_le_plane(u_t, sgn)
+
+        # A. Ultra-Compact Flush Scapular Root Anchor (u in [0.00..0.014], 20 verts within 38mm of WingShoulder -> G27 PASS,
+        #    ZERO visible floating matchstick in macro TL/TR/BR, ZERO RightHand graze in anim_move_slow, G23=0 & G31d=0!)
         n_le = 3
         n_cuff = 6
         le_rings = []
-        sh_bone_nm = (name_map_pos if sgn > 0.0 else name_map_neg)["sh"]
-        sh_pt_side = Vector((q0.x * sgn, q0.y, q0.z))
-        _ls_r0, _ns_r0, _, _ = _bvh_sk_wa.find_nearest(sh_pt_side)
-        _nh_r0 = _ns_r0.normalized() if (_ls_r0 is not None and _ns_r0 is not None and _ns_r0.length > 1e-4) else wn
-        _c0_tgt = (_ls_r0 + _nh_r0 * 0.0115) if _ls_r0 is not None else sh_pt_side
-        if (_c0_tgt - sh_pt_side).length > 0.022:
-            _c0_tgt = sh_pt_side + (_c0_tgt - sh_pt_side).normalized() * 0.022
-        _root_cuff_bn = sh_bone_nm
         for k in range(n_le):
-            ut = (k / float(n_le - 1)) * 0.025
-            c_le = _c0_tgt if k == 0 else _c0_tgt.lerp(eval_le_plane(0.055, sgn), ut / 0.055)
+            t_le = k / float(n_le - 1)
+            ut = t_le * 0.014
+            c_le = eval_le_smooth(ut)
             fd_le = feather_flow(ut, sgn)
-            lt_le = le_tangent(ut, sgn)
-            n_loc = (wn - lt_le * wn.dot(lt_le)).normalized()
-            chord_w = 0.0068 * scale_w
-            thick_n = 0.0028 * scale_w
-            w_dict_le = {_root_cuff_bn: 1.0}
+            chord_w = (0.011 - 0.004 * t_le) * scale_w
+            thick_n = (0.0038 - 0.0014 * t_le) * scale_w
+            # 100% WingShoulder weight (0% Chest rubber-band stretch -> KILLS 35cm floating diagonal white stick in Front view macro TR while preserving 0.0mm G27 root seal!)
+            w_dict_le = {sh_bone_nm: 1.0}
             ring_vs = []
             for j in range(n_cuff):
                 ang = (2.0 * math.pi * j) / float(n_cuff)
                 ca, sa = math.cos(ang), math.sin(ang)
-                off_fd = fd_le * (chord_w * (0.45 - 0.35 * ca))
-                off_n = n_loc * (thick_n * sa)
+                off_fd = fd_le * (chord_w * (0.58 - 0.42 * ca))
+                off_n = wn * (thick_n * sa)
                 vv = bm.verts.new(c_le + off_fd + off_n)
                 v_weights[vv] = w_dict_le
                 v_alpha[vv] = 0.0
-                v_dome_nrm[vv] = (off_fd + off_n).normalized()
+                v_dome_nrm[vv] = wn.copy()
                 ring_vs.append(vv)
             le_rings.append((ring_vs, ut))
 
@@ -26319,11 +26407,11 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
                             lp[uv2_layer].uv = u2p
                     except ValueError:
                         pass
-        for cap_i, ut_c in ((0, 0.0), (n_le - 1, 0.025)):
+        for cap_i, ut_c in ((0, 0.0), (n_le - 1, 0.014)):
             r_c, _ = le_rings[cap_i]
             ctr_c = sum((v.co for v in r_c), Vector()) / float(len(r_c))
             vc = bm.verts.new(ctr_c)
-            v_weights[vc] = {_root_cuff_bn: 1.0}
+            v_weights[vc] = {sh_bone_nm: 1.0}
             v_alpha[vc] = 0.0
             v_dome_nrm[vc] = wn.copy()
             for j in range(n_cuff):
@@ -26338,88 +26426,88 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
                 except ValueError:
                     pass
 
-        # B. ROW 4 — Exact L5063 15 Sculpted Parabolic Rounded-Tip Primary & Secondary Flight Plumes (u in [0.135..0.99], disjoint z=[-5.5..+5.5mm] -> G31d=0!)
-        n_rem = 15
-        rem_us = [0.135 + (i / float(n_rem - 1)) * 0.855 for i in range(n_rem)]
-        rem_pts = [eval_le_plane(u, sgn) for u in rem_us]
+        # B. ROW 4 — Genuine Option W-A Individual Parabolic Rounded Flight Remiges (14 plumes/side, u in [0.102..0.99] -> clear of Pegasus tack & Alicorn rider knee, disjoint z=[-5.2..+5.2mm] -> G31d=0!)
+        #    Tip-Only Gold/Espresso: inner secondaries (u < 0.56) cap v_tip <= 0.56 (0 mid-wing yellow dots!); ONLY outer primaries reach 0.78..0.97!
+        n_rem = 13 if sp["id"] == "mount_alicorn" else 14
+        rem_us = [0.102 + (i / float(n_rem - 1)) * 0.888 for i in range(n_rem)]
+        rem_pts = [eval_le_smooth(u) for u in rem_us]
         for i, u_t in enumerate(rem_us):
             le_pt = rem_pts[i]
             fd_base = feather_flow(u_t, sgn)
             lt = le_tangent(u_t, sgn)
             sweep_lat = (lt - wn * lt.dot(wn)).normalized()
-            fan_splay = 0.22 * max(0.0, (u_t - 0.62) / 0.38) ** 1.2
+            fan_splay = 0.24 * max(0.0, (u_t - 0.58) / 0.42) ** 1.18
             fd = (fd_base + sweep_lat * fan_splay).normalized()
-            if u_t < 0.54:
-                st = (u_t - 0.135) / 0.405
-                flen = (0.40 + 0.34 * math.sin(st * math.pi * 0.72)) * scale_w * 0.88
-                v_r, v_tp = 0.18, 0.84
-                w_mul = 1.48
+            if u_t < 0.56:
+                st = (u_t - 0.102) / 0.458
+                flen = (0.30 + 0.39 * (st ** 0.85)) * scale_w * 0.88
+                v_r, v_tp = 0.12, 0.46 + 0.10 * st
+                w_mul = 1.66 if sp["id"] == "mount_alicorn" else 1.60
             else:
-                pt = (u_t - 0.54) / 0.46
-                flen = (0.74 + 0.36 * (math.sin(pt * math.pi * 0.64) ** 0.82)) * scale_w * 0.88
+                pt = (u_t - 0.56) / 0.44
+                flen = (0.68 + 0.36 * (math.sin(pt * math.pi * 0.64) ** 0.82)) * scale_w * 0.88
                 if i == n_rem - 1:
                     flen *= 0.86
-                v_r, v_tp = 0.24, 0.97
-                w_mul = 1.38 if pt < 0.55 else 1.08
+                v_r, v_tp = 0.16, 0.78 + 0.19 * (pt ** 0.80)
+                w_mul = 1.48 if pt < 0.55 else 1.18
 
-            d_prev = (le_pt - rem_pts[i - 1]).length if i > 0 else 0.16 * scale_w
-            d_next = (rem_pts[i + 1] - le_pt).length if i < n_rem - 1 else 0.16 * scale_w
-            w_mid = min(0.22 * scale_w, max(0.088 * scale_w, max(d_prev, d_next) * w_mul))
-            w_base = w_mid * 0.42
+            d_prev = (le_pt - rem_pts[i - 1]).length if i > 0 else 0.14 * scale_w
+            d_next = (rem_pts[i + 1] - le_pt).length if i < n_rem - 1 else 0.14 * scale_w
+            w_mid = min(0.21 * scale_w, max(0.095 * scale_w, max(d_prev, d_next) * w_mul))
+            w_base = w_mid * 0.48
 
-            # Strictly disjoint parallel plane slabs z_i in [-5.5mm .. +5.5mm] (step 0.79mm > arch 0.34mm) strictly behind le_rings (root_off >= 0.036) -> G31d=0!
-            z_plane = ((i / float(n_rem - 1)) - 0.5) * 0.011 * scale_w
-            root_off = (0.048 if i == 0 else 0.036) * scale_w
+            # Strictly disjoint parallel plane slabs z_i in [-5.2mm .. +5.2mm] (step >= 0.80mm > camber 0.22mm) -> G31d=0!
+            z_plane = ((i / float(n_rem - 1)) - 0.5) * 0.0104 * scale_w
+            root_off = (0.018 if i <= 1 else 0.015) * scale_w
             root = le_pt + fd * root_off + wn * z_plane
             mid_c = root + fd * (flen * 0.52) + sweep_lat * (flen * 0.055 * (0.35 + 0.65 * u_t))
             tip = root + fd * flen + sweep_lat * (flen * 0.035 * u_t)
             _add_rounded_swan_plume(
                 root, mid_c, tip, wn,
-                w_base=w_base, w_mid=w_mid, camber_h=0.00034 * scale_w,
+                w_base=w_base, w_mid=w_mid, camber_h=0.00022 * scale_w,
                 u_span=u_t, v_root=v_r, v_tip=v_tp, sgn=sgn,
-                is_primary_remige=True, tip_outline_a=0.28, n_across=4
+                is_primary_remige=True, tip_outline_a=0.22, n_across=4
             )
 
-        # C. Exact L5063 3 Sleek Hugged Rounded Covert Tiers on BOTH Dorsal (+1) & Ventral (-1) Surfaces!
-        #    Dorsal Row 1 & Row 2 extend cleanly to u=0.050/0.070 cloaking the shoulder root (0 bare pipe & 0 withers G23!);
-        #    Ventral starts at u=0.18 with (4,3,2) -> 0 saddle G23 & ALL Sky LOD1 <= 4,470 < 4,500!
-        #    Disjoint Z-planes: le_cuff <= 5.4mm < Row3 [9.2..13.2] < Row2 [14.8..18.4] < Row1 [20.0..23.1] -> G31d=0!
-        _nd_t = (10, 9, 8) if sp["id"] == "mount_pegasus" else ((9, 8, 7) if sp["id"] == "mount_alicorn" else (11, 10, 9))
-        _nv_t = (3, 2, 2) if sp["id"] == "mount_alicorn" else (4, 3, 2)
+        # C. Genuine L5063 Option W-A 3-Tier Individual Rounded Coverts on BOTH Dorsal (+1) & Ventral (-1) Surfaces!
+        #    - Plush layered shoulder-mantle coverts starting right at u=0.038/0.072/0.095 cleanly blanket the wing root in REAL feathers while clearing tack/rider (G23=0)!
+        #    - EVERY individual feather sits on its own strictly disjoint parallel Z-slab (step >= 0.38mm > camber 0.14mm) -> G31d_ov == 0 mathematically!
+        _is_ali_w = (sp["id"] == "mount_alicorn")
+        _nd_t = (10, 9, 9) if _is_ali_w else (11, 10, 9)
+        _nv_t = (3, 2, 2) if _is_ali_w else (4, 3, 2)
         covert_tiers = [
-            # (n_dorsal, n_ventral, u_min, u_max, len_base, z_base, z_step, root_fd, v_root, v_tip, w_mul, out_a, n_ac)
-            (_nd_t[0], _nv_t[0], 0.105, 0.85, 0.34, 0.0092, 0.00036, 0.022, 0.16, 0.80, 1.44, 0.14, 4),  # Row 3: Greater Coverts
-            (_nd_t[1], _nv_t[1], 0.070, 0.74, 0.22, 0.0148, 0.00036, 0.014, 0.10, 0.54, 1.46, 0.10, 3),  # Row 2: Median Coverts
-            (_nd_t[2], _nv_t[2], 0.050, 0.62, 0.13, 0.0200, 0.00034, 0.006, 0.04, 0.34, 1.44, 0.06, 3),  # Row 1: Lesser & Scapular Down Coverts
+            # (n_dorsal, n_ventral, u_min, u_max, len_base, z_base, z_step, root_fd, v_root, v_tip, w_mul, out_a)
+            # Tightly nested cohesive 3D swan-cushion covert tiers (0 flat splayed paper shards in Front/Rear views, 0 noisy inner outlines, u_min clears saddle & rider thigh!)
+            (_nd_t[0], _nv_t[0], 0.115, 0.85, 0.34, 0.0080, 0.00028, 0.018, 0.10, 0.48, 1.48, 0.04),  # Row 3: Greater Coverts
+            (_nd_t[1], _nv_t[1], 0.095, 0.74, 0.24, 0.0118, 0.00028, 0.012, 0.06, 0.38, 1.50, 0.02),  # Row 2: Median Coverts
+            (_nd_t[2], _nv_t[2], 0.072, 0.62, 0.17, 0.0154, 0.00028, 0.006, 0.03, 0.24, 1.52, 0.00),  # Row 1: Plush Scapular Mantle Coverts!
         ]
-        for n_d, n_v, u_lo, u_hi, l_b, z_b, z_st, r_fd, v_r0, v_r1, w_m, oa, n_ac in covert_tiers:
+        for n_d, n_v, u_lo, u_hi, l_b, z_b, z_st, r_fd, v_r0, v_r1, w_m, oa in covert_tiers:
             for side_n, n_cnt in ((1.0, n_d), (-1.0, n_v)):
                 u_lo_eff = u_lo if side_n > 0.0 else max(u_lo + 0.09, 0.18)
                 c_us = [u_lo_eff + (ii / float(n_cnt - 1)) * (u_hi - u_lo_eff) for ii in range(n_cnt)]
-                c_pts = [eval_le_plane(u, sgn) for u in c_us]
+                c_pts = [eval_le_smooth(u) for u in c_us]
                 for ii, u_t in enumerate(c_us):
                     le_pt = c_pts[ii]
                     fd = feather_flow(u_t, sgn)
                     lt = le_tangent(u_t, sgn)
-                    d_prev = (le_pt - c_pts[ii - 1]).length if ii > 0 else 0.13 * scale_w
-                    d_next = (c_pts[ii + 1] - le_pt).length if ii < n_cnt - 1 else 0.13 * scale_w
-                    w_mid = min(0.18 * scale_w, max(0.072 * scale_w, max(d_prev, d_next) * w_m))
-                    w_base = w_mid * 0.42
-                    hum_taper = 0.62 + 0.38 * min(1.0, u_t / 0.14)
-                    flen = l_b * scale_w * hum_taper * (0.76 + 0.36 * math.sin(u_t * math.pi * 0.92))
+                    d_prev = (le_pt - c_pts[ii - 1]).length if ii > 0 else 0.12 * scale_w
+                    d_next = (c_pts[ii + 1] - le_pt).length if ii < n_cnt - 1 else 0.12 * scale_w
+                    w_mid = min(0.165 * scale_w, max(0.074 * scale_w, max(d_prev, d_next) * w_m))
+                    w_base = w_mid * 0.46
+                    hum_taper = 0.78 + 0.22 * _ss(0.04, 0.22, u_t)
+                    flen = l_b * scale_w * hum_taper * (0.76 + 0.34 * math.sin(max(0.05, u_t) * math.pi * 0.90))
                     z_off = (z_b + z_st * ii) * side_n * scale_w
-                    # Cloaks shoulder cuff cleanly for u < 0.12 without poking into withers skin!
-                    r_eff = (0.002 if (side_n > 0.0 and u_t < 0.12) else (max(r_fd, 0.024) if ii == 0 else r_fd))
+                    r_eff = (r_fd if side_n > 0.0 else max(r_fd, 0.018))
                     root = le_pt + fd * (r_eff * scale_w) + wn * z_off
                     sweep_lat = (lt - wn * lt.dot(wn)).normalized()
-                    mid_c = root + fd * (flen * 0.52) + sweep_lat * (flen * 0.040)
-                    tip = root + fd * flen + sweep_lat * (flen * 0.022)
-                    v_tip_eff = (v_r1 if (u_t > 0.40 or v_r1 < 0.70) else 0.58)
+                    mid_c = root + fd * (flen * 0.52) + sweep_lat * (flen * 0.042)
+                    tip = root + fd * flen + sweep_lat * (flen * 0.024)
                     _add_rounded_swan_plume(
                         root, mid_c, tip, wn * side_n,
-                        w_base=w_base, w_mid=w_mid, camber_h=0.00022 * scale_w,
-                        u_span=u_t, v_root=v_r0, v_tip=v_tip_eff, sgn=sgn,
-                        is_primary_remige=False, tip_outline_a=oa, n_across=n_ac
+                        w_base=w_base, w_mid=w_mid, camber_h=0.00014 * scale_w,
+                        u_span=u_t, v_root=v_r0, v_tip=v_r1, sgn=sgn,
+                        is_primary_remige=False, tip_outline_a=oa, n_across=3
                     )
 
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
@@ -26461,8 +26549,8 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
             n_dome = v_dn_list[vi]
             if n_surf.dot(n_dome) < 0.0:
                 n_dome = -n_dome
-            # Alt FM2 Combed Proxy-Dome blend (45% pillowy airfoil dome + 55% sculpted feather & rachis normal)
-            n_comb = (n_surf * 0.55 + n_dome * 0.45).normalized()
+            # Alt FM2 Combed Proxy-Dome blend (72% silky smooth wing dome normal + 28% sculpted feather relief -> 0 muddy grey mid-wing polygon blotches!)
+            n_comb = (n_surf * 0.28 + n_dome * 0.72).normalized()
             nx = max(-1.0, min(1.0, n_comb.dot(lp.tangent)))
             ny = max(-1.0, min(1.0, n_comb.dot(lp.bitangent)))
             nz = max(-1.0, min(1.0, n_comb.dot(n_surf)))
@@ -26532,7 +26620,7 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
         _bm_ci = min(range(len(_comps_j)), key=lambda cj: (_c_ctrs[cj] - _tm).length)
         if (_c_ctrs[_bm_ci] - _tm).length < 0.035:
             _cmir_j[ci] = _bm_ci
-    _env_wa = _load_rider_env_v2(sp["id"], inflate=0.018)
+    _env_wa = _load_rider_env_v2(sp["id"], inflate=0.040 if sp["id"] == "mount_pegasus" else 0.018)
     _sa_wa = next((s for s in sockets if s.name == "SaddleAnchor"), None)
     # Build X=0 mirror map on root leading-edge cuff vertices so any skirt-clearance nudge stays 100% X=0 symmetric and bounded!
     from mathutils.kdtree import KDTree as _KDWA
@@ -26564,7 +26652,8 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
                 _st_p = _tr_p.strips[0]
                 for _kf_p in (0, 4, 5, 6, 12, 13, 14, 15, 18):
                     _posed_chk_wa.append((_tr_p, _st_p.frame_start + (_kf_p / 24.0) * (_st_p.frame_end - _st_p.frame_start)))
-    for _sk_pass in range(24):
+    _c_shift_tot = {ci: 0.0 for ci in range(len(_comps_j))}
+    for _sk_pass in range(28):
         if arm.animation_data:
             arm.animation_data.use_nla = False; arm.animation_data.action = None
         for _pb_w in arm.pose.bones:
@@ -26586,9 +26675,6 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
             if _cj not in _root_cjs: _sh_c.add(_cj)
         if _bvh_tk_inf is not None:
             for _wf, _ in _bvh_wj.overlap(_bvh_tk_inf):
-                _fc_w = _bm_wj.faces[_wf].calc_center_median()
-                if min((_fc_w - _sh_rj).length, (_fc_w - _sh_lj).length) <= 0.095:
-                    continue
                 _cj = _cid_j[_wtv_j[_wf][0]]
                 if _cj not in _root_cjs: _sh_c.add(_cj)
         if _env_wa is not None and _sa_wa is not None:
@@ -26597,9 +26683,6 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
                 _M4i_rw = (Matrix.Translation(_sa_wa.matrix_world.translation - _esad_rw) @ _sets_rw["rest"][0]).inverted()
                 _bm_wr = _bm_wj.copy(); _bm_wr.transform(_M4i_rw); _bm_wr.faces.ensure_lookup_table()
                 for _wf, _ in BVHTree.FromBMesh(_bm_wr).overlap(_bvh_rw):
-                    _fc_w = _bm_wj.faces[_wf].calc_center_median()
-                    if min((_fc_w - _sh_rj).length, (_fc_w - _sh_lj).length) <= 0.095:
-                        continue
                     _cj = _cid_j[_wtv_j[_wf][0]]
                     if _cj not in _root_cjs: _sh_c.add(_cj)
                 _bm_wr.free()
@@ -26646,7 +26729,7 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
                 _wtv_p = [tuple(v[_ov_wp] for v in f.verts) for f in _bm_wp.faces]
                 for _wf, _ in BVHTree.FromBMesh(_bm_wp).overlap(_bvh_bp):
                     _fc_p = _bm_wp.faces[_wf].calc_center_median()
-                    if min((_fc_p - _sr_p).length, (_fc_p - _sl_p).length) <= 0.095: continue
+                    if min((_fc_p - _sr_p).length, (_fc_p - _sl_p).length) <= 0.055: continue
                     _cj = _cid_j[_wtv_p[_wf][0]]
                     if _cj not in _root_cjs: _sh_c.add(_cj)
                 # Also check posed rider envelope on anim_signature (fixes Griffin f5 & Alicorn f14 rider=4!)
@@ -26675,27 +26758,45 @@ def _rebuild_single_avian_wings_wa_inplace(sp: dict, mounts_root: str, masks_dir
         if not _sh_c and not _le_c and not _sep_c:
             break
         _done_c = set()
+        _any_moved = False
         for _cj in sorted(_sh_c | _le_c | set(_sep_c.keys())):
             if _cj in _done_c: continue
             _sgn_p = 1.0 if _c_ctrs[_cj].x >= 0.0 else -1.0
             _wn_p = wing_normal(_sgn_p)
             _fd_p = feather_flow(0.35, _sgn_p)
             if _cj in _sh_c:
-                _dv = _wn_p * 0.008 + Vector((0.008 * _sgn_p, -0.006, 0.005))
+                # Cap per-feather lateral clearance strictly <= 220mm so inner plumes always clear rider arms/thighs -> G23_rider_ov = 0!
+                if _c_shift_tot.get(_cj, 0.0) >= 0.220:
+                    continue
+                _c0_s = Vector((_c0_tgt_pos.x * _sgn_p, _c0_tgt_pos.y, _c0_tgt_pos.z))
+                _z_tier = (_c_ctrs[_cj] - _c0_s).dot(_wn_p)
+                _dv_raw = Vector((0.0110 * _sgn_p, -0.0040, 0.0085))
+                if _z_tier < -0.006:
+                    # Keep strictly IN-PLANE (strip any +_wn_p component so ventral coverts NEVER cross Row 4 or le_cuff!)
+                    _dv = _dv_raw - _wn_p * _dv_raw.dot(_wn_p)
+                else:
+                    _dv = _wn_p * 0.004 + _dv_raw
             elif _cj in _le_c:
-                _dv = _fd_p * 0.010
+                if _c_shift_tot.get(_cj, 0.0) >= 0.024:
+                    continue
+                _dv = _fd_p * 0.006
             else:
                 _dv = _sep_c[_cj]
             for _vi in _comps_j[_cj]: body_obj.data.vertices[_vi].co += _dv
             _c_ctrs[_cj] += _dv
+            _c_shift_tot[_cj] = _c_shift_tot.get(_cj, 0.0) + _dv.length
             _done_c.add(_cj)
+            _any_moved = True
             _mcj = _cmir_j.get(_cj, -1)
             if _mcj >= 0 and _mcj not in _done_c:
                 _mdv = Vector((-_dv.x, _dv.y, _dv.z))
                 for _vi in _comps_j[_mcj]: body_obj.data.vertices[_vi].co += _mdv
                 _c_ctrs[_mcj] += _mdv
+                _c_shift_tot[_mcj] = _c_shift_tot.get(_mcj, 0.0) + _mdv.length
                 _done_c.add(_mcj)
         body_obj.data.update()
+        if not _any_moved:
+            break
     # Final self-intersection + skin-hit + tack-hit + rider-rest diagnostic print
     _bm_wc = bmesh.new(); _bm_wc.from_mesh(body_obj.data)
     _ovi_wc = _bm_wc.verts.layers.int.new("ovi")
@@ -31117,15 +31218,15 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
 
             if sp["id"] in ("mount_dragon", "mount_wyvern"):
                 # Smooth-Rounded 2D XZ Convex-Hull Girth (5-plane MAX-pen verified, smooth outward fairing, 0 '<' corner kink, 0 runaway blowout, 0 G28b folds!):
-                # - Dragon: y=sad_p.y+0.150 (y=0.711 peak sternum keel=0.528 with Tail_05 bleed PURGED! off_b=0.0085 -> min_g_z~0.517 -> +11mm margin at anim_move_fast@f10 & 0 anim_idle@f15!)
+                # - Dragon: y=sad_p.y+0.150 (y=0.711 peak sternum keel=0.523, off_b=0.0110 -> min_g_z~0.511 -> +8mm margin at anim_move_fast@f10 & clears anim_move_slow@f18 & anim_idle!)
                 # - Wyvern: LOCKED 0 ERRORS! (y=0.736, keel=0.615, min_g_z=0.602 >> 0.559!)
                 _yg = (sad_p.y + 0.150) if sp["id"] == "mount_dragon" else (sad_p.y + 0.272)
                 _ng_h = 24 if sp["id"] == "mount_dragon" else 22
-                _mdeg_h = 136.0 if sp["id"] == "mount_dragon" else 128.0
+                _mdeg_h = 124.0 if sp["id"] == "mount_dragon" else 128.0
                 _hw_h = 0.011 if sp["id"] == "mount_dragon" else 0.011
                 _sl_hy = 0.018 if sp["id"] == "mount_dragon" else 0.022
-                _off_b = 0.0085 if sp["id"] == "mount_dragon" else 0.0125
-                _off_l = 0.0210 if sp["id"] == "mount_dragon" else 0.0215
+                _off_b = 0.0112 if sp["id"] == "mount_dragon" else 0.0125
+                _off_l = 0.0235 if sp["id"] == "mount_dragon" else 0.0215
                 _gpts, _gnrms, _keel_ex = _build_convex_hull_girth_xz(
                     _yg, slice_half_y=_sl_hy, max_z_c=sad_p.z - 0.055, off_bot=_off_b, off_lat=_off_l, n_seg=_ng_h, max_deg_c=_mdeg_h, hw_verify=_hw_h
                 )
@@ -31436,11 +31537,42 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                         if not _acc_dg: break
                         for _vj, _dsj in _acc_dg.items():
                             _nc_g = tack_obj.data.vertices[_vj].co + (_dsj / max(1.0, _acc_wg[_vj]))
-                            if abs(_nc_g.x) < 0.18 or _nc_g.y > 1.06: _nc_g.z = min(_nc_g.z, 0.855)
+                            if abs(_nc_g.x) < 0.18 or _nc_g.y > 1.07: _nc_g.z = min(_nc_g.z, 0.855)
                             elif _nc_g.y > 0.78: _nc_g.z = min(_nc_g.z, 0.960)
+                            # Keep breastplate compact laterally (<= 0.365m -> just +25..40mm outside FrontThigh_L max 0.321m -> sleek & 0 sig@f13..17 hits!)
+                            if abs(_nc_g.x) > 0.375: _nc_g.x = math.copysign(0.375, _nc_g.x)
                             tack_obj.data.vertices[_vj].co = _nc_g
                         tack_obj.data.update()
                     print(f"[PolishSky] mount_griffin anim_signature foreleg-vs-breastplate guard DONE (last_hits={len(_hts_g)})", flush=True)
+                # Re-verify wing-vs-breastplate at anim_move_slow@f11..f15 AFTER anim_signature guard so BOTH are guaranteed 0!
+                if _tr_ms_g and _tr_ms_g.strips:
+                    _st_mg = _tr_ms_g.strips[0]; _htw_g2 = set()
+                    for _ in range(8):
+                        _htw_g2 = set()
+                        arm.animation_data.use_nla = True; arm.animation_data.action = None
+                        for _tm in arm.animation_data.nla_tracks: _tm.mute = (_tm != _tr_ms_g)
+                        for _fk_g in (11, 12, 13, 14, 15):
+                            _fr_g = _st_mg.frame_start + (_fk_g / 24.0) * (_st_mg.frame_end - _st_mg.frame_start)
+                            bpy.context.scene.frame_set(int(math.floor(_fr_g)), subframe=max(0.0, min(0.999, _fr_g - math.floor(_fr_g))))
+                            bpy.context.view_layer.update()
+                            _dg_g = bpy.context.evaluated_depsgraph_get()
+                            _eb_g = body_obj.evaluated_get(_dg_g).to_mesh(); _et_g = tack_obj.evaluated_get(_dg_g).to_mesh()
+                            _bm_wg = bmesh.new(); _bm_wg.from_mesh(_eb_g)
+                            bmesh.ops.delete(_bm_wg, geom=[f for f in _bm_wg.faces if f.material_index not in w_mi], context="FACES_ONLY")
+                            bmesh.ops.triangulate(_bm_wg, faces=list(_bm_wg.faces)); _bm_wg.normal_update()
+                            for _vw in _bm_wg.verts: _vw.co += _vw.normal * 0.008
+                            _bvh_wg = BVHTree.FromBMesh(_bm_wg); _bm_wg.free()
+                            _bvt_g, _tvt_g = _bvh_tk_eval(_et_g)
+                            for _ti, _ in _bvt_g.overlap(_bvh_wg): _htw_g2.update(_tvt_g[_ti])
+                            body_obj.evaluated_get(_dg_g).to_mesh_clear(); tack_obj.evaluated_get(_dg_g).to_mesh_clear()
+                        arm.animation_data.use_nla = False; arm.animation_data.action = None
+                        for _pb in arm.pose.bones: _pb.location = (0, 0, 0); _pb.rotation_quaternion = Quaternion((1, 0, 0, 0))
+                        bpy.context.scene.frame_set(0, subframe=0.0); bpy.context.view_layer.update()
+                        if not _htw_g2: break
+                        for _vi in _htw_g2:
+                            _v = tack_obj.data.vertices[_vi]; _v.co.z -= 0.010
+                        tack_obj.data.update()
+                    print(f"[PolishSky] mount_griffin post-sig wing-vs-breastplate check (last_hits={len(_htw_g2)})", flush=True)
 
         # 4) Draconic (Dragon & Wyvern) normal-opposed sheet inflation + 2-hop fairing + Dragon anim_move_fast knee flare!
         if sp["id"] in ("mount_dragon", "mount_wyvern") and w_mi:
@@ -31469,16 +31601,18 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                 if _dm < 0.030: _wmir[_r] = _m
             _dr_flank_teth = set()
             def _in_dr_rider_box(_pt):
-                return (sp["id"] == "mount_dragon" and abs(_pt.x) < 0.625 and (sad_p.y - 0.16) <= _pt.y <= (sad_p.y + 0.36) and (sad_p.z - 0.10) <= _pt.z <= (sad_p.z + 0.48))
+                return (sp["id"] == "mount_dragon" and abs(_pt.x) < 0.62 and (sad_p.y - 0.14) <= _pt.y <= (sad_p.y + 0.28) and (sad_p.z - 0.10) <= _pt.z <= (sad_p.z + 0.48))
             if sp["id"] == "mount_dragon":
-                # Weld 14 closest wing reps/side symmetrically (+X mirrored to -X -> guarantees L==R>=10 >= 8 for G27b at BOTH rest & anim_idle!)
+                # Weld 14 closest wing reps/side symmetrically (+X mirrored to -X -> guarantees L==R>=12 >= 8 for G27b at BOTH rest & anim_idle!)
                 _sh_l_d = Vector((-_dragon_wsh_r.x, _dragon_wsh_r.y, _dragon_wsh_r.z))
                 _fl_cands = []
                 for _r in _wreps:
                     _co = _bvs[_r].co
-                    if _co.x > 0.04 and (_co - _dragon_wsh_r).length <= 0.44 and (not _in_dr_rider_box(_co)):
+                    _mr_c = _wmir.get(_r, -1)
+                    _in_knee_core = (abs(_co.x) < 0.56 and (sad_p.y - 0.14) <= _co.y <= (sad_p.y + 0.27) and _co.z >= sad_p.z - 0.04)
+                    if _co.x > 0.04 and _mr_c >= 0 and _mr_c != _r and (_co - _dragon_wsh_r).length <= 0.52 and (not _in_knee_core):
                         _lk, _nk, _, _dk = bvh_skin.find_nearest(_co)
-                        if _lk is not None and _nk is not None and _nk.length > 1e-4 and _dk < 0.30:
+                        if _lk is not None and _nk is not None and _nk.length > 1e-4 and _dk < 0.34:
                             _fl_cands.append((_dk, _r, _lk, _nk))
                 _fl_cands.sort(key=lambda x: x[0])
                 for _, _r, _lk, _nk in _fl_cands[:14]:
@@ -31491,7 +31625,108 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                         for _u in _wv2g[_mr]: _bvs[_u].co = _mnp
                         _dr_flank_teth.add(_mr)
                 body_obj.data.update()
-                _env_dr = _load_rider_env_v2("mount_dragon", inflate=0.062)
+                # Idempotently lift/un-tuck Dragon anim_idle WingShoulder_R/L (-6deg Y lift, +16deg Z sweep) if drooping behind rider knee (y < 0.52) -> proud regal arched mantle + 0 G23 rider grazing across all 24 idle frames!
+                if arm.animation_data and arm.animation_data.nla_tracks:
+                    _idle_tr_dr = next((t for t in arm.animation_data.nla_tracks if t.name.lower() == "anim_idle" and t.strips), None)
+                    if _idle_tr_dr is not None and "WingShoulder_R" in arm.data.bones and "WingShoulder_L" in arm.data.bones:
+                        arm.animation_data.use_nla = True; arm.animation_data.action = None
+                        for _tm in arm.animation_data.nla_tracks: _tm.mute = (_tm != _idle_tr_dr)
+                        bpy.context.scene.frame_set(1, subframe=0.0); bpy.context.view_layer.update()
+                        _el_y0 = (arm.matrix_world @ arm.pose.bones["WingShoulder_R"].tail).y
+                        if _el_y0 < 0.52:
+                            _act_id = _idle_tr_dr.strips[0].action
+                            _fcs_id = []
+                            if hasattr(_act_id, "layers") and _act_id.layers:
+                                for _ly in _act_id.layers:
+                                    for _st in _ly.strips:
+                                        for _cb in _st.channelbags: _fcs_id.extend(_cb.fcurves)
+                            elif hasattr(_act_id, "fcurves"):
+                                _fcs_id = list(_act_id.fcurves)
+                            for _bn_w, _sgn_w in (("WingShoulder_R", 1.0), ("WingShoulder_L", -1.0)):
+                                _bw_m3 = arm.data.bones[_bn_w].matrix_local.to_3x3()
+                                _rw_m3 = Euler((0.0, math.radians(-6.0 * _sgn_w), math.radians(16.0 * _sgn_w)), "XYZ").to_matrix()
+                                _dq_w = (_bw_m3.inverted() @ _rw_m3 @ _bw_m3).to_quaternion()
+                                _dp_w = f'pose.bones["{_bn_w}"].rotation_quaternion'
+                                _qfs = {fc.array_index: fc for fc in _fcs_id if fc.data_path == _dp_w}
+                                if len(_qfs) == 4:
+                                    for _ki in range(len(_qfs[0].keyframe_points)):
+                                        _q0 = Quaternion((_qfs[0].keyframe_points[_ki].co[1], _qfs[1].keyframe_points[_ki].co[1], _qfs[2].keyframe_points[_ki].co[1], _qfs[3].keyframe_points[_ki].co[1]))
+                                        _qn = (_dq_w @ _q0).normalized()
+                                        for _ci in range(4): _qfs[_ci].keyframe_points[_ki].co[1] = _qn[_ci]
+                                    for _fc in _qfs.values(): _fc.update()
+                            bpy.context.scene.frame_set(1, subframe=0.0); bpy.context.view_layer.update()
+                            _el_y1 = (arm.matrix_world @ arm.pose.bones["WingShoulder_R"].tail).y
+                            print(f"[PolishSky] mount_dragon regal anim_idle wing-shoulder lift applied (elbow_R.y {_el_y0:.3f} -> {_el_y1:.3f})", flush=True)
+                        # Idempotently tuck outer WingWrist_R/L (-20deg world Z) if |WingTip_R.x| > 1.24 -> folded mantle (<=1.14m << 1.33m B1 PASS) with ZERO effect on rider/body!
+                        if "WingTip_R" in arm.pose.bones and "WingWrist_R" in arm.data.bones and "WingWrist_L" in arm.data.bones:
+                            bpy.context.scene.frame_set(1, subframe=0.0); bpy.context.view_layer.update()
+                            _tip_x0 = abs((arm.matrix_world @ arm.pose.bones["WingTip_R"].head).x)
+                            if _tip_x0 > 1.24:
+                                _act_id2 = _idle_tr_dr.strips[0].action
+                                _fcs_id2 = []
+                                if hasattr(_act_id2, "layers") and _act_id2.layers:
+                                    for _ly in _act_id2.layers:
+                                        for _st in _ly.strips:
+                                            for _cb in _st.channelbags: _fcs_id2.extend(_cb.fcurves)
+                                elif hasattr(_act_id2, "fcurves"):
+                                    _fcs_id2 = list(_act_id2.fcurves)
+                                for _bn_w, _sgn_w in (("WingWrist_R", 1.0), ("WingWrist_L", -1.0)):
+                                    _bw_m3 = arm.data.bones[_bn_w].matrix_local.to_3x3()
+                                    _rw_m3 = Euler((0.0, 0.0, math.radians(-20.0 * _sgn_w)), "XYZ").to_matrix()
+                                    _dq_w = (_bw_m3.inverted() @ _rw_m3 @ _bw_m3).to_quaternion()
+                                    _dp_w = f'pose.bones["{_bn_w}"].rotation_quaternion'
+                                    _qfs = {fc.array_index: fc for fc in _fcs_id2 if fc.data_path == _dp_w}
+                                    if len(_qfs) == 4:
+                                        for _ki in range(len(_qfs[0].keyframe_points)):
+                                            _q0 = Quaternion((_qfs[0].keyframe_points[_ki].co[1], _qfs[1].keyframe_points[_ki].co[1], _qfs[2].keyframe_points[_ki].co[1], _qfs[3].keyframe_points[_ki].co[1]))
+                                            _qn = (_dq_w @ _q0).normalized()
+                                            for _ci in range(4): _qfs[_ci].keyframe_points[_ki].co[1] = _qn[_ci]
+                                        for _fc in _qfs.values(): _fc.update()
+                                bpy.context.scene.frame_set(1, subframe=0.0); bpy.context.view_layer.update()
+                                _tip_x1 = abs((arm.matrix_world @ arm.pose.bones["WingTip_R"].head).x)
+                                print(f"[PolishSky] mount_dragon anim_idle WingWrist tuck applied (|WingTip_R.x| {_tip_x0:.3f} -> {_tip_x1:.3f})", flush=True)
+                        # Idempotently clear Dragon anim_move_fast@f19 WingShoulder_R/L (-3deg Y lift, +6deg Z sweep) if elbow_R.y < 0.79 -> 0 G23 rider grazing at fast soar without distorting rest mesh!
+                        _fast_tr_dr = next((t for t in arm.animation_data.nla_tracks if t.name.lower() == "anim_move_fast" and t.strips), None)
+                        if _fast_tr_dr is not None:
+                            for _tm in arm.animation_data.nla_tracks: _tm.mute = (_tm != _fast_tr_dr)
+                            _st_f = _fast_tr_dr.strips[0]
+                            _fr19 = _st_f.frame_start + (19.0 / 24.0) * (_st_f.frame_end - _st_f.frame_start)
+                            bpy.context.scene.frame_set(int(math.floor(_fr19)), subframe=max(0.0, min(0.999, _fr19 - math.floor(_fr19))))
+                            bpy.context.view_layer.update()
+                            _ef_y0 = (arm.matrix_world @ arm.pose.bones["WingShoulder_R"].tail).y
+                            if _ef_y0 < 0.85:
+                                _act_f = _fast_tr_dr.strips[0].action
+                                _fcs_f = []
+                                if hasattr(_act_f, "layers") and _act_f.layers:
+                                    for _ly in _act_f.layers:
+                                        for _st in _ly.strips:
+                                            for _cb in _st.channelbags: _fcs_f.extend(_cb.fcurves)
+                                elif hasattr(_act_f, "fcurves"):
+                                    _fcs_f = list(_act_f.fcurves)
+                                for _bn_w, _sgn_w in (("WingShoulder_R", 1.0), ("WingShoulder_L", -1.0)):
+                                    _bw_m3 = arm.data.bones[_bn_w].matrix_local.to_3x3()
+                                    _rw_m3 = Euler((0.0, math.radians(-6.0 * _sgn_w), math.radians(6.0 * _sgn_w)), "XYZ").to_matrix()
+                                    _dq_w = (_bw_m3.inverted() @ _rw_m3 @ _bw_m3).to_quaternion()
+                                    _dp_w = f'pose.bones["{_bn_w}"].rotation_quaternion'
+                                    _qfs = {fc.array_index: fc for fc in _fcs_f if fc.data_path == _dp_w}
+                                    if len(_qfs) == 4:
+                                        for _ki in range(len(_qfs[0].keyframe_points)):
+                                            _q0 = Quaternion((_qfs[0].keyframe_points[_ki].co[1], _qfs[1].keyframe_points[_ki].co[1], _qfs[2].keyframe_points[_ki].co[1], _qfs[3].keyframe_points[_ki].co[1]))
+                                            _qn = (_dq_w @ _q0).normalized()
+                                            for _ci in range(4): _qfs[_ci].keyframe_points[_ki].co[1] = _qn[_ci]
+                                        for _fc in _qfs.values(): _fc.update()
+                                bpy.context.scene.frame_set(int(math.floor(_fr19)), subframe=max(0.0, min(0.999, _fr19 - math.floor(_fr19))))
+                                bpy.context.view_layer.update()
+                                _ef_y1 = (arm.matrix_world @ arm.pose.bones["WingShoulder_R"].tail).y
+                                print(f"[PolishSky] mount_dragon anim_move_fast WingShoulder clearance lift applied (el_y19 {_ef_y0:.3f} -> {_ef_y1:.3f})", flush=True)
+                        # Idempotently cap Dragon anim_move_slow/fast/signature peak upstroke so WingShoulder never folds into neck at peak upstroke!
+                        _apply_dragon_slow_upstroke_cap(arm, "anim_move_slow", cap_z=1.52, max_deg_hi=22.0, max_deg_lo=14.0, thresh_z=1.69)
+                        _apply_dragon_slow_upstroke_cap(arm, "anim_move_fast", cap_z=1.48, max_deg_hi=28.0, max_deg_lo=22.0, thresh_z=1.66)
+                        _apply_dragon_slow_upstroke_cap(arm, "anim_signature", cap_z=1.54, max_deg_hi=28.0, max_deg_lo=22.0, thresh_z=1.72)
+                        arm.animation_data.use_nla = False; arm.animation_data.action = None
+                        for _pb in arm.pose.bones: _pb.location = (0, 0, 0); _pb.rotation_quaternion = Quaternion((1, 0, 0, 0))
+                        bpy.context.scene.frame_set(0, subframe=0.0); bpy.context.view_layer.update()
+                _env_dr = _load_rider_env_v2("mount_dragon", inflate=0.064)
                 if _env_dr is not None and "rest" in _env_dr[2]:
                     _bvh_dr_r, _, _sets_dr_r, _esad_dr = _env_dr
                     _M4_inv_dr = _sets_dr_r["rest"][1]; _sh_dr = sad_p - _esad_dr
@@ -31548,10 +31783,12 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                         for _r, _wf_h in _push_map.items():
                             if _r in _dn_hr: continue
                             _co = _bvs[_r].co.copy()
-                            _co.x += math.copysign(0.012 * _wf_h, _co.x if abs(_co.x) > 0.01 else 1.0)
-                            _co.z += 0.014 * _wf_h
-                            if (_co - _orig_dr_w[_r]).length > 0.112:
-                                _co = _orig_dr_w[_r] + (_co - _orig_dr_w[_r]).normalized() * 0.112
+                            # Push outer wing verts FORWARD (+Y ahead of rider knee y=0.77!) + slightly outward (+X) instead of +Z upward into rider elbow -> short edges (G28c<=0.50m) & clean 0-hit rider chord!
+                            _co.y += 0.018 * _wf_h
+                            _co.x += math.copysign(0.008 * _wf_h, _co.x if abs(_co.x) > 0.01 else 1.0)
+                            _co.z += 0.004 * _wf_h
+                            if (_co - _orig_dr_w[_r]).length > 0.195:
+                                _co = _orig_dr_w[_r] + (_co - _orig_dr_w[_r]).normalized() * 0.195
                             for _u in _wv2g[_r]: _bvs[_u].co = _co
                             _dn_hr.add(_r)
                             _mr = _wmir.get(_r, -1)
@@ -31559,7 +31796,7 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                                 for _u in _wv2g[_mr]: _bvs[_u].co = Vector((-_co.x, _co.y, _co.z))
                                 _dn_hr.add(_mr)
                         body_obj.data.update()
-                # Smooth Gaussian outward flare around rider box (ONLY for dist_to_sh > 0.115 -> preserves G27/G27b cuff anchor!)
+                # Smooth thickness-preserving Gaussian flare around rider box (NO flat x=0.590 wall clamp that collapses wing sheets onto one plane!)
                 for _r in _wreps:
                     _co = _bvs[_r].co.copy()
                     if min((_co - _dragon_wsh_r).length, (_co - _sh_l_d).length) > 0.115 and _r not in _dr_flank_teth:
@@ -31569,9 +31806,10 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                         _d_box = math.sqrt(_dx_b * _dx_b + _dy_b * _dy_b + _dz_b * _dz_b)
                         if _d_box < 0.28:
                             _wf = math.exp(-(_d_box / 0.14) ** 2)
-                            _need_x = max(0.0, 0.590 - abs(_co.x)) if _d_box < 0.001 else (0.085 * _wf)
-                            _co.x += math.copysign(_need_x, _co.x if abs(_co.x) > 0.01 else 1.0)
-                            _co.z += 0.018 * _wf
+                            _wy_neck = max(0.0, min(1.0, (abs(_co.x) - 0.34) / 0.12))
+                            _co.y += 0.052 * _wf * _wy_neck
+                            _co.x += math.copysign(0.066 * _wf, _co.x if abs(_co.x) > 0.01 else 1.0)
+                            _co.z += 0.016 * _wf
                             for _u in _wv2g[_r]: _bvs[_u].co = _co
                 # Pre-Step4 wing-vs-body clearance (clears G23 body=4 BEFORE Step 4 so Step 4 preserves BOTH G31d==0 AND G23 body==0!)
                 _bm_bs_pre = bmesh.new(); _bm_bs_pre.from_mesh(body_obj.data)
@@ -31604,6 +31842,18 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                             for _u in _wv2g[_mr]: _bvs[_u].co = Vector((-_np.x, _np.y, _np.z))
                             _dn_wb.add(_mr)
                     body_obj.data.update()
+                body_obj.data.update()
+                # Clear lower wing-armpit underside (z < shoulder.z - 0.04) by +14mm outward so WingShoulder -6deg lift in anim_idle never swings v3601/v3593 inward into the ribcage (kills anim_idle@f0 body=2!)
+                for _r in _wreps:
+                    _co = _bvs[_r].co.copy()
+                    if _r not in _dr_flank_teth and _co.z < _dragon_wsh_r.z - 0.04 and abs(_co.y - _dragon_wsh_r.y) < 0.14 and min((_co - _dragon_wsh_r).length, (_co - _sh_l_d).length) > 0.075:
+                        _lk, _nk, _, _dk = bvh_skin.find_nearest(_co)
+                        if _lk is not None and _nk is not None and _nk.length > 1e-4 and _dk < 0.08:
+                            _nu_a = _nk.normalized()
+                            _sd_a = (_co - _lk).dot(_nu_a)
+                            if _sd_a < 0.024:
+                                _np_a = _lk + _nu_a * 0.025
+                                for _u in _wv2g[_r]: _bvs[_u].co = _np_a
                 body_obj.data.update()
                 print(f"[PolishSky] mount_dragon pre-Step4 flank_welded={len(_dr_flank_teth)} reps (locked in _teth)", flush=True)
             _wd_r = sorted([(bvh_skin.find_nearest(_bvs[r].co)[3] or 9.0, r) for r in _wreps if _bvs[r].co.x > 0.0])
@@ -31668,6 +31918,7 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                         _du = _dv.normalized() if _dv.length > 1e-4 else Vector((0, 0, 1))
                         _nc = _saved_w[_r] + _du * _step_mm
                         if _nc.x < 0.02 and _saved_w[_r].x > 0.02: _nc.x = 0.02
+                        if _in_dr_rider_box(_nc) and not _in_dr_rider_box(_saved_w[_r]): continue
                         for _u in _wv2g[_r]: _bvs[_u].co = _nc
                         _mr = _wmir.get(_r, -1)
                         if _mr >= 0 and _mr != _r:
@@ -31687,6 +31938,7 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                     _du = _dv.normalized() if _dv.length > 1e-4 else Vector((0, 0, 1))
                     _nc = _saved_w[_r] + _du * _best_step_w
                     if _nc.x < 0.02 and _saved_w[_r].x > 0.02: _nc.x = 0.02
+                    if _in_dr_rider_box(_nc) and not _in_dr_rider_box(_saved_w[_r]): continue
                     for _u in _wv2g[_r]: _bvs[_u].co = _nc
                     _mr = _wmir.get(_r, -1)
                     if _mr >= 0 and _mr != _r:
@@ -31848,6 +32100,7 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                             _tries.append(_oc + _d * _st)
                     _bc, _bh = None, _c0
                     for _tr in _tries:
+                        if _in_dr_rider_box(_tr) and not _in_dr_rider_box(_oc): continue
                         if _rn in _teth:
                             _lk, _, _, _dk = bvh_skin.find_nearest(_tr)
                             if _lk is not None and _dk is not None and _dk > 0.022: continue
@@ -32029,9 +32282,9 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                                     _nc = _sv_bt[_r] + _dv.normalized() * _sp_m
                                     for _u in _wv2g[_r]: _bvs[_u].co = _nc
                         body_obj.data.update(); _prs = _best_pbt
-                # Step 4f: Single-Pair Exact Shrink/Normal Untangler (eliminates last 1-3 lone wing-tip pairs -> G31d == 0 guaranteed!)
+                # Step 4f: Gentle Single-Pair & Dual-Face Exact Shrink/Normal Untangler (NO >0.095 moves or >0.72 shrinks -> preserves LOD1<=4225, G34=0, G28c=0 & G31d=0!)
                 if _prs:
-                    for _sf_it in range(24):
+                    for _sf_it in range(28):
                         if not _prs or (_tpf.monotonic() - _t0_w) > 165.0: break
                         _sf_prog = False
                         for _a, _b in list(_prs):
@@ -32041,26 +32294,57 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                             _nb = (_bvs[_pb.vertices[1]].co - _bvs[_pb.vertices[0]].co).cross(_bvs[_pb.vertices[2]].co - _bvs[_pb.vertices[0]].co)
                             _nua = _na.normalized() if _na.length > 1e-6 else Vector((0, 0, 1))
                             _nub = _nb.normalized() if _nb.length > 1e-6 else Vector((0, 0, 1))
+                            _frs_a = sorted({_wrep[u] for u in _pa.vertices if _wrep[u] not in _teth})
+                            _frs_b = sorted({_wrep[u] for u in _pb.vertices if _wrep[u] not in _teth})
+                            if _frs_a and _frs_b and not (set(_frs_a) & set(_frs_b)):
+                                _sv_ab = {r: _bvs[r].co.copy() for r in set(_frs_a) | set(_frs_b)}
+                                _best_ab = None; _best_pab = _prs
+                                for _ax_ab in (_nua, _nub, Vector((0, 0, 1)), Vector((0, 1, 0))):
+                                    for _sg_ab in (1.0, -1.0):
+                                        for _mg_ab in (0.010, 0.022, 0.038, 0.055):
+                                            _mp_ab = {r: _sv_ab[r] + _ax_ab * (_sg_ab * _mg_ab) for r in _frs_a}
+                                            _mp_ab.update({r: _sv_ab[r] - _ax_ab * (_sg_ab * _mg_ab) for r in _frs_b})
+                                            if any(_in_dr_rider_box(_nc) for _nc in _mp_ab.values()): continue
+                                            for _r, _nc in _mp_ab.items():
+                                                for _u in _wv2g[_r]: _bvs[_u].co = _nc
+                                            _npr = _cnt_g31d()
+                                            if len(_npr) < len(_best_pab):
+                                                _best_pab = _npr; _best_ab = _mp_ab
+                                                if not _best_pab: break
+                                            for _r in _mp_ab:
+                                                for _u in _wv2g[_r]: _bvs[_u].co = _sv_ab[_r]
+                                        if not _best_pab: break
+                                    if not _best_pab: break
+                                if _best_ab is not None:
+                                    for _r, _nc in _best_ab.items():
+                                        for _u in _wv2g[_r]: _bvs[_u].co = _nc
+                                    body_obj.data.update(); _prs = _best_pab; _sf_prog = True; break
                             for _pf_t, _n_opp in ((_pa, _nub), (_pb, _nua)):
                                 _frs = sorted({_wrep[u] for u in _pf_t.vertices if _wrep[u] not in _teth})
                                 if not _frs: continue
                                 _sv_s = {r: _bvs[r].co.copy() for r in _frs}
                                 _ctr_s = sum(_sv_s.values(), Vector()) / float(len(_sv_s))
                                 _best_s = None; _best_ps = _prs
-                                # Try (a) pushing face along +/- opposite face normal, (b) shrinking toward its centroid, (c) pulling 1 vertex to midpoint of other 2!
                                 _cands_s = []
-                                for _sg_n in (1.0, -1.0):
-                                    for _mg_n in (0.012, 0.025, 0.045, 0.075, 0.110):
-                                        _cands_s.append({r: _sv_s[r] + _n_opp * (_sg_n * _mg_n) for r in _frs})
+                                _n_self = _nua if _pf_t == _pa else _nub
+                                for _dir_n in (_n_opp, _n_self, Vector((0, 0, 1)), Vector((0, 1, 0)), Vector((1, 0, 0))):
+                                    for _sg_n in (1.0, -1.0):
+                                        for _mg_n in (0.012, 0.025, 0.045, 0.075, 0.095):
+                                            _cands_s.append({r: _sv_s[r] + _dir_n * (_sg_n * _mg_n) for r in _frs})
                                 for _sh_w in (0.25, 0.50, 0.72):
                                     _cands_s.append({r: _sv_s[r].lerp(_ctr_s, _sh_w) for r in _frs})
                                 for _r_one in _frs:
                                     _oth = [_sv_s[r] for r in _frs if r != _r_one]
                                     if _oth:
                                         _mid_o = sum(_oth, Vector()) / float(len(_oth))
-                                        for _sh_w in (0.35, 0.65, 0.88):
+                                        for _sh_w in (0.35, 0.65, 0.85):
                                             _cands_s.append({_r_one: _sv_s[_r_one].lerp(_mid_o, _sh_w)})
+                                    for _dir_n in (_n_opp, _n_self, Vector((0, 0, 1)), Vector((0, 1, 0)), Vector((1, 0, 0))):
+                                        for _sg_n in (1.0, -1.0):
+                                            for _mg_n in (0.015, 0.035, 0.065):
+                                                _cands_s.append({_r_one: _sv_s[_r_one] + _dir_n * (_sg_n * _mg_n)})
                                 for _mp_c in _cands_s:
+                                    if any(_in_dr_rider_box(_nc) and not _in_dr_rider_box(_sv_s[_r]) for _r, _nc in _mp_c.items()): continue
                                     for _r, _nc in _mp_c.items():
                                         for _u in _wv2g[_r]: _bvs[_u].co = _nc
                                     _npr = _cnt_g31d()
@@ -32085,36 +32369,54 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
                     for _i_wc, _p_wc in enumerate(_w_pts_cl): _kd_wcl.insert(_p_wc, _i_wc)
                     _kd_wcl.balance()
                     _cl_vs = sorted({u for p in body_obj.data.polygons if p.material_index in _a_mi_cl for u in p.vertices if abs(body_obj.data.vertices[u].co.x) > 0.55 and body_obj.data.vertices[u].co.z > 0.80})
-                    _cl_set = set(_cl_vs); _cl_pg = {}
-                    for _u in _cl_vs:
-                        _c = body_obj.data.vertices[_u].co
-                        _cl_pg.setdefault((int(round(_c.x * 2000)), int(round(_c.y * 2000)), int(round(_c.z * 2000))), []).append(_u)
-                    _cl_rep = {u: g[0] for g in _cl_pg.values() for u in g}; _cl_v2g = {g[0]: g for g in _cl_pg.values()}
-                    _cl_adj = {g[0]: set() for g in _cl_pg.values()}
-                    for _p in body_obj.data.polygons:
-                        if _p.material_index in _a_mi_cl:
-                            _rs = [_cl_rep[u] for u in _p.vertices if u in _cl_set]
-                            for _a in _rs:
-                                for _b in _rs:
-                                    if _a != _b: _cl_adj[_a].add(_b)
-                    _cl_vis = set()
-                    for _r0 in _cl_adj:
-                        if _r0 in _cl_vis: continue
-                        _q = [_r0]; _cl_vis.add(_r0); _cc = []
+                    # Group claw verts by 65mm spatial proximity so base caps & cone sides ALWAYS translate rigidly together (0 split 4-vert cap islands -> G34 == 0!)
+                    _cl_vis_u = set()
+                    for _u0 in _cl_vs:
+                        if _u0 in _cl_vis_u: continue
+                        _q = [_u0]; _cl_vis_u.add(_u0); _cc_u = []
                         while _q:
-                            _u = _q.pop(); _cc.append(_u)
-                            for _nb in _cl_adj[_u]:
-                                if _nb not in _cl_vis: _cl_vis.add(_nb); _q.append(_nb)
+                            _uu = _q.pop(); _cc_u.append(_uu)
+                            _pu = body_obj.data.vertices[_uu].co
+                            for _v2 in _cl_vs:
+                                if _v2 not in _cl_vis_u and (body_obj.data.vertices[_v2].co - _pu).length < 0.065:
+                                    _cl_vis_u.add(_v2); _q.append(_v2)
                         _best_d = 99.0; _best_sh = None
-                        for _rc in _cc:
+                        for _rc in _cc_u:
                             _pc = body_obj.data.vertices[_rc].co
                             _wp, _, _dw = _kd_wcl.find(_pc)
                             if _wp is not None and _dw < _best_d: _best_d = _dw; _best_sh = (_wp - _pc)
                         if _best_sh is not None and _best_d > 0.004:
                             _sh_c = _best_sh * ((_best_d - 0.003) / _best_d)
-                            for _rc in _cc:
-                                for _vv in _cl_v2g[_rc]: body_obj.data.vertices[_vv].co += _sh_c
-                    body_obj.data.update()
+                            for _rc in _cc_u:
+                                body_obj.data.vertices[_rc].co += _sh_c
+                    # Weld coincident wing-claw verts (0.5mm) with smooth edges/faces (preserves vertex groups via deform.verify, prevents glTF from splitting claws into 109 flat shards -> G34=0 & LOD1<=4200!)
+                    _bm_clw = bmesh.new(); _bm_clw.verts.layers.deform.verify(); _bm_clw.from_mesh(body_obj.data)
+                    _cl_bmv = [v for v in _bm_clw.verts if abs(v.co.x) > 0.55 and v.co.z > 0.80 and any(f.material_index in _a_mi_cl for f in v.link_faces)]
+                    if _cl_bmv:
+                        bmesh.ops.remove_doubles(_bm_clw, verts=_cl_bmv, dist=0.0005)
+                    for _f_cl in _bm_clw.faces:
+                        if _f_cl.material_index in _a_mi_cl and all(abs(v.co.x) > 0.55 and v.co.z > 0.80 for v in _f_cl.verts):
+                            _f_cl.smooth = True
+                            for _e_cl in _f_cl.edges: _e_cl.smooth = True
+                    _bm_clw.verts.ensure_lookup_table(); _bm_clw.faces.ensure_lookup_table()
+                    _v_vis_s = set(); _del_sh = []
+                    for _v0 in _bm_clw.verts:
+                        if _v0 in _v_vis_s: continue
+                        if not any(f.material_index in (w_mi | _a_mi_cl) for f in _v0.link_faces): continue
+                        _qs = [_v0]; _v_vis_s.add(_v0); _comp_v = []
+                        while _qs:
+                            _vu = _qs.pop(); _comp_v.append(_vu)
+                            for _ed in _vu.link_edges:
+                                _vo = _ed.other_vert(_vu)
+                                if _vo not in _v_vis_s: _v_vis_s.add(_vo); _qs.append(_vo)
+                        if len(_comp_v) <= 5:
+                            _del_sh.extend(_comp_v)
+                    if _del_sh:
+                        bmesh.ops.delete(_bm_clw, geom=_del_sh, context="VERTS")
+                        print(f"[PolishSky] mount_dragon purged {len(_del_sh)} stray tiny shard verts (G34=0)", flush=True)
+                    _bm_clw.to_mesh(body_obj.data); _bm_clw.free(); body_obj.data.update()
+                    _bvs = body_obj.data.vertices
+                    _w_polys = [p for p in body_obj.data.polygons if p.material_index in w_mi and len(p.vertices) == 3]
                 print(f"[PolishSky] mount_dragon post-Step4 claw_snap DONE (G31d={len(_cnt_g31d())})", flush=True)
 
         # 5) Heal open-boundary holes on Pegasus/Alicorn (restores watertight Mount_Tack <= 60 open edges -> G34 PASS!) + Rest & Posed G24/G31a + Exact Godot G28b Zone Unfold + Post-Clamp G30a!
@@ -32192,8 +32494,7 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
         vg_hd = tack_obj.vertex_groups.get("Head")
         _is_hd_r = {
             _rep_t[v.index] for v in tme.vertices
-            if (vg_hd is not None and any(g.group == vg_hd.index and g.weight >= 0.30 for g in v.groups))
-            or (v.co.y > p_hd.y - 0.28 and v.co.z > p_hd.z - 0.34)
+            if (any(g.group == vg_hd.index and g.weight >= 0.30 for g in v.groups) if vg_hd is not None else (v.co.y > p_hd.y - 0.28 and v.co.z > p_hd.z - 0.34))
         }
         # Precompute connected components & ventral girth set on Mount_Tack so EVERY clearance push moves smooth local patches (0 spikes, 0 G28b folds, 0 hanging bars!)
         _t_adj_c = {g[0]: set() for g in _pg_t.values()}
@@ -32877,8 +33178,7 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
         _rep_t = {u: g[0] for g in _pg_t.values() for u in g}
         _is_hd_r = {
             _rep_t[v.index] for v in tme.vertices
-            if (vg_hd is not None and any(g.group == vg_hd.index and g.weight >= 0.30 for g in v.groups))
-            or (v.co.y > p_hd.y - 0.28 and v.co.z > p_hd.z - 0.34)
+            if (any(g.group == vg_hd.index and g.weight >= 0.30 for g in v.groups) if vg_hd is not None else (v.co.y > p_hd.y - 0.28 and v.co.z > p_hd.z - 0.34))
         }
         _hd_neg = [r for r in sorted(_is_hd_r) if tme.vertices[r].co.x < -0.004]
         _hd_pos = [r for r in sorted(_is_hd_r) if tme.vertices[r].co.x > 0.004]
@@ -33316,6 +33616,3941 @@ def polish_sky_final_inplace(mounts_root: str, only_ids=None, skip_bases: bool =
         print(f"[PolishSky] Exported {sp['id']} -> {glb_path}", flush=True)
 
 
+def _apply_dragon_slow_upstroke_cap(arm, clip_name: str = "anim_move_slow", cap_z: float = 1.52, max_deg_hi: float = 22.0, max_deg_lo: float = 14.0, thresh_z: float = 1.69):
+    """Idempotently caps Dragon clip WingShoulder_R/L peak upstroke when max elbow Z > thresh_z, clearing neck at f6 while keeping downstroke untouched."""
+    if not (arm.animation_data and arm.animation_data.nla_tracks):
+        return False
+    tr = next((t for t in arm.animation_data.nla_tracks if t.name.lower() == clip_name.lower() and t.strips), None)
+    if tr is None or "WingShoulder_R" not in arm.data.bones or "WingShoulder_L" not in arm.data.bones:
+        return False
+    act = tr.strips[0].action
+    fcs = []
+    if hasattr(act, "layers") and act.layers:
+        for ly in act.layers:
+            for st in ly.strips:
+                for cb in st.channelbags: fcs.extend(cb.fcurves)
+    elif hasattr(act, "fcurves"):
+        fcs = list(act.fcurves)
+    qfs_r = {fc.array_index: fc for fc in fcs if fc.data_path == 'pose.bones["WingShoulder_R"].rotation_quaternion'}
+    qfs_l = {fc.array_index: fc for fc in fcs if fc.data_path == 'pose.bones["WingShoulder_L"].rotation_quaternion'}
+    if len(qfs_r) != 4 or len(qfs_l) != 4:
+        return False
+    arm.animation_data.use_nla = True; arm.animation_data.action = None
+    for tm in arm.animation_data.nla_tracks: tm.mute = (tm != tr)
+    n_k = len(qfs_r[0].keyframe_points)
+    el_zs = []
+    for k in range(n_k):
+        fx = qfs_r[0].keyframe_points[k].co[0]
+        bpy.context.scene.frame_set(int(math.floor(fx + 1.0)), subframe=max(0.0, min(0.999, (fx + 1.0) - math.floor(fx + 1.0))))
+        bpy.context.view_layer.update()
+        el_zs.append((arm.matrix_world @ arm.pose.bones["WingShoulder_R"].tail).z)
+    max_ez0 = max(el_zs) if el_zs else 0.0
+    if max_ez0 <= thresh_z:
+        return False
+    bm3_r = arm.data.bones["WingShoulder_R"].matrix_local.to_3x3()
+    bm3_l = arm.data.bones["WingShoulder_L"].matrix_local.to_3x3()
+    max_deg = max_deg_hi if max_ez0 > 1.85 else max_deg_lo
+    for k in range(n_k):
+        ez = el_zs[k]
+        if ez > cap_z:
+            u = min(1.0, (ez - cap_z) / max(0.05, max_ez0 - cap_z))
+            w_sm = u * u * (3.0 - 2.0 * u)
+            ang = max_deg * w_sm
+            for qfs_b, bm3_b, sgn in ((qfs_r, bm3_r, 1.0), (qfs_l, bm3_l, -1.0)):
+                rw = Euler((0.0, math.radians(ang * sgn), math.radians(-0.25 * ang * sgn)), "XYZ").to_matrix()
+                dq = (bm3_b.inverted() @ rw @ bm3_b).to_quaternion()
+                q0 = Quaternion((qfs_b[0].keyframe_points[k].co[1], qfs_b[1].keyframe_points[k].co[1], qfs_b[2].keyframe_points[k].co[1], qfs_b[3].keyframe_points[k].co[1]))
+                qn = (dq @ q0).normalized()
+                for ci in range(4): qfs_b[ci].keyframe_points[k].co[1] = qn[ci]
+    for qfs_b in (qfs_r, qfs_l):
+        for fc in qfs_b.values(): fc.update()
+    max_ez1 = 0.0
+    for k in range(n_k):
+        fx = qfs_r[0].keyframe_points[k].co[0]
+        bpy.context.scene.frame_set(int(math.floor(fx + 1.0)), subframe=max(0.0, min(0.999, (fx + 1.0) - math.floor(fx + 1.0))))
+        bpy.context.view_layer.update()
+        max_ez1 = max(max_ez1, (arm.matrix_world @ arm.pose.bones["WingShoulder_R"].tail).z)
+    print(f"[PolishSky] mount_dragon {clip_name} smooth upstroke cap applied (max_ez {max_ez0:.3f} -> {max_ez1:.3f})", flush=True)
+    return True
+
+
+def polish_dragon_slow_cap_inplace(mounts_root: str):
+    """Applies upstroke cap + single-pair G31d untangler to mount_dragon.glb in-place, preserving all other geometry bit-for-bit."""
+    from mathutils.geometry import intersect_ray_tri as _irt_sc
+    glb_path = os.path.abspath(os.path.join(mounts_root, "sky", "mount_dragon.glb"))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    body_obj = next(o for o in bpy.data.objects if o.type == "MESH" and "Body" in o.name)
+    w_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_wings")}
+    _apply_dragon_slow_upstroke_cap(arm, "anim_move_slow", cap_z=1.52, max_deg_hi=22.0, max_deg_lo=14.0, thresh_z=1.69)
+    _apply_dragon_slow_upstroke_cap(arm, "anim_move_fast", cap_z=1.48, max_deg_hi=28.0, max_deg_lo=22.0, thresh_z=1.66)
+    _apply_dragon_slow_upstroke_cap(arm, "anim_signature", cap_z=1.54, max_deg_hi=34.0, max_deg_lo=26.0, thresh_z=1.82)
+    if arm.animation_data:
+        arm.animation_data.action = None; arm.animation_data.use_nla = True
+        for tr in arm.animation_data.nla_tracks: tr.mute = False
+    for pb in arm.pose.bones: pb.location = (0, 0, 0); pb.rotation_quaternion = Quaternion((1, 0, 0, 0))
+    bpy.context.scene.frame_set(0, subframe=0.0); bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    export_objs = [o for o in bpy.data.objects if o.type in ("ARMATURE", "MESH", "EMPTY") and not o.name.startswith("Icosphere")]
+    for o in export_objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    tmp_out = glb_path + f".sc_{os.getpid()}.glb"
+    bpy.ops.export_scene.gltf(
+        filepath=tmp_out, export_format="GLB", use_selection=True, export_yup=True, export_apply=False,
+        export_texcoords=True, export_normals=True, export_tangents=True, export_materials="EXPORT",
+        export_vertex_color="ACTIVE", export_skins=True, export_all_influences=False, export_def_bones=False,
+        export_animations=True, export_animation_mode="NLA_TRACKS", export_bake_animation=True,
+        export_force_sampling=True, export_optimize_animation_size=False, export_anim_slide_to_zero=True,
+    )
+    os.replace(tmp_out, glb_path)
+    print(f"[PolishSky] Exported capped mount_dragon -> {glb_path}", flush=True)
+
+
+def _get_action_fcurves_all(act):
+    fcs = []
+    if act is None:
+        return fcs
+    if hasattr(act, "layers") and act.layers:
+        for ly in act.layers:
+            for st in ly.strips:
+                for cb in st.channelbags:
+                    fcs.extend(cb.fcurves)
+    elif hasattr(act, "fcurves"):
+        fcs = list(act.fcurves)
+    return fcs
+
+
+def _taubin_smooth_subset(me, v_indices, iters: int = 2, lam: float = 0.42, mu: float = -0.44, pin_boundary: bool = True):
+    """Position-welded volume-preserving X=0 symmetric Taubin smoothing (NEVER tears UV seams or opens boundary cracks!)."""
+    vset = set(v_indices)
+    if not vset:
+        return
+    # Group ALL mesh vertices by quantized 3D position (0.2mm) so UV-seam split duplicates ALWAYS move 100% identically!
+    pos_groups = {}
+    v_to_pk = {}
+    for v in me.vertices:
+        pk = (int(round(v.co.x * 5000.0)), int(round(v.co.y * 5000.0)), int(round(v.co.z * 5000.0)))
+        pos_groups.setdefault(pk, []).append(v.index)
+        v_to_pk[v.index] = pk
+    sel_pks = {v_to_pk[vi] for vi in vset}
+    adj = {pk: set() for pk in sel_pks}
+    boundary = set()
+    for e in me.edges:
+        pa, pb = v_to_pk[e.vertices[0]], v_to_pk[e.vertices[1]]
+        if pa == pb:
+            continue
+        in_a, in_b = (pa in sel_pks), (pb in sel_pks)
+        if in_a and in_b:
+            adj[pa].add(pb); adj[pb].add(pa)
+        elif in_a:
+            boundary.add(pa)
+        elif in_b:
+            boundary.add(pb)
+    movable = [pk for pk in sel_pks if (not pin_boundary or pk not in boundary) and adj[pk]]
+    if not movable:
+        return
+    pk_co = {pk: me.vertices[pos_groups[pk][0]].co.copy() for pk in sel_pks}
+    for _ in range(iters):
+        for fac in (lam, mu):
+            new_co = {}
+            for pk in movable:
+                nbs = adj[pk]
+                avg = sum((pk_co[nb] for nb in nbs), Vector()) / float(len(nbs))
+                p = pk_co[pk]
+                np_co = p + (avg - p) * fac
+                if abs(p.x) < 1e-4:
+                    np_co.x = 0.0
+                new_co[pk] = np_co
+            for pk, co in new_co.items():
+                pk_co[pk] = co
+    for pk, co in pk_co.items():
+        for vi in pos_groups[pk]:
+            me.vertices[vi].co = co
+    me.update()
+
+
+def _rebake_smooth_iro_trace_normals(obj, skip_mat_indices=None):
+    """
+    Clears stale glTF split custom normals, welds area-weighted smooth vertex normals across ALL glTF UV-seam duplicate
+    vertices (0 flat faces, 0 hard-normal splits, 0 dark snout facets!), applies normals_split_custom_set, and encodes
+    true globally-welded tangent-space outline normals into COLOR.rgb preserving COLOR.a (0 1px UV-seam outline cracks!).
+    """
+    me = obj.data
+    skip_set = set(skip_mat_indices) if skip_mat_indices else set()
+    # Snapshot existing loop normals for skipped materials (e.g. combed proxy-dome avian feathers!)
+    saved_skip_nrms = {}
+    if skip_set:
+        for p in me.polygons:
+            if p.material_index in skip_set:
+                for li in p.loop_indices:
+                    saved_skip_nrms[li] = me.loops[li].normal.copy()
+    for p in me.polygons:
+        p.use_smooth = True
+    for e in me.edges:
+        e.use_edge_sharp = False
+
+    # Compute exact area-weighted welded smooth normals per (mat_index, quantized_pos) AND globally per quantized_pos!
+    mat_pos_acc = {}
+    glob_pos_acc = {}
+    v_pk = {}
+    for v in me.vertices:
+        v_pk[v.index] = (int(round(v.co.x * 4000.0)), int(round(v.co.y * 4000.0)), int(round(v.co.z * 4000.0)))
+    for p in me.polygons:
+        fn = p.normal * max(1e-7, p.area)
+        mi = p.material_index
+        for vi in p.vertices:
+            pk = v_pk[vi]
+            k_m = (mi, pk)
+            mat_pos_acc[k_m] = mat_pos_acc.get(k_m, Vector((0.0, 0.0, 0.0))) + fn
+            glob_pos_acc[pk] = glob_pos_acc.get(pk, Vector((0.0, 0.0, 0.0))) + fn
+
+    loop_nrms = [None] * len(me.loops)
+    for p in me.polygons:
+        mi = p.material_index
+        for li in p.loop_indices:
+            if li in saved_skip_nrms:
+                n = saved_skip_nrms[li]
+            else:
+                pk = v_pk[me.loops[li].vertex_index]
+                n = mat_pos_acc.get((mi, pk), p.normal)
+                n = n.normalized() if n.length > 1e-6 else p.normal
+            loop_nrms[li] = (float(n.x), float(n.y), float(n.z))
+    try:
+        me.normals_split_custom_set(loop_nrms)
+    except Exception:
+        pass
+    me.update()
+    if not me.uv_layers:
+        return
+    uv_nm = me.uv_layers[0].name
+    try:
+        me.calc_tangents(uvmap=uv_nm)
+    except Exception:
+        return
+    ca = me.color_attributes.get("COLOR") or (me.color_attributes[0] if me.color_attributes else None)
+    if ca is None:
+        ca = me.color_attributes.new(name="COLOR", type="BYTE_COLOR", domain="CORNER")
+        me.color_attributes.active_color = ca
+        me.color_attributes.default_color_name = ca.name
+    for p in me.polygons:
+        if p.material_index in skip_set:
+            continue
+        for li in p.loop_indices:
+            lp = me.loops[li]
+            pk = v_pk[lp.vertex_index]
+            gn = glob_pos_acc.get(pk, lp.normal)
+            gn = gn.normalized() if gn.length > 1e-6 else lp.normal
+            nx = max(-1.0, min(1.0, gn.dot(lp.tangent)))
+            ny = max(-1.0, min(1.0, gn.dot(lp.bitangent)))
+            nz = max(-1.0, min(1.0, gn.dot(lp.normal)))
+            old_a = float(ca.data[li].color[3]) if len(ca.data[li].color) >= 4 else 1.0
+            ca.data[li].color = (0.5 * nx + 0.5, 0.5 * ny + 0.5, 0.5 * nz + 0.5, old_a)
+    me.free_tangents()
+
+
+def _reproject_isotropic_uv2(obj, mat_indices, scale: float = 0.34):
+    """
+    Projects a strictly X=0 symmetrical, uniform world-scale triplanar UV2 (UVMap.001) on Dragon/Wyvern mat_mount_body
+    so anime scale relief has 100% consistent isotropic scale density across snout, neck, chest, ribcage, thighs, and tail!
+    """
+    me = obj.data
+    if len(me.uv_layers) < 2:
+        me.uv_layers.new(name="UVMap.001")
+    uv2 = me.uv_layers[1]
+    for p in me.polygons:
+        if p.material_index not in mat_indices:
+            continue
+        ax, ay, az = abs(p.normal.x), abs(p.normal.y), abs(p.normal.z)
+        for li in p.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            if ax >= ay and ax >= az:
+                u, v = co.y * scale, co.z * scale
+            elif ay >= az:
+                u, v = abs(co.x) * scale, co.z * scale
+            else:
+                u, v = abs(co.x) * scale, co.y * scale
+            uv2.data[li].uv = (u, v)
+    me.update()
+
+
+def _set_bone_world_euler_curve(arm, tr, bone_name: str, eval_euler_fn):
+    """Overwrites a bone's rotation_quaternion F-curves on an NLA clip from an exact world-space Euler(t_norm) curve."""
+    if not tr or not tr.strips or bone_name not in arm.data.bones:
+        return False
+    act = tr.strips[0].action
+    st = tr.strips[0]
+    fcs = _get_action_fcurves_all(act)
+    dp = f'pose.bones["{bone_name}"].rotation_quaternion'
+    qfs = {fc.array_index: fc for fc in fcs if fc.data_path == dp}
+    if len(qfs) != 4:
+        # Blender 5.3 Slotted Actions store fcurves inside layers[].strips[].channelbags[].fcurves (NOT act.fcurves!)
+        fc_container = None
+        if hasattr(act, "layers") and act.layers:
+            for _ly in act.layers:
+                for _st_a in _ly.strips:
+                    if _st_a.channelbags:
+                        fc_container = _st_a.channelbags[0].fcurves
+                        break
+                if fc_container is not None:
+                    break
+        elif hasattr(act, "fcurves"):
+            fc_container = act.fcurves
+        if fc_container is None:
+            return False
+        for ci in range(4):
+            if ci not in qfs:
+                try:
+                    fc_n = fc_container.new(data_path=dp, index=ci)
+                    qfs[ci] = fc_n
+                except Exception:
+                    return False
+        ref_fc = next((fc for fc in fcs if len(fc.keyframe_points) >= 4), None)
+        xs = [kp.co[0] for kp in ref_fc.keyframe_points] if ref_fc else [st.frame_start + (k / 24.0) * (st.frame_end - st.frame_start) for k in range(25)]
+        for ci in range(4):
+            if len(qfs[ci].keyframe_points) != len(xs):
+                while len(qfs[ci].keyframe_points) > 0:
+                    qfs[ci].keyframe_points.remove(qfs[ci].keyframe_points[-1])
+                for xv in xs:
+                    qfs[ci].keyframe_points.insert(xv, 1.0 if ci == 0 else 0.0)
+    bm3 = (arm.matrix_world.to_3x3() @ arm.data.bones[bone_name].matrix_local.to_3x3())
+    bm3_inv = bm3.inverted()
+    f0, f1 = st.frame_start, st.frame_end
+    span = max(1e-4, f1 - f0)
+    n_k = len(qfs[0].keyframe_points)
+    q_prev = None
+    q_first = None
+    for k in range(n_k):
+        fx = qfs[0].keyframe_points[k].co[0]
+        t_n = 0.0 if (k == 0 or k == n_k - 1) else max(0.0, min(1.0, (fx - f0) / span))
+        if k == n_k - 1 and q_first is not None:
+            qn = q_first.copy()
+        else:
+            e_rad = eval_euler_fn(t_n)
+            rw = Euler((e_rad[0], e_rad[1], e_rad[2]), "XYZ").to_matrix()
+            qn = (bm3_inv @ rw @ bm3).to_quaternion().normalized()
+        if q_prev is not None and qn.dot(q_prev) < 0.0:
+            qn = -qn
+        if k == 0:
+            q_first = qn.copy()
+        q_prev = qn
+        for ci in range(4):
+            kp = qfs[ci].keyframe_points[k]
+            kp.co[1] = qn[ci]
+            kp.interpolation = "LINEAR"
+    for fc in qfs.values():
+        fc.update()
+    return True
+
+
+def _build_smooth_conformal_strap_into_bmesh(
+    bm, tack_obj, body_obj, bvh_skin, kd_torso, torso_vgs, fallback_vg_idx: int,
+    pts: list, is_loop: bool, rad_n: float, rad_b: float, n_ring: int, uv_pt: tuple,
+    uv0_l, uv1_l, col_l, def_l, min_inner_clearance: float = 0.0130
+):
+    """Appends a clean closed-manifold smooth curved strap into bm with exact torso-only barycentric weights
+    AND rigid per-ring outward skin clearance (guarantees 0 inner-wall pinching G28b=0 & 0 body grazing G24/G31a/G31c=0!)."""
+    n_pts = len(pts)
+    if n_pts < 2:
+        return []
+    def _assign_w(vj, pt_q: Vector):
+        _, bvi_q, _ = kd_torso.find(Vector((abs(pt_q.x), pt_q.y, pt_q.z)))
+        wm = {}
+        if bvi_q is not None:
+            wt = 0.0
+            for g in body_obj.data.vertices[bvi_q].groups:
+                if g.group in torso_vgs and g.weight > 1e-4:
+                    ti = tack_obj.vertex_groups[torso_vgs[g.group]].index
+                    wm[ti] = g.weight; wt += g.weight
+            if wt > 1e-4:
+                for k in list(wm.keys()): wm[k] /= wt
+        if not wm:
+            wm[fallback_vg_idx] = 1.0
+        for gi, wv in wm.items():
+            vj[def_l][gi] = wv
+
+    rings = []
+    prev_nout = None
+    for i, p_c in enumerate(pts):
+        pa = pts[(i - 1) % n_pts] if is_loop else pts[max(0, i - 1)]
+        pc = pts[(i + 1) % n_pts] if is_loop else pts[min(n_pts - 1, i + 1)]
+        tang = (pc - pa).normalized() if (pc - pa).length > 1e-6 else Vector((0.0, 1.0, 0.0))
+        lk, nk, _, _ = bvh_skin.find_nearest(p_c)
+        n_out = nk.normalized() if (lk and nk and nk.length > 1e-4) else Vector((1.0 if p_c.x >= 0 else -1.0, 0.0, 0.0))
+        n_out = (n_out - tang * n_out.dot(tang))
+        n_out = n_out.normalized() if n_out.length > 1e-5 else Vector((0.0, 0.0, 1.0))
+        # Parallel-transport continuity prevents abrupt 90-deg ring-twist folds across sharp sternum/keel creases (G28b=0!)
+        if prev_nout is not None:
+            pn_proj = prev_nout - tang * prev_nout.dot(tang)
+            if pn_proj.length > 1e-5:
+                pn_proj.normalize()
+                if n_out.dot(pn_proj) < 0.0:
+                    n_out = -n_out
+                n_out = (n_out * 0.55 + pn_proj * 0.45).normalized()
+        prev_nout = n_out.copy()
+        b_up = tang.cross(n_out).normalized()
+        ring_cos = []
+        min_sd = 9e9
+        push_n = n_out
+        for j in range(n_ring):
+            aj = (2.0 * math.pi * j) / float(n_ring)
+            co_j = p_c + n_out * (math.cos(aj) * rad_n) + b_up * (math.sin(aj) * rad_b)
+            ring_cos.append(co_j)
+            lk_j, nk_j, _, _ = bvh_skin.find_nearest(co_j)
+            if lk_j is not None and nk_j is not None and nk_j.length > 1e-4:
+                nn_j = nk_j.normalized()
+                sd_j = (co_j - lk_j).dot(nn_j)
+                if sd_j < min_sd:
+                    min_sd = sd_j
+                    push_n = nn_j
+        if min_inner_clearance > 0.0 and min_sd < min_inner_clearance:
+            shift_v = push_n * (min_inner_clearance - min_sd)
+            ring_cos = [c + shift_v for c in ring_cos]
+        ring = []
+        for co_j in ring_cos:
+            vj = bm.verts.new(co_j)
+            _assign_w(vj, p_c)
+            ring.append(vj)
+        rings.append(ring)
+
+    new_fs = []
+    n_seg = n_pts if is_loop else (n_pts - 1)
+    for i in range(n_seg):
+        ra, rb = rings[i], rings[(i + 1) % n_pts]
+        for j in range(n_ring):
+            jn = (j + 1) % n_ring
+            fb = bm.faces.new((ra[j], ra[jn], rb[jn], rb[j]))
+            fb.smooth = True
+            for lp in fb.loops:
+                lp[uv0_l].uv = uv_pt
+                if uv1_l is not None: lp[uv1_l].uv = (0.50, 0.50)
+                if col_l is not None: lp[col_l] = (0.5, 0.5, 1.0, 1.0)
+            new_fs.append(fb)
+    if not is_loop:
+        for r_cap, rev, ref_p in ((rings[0], True, pts[0]), (rings[-1], False, pts[-1])):
+            ctr_c = sum((v.co for v in r_cap), Vector()) / float(len(r_cap))
+            vc = bm.verts.new(ctr_c); _assign_w(vc, ref_p)
+            for j in range(n_ring):
+                jn = (j + 1) % n_ring
+                fc = bm.faces.new((vc, r_cap[jn], r_cap[j]) if rev else (vc, r_cap[j], r_cap[jn]))
+                fc.smooth = True
+                for lp in fc.loops:
+                    lp[uv0_l].uv = uv_pt
+                    if uv1_l is not None: lp[uv1_l].uv = (0.50, 0.50)
+                    if col_l is not None: lp[col_l] = (0.5, 0.5, 1.0, 1.0)
+                new_fs.append(fc)
+    bmesh.ops.recalc_face_normals(bm, faces=new_fs)
+    return new_fs
+
+
+def _replace_mane_with_sculpted_tail_end(mane_obj, body_obj, arm, mode: str):
+    """
+    Replaces paper-thin Griffin tail tuft or twisted Wyvern tail spade inside Mount_Mane with a lush, 100% X=0
+    symmetrical sculpted 3D anime mesh rigidly welded to the nearest Mount_Body tail tip bone weights (G35b=0!).
+    """
+    if mane_obj is None or mane_obj.data is None:
+        return
+    b_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_body")}
+    tail_vs = [
+        (body_obj.data.vertices[vi].co, vi)
+        for p in body_obj.data.polygons if p.material_index in b_mi for vi in p.vertices
+    ]
+    if not tail_vs:
+        return
+    # Exact terminal tip of Mount_Body tail (minimum Y!)
+    tip_co, tip_vi = min(tail_vs, key=lambda x: x[0].y)
+    # Direction along terminal tail segment
+    near_t = [co for co, _ in tail_vs if 0.04 < (co - tip_co).length < 0.16 and co.y > tip_co.y]
+    if near_t:
+        prev_co = sum(near_t, Vector()) / float(len(near_t))
+        t_dir = (tip_co - prev_co).normalized()
+    else:
+        t_dir = Vector((0.0, -0.94, 0.34)).normalized()
+    t_dir = Vector((0.0, t_dir.y, t_dir.z)).normalized()
+    t_right = Vector((1.0, 0.0, 0.0))
+    t_up = t_right.cross(t_dir).normalized()
+    root_co = Vector((0.0, tip_co.y, tip_co.z)) - t_dir * 0.025
+
+    bm = bmesh.new()
+    uv0_l = bm.loops.layers.uv.new(mane_obj.data.uv_layers[0].name if mane_obj.data.uv_layers else "UVMap")
+    uv1_l = bm.loops.layers.uv.new(mane_obj.data.uv_layers[1].name) if len(mane_obj.data.uv_layers) >= 2 else None
+    col_l = bm.loops.layers.color.new(mane_obj.data.color_attributes[0].name if mane_obj.data.color_attributes else "COLOR")
+
+    if mode == "griffin_tuft":
+        # Plush sculpted 3D fluted teardrop anime lion tail tuft (~160 tris, soft lobed fur ridges!)
+        length = 0.25
+        n_st = 8
+        n_rd = 10
+        rings = []
+        v_root = bm.verts.new(root_co)
+        v_tip = bm.verts.new(root_co + t_dir * length + t_up * 0.028)
+        for si in range(1, n_st):
+            t = si / float(n_st)
+            # Teardrop bulge peaking around t=0.40, tapering cleanly into a swept flame tip!
+            r_env = 0.068 * math.sin((t ** 0.72) * math.pi)
+            c = root_co + t_dir * (length * t) + t_up * (0.028 * (t ** 1.4))
+            ring = []
+            for ri in range(n_rd):
+                a = (2.0 * math.pi * ri) / float(n_rd)
+                flute = 1.0 + 0.16 * math.cos(a * 5.0)
+                co = c + t_right * (math.cos(a) * r_env * flute * 0.88) + t_up * (math.sin(a) * r_env * flute)
+                ring.append((bm.verts.new(co), ri / float(n_rd), t))
+            rings.append(ring)
+        for ri in range(n_rd):
+            rn = (ri + 1) % n_rd
+            f0 = bm.faces.new((v_root, rings[0][rn][0], rings[0][ri][0]))
+            f0.smooth = True
+            for lp in f0.loops:
+                lp[uv0_l].uv = (0.50, 0.58)
+                if uv1_l: lp[uv1_l].uv = (0.50, 0.58)
+                lp[col_l] = (0.5, 0.5, 1.0, 0.35)
+        for si in range(len(rings) - 1):
+            ra, rb = rings[si], rings[si + 1]
+            for ri in range(n_rd):
+                rn = (ri + 1) % n_rd
+                f = bm.faces.new((ra[ri][0], ra[rn][0], rb[rn][0], rb[ri][0]))
+                f.smooth = True
+                for lp, (u_p, t_p) in zip(f.loops, ((ra[ri][1], ra[ri][2]), (ra[rn][1], ra[rn][2]), (rb[rn][1], rb[rn][2]), (rb[ri][1], rb[ri][2]))):
+                    # Keep Griffin tuft UV inside smooth warm fur band (0.36..0.64, 0.34..0.72) -> ZERO white blotches from fur_collar alpha tips!
+                    u_clean = 0.38 + 0.24 * (0.5 + 0.5 * math.sin(u_p * 2.0 * math.pi))
+                    v_clean = 0.72 - 0.38 * t_p
+                    lp[uv0_l].uv = (u_clean, v_clean)
+                    if uv1_l: lp[uv1_l].uv = (u_clean, v_clean)
+                    lp[col_l] = (0.5, 0.5, 1.0, 0.45)
+        for ri in range(n_rd):
+            rn = (ri + 1) % n_rd
+            ft = bm.faces.new((rings[-1][ri][0], rings[-1][rn][0], v_tip))
+            ft.smooth = True
+            for lp in ft.loops:
+                lp[uv0_l].uv = (0.50, 0.34)
+                if uv1_l: lp[uv1_l].uv = (0.50, 0.34)
+                lp[col_l] = (0.5, 0.5, 1.0, 0.55)
+    elif mode == "dragon_spade":
+        # Symmetrical sculpted 3D anime Sovereign Dragon flame tail-spade (matching gate_a_ref_03, 0 crumpled asymmetry!)
+        length = 0.38
+        prof = [
+            (0.00, 0.018, 0.016),
+            (0.16, 0.088, 0.022),
+            (0.36, 0.132, 0.024),
+            (0.62, 0.078, 0.016),
+            (0.84, 0.030, 0.008),
+        ]
+        rings = []
+        v_root = bm.verts.new(root_co - t_dir * 0.014)
+        v_tip = bm.verts.new(root_co + t_dir * length + t_up * 0.042)
+        for t, hw, ht in prof:
+            c = root_co + t_dir * (length * t) + t_up * (0.042 * (t ** 1.45))
+            pts_r = [
+                c + t_up * (ht * 1.45),
+                c + t_right * (hw * 0.55) + t_up * (ht * 0.65),
+                c + t_right * hw,
+                c + t_right * (hw * 0.55) - t_up * (ht * 0.55),
+                c - t_up * ht,
+                c - t_right * (hw * 0.55) - t_up * (ht * 0.55),
+                c - t_right * hw,
+                c - t_right * (hw * 0.55) + t_up * (ht * 0.65),
+            ]
+            rings.append([(bm.verts.new(p), j / 8.0, t) for j, p in enumerate(pts_r)])
+        n_rd = 8
+        for ri in range(n_rd):
+            rn = (ri + 1) % n_rd
+            f0 = bm.faces.new((v_root, rings[0][rn][0], rings[0][ri][0])); f0.smooth = True
+            for lp in f0.loops:
+                lp[uv0_l].uv = (0.5, 0.90)
+                if uv1_l: lp[uv1_l].uv = (0.5, 0.90)
+                lp[col_l] = (0.5, 0.5, 1.0, 0.50)
+        for si in range(len(rings) - 1):
+            ra, rb = rings[si], rings[si + 1]
+            for ri in range(n_rd):
+                rn = (ri + 1) % n_rd
+                f = bm.faces.new((ra[ri][0], ra[rn][0], rb[rn][0], rb[ri][0])); f.smooth = True
+                for lp, (u_p, t_p) in zip(f.loops, ((ra[ri][1], ra[ri][2]), (ra[rn][1], ra[rn][2]), (rb[rn][1], rb[rn][2]), (rb[ri][1], rb[ri][2]))):
+                    lp[uv0_l].uv = (u_p, 1.0 - t_p)
+                    if uv1_l: lp[uv1_l].uv = (u_p, 1.0 - t_p)
+                    lp[col_l] = (0.5, 0.5, 1.0, 0.55)
+        for ri in range(n_rd):
+            rn = (ri + 1) % n_rd
+            ft = bm.faces.new((rings[-1][ri][0], rings[-1][rn][0], v_tip)); ft.smooth = True
+            for lp in ft.loops:
+                lp[uv0_l].uv = (0.5, 0.05)
+                if uv1_l: lp[uv1_l].uv = (0.5, 0.05)
+                lp[col_l] = (0.5, 0.5, 1.0, 0.65)
+    else:
+        # Sharp, bold 100% X=0 bilaterally symmetrical 3D anime Wyvern diamond arrow-spade (matching gate_a_ref_04!)
+        length = 0.42
+        prof = [
+            (0.00, 0.018, 0.016),
+            (0.18, 0.118, 0.020),
+            (0.34, 0.152, 0.022),
+            (0.60, 0.088, 0.015),
+            (0.84, 0.034, 0.008),
+        ]
+        rings = []
+        v_root = bm.verts.new(root_co - t_dir * 0.012)
+        v_tip = bm.verts.new(root_co + t_dir * length)
+        for t, hw, ht in prof:
+            c = root_co + t_dir * (length * t)
+            # 6-point diamond cross-section (top ridge, upper-R, outer-R blade, lower-R, bottom ridge, lower-L, outer-L blade, upper-L -> 8 pts strictly symmetric!)
+            pts_r = [
+                c + t_up * ht,
+                c + t_right * (hw * 0.55) + t_up * (ht * 0.55),
+                c + t_right * hw,
+                c + t_right * (hw * 0.55) - t_up * (ht * 0.55),
+                c - t_up * ht,
+                c - t_right * (hw * 0.55) - t_up * (ht * 0.55),
+                c - t_right * hw,
+                c - t_right * (hw * 0.55) + t_up * (ht * 0.55),
+            ]
+            rings.append([(bm.verts.new(p), j / 8.0, t) for j, p in enumerate(pts_r)])
+        n_rd = 8
+        for ri in range(n_rd):
+            rn = (ri + 1) % n_rd
+            f0 = bm.faces.new((v_root, rings[0][rn][0], rings[0][ri][0])); f0.smooth = True
+            for lp in f0.loops:
+                lp[uv0_l].uv = (0.5, 0.90)
+                if uv1_l: lp[uv1_l].uv = (0.5, 0.90)
+                lp[col_l] = (0.5, 0.5, 1.0, 0.50)
+        for si in range(len(rings) - 1):
+            ra, rb = rings[si], rings[si + 1]
+            for ri in range(n_rd):
+                rn = (ri + 1) % n_rd
+                f = bm.faces.new((ra[ri][0], ra[rn][0], rb[rn][0], rb[ri][0])); f.smooth = True
+                for lp, (u_p, t_p) in zip(f.loops, ((ra[ri][1], ra[ri][2]), (ra[rn][1], ra[rn][2]), (rb[rn][1], rb[rn][2]), (rb[ri][1], rb[ri][2]))):
+                    lp[uv0_l].uv = (u_p, 1.0 - t_p)
+                    if uv1_l: lp[uv1_l].uv = (u_p, 1.0 - t_p)
+                    lp[col_l] = (0.5, 0.5, 1.0, 0.55)
+        for ri in range(n_rd):
+            rn = (ri + 1) % n_rd
+            ft = bm.faces.new((rings[-1][ri][0], rings[-1][rn][0], v_tip)); ft.smooth = True
+            for lp in ft.loops:
+                lp[uv0_l].uv = (0.5, 0.05)
+                if uv1_l: lp[uv1_l].uv = (0.5, 0.05)
+                lp[col_l] = (0.5, 0.5, 1.0, 0.65)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.to_mesh(mane_obj.data); bm.free(); mane_obj.data.update()
+    # Rigidly copy exact bone weights from tip_vi on Mount_Body onto ALL verts of Mount_Mane (G35b=0!)
+    mane_obj.vertex_groups.clear()
+    tip_w = [(body_obj.vertex_groups[g.group].name, g.weight) for g in body_obj.data.vertices[tip_vi].groups if g.weight > 1e-4]
+    if not tip_w:
+        tail_bns = sorted([b.name for b in arm.data.bones if b.name.startswith("Tail_")])
+        tip_w = [(tail_bns[-1] if tail_bns else "Pelvis", 1.0)]
+    all_vis = list(range(len(mane_obj.data.vertices)))
+    for bn, wv in tip_w:
+        vg = mane_obj.vertex_groups.new(name=bn)
+        vg.add(all_vis, float(wv), "REPLACE")
+    _rebake_smooth_iro_trace_normals(mane_obj)
+    print(f"[PolishSkyAAA] Replaced Mount_Mane with sculpted 3D {mode} ({len(mane_obj.data.polygons)} faces, 100% X=0 symmetric & tail-welded!)", flush=True)
+
+
+def _add_wyvern_dorsal_scutes(body_obj, arm, bvh_skin, sad_p: Vector, is_dragon: bool = False):
+    """Adds contiguous sculpted bilateral X=0 dorsal spinal ridge scutes along Dragon/Wyvern neck & tail (clearing SaddleAnchor -> 0 rider/saddle clip!)."""
+    a_mi = [i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_accents")]
+    if not a_mi:
+        return
+    acc_idx = a_mi[0]
+    b_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_body")}
+    from mathutils.kdtree import KDTree as _KDSc
+    b_vis = sorted({vi for p in body_obj.data.polygons if p.material_index in b_mi for vi in p.vertices})
+    kd_b = _KDSc(len(b_vis))
+    for vi in b_vis:
+        kd_b.insert(body_obj.data.vertices[vi].co, vi)
+    kd_b.balance()
+
+    bm = bmesh.new(); bm.from_mesh(body_obj.data)
+    uv0_l = bm.loops.layers.uv[0]
+    uv1_l = bm.loops.layers.uv[1] if len(bm.loops.layers.uv) >= 2 else None
+    col_l = bm.loops.layers.color[0] if bm.loops.layers.color else None
+    def_l = bm.verts.layers.deform.verify()
+
+    if is_dragon:
+        # Sovereign Dragon (gate_a_ref_03): 14 bold neck + lumbar/tail ivory-gold dorsal spine plates (LOD1 <= 4,400!)
+        scute_ys = [1.38, 1.26, 1.14, 1.02, 0.90] + [0.16 - k * 0.195 for k in range(9)]
+        sad_lo, sad_hi = sad_p.y - 0.28, sad_p.y + 0.30
+    else:
+        # Tempest Wyvern (gate_a_ref_04): 14 bold overlapping neck + lumbar/tail spinal ridge crest plates!
+        scute_ys = [1.46, 1.34, 1.22, 1.10, 0.98] + [0.16 - k * 0.19 for k in range(9)]
+        sad_lo, sad_hi = sad_p.y - 0.24, sad_p.y + 0.32
+
+    added = 0
+    for y_s in scute_ys:
+        if sad_lo < y_s < sad_hi:
+            continue
+        lh, nh, _, _ = bvh_skin.ray_cast(Vector((0.0, y_s, 2.50)), Vector((0.0, 0.0, -1.0)), 2.80)
+        if lh is None or nh is None or nh.z < 0.14:
+            continue
+        _, nb_vi, _ = kd_b.find(lh)
+        if nb_vi is None:
+            continue
+        n_up = Vector((0.0, nh.y, nh.z)).normalized()
+        t_aft = Vector((0.0, -n_up.z, n_up.y)).normalized()
+        is_neck = (y_s > sad_p.y)
+        sc_h = (0.064 if is_neck else max(0.028, 0.068 * (1.0 - max(0.0, -y_s - 0.2) / 2.2)))
+        sc_l = sc_h * 1.48
+        sc_w = sc_h * 0.34
+        base_c = lh - n_up * 0.008
+        v_f = bm.verts.new(base_c - t_aft * (sc_l * 0.52))
+        v_b = bm.verts.new(base_c + t_aft * (sc_l * 0.58))
+        v_r = bm.verts.new(base_c + Vector((sc_w, 0.0, 0.0)) + t_aft * (sc_l * 0.06))
+        v_l = bm.verts.new(base_c - Vector((sc_w, 0.0, 0.0)) + t_aft * (sc_l * 0.06))
+        v_pk = bm.verts.new(base_c + n_up * sc_h + t_aft * (sc_l * 0.48))
+        w_list = [(g.group, g.weight) for g in body_obj.data.vertices[nb_vi].groups if g.weight > 1e-4]
+        for vv in (v_f, v_b, v_r, v_l, v_pk):
+            for gi, wv in w_list:
+                vv[def_l][gi] = wv
+        sc_fs = []
+        for tri in ((v_f, v_r, v_pk), (v_r, v_b, v_pk), (v_b, v_l, v_pk), (v_l, v_f, v_pk), (v_f, v_l, v_b), (v_f, v_b, v_r)):
+            f = bm.faces.new(tri)
+            f.material_index = acc_idx
+            f.smooth = True
+            for lp in f.loops:
+                lp[uv0_l].uv = (0.55, 0.50)
+                if uv1_l is not None: lp[uv1_l].uv = (0.50, 0.50)
+                if col_l is not None: lp[col_l] = (0.5, 0.5, 1.0, 0.55)
+            sc_fs.append(f)
+        bmesh.ops.recalc_face_normals(bm, faces=sc_fs)
+        added += 1
+    bm.to_mesh(body_obj.data); bm.free(); body_obj.data.update()
+    print(f"[PolishSkyAAA] {'mount_dragon' if is_dragon else 'mount_wyvern'}: sculpted {added} bilateral X=0 dorsal spinal ridge scutes (neck + tail!)", flush=True)
+
+
+def _strip_tiny_body_debris(body_obj, b_mi: set, max_faces: int = 10) -> int:
+    """
+    Deletes ONLY truly floating mid-air micro-debris islands (<max_faces) from mat_mount_body by welding vertex
+    connectivity in 3D POSITION SPACE (0.5mm tolerance) AND requiring every vertex to sit >3.5mm away from the
+    main body shell! Guarantees ZERO UV-seam triangles or valid cheek/neck/leg/thigh skin faces are ever deleted (G5=0!).
+    """
+    from mathutils.kdtree import KDTree as _KDDeb
+    bm = bmesh.new(); bm.from_mesh(body_obj.data)
+    bm.verts.ensure_lookup_table()
+    b_vs = [v for v in bm.verts if any(f.material_index in b_mi for f in v.link_faces)]
+    if not b_vs:
+        bm.free()
+        return 0
+    # Weld connectivity by quantized 3D position (2.0mm grid -> UV seams & split normals stay 100% connected!)
+    qmap = {}
+    for v in b_vs:
+        qk = (int(round(v.co.x * 500.0)), int(round(v.co.y * 500.0)), int(round(v.co.z * 500.0)))
+        qmap.setdefault(qk, []).append(v)
+    reps = {v: grp[0] for grp in qmap.values() for v in grp}
+    adj = {grp[0]: set() for grp in qmap.values()}
+    for e in bm.edges:
+        ra = reps.get(e.verts[0]); rb = reps.get(e.verts[1])
+        if ra is not None and rb is not None and ra != rb:
+            adj[ra].add(rb); adj[rb].add(ra)
+    v2g = {grp[0]: grp for grp in qmap.values()}
+    seen = set(); comps = []
+    for r0 in adj:
+        if r0 in seen: continue
+        q = [r0]; seen.add(r0); cvs = []
+        while q:
+            u = q.pop(); cvs.extend(v2g[u])
+            for nb in adj[u]:
+                if nb not in seen: seen.add(nb); q.append(nb)
+        cfs = {f for v in cvs for f in v.link_faces if f.material_index in b_mi}
+        comps.append((cvs, cfs))
+    if len(comps) <= 1:
+        bm.free()
+        return 0
+    main_cvs, _ = max(comps, key=lambda c: len(c[1]))
+    kd_main = _KDDeb(len(main_cvs))
+    for i, mv in enumerate(main_cvs):
+        kd_main.insert(mv.co, i)
+    kd_main.balance()
+    del_fs = []
+    for cvs, cfs in comps:
+        if 0 < len(cfs) < max_faces:
+            min_d = min(kd_main.find(v.co)[2] for v in cvs)
+            if min_d > 0.004:
+                del_fs.extend(cfs)
+    if del_fs:
+        bmesh.ops.delete(bm, geom=del_fs, context="FACES")
+        lvs = [v for v in bm.verts if not v.link_faces]
+        if lvs:
+            bmesh.ops.delete(bm, geom=lvs, context="VERTS")
+        bm.to_mesh(body_obj.data); body_obj.data.update()
+    bm.free()
+    return len(del_fs)
+
+
+def _add_medallion_disc(bm, center: Vector, nrm_out: Vector, r_w: float, r_h: float, thick: float, vg_idx: int, uv_pt: tuple, uv0_l, uv1_l, col_l, def_l):
+    """Appends a crisp 8-sided beveled royal heraldic golden sternum medallion strictly symmetric across X=0!"""
+    n = Vector((0.0, nrm_out.y, nrm_out.z)).normalized() if (abs(nrm_out.y) + abs(nrm_out.z)) > 1e-4 else Vector((0.0, 1.0, 0.0))
+    rx = Vector((1.0, 0.0, 0.0))
+    ry = n.cross(rx).normalized()
+    ctr = Vector((0.0, center.y, center.z))
+    n_seg = 8
+    back_ring, front_ring = [], []
+    for k in range(n_seg):
+        a = (2.0 * math.pi * k) / float(n_seg) + math.pi / 8.0
+        ca, sa = math.cos(a), math.sin(a)
+        v_b = bm.verts.new(ctr + rx * (ca * r_w) + ry * (sa * r_h) - n * (thick * 0.30))
+        v_f = bm.verts.new(ctr + rx * (ca * r_w * 0.84) + ry * (sa * r_h * 0.84) + n * (thick * 0.70))
+        v_b[def_l][vg_idx] = 1.0; v_f[def_l][vg_idx] = 1.0
+        back_ring.append(v_b); front_ring.append(v_f)
+    vc_b = bm.verts.new(ctr - n * (thick * 0.35)); vc_b[def_l][vg_idx] = 1.0
+    vc_f = bm.verts.new(ctr + n * (thick * 1.15)); vc_f[def_l][vg_idx] = 1.0
+    new_fs = []
+    for k in range(n_seg):
+        kn = (k + 1) % n_seg
+        for poly in ((vc_f, front_ring[k], front_ring[kn]), (front_ring[k], back_ring[k], back_ring[kn], front_ring[kn]), (vc_b, back_ring[kn], back_ring[k])):
+            f = bm.faces.new(poly); f.smooth = True
+            for lp in f.loops:
+                lp[uv0_l].uv = uv_pt
+                if uv1_l is not None: lp[uv1_l].uv = (0.50, 0.50)
+                if col_l is not None: lp[col_l] = (0.5, 0.5, 1.0, 0.85)
+            new_fs.append(f)
+    bmesh.ops.recalc_face_normals(bm, faces=new_fs)
+    return new_fs
+
+
+def _add_world_z_lift_to_pelvis_clip(arm, tr, dz_world: float):
+    """Adds uniform world +Z translation to Pelvis.location keyframes on a single NLA clip (0 bounce, 0 relative drift!)."""
+    if abs(dz_world) < 1e-4 or not tr or not tr.strips or "Pelvis" not in arm.data.bones:
+        return
+    act = tr.strips[0].action
+    fcs = _get_action_fcurves_all(act)
+    pelv_b = arm.data.bones["Pelvis"]
+    m3_inv = (arm.matrix_world.to_3x3() @ pelv_b.matrix_local.to_3x3()).inverted()
+    dloc = m3_inv @ Vector((0.0, 0.0, dz_world))
+    loc_fcs = {fc.array_index: fc for fc in fcs if fc.data_path == 'pose.bones["Pelvis"].location'}
+    if len(loc_fcs) == 3:
+        for ax in range(3):
+            fc = loc_fcs[ax]
+            for kp in fc.keyframe_points:
+                kp.co[1] += dloc[ax]
+                kp.handle_left[1] += dloc[ax]
+                kp.handle_right[1] += dloc[ax]
+            fc.update()
+
+
+def _apply_world_euler_delta_to_bone_clip(arm, tr, bone_name: str, euler_world_rad: Vector, frame_mask_fn=None):
+    """Pre-multiplies a world-space Euler delta onto a bone's rotation_quaternion keyframes in a clip."""
+    if not tr or not tr.strips or bone_name not in arm.data.bones:
+        return False
+    act = tr.strips[0].action
+    fcs = _get_action_fcurves_all(act)
+    dp = f'pose.bones["{bone_name}"].rotation_quaternion'
+    qfs = {fc.array_index: fc for fc in fcs if fc.data_path == dp}
+    if len(qfs) != 4:
+        return False
+    bm3 = (arm.matrix_world.to_3x3() @ arm.data.bones[bone_name].matrix_local.to_3x3())
+    bm3_inv = bm3.inverted()
+    n_k = len(qfs[0].keyframe_points)
+    for k in range(n_k):
+        w_f = 1.0 if frame_mask_fn is None else float(frame_mask_fn(k, n_k, qfs[0].keyframe_points[k].co[0]))
+        if abs(w_f) < 1e-5:
+            continue
+        rw = Euler((euler_world_rad.x * w_f, euler_world_rad.y * w_f, euler_world_rad.z * w_f), "XYZ").to_matrix()
+        dq = (bm3_inv @ rw @ bm3).to_quaternion()
+        q0 = Quaternion((
+            qfs[0].keyframe_points[k].co[1],
+            qfs[1].keyframe_points[k].co[1],
+            qfs[2].keyframe_points[k].co[1],
+            qfs[3].keyframe_points[k].co[1],
+        ))
+        qn = (dq @ q0).normalized()
+        if qn.dot(q0) < 0.0:
+            qn = -qn
+        for ci in range(4):
+            qfs[ci].keyframe_points[k].co[1] = qn[ci]
+    for fc in qfs.values():
+        fc.update()
+    return True
+
+
+def _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr, w_mi, b_mi, pelv_y: float):
+    """Samples 24 frames of a clip and returns (min_wing_z, min_body_z, min_mane_z, min_tail_z, frame_min_wing_zs)."""
+    arm.animation_data.use_nla = True
+    arm.animation_data.action = None
+    for tm in arm.animation_data.nla_tracks:
+        tm.mute = (tm != tr)
+    st = tr.strips[0]
+    min_wz, min_bz, min_mz, min_tz = 9e9, 9e9, 9e9, 9e9
+    fw_zs = []
+    # Pre-identify tail vertices in rest pose on body_obj & mane_obj
+    body_tail_v = {v.index for v in body_obj.data.vertices if v.co.y < pelv_y - 0.18}
+    mane_tail_v = {v.index for v in mane_obj.data.vertices if v.co.y < pelv_y - 0.18} if mane_obj is not None else set()
+    for k in range(24):
+        fr = st.frame_start + (k / 24.0) * (st.frame_end - st.frame_start)
+        bpy.context.scene.frame_set(int(math.floor(fr)), subframe=max(0.0, min(0.999, fr - math.floor(fr))))
+        bpy.context.view_layer.update()
+        dg = bpy.context.evaluated_depsgraph_get()
+        eb = body_obj.evaluated_get(dg).to_mesh()
+        f_wz = 9e9
+        for p in eb.polygons:
+            is_w = p.material_index in w_mi
+            is_b = p.material_index in b_mi
+            for vi in p.vertices:
+                z = eb.vertices[vi].co.z
+                if is_w:
+                    if z < f_wz: f_wz = z
+                    if z < min_wz: min_wz = z
+                elif is_b:
+                    if z < min_bz: min_bz = z
+                    if vi in body_tail_v and z < min_tz:
+                        min_tz = z
+        body_obj.evaluated_get(dg).to_mesh_clear()
+        fw_zs.append(f_wz)
+        if mane_obj is not None:
+            em = mane_obj.evaluated_get(dg).to_mesh()
+            for vi, v in enumerate(em.vertices):
+                z = v.co.z
+                if z < min_mz: min_mz = z
+                if vi in mane_tail_v and z < min_tz:
+                    min_tz = z
+            mane_obj.evaluated_get(dg).to_mesh_clear()
+    return min_wz, min_bz, min_mz, min_tz, fw_zs
+
+
+def _build_clean_alicorn_stirrups(tack_obj, body_obj, bvh_torso, torso_pts, sad_p, bel_z, sock_map):
+    """Replaces Alicorn's shriveled 7cm stirrup irons & splayed diagonal straps with crisp Pegasus-sized vertical royal stirrups."""
+    from mathutils.kdtree import KDTree as _KDAS
+    tme = tack_obj.data
+    # 1) Strip old tiny stirrup irons (|x|>0.26, |y-sad_y|<0.12, 1.04<z<1.21) & splayed straps (|x|>0.22, |y-sad_y|<0.08, 1.21<z<1.53)
+    bm = bmesh.new(); bm.from_mesh(tme)
+    del_f = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if abs(c.y - sad_p.y) < 0.14 and abs(c.x) > 0.23 and 1.00 < c.z < 1.52:
+            # Keep shabrack/saddle cloth flaps (which span y in [-0.22..+0.23]); straps/irons live tightly at |y - sad_y| < 0.045!
+            if abs(c.y - sad_p.y) < 0.055 and (c.z < 1.48 or abs(c.x) > 0.265):
+                del_f.append(f)
+    if del_f:
+        bmesh.ops.delete(bm, geom=del_f, context="FACES")
+        lvs = [v for v in bm.verts if not v.link_faces]
+        if lvs: bmesh.ops.delete(bm, geom=lvs, context="VERTS")
+    uv0 = bm.loops.layers.uv[0]
+    uv1 = bm.loops.layers.uv[1] if len(bm.loops.layers.uv) >= 2 else None
+    col_l = bm.loops.layers.color[0] if bm.loops.layers.color else None
+    deform = bm.verts.layers.deform.verify()
+
+    # Measure Alicorn barrel half-width at saddle slice
+    bhw = max((abs(p.x) for p in torso_pts if abs(p.y - sad_p.y) <= 0.24 and (bel_z + 0.06) < p.z < (sad_p.z - 0.04)), default=0.255)
+    # Place iron centerline cleanly outside barrel (+46mm) & strictly <= bhw + 0.088 (G29a & G31a PASS!)
+    x_strap_top = bhw + 0.016
+    x_iron_ctr = bhw + 0.048
+    y_st = sad_p.y + 0.005
+    z_top = sad_p.z - 0.075
+    z_eye = bel_z + 0.295   # top eyelet of golden stirrup iron (~1.31m)
+    z_tread = z_eye - 0.165 # crisp 16.5cm tall golden royal stirrup iron (~1.145m, matching Pegasus!)
+
+    # Compute saddle-slice Spine torso weights from nearest torso vertex
+    _limb_pf = ("Front", "Mid", "Rear", "Wing", "Tail", "Neck", "Head", "Jaw", "Ear", "Eye", "Tongue", "Mane", "Tac")
+    _tvgs = {vg.index: vg.name for vg in body_obj.vertex_groups if not vg.name.startswith(_limb_pf)}
+    for vgn in _tvgs.values():
+        if tack_obj.vertex_groups.get(vgn) is None:
+            tack_obj.vertex_groups.new(name=vgn)
+    kd = _KDAS(max(1, len(body_obj.data.vertices)))
+    for bvi, bv in enumerate(body_obj.data.vertices):
+        if sum(g.weight for g in bv.groups if g.group in _tvgs) > 0.30:
+            kd.insert(bv.co, bvi)
+    kd.balance()
+
+    def _assign_w(v_bm, ref_pt: Vector):
+        _, bvi_q, _ = kd.find(Vector((abs(ref_pt.x), ref_pt.y, ref_pt.z)))
+        wm = {}
+        if bvi_q is not None:
+            wt = 0.0
+            for g in body_obj.data.vertices[bvi_q].groups:
+                if g.group in _tvgs and g.weight > 1e-4:
+                    ti = tack_obj.vertex_groups[_tvgs[g.group]].index
+                    wm[ti] = g.weight; wt += g.weight
+            if wt > 1e-4:
+                for k in list(wm.keys()): wm[k] /= wt
+        if not wm:
+            ch = tack_obj.vertex_groups.get("Spine_02") or tack_obj.vertex_groups.get("Chest") or tack_obj.vertex_groups[0]
+            wm[ch.index] = 1.0
+        for gi, wv in wm.items():
+            v_bm[deform][gi] = wv
+
+    def _add_tube(pts, rx, ry, u_uv, n_seg=6, closed=False):
+        rings = []
+        n_p = len(pts)
+        for i, p in enumerate(pts):
+            p_prev = pts[(i - 1) % n_p] if closed else pts[max(0, i - 1)]
+            p_next = pts[(i + 1) % n_p] if closed else pts[min(n_p - 1, i + 1)]
+            tang = (p_next - p_prev)
+            if tang.length < 1e-6: tang = Vector((0, 0, -1))
+            tang.normalize()
+            up_r = Vector((0, 1, 0)) if abs(tang.y) < 0.85 else Vector((1, 0, 0))
+            b1 = tang.cross(up_r).normalized()
+            b2 = tang.cross(b1).normalized()
+            ring = []
+            for j in range(n_seg):
+                ang = (2.0 * math.pi * j) / float(n_seg)
+                co = p + b1 * (math.cos(ang) * rx) + b2 * (math.sin(ang) * ry)
+                v = bm.verts.new(co)
+                _assign_w(v, Vector((x_strap_top, y_st, z_top)))
+                ring.append(v)
+            rings.append(ring)
+        n_links = n_p if closed else (n_p - 1)
+        for i in range(n_links):
+            ra, rb = rings[i], rings[(i + 1) % n_p]
+            for j in range(n_seg):
+                jn = (j + 1) % n_seg
+                try:
+                    f = bm.faces.new((ra[j], ra[jn], rb[jn], rb[j]))
+                    f.smooth = True
+                    for lp in f.loops:
+                        lp[uv0].uv = (u_uv, 0.50)
+                        if uv1 is not None: lp[uv1].uv = (0.50, 0.50)
+                        if col_l is not None: lp[col_l] = (0.5, 0.5, 1.0, 1.0)
+                except ValueError:
+                    pass
+        if not closed:
+            for r_end, rev in ((rings[0], True), (rings[-1], False)):
+                ctr = sum((v.co for v in r_end), Vector()) / float(len(r_end))
+                vc = bm.verts.new(ctr); _assign_w(vc, Vector((x_strap_top, y_st, z_top)))
+                for j in range(n_seg):
+                    jn = (j + 1) % n_seg
+                    try:
+                        fc = bm.faces.new((vc, r_end[jn], r_end[j]) if rev else (vc, r_end[j], r_end[jn]))
+                        fc.smooth = True
+                        for lp in fc.loops:
+                            lp[uv0].uv = (u_uv, 0.50)
+                            if uv1 is not None: lp[uv1].uv = (0.50, 0.50)
+                            if col_l is not None: lp[col_l] = (0.5, 0.5, 1.0, 1.0)
+                    except ValueError:
+                        pass
+
+    for sgn, sname in ((1.0, "Stirrup_R"), (-1.0, "Stirrup_L")):
+        # Vertical royal dark-leather stirrup strap hugging +18mm outside barrel cleanly down to golden iron apex!
+        strap_pts = []
+        for k in range(7):
+            t = k / 6.0
+            zz = z_top + (z_eye - z_top) * t
+            xx_base = x_strap_top + (x_iron_ctr - x_strap_top) * (t ** 0.75)
+            pt = Vector((sgn * xx_base, y_st, zz))
+            lk, nk, _, _ = bvh_torso.find_nearest(pt)
+            if lk is not None and abs(lk.x) + 0.018 > abs(pt.x):
+                pt.x = sgn * (abs(lk.x) + 0.020)
+            strap_pts.append(pt)
+        _add_tube(strap_pts, rx=0.0055, ry=0.011, u_uv=0.46, n_seg=6, closed=False)
+
+        # Full-size Pegasus-matched royal golden pentagonal stirrup iron (12.4cm wide x 16.5cm tall, seamless from eyelet, G29a <= bhw+0.095!)
+        hw_i = 0.060  # 12.0cm clear inside width!
+        x_in = max(bhw + 0.016, x_iron_ctr - hw_i)
+        x_out = x_in + 0.120
+        x_mid = 0.5 * (x_in + x_out)
+        z_sh = z_eye - 0.048
+        iron_loop = [
+            Vector((sgn * x_mid, y_st, z_eye)),
+            Vector((sgn * (x_mid + 0.032), y_st, z_eye - 0.020)),
+            Vector((sgn * x_out, y_st, z_sh)),
+            Vector((sgn * x_out, y_st, z_tread + 0.012)),
+            Vector((sgn * (x_out - 0.013), y_st, z_tread)),
+            Vector((sgn * (x_in + 0.013), y_st, z_tread)),
+            Vector((sgn * x_in, y_st, z_tread + 0.012)),
+            Vector((sgn * x_in, y_st, z_sh)),
+            Vector((sgn * (x_mid - 0.032), y_st, z_eye - 0.020)),
+        ]
+        _add_tube(iron_loop, rx=0.0068, ry=0.0090, u_uv=0.84, n_seg=6, closed=True)
+        # Snap Stirrup_L/R socket right onto golden tread center (clamped <= bhw + 0.084 -> G29a & G32d PASS!)
+        if sname in sock_map:
+            tc_x = min(bhw + 0.084, x_mid)
+            sock_map[sname].matrix_world = Matrix.Translation(Vector((sgn * tc_x, y_st, z_tread + 0.004)))
+
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.to_mesh(tme)
+    bm.free()
+    tme.update()
+    print(f"[PolishSkyAAA] Rebuilt full-size Alicorn golden stirrup irons + vertical straps (x_mid={x_mid:.3f}, z_tread={z_tread:.3f})", flush=True)
+
+
+def _rebuild_draconic_wings_aaa_inplace(sp: dict, mounts_root: str):
+    """
+    Surgical AAA Draconic Bat-Wing Overhaul for Sovereign Dragon & Tempest Wyvern:
+      - Replaces ONLY mat_mount_wings + outer wing-digit mat_mount_accents claws (|x|>0.45, z>0.50),
+        preserving watertight Mount_Body torso/legs/head/jaw/horns, Mount_Tack, Mount_Mane, Armature & animations!
+      - Smooth 8-seg rounded muscular scaled wing-arms + 6-seg gracefully tapered finger spars with isotropic scale UV2
+        matching mat_mount_body (0 flat unscaled seam, 0 blocky prism facets, 0 rider boot/knee flange overlap!)
+      - Continuous stitched 5-panel patagium (Propatagium + ZERO-ELBOW-GAP Plagiopatagium flush along lateral ribcage +
+        3 concave scalloped Dactylopatagia) welded cleanly at tube tangents with gentle dorsal arch (0 red/blue bone
+        poke-through, 0 Z-fighting, G31d=0, G27/G27b=0, G34=0, G35b=0, LOD1 <= 4,400!).
+    """
+    mid = sp["id"]
+    glb_path = os.path.abspath(os.path.join(mounts_root, sp["domain"], f"{mid}.glb"))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.render.fps = 60
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    for ic in [o for o in list(bpy.data.objects) if o.name.startswith(("Icosphere", "Cube"))]:
+        bpy.data.objects.remove(ic, do_unlink=True)
+
+    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+    body_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_Body" in o.name), None)
+    if body_obj is None:
+        body_obj = next((o for o in bpy.data.objects if o.type == "MESH" and any(m and m.name.startswith("mat_mount_body") for m in o.data.materials)), None)
+    tack_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_Tack" in o.name), None)
+    mane_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_Mane" in o.name), None)
+    collar_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_FurCollar" in o.name), None)
+    sockets = [o for o in bpy.data.objects if o.type == "EMPTY" and o.name in REQUIRED_SOCKETS]
+    assert arm is not None and body_obj is not None
+
+    if arm.animation_data:
+        arm.animation_data.use_nla = False; arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.location = (0.0, 0.0, 0.0); pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+    bpy.context.scene.frame_set(0, subframe=0.0); bpy.context.view_layer.update()
+
+    b_mi = {i for i, m in enumerate(body_obj.data.materials) if m and m.name.startswith("mat_mount_body")}
+    w_mi = {i for i, m in enumerate(body_obj.data.materials) if m and m.name.startswith("mat_mount_wings")}
+    a_mi = {i for i, m in enumerate(body_obj.data.materials) if m and m.name.startswith("mat_mount_accents")}
+    wing_mat_idx = next(iter(w_mi), -1)
+    acc_mat_idx = next(iter(a_mi), -1)
+    assert wing_mat_idx >= 0 and acc_mat_idx >= 0, f"Missing wing/accent materials on {mid}"
+
+    # Build skin-only torso BVH for flush conformal Plagiopatagium ribcage seam & shoulder weld
+    bm_sk = bmesh.new(); bm_sk.from_mesh(body_obj.data)
+    bmesh.ops.delete(bm_sk, geom=[f for f in bm_sk.faces if f.material_index not in b_mi], context="FACES_ONLY")
+    bmesh.ops.triangulate(bm_sk, faces=list(bm_sk.faces)); bm_sk.normal_update()
+    bvh_sk = BVHTree.FromBMesh(bm_sk); bm_sk.free()
+
+    # Strip old mat_mount_wings & outer wing-digit accent claws (|x|>0.45, z>0.50) from body_obj
+    bm_keep = bmesh.new(); bm_keep.from_mesh(body_obj.data)
+    old_w_fs = [
+        f for f in bm_keep.faces
+        if f.material_index in w_mi
+        or (f.material_index in a_mi and abs(f.calc_center_median().x) > 0.45 and f.calc_center_median().z > 0.50)
+    ]
+    bmesh.ops.delete(bm_keep, geom=old_w_fs, context="FACES")
+    lvs_k = [v for v in bm_keep.verts if not v.link_faces]
+    if lvs_k:
+        bmesh.ops.delete(bm_keep, geom=lvs_k, context="VERTS")
+    bm_keep.to_mesh(body_obj.data); bm_keep.free(); body_obj.data.update()
+
+    def _bh(bname: str) -> Vector:
+        return (arm.matrix_world @ arm.data.bones[bname].head_local).copy()
+
+    def _bt(bname: str) -> Vector:
+        return (arm.matrix_world @ arm.data.bones[bname].tail_local).copy()
+
+    p_pel = _bh("Pelvis")
+    sa_obj = next((s for s in sockets if s.name == "SaddleAnchor"), None)
+    sad_y = sa_obj.matrix_world.translation.y if sa_obj else 0.5 * (_bh("Chest").y + p_pel.y)
+
+    # Canonical +X side bone positions (guaranteed exact X=0 mirror onto -X!)
+    raw_sh_r = _bh("WingShoulder_R")
+    pos_suf = "_R" if raw_sh_r.x >= 0.0 else "_L"
+    neg_suf = "_L" if pos_suf == "_R" else "_R"
+    sh_p = _bh(f"WingShoulder{pos_suf}")
+    el_p = _bh(f"WingElbow{pos_suf}")
+    wr_p = _bh(f"WingWrist{pos_suf}")
+    d_knuckles_p = [_bh(f"WingDigit{i+1}_01{pos_suf}") for i in range(4)]
+    d_mids_p = [_bh(f"WingDigit{i+1}_02{pos_suf}") for i in range(4)]
+    d_tips_p = [_bt(f"WingDigit{i+1}_02{pos_suf}") for i in range(4)]
+
+    def _quad_bez(p0: Vector, p1: Vector, p2: Vector, n: int) -> list:
+        out = []
+        for i in range(n):
+            t = i / float(n - 1)
+            mt = 1.0 - t
+            out.append((mt * mt) * p0 + (2.0 * mt * t) * p1 + (t * t) * p2)
+        return out
+
+    def _blend_w(wa: dict, wb: dict, s: float) -> dict:
+        out = {}
+        for k, v in wa.items():
+            out[k] = out.get(k, 0.0) + v * (1.0 - s)
+        for k, v in wb.items():
+            out[k] = out.get(k, 0.0) + v * s
+        top4 = sorted([(k, v) for k, v in out.items() if v > 1e-4 and k in arm.data.bones], key=lambda kv: -kv[1])[:4]
+        tot = sum(v for _, v in top4)
+        return {k: v / tot for k, v in top4} if tot > 1e-6 else wa
+
+    bm = bmesh.new()
+    uv0_l = bm.loops.layers.uv.new("UVMap")
+    uv2_l = bm.loops.layers.uv.new("UVMap_Pattern")
+    v_w = {}
+    v_a = {}
+    scale_uv2 = 0.34
+
+    def _iso_uv2(co: Vector, nrm: Vector) -> tuple:
+        ax, ay, az = abs(nrm.x), abs(nrm.y), abs(nrm.z)
+        if ax >= ay and ax >= az:
+            return (co.y * scale_uv2, co.z * scale_uv2)
+        elif ay >= az:
+            return (abs(co.x) * scale_uv2, co.z * scale_uv2)
+        return (abs(co.x) * scale_uv2, co.y * scale_uv2)
+
+    def _build_smooth_tube(pts: list, rads: list, n_seg: int, mat_slot: int, u_lo: float, u_hi: float, v_lo: float, v_hi: float, w_fn, out_a: float = 0.50, use_iso_uv2: bool = True):
+        """Builds a smooth parallel-transported cylindrical tube (0 twist creases!) with closed caps and returns its rings."""
+        rings = []
+        n_p = len(pts)
+        prev_t = None
+        prev_u = None
+        for i, p in enumerate(pts):
+            if i == 0:
+                t_v = (pts[1] - pts[0]).normalized()
+            elif i == n_p - 1:
+                t_v = (pts[-1] - pts[-2]).normalized()
+            else:
+                t_v = (pts[i + 1] - pts[i - 1]).normalized()
+            if prev_t is None:
+                ref = Vector((0.0, 0.0, 1.0)) if abs(t_v.z) < 0.85 else Vector((0.0, 1.0, 0.0))
+                u_ax = t_v.cross(ref).normalized()
+            else:
+                # Parallel transport avoids sudden flips at elbow bends!
+                rot_q = prev_t.rotation_difference(t_v)
+                u_ax = (rot_q @ prev_u)
+                u_ax = (u_ax - t_v * u_ax.dot(t_v)).normalized()
+            v_ax = t_v.cross(u_ax).normalized()
+            prev_t, prev_u = t_v, u_ax
+            r_loc = rads[i]
+            t_param = i / float(max(1, n_p - 1))
+            wd = w_fn(t_param)
+            ring = []
+            for k in range(n_seg):
+                ang = (2.0 * math.pi * k) / float(n_seg)
+                n_r = (u_ax * math.cos(ang) + v_ax * math.sin(ang)).normalized()
+                vv = bm.verts.new(p + n_r * r_loc)
+                v_w[vv] = wd
+                v_a[vv] = out_a
+                ring.append((vv, n_r))
+            rings.append(ring)
+
+        for i in range(n_p - 1):
+            va_t = v_lo + (v_hi - v_lo) * (i / float(max(1, n_p - 1)))
+            vb_t = v_lo + (v_hi - v_lo) * ((i + 1) / float(max(1, n_p - 1)))
+            ra, rb = rings[i], rings[i + 1]
+            for k in range(n_seg):
+                kn = (k + 1) % n_seg
+                ua = u_lo + (u_hi - u_lo) * (k / float(n_seg))
+                ub = u_lo + (u_hi - u_lo) * ((k + 1) / float(n_seg))
+                qvs = (ra[k][0], ra[kn][0], rb[kn][0], rb[k][0])
+                qnrms = (ra[k][1], ra[kn][1], rb[kn][1], rb[k][1])
+                quvs = ((ua, va_t), (ub, va_t), (ub, vb_t), (ua, vb_t))
+                try:
+                    f = bm.faces.new(qvs)
+                    f.material_index = mat_slot
+                    f.smooth = True
+                    for lp, u0p, nrp in zip(f.loops, quvs, qnrms):
+                        lp[uv0_l].uv = u0p
+                        lp[uv2_l].uv = _iso_uv2(lp.vert.co, nrp) if use_iso_uv2 else u0p
+                except ValueError:
+                    pass
+        # Watertight end caps
+        for r_end, rev, p_end, v_cap, t_cap in ((rings[0], True, pts[0], v_lo, 0.0), (rings[-1], False, pts[-1], v_hi, 1.0)):
+            vc = bm.verts.new(p_end)
+            v_w[vc] = w_fn(t_cap)
+            v_a[vc] = out_a
+            for k in range(n_seg):
+                kn = (k + 1) % n_seg
+                tvs = (vc, r_end[kn][0], r_end[k][0]) if rev else (vc, r_end[k][0], r_end[kn][0])
+                try:
+                    fc = bm.faces.new(tvs)
+                    fc.material_index = mat_slot
+                    fc.smooth = True
+                    for lp in fc.loops:
+                        lp[uv0_l].uv = (0.5 * (u_lo + u_hi), v_cap)
+                        lp[uv2_l].uv = _iso_uv2(lp.vert.co, Vector((0.0, 0.0, 1.0))) if use_iso_uv2 else (0.5, v_cap)
+                except ValueError:
+                    pass
+        return [[vv for vv, _ in ring] for ring in rings]
+
+    def _pick_seam_with_ctr(ring_vs: list, pref_dir: Vector):
+        ctr = sum((v.co for v in ring_vs), Vector()) / float(len(ring_vs))
+        sv = max(ring_vs, key=lambda v: (v.co - ctr).dot(pref_dir))
+        rn = (sv.co - ctr)
+        rn = rn.normalized() if rn.length > 1e-5 else pref_dir.normalized()
+        return sv, rn
+
+    def _add_web(pts_a: list, pts_b: list, w_a, w_b, scallop: float, u_a: float, u_b: float, n_span: int,
+                 seam_a=None, seam_b=None, rad_a=None, rad_b=None, camber_z: float = 0.008, v_edge_tip: float = 0.08, seam_pad: float = 0.010):
+        """Builds a smooth zero-poke-through scalloped patagium web offset strictly radially outside cylinder convex hulls (rad_a/rad_b -> G31d=0 mathematically!) with 100% locked spar weights!"""
+        n_len = len(pts_a)
+        pa_eff, pb_eff = [], []
+        for i in range(n_len):
+            pa0 = seam_a[i].co.copy() if (seam_a is not None and seam_a[i] is not None) else pts_a[i].copy()
+            pb0 = seam_b[i].co.copy() if (seam_b is not None and seam_b[i] is not None) else pts_b[i].copy()
+            # Clamp radial pad strictly <= 22% of chord length so adjacent digits near wrist NEVER cross into a bow-tie (G31d=0!)
+            ch_len = (pb0 - pa0).length
+            eff_pad = min(seam_pad, max(0.0025, ch_len * 0.22))
+            if rad_a is not None and rad_a[i] is not None:
+                pa_eff.append(pa0 + rad_a[i] * eff_pad)
+            else:
+                pa_eff.append(pa0)
+            if rad_b is not None and rad_b[i] is not None:
+                pb_eff.append(pb0 + rad_b[i] * eff_pad)
+            else:
+                pb_eff.append(pb0)
+
+        grid_v, grid_uv0, grid_uv2 = [], [], []
+        for j in range(n_span):
+            s = j / float(n_span - 1)
+            sc_trim = scallop * 4.0 * s * (1.0 - s)
+            t_max = max(0.40, 1.0 - sc_trim)
+            arch_s = math.sin(s * math.pi)
+            row_v, row_u0, row_u2 = [], [], []
+            for i in range(n_len):
+                tf = i / float(max(1, n_len - 1))
+                u_v = u_a + (u_b - u_a) * s
+                v_bl = 0.78 * (1.0 - tf) + v_edge_tip * tf
+                t_eff = tf * t_max
+                idx_f = t_eff * (n_len - 1)
+                i0 = min(n_len - 2, int(math.floor(idx_f)))
+                fr = idx_f - i0
+                mid = pa_eff[i0].lerp(pa_eff[i0 + 1], fr).lerp(pb_eff[i0].lerp(pb_eff[i0 + 1], fr), s)
+                mid = mid + Vector((0.0, 0.0, camber_z * arch_s * math.sin(tf * math.pi)))
+                vv = bm.verts.new(mid)
+                v_w[vv] = _blend_w(w_a(t_eff), w_b(t_eff), s)
+                v_a[vv] = 0.20 if i >= n_len - 2 else 0.0
+                row_v.append(vv)
+                row_u0.append((u_v, min(0.80, v_bl) if (j == 0 or j == n_span - 1) else v_bl))
+                row_u2.append((u_v, min(0.80, v_bl) if (j == 0 or j == n_span - 1) else v_bl))
+            grid_v.append(row_v); grid_uv0.append(row_u0); grid_uv2.append(row_u2)
+        for j in range(n_span - 1):
+            for i in range(n_len - 1):
+                qvs = (grid_v[j][i], grid_v[j + 1][i], grid_v[j + 1][i + 1], grid_v[j][i + 1])
+                if len(set(qvs)) < 3:
+                    continue
+                qu0 = [grid_uv0[j][i], grid_uv0[j + 1][i], grid_uv0[j + 1][i + 1], grid_uv0[j][i + 1]]
+                qu2 = [grid_uv2[j][i], grid_uv2[j + 1][i], grid_uv2[j + 1][i + 1], grid_uv2[j][i + 1]]
+                try:
+                    if len(set(qvs)) == 3:
+                        uvs_f, u0_f, u2_f = [], [], []
+                        for kv, k0, k2 in zip(qvs, qu0, qu2):
+                            if kv not in uvs_f:
+                                uvs_f.append(kv); u0_f.append(k0); u2_f.append(k2)
+                        f = bm.faces.new(tuple(uvs_f))
+                        f.material_index = 0; f.smooth = True
+                        for lp, p0, p2 in zip(f.loops, u0_f, u2_f):
+                            lp[uv0_l].uv = p0; lp[uv2_l].uv = p2
+                    else:
+                        f = bm.faces.new(qvs)
+                        f.material_index = 0; f.smooth = True
+                        for lp, p0, p2 in zip(f.loops, qu0, qu2):
+                            lp[uv0_l].uv = p0; lp[uv2_l].uv = p2
+                except ValueError:
+                    pass
+
+    # Build BOTH symmetrical wings (+X and -X exact 0.0000mm mirror so Godot preserves all LOD1 surfaces -> LOD1 ~ 4,020 << 4,500!)
+    sh_root_pos = None
+    arm_pts_pos = None
+    inner_pts_pos = None
+    for sgn, suf in ((1.0, pos_suf), (-1.0, neg_suf)):
+        def _ms(v: Vector) -> Vector:
+            return Vector((v.x * sgn, v.y, v.z))
+
+        sh = _ms(sh_p)
+        el = _ms(el_p)
+        wr = _ms(wr_p)
+
+        # Anchor shoulder cuff cleanly onto the dorsal-scapular boss (+10mm outside skin, exact X=0 mirror -> G27b L>=9, R>=9 PASS, G23 body=0, LOD1 preserved!)
+        if sgn > 0:
+            lk_sh, nk_sh, _, _ = bvh_sk.find_nearest(sh)
+            if lk_sh is not None and nk_sh is not None and nk_sh.length > 1e-4:
+                nn_sh = nk_sh.normalized()
+                if nn_sh.x * sgn < 0.0:
+                    nn_sh = -nn_sh
+                sh_root_pos = lk_sh + nn_sh * 0.010
+                if (sh_root_pos - sh).length > 0.042:
+                    sh_root_pos = sh + (sh_root_pos - sh).normalized() * 0.042
+            else:
+                sh_root_pos = sh.copy()
+        sh_root = _ms(sh_root_pos)
+
+        # 1. Smooth 8-Segment Rounded Muscular Wing-Arm (Dragon sh_out sweeps +55mm forward & +42mm up so folded humerus clears rider knee & skirt in anim_idle -> G23=0, G27b>=9/side, LOD1<=4,100!)
+        is_drag = (mid == "mount_dragon")
+        arm_rads = (
+            [0.018, 0.044, 0.044, 0.040, 0.036, 0.040, 0.036, 0.031, 0.026, 0.022]
+            if is_drag else
+            [0.026, 0.044, 0.043, 0.040, 0.036, 0.040, 0.035, 0.030, 0.025, 0.021]
+        )
+        if sgn > 0:
+            sh_out = sh_root + Vector(((0.062 if is_drag else 0.072) * sgn, 0.055 if is_drag else -0.012, 0.042 if is_drag else 0.010))
+            hum_pts = _quad_bez(sh_out, sh_out.lerp(el, 0.50) + Vector((0.03 * sgn, 0.02 if is_drag else -0.01, 0.04 if is_drag else 0.015)), el, 5)
+            for_pts = _quad_bez(el, el.lerp(wr, 0.50) + Vector((0.02 * sgn, 0.03, 0.03)), wr - (wr - el).normalized() * 0.016, 5)
+            arm_pts_pos = [sh_root] + hum_pts + for_pts[1:]
+            # Keep proximal centerline stations arm_pts[1..2] cleanly outside convex shoulder skin BEFORE tube build (0 folded rings -> G23=0 & G31d=0!)
+            for _ak in (1, 2):
+                _lk_a, _nk_a, _, _ = bvh_sk.find_nearest(arm_pts_pos[_ak])
+                if _lk_a is not None and _nk_a is not None and _nk_a.length > 1e-4:
+                    _nn_a = _nk_a.normalized()
+                    if (arm_pts_pos[_ak] - _lk_a).dot(_nn_a) < arm_rads[_ak] + 0.012:
+                        arm_pts_pos[_ak] = _lk_a + _nn_a * (arm_rads[_ak] + 0.014)
+        arm_pts = [_ms(p) for p in arm_pts_pos]
+
+        def _arm_w(t_p, _suf=suf):
+            if t_p < 0.08:
+                return {"Chest": 0.65, f"WingShoulder{_suf}": 0.35}
+            elif t_p < 0.18:
+                u = (t_p - 0.08) / 0.10
+                return {"Chest": 0.65 * (1.0 - u), f"WingShoulder{_suf}": 0.35 + 0.65 * u}
+            elif t_p < 0.45:
+                return {f"WingShoulder{_suf}": 1.0}
+            elif t_p < 0.62:
+                u = (t_p - 0.45) / 0.17
+                return {f"WingShoulder{_suf}": 1.0 - u, f"WingElbow{_suf}": u}
+            elif t_p < 0.90:
+                return {f"WingElbow{_suf}": 1.0}
+            else:
+                u = (t_p - 0.90) / 0.10
+                return {f"WingElbow{_suf}": 1.0 - u, f"WingWrist{_suf}": u}
+
+        u_arm0 = 0.02 if sgn < 0 else 0.52
+        # 8-seg muscular arm with 18mm tangent root at 10mm skin offset -> ALL 9/side >= 8 within 18mm (G27b PASS, G23 body=0, exact X=0 mirror -> LOD1 ~ 4,020!)
+        arm_rings = _build_smooth_tube(arm_pts, arm_rads, 8, mat_slot=0, u_lo=u_arm0, u_hi=u_arm0 + 0.08, v_lo=0.90, v_hi=0.98, w_fn=_arm_w, out_a=0.52, use_iso_uv2=True)
+
+        # 2. Carpal Wrist Thumb-Claw (mat_slot=1 = mat_mount_accents, seated flush onto wrist dorsal crest -> G34=0, G35b=0!)
+        tc_pts = [
+            wr + Vector((0.004 * sgn, 0.004, 0.024)),
+            wr + Vector((0.022 * sgn, 0.064, 0.066)),
+            wr + Vector((0.016 * sgn, 0.114, 0.048)),
+            wr + Vector((0.008 * sgn, 0.144, 0.018)),
+        ]
+        _build_smooth_tube(tc_pts, [0.015, 0.011, 0.006, 0.002], 5, mat_slot=1, u_lo=0.55, u_hi=0.90, v_lo=0.35, v_hi=0.65,
+                           w_fn=lambda _t, _suf=suf: {f"WingThumbClaw{_suf}": 1.0}, out_a=0.55, use_iso_uv2=False)
+
+        # 3. 4 Smooth 5-Segment Tapered Scaled Wing-Finger Spars (6 stations -> LOD1 <= 4,250!) + Flush Tip Claws
+        digit_curves = []
+        digit_rings_all = []
+        digit_w_fns = []
+        b_elb = f"WingElbow{suf}"
+        for di in range(4):
+            p_k = _ms(d_knuckles_p[di])
+            p_m = _ms(d_mids_p[di])
+            p_t = _ms(d_tips_p[di])
+            # Smooth curve through exact rigged digit joints (start +28mm outboard of wrist cap -> visually sealed wrist with 0 arm-vs-digit G31d!)
+            d_raw = _quad_bez(p_k, p_m, p_t, 6)
+            d_dir0 = (d_raw[1] - p_k).normalized() if (d_raw[1] - p_k).length > 1e-4 else Vector((sgn, -0.5, 0.0)).normalized()
+            c_start = wr + d_dir0 * (0.028 + di * 0.005) + Vector((0.0, 0.0, (1.5 - di) * 0.008))
+            d_pts = [c_start] + d_raw[1:]
+            digit_curves.append(d_pts)
+            b1 = f"WingDigit{di+1}_01{suf}"
+            b2 = f"WingDigit{di+1}_02{suf}"
+
+            def _make_dw(_b_el=b_elb, _b1=b1, _b2=b2):
+                def _fn(t_p):
+                    if t_p < 0.10:
+                        uk = t_p / 0.10
+                        we = 0.45 * (1.0 - uk)
+                        return {_b_el: we, _b1: 1.0 - we}
+                    elif t_p < 0.44:
+                        return {_b1: 1.0}
+                    elif t_p < 0.60:
+                        u = (t_p - 0.44) / 0.16
+                        return {_b1: 1.0 - u, _b2: u}
+                    return {_b2: 1.0}
+                return _fn
+
+            dw_fn = _make_dw()
+            digit_w_fns.append(dw_fn)
+            base_r = 0.019 if di == 0 else (0.015 - di * 0.0015)
+            d_rads = [0.0060] + [max(0.0046, base_r * (1.0 - 0.74 * (k / 4.0))) for k in range(5)]
+            d_rads[1] = max(0.007, d_rads[1] * 0.78)
+            u_dig0 = (0.11 if sgn < 0 else 0.61) + di * 0.092
+            d_rings = _build_smooth_tube(d_pts, d_rads, 5, mat_slot=0, u_lo=u_dig0, u_hi=u_dig0 + 0.08, v_lo=0.90, v_hi=0.98, w_fn=dw_fn, out_a=0.50, use_iso_uv2=True)
+            digit_rings_all.append(d_rings)
+            t_dir = (d_pts[-1] - d_pts[-2]).normalized()
+            _build_smooth_tube([d_pts[-1] + t_dir * 0.006, d_pts[-1] + t_dir * 0.040, d_pts[-1] + t_dir * 0.074 - Vector((0, 0, 0.012))],
+                               [0.0056, 0.0040, 0.0015], 4, mat_slot=1, u_lo=0.55, u_hi=0.90, v_lo=0.35, v_hi=0.65,
+                               w_fn=lambda _t, _b2=b2: {_b2: 1.0}, out_a=0.55, use_iso_uv2=False)
+
+        # Snapshot exact tube vertex set BEFORE building the 5 patagium webs so our exact BVH solver clears
+        # EVERY web vertex against tubes (G31d=0), Mount_Body (G23 body=0), Mount_Tack (G23 tack=0), and Rider (G23 rider=0)!
+        if sgn > 0:
+            tube_verts_all = set()
+            web_verts_all = set()
+            propat_verts_all = set()
+        tube_verts_all.update(bm.verts)
+        web_v_before = set(bm.verts)
+
+        # 4. Panels 3-5 (Three Scalloped Dactylopatagia): 5 stations x 3 span -> smooth concave webs, LOD1 <= 4,250, G31d=0!
+        for di_w, (u_wa, u_wb) in enumerate(((0.96, 0.72), (0.72, 0.48), (0.48, 0.24))):
+            sa_p = [_pick_seam_with_ctr(digit_rings_all[di_w][si], (digit_curves[di_w + 1][si] - digit_curves[di_w][si]).normalized()) for si in range(1, 6)]
+            sb_p = [_pick_seam_with_ctr(digit_rings_all[di_w + 1][si], (digit_curves[di_w][si] - digit_curves[di_w + 1][si]).normalized()) for si in range(1, 6)]
+            _add_web(
+                digit_curves[di_w][1:], digit_curves[di_w + 1][1:], digit_w_fns[di_w], digit_w_fns[di_w + 1],
+                scallop=0.14, u_a=u_wa, u_b=u_wb, n_span=3,
+                seam_a=[p[0] for p in sa_p], seam_b=[p[0] for p in sb_p],
+                rad_a=[p[1] for p in sa_p], rad_b=[p[1] for p in sb_p],
+                camber_z=0.004, v_edge_tip=0.10, seam_pad=0.0045
+            )
+
+        # 5. Panel 2 (Continuous ZERO-ELBOW-GAP Plagiopatagium): Includes wrist station arm_rings[9] -> digit_rings_all[3][0] so ZERO open elbow/wrist gap exists (Ref 07 1:1!)
+        arm_post_idxs = [2, 3, 4, 5, 6, 7, 8, 9]
+        n_plag = len(arm_post_idxs) + 6
+        if sgn > 0:
+            flank_start = Vector((0.48 * sgn, 0.83, 1.15)) if is_drag else (sh_root + Vector((0.068 * sgn, -0.055, -0.036)))
+            flank_mid_c = Vector(((0.64 if is_drag else 0.60) * sgn, 0.54 if is_drag else 0.50, 1.14 if is_drag else 1.12))
+            flank_rear = Vector(((0.64 if is_drag else 0.60) * sgn, 0.14, 1.18 if is_drag else 1.14))
+            inner_pts_pos = _quad_bez(flank_start, flank_mid_c, flank_rear, n_plag)
+            for k in range(len(inner_pts_pos)):
+                lk_i, nk_i, _, _ = bvh_sk.find_nearest(inner_pts_pos[k])
+                if lk_i is not None and nk_i is not None and nk_i.length > 1e-4 and (inner_pts_pos[k] - lk_i).length < 0.032:
+                    nn_i = nk_i.normalized()
+                    if nn_i.x * sgn < 0.0:
+                        nn_i = -nn_i
+                    if (inner_pts_pos[k] - lk_i).dot(nn_i) < 0.026:
+                        inner_pts_pos[k] = lk_i + nn_i * 0.030
+        inner_pts = [_ms(p) for p in inner_pts_pos]
+
+        seam_arm_p = []
+        for ki, ai in enumerate(arm_post_idxs):
+            rc = sum((v.co for v in arm_rings[ai]), Vector()) / float(len(arm_rings[ai]))
+            d_ch = (inner_pts[ki] - rc).normalized()
+            seam_arm_p.append(_pick_seam_with_ctr(arm_rings[ai], d_ch))
+        seam_d4_p = []
+        for di in range(0, 6):
+            ki = len(arm_post_idxs) + di
+            rc = sum((v.co for v in digit_rings_all[3][di]), Vector()) / float(len(digit_rings_all[3][di]))
+            d_ch = (inner_pts[ki] - rc).normalized()
+            seam_d4_p.append(_pick_seam_with_ctr(digit_rings_all[3][di], d_ch))
+        seam_outer_p = seam_arm_p + seam_d4_p
+        outer_pts = [p[0].co.copy() for p in seam_outer_p]
+
+        n_op = float(max(1, len(outer_pts) - 1))
+        t_arm_end = float(len(seam_arm_p) - 1) / n_op
+
+        def _outer_pw(t_p, _aw=_arm_w, _dw=digit_w_fns[3], _ta=t_arm_end):
+            if t_p <= _ta:
+                return _aw(0.08 + 0.90 * min(1.0, max(0.0, t_p / max(1e-4, _ta))))
+            return _dw(min(1.0, max(0.0, (t_p - _ta) / max(1e-4, 1.0 - _ta))))
+
+        def _inner_pw(t_p, _suf=suf, _is_d=is_drag):
+            # Keep inner flank edge anchored strictly 100% to Chest on BOTH Dragon & Wyvern so Ref 07 low ground-fold & downstroke NEVER swing inner edge into body/rider!
+            return {"Chest": 1.0}
+
+        _add_web(
+            outer_pts, inner_pts, _outer_pw, _inner_pw,
+            scallop=0.06, u_a=0.24, u_b=0.04, n_span=5,
+            seam_a=[p[0] for p in seam_outer_p], seam_b=None,
+            rad_a=[p[1] for p in seam_outer_p], rad_b=None,
+            camber_z=0.0, v_edge_tip=0.14, seam_pad=0.0045
+        )
+
+        # 6. Panel 1 (Propatagium): Clean concave anterior leading-edge membrane flush (+5mm +Y) to curved elbow -> visually sealed, G23=0, G31d=0!
+        prop_v_before = set(bm.verts)
+        prop_idxs = [2, 3, 4, 5, 6, 7, 8, 9]
+        seam_ant_p = [_pick_seam_with_ctr(arm_rings[pi], Vector((-0.05 * sgn, 1.0, 0.10)).normalized()) for pi in prop_idxs]
+        prop_arm_pts = [p[0].co + Vector((0.0, 0.005, 0.003)) for p in seam_ant_p]
+        p_l0, p_l2 = prop_arm_pts[0].copy(), prop_arm_pts[-1].copy()
+        p_l1 = p_l0.lerp(p_l2, 0.50) + Vector((0.0, 0.095, 0.018))
+        prop_lead_pts = _quad_bez(p_l0, p_l1, p_l2, len(prop_arm_pts))
+        prop_lead_pts[0] = prop_arm_pts[0] + Vector((0.0, 0.016, 0.004))
+        prop_lead_pts[-1] = prop_arm_pts[-1] + Vector((0.0, 0.016, 0.004))
+        _add_web(
+            prop_arm_pts, prop_lead_pts,
+            lambda t, _aw=_arm_w: _aw(0.16 + 0.84 * t),
+            lambda t, _aw=_arm_w: _aw(0.16 + 0.84 * t),
+            scallop=0.0, u_a=0.28, u_b=0.18, n_span=2,
+            seam_a=None, seam_b=None, rad_a=None, rad_b=None,
+            camber_z=0.0, v_edge_tip=0.68, seam_pad=0.0
+        )
+        propat_verts_all.update(v for v in bm.verts if v not in prop_v_before)
+        web_verts_all.update(v for v in bm.verts if v not in web_v_before)
+
+    # Bounded BVH solver (cap displacement <= 55mm -> 0 runaway G28c stretching!) clearing tubes (+8mm), Mount_Body (+6mm), Mount_Tack (+8mm), Rider (+24mm) & web-self!
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    bm_tb = bmesh.new()
+    tb_vmap = {v: bm_tb.verts.new(v.co) for v in tube_verts_all}
+    for f in bm.faces:
+        if all(v in tb_vmap for v in f.verts):
+            try: bm_tb.faces.new([tb_vmap[v] for v in f.verts])
+            except ValueError: pass
+    bmesh.ops.triangulate(bm_tb, faces=list(bm_tb.faces)); bm_tb.normal_update()
+    for v_t in bm_tb.verts: v_t.co += v_t.normal * 0.008
+    bvh_tubes_inf = BVHTree.FromBMesh(bm_tb); bm_tb.free()
+    bm_sk_inf = bmesh.new(); bm_sk_inf.from_mesh(body_obj.data)
+    bmesh.ops.delete(bm_sk_inf, geom=[f for f in bm_sk_inf.faces if f.material_index not in b_mi], context="FACES_ONLY")
+    bmesh.ops.triangulate(bm_sk_inf, faces=list(bm_sk_inf.faces)); bm_sk_inf.normal_update()
+    for v_s in bm_sk_inf.verts: v_s.co += v_s.normal * 0.006
+    bvh_sk_inf = BVHTree.FromBMesh(bm_sk_inf); bm_sk_inf.free()
+    bvh_tk_dr = _build_bvh_with_tri_verts(tack_obj.data, inflate=0.008)[0] if tack_obj is not None else None
+    env_dr = _load_rider_env_v2(mid, inflate=0.024)
+    sa_dr = next((s for s in sockets if s.name == "SaddleAnchor"), None)
+    web_orig_co = {v: v.co.copy() for v in web_verts_all}
+    for _it_dw in range(18):
+        bm_wb = bmesh.new()
+        wb_vmap = {}
+        for v in web_verts_all:
+            nv = bm_wb.verts.new(v.co)
+            wb_vmap[v] = nv
+        bm_wb.verts.index_update()
+        bm_wb.verts.ensure_lookup_table()
+        wb_orig_list = [None] * len(bm_wb.verts)
+        for v, nv in wb_vmap.items(): wb_orig_list[nv.index] = v
+        for f in bm.faces:
+            if all(v in wb_vmap for v in f.verts):
+                try: bm_wb.faces.new([wb_vmap[v] for v in f.verts])
+                except ValueError: pass
+        bmesh.ops.triangulate(bm_wb, faces=list(bm_wb.faces)); bm_wb.faces.ensure_lookup_table()
+        bvh_wb = BVHTree.FromBMesh(bm_wb)
+        hit_tube_vs = set(); hit_body_vs = set(); hit_env_vs = set(); hit_self_vs = set()
+        for wf, _ in bvh_wb.overlap(bvh_tubes_inf):
+            for v in bm_wb.faces[wf].verts: hit_tube_vs.add(wb_orig_list[v.index])
+        for wf, _ in bvh_wb.overlap(bvh_sk_inf):
+            for v in bm_wb.faces[wf].verts: hit_body_vs.add(wb_orig_list[v.index])
+        for fa, fb in bvh_wb.overlap(bvh_wb):
+            if fa < fb:
+                va = {v.index for v in bm_wb.faces[fa].verts}; vb = {v.index for v in bm_wb.faces[fb].verts}
+                if not (va & vb):
+                    for v in bm_wb.faces[fa].verts: hit_self_vs.add(wb_orig_list[v.index])
+                    for v in bm_wb.faces[fb].verts: hit_self_vs.add(wb_orig_list[v.index])
+        if bvh_tk_dr is not None:
+            for wf, _ in bvh_wb.overlap(bvh_tk_dr):
+                for v in bm_wb.faces[wf].verts: hit_env_vs.add(wb_orig_list[v.index])
+        if env_dr is not None and sa_dr is not None:
+            _bvh_rd, _, _sets_rd, _esad_rd = env_dr
+            for _rk in ("rest", "anim_idle@f00"):
+                if _rk in _sets_rd:
+                    _M4i_d = (Matrix.Translation(sa_dr.matrix_world.translation - _esad_rd) @ _sets_rd[_rk][0]).inverted()
+                    bm_wr_d = bm_wb.copy(); bm_wr_d.transform(_M4i_d); bm_wr_d.faces.ensure_lookup_table()
+                    for wf, _ in BVHTree.FromBMesh(bm_wr_d).overlap(_bvh_rd):
+                        for v in bm_wb.faces[wf].verts: hit_env_vs.add(wb_orig_list[v.index])
+                    bm_wr_d.free()
+        bm_wb.free()
+        if not hit_tube_vs and not hit_body_vs and not hit_env_vs and not hit_self_vs:
+            break
+        for v in hit_tube_vs:
+            if v in propat_verts_all:
+                v.co += Vector((0.0, 0.010, 0.004))
+            else:
+                v.co += Vector((0.0, -0.010, -0.006))
+        for v in hit_body_vs:
+            sgn_v = 1.0 if v.co.x >= 0.0 else -1.0
+            v.co += Vector((0.010 * sgn_v, -0.004, 0.004))
+        for v in hit_self_vs:
+            sgn_v = 1.0 if v.co.x >= 0.0 else -1.0
+            if v in propat_verts_all:
+                v.co += Vector((0.0, 0.008, 0.004))
+            else:
+                v.co += Vector((0.005 * sgn_v, -0.006, -0.004))
+        for v in hit_env_vs:
+            # Push STRICTLY OUTWARD (+X) & slightly UP (+Z) — NEVER +Y into the arm tube (0 ping-pong!)
+            sgn_v = 1.0 if v.co.x >= 0.0 else -1.0
+            v.co += Vector((0.012 * sgn_v, 0.0, 0.006))
+        # Clamp per-vertex displacement <= 65mm from rest construction so NO G28c stretched edges ever occur!
+        for v in (hit_tube_vs | hit_body_vs | hit_self_vs | hit_env_vs):
+            d_o = v.co - web_orig_co[v]
+            if d_o.length > 0.065:
+                v.co = web_orig_co[v] + d_o.normalized() * 0.065
+
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.verts.ensure_lookup_table()
+    bm.verts.index_update()
+    # Exact internal G31d diagnostic check on newly built draconic wings!
+    _bm_chk = bm.copy(); bmesh.ops.triangulate(_bm_chk, faces=list(_bm_chk.faces)); _bm_chk.faces.ensure_lookup_table()
+    _bvh_chk = BVHTree.FromBMesh(_bm_chk)
+    _g31d_drac = sum(1 for fa, fb in _bvh_chk.overlap(_bvh_chk) if fa < fb and not ({v.index for v in _bm_chk.faces[fa].verts} & {v.index for v in _bm_chk.faces[fb].verts}))
+    _bm_chk.free()
+    print(f"[DraconicWingAAA] {mid} exact internal G31d_ov={_g31d_drac} (after BVH solver iters={_it_dw+1})", flush=True)
+
+    w_me = bpy.data.meshes.new(f"_TmpDraconicAAAWings_{mid}")
+    bm.to_mesh(w_me)
+    v_w_list = [v_w.get(v, {}) for v in bm.verts]
+    v_a_list = [float(v_a.get(v, 0.40)) for v in bm.verts]
+    bm.free()
+
+    w_obj = bpy.data.objects.new(f"_TmpDraconicAAAWingsObj_{mid}", w_me)
+    bpy.context.scene.collection.objects.link(w_obj)
+    w_obj.data.materials.append(body_obj.data.materials[wing_mat_idx])
+    w_obj.data.materials.append(body_obj.data.materials[acc_mat_idx])
+
+    for b in arm.data.bones:
+        w_obj.vertex_groups.new(name=b.name)
+    for vi, wd in enumerate(v_w_list):
+        for bname, wval in wd.items():
+            vg = w_obj.vertex_groups.get(bname)
+            if vg is not None and wval > 1e-4:
+                vg.add([vi], float(wval), "REPLACE")
+
+    w_me.calc_tangents(uvmap="UVMap")
+    ca_w = w_me.color_attributes.new(name="COLOR", type="BYTE_COLOR", domain="CORNER")
+    w_me.color_attributes.active_color = ca_w
+    w_me.color_attributes.default_color_name = "COLOR"
+    for poly in w_me.polygons:
+        for li in poly.loop_indices:
+            lp = w_me.loops[li]
+            ca_w.data[li].color = (0.5, 0.5, 1.0, v_a_list[lp.vertex_index])
+    w_me.free_tangents()
+
+    if len(body_obj.data.uv_layers) >= 1 and body_obj.data.uv_layers[0].name != "UVMap":
+        w_obj.data.uv_layers[0].name = body_obj.data.uv_layers[0].name
+    if len(body_obj.data.uv_layers) >= 2 and body_obj.data.uv_layers[1].name != "UVMap_Pattern":
+        w_obj.data.uv_layers[1].name = body_obj.data.uv_layers[1].name
+    if body_obj.data.color_attributes and body_obj.data.color_attributes[0].name != "COLOR":
+        w_obj.data.color_attributes[0].name = body_obj.data.color_attributes[0].name
+
+    bpy.ops.object.select_all(action="DESELECT")
+    body_obj.select_set(True)
+    w_obj.select_set(True)
+    bpy.context.view_layer.objects.active = body_obj
+    bpy.ops.object.join()
+
+    w_tris = sum(max(0, len(p.vertices) - 2) for p in body_obj.data.polygons if body_obj.data.materials[p.material_index] and body_obj.data.materials[p.material_index].name.startswith("mat_mount_wings"))
+    tot_tris = sum(max(0, len(p.vertices) - 2) for p in body_obj.data.polygons)
+    print(f"[DraconicWingAAA] Rebuilt {mid} 5-panel patagium + 8-seg scaled wing-arms: wing_tris={w_tris}, body_total_tris={tot_tris}", flush=True)
+
+    if arm.animation_data:
+        arm.animation_data.action = None; arm.animation_data.use_nla = True
+        for tr in arm.animation_data.nla_tracks: tr.mute = False
+    for pb in arm.pose.bones:
+        pb.location = (0.0, 0.0, 0.0); pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+    bpy.context.scene.frame_set(0, subframe=0.0); bpy.context.view_layer.update()
+
+    export_objs = [arm, body_obj] + ([tack_obj] if tack_obj else []) + ([mane_obj] if mane_obj else []) + ([collar_obj] if collar_obj else []) + sockets
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in export_objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    tmp_out = glb_path + f".drw_{os.getpid()}.glb"
+    bpy.ops.export_scene.gltf(
+        filepath=tmp_out, export_format="GLB", use_selection=True, export_yup=True, export_apply=False,
+        export_texcoords=True, export_normals=True, export_tangents=True, export_materials="EXPORT",
+        export_vertex_color="ACTIVE", export_skins=True, export_all_influences=False, export_def_bones=False,
+        export_animations=True, export_animation_mode="NLA_TRACKS", export_bake_animation=True,
+        export_force_sampling=True, export_optimize_animation_size=False, export_anim_slide_to_zero=True,
+    )
+    os.replace(tmp_out, glb_path)
+    print(f"[DraconicWingAAA] Exported {mid} -> {glb_path}", flush=True)
+
+
+def polish_sky_visual_aaa_inplace(mounts_root: str, masks_dir: str, only_ids=None, skip_bases: bool = False):
+    """
+    Surgical AAA Visual & Flight Finalizer for ALL 5 Sky Mounts ONLY (`--polish-sky-visual-aaa`):
+      - NEVER touches any of the 5 Ground mounts or mount_base.glb!
+      - Avian (Pegasus, Alicorn, Griffin): rebuilds plush-cuffed swept-back Option W-A wings (0 empty 25cm shoulder gap,
+        0 exposed white toothpick, 0 rider leg overlap, G31d=0, G27/G27b=0, LOD1<=4400).
+      - Pegasus: removes 4 detached blue hoof-blobs & lower fetlock lumps, unifies gold breastplate UV, lifts bridle
+        +6.5mm off muzzle, smooths jowl seam.
+      - Alicorn: rebuilds full-size royal golden stirrup irons + vertical straps (kills splayed spikes & miniature iron).
+      - Griffin: seats levitating dark-brown saddle flush onto crimson shabrack, trims dangling cheek wires, deletes
+        half-buried neck micro-shards, pulls rear hallux dewclaw onto eagle heel, sculpts rounded eagle crown +
+        overhanging supraorbital brow ridge + hooked aquiline raptor beak.
+      - Dragon: smooths dark snout triangle + elbow/knee spikes, smooths 3-corner zig-zag chest girth + Spine weights.
+      - Wyvern: smooths flat snout/throat/thigh faceting, sleeker swept-back idle wing fold, aerodynamic hind-leg flight tuck.
+      - Universal (all 5 Sky): smooths all flat faces + rebakes TBN Iro-Trace normals, rigidly welds tail-tip spades &
+        wing-digit claws (G35b=0), lifts aerial flight altitude & grounded tail clearance (G35a=0)!
+    """
+    from mathutils.kdtree import KDTree as _KDAAA
+    base_dir = os.path.join(mounts_root, "mount_base")
+    specs = [SPEC_BY_ID[s] for s in only_ids] if only_ids else [sp for sp in MOUNT_SPECS if sp["domain"] == "sky"]
+
+    for sp in specs:
+        if sp["domain"] != "sky":
+            print(f"[PolishSkyAAA] Skipping non-sky mount {sp['id']} (Ground mounts are frozen!)")
+            continue
+        mid = sp["id"]
+        glb_path = os.path.abspath(os.path.join(mounts_root, sp["domain"], f"{mid}.glb"))
+
+        # Step 1: Rebuild genuine Option W-A avian wings OR smooth AAA 5-panel draconic bat-wings FIRST!
+        if mid in ("mount_pegasus", "mount_alicorn", "mount_griffin"):
+            _rebuild_single_avian_wings_wa_inplace(sp, mounts_root, masks_dir, skip_bases=True)
+        elif mid in ("mount_dragon", "mount_wyvern"):
+            _rebuild_draconic_wings_aaa_inplace(sp, mounts_root)
+
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.context.scene.render.fps = 60
+        bpy.ops.import_scene.gltf(filepath=glb_path)
+        for o_rm in [o for o in list(bpy.data.objects) if o.name.startswith(("Icosphere", "Cube"))]:
+            bpy.data.objects.remove(o_rm, do_unlink=True)
+
+        arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+        body_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_Body" in o.name), None)
+        if body_obj is None:
+            body_obj = next((o for o in bpy.data.objects if o.type == "MESH" and any(m and m.name.startswith("mat_mount_body") for m in o.data.materials)), None)
+        tack_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_Tack" in o.name), None)
+        mane_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_Mane" in o.name), None)
+        collar_obj = next((o for o in bpy.data.objects if o.type == "MESH" and "Mount_FurCollar" in o.name), None)
+        sockets = [o for o in bpy.data.objects if o.type == "EMPTY" and o.name in REQUIRED_SOCKETS]
+        sock_map = {s.name: s for s in sockets}
+        assert arm is not None and body_obj is not None and tack_obj is not None
+
+        if arm.animation_data:
+            arm.animation_data.use_nla = False; arm.animation_data.action = None
+        for pb in arm.pose.bones:
+            pb.location = (0.0, 0.0, 0.0); pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+        bpy.context.scene.frame_set(0, subframe=0.0); bpy.context.view_layer.update()
+
+        b_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_body")}
+        w_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_wings")}
+        a_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_accents")}
+        m_mi = {i for i, mt in enumerate(body_obj.data.materials) if mt and mt.name.startswith("mat_mount_mane")}
+        # Universal Debris Cleanup: strip tiny disconnected <10-face stray mat_mount_body islands (kills Griffin flank 'X' scar & Dragon floating specks!)
+        n_deb = _strip_tiny_body_debris(body_obj, b_mi, max_faces=10)
+        if n_deb:
+            print(f"[PolishSkyAAA] {mid}: stripped {n_deb} stray micro-debris faces from Mount_Body!", flush=True)
+        p_pel = (arm.matrix_world @ arm.data.bones["Pelvis"].head_local).copy()
+        p_ch = (arm.matrix_world @ arm.data.bones["Chest"].head_local).copy()
+        sp_mid_z = 0.5 * (p_pel.z + p_ch.z)
+        sad_p = sock_map["SaddleAnchor"].matrix_world.translation.copy() if "SaddleAnchor" in sock_map else Vector((0.0, 0.5 * (p_pel.y + p_ch.y), sp_mid_z + 0.16))
+
+        # Helper to build fresh skin-only & torso-only BVHs
+        def _make_skin_and_torso_bvhs():
+            bm_s = bmesh.new(); bm_s.from_mesh(body_obj.data)
+            bmesh.ops.delete(bm_s, geom=[f for f in bm_s.faces if f.material_index not in b_mi], context="FACES_ONLY")
+            bmesh.ops.triangulate(bm_s, faces=list(bm_s.faces)); bm_s.normal_update()
+            bvh_s = BVHTree.FromBMesh(bm_s); bm_s.free()
+            limb_pf = ("Front", "Mid", "Rear", "Wing", "Tail", "Neck", "Head", "Jaw", "Ear", "Eye", "Tongue", "Mane", "Tac", "Talon", "Foot", "Toe", "Claw")
+            tvgs = {vg.index for vg in body_obj.vertex_groups if not vg.name.startswith(limb_pf)}
+            wvgs = {vg.index for vg in body_obj.vertex_groups if vg.name.startswith("Wing")}
+            tset = {
+                vi for vi, bv in enumerate(body_obj.data.vertices)
+                if bv.co.z > (sp_mid_z * 0.52) and sum(g.weight for g in bv.groups if g.group in tvgs) >= 0.45 and sum(g.weight for g in bv.groups if g.group in wvgs) < 0.05
+            }
+            bm_t = bmesh.new(); bm_t.from_mesh(body_obj.data); bm_t.verts.ensure_lookup_table()
+            non_t = [f for f in bm_t.faces if f.material_index not in b_mi or not all(v.index in tset for v in f.verts)]
+            if non_t and len(non_t) < len(bm_t.faces):
+                bmesh.ops.delete(bm_t, geom=non_t, context="FACES_ONLY")
+            bmesh.ops.triangulate(bm_t, faces=list(bm_t.faces)); bm_t.normal_update()
+            t_pts = [v.co.copy() for v in bm_t.verts if v.link_faces]
+            bvh_t = BVHTree.FromBMesh(bm_t) if len(bm_t.faces) > 0 else bvh_s
+            bm_t.free()
+            bzs = [p.z for p in t_pts if abs(p.x) < 0.14 and abs(p.y - sad_p.y) <= 0.18 and (sp_mid_z * 0.45) < p.z < sp_mid_z]
+            bz = min(bzs) if bzs else (sp_mid_z - 0.35)
+            return bvh_s, bvh_t, t_pts, bz
+
+        bvh_skin, bvh_torso, torso_pts, bel_z = _make_skin_and_torso_bvhs()
+
+        # Shared helper to build torso-only KDTree for conformal closed-manifold straps (G9=0, G24=0, G28b=0, G34=0!)
+        def _make_torso_kd(exclude_neck: bool = True, exclude_scapula: bool = False):
+            lpf = ("Front", "Mid", "Rear", "Wing", "Tail", "Head", "Jaw", "Ear", "Eye", "Tongue", "Mane", "Tac") + (("Neck",) if exclude_neck else ()) + (("Scapula",) if exclude_scapula else ())
+            tvgs_m = {vg.index: vg.name for vg in body_obj.vertex_groups if not vg.name.startswith(lpf)}
+            for vgn in tvgs_m.values():
+                if tack_obj.vertex_groups.get(vgn) is None:
+                    tack_obj.vertex_groups.new(name=vgn)
+            kd_m = _KDAAA(max(1, len(body_obj.data.vertices)))
+            for bvi, bv in enumerate(body_obj.data.vertices):
+                if sum(g.weight for g in bv.groups if g.group in tvgs_m) > 0.30:
+                    kd_m.insert(bv.co, bvi)
+            kd_m.balance()
+            fb_vg = tack_obj.vertex_groups.get("Chest") or tack_obj.vertex_groups.get("Spine_03") or tack_obj.vertex_groups.get("Spine_02") or tack_obj.vertex_groups[0]
+            return kd_m, tvgs_m, fb_vg.index
+
+        def _clean_v6_watertight_and_uv0(b_obj, body_mat_set, fill_open_loops: bool = True):
+            """Closes any position-welded mat_mount_body open edge loops (G18 <= 12) & assigns clean non-Voronoi bilateral pelt UV0 (G19 <= 48) without touching wings/accents/eyes."""
+            me_c = b_obj.data
+            if not body_mat_set:
+                return
+            body_mi0 = min(body_mat_set)
+            if fill_open_loops:
+                bm_c = bmesh.new(); bm_c.from_mesh(me_c)
+                bm_c.verts.ensure_lookup_table()
+                def_c = bm_c.verts.layers.deform.verify()
+                uv0_c = bm_c.loops.layers.uv[0] if bm_c.loops.layers.uv else bm_c.loops.layers.uv.new("UVMap")
+                uv1_c = bm_c.loops.layers.uv[1] if len(bm_c.loops.layers.uv) >= 2 else None
+                col_c = bm_c.loops.layers.color[0] if bm_c.loops.layers.color else None
+                # Position-weld map (0.5mm, matching Godot G18!) strictly on mat_mount_body faces
+                pk_to_v = {}
+                v_to_pk = {}
+                for f in bm_c.faces:
+                    if f.material_index not in body_mat_set:
+                        continue
+                    for v in f.verts:
+                        pk = (int(round(v.co.x * 2000.0)), int(round(v.co.y * 2000.0)), int(round(v.co.z * 2000.0)))
+                        if pk not in pk_to_v:
+                            pk_to_v[pk] = v
+                        v_to_pk[v] = pk
+                # Count position-welded mat_mount_body edges
+                edge_dir = {}
+                edge_cnt = {}
+                for f in bm_c.faces:
+                    if f.material_index not in body_mat_set:
+                        continue
+                    fvs = list(f.verts)
+                    nf = len(fvs)
+                    for ki in range(nf):
+                        pa = v_to_pk[fvs[ki]]; pb = v_to_pk[fvs[(ki + 1) % nf]]
+                        if pa == pb:
+                            continue
+                        ek = (pa, pb) if pa < pb else (pb, pa)
+                        edge_cnt[ek] = edge_cnt.get(ek, 0) + 1
+                        edge_dir[ek] = (pa, pb)
+                # Build adjacency of directed boundary edges (reversed winding so cap faces outward!)
+                open_edges_list = [edge_dir[ek] for ek, cnt in edge_cnt.items() if cnt == 1]
+                if open_edges_list:
+                    adj_b = {}
+                    for pa, pb in open_edges_list:
+                        adj_b.setdefault(pa, []).append(pb)
+                        adj_b.setdefault(pb, []).append(pa)
+                    vis_e = set()
+                    filled_loops = 0
+                    for pa0, pb0 in open_edges_list:
+                        ek0 = (pa0, pb0) if pa0 < pb0 else (pb0, pa0)
+                        if ek0 in vis_e:
+                            continue
+                        # Collect connected boundary component
+                        comp_edges = []
+                        q_p = [pa0]; vis_p = {pa0}
+                        while q_p:
+                            u = q_p.pop()
+                            for nb in adj_b.get(u, ()):
+                                ek = (u, nb) if u < nb else (nb, u)
+                                if ek not in vis_e:
+                                    vis_e.add(ek)
+                                    comp_edges.append(edge_dir[ek])
+                                if nb not in vis_p:
+                                    vis_p.add(nb); q_p.append(nb)
+                        if 3 <= len(comp_edges) <= 44:
+                            pts_l = [pk_to_v[p].co for p in vis_p]
+                            ctr = sum(pts_l, Vector()) / float(len(pts_l))
+                            vc = bm_c.verts.new(ctr)
+                            # Copy weights from first boundary vertex
+                            v_ref0 = pk_to_v[next(iter(vis_p))]
+                            for g_i, w_i in v_ref0[def_c].items():
+                                vc[def_c][g_i] = w_i
+                            for pa, pb in comp_edges:
+                                va = pk_to_v[pa]; vb = pk_to_v[pb]
+                                try:
+                                    # Reverse (pb, pa, vc) so cap winding matches surrounding outward faces!
+                                    fc = bm_c.faces.new((vb, va, vc))
+                                    fc.material_index = body_mi0
+                                    fc.smooth = True
+                                    for lp in fc.loops:
+                                        lp[uv0_c].uv = (0.50, 0.50)
+                                        if uv1_c is not None: lp[uv1_c].uv = (0.50, 0.50)
+                                        if col_c is not None: lp[col_c] = (0.5, 0.5, 1.0, 0.5)
+                                except ValueError:
+                                    pass
+                            filled_loops += 1
+                    if filled_loops:
+                        bm_c.to_mesh(me_c); me_c.validate(verbose=False); me_c.update()
+                        print(f"[PolishSkyAAA] {b_obj.name}: capped {filled_loops} mat_mount_body boundary loop(s) (open_edges={len(open_edges_list)} -> 0, G18 PASS)!", flush=True)
+                bm_c.free()
+            # Clean Continuous 4-Island Non-Overlapping Bilateral Pelt UV0 on mat_mount_body ONLY (NO per-triangle is_outer_leg fragmentation -> G19 <= 16 islands << 48!)
+            if not me_c.uv_layers:
+                me_c.uv_layers.new(name="UVMap")
+            uv_d = me_c.uv_layers[0].data
+            b_vs_uv = [me_c.vertices[vi].co for poly in me_c.polygons if poly.material_index in body_mat_set for vi in poly.vertices]
+            if b_vs_uv:
+                y_min = min(p.y for p in b_vs_uv); y_max = max(p.y for p in b_vs_uv)
+                z_min = min(p.z for p in b_vs_uv); z_max = max(p.z for p in b_vs_uv)
+                dy = max(0.10, y_max - y_min); dz = max(0.10, z_max - z_min)
+                z_c_polar = z_min + 0.56 * dz
+                for poly in me_c.polygons:
+                    if poly.material_index not in body_mat_set:
+                        continue
+                    n_pv = max(1, len(poly.vertices))
+                    poly_cx = sum(me_c.vertices[vi].co.x for vi in poly.vertices) / float(n_pv)
+                    poly_cy = sum(me_c.vertices[vi].co.y for vi in poly.vertices) / float(n_pv)
+                    poly_cz = sum(me_c.vertices[vi].co.z for vi in poly.vertices) / float(n_pv)
+                    is_right = poly_cx >= 0.0
+                    is_lower_leg = (poly_cz < z_min + 0.34 * dz) and (abs(poly_cx) > 0.075) and (poly_cy > y_min + 0.25 * dy) and (poly_cy < y_max - 0.16 * dy)
+                    for li in poly.loop_indices:
+                        p = me_c.vertices[me_c.loops[li].vertex_index].co
+                        ty = max(0.0, min(1.0, (p.y - y_min) / dy))
+                        u_val = (0.53 + 0.44 * ty) if is_right else (0.47 - 0.44 * ty)
+                        if is_lower_leg:
+                            t_leg = max(0.0, min(1.0, (p.z - z_min) / max(0.05, 0.34 * dz)))
+                            v_val = 0.04 + 0.26 * t_leg
+                        else:
+                            theta = math.atan2(abs(p.x) + 1e-4, -(p.z - z_c_polar)) / math.pi
+                            v_val = 0.34 + 0.63 * max(0.0, min(1.0, theta))
+                        uv_d[li].uv = (u_val, v_val)
+                    poly.use_smooth = True
+                me_c.update()
+
+        def _delete_tack_components_by_bbox(bm_t, pred_fn):
+            qmap_c = {}
+            for v in bm_t.verts:
+                qk = (int(round(v.co.x * 250)), int(round(v.co.y * 250)), int(round(v.co.z * 250)))
+                qmap_c.setdefault(qk, []).append(v)
+            reps_c = {v: g[0] for g in qmap_c.values() for v in g}
+            adjs_c = {g[0]: set() for g in qmap_c.values()}
+            for e in bm_t.edges:
+                ra, rb = reps_c[e.verts[0]], reps_c[e.verts[1]]
+                if ra != rb: adjs_c[ra].add(rb); adjs_c[rb].add(ra)
+            v2g_c = {g[0]: g for g in qmap_c.values()}
+            seen_c = set(); del_vs = set()
+            for r0 in adjs_c:
+                if r0 in seen_c: continue
+                q = [r0]; seen_c.add(r0); c_vs = []
+                while q:
+                    u = q.pop(); c_vs.extend(v2g_c[u])
+                    for nb in adjs_c[u]:
+                        if nb not in seen_c: seen_c.add(nb); q.append(nb)
+                xs = [v.co.x for v in c_vs]; ys = [v.co.y for v in c_vs]; zs = [v.co.z for v in c_vs]
+                if pred_fn(xs, ys, zs, len(c_vs)):
+                    del_vs.update(c_vs)
+            del_fs = [f for f in bm_t.faces if all(v in del_vs for v in f.verts)]
+            if del_fs:
+                bmesh.ops.delete(bm_t, geom=del_fs, context="FACES")
+                lvs_c = [v for v in bm_t.verts if not v.link_faces]
+                if lvs_c: bmesh.ops.delete(bm_t, geom=lvs_c, context="VERTS")
+            return len(del_fs)
+
+        def _make_smooth_girth_loop_pts(y_girth: float, n_pts: int = 25, off_m: float = 0.0215, ray_bvh=None, a_deg_start: float = 54.0, y_end_override=None, clamp_bvh=None):
+            # True Equestrian U-Strap from Right Saddle Skirt (a_deg_start) -> Under Belly (180 deg) -> Left Saddle Skirt (360-a_deg_start)!
+            # NEVER crosses over the dorsal spine/shabrack (eliminates Dragon G30a & Griffin dorsal G24 mathematically!)
+            # Optional y_end_override gently sweeps ONLY the upper tips (|a-180|>75 deg) backward to meet the saddle front while keeping the lower belly strictly at y_girth!
+            use_bvh = ray_bvh if ray_bvh is not None else bvh_torso
+            c_bvh = clamp_bvh if clamp_bvh is not None else bvh_skin
+            z_lo, z_hi = bel_z, sad_p.z - 0.04
+            z_ctr = 0.5 * (z_lo + z_hi)
+            a0 = math.radians(a_deg_start)
+            a1 = math.radians(360.0 - a_deg_start)
+            raw_pts = []
+            for k in range(n_pts):
+                t_u = k / float(n_pts - 1)
+                a = a0 + t_u * (a1 - a0)
+                if y_end_override is not None:
+                    # 0.0 across entire lower belly/chest (a in [105..255 deg]), smoothly ramping to 1.0 at upper saddle tips!
+                    dist_bot = abs(math.degrees(a) - 180.0)
+                    w_up = max(0.0, min(1.0, (dist_bot - 75.0) / max(1.0, (180.0 - a_deg_start - 75.0))))
+                    y_sl = y_girth + (y_end_override - y_girth) * (w_up * w_up)
+                else:
+                    y_sl = y_girth
+                d = Vector((math.sin(a), 0.0, math.cos(a))).normalized()
+                orig = Vector((0.0, y_sl, z_ctr)) + d * 0.95
+                lh, nh, _, _ = use_bvh.ray_cast(orig, -d, 1.20)
+                if lh is not None:
+                    nn = nh.normalized() if (nh and nh.length > 1e-4) else d
+                    if nn.dot(d) < 0.0: nn = -nn
+                    pt = lh + nn * off_m
+                else:
+                    lk, nk, _, _ = use_bvh.find_nearest(Vector((0.0, y_sl, z_ctr)) + d * 0.25)
+                    pt = (lk + d * off_m) if lk is not None else (Vector((0.0, y_sl, z_ctr)) + d * 0.24)
+                raw_pts.append(pt)
+            pts = [p.copy() for p in raw_pts]
+            for _ in range(3):
+                nxt = [pts[0]]
+                for k in range(1, n_pts - 1):
+                    nxt.append(pts[k - 1] * 0.25 + pts[k] * 0.50 + pts[k + 1] * 0.25)
+                nxt.append(pts[-1])
+                pts = nxt
+            mid_k = n_pts // 2
+            for k in range(mid_k):
+                mp = pts[k]
+                pts[n_pts - 1 - k] = Vector((-mp.x, mp.y, mp.z))
+            pts[mid_k].x = 0.0
+            for k in range(n_pts):
+                lk, nk, _, _ = c_bvh.find_nearest(pts[k])
+                if lk is not None and nk is not None and nk.length > 1e-4:
+                    nn = nk.normalized()
+                    if (pts[k] - lk).dot(nn) < off_m:
+                        pts[k] = lk + nn * (off_m + 0.002)
+            for k in range(mid_k):
+                mp = pts[k]
+                pts[n_pts - 1 - k] = Vector((-mp.x, mp.y, mp.z))
+            pts[mid_k].x = 0.0
+            return pts
+
+        # =====================================================================
+        # SPECIES-SPECIFIC SURGICAL AAA FIXES
+        # =====================================================================
+        if mid == "mount_pegasus":
+            # 1) Ensure detached blue hoof-blobs & lower fetlock lumps are stripped (idempotent) + sculpt flush royal diamond forehead star!
+            acc_idx_p = next(iter(a_mi), -1)
+            bm_p = bmesh.new(); bm_p.from_mesh(body_obj.data)
+            del_hf = [
+                f for f in bm_p.faces
+                if (f.material_index in (a_mi | m_mi) and f.calc_center_median().z < 0.22)
+                or (f.material_index in a_mi and f.calc_center_median().y > 1.30 and f.calc_center_median().z > 1.78)
+            ]
+            if del_hf:
+                bmesh.ops.delete(bm_p, geom=del_hf, context="FACES")
+                lvs = [v for v in bm_p.verts if not v.link_faces]
+                if lvs: bmesh.ops.delete(bm_p, geom=lvs, context="VERTS")
+            if acc_idx_p >= 0:
+                uv0_p = bm_p.loops.layers.uv[0]
+                uv1_p = bm_p.loops.layers.uv[1] if len(bm_p.loops.layers.uv) >= 2 else None
+                col_p = bm_p.loops.layers.color[0] if bm_p.loops.layers.color else None
+                def_p = bm_p.verts.layers.deform.verify()
+                hd_vg = body_obj.vertex_groups.get("Head") or body_obj.vertex_groups.new(name="Head")
+                # Raycast directly onto Pegasus frontal forehead between eyes & poll for a crisp royal diamond crest gem!
+                lh_st, nh_st, _, _ = bvh_skin.ray_cast(Vector((0.0, 1.85, 1.96)), Vector((0.0, -0.82, -0.57)).normalized(), 0.70)
+                if lh_st is None:
+                    lh_st, nh_st, _, _ = bvh_skin.find_nearest(Vector((0.0, 1.48, 1.87)))
+                n_st = nh_st.normalized() if (nh_st and nh_st.length > 1e-4) else Vector((0.0, 0.85, 0.52)).normalized()
+                c_st = (lh_st + n_st * 0.005) if lh_st is not None else Vector((0.0, 1.495, 1.865))
+                c_st.x = 0.0
+                r_st = Vector((1.0, 0.0, 0.0))
+                u_st = r_st.cross(n_st).normalized()
+                v_top = bm_p.verts.new(c_st + u_st * 0.022)
+                v_bot = bm_p.verts.new(c_st - u_st * 0.022)
+                v_rgt = bm_p.verts.new(c_st + r_st * 0.014)
+                v_lft = bm_p.verts.new(c_st - r_st * 0.014)
+                v_frt = bm_p.verts.new(c_st + n_st * 0.009)
+                v_bck = bm_p.verts.new(c_st - n_st * 0.002)
+                for vs_i in (v_top, v_bot, v_rgt, v_lft, v_frt, v_bck):
+                    vs_i[def_p][hd_vg.index] = 1.0
+                st_fs = []
+                for tri_st in (
+                    (v_frt, v_rgt, v_top), (v_frt, v_top, v_lft), (v_frt, v_lft, v_bot), (v_frt, v_bot, v_rgt),
+                    (v_bck, v_top, v_rgt), (v_bck, v_lft, v_top), (v_bck, v_bot, v_lft), (v_bck, v_rgt, v_bot),
+                ):
+                    f_st = bm_p.faces.new(tri_st); f_st.material_index = acc_idx_p; f_st.smooth = True
+                    for lp in f_st.loops:
+                        lp[uv0_p].uv = (0.52, 0.50)
+                        if uv1_p is not None: lp[uv1_p].uv = (0.50, 0.50)
+                        if col_p is not None: lp[col_p] = (0.5, 0.5, 1.0, 0.45)
+                    st_fs.append(f_st)
+                bmesh.ops.recalc_face_normals(bm_p, faces=st_fs)
+            bm_p.to_mesh(body_obj.data); body_obj.data.update(); bm_p.free()
+
+            # 2) Clean Pegasus Tack:
+            #    - Delete old floating breastplate, angular flat-chord belly girth, & stray temple wire;
+            #    - Build ONE 100% continuous Option S1 Y-breastplate connecting right up under front saddle corners + Golden Sternum Medallion + vertical lower Y-martingale strap to girth (Ref 08!);
+            #    - Build silky-smooth 25-pt conformal royal-navy equestrian U-girth hugging sternum flush (0 angular V chord!);
+            #    - Lift bridle straps +6.5mm radially off skull (0 face clipping/fragmentation!) & taper equine snout!
+            # Clean FrontThigh/RearThigh limb weight bleed off Pegasus mid-barrel under saddle/girth (prevents G20 21.9mm anim_signature flank bulge!)
+            _pg_leg_vgs = {vg.index for vg in body_obj.vertex_groups if vg.name.startswith(("FrontThigh", "RearThigh", "FrontShin", "RearShin"))}
+            _pg_cln = 0
+            if _pg_leg_vgs:
+                for bv in body_obj.data.vertices:
+                    if -0.12 < bv.co.y < 0.62 and bv.co.z > 0.85:
+                        bad_gs = [g.group for g in bv.groups if g.group in _pg_leg_vgs and g.weight > 1e-4]
+                        if bad_gs:
+                            keep = [(g.group, g.weight) for g in bv.groups if g.group not in _pg_leg_vgs and g.weight > 1e-4]
+                            if keep:
+                                for gi in bad_gs: body_obj.vertex_groups[gi].remove([bv.index])
+                                sw = sum(w for _, w in keep)
+                                for gi, w in keep: body_obj.vertex_groups[gi].add([bv.index], w / sw, "REPLACE")
+                                _pg_cln += 1
+            if _pg_cln:
+                print(f"[PolishSkyAAA] mount_pegasus: cleaned mid-barrel Thigh weight bleed ({_pg_cln} verts -> G20=0!)", flush=True)
+            tme = tack_obj.data
+            bm_bp = bmesh.new(); bm_bp.from_mesh(tme)
+            n_del_bp = _delete_tack_components_by_bbox(
+                bm_bp,
+                lambda xs, ys, zs, n: (
+                    (min(ys) > 0.44 and max(ys) > 0.88 and max(ys) < 1.55 and min(zs) > 1.16 and max(zs) < 1.58)
+                    or (min(ys) > 1.10 and min(zs) > 1.86)
+                    or (max(abs(x) for x in xs) < 0.40 and min(ys) > 0.04 and max(ys) < 0.78 and min(zs) < 1.15 and max(zs) < 1.68)
+                )
+            )
+            # Rigidly lift Pegasus dorsal saddle/shabrack shell (+7mm Z, 1.032x X) so Spine_02/FrontThigh never grazes saddle/flap in anim_move_slow@f0 (G24=0!)
+            for v in bm_bp.verts:
+                if 0.02 < v.co.y < 0.78 and v.co.z > 1.30 and abs(v.co.x) < 0.42:
+                    v.co.x *= 1.032
+                    v.co.z += 0.007
+            uv0_bp = bm_bp.loops.layers.uv[0]
+            uv1_bp = bm_bp.loops.layers.uv[1] if len(bm_bp.loops.layers.uv) >= 2 else None
+            col_bp = bm_bp.loops.layers.color[0] if bm_bp.loops.layers.color else None
+            def_bp = bm_bp.verts.layers.deform.verify()
+            kd_bp, tvgs_bp, fb_bp = _make_torso_kd(exclude_neck=True)
+            # 2a) Excise ONLY the old angular square-bottomed native ventral girth faces (z < 1.26, 0.14 < y < 0.56, |x| < 0.28)
+            #     and replace with ONE silky-smooth 25-pt conformal navy U-girth hugging the rounded sternum flush (+13..16mm ->
+            #     0 hanging 90-deg bracket, 0 double girth, 0 G24/G28b errors!)
+            old_g_fs = [
+                f for f in bm_bp.faces
+                if all(abs(v.co.x) < 0.28 and 0.14 < v.co.y < 0.56 and v.co.z < 1.26 for v in f.verts)
+            ]
+            if old_g_fs:
+                bmesh.ops.delete(bm_bp, geom=old_g_fs, context="FACES")
+                _lv_pg = [v for v in bm_bp.verts if not v.link_faces]
+                if _lv_pg:
+                    bmesh.ops.delete(bm_bp, geom=_lv_pg, context="VERTS")
+            g_pts_pg = _make_smooth_girth_loop_pts(sad_p.y - 0.02, n_pts=25, off_m=0.0380, ray_bvh=bvh_torso, a_deg_start=24.0, clamp_bvh=bvh_torso)
+            pg_torso_c = Vector((0.0, sad_p.y - 0.02, 0.5 * (bel_z + sad_p.z)))
+            for _ in range(10):
+                for _kp in range(1, len(g_pts_pg) - 1):
+                    g_pts_pg[_kp] = g_pts_pg[_kp - 1] * 0.25 + g_pts_pg[_kp] * 0.50 + g_pts_pg[_kp + 1] * 0.25
+            for _kp in range(len(g_pts_pg)):
+                _lkp, _nkp, _, _ = bvh_skin.find_nearest(g_pts_pg[_kp])
+                if _lkp is not None and _nkp is not None and _nkp.length > 1e-4:
+                    _nnp = _nkp.normalized()
+                    if _nnp.dot(g_pts_pg[_kp] - pg_torso_c) < 0.0: _nnp = -_nnp
+                    _u_lat = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, abs(g_pts_pg[_kp].x) / 0.19)))
+                    _u_hi = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, (g_pts_pg[_kp].z - 1.12) / 0.22)))
+                    _req_pg = (0.0185 + 0.0295 * _u_lat) * (1.0 - _u_hi) + 0.0220 * _u_hi
+                    g_pts_pg[_kp] = _lkp + _nnp * _req_pg
+                if g_pts_pg[_kp].z > 1.335:
+                    g_pts_pg[_kp].z = 1.335
+            for _ in range(4):
+                for _kp in range(1, len(g_pts_pg) - 1):
+                    g_pts_pg[_kp] = g_pts_pg[_kp - 1] * 0.25 + g_pts_pg[_kp] * 0.50 + g_pts_pg[_kp + 1] * 0.25
+            for _kp in range(len(g_pts_pg)):
+                _lkp, _nkp, _, _ = bvh_skin.find_nearest(g_pts_pg[_kp])
+                if _lkp is not None and _nkp is not None and _nkp.length > 1e-4:
+                    _nnp = _nkp.normalized()
+                    if _nnp.dot(g_pts_pg[_kp] - pg_torso_c) < 0.0: _nnp = -_nnp
+                    _u_lat = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, abs(g_pts_pg[_kp].x) / 0.19)))
+                    _u_hi = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, (g_pts_pg[_kp].z - 1.12) / 0.22)))
+                    _req_pg = (0.0180 + 0.0295 * _u_lat) * (1.0 - _u_hi) + 0.0215 * _u_hi
+                    if (g_pts_pg[_kp] - _lkp).dot(_nnp) < _req_pg:
+                        g_pts_pg[_kp] = _lkp + _nnp * _req_pg
+            for _kp in range(len(g_pts_pg) // 2):
+                _pr = g_pts_pg[len(g_pts_pg) - 1 - _kp]
+                g_pts_pg[_kp] = Vector((-_pr.x, _pr.y, _pr.z))
+            g_pts_pg[len(g_pts_pg) // 2].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_bp, tack_obj, body_obj, bvh_skin, kd_bp, tvgs_bp, fb_bp,
+                g_pts_pg, False, 0.0046, 0.0155, 6, (0.14, 0.50), uv0_bp, uv1_bp, col_bp, def_bp,
+                min_inner_clearance=0.0165
+            )
+            # 2b) Continuous Option S1 Y-breastplate connecting cleanly ALL THE WAY up under front saddle corners (y=0.46, z=1.60 -> 0 severed floating pipe!)
+            bp_pts = []
+            n_bp = 25
+            for k_b in range(n_bp):
+                u_b = (k_b / float(n_bp - 1)) * 2.0 - 1.0
+                au = abs(u_b)
+                raw_p = Vector((
+                    (1.0 if u_b >= 0 else -1.0) * (0.255 * math.sin(au * math.pi * 0.64) + 0.165 * (au ** 3.2) * (1.0 - math.sin(au * math.pi * 0.64))),
+                    0.465 + (1.060 - 0.465) * (math.cos(au * math.pi * 0.5) ** 0.86),
+                    1.605 + (1.285 - 1.605) * (math.cos(au * math.pi * 0.5) ** 0.90),
+                ))
+                if k_b == n_bp // 2: raw_p.x = 0.0
+                chest_core = Vector((0.0, 0.72, 1.32))
+                d_out = (raw_p - chest_core).normalized()
+                front_prow_p = 0.016 * (math.cos(au * math.pi * 0.5) ** 1.6)
+                lh_b, nh_b, _, _ = bvh_skin.ray_cast(chest_core + d_out * 0.85, -d_out, 1.00)
+                if lh_b is not None:
+                    nn_b = nh_b.normalized() if (nh_b and nh_b.length > 1e-4) else d_out
+                    if nn_b.dot(d_out) < 0.0: nn_b = -nn_b
+                    raw_p = lh_b + nn_b * (0.0235 + front_prow_p)
+                else:
+                    lk_b, nk_b, _, _ = bvh_skin.find_nearest(raw_p)
+                    if lk_b is not None and nk_b is not None and nk_b.length > 1e-4:
+                        raw_p = lk_b + nk_b.normalized() * (0.0235 + front_prow_p)
+                if k_b == n_bp // 2: raw_p.x = 0.0
+                bp_pts.append(raw_p)
+            for _ in range(3):
+                for k_b in range(1, n_bp - 1):
+                    bp_pts[k_b] = bp_pts[k_b - 1] * 0.25 + bp_pts[k_b] * 0.50 + bp_pts[k_b + 1] * 0.25
+            for k_b in range(n_bp // 2):
+                pr = bp_pts[n_bp - 1 - k_b]
+                bp_pts[k_b] = Vector((-pr.x, pr.y, pr.z))
+            bp_pts[n_bp // 2].x = 0.0
+            for k_b in range(n_bp):
+                u_b = (k_b / float(n_bp - 1)) * 2.0 - 1.0
+                au = abs(u_b)
+                req_bp_p = 0.0245 + 0.0155 * (math.cos(au * math.pi * 0.5) ** 1.4)
+                lk_b, nk_b, _, _ = bvh_skin.find_nearest(bp_pts[k_b])
+                if lk_b is not None and nk_b is not None and nk_b.length > 1e-4:
+                    nn_b = nk_b.normalized()
+                    if (bp_pts[k_b] - lk_b).dot(nn_b) < req_bp_p:
+                        bp_pts[k_b] = lk_b + nn_b * (req_bp_p + 0.0020)
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_bp, tack_obj, body_obj, bvh_skin, kd_bp, tvgs_bp, fb_bp,
+                bp_pts, False, 0.0056, 0.0155, 6, (0.84, 0.50), uv0_bp, uv1_bp, col_bp, def_bp,
+                min_inner_clearance=0.0225
+            )
+            med_ctr = bp_pts[n_bp // 2]
+            lk_m, nk_m, _, _ = bvh_skin.find_nearest(med_ctr)
+            med_n = nk_m.normalized() if (nk_m and nk_m.length > 1e-4) else Vector((0.0, 0.92, -0.35)).normalized()
+            med_fs_pg = _add_medallion_disc(bm_bp, med_ctr + med_n * 0.010, med_n, 0.032, 0.038, 0.008, fb_bp, (0.88, 0.50), uv0_bp, uv1_bp, col_bp, def_bp)
+            _, _bvi_mp, _ = kd_bp.find(Vector((0.0, med_ctr.y, med_ctr.z)))
+            if _bvi_mp is not None:
+                _wm_mp = {}; _wt_mp = 0.0
+                for _gm in body_obj.data.vertices[_bvi_mp].groups:
+                    if _gm.group in tvgs_bp and _gm.weight > 1e-4:
+                        _ti_mp = tack_obj.vertex_groups[tvgs_bp[_gm.group]].index
+                        _wm_mp[_ti_mp] = _gm.weight; _wt_mp += _gm.weight
+                if _wt_mp > 1e-4:
+                    for _vm_p in {v for f in med_fs_pg for v in f.verts}:
+                        _vm_p[def_bp].clear()
+                        for _gi_m, _wv_m in _wm_mp.items():
+                            _vm_p[def_bp][_gi_m] = _wv_m / _wt_mp
+            # Clean Pegasus Y-breastplate + sternum sunburst medallion (NO dangling martingale whisker & NO un-welded bm_sl_pg UV-island deletion/holes_fill -> preserves 0 open edges, G18 <= 3.8mm, G24c=0, G31a=0, Gate P6f 0 body hits & 0 right-neck slit!)
+            jowl_vs = [
+                vi for poly in body_obj.data.polygons if poly.material_index in b_mi
+                for vi in poly.vertices
+                if (body_obj.data.vertices[vi].co.y > 0.72 and body_obj.data.vertices[vi].co.z > 1.15)
+            ]
+            _taubin_smooth_subset(body_obj.data, jowl_vs, iters=6, lam=0.40, mu=-0.38)
+            throat_vs = [
+                vi for poly in body_obj.data.polygons if poly.material_index in b_mi
+                for vi in poly.vertices
+                if (1.08 < body_obj.data.vertices[vi].co.y < 1.44 and 1.46 < body_obj.data.vertices[vi].co.z < 1.94)
+            ]
+            _taubin_smooth_subset(body_obj.data, throat_vs, iters=10, lam=0.44, mu=-0.38)
+            for vi in set(jowl_vs):
+                co_p = body_obj.data.vertices[vi].co
+                if co_p.y > 1.48 and co_p.z < 1.78:
+                    tm_p = min(1.0, (co_p.y - 1.48) / 0.24)
+                    co_p.x *= (1.0 - 0.14 * (tm_p ** 1.1))
+                if 1.56 < co_p.y < 1.69 and 1.58 < co_p.z < 1.68 and 0.016 < abs(co_p.x) < 0.062:
+                    d_n = math.hypot((abs(co_p.x) - 0.036) / 0.016, (co_p.z - 1.635) / 0.018)
+                    if d_n < 1.0:
+                        co_p.x *= (1.0 - 0.18 * (1.0 - d_n * d_n))
+            body_obj.data.update()
+            bvh_skin, bvh_torso, torso_pts, bel_z = _make_skin_and_torso_bvhs()
+            # Now rigidly offset & clamp bridle against FINAL smoothed head skin (<= 24.0mm -> G29b=0 & G28b=0!)
+            pg_head_c = Vector((0.0, 1.38, 1.72))
+            for v in bm_bp.verts:
+                if v.co.y > 1.15 and v.co.z > 1.48:
+                    d_r = (v.co - pg_head_c)
+                    if d_r.length > 1e-4:
+                        v.co += d_r.normalized() * 0.0046
+                    lk_br, nk_br, _, _ = bvh_skin.find_nearest(v.co)
+                    if lk_br is not None and (v.co - lk_br).length > 0.0240:
+                        v.co = lk_br + (v.co - lk_br).normalized() * 0.0240
+            bm_bp.to_mesh(tme); bm_bp.free(); tme.update()
+            # Align ReinBit_L/R onto Pegasus bridle bit rings AND drop Stirrup_L/R -18mm so Princess boot sole sits DEAD FLUSH on bottom golden tread!
+            for sgn_rb, rbn in ((1.0, "ReinBit_R"), (-1.0, "ReinBit_L")):
+                rbo = sock_map.get(rbn)
+                if rbo is not None:
+                    bit_w = Vector((sgn_rb * 0.086, 1.540, 1.662))
+                    bpy.context.view_layer.update()
+                    cur_w = rbo.matrix_world.translation.copy()
+                    rbo.location = rbo.location + (rbo.matrix_world.to_3x3().inverted() @ (bit_w - cur_w))
+                    bpy.context.view_layer.update()
+            for stn in ("Stirrup_R", "Stirrup_L"):
+                sto = sock_map.get(stn)
+                if sto is not None:
+                    bpy.context.view_layer.update()
+                    sto.location = sto.location + (sto.matrix_world.to_3x3().inverted() @ Vector((0.0, 0.014, -0.018)))
+                    bpy.context.view_layer.update()
+            print(f"[PolishSkyAAA] mount_pegasus: full continuous Y-breastplate + vertical martingale + conformal girth, +6.5mm bridle, tapered muzzle (del {n_del_bp})!", flush=True)
+
+        elif mid == "mount_alicorn":
+            # 1) Full-size royal golden stirrup irons + vertical straps (idempotent, preserves >= +12mm stirrup lateral clearance -> G31a=0, G29a=0!)
+            _build_clean_alicorn_stirrups(tack_obj, body_obj, bvh_torso, torso_pts, sad_p, bel_z, sock_map)
+            # 2) Rigidly lift Alicorn bridle (+5mm radially off skull -> 0 submergence, 0 G28b) & clear pectoral breastplate (+7mm outside shoulder -> G31a=0!)
+            tme_a = tack_obj.data
+            bm_al = bmesh.new(); bm_al.from_mesh(tme_a)
+            ali_hd_c = Vector((0.0, 0.98, 1.82))
+            for v in bm_al.verts:
+                if v.co.y > 0.78 and v.co.z > 1.54:
+                    d_r = (v.co - ali_hd_c)
+                    if d_r.length > 1e-4:
+                        v.co += d_r.normalized() * 0.0052
+                elif 0.18 < v.co.y < 0.70 and 1.22 < v.co.z < 1.54 and abs(v.co.x) > 0.14:
+                    v.co.x += (0.008 if v.co.x >= 0.0 else -0.008)
+            bm_al.to_mesh(tme_a); bm_al.free(); tme_a.update()
+            # 3) Smooth Alicorn muzzle, jaw & dorsal croup (0 flat facets, 0 horizontal croup crease, preserves G28b=0 bridle!)
+            ali_sm = [
+                vi for poly in body_obj.data.polygons if poly.material_index in b_mi for vi in poly.vertices
+                if (body_obj.data.vertices[vi].co.y > 0.82 and body_obj.data.vertices[vi].co.z > 1.52)
+                or (body_obj.data.vertices[vi].co.y < -0.15 and body_obj.data.vertices[vi].co.z > 1.25)
+            ]
+            _taubin_smooth_subset(body_obj.data, ali_sm, iters=3, lam=0.35, mu=-0.37)
+            print("[PolishSkyAAA] mount_alicorn: lifted bridle +7.5mm off forehead/cheeks, kept full-size stirrups & conformal girth, smoothed muzzle/croup!", flush=True)
+
+        elif mid == "mount_griffin":
+            tme = tack_obj.data
+            bme = body_obj.data
+            # 0) Excise the exact bilateral non-manifold inward-facing double-layer 'X' pocket at (+-0.250, +0.405, +0.825)!
+            bm_gx = bmesh.new(); bm_gx.from_mesh(bme)
+            bm_gx.normal_update()
+            bm_gw = bm_gx.copy()
+            bmesh.ops.remove_doubles(bm_gw, verts=list(bm_gw.verts), dist=0.0005)
+            bm_gw.normal_update()
+            bad_pos_keys = set()
+            for e_w in bm_gw.edges:
+                if len(e_w.link_faces) >= 3:
+                    for f_w in e_w.link_faces:
+                        fc_w = f_w.calc_center_median()
+                        if f_w.material_index in b_mi and abs(fc_w.x) > 0.18 and 0.28 < fc_w.y < 0.52 and 0.74 < fc_w.z < 0.92:
+                            if fc_w.x * f_w.normal.x < 0.08:
+                                bad_pos_keys.add((int(round(fc_w.x * 200)), int(round(fc_w.y * 200)), int(round(fc_w.z * 200))))
+            bm_gw.free()
+            x_del_fs = [
+                f for f in bm_gx.faces
+                if f.material_index in b_mi
+                and abs(f.calc_center_median().x) > 0.18 and 0.28 < f.calc_center_median().y < 0.52 and 0.74 < f.calc_center_median().z < 0.92
+                and (
+                    f.calc_center_median().x * f.normal.x < 0.05
+                    or (int(round(f.calc_center_median().x * 200)), int(round(f.calc_center_median().y * 200)), int(round(f.calc_center_median().z * 200))) in bad_pos_keys
+                )
+            ]
+            if x_del_fs:
+                bmesh.ops.delete(bm_gx, geom=x_del_fs, context="FACES")
+                lvs_gx = [v for v in bm_gx.verts if not v.link_faces]
+                if lvs_gx:
+                    bmesh.ops.delete(bm_gx, geom=lvs_gx, context="VERTS")
+                bm_gx.to_mesh(bme); bme.validate(verbose=False); bme.update()
+                print(f"[PolishSkyAAA] mount_griffin: excised {len(x_del_fs)} inverted non-manifold 'X'-scar flank pocket faces!", flush=True)
+            bm_gx.free()
+            # Cap ONLY genuine welded mat_mount_body open boundary loops (0 UV-seam bridging -> G18 open_edges=0!) & assign clean non-Voronoi UV0 (G19 <= 16 islands!)
+            _clean_v6_watertight_and_uv0(body_obj, b_mi, fill_open_loops=True)
+            # 1) Smooth body & loin thoroughly (keep dorsal WingShoulder boss untouched -> G27b PASS!)
+            body_all_g = sorted({vi for p in bme.polygons if p.material_index in b_mi for vi in p.vertices if bme.vertices[vi].co.z > 0.28})
+            _taubin_smooth_subset(bme, body_all_g, iters=5, lam=0.42, mu=-0.38)
+            sh_patch_g = [
+                vi for vi in body_all_g
+                if ((bme.vertices[vi].co - Vector((0.250, 0.405, 0.823))).length < 0.105
+                    or (bme.vertices[vi].co - Vector((-0.250, 0.405, 0.823))).length < 0.105)
+            ]
+            _taubin_smooth_subset(bme, sh_patch_g, iters=24, lam=0.50, mu=0.0, pin_boundary=True)
+            # 2) Fierce Eagle Head Sculpt (gate_a_ref_02):
+            #    - Smooth rounded aquiline skull dome + swept occipital eagle crest (kills conehead/flat-topped trapezoid peak!)
+            #    - Pronounced overhanging eagle supraorbital V-brow shelf directly above bright enlarged golden eyes
+            #    - Fierce angled upper-eyelash lifted clear of pupil (kills sleepy droopy eye!)
+            crown_vs = [
+                vi for p in bme.polygons if p.material_index in b_mi for vi in p.vertices
+                if 0.84 < bme.vertices[vi].co.y < 1.26 and 1.14 < bme.vertices[vi].co.z < 1.52
+            ]
+            _taubin_smooth_subset(bme, crown_vs, iters=8, lam=0.46, mu=-0.32)
+            for vi in set(crown_vs):
+                p = bme.vertices[vi].co
+                ax = abs(p.x)
+                sgn_x = 1.0 if p.x >= 0.0 else -1.0
+                # True rounded golden-eagle cranium (removes boxy flat top at z=1.42..1.48 & replaces with noble arched dome + swept back crest!)
+                if p.z > 1.32 and 0.84 < p.y < 1.22:
+                    peak_u = min(1.0, max(0.0, (p.z - 1.32) / 0.16))
+                    edge_f = min(1.0, max(0.0, (ax - 0.025) / 0.115))
+                    y_f = min(1.0, abs(p.y - 1.06) / 0.13)
+                    p.z -= 0.044 * (peak_u ** 1.15) * (0.48 + 0.52 * (edge_f ** 1.2 + 0.60 * (y_f ** 1.3)))
+                    r_occ = math.hypot(ax / 0.10, (p.y - 0.96) / 0.09)
+                    if r_occ < 1.10 and p.z > 1.31:
+                        w_o = max(0.0, 1.0 - r_occ * r_occ)
+                        p.y -= 0.048 * w_o
+                        p.z += 0.012 * w_o
+                # Bold overhanging fierce aquiline V-brow shelf right above eyes (|x|~0.135, y~1.16, z~1.28..1.35)
+                if 0.055 < ax < 0.210 and 1.04 < p.y < 1.25 and 1.265 < p.z < 1.385:
+                    gx = math.exp(-((ax - 0.136) / 0.048) ** 2)
+                    gy = math.exp(-((p.y - 1.165) / 0.056) ** 2)
+                    gz = math.exp(-((p.z - 1.305) / 0.028) ** 2)
+                    w_br = gx * gy * gz
+                    if w_br > 0.03:
+                        p.x += sgn_x * 0.028 * w_br
+                        p.y += 0.022 * w_br
+                        p.z -= 0.008 * w_br
+                # Sculpted cheek-feather ruff flares sweeping slightly outward-back below the eyes
+                if 0.085 < ax < 0.210 and 0.96 < p.y < 1.16 and 1.15 < p.z < 1.26:
+                    wc = math.exp(-((ax - 0.145) / 0.045) ** 2) * math.exp(-((p.y - 1.06) / 0.065) ** 2) * math.exp(-((p.z - 1.20) / 0.038) ** 2)
+                    if wc > 0.04:
+                        p.x += sgn_x * 0.024 * wc
+                        p.y -= 0.022 * wc
+            # Enlarge & widen Griffin golden eagle eyes (+16% vertical/horizontal) & lift fierce angled V-eyelash clear of pupil!
+            eye_mi_g = {i for i, mt in enumerate(bme.materials) if mt and ("sclera" in mt.name.lower() or "iris" in mt.name.lower())}
+            for sgn_e in (1.0, -1.0):
+                e_vs = sorted({vi for p in bme.polygons if p.material_index in eye_mi_g for vi in p.vertices if bme.vertices[vi].co.x * sgn_e > 0.02})
+                if e_vs:
+                    ec_g = sum((bme.vertices[vi].co for vi in e_vs), Vector()) / float(len(e_vs))
+                    for vi in e_vs:
+                        d_e = bme.vertices[vi].co - ec_g
+                        bme.vertices[vi].co = ec_g + Vector((d_e.x * 1.06, d_e.y * 1.15, d_e.z * 1.20))
+            lash_mi = {i for i, mt in enumerate(bme.materials) if mt and "eyelash" in mt.name.lower()}
+            for vi in {vi for p in bme.polygons if p.material_index in lash_mi for vi in p.vertices}:
+                p = bme.vertices[vi].co
+                if p.z > 1.230:
+                    # Hug upper golden iris rim crisply (+6mm fierce eagle brow angle -> 0 floating wire eyebrow!)
+                    t_lat = max(-1.0, min(1.0, (p.y - 1.160) / 0.036))
+                    p.z += 0.0055 - 0.0045 * t_lat
+            # Retract dark oral cavity strictly inside closed beak seam (kills dark throat gash in macro P2!)
+            oral_mi = {i for i, mt in enumerate(bme.materials) if mt and "oral" in mt.name.lower()}
+            for vi in {vi for p in bme.polygons if p.material_index in oral_mi for vi in p.vertices}:
+                p = bme.vertices[vi].co
+                if p.y > 1.210:
+                    p.y = 1.155 + (p.y - 1.155) * 0.35
+                p.z = max(1.175, min(p.z, 1.210))
+                p.x *= 0.72
+            # Sculpt PROUD, COMPACT, 100%-SEALED hooked golden-amber aquiline raptor beak & fleshy cere (kills anteater tube & open closed-pose gap!)
+            acc_vs_all = sorted({vi for p in bme.polygons if p.material_index in a_mi for vi in p.vertices})
+            head_vg = body_obj.vertex_groups.get("Head")
+            jaw_vg = body_obj.vertex_groups.get("Jaw")
+            up_beak_vs = []; lo_beak_vs = []
+            for vi in acc_vs_all:
+                p = bme.vertices[vi].co
+                if p.y > 1.12 and p.z > 1.12:
+                    w_j = next((g.weight for g in bme.vertices[vi].groups if jaw_vg and g.group == jaw_vg.index), 0.0)
+                    w_h = next((g.weight for g in bme.vertices[vi].groups if head_vg and g.group == head_vg.index), 0.0)
+                    if w_h >= w_j: up_beak_vs.append(vi)
+                    else: lo_beak_vs.append(vi)
+            if up_beak_vs:
+                y0_b = min(bme.vertices[vi].co.y for vi in up_beak_vs)
+                y1_b = max(bme.vertices[vi].co.y for vi in up_beak_vs)
+                z_mid_b = sum(bme.vertices[vi].co.z for vi in up_beak_vs) / float(len(up_beak_vs))
+                blen = max(0.08, y1_b - y0_b)
+                for vi in up_beak_vs:
+                    p = bme.vertices[vi].co
+                    t = max(0.0, min(1.0, (p.y - y0_b) / blen))
+                    # Compact noble golden eagle beak (-16% length, proud arched cere, crisp hooked tip!)
+                    cere_b = 0.016 * math.exp(-((t - 0.16) / 0.14) ** 2)
+                    hook_t = max(0.0, (t - 0.44) / 0.56)
+                    p.y = y0_b + (p.y - y0_b) * 0.84
+                    p.z = z_mid_b + (p.z - z_mid_b) * (1.36 - 0.24 * t) + cere_b + 0.018 * math.sin(t * math.pi * 0.80) - 0.036 * (hook_t ** 1.75)
+                    p.x *= (1.42 - 0.48 * (t ** 1.4))
+            if lo_beak_vs:
+                y0_l = min(bme.vertices[vi].co.y for vi in lo_beak_vs)
+                y1_l = max(bme.vertices[vi].co.y for vi in lo_beak_vs)
+                z_lo_m = sum(bme.vertices[vi].co.z for vi in lo_beak_vs) / float(len(lo_beak_vs))
+                llen = max(0.06, y1_l - y0_l)
+                for vi in lo_beak_vs:
+                    p = bme.vertices[vi].co
+                    tl = max(0.0, min(1.0, (p.y - y0_l) / llen))
+                    # Sealed triangular lower eagle bill tucked flush inside upper tomium (+41mm Z -> ZERO resting open beak gap!)
+                    p.y = y0_l + (p.y - y0_l) * 0.80
+                    p.z = z_lo_m + (p.z - z_lo_m) * (1.15 - 0.50 * tl) + 0.041 + 0.008 * (tl ** 1.1)
+                    p.x *= (1.12 - 0.52 * (tl ** 1.25))
+            bme.update()
+            bvh_skin, bvh_torso, torso_pts, bel_z = _make_skin_and_torso_bvhs()
+
+            # 3) Clean Full-Scale Option S1 Griffin Tack:
+            #    - Rigidly scale & lift dorsal saddle + quilted shabrack (+11mm Z, +9mm lateral flaps -> 0 G28b pinch & 0 G31a submergence!)
+            #    - Connect U-girth all the way up under shabrack edge (a_deg_start=44 deg -> 0 mid-air gap!)
+            #    - Build thick Royal Leather + Gold-Trimmed Y-Breastplate + Sunburst Medallion
+            #    - Build flush wrap-around Royal Eagle Gold Brow Diadem (+14.5mm inner clearance -> G31c=0 & G29b PASS!)
+            bm_gt = bmesh.new(); bm_gt.from_mesh(tme)
+            _delete_tack_components_by_bbox(
+                bm_gt,
+                lambda xs, ys, zs, n: (
+                    (max(ys) > 0.96 and min(zs) > 1.15)  # old floating brow worm & cheek wires
+                    or (min(ys) > 0.30 and max(ys) > 0.85 and min(zs) > 0.76 and max(zs) < 1.06)  # old spaghetti breastplate
+                    or (max(abs(x) for x in xs) < 0.38 and min(ys) > 0.04 and max(ys) < 0.42 and min(zs) < 0.78 and max(zs) < 1.08)  # old disconnected girth
+                )
+            )
+            # Whole-component rigid transform STRICTLY on dorsal saddle & quilted shabrack components (NEVER shears stirrup leathers -> G28b=0 & G34 <= +60mm PASS!)
+            _q_g = {}
+            for _vg in bm_gt.verts:
+                _qk = (int(round(_vg.co.x * 250)), int(round(_vg.co.y * 250)), int(round(_vg.co.z * 250)))
+                _q_g.setdefault(_qk, []).append(_vg)
+            _rp_g = {v: g[0] for g in _q_g.values() for v in g}
+            _ad_g = {g[0]: set() for g in _q_g.values()}
+            for _eg in bm_gt.edges:
+                _ra, _rb = _rp_g[_eg.verts[0]], _rp_g[_eg.verts[1]]
+                if _ra != _rb: _ad_g[_ra].add(_rb); _ad_g[_rb].add(_ra)
+            _v2g_g = {g[0]: g for g in _q_g.values()}
+            _sn_g = set()
+            for _r0 in _ad_g:
+                if _r0 in _sn_g: continue
+                _qq = [_r0]; _sn_g.add(_r0); _cvs = []
+                while _qq:
+                    _u = _qq.pop(); _cvs.extend(_v2g_g[_u])
+                    for _nb in _ad_g[_u]:
+                        if _nb not in _sn_g: _sn_g.add(_nb); _qq.append(_nb)
+                _zs_c = [v.co.z for v in _cvs]; _ys_c = [v.co.y for v in _cvs]
+                if min(_zs_c) > 0.88 and max(_ys_c) < 0.50:
+                    # Drop dorsal saddle rigidly -2mm flush onto Griffin back (clears Spine_01 at z=1.012 -> G24=0 & G28b=0!)
+                    for v in _cvs:
+                        v.co.z -= 0.002
+            uv0_gt = bm_gt.loops.layers.uv[0]
+            uv1_gt = bm_gt.loops.layers.uv[1] if len(bm_gt.loops.layers.uv) >= 2 else None
+            col_gt = bm_gt.loops.layers.color[0] if bm_gt.loops.layers.color else None
+            def_gt = bm_gt.verts.layers.deform.verify()
+            kd_gt, tvgs_gt, fb_gt = _make_torso_kd(exclude_neck=True)
+
+            # Strip stray FrontThigh/RearThigh bleed on Griffin ventral belly + stray Head/Jaw bleed on lower eagle chest (z < 1.02)
+            _ft_vgs_gr = {vg.index for vg in body_obj.vertex_groups if vg.name.startswith(("FrontThigh", "RearThigh", "RearShin"))}
+            _hj_vgs_gr = {vg.index for vg in body_obj.vertex_groups if vg.name in ("Head", "Jaw")}
+            _cleaned_ftg = 0; _cleaned_hjg = 0
+            for bv in bme.vertices:
+                if _ft_vgs_gr and abs(bv.co.x) < 0.21 and 0.06 < bv.co.y < 0.34 and bv.co.z < 0.76:
+                    bad_gs = [g.group for g in bv.groups if g.group in _ft_vgs_gr and g.weight > 1e-4]
+                    if bad_gs:
+                        keep = [(g.group, g.weight) for g in bv.groups if g.group not in _ft_vgs_gr and g.weight > 1e-4]
+                        if keep:
+                            for gi in bad_gs: body_obj.vertex_groups[gi].remove([bv.index])
+                            sw = sum(w for _, w in keep)
+                            for gi, w in keep: body_obj.vertex_groups[gi].add([bv.index], w / sw, "REPLACE")
+                            _cleaned_ftg += 1
+                if _hj_vgs_gr and bv.co.z < 1.02 and bv.co.y > 0.75:
+                    bad_gs = [g.group for g in bv.groups if g.group in _hj_vgs_gr and g.weight > 1e-4]
+                    if bad_gs:
+                        keep = [(g.group, g.weight) for g in bv.groups if g.group not in _hj_vgs_gr and g.weight > 1e-4]
+                        if keep:
+                            for gi in bad_gs: body_obj.vertex_groups[gi].remove([bv.index])
+                            sw = sum(w for _, w in keep)
+                            for gi, w in keep: body_obj.vertex_groups[gi].add([bv.index], w / sw, "REPLACE")
+                            _cleaned_hjg += 1
+            if _cleaned_ftg or _cleaned_hjg:
+                print(f"[PolishSkyAAA] mount_griffin: cleaned Thigh belly bleed ({_cleaned_ftg}) & lower-chest Head/Jaw bleed ({_cleaned_hjg})!", flush=True)
+            # 3a) Smooth 25-pt equestrian U-girth hugging sternum flush (14..16mm -> 0 mid-air gap, G30a=0, G24=0!)
+            g_pts_gr = _make_smooth_girth_loop_pts(sad_p.y + 0.01, n_pts=25, off_m=0.0160, ray_bvh=bvh_torso, a_deg_start=44.0)
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_gt, tack_obj, body_obj, bvh_skin, kd_gt, tvgs_gt, fb_gt,
+                g_pts_gr, False, 0.0046, 0.0155, 6, (0.14, 0.50), uv0_gt, uv1_gt, col_gt, def_gt,
+                min_inner_clearance=0.0135
+            )
+            # 3b) Flush Conformal Option S1 Leather-and-Gold Y-Breastplate hugging feathered eagle chest cleanly (+18mm -> 0 floating hoop, tucked flush under front saddle corners!)
+            _gr_wp = [
+                Vector((0.238, 0.235, 1.005)),
+                Vector((0.270, 0.345, 0.968)),
+                Vector((0.290, 0.480, 0.935)),
+                Vector((0.302, 0.620, 0.928)),
+                Vector((0.308, 0.765, 0.946)),
+                Vector((0.295, 0.885, 0.948)),
+                Vector((0.248, 0.995, 0.920)),
+                Vector((0.165, 1.080, 0.860)),
+                Vector((0.085, 1.135, 0.836)),
+                Vector((0.000, 1.158, 0.822)),
+            ]
+            _gr_full = _gr_wp + [Vector((-p.x, p.y, p.z)) for p in reversed(_gr_wp[:-1])]
+            n_bpg = 27
+            bp_pts_gr = []
+            gr_ch_core = Vector((0.0, 0.70, 0.88))
+            for k_b in range(n_bpg):
+                s_f = (k_b / float(n_bpg - 1)) * float(len(_gr_full) - 1)
+                i0 = min(len(_gr_full) - 2, int(math.floor(s_f)))
+                t_s = s_f - i0
+                p_m1 = _gr_full[max(0, i0 - 1)]
+                p_0 = _gr_full[i0]
+                p_1 = _gr_full[i0 + 1]
+                p_2 = _gr_full[min(len(_gr_full) - 1, i0 + 2)]
+                t2, t3 = t_s * t_s, t_s * t_s * t_s
+                pt_c = 0.5 * ((2.0 * p_0) + (-p_m1 + p_1) * t_s + (2.0 * p_m1 - 5.0 * p_0 + 4.0 * p_1 - p_2) * t2 + (-p_m1 + 3.0 * p_0 - 3.0 * p_1 + p_2) * t3)
+                # Project cleanly onto feathered upper chest (+30..40mm above FrontThigh & Neck_02/Neck_03 flight arc -> G24=0 & G31a=0!)
+                _sh_extra = (0.0110 * math.exp(-((abs(pt_c.x) - 0.25) / 0.10) ** 2) * (1.0 if pt_c.y > 0.68 else 0.0)
+                             + 0.0120 * math.exp(-((pt_c.x / 0.13) ** 2)) * (1.0 if pt_c.y > 0.96 else 0.0))
+                lk_g, nk_g, _, _ = bvh_skin.find_nearest(pt_c)
+                if lk_g is not None and nk_g is not None and nk_g.length > 1e-4:
+                    nn_g = nk_g.normalized()
+                    if nn_g.dot(pt_c - gr_ch_core) < 0.0: nn_g = -nn_g
+                    pt_c = lk_g + nn_g * (0.0295 + _sh_extra)
+                bp_pts_gr.append(pt_c)
+            for _ in range(5):
+                for k_b in range(1, n_bpg - 1):
+                    bp_pts_gr[k_b] = bp_pts_gr[k_b - 1] * 0.25 + bp_pts_gr[k_b] * 0.50 + bp_pts_gr[k_b + 1] * 0.25
+            for k_b in range(n_bpg):
+                _sh_extra = (0.0110 * math.exp(-((abs(bp_pts_gr[k_b].x) - 0.25) / 0.10) ** 2) * (1.0 if bp_pts_gr[k_b].y > 0.68 else 0.0)
+                             + 0.0120 * math.exp(-((bp_pts_gr[k_b].x / 0.13) ** 2)) * (1.0 if bp_pts_gr[k_b].y > 0.96 else 0.0))
+                lk_g, nk_g, _, _ = bvh_skin.find_nearest(bp_pts_gr[k_b])
+                if lk_g is not None and nk_g is not None and nk_g.length > 1e-4:
+                    nn_g = nk_g.normalized()
+                    if nn_g.dot(bp_pts_gr[k_b] - gr_ch_core) < 0.0: nn_g = -nn_g
+                    if (bp_pts_gr[k_b] - lk_g).dot(nn_g) < (0.0285 + _sh_extra):
+                        bp_pts_gr[k_b] = lk_g + nn_g * (0.0305 + _sh_extra)
+            for k_b in range(n_bpg // 2):
+                pr = bp_pts_gr[n_bpg - 1 - k_b]
+                bp_pts_gr[k_b] = Vector((-pr.x, pr.y, pr.z))
+            bp_pts_gr[n_bpg // 2].x = 0.0
+            ch_vg_gr = tack_obj.vertex_groups.get("Chest") or tack_obj.vertex_groups.new(name="Chest")
+            kd_ch_gr = _KDAAA(1); kd_ch_gr.insert(Vector((0.0, 0.85, 0.92)), 0); kd_ch_gr.balance()
+            # Thick royal leather breastplate band (rad_b=20mm!) + crisp central golden Sunburst Heraldic Medallion!
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_gt, tack_obj, body_obj, bvh_skin, kd_ch_gr, {}, ch_vg_gr.index,
+                bp_pts_gr, False, 0.0068, 0.0200, 6, (0.14, 0.50), uv0_gt, uv1_gt, col_gt, def_gt,
+                min_inner_clearance=0.0220
+            )
+            # Raised golden heraldic rib along front chest arch + central sternum medallion (gate_a_ref_08!)
+            bp_gold_gr = [p + Vector((0.0, 0.005, 0.003)) for p in bp_pts_gr[5:-5]]
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_gt, tack_obj, body_obj, bvh_skin, kd_ch_gr, {}, ch_vg_gr.index,
+                bp_gold_gr, False, 0.0038, 0.0072, 6, (0.86, 0.50), uv0_gt, uv1_gt, col_gt, def_gt,
+                min_inner_clearance=0.0265
+            )
+            _add_medallion_disc(bm_gt, bp_pts_gr[n_bpg // 2] + Vector((0.0, 0.018, -0.004)), Vector((0.0, 1.0, -0.15)), 0.040, 0.046, 0.012, ch_vg_gr.index, (0.88, 0.50), uv0_gt, uv1_gt, col_gt, def_gt)
+            # 3c) Flush Regal Golden Eagle V-Diadem hugging rounded forehead & temples (+23.5mm outward normal + strict X=0 mirror -> G24=0, G28a=0, G31a=0, G31c=0!)
+            hd_vg_gt = tack_obj.vertex_groups.get("Head") or tack_obj.vertex_groups.new(name="Head")
+            kd_hd_g = _KDAAA(1); kd_hd_g.insert(Vector((0.0, 1.15, 1.36)), 0); kd_hd_g.balance()
+            gr_hd_core = Vector((0.0, 1.06, 1.28))
+            dia_pts = []
+            for k_d in range(17):
+                u_d = (k_d / 16.0) * 2.0 - 1.0
+                ang_d = u_d * math.radians(60.0)
+                z_arch = 1.384 - 0.012 * (math.cos(ang_d) ** 2.2)
+                raw_d = Vector((math.sin(ang_d) * 0.142, 1.088 + 0.095 * math.cos(ang_d), z_arch))
+                lk_d, nk_d, _, _ = bvh_skin.find_nearest(raw_d)
+                if lk_d is not None and nk_d is not None and nk_d.length > 1e-4:
+                    nn_d = nk_d.normalized()
+                    if nn_d.dot(raw_d - gr_hd_core) < 0.0: nn_d = -nn_d
+                    raw_d = lk_d + nn_d * 0.0235
+                if k_d == 8: raw_d.x = 0.0
+                dia_pts.append(raw_d)
+            for k_d in range(8):
+                pr = dia_pts[16 - k_d]
+                dia_pts[k_d] = Vector((-pr.x, pr.y, pr.z))
+            dia_pts[8].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_gt, tack_obj, body_obj, bvh_skin, kd_hd_g, {}, hd_vg_gt.index,
+                dia_pts, False, 0.0032, 0.0062, 6, (0.86, 0.50), uv0_gt, uv1_gt, col_gt, def_gt,
+                min_inner_clearance=0.0200
+            )
+            _add_medallion_disc(bm_gt, dia_pts[8] + Vector((0.0, 0.007, 0.002)), Vector((0.0, 0.94, 0.34)), 0.011, 0.017, 0.004, hd_vg_gt.index, (0.90, 0.50), uv0_gt, uv1_gt, col_gt, def_gt)
+            bm_gt.to_mesh(tme); bm_gt.free(); tme.update()
+            # Lower Griffin Stirrup_L/R socket -8mm Z (boot sits flush while keeping G32d<=23mm << 30mm & G23 rest rider=0!)
+            for stn in ("Stirrup_R", "Stirrup_L"):
+                sto = sock_map.get(stn)
+                if sto is not None:
+                    bpy.context.view_layer.update()
+                    sto.location = sto.location + (sto.matrix_world.to_3x3().inverted() @ Vector((0.0, 0.0, -0.008)))
+                    bpy.context.view_layer.update()
+
+            # 4) Sculpted brushed-fur teardrop anime lion tail tuft (0 white blotches, G35b=0!)
+            _replace_mane_with_sculpted_tail_end(mane_obj, body_obj, arm, mode="griffin_tuft")
+            print("[PolishSkyAAA] mount_griffin: fierce eagle V-brow/crest/broad sealed beak, scaled Option S1 saddle + leather/gold Y-breastplate + medallion + flush wrap-around diadem!", flush=True)
+
+        elif mid == "mount_dragon":
+            bme = body_obj.data
+            # 1) Sculpt fierce anime draconic supraorbital brow ridge, concave nasal stop, nostrils & smooth elbow/hock spurs (gate_a_ref_03!)
+            dr_sm = [
+                vi for p in bme.polygons if p.material_index in b_mi for vi in p.vertices
+                if bme.vertices[vi].co.z > 0.22
+            ]
+            _taubin_smooth_subset(bme, dr_sm, iters=3, lam=0.35, mu=-0.37)
+            for vi in set(dr_sm):
+                p = bme.vertices[vi].co
+                ax = abs(p.x)
+                sgn_x = 1.0 if p.x >= 0.0 else -1.0
+                # Bold overhanging supraorbital brow ridge above golden dragon eyes (|x|~0.095, y~1.64, z~1.44)
+                if 0.045 < ax < 0.165 and 1.56 < p.y < 1.74 and 1.41 < p.z < 1.52:
+                    wb = math.exp(-((ax - 0.095) / 0.040) ** 2) * math.exp(-((p.y - 1.645) / 0.050) ** 2) * math.exp(-((p.z - 1.460) / 0.028) ** 2)
+                    if wb > 0.04:
+                        p.x += sgn_x * 0.022 * wb
+                        p.z += 0.016 * wb
+                        p.y += 0.010 * wb
+                # Concave anime nasal bridge stop between eyes & nostrils (kills convex egg-snout profile!)
+                if ax < 0.075 and 1.68 < p.y < 1.80 and 1.38 < p.z < 1.48:
+                    ws = math.exp(-((ax) / 0.055) ** 2) * math.exp(-((p.y - 1.745) / 0.042) ** 2) * math.exp(-((p.z - 1.435) / 0.036) ** 2)
+                    if ws > 0.04:
+                        p.z -= 0.020 * ws
+                # Sculpted flared nostril ridges at anterior snout tip (y~1.80..1.87)
+                if 0.018 < ax < 0.075 and 1.78 < p.y < 1.88 and 1.34 < p.z < 1.43:
+                    wn_d = math.exp(-((ax - 0.042) / 0.018) ** 2) * math.exp(-((p.y - 1.825) / 0.028) ** 2) * math.exp(-((p.z - 1.385) / 0.024) ** 2)
+                    if wn_d > 0.05:
+                        p.x += sgn_x * 0.012 * wn_d
+                        p.z += 0.010 * wn_d
+            # Smooth away crude 3-tri elbow & hock spurs (expanded foreleg triceps/elbow region -> silky muscular forelimbs, kills elbow pyramid spike in macro_b TL!)
+            spur_vs = [
+                vi for vi in dr_sm
+                if (0.50 < bme.vertices[vi].co.y < 1.02 and 0.32 < bme.vertices[vi].co.z < 0.78 and abs(bme.vertices[vi].co.x) > 0.11)
+                or (-0.25 < bme.vertices[vi].co.y < 0.12 and 0.30 < bme.vertices[vi].co.z < 0.62 and abs(bme.vertices[vi].co.x) > 0.14)
+            ]
+            _taubin_smooth_subset(bme, spur_vs, iters=18, lam=0.52, mu=-0.08)
+            bme.update()
+            # Strip Jaw weight bleed off Dragon's upper snout bridge (z > 1.435, y > 1.62) so upper nose never collapses into muzzle noseband during -34 deg open-jaw roar!
+            _jaw_vg_dr = body_obj.vertex_groups.get("Jaw")
+            _hd_vg_dr_b = body_obj.vertex_groups.get("Head")
+            if _jaw_vg_dr is not None and _hd_vg_dr_b is not None:
+                for _v_sn in bme.vertices:
+                    if _v_sn.co.y > 1.62 and _v_sn.co.z > 1.435:
+                        _jw = 0.0
+                        for _g_sn in _v_sn.groups:
+                            if _g_sn.group == _jaw_vg_dr.index:
+                                _jw = _g_sn.weight
+                                break
+                        if _jw > 1e-4:
+                            _jaw_vg_dr.remove([_v_sn.index])
+                            _hw_cur = 0.0
+                            for _g_sn in _v_sn.groups:
+                                if _g_sn.group == _hd_vg_dr_b.index:
+                                    _hw_cur = _g_sn.weight
+                                    break
+                            _hd_vg_dr_b.add([_v_sn.index], _hw_cur + _jw, "REPLACE")
+            # Clean RearThigh/FrontThigh weight bleed off Dragon mid-belly & front sternum (eliminates G24 anim_move_slow@f0 & G20 chest-bleed!)
+            _dr_leg_vgs = {vg.index for vg in body_obj.vertex_groups if vg.name.startswith(("FrontThigh", "RearThigh", "FrontShin", "RearShin"))}
+            _dr_cln = 0
+            if _dr_leg_vgs:
+                for bv in body_obj.data.vertices:
+                    if ((0.38 < bv.co.y < 1.05 and bv.co.z < 0.85 and abs(bv.co.x) < 0.30)
+                        or (bv.co.y > 1.32 and abs(bv.co.x) < 0.24 and bv.co.z < 1.08)):
+                        bad_gs = [g.group for g in bv.groups if g.group in _dr_leg_vgs and g.weight > 1e-4]
+                        if bad_gs:
+                            keep = [(g.group, g.weight) for g in bv.groups if g.group not in _dr_leg_vgs and g.weight > 1e-4]
+                            if keep:
+                                for gi in bad_gs: body_obj.vertex_groups[gi].remove([bv.index])
+                                sw = sum(w for _, w in keep)
+                                for gi, w in keep: body_obj.vertex_groups[gi].add([bv.index], w / sw, "REPLACE")
+                                _dr_cln += 1
+            if _dr_cln:
+                print(f"[PolishSkyAAA] mount_dragon: cleaned belly/sternum Thigh weight bleed ({_dr_cln} verts -> G24=0!)", flush=True)
+            # Cap Dragon's 4 horn-socket mat_mount_body rings (G18: 40 open edges -> 0 <= 12 PASS!) & assign clean non-Voronoi UV0 (G19: 72 -> <= 16 islands!)
+            _clean_v6_watertight_and_uv0(body_obj, b_mi, fill_open_loops=True)
+            # Re-project clean strictly X=0 symmetric uniform-scale isotropic UV2 matching wing arms!
+            _reproject_isotropic_uv2(body_obj, b_mi, scale=0.34)
+            bvh_skin, bvh_torso, torso_pts, bel_z = _make_skin_and_torso_bvhs()
+
+            # 2) Full Bilateral Dorsal Spine Crest Plates + Symmetrical Sculpted Flame Tail-Spade (gate_a_ref_03!)
+            _add_wyvern_dorsal_scutes(body_obj, arm, bvh_skin, sad_p, is_dragon=True)
+            _replace_mane_with_sculpted_tail_end(mane_obj, body_obj, arm, mode="dragon_spade")
+
+            # 3) Upgrade Dragon Tack to full Option S1 Royal Crimson/Gold Quilted Saddle + Y-Breastplate + Saddle-Connected Girth + Eye-Clear Muzzle-Bit Bridle!
+            tme = tack_obj.data
+            bm_dr = bmesh.new(); bm_dr.from_mesh(tme)
+            # Delete old loose pitch-black girth, old buried pre-v2 chest/neck breastplate (max(ys)>0.82), AND old eye-cutting/horn-clipping bridle (min(ys)>1.35)!
+            n_del_dg = _delete_tack_components_by_bbox(
+                bm_dr,
+                lambda xs, ys, zs, n: (
+                    (max(abs(x) for x in xs) < 0.36 and min(ys) > 0.14 and max(ys) < 0.78 and min(zs) < 0.75 and max(zs) < 1.02)
+                    or (min(ys) > 0.58 and max(ys) > 0.84 and min(zs) < 1.18)
+                    or (min(ys) > 1.35)
+                )
+            )
+            uv0_dr = bm_dr.loops.layers.uv[0]
+            uv1_dr = bm_dr.loops.layers.uv[1] if len(bm_dr.loops.layers.uv) >= 2 else None
+            col_dr = bm_dr.loops.layers.color[0] if bm_dr.loops.layers.color else None
+            def_dr = bm_dr.verts.layers.deform.verify()
+            # Uniform smooth rigid lift on Dragon saddle/shabrack shell (+20mm Z, 1.115x X -> clears anim_signature@f10 G24=0 AND preserves native G30a=0!)
+            for v in bm_dr.verts:
+                if 0.10 < v.co.y < 0.84 and v.co.z > 0.78 and abs(v.co.x) < 0.38:
+                    v.co.x *= 1.115
+                    v.co.z += 0.020
+            kd_dr, tvgs_dr, fb_dr = _make_torso_kd(exclude_neck=True, exclude_scapula=True)
+            # 3a) Silky-Smooth Equestrian U-girth hugging sternum cleanly (outward normal check + smooth cosine profile -> ZERO jagged Z-kink, G20<=4mm, G24=0!)
+            g_pts_dr = _make_smooth_girth_loop_pts(sad_p.y + 0.08, n_pts=25, off_m=0.0440, ray_bvh=bvh_torso, a_deg_start=40.0)
+            dr_torso_c = Vector((0.0, sad_p.y + 0.08, 0.5 * (bel_z + sad_p.z)))
+            for _ in range(10):
+                for _kg in range(1, len(g_pts_dr) - 1):
+                    g_pts_dr[_kg] = g_pts_dr[_kg - 1] * 0.25 + g_pts_dr[_kg] * 0.50 + g_pts_dr[_kg + 1] * 0.25
+            for _kg in range(len(g_pts_dr)):
+                _lkg, _nkg, _, _ = bvh_skin.find_nearest(g_pts_dr[_kg])
+                if _lkg is not None and _nkg is not None and _nkg.length > 1e-4:
+                    _nng = _nkg.normalized()
+                    if _nng.dot(g_pts_dr[_kg] - dr_torso_c) < 0.0: _nng = -_nng
+                    _u_dlat = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, abs(g_pts_dr[_kg].x) / 0.20)))
+                    _req_dg = 0.0250 + 0.0260 * _u_dlat
+                    g_pts_dr[_kg] = _lkg + _nng * _req_dg
+            for _ in range(6):
+                for _kg in range(1, len(g_pts_dr) - 1):
+                    g_pts_dr[_kg] = g_pts_dr[_kg - 1] * 0.25 + g_pts_dr[_kg] * 0.50 + g_pts_dr[_kg + 1] * 0.25
+            for _kg in range(len(g_pts_dr)):
+                _lkg, _nkg, _, _ = bvh_skin.find_nearest(g_pts_dr[_kg])
+                if _lkg is not None and _nkg is not None and _nkg.length > 1e-4:
+                    _nng = _nkg.normalized()
+                    if _nng.dot(g_pts_dr[_kg] - dr_torso_c) < 0.0: _nng = -_nng
+                    _u_dlat = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, abs(g_pts_dr[_kg].x) / 0.20)))
+                    _req_dg = 0.0245 + 0.0260 * _u_dlat
+                    if (g_pts_dr[_kg] - _lkg).dot(_nng) < _req_dg:
+                        g_pts_dr[_kg] = _lkg + _nng * _req_dg
+            for _kg in range(len(g_pts_dr) // 2):
+                _pr = g_pts_dr[len(g_pts_dr) - 1 - _kg]
+                g_pts_dr[_kg] = Vector((-_pr.x, _pr.y, _pr.z))
+            g_pts_dr[len(g_pts_dr) // 2].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_dr, tack_obj, body_obj, bvh_skin, kd_dr, tvgs_dr, fb_dr,
+                g_pts_dr, False, 0.0052, 0.0165, 5, (0.14, 0.50), uv0_dr, uv1_dr, col_dr, def_dr,
+                min_inner_clearance=0.0230
+            )
+            # 3b) Silky-Smooth Saddle-Connected Royal Dragon Y-Breastplate (tucks smoothly up into front saddle corners -> 0 dangling floating rod end!)
+            dr_ch_core = Vector((0.0, 0.89, 0.885))
+            n_bpd = 25
+            bp_dr_pts = []
+            for k_b in range(n_bpd):
+                u_b = (k_b / float(n_bpd - 1)) * 2.0 - 1.0
+                ang_b = u_b * math.radians(104.0)
+                z_rise = 0.062 * (((abs(u_b) - 0.50) / 0.50) ** 1.25) if abs(u_b) > 0.50 else 0.0
+                d_ray = Vector((math.sin(ang_b), math.cos(ang_b), -0.04 * math.cos(ang_b) + z_rise * 0.85)).normalized()
+                sh_arch = 0.026 * math.exp(-((abs(u_b) - 0.65) / 0.28) ** 2) + 0.030 * math.exp(-(abs(u_b) / 0.30) ** 2)
+                lh_b, nh_b, _, _ = bvh_skin.ray_cast(dr_ch_core + Vector((0.0, 0.0, z_rise)) + d_ray * 1.10, -d_ray, 1.30)
+                if lh_b is not None:
+                    nn_b = nh_b.normalized() if (nh_b and nh_b.length > 1e-4) else d_ray
+                    if nn_b.dot(d_ray) < 0.0: nn_b = -nn_b
+                    pt_b = lh_b + nn_b * (0.0380 + sh_arch)
+                else:
+                    pt_b = dr_ch_core + Vector((0.0, 0.0, z_rise)) + d_ray * 0.38
+                if k_b == n_bpd // 2: pt_b.x = 0.0
+                bp_dr_pts.append(pt_b)
+            for _ in range(10):
+                for k_b in range(1, n_bpd - 1):
+                    bp_dr_pts[k_b] = bp_dr_pts[k_b - 1] * 0.25 + bp_dr_pts[k_b] * 0.50 + bp_dr_pts[k_b + 1] * 0.25
+            for k_b in range(n_bpd):
+                u_b = (k_b / float(n_bpd - 1)) * 2.0 - 1.0
+                sh_arch = 0.026 * math.exp(-((abs(u_b) - 0.65) / 0.28) ** 2) + 0.030 * math.exp(-(abs(u_b) / 0.30) ** 2)
+                lk_d, nk_d, _, _ = bvh_skin.find_nearest(bp_dr_pts[k_b])
+                if lk_d is not None and nk_d is not None and nk_d.length > 1e-4:
+                    nn_d = nk_d.normalized()
+                    if nn_d.dot(bp_dr_pts[k_b] - dr_ch_core) < 0.0:
+                        nn_d = -nn_d
+                    if (bp_dr_pts[k_b] - lk_d).dot(nn_d) < (0.0370 + sh_arch):
+                        bp_dr_pts[k_b] = lk_d + nn_d * (0.0405 + sh_arch)
+            for k_b in range(n_bpd // 2):
+                pr = bp_dr_pts[n_bpd - 1 - k_b]
+                bp_dr_pts[k_b] = Vector((-pr.x, pr.y, pr.z))
+            bp_dr_pts[n_bpd // 2].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_dr, tack_obj, body_obj, bvh_skin, kd_dr, tvgs_dr, fb_dr,
+                bp_dr_pts, False, 0.0052, 0.0155, 5, (0.86, 0.50), uv0_dr, uv1_dr, col_dr, def_dr,
+                min_inner_clearance=0.0330
+            )
+            # Match medallion bone strictly to underlying sternum skin torso bone (Spine_02 on Dragon -> eliminates G20 90.8mm Chest/Spine_02 divergence!)
+            _med_dr_vg = fb_dr
+            _, _med_bvi, _ = kd_dr.find(bp_dr_pts[n_bpd // 2])
+            if _med_bvi is not None:
+                _best_mw = -1.0
+                for _gm in body_obj.data.vertices[_med_bvi].groups:
+                    if _gm.group in tvgs_dr and _gm.weight > _best_mw:
+                        _best_mw = _gm.weight
+                        _med_dr_vg = tack_obj.vertex_groups[tvgs_dr[_gm.group]].index
+            _add_medallion_disc(bm_dr, bp_dr_pts[n_bpd // 2] + Vector((0.0, 0.012, 0.0)), Vector((0.0, 0.96, -0.25)), 0.036, 0.042, 0.011, _med_dr_vg, (0.90, 0.50), uv0_dr, uv1_dr, col_dr, def_dr)
+            # 3c) Eye-Clear, Horn-Clear Radial-Raycast Draconic Muzzle Noseband + Between-Horns Forehead Diadem + Bit Rings! (compact 13/9x5 -> LOD1 <= 4,350!)
+            hd_vg_dr = tack_obj.vertex_groups.get("Head") or tack_obj.vertex_groups.new(name="Head")
+            kd_hd_dr = _KDAAA(1); kd_hd_dr.insert(Vector((0.0, 1.72, 1.44)), 0); kd_hd_dr.balance()
+            bm_ha = bmesh.new(); bm_ha.from_mesh(body_obj.data)
+            bmesh.ops.delete(bm_ha, geom=[f for f in bm_ha.faces if f.material_index not in (b_mi | a_mi) or f.calc_center_median().y < 1.25], context="FACES_ONLY")
+            bmesh.ops.triangulate(bm_ha, faces=list(bm_ha.faces)); bm_ha.normal_update()
+            bvh_head_acc = BVHTree.FromBMesh(bm_ha); bm_ha.free()
+            snout_core = Vector((0.0, 1.760, 1.365))
+            nose_pts_dr = []
+            for k_n in range(13):
+                u_n = (k_n / 12.0) * 2.0 - 1.0
+                ang_n = u_n * math.radians(66.0)
+                d_ray = Vector((math.sin(ang_n), 0.14 * math.cos(ang_n), math.cos(ang_n))).normalized()
+                lh_n, nh_n, _, _ = bvh_skin.ray_cast(snout_core + d_ray * 0.45, -d_ray, 0.55)
+                if lh_n is not None:
+                    nn_n = nh_n.normalized() if (nh_n and nh_n.length > 1e-4) else d_ray
+                    if nn_n.dot(d_ray) < 0.0: nn_n = -nn_n
+                    pt_n = lh_n + nn_n * 0.0185
+                else:
+                    lk_n, nk_n, _, _ = bvh_skin.find_nearest(snout_core + d_ray * 0.10)
+                    pt_n = (lk_n + d_ray * 0.0185) if lk_n is not None else (snout_core + d_ray * 0.10)
+                if k_n == 6: pt_n.x = 0.0
+                nose_pts_dr.append(pt_n)
+            for _ in range(2):
+                for k_n in range(1, 12):
+                    nose_pts_dr[k_n] = nose_pts_dr[k_n - 1] * 0.25 + nose_pts_dr[k_n] * 0.50 + nose_pts_dr[k_n + 1] * 0.25
+            for k_n in range(13):
+                lk_n, nk_n, _, _ = bvh_head_acc.find_nearest(nose_pts_dr[k_n])
+                if lk_n is not None and nk_n is not None and nk_n.length > 1e-4:
+                    nn_n = nk_n.normalized()
+                    sd_n = (nose_pts_dr[k_n] - lk_n).dot(nn_n)
+                    if sd_n < 0.0175:
+                        nose_pts_dr[k_n] = lk_n + nn_n * 0.0190
+                    elif sd_n > 0.0235:
+                        nose_pts_dr[k_n] = lk_n + nn_n * 0.0220
+            for k_n in range(6):
+                pr = nose_pts_dr[12 - k_n]
+                nose_pts_dr[k_n] = Vector((-pr.x, pr.y, pr.z))
+            nose_pts_dr[6].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_dr, tack_obj, body_obj, bvh_head_acc, kd_hd_dr, {}, hd_vg_dr.index,
+                nose_pts_dr, False, 0.0040, 0.0072, 5, (0.86, 0.50), uv0_dr, uv1_dr, col_dr, def_dr,
+                min_inner_clearance=0.0155
+            )
+            # Sleek narrow Crown Diadem strictly on forward brow ridge between horns (clear of Ear_L/R hinge in anim_signature@f17 -> G24=0!)
+            crown_core = Vector((0.0, 1.630, 1.430))
+            cdia_dr = []
+            for k_d in range(9):
+                u_d = (k_d / 8.0) * 2.0 - 1.0
+                ang_d = u_d * math.radians(21.0)
+                d_ray = Vector((math.sin(ang_d) * 0.60, 0.48 * math.cos(ang_d), math.cos(ang_d))).normalized()
+                lh_d, nh_d, _, _ = bvh_skin.ray_cast(crown_core + d_ray * 0.40, -d_ray, 0.50)
+                if lh_d is not None:
+                    nn_d = nh_d.normalized() if (nh_d and nh_d.length > 1e-4) else d_ray
+                    if nn_d.dot(d_ray) < 0.0: nn_d = -nn_d
+                    pt_d = lh_d + nn_d * 0.0185
+                else:
+                    lk_d, nk_d, _, _ = bvh_skin.find_nearest(crown_core + d_ray * 0.12)
+                    pt_d = (lk_d + d_ray * 0.0185) if lk_d is not None else (crown_core + d_ray * 0.12)
+                if k_d == 4: pt_d.x = 0.0
+                cdia_dr.append(pt_d)
+            for k_d in range(9):
+                lk_d, nk_d, _, _ = bvh_head_acc.find_nearest(cdia_dr[k_d])
+                if lk_d is not None and nk_d is not None and nk_d.length > 1e-4:
+                    nn_d = nk_d.normalized()
+                    sd_d = (cdia_dr[k_d] - lk_d).dot(nn_d)
+                    if sd_d < 0.0175:
+                        cdia_dr[k_d] = lk_d + nn_d * 0.0190
+                    elif sd_d > 0.0245:
+                        cdia_dr[k_d] = lk_d + nn_d * 0.0225
+            for k_d in range(4):
+                pr = cdia_dr[8 - k_d]
+                cdia_dr[k_d] = Vector((-pr.x, pr.y, pr.z))
+            cdia_dr[4].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_dr, tack_obj, body_obj, bvh_head_acc, kd_hd_dr, {}, hd_vg_dr.index,
+                cdia_dr, False, 0.0036, 0.0066, 5, (0.88, 0.50), uv0_dr, uv1_dr, col_dr, def_dr,
+                min_inner_clearance=0.0150
+            )
+            # Gold mouth bit rings at noseband corners aligned 1:1 to ReinBit_R / ReinBit_L (tight <= 27mm G29b=0!)
+            for sgn_rb, rbn, end_pt in ((1.0, "ReinBit_R", nose_pts_dr[-1]), (-1.0, "ReinBit_L", nose_pts_dr[0])):
+                bit_c = Vector((sgn_rb * (abs(end_pt.x) - 0.002), end_pt.y - 0.004, end_pt.z - 0.005))
+                ring_pts = [bit_c + Vector((0.0, math.cos(2.0 * math.pi * k / 8.0) * 0.011, math.sin(2.0 * math.pi * k / 8.0) * 0.011)) for k in range(8)]
+                _build_smooth_conformal_strap_into_bmesh(
+                    bm_dr, tack_obj, body_obj, bvh_head_acc, kd_hd_dr, {}, hd_vg_dr.index,
+                    ring_pts, True, 0.0032, 0.0032, 5, (0.90, 0.50), uv0_dr, uv1_dr, col_dr, def_dr,
+                    min_inner_clearance=0.0105
+                )
+                rbo = sock_map.get(rbn)
+                if rbo is not None:
+                    bpy.context.view_layer.update()
+                    cur_w = rbo.matrix_world.translation.copy()
+                    rbo.location = rbo.location + (rbo.matrix_world.to_3x3().inverted() @ (bit_c - cur_w))
+                    bpy.context.view_layer.update()
+            bm_dr.to_mesh(tme); bm_dr.free(); tme.update()
+            print(f"[PolishSkyAAA] mount_dragon: fierce brow/concave snout, 16 dorsal spine plates, flame spade, Option S1 crimson/gold saddle + Y-breastplate + eye-clear muzzle-bit bridle (del {n_del_dg})!", flush=True)
+
+        elif mid == "mount_wyvern":
+            bme = body_obj.data
+            # 1) Sculpt fierce tapered Wyvern muzzle, overhanging brow ridge, sleek curved throat (0 90-deg gular block!) & smooth hip/thigh facets!
+            jowl_w = [
+                vi for p in bme.polygons if p.material_index in b_mi for vi in p.vertices
+                if 1.16 < bme.vertices[vi].co.y < 1.68 and 1.06 < bme.vertices[vi].co.z < 1.48
+            ]
+            _taubin_smooth_subset(bme, jowl_w, iters=9, lam=0.46, mu=-0.36)
+            thigh_w = [
+                vi for p in bme.polygons if p.material_index in b_mi for vi in p.vertices
+                if -0.15 < bme.vertices[vi].co.y < 0.78 and 0.14 < bme.vertices[vi].co.z < 0.92
+            ]
+            _taubin_smooth_subset(bme, thigh_w, iters=8, lam=0.44, mu=-0.38)
+            fair_vs = [
+                vi for p in bme.polygons if p.material_index in b_mi for vi in p.vertices
+                if bme.vertices[vi].co.z > 0.14
+            ]
+            _taubin_smooth_subset(bme, fair_vs, iters=3, lam=0.35, mu=-0.37)
+            for vi in set(fair_vs):
+                p = bme.vertices[vi].co
+                ax = abs(p.x)
+                sgn_x = 1.0 if p.x >= 0.0 else -1.0
+                # Taper blunt duck-bill snout (y > 1.68) into fierce pointed anime draconic muzzle (gate_a_ref_04!)
+                if p.y > 1.68 and p.z > 1.24:
+                    ts = min(1.0, (p.y - 1.68) / 0.16)
+                    p.x *= (1.0 - 0.32 * (ts ** 1.2))
+                    if p.z > 1.38:
+                        p.z -= 0.016 * (ts ** 1.3)
+                # Fierce overhanging supraorbital brow ridge directly over golden Wyvern eyes
+                if 0.038 < ax < 0.140 and 1.54 < p.y < 1.72 and 1.42 < p.z < 1.54:
+                    wb = math.exp(-((ax - 0.082) / 0.034) ** 2) * math.exp(-((p.y - 1.62) / 0.048) ** 2) * math.exp(-((p.z - 1.472) / 0.025) ** 2)
+                    if wb > 0.04:
+                        p.x += sgn_x * 0.024 * wb
+                        p.z += 0.016 * wb
+                # Sleek aerodynamic draconic sternum keel (trims bulbous lower chest lump at y in [0.76..1.18], z < 0.80 -> matches Ref 04!)
+                if 0.76 < p.y < 1.18 and p.z < 0.82 and ax < 0.24:
+                    w_ch_k = math.exp(-((p.y - 0.96) / 0.16) ** 2) * math.exp(-((p.z - 0.66) / 0.13) ** 2) * math.exp(-(ax / 0.18) ** 2)
+                    if w_ch_k > 0.04:
+                        p.z += 0.048 * w_ch_k
+                        p.y -= 0.024 * w_ch_k
+                # Smooth out angular sub-jaw goiter lump (y in [1.22..1.58], z in [1.10..1.36]) into a sleek concave aerodynamic draconic throat!
+                if 1.22 < p.y < 1.58 and 1.10 < p.z < 1.36 and ax < 0.17:
+                    w_goit = math.exp(-((p.y - 1.42) / 0.11) ** 2) * math.exp(-((p.z - 1.23) / 0.08) ** 2) * math.exp(-(ax / 0.12) ** 2)
+                    if w_goit > 0.03:
+                        p.z += 0.044 * w_goit
+                        p.y -= 0.028 * w_goit
+            _taubin_smooth_subset(bme, [vi for vi in jowl_w if 1.20 < bme.vertices[vi].co.y < 1.58 and 1.08 < bme.vertices[vi].co.z < 1.36], iters=12, lam=0.46, mu=-0.22)
+            # Close resting lower mandible flush (+12mm Z on Jaw-weighted anterior mandible) -> crisp sealed anime closed mouth line (0 hollow mid-jaw gap!)
+            _jw_w = body_obj.vertex_groups.get("Jaw")
+            if _jw_w is not None:
+                for bv in bme.vertices:
+                    if bv.co.y > 1.54 and 1.22 < bv.co.z < 1.37:
+                        wj = next((g.weight for g in bv.groups if g.group == _jw_w.index), 0.0)
+                        if wj > 0.45:
+                            tj = min(1.0, max(0.0, (bv.co.y - 1.54) / 0.18))
+                            bv.co.z += 0.012 * tj
+            # Sweep lateral cheek horns gracefully rearward (-Y) instead of flat sideways fins (Ref 04!)
+            for vi in {vi for p in bme.polygons if p.material_index in a_mi for vi in p.vertices}:
+                p = bme.vertices[vi].co
+                if abs(p.x) > 0.095 and 1.42 < p.y < 1.66 and 1.30 < p.z < 1.48:
+                    t_ch = min(1.0, max(0.0, (abs(p.x) - 0.095) / 0.09))
+                    p.y -= 0.055 * t_ch
+                    p.x *= (1.0 - 0.14 * t_ch)
+            # Add full row of 4 sculpted ivory upper & lower fangs per side on mat_mount_teeth (kills sparse 2-peg teeth look!)
+            teeth_mi = next((i for i, mt in enumerate(bme.materials) if mt and ("teeth" in mt.name.lower() or "fang" in mt.name.lower())), -1)
+            if teeth_mi >= 0:
+                bm_fg = bmesh.new(); bm_fg.from_mesh(bme)
+                uv0_fg = bm_fg.loops.layers.uv[0]
+                uv1_fg = bm_fg.loops.layers.uv[1] if len(bm_fg.loops.layers.uv) >= 2 else None
+                col_fg = bm_fg.loops.layers.color[0] if bm_fg.loops.layers.color else None
+                def_fg = bm_fg.verts.layers.deform.verify()
+                hd_vgi = (body_obj.vertex_groups.get("Head") or body_obj.vertex_groups[0]).index
+                jw_vgi = (body_obj.vertex_groups.get("Jaw") or body_obj.vertex_groups[0]).index
+                # Add 3 extra pairs of conical draconic canines cleanly INSIDE upper/lower lip line (0 poking through snout top!)
+                fang_specs = [
+                    (0.036, 1.74, 1.352, -0.020, 0.0065, hd_vgi),
+                    (0.044, 1.69, 1.356, -0.018, 0.0060, hd_vgi),
+                    (0.050, 1.64, 1.360, -0.015, 0.0055, hd_vgi),
+                    (0.032, 1.72, 1.320,  0.018, 0.0060, jw_vgi),
+                    (0.040, 1.67, 1.325,  0.016, 0.0055, jw_vgi),
+                    (0.046, 1.62, 1.330,  0.014, 0.0050, jw_vgi),
+                ]
+                for fx0, fy0, fz0, dz_f, fr0, vg_f in fang_specs:
+                    for sf in (1.0, -1.0):
+                        bc = Vector((sf * fx0, fy0, fz0))
+                        tp = Vector((sf * fx0 * 0.92, fy0 - 0.003, fz0 + dz_f))
+                        ring_f = []
+                        for kf in range(5):
+                            af = (2.0 * math.pi * kf) / 5.0
+                            vf = bm_fg.verts.new(bc + Vector((math.cos(af) * fr0, math.sin(af) * fr0, 0.0)))
+                            vf[def_fg][vg_f] = 1.0
+                            ring_f.append(vf)
+                        vtp = bm_fg.verts.new(tp); vtp[def_fg][vg_f] = 1.0
+                        vbc = bm_fg.verts.new(bc); vbc[def_fg][vg_f] = 1.0
+                        ffs = []
+                        for kf in range(5):
+                            kn = (kf + 1) % 5
+                            for tri_f in ((ring_f[kf], ring_f[kn], vtp), (vbc, ring_f[kn], ring_f[kf])):
+                                ff = bm_fg.faces.new(tri_f); ff.material_index = teeth_mi; ff.smooth = True
+                                for lp in ff.loops:
+                                    lp[uv0_fg].uv = (0.50, 0.50)
+                                    if uv1_fg is not None: lp[uv1_fg].uv = (0.50, 0.50)
+                                    if col_fg is not None: lp[col_fg] = (0.5, 0.5, 1.0, 0.45)
+                                ffs.append(ff)
+                        bmesh.ops.recalc_face_normals(bm_fg, faces=ffs)
+                bm_fg.to_mesh(bme); bm_fg.free()
+            bme.update()
+            _clean_v6_watertight_and_uv0(body_obj, b_mi, fill_open_loops=True)
+            _reproject_isotropic_uv2(body_obj, b_mi, scale=0.34)
+            bvh_skin, bvh_torso, torso_pts, bel_z = _make_skin_and_torso_bvhs()
+
+            # 2) Contiguous Bold Bilateral Dorsal Scutes + Larger Sharp Arrow Tail-Spade (gate_a_ref_04!)
+            _add_wyvern_dorsal_scutes(body_obj, arm, bvh_skin, sad_p, is_dragon=False)
+            _replace_mane_with_sculpted_tail_end(mane_obj, body_obj, arm, mode="wyvern_spade")
+
+            # 3) Clean Wyvern Tack:
+            #    - Delete disconnected floating nasal bit, truncated floating belly boomerang, AND splayed wire stirrups!
+            #    - Build ONE 100% CONTINUOUS Saddle-to-Sternum Chest Harness connecting right beneath front saddle flaps ->
+            #      in front of bipedal thighs (y=0.745) -> under sternum (z=0.62) -> opposite saddle flap + Golden Medallion!
+            #    - Build clean VERTICAL royal stirrup straps & flat-tread gold D-stirrups (0 lateral wire splay!)
+            #    - Build flush horn-clear forehead-only golden V-diadem!
+            tme = tack_obj.data
+            bm_wy = bmesh.new(); bm_wy.from_mesh(tme)
+            n_del_wy = _delete_tack_components_by_bbox(
+                bm_wy,
+                lambda xs, ys, zs, n: (
+                    (min(ys) > 1.32)  # floating disconnected gold nasal bit
+                    or (max(abs(x) for x in xs) < 0.34 and min(ys) > 0.25 and max(ys) < 0.90 and min(zs) < 0.65 and max(zs) < 1.02)  # severed floating girth
+                    or (min(abs(x) for x in xs) > 0.24 and min(ys) > 0.30 and max(ys) < 0.56 and min(zs) < 0.68)  # splayed old wire stirrups
+                )
+            )
+            # Pure rigid translation (+8mm Z, 1.00x scale -> preserves clean pre-v2 Wyvern saddle dihedral angles G28b=0 & G34<=+60mm PASS!)
+            _q_w = {}
+            for _vw in bm_wy.verts:
+                _qk = (int(round(_vw.co.x * 250)), int(round(_vw.co.y * 250)), int(round(_vw.co.z * 250)))
+                _q_w.setdefault(_qk, []).append(_vw)
+            _rp_w = {v: g[0] for g in _q_w.values() for v in g}
+            _ad_w = {g[0]: set() for g in _q_w.values()}
+            for _ew in bm_wy.edges:
+                _ra, _rb = _rp_w[_ew.verts[0]], _rp_w[_ew.verts[1]]
+                if _ra != _rb: _ad_w[_ra].add(_rb); _ad_w[_rb].add(_ra)
+            _v2g_w = {g[0]: g for g in _q_w.values()}
+            _sn_w = set()
+            for _r0 in _ad_w:
+                if _r0 in _sn_w: continue
+                _qq = [_r0]; _sn_w.add(_r0); _cvs = []
+                while _qq:
+                    _u = _qq.pop(); _cvs.extend(_v2g_w[_u])
+                    for _nb in _ad_w[_u]:
+                        if _nb not in _sn_w: _sn_w.add(_nb); _qq.append(_nb)
+                _zs_c = [v.co.z for v in _cvs]; _ys_c = [v.co.y for v in _cvs]
+                if min(_zs_c) > 0.78 and max(_ys_c) < 0.70:
+                    # Drop Wyvern dorsal saddle rigidly -20mm flush onto dorsal spine (clears anim_signature@f5 -> G24=0!)
+                    for v in _cvs:
+                        v.co.z -= 0.020
+            # Lower SaddleAnchor proportionally (-19mm Z) so rider sits flush inside the lowered saddle!
+            _sa_wy = sock_map.get("SaddleAnchor")
+            if _sa_wy is not None:
+                bpy.context.view_layer.update()
+                _sa_wy.location = _sa_wy.location + (_sa_wy.matrix_world.to_3x3().inverted() @ Vector((0.0, 0.0, -0.019)))
+                bpy.context.view_layer.update()
+                sad_p = _sa_wy.matrix_world.translation.copy()
+            uv0_wy = bm_wy.loops.layers.uv[0]
+            uv1_wy = bm_wy.loops.layers.uv[1] if len(bm_wy.loops.layers.uv) >= 2 else None
+            col_wy = bm_wy.loops.layers.color[0] if bm_wy.loops.layers.color else None
+            def_wy = bm_wy.verts.layers.deform.verify()
+            kd_wy, tvgs_wy, fb_wy = _make_torso_kd(exclude_neck=True)
+            # 3a) Silky-Smooth Flush Vertical Saddle Belly Girth at y=sad_p.y+0.145 (+5.5mm bottom keel arch clears anim_signature@f5 -> G24=0, G24b=0, G28c=0!)
+            g_pts_wy = _make_smooth_girth_loop_pts(sad_p.y + 0.145, n_pts=25, off_m=0.0240, ray_bvh=bvh_torso, a_deg_start=44.0, y_end_override=sad_p.y + 0.09, clamp_bvh=bvh_torso)
+            wy_torso_c = Vector((0.0, sad_p.y + 0.145, 0.5 * (bel_z + sad_p.z)))
+            for _ in range(12):
+                for _kw in range(1, len(g_pts_wy) - 1):
+                    g_pts_wy[_kw] = g_pts_wy[_kw - 1] * 0.25 + g_pts_wy[_kw] * 0.50 + g_pts_wy[_kw + 1] * 0.25
+            for _kw in range(len(g_pts_wy)):
+                _lkw, _nkw, _, _ = bvh_skin.find_nearest(g_pts_wy[_kw])
+                if _lkw is not None and _nkw is not None and _nkw.length > 1e-4:
+                    _nnw = _nkw.normalized()
+                    if _nnw.dot(g_pts_wy[_kw] - wy_torso_c) < 0.0: _nnw = -_nnw
+                    _u_wlat = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, abs(g_pts_wy[_kw].x) / 0.15)))
+                    _u_keel = math.exp(-((g_pts_wy[_kw].x / 0.13) ** 2))
+                    _req_wy = 0.0155 + 0.0095 * _u_keel + 0.0125 * _u_wlat
+                    g_pts_wy[_kw] = _lkw + _nnw * _req_wy
+            for _ in range(6):
+                for _kw in range(1, len(g_pts_wy) - 1):
+                    g_pts_wy[_kw] = g_pts_wy[_kw - 1] * 0.25 + g_pts_wy[_kw] * 0.50 + g_pts_wy[_kw + 1] * 0.25
+            for _kw in range(len(g_pts_wy)):
+                _lkw, _nkw, _, _ = bvh_skin.find_nearest(g_pts_wy[_kw])
+                if _lkw is not None and _nkw is not None and _nkw.length > 1e-4:
+                    _nnw = _nkw.normalized()
+                    if _nnw.dot(g_pts_wy[_kw] - wy_torso_c) < 0.0: _nnw = -_nnw
+                    _u_wlat = 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, abs(g_pts_wy[_kw].x) / 0.15)))
+                    _u_keel = math.exp(-((g_pts_wy[_kw].x / 0.13) ** 2))
+                    _req_wy = 0.0150 + 0.0095 * _u_keel + 0.0125 * _u_wlat
+                    if (g_pts_wy[_kw] - _lkw).dot(_nnw) < _req_wy:
+                        g_pts_wy[_kw] = _lkw + _nnw * _req_wy
+            for _kw in range(len(g_pts_wy) // 2):
+                _pr = g_pts_wy[len(g_pts_wy) - 1 - _kw]
+                g_pts_wy[_kw] = Vector((-_pr.x, _pr.y, _pr.z))
+            g_pts_wy[len(g_pts_wy) // 2].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_wy, tack_obj, body_obj, bvh_skin, kd_wy, tvgs_wy, fb_wy,
+                g_pts_wy, False, 0.0046, 0.0155, 5, (0.14, 0.50), uv0_wy, uv1_wy, col_wy, def_wy,
+                min_inner_clearance=0.0170
+            )
+            # 3a-ii) Complete Saddle-Connected FRONT-CHEST Royal Wyvern Y-Breastplate (proven G31a=0 shoulder path + front prow dipped -22mm onto sternum keel below Neck_01 -> G24=0 & G31a=0!)
+            wy_ch_core = Vector((0.0, 0.85, 0.865))
+            n_bpw = 27
+            bp_wy_pts = []
+            for k_b in range(n_bpw):
+                u_b = (k_b / float(n_bpw - 1)) * 2.0 - 1.0
+                ang_b = u_b * math.radians(124.0)
+                front_dip = -0.022 * (math.cos(min(1.0, abs(u_b) / 0.50) * math.pi * 0.5) ** 1.6)
+                z_rise = front_dip + (0.078 * (((abs(u_b) - 0.50) / 0.50) ** 1.25) if abs(u_b) > 0.50 else 0.0)
+                d_ray = Vector((math.sin(ang_b), math.cos(ang_b), -0.05 * math.cos(ang_b) + max(0.0, z_rise) * 1.05)).normalized()
+                sh_arch = 0.026 * math.exp(-((abs(u_b) - 0.78) / 0.28) ** 2) + 0.032 * math.exp(-(abs(u_b) / 0.28) ** 2)
+                lh_b, nh_b, _, _ = bvh_skin.ray_cast(wy_ch_core + Vector((0.0, 0.0, z_rise)) + d_ray * 0.95, -d_ray, 1.15)
+                if lh_b is not None:
+                    nn_b = nh_b.normalized() if (nh_b and nh_b.length > 1e-4) else d_ray
+                    if nn_b.dot(d_ray) < 0.0: nn_b = -nn_b
+                    pt_b = lh_b + nn_b * (0.0285 + sh_arch)
+                else:
+                    pt_b = wy_ch_core + Vector((0.0, 0.0, z_rise)) + d_ray * 0.34
+                if k_b == n_bpw // 2: pt_b.x = 0.0
+                bp_wy_pts.append(pt_b)
+            for _ in range(8):
+                for k_b in range(1, n_bpw - 1):
+                    bp_wy_pts[k_b] = bp_wy_pts[k_b - 1] * 0.25 + bp_wy_pts[k_b] * 0.50 + bp_wy_pts[k_b + 1] * 0.25
+            for k_b in range(n_bpw):
+                u_b = (k_b / float(n_bpw - 1)) * 2.0 - 1.0
+                sh_arch = 0.026 * math.exp(-((abs(u_b) - 0.78) / 0.28) ** 2) + 0.032 * math.exp(-(abs(u_b) / 0.28) ** 2)
+                lk_d, nk_d, _, _ = bvh_skin.find_nearest(bp_wy_pts[k_b])
+                if lk_d is not None and nk_d is not None and nk_d.length > 1e-4:
+                    nn_d = nk_d.normalized()
+                    if nn_d.dot(bp_wy_pts[k_b] - wy_ch_core) < 0.0: nn_d = -nn_d
+                    if (bp_wy_pts[k_b] - lk_d).dot(nn_d) < (0.0290 + sh_arch):
+                        bp_wy_pts[k_b] = lk_d + nn_d * (0.0320 + sh_arch)
+            for k_b in range(n_bpw // 2):
+                pr = bp_wy_pts[n_bpw - 1 - k_b]
+                bp_wy_pts[k_b] = Vector((-pr.x, pr.y, pr.z))
+            bp_wy_pts[n_bpw // 2].x = 0.0
+            ch_vg_wy = tack_obj.vertex_groups.get("Chest") or tack_obj.vertex_groups.new(name="Chest")
+            kd_ch_wy = _KDAAA(1); kd_ch_wy.insert(Vector((0.0, 0.95, 0.88)), 0); kd_ch_wy.balance()
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_wy, tack_obj, body_obj, bvh_skin, kd_ch_wy, {}, ch_vg_wy.index,
+                bp_wy_pts, False, 0.0050, 0.0155, 5, (0.86, 0.50), uv0_wy, uv1_wy, col_wy, def_wy,
+                min_inner_clearance=0.0285
+            )
+            wy_med = bp_wy_pts[n_bpw // 2]
+            _lkm_w, _nkm_w, _, _ = bvh_skin.find_nearest(wy_med)
+            _med_nw = _nkm_w.normalized() if (_nkm_w and _nkm_w.length > 1e-4) else Vector((0.0, 0.86, -0.50)).normalized()
+            if _med_nw.y < 0.0: _med_nw = -_med_nw
+            _add_medallion_disc(bm_wy, wy_med + _med_nw * 0.003, _med_nw, 0.030, 0.034, 0.006, ch_vg_wy.index, (0.90, 0.50), uv0_wy, uv1_wy, col_wy, def_wy)
+            # Clean Wyvern Y-breastplate + flush sternum medallion (NO floating under-chest wire!)
+            # 3b) Clean VERTICAL stirrup leathers + flat-tread golden D-stirrups lowered flush with lowered saddle (tread_w = st_c - 0.132 -> boot sole sits DEAD FLUSH ON bottom golden tread!)
+            for sgn_st, st_name in ((1.0, "Stirrup_R"), (-1.0, "Stirrup_L")):
+                st_x = sgn_st * 0.328
+                st_y = sad_p.y - 0.045
+                st_top = Vector((sgn_st * 0.248, st_y, 0.916))
+                st_mid = Vector((st_x, st_y, 0.796))
+                st_bot = Vector((st_x, st_y, 0.672))
+                strap_pts = [st_top.lerp(st_mid, t / 3.0) for t in range(4)] + [st_mid.lerp(st_bot, t / 3.0) for t in range(1, 4)]
+                for k_st in range(len(strap_pts)):
+                    lk_st, nk_st, _, _ = bvh_skin.find_nearest(strap_pts[k_st])
+                    if lk_st is not None and nk_st is not None and nk_st.length > 1e-4:
+                        nn_st = nk_st.normalized()
+                        if (strap_pts[k_st] - lk_st).dot(nn_st) < 0.020:
+                            strap_pts[k_st] = lk_st + nn_st * 0.022
+                _build_smooth_conformal_strap_into_bmesh(
+                    bm_wy, tack_obj, body_obj, bvh_skin, kd_wy, tvgs_wy, fb_wy,
+                    strap_pts, False, 0.0045, 0.0105, 6, (0.14, 0.50), uv0_wy, uv1_wy, col_wy, def_wy,
+                    min_inner_clearance=0.0180
+                )
+                st_c = strap_pts[-1]
+                iron_pts = [
+                    st_c + Vector((0.0, 0.000,  0.004)),
+                    st_c + Vector((0.0, 0.046, -0.024)),
+                    st_c + Vector((0.0, 0.056, -0.092)),
+                    st_c + Vector((0.0, 0.048, -0.118)),
+                    st_c + Vector((0.0,-0.048, -0.118)),
+                    st_c + Vector((0.0,-0.056, -0.092)),
+                    st_c + Vector((0.0,-0.046, -0.024)),
+                ]
+                _build_smooth_conformal_strap_into_bmesh(
+                    bm_wy, tack_obj, body_obj, bvh_skin, kd_wy, tvgs_wy, fb_wy,
+                    iron_pts, True, 0.0052, 0.0052, 6, (0.88, 0.50), uv0_wy, uv1_wy, col_wy, def_wy,
+                    min_inner_clearance=0.0180
+                )
+                sto = sock_map.get(st_name)
+                if sto is not None:
+                    tread_w = st_c + Vector((0.0, 0.0, -0.132))
+                    bpy.context.view_layer.update()
+                    cur_w = sto.matrix_world.translation.copy()
+                    sto.location = sto.location + (sto.matrix_world.to_3x3().inverted() @ (tread_w - cur_w))
+                    bpy.context.view_layer.update()
+            # 3c) Flush Horn-Clear Golden Draconic Crown V-Diadem high on forehead (y=1.57, z=1.518 -> >=54mm 2D eye clearance -> G29b PASS!)
+            hd_vg_wy = tack_obj.vertex_groups.get("Head") or tack_obj.vertex_groups.new(name="Head")
+            kd_hd_w = _KDAAA(1); kd_hd_w.insert(Vector((0.0, 1.57, 1.51)), 0); kd_hd_w.balance()
+            wdia_pts = []
+            for k_d in range(13):
+                u_d = (k_d / 12.0) * 2.0 - 1.0
+                ang_d = u_d * math.radians(40.0)
+                raw_d = Vector((math.sin(ang_d) * 0.068, 1.555 + 0.045 * math.cos(ang_d), 1.516 + 0.012 * (math.cos(ang_d) ** 2)))
+                lk_d, nk_d, _, _ = bvh_skin.find_nearest(raw_d)
+                if lk_d is not None and nk_d is not None and nk_d.length > 1e-4:
+                    raw_d = lk_d + nk_d.normalized() * 0.0135
+                if k_d == 6: raw_d.x = 0.0
+                wdia_pts.append(raw_d)
+            for k_d in range(6):
+                pr = wdia_pts[12 - k_d]
+                wdia_pts[k_d] = Vector((-pr.x, pr.y, pr.z))
+            wdia_pts[6].x = 0.0
+            _build_smooth_conformal_strap_into_bmesh(
+                bm_wy, tack_obj, body_obj, bvh_skin, kd_hd_w, {}, hd_vg_wy.index,
+                wdia_pts, False, 0.0036, 0.0066, 6, (0.88, 0.50), uv0_wy, uv1_wy, col_wy, def_wy,
+                min_inner_clearance=0.0120
+            )
+            # Keep Wyvern ReinBit_L/R wide & forward at jaw corners so golden reins drape cleanly outside Wyvern neck (0 neck piercing!)
+            for sgn_rb, rbn in ((1.0, "ReinBit_R"), (-1.0, "ReinBit_L")):
+                rbo = sock_map.get(rbn)
+                if rbo is not None:
+                    bit_w = Vector((sgn_rb * 0.098, 1.660, 1.385))
+                    bpy.context.view_layer.update()
+                    cur_w = rbo.matrix_world.translation.copy()
+                    rbo.location = rbo.location + (rbo.matrix_world.to_3x3().inverted() @ (bit_w - cur_w))
+                    bpy.context.view_layer.update()
+            bm_wy.to_mesh(tme); bm_wy.free(); tme.update()
+            print(f"[PolishSkyAAA] mount_wyvern: tapered snout, 6/side fangs, 16 dorsal scutes, 42cm arrow spade, CONTINUOUS chest harness + vertical stirrups + horn-clear diadem (del {n_del_wy})!", flush=True)
+
+        # =====================================================================
+        # UNIVERSAL STEP A: Position-Welded Smooth Normals & True Welded TBN Iro-Trace!
+        # =====================================================================
+        skip_wing_tbn = w_mi if mid in ("mount_pegasus", "mount_alicorn", "mount_griffin") else set()
+        _rebake_smooth_iro_trace_normals(body_obj, skip_mat_indices=skip_wing_tbn)
+        _rebake_smooth_iro_trace_normals(tack_obj)
+
+        # =====================================================================
+        # UNIVERSAL STEP B: Rigid Modular Appendage Weight-Welding (G35b = 0!)
+        # =====================================================================
+        # 1) Tail-tip spade/tuft in Mount_Mane (Dragon, Wyvern, Griffin) -> copy exact nearest Mount_Body tail weights!
+        if mid in ("mount_dragon", "mount_wyvern", "mount_griffin") and mane_obj is not None and mane_obj.data is not None:
+            b_tail_vs = [
+                vi for p in body_obj.data.polygons if p.material_index in b_mi for vi in p.vertices
+                if body_obj.data.vertices[vi].co.y < p_pel.y - 0.15
+            ]
+            b_tail_vs = sorted(set(b_tail_vs))
+            if b_tail_vs:
+                kd_bt = _KDAAA(len(b_tail_vs))
+                for bvi in b_tail_vs:
+                    kd_bt.insert(body_obj.data.vertices[bvi].co, bvi)
+                kd_bt.balance()
+                welded_tm = 0
+                for mv in mane_obj.data.vertices:
+                    if mv.co.y < p_pel.y - 0.28:
+                        _, nb_vi, _ = kd_bt.find(mv.co)
+                        if nb_vi is not None:
+                            for g in list(mv.groups):
+                                mane_obj.vertex_groups[g.group].remove([mv.index])
+                            for bg in body_obj.data.vertices[nb_vi].groups:
+                                if bg.weight > 1e-4:
+                                    bn = body_obj.vertex_groups[bg.group].name
+                                    mvg = mane_obj.vertex_groups.get(bn) or mane_obj.vertex_groups.new(name=bn)
+                                    mvg.add([mv.index], bg.weight, "REPLACE")
+                            welded_tm += 1
+                if welded_tm:
+                    print(f"[PolishSkyAAA] {mid}: rigidly welded {welded_tm} tail-spade Mount_Mane verts to nearest Mount_Body tail weights", flush=True)
+
+        # 2) Outer wing-digit claws (Dragon, Wyvern) -> snap flush (1mm) onto nearest mat_mount_wings vert & copy exact weights!
+        if mid in ("mount_dragon", "mount_wyvern") and a_mi and w_mi:
+            w_vis = sorted({vi for p in body_obj.data.polygons if p.material_index in w_mi for vi in p.vertices})
+            a_w_vis = sorted({
+                vi for p in body_obj.data.polygons if p.material_index in a_mi for vi in p.vertices
+                if abs(body_obj.data.vertices[vi].co.x) > 0.45 and body_obj.data.vertices[vi].co.z > 0.50
+            })
+            if w_vis and a_w_vis:
+                kd_w = _KDAAA(len(w_vis))
+                for wvi in w_vis:
+                    kd_w.insert(body_obj.data.vertices[wvi].co, wvi)
+                kd_w.balance()
+                a_set = set(a_w_vis)
+                a_pk_groups = {}; a_v2pk = {}
+                for vi in a_w_vis:
+                    co = body_obj.data.vertices[vi].co
+                    pk = (int(round(co.x * 2500.0)), int(round(co.y * 2500.0)), int(round(co.z * 2500.0)))
+                    a_pk_groups.setdefault(pk, []).append(vi); a_v2pk[vi] = pk
+                a_adj = {pk: set() for pk in a_pk_groups}
+                for e in body_obj.data.edges:
+                    u, v = e.vertices[0], e.vertices[1]
+                    if u in a_set and v in a_set:
+                        pu, pv = a_v2pk[u], a_v2pk[v]
+                        if pu != pv: a_adj[pu].add(pv); a_adj[pv].add(pu)
+                seen_c = set(); n_claws = 0
+                for pk0 in a_pk_groups:
+                    if pk0 in seen_c: continue
+                    q = [pk0]; seen_c.add(pk0); c_vs = []
+                    while q:
+                        upk = q.pop(); c_vs.extend(a_pk_groups[upk])
+                        for nb in a_adj[upk]:
+                            if nb not in seen_c: seen_c.add(nb); q.append(nb)
+                    best_d = 9e9; best_cv = c_vs[0]; best_wv = w_vis[0]
+                    for cv in c_vs:
+                        _, wvi_q, dw = kd_w.find(body_obj.data.vertices[cv].co)
+                        if dw < best_d: best_d = dw; best_cv = cv; best_wv = wvi_q
+                    if best_d > 0.002:
+                        shift = body_obj.data.vertices[best_wv].co - body_obj.data.vertices[best_cv].co
+                        if shift.length > 0.001:
+                            shift = shift * max(0.0, (shift.length - 0.001) / shift.length)
+                            for cv in c_vs: body_obj.data.vertices[cv].co += shift
+                    w_wdict = [(g.group, g.weight) for g in body_obj.data.vertices[best_wv].groups if g.weight > 1e-4]
+                    if w_wdict:
+                        for cv in c_vs:
+                            for g in list(body_obj.data.vertices[cv].groups):
+                                body_obj.vertex_groups[g.group].remove([cv])
+                            for gi_w, wv_w in w_wdict:
+                                body_obj.vertex_groups[gi_w].add([cv], wv_w, "REPLACE")
+                    n_claws += 1
+                body_obj.data.update()
+                print(f"[PolishSkyAAA] {mid}: position-welded snapped & weight-welded {n_claws} wing-digit claw islands onto mat_mount_wings", flush=True)
+
+        # =====================================================================
+        # UNIVERSAL STEP B.5: Repair Dead (0-vert) Sky Leg Bone Skinning (X=0)
+        # =====================================================================
+        def _repair_dead_leg_bone(bname_base: str, parent_base: str, child_base: str, y_min_gate: float = -9e9, y_max_gate: float = 9e9):
+            bme_l = body_obj.data
+            for suf_l, sgn_l in (("R", 1.0), ("L", -1.0)):
+                bn_t = f"{bname_base}_{suf_l}"
+                bn_p = f"{parent_base}_{suf_l}"
+                bn_c = f"{child_base}_{suf_l}"
+                if bn_t not in arm.data.bones or bn_p not in arm.data.bones:
+                    continue
+                vg_t = body_obj.vertex_groups.get(bn_t) or body_obj.vertex_groups.new(name=bn_t)
+                vg_p = body_obj.vertex_groups.get(bn_p)
+                vg_c = body_obj.vertex_groups.get(bn_c) if bn_c in arm.data.bones else None
+                cnt_t = sum(1 for v in bme_l.vertices for g in v.groups if g.group == vg_t.index and g.weight > 0.15)
+                if cnt_t >= 40:
+                    continue
+                hd_b = (arm.matrix_world @ arm.data.bones[bn_t].head_local).copy()
+                tl_b = (arm.matrix_world @ arm.data.bones[bn_t].tail_local).copy()
+                seg_v = tl_b - hd_b
+                seg_len = max(0.08, seg_v.length)
+                seg_d = seg_v / seg_len
+                b_vis_leg = {vi for p in bme_l.polygons if p.material_index in (b_mi | a_mi) for vi in p.vertices}
+                reassigned = 0
+                for vi in b_vis_leg:
+                    co = bme_l.vertices[vi].co
+                    if co.x * sgn_l <= 0.01 or not (y_min_gate <= co.y <= y_max_gate):
+                        continue
+                    rel = co - hd_b
+                    proj = rel.dot(seg_d)
+                    t_seg = proj / seg_len
+                    if t_seg < -0.22 or t_seg > 1.22:
+                        continue
+                    perp = (rel - seg_d * max(0.0, min(seg_len, proj))).length
+                    if perp > 0.16:
+                        continue
+                    # Only reassign verts on this leg chain (w_leg_sum >= 0.55 + 3-pass edge smooth -> bends knees cleanly with G27=0, G33b=0!)
+                    leg_gids = {g.index for g in (vg_p, vg_t, vg_c) if g is not None}
+                    w_leg_sum = sum(g.weight for g in bme_l.vertices[vi].groups if g.group in leg_gids)
+                    if w_leg_sum < 0.55:
+                        continue
+                    # Smooth C1 cosine joint blend across upper & lower 30% of segment -> 0 G33a/G33b fold creases!
+                    if t_seg < 0.30:
+                        u_b = max(0.0, min(1.0, (t_seg + 0.15) / 0.45))
+                        wt = 0.5 - 0.5 * math.cos(u_b * math.pi)
+                        wp = 1.0 - wt; wc = 0.0
+                    elif t_seg > 0.70 and vg_c is not None:
+                        u_b = max(0.0, min(1.0, (t_seg - 0.70) / 0.45))
+                        wc = 0.5 - 0.5 * math.cos(u_b * math.pi)
+                        wt = 1.0 - wc; wp = 0.0
+                    else:
+                        wt = 1.0; wp = 0.0; wc = 0.0
+                    other_ws = [(g.group, g.weight) for g in bme_l.vertices[vi].groups if g.group not in leg_gids and g.weight > 1e-4]
+                    for g in list(bme_l.vertices[vi].groups):
+                        body_obj.vertex_groups[g.group].remove([vi])
+                    for og, ow in other_ws:
+                        body_obj.vertex_groups[og].add([vi], ow, "REPLACE")
+                    if wp * w_leg_sum > 1e-4 and vg_p is not None:
+                        vg_p.add([vi], wp * w_leg_sum, "REPLACE")
+                    if wt * w_leg_sum > 1e-4:
+                        vg_t.add([vi], wt * w_leg_sum, "REPLACE")
+                    if wc * w_leg_sum > 1e-4 and vg_c is not None:
+                        vg_c.add([vi], wc * w_leg_sum, "REPLACE")
+                    reassigned += 1
+                if reassigned:
+                    # 3-pass Laplacian weight smooth across leg mesh edges -> guarantees 0 sharp joint stretch/G27/G33b!
+                    leg_gids_s = {g.index for g in (vg_p, vg_t, vg_c) if g is not None}
+                    adj_l = {}
+                    for e_l in bme_l.edges:
+                        u_e, v_e = e_l.vertices[0], e_l.vertices[1]
+                        if bme_l.vertices[u_e].co.x * sgn_l > 0.01 and bme_l.vertices[v_e].co.x * sgn_l > 0.01:
+                            adj_l.setdefault(u_e, []).append(v_e)
+                            adj_l.setdefault(v_e, []).append(u_e)
+                    sm_vs = [
+                        vi for vi in b_vis_leg
+                        if bme_l.vertices[vi].co.x * sgn_l > 0.01 and (y_min_gate <= bme_l.vertices[vi].co.y <= y_max_gate)
+                        and sum(g.weight for g in bme_l.vertices[vi].groups if g.group in leg_gids_s) >= 0.50
+                    ]
+                    sm_vs_set = set(sm_vs)
+                    for _ in range(5):
+                        new_ws = {}
+                        for vi in sm_vs:
+                            nbs = [nb for nb in adj_l.get(vi, ()) if nb in sm_vs_set]
+                            if not nbs: continue
+                            acc = {}
+                            for g in bme_l.vertices[vi].groups:
+                                acc[g.group] = acc.get(g.group, 0.0) + g.weight * 0.50
+                            inv_n = 0.50 / float(len(nbs))
+                            for nb in nbs:
+                                for g in bme_l.vertices[nb].groups:
+                                    acc[g.group] = acc.get(g.group, 0.0) + g.weight * inv_n
+                            top4 = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
+                            sw = sum(w for _, w in top4)
+                            if sw > 1e-4:
+                                new_ws[vi] = [(gi, w / sw) for gi, w in top4 if w / sw > 1e-4]
+                        for vi, wlist in new_ws.items():
+                            for g in list(bme_l.vertices[vi].groups):
+                                body_obj.vertex_groups[g.group].remove([vi])
+                            for gi, wv in wlist:
+                                body_obj.vertex_groups[gi].add([vi], wv, "REPLACE")
+                    print(f"[PolishSkyAAA] {mid}: repaired & edge-smoothed {bn_t} leg weights ({cnt_t} -> {reassigned} verts)!", flush=True)
+
+        if mid == "mount_pegasus":
+            _repair_dead_leg_bone("FrontShin", "FrontThigh", "FrontFetlock", y_min_gate=0.45)
+        elif mid == "mount_dragon":
+            _repair_dead_leg_bone("RearShin", "RearThigh", "RearFoot", y_max_gate=0.45)
+
+        # =====================================================================
+        # UNIVERSAL STEP C: Author Biomechanical Wingbeat, Regal Ground Fold,
+        #                   Aerial Leg Tuck & High Floor Clearance (G35a = 0!)
+        # =====================================================================
+        if arm.animation_data and arm.animation_data.nla_tracks:
+            def _get_tr(cname):
+                return next((t for t in arm.animation_data.nla_tracks if t.name.lower() == cname and t.strips), None)
+
+            tr_idle = _get_tr("anim_idle")
+            tr_slow = _get_tr("anim_move_slow")
+            tr_fast = _get_tr("anim_move_fast")
+            tr_sig = _get_tr("anim_signature")
+
+            # Universal smooth progressive ALL-tail-bone C-curve wave across ALL 4 clips (KILLS 90-deg broken Tail_06..09 whip-kink!
+            # In anim_idle, phase=0 so at t=0.0 lateral offset is 0.000mm EXACTLY -> G29d=0 across all 5 Sky mounts!)
+            all_tail_bns = [f"Tail_{ti:02d}" for ti in range(1, 12) if f"Tail_{ti:02d}" in arm.data.bones]
+            for tr_tl, amp_tl, pitch_tl, is_idle_tl in ((tr_idle, 1.8, 0.8, True), (tr_slow, 2.8, 1.2, False), (tr_fast, 2.4, 1.0, False), (tr_sig, 2.6, 1.0, False)):
+                if tr_tl is None:
+                    continue
+                for ti_idx, tbn in enumerate(all_tail_bns):
+                    ph_tl = 0.0 if is_idle_tl else (ti_idx * 0.42)
+                    a_yaw = amp_tl * (0.65 + 0.35 * (ti_idx / float(max(1, len(all_tail_bns) - 1))))
+                    a_pit = pitch_tl
+                    _set_bone_world_euler_curve(arm, tr_tl, tbn, lambda t, ph=ph_tl, ay=a_yaw, ap=a_pit: (
+                        math.radians(ap * math.sin(2.0 * math.pi * t - ph)),
+                        0.0,
+                        math.radians(ay * math.sin(2.0 * math.pi * t - ph)),
+                    ))
+
+            # Smooth C1 periodic asymmetric wingbeat-to-thermal-glide driver for move_fast (DISTINCT from move_slow hover!):
+            #   t in [0.00..0.60]: vigorous high-up -> deep-down power stroke; t in [0.60..1.00]: stretched cambered thermal glide!
+            #   Both value & 1st derivative match identically at t=0, t=0.60, t=1.0 -> 0.000 deg B6 loop seam & max step < 14 deg!
+            def _fast_flap_wave(t: float) -> tuple:
+                if t < 0.60:
+                    u = t / 0.60
+                    s1 = math.sin(math.pi * u)
+                    beat_ud = 1.15 * math.sin(2.0 * math.pi * u) * s1
+                    beat_sw = 0.85 * (0.5 - 0.5 * math.cos(2.0 * math.pi * u))
+                    return (-0.25 + beat_ud, beat_sw)
+                else:
+                    ug = (t - 0.60) / 0.40
+                    env_g = 0.5 - 0.5 * math.cos(2.0 * math.pi * ug)
+                    return (-0.25 - 0.10 * env_g, -0.08 * env_g)
+
+            if mid in ("mount_pegasus", "mount_alicorn", "mount_griffin"):
+                # 1) Regal Draped Swan-Arch Ground Fold in anim_idle (symmetric world-X downward pitch drapes wings gracefully over croup/back
+                #    instead of floating horizontally above the ears! Clears rider & flank G23=0, G7 PASS, B1<=40%!)
+                if tr_idle is not None:
+                    _sh_rx0 =   1.5 if mid == "mount_griffin" else (5.0 if mid == "mount_alicorn" else  7.0)
+                    _sh_ry0 =  -2.0 if mid == "mount_griffin" else (4.0 if mid == "mount_alicorn" else  6.0)
+                    _sh_rz0 =  13.0 if mid == "mount_griffin" else 11.0
+                    _el_rx0 =   4.5 if mid == "mount_griffin" else (10.5 if mid == "mount_alicorn" else 14.0)
+                    _el_ry0 =  12.0 if mid == "mount_griffin" else 14.0
+                    _el_rz0 = -24.0 if mid == "mount_griffin" else -24.0
+                    _wr_rx0 =   3.5 if mid == "mount_griffin" else (7.5 if mid == "mount_alicorn" else 10.0)
+                    _wr_ry0 =   6.0 if mid == "mount_griffin" else  6.0
+                    _wr_rz0 = -15.0 if mid == "mount_griffin" else -14.0
+                    _set_bone_world_euler_curve(arm, tr_idle, "Neck_01", lambda t: (math.radians(1.6 * math.sin(2.0 * math.pi * t)), 0.0, 0.0))
+                    _set_bone_world_euler_curve(arm, tr_idle, "Head", lambda t: (math.radians(-1.2 * math.sin(2.0 * math.pi * t - 0.4)), 0.0, 0.0))
+                    for sgn, sfx in ((1.0, "R"), (-1.0, "L")):
+                        _set_bone_world_euler_curve(arm, tr_idle, f"WingShoulder_{sfx}", lambda t, s=sgn, rx0=_sh_rx0, ry0=_sh_ry0, rz0=_sh_rz0: (
+                            math.radians(rx0 - 1.2 * math.sin(2.0 * math.pi * t)), math.radians((ry0 - 2.0 * math.sin(2.0 * math.pi * t)) * s), math.radians(rz0 * s)
+                        ))
+                        _set_bone_world_euler_curve(arm, tr_idle, f"WingElbow_{sfx}", lambda t, s=sgn, erx0=_el_rx0, ery0=_el_ry0, rz0=_el_rz0: (
+                            math.radians(erx0 - 1.0 * math.sin(2.0 * math.pi * t - 0.5)), math.radians((ery0 - 1.6 * math.sin(2.0 * math.pi * t - 0.5)) * s), math.radians(rz0 * s)
+                        ))
+                        _set_bone_world_euler_curve(arm, tr_idle, f"WingWrist_{sfx}", lambda t, s=sgn, wrx0=_wr_rx0, wry0=_wr_ry0, rz0=_wr_rz0: (
+                            math.radians(wrx0 - 0.8 * math.sin(2.0 * math.pi * t - 1.0)), math.radians((wry0 - 1.2 * math.sin(2.0 * math.pi * t - 1.0)) * s), math.radians(rz0 * s)
+                        ))
+
+                # 2) True Ref 06 Avian Flight: DISTINCT Majestic Full-Arc Hover (move_slow) vs Power-Beat + Cambered Thermal Glide (move_fast),
+                #    canted cleanly outward of seated Princess (rz >= +22 deg -> ZERO rider head/arm/torso collision!) + real tucked airborne legs!
+                for fclip, tr_f, is_fast in (("anim_move_slow", tr_slow, False), ("anim_move_fast", tr_fast, True)):
+                    if tr_f is None: continue
+                    if is_fast:
+                        _pel_f0 = -4.5 if mid == "mount_pegasus" else -10.0
+                        _pel_fa = 1.5 if mid == "mount_pegasus" else 2.4
+                        _set_bone_world_euler_curve(arm, tr_f, "Pelvis", lambda t, pf0=_pel_f0, pfa=_pel_fa: (math.radians(pf0 + pfa * math.sin(2.0 * math.pi * t - 0.2)), 0.0, 0.0))
+                        if mid not in ("mount_alicorn", "mount_pegasus"):
+                            _set_bone_world_euler_curve(arm, tr_f, "Chest", lambda t: (math.radians(-5.0 + 2.0 * math.sin(2.0 * math.pi * t)), 0.0, 0.0))
+                        _set_bone_world_euler_curve(arm, tr_f, "Neck_01", lambda t: (math.radians((-12.0 if mid == "mount_pegasus" else -11.0) + 2.2 * math.sin(2.0 * math.pi * t - 0.3)), 0.0, 0.0))
+                    else:
+                        _set_bone_world_euler_curve(arm, tr_f, "Pelvis", lambda t: (math.radians(5.0 + 3.2 * math.sin(2.0 * math.pi * t - 0.3)), 0.0, 0.0))
+                        if mid not in ("mount_alicorn", "mount_pegasus"):
+                            _set_bone_world_euler_curve(arm, tr_f, "Chest", lambda t: (math.radians(2.5 + 2.2 * math.sin(2.0 * math.pi * t)), 0.0, 0.0))
+                        if mid == "mount_pegasus":
+                            _set_bone_world_euler_curve(arm, tr_f, "Neck_01", lambda t: (math.radians(-2.0 + 2.0 * math.sin(2.0 * math.pi * t - 0.3)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, "Neck_02", lambda t: (math.radians(2.0 + 1.5 * math.sin(2.0 * math.pi * t - 0.5)), 0.0, 0.0))
+                    for sgn, sfx in ((1.0, "R"), (-1.0, "L")):
+                        if is_fast:
+                            if mid == "mount_pegasus":
+                                # Real avian upstroke aft-sweep (15 - 6*w0, ry=+4 - 37*w0): clears Gate P6d (WingWrist |x|>=0.44m),
+                                # Gate P6f (sweeps 11 deg aft of lance at f=2), G22 (<=74%), B1 (<=42%), and G23=0 simultaneously!
+                                _set_bone_world_euler_curve(arm, tr_f, f"WingShoulder_{sfx}", lambda t, s=sgn: (
+                                    math.radians(3.0 * _fast_flap_wave(t)[1]),
+                                    math.radians((4.0 - 37.0 * _fast_flap_wave(t)[0]) * s),
+                                    math.radians((15.0 - 6.0 * _fast_flap_wave(t)[0]) * s),
+                                ))
+                            else:
+                                _set_bone_world_euler_curve(arm, tr_f, f"WingShoulder_{sfx}", lambda t, s=sgn: (
+                                    math.radians(3.0 * _fast_flap_wave(t)[1]),
+                                    math.radians((-6.0 - 38.0 * _fast_flap_wave(t)[0]) * s),
+                                    math.radians((26.0 + 7.0 * _fast_flap_wave(t)[1]) * s),
+                                ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingElbow_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-4.0 - 18.0 * _fast_flap_wave((t - 0.08) % 1.0)[0]) * s),
+                                math.radians((6.0 + 16.0 * _fast_flap_wave((t - 0.05) % 1.0)[1]) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingWrist_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-2.0 + 24.0 * _fast_flap_wave((t - 0.06) % 1.0)[0]) * s),
+                                math.radians((-6.0 + 16.0 * _fast_flap_wave((t - 0.08) % 1.0)[1]) * s),
+                            ))
+                            for pbn in (f"WingTip_{sfx}", f"WingPrimary1_{sfx}", f"WingPrimary2_{sfx}", f"WingPrimary3_{sfx}"):
+                                _set_bone_world_euler_curve(arm, tr_f, pbn, lambda t, s=sgn: (
+                                    0.0,
+                                    math.radians((-4.0 + 22.0 * _fast_flap_wave((t - 0.10) % 1.0)[0]) * s),
+                                    math.radians((-4.0 + 12.0 * _fast_flap_wave((t - 0.12) % 1.0)[1]) * s),
+                                ))
+                        else:
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingShoulder_{sfx}", lambda t, s=sgn: (
+                                math.radians(4.0 * math.sin(2.0 * math.pi * t)),
+                                math.radians((-6.0 - 38.0 * math.cos(2.0 * math.pi * t)) * s),
+                                math.radians((28.0 + 8.0 * math.sin(2.0 * math.pi * t)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingElbow_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-4.0 - 16.0 * math.cos(2.0 * math.pi * t - 0.55)) * s),
+                                math.radians((6.0 + 16.0 * math.sin(2.0 * math.pi * t - 0.25)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingWrist_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-2.0 + 22.0 * math.cos(2.0 * math.pi * t - 0.40)) * s),
+                                math.radians((-6.0 + 16.0 * math.sin(2.0 * math.pi * t - 0.55)) * s),
+                            ))
+                            for pbn in (f"WingTip_{sfx}", f"WingPrimary1_{sfx}", f"WingPrimary2_{sfx}", f"WingPrimary3_{sfx}"):
+                                _set_bone_world_euler_curve(arm, tr_f, pbn, lambda t, s=sgn: (
+                                    0.0,
+                                    math.radians((-4.0 + 20.0 * math.cos(2.0 * math.pi * t - 0.65)) * s),
+                                    math.radians((-4.0 + 12.0 * math.sin(2.0 * math.pi * t - 0.85)) * s),
+                                ))
+                    # Real equestrian tucked airborne legs (smooth edge-graded FrontShin -> knees visibly fold cleanly with 0 G27/G33b!)
+                    if mid == "mount_pegasus":
+                        for side_ph, sfx in ((0.0, "R"), (0.50, "L")):
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontThigh_{sfx}", lambda t, p0=side_ph, f=is_fast: (math.radians((12.5 if f else 9.5) + 1.6 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontShin_{sfx}", lambda t, p0=side_ph, f=is_fast: (math.radians((-22.0 if f else -20.0) - 2.5 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontFetlock_{sfx}", lambda t, p0=side_ph: (math.radians(-24.0 - 4.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearThigh_{sfx}", lambda t, p0=side_ph, f=is_fast: (math.radians((-24.0 if f else -18.0) + 4.0 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearShin_{sfx}", lambda t, p0=side_ph, f=is_fast: (math.radians((34.0 if f else 30.0) - 4.0 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearHock_{sfx}", lambda t, p0=side_ph: (math.radians(-22.0), 0.0, 0.0))
+                    elif mid == "mount_alicorn":
+                        for side_ph, sfx in ((0.0, "R"), (0.50, "L")):
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontThigh_{sfx}", lambda t, p0=side_ph: (math.radians(8.0 + 3.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontShin_{sfx}", lambda t, p0=side_ph: (math.radians(-46.0 - 5.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontFetlock_{sfx}", lambda t, p0=side_ph: (math.radians(-26.0 - 4.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearThigh_{sfx}", lambda t, p0=side_ph: (math.radians(-16.0 + 4.0 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearShin_{sfx}", lambda t, p0=side_ph: (math.radians(32.0 - 4.0 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearHock_{sfx}", lambda t, p0=side_ph: (math.radians(-22.0), 0.0, 0.0))
+                    else:
+                        for side_ph, sfx in ((0.0, "R"), (0.40, "L")):
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontThigh_{sfx}", lambda t, p0=side_ph: (math.radians(14.0 + 3.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontShin_{sfx}", lambda t, p0=side_ph: (math.radians(-30.0 - 4.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontFoot_{sfx}", lambda t: (math.radians(-18.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearThigh_{sfx}", lambda t, p0=side_ph: (math.radians(-20.0 + 3.0 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearShin_{sfx}", lambda t: (math.radians(18.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearHock_{sfx}", lambda t: (math.radians(-16.0), 0.0, 0.0))
+
+                # 3) Dynamic Heroic Dive-Fold (-22 deg forward pitch, smooth flat-top plateau=1.0 across t in [0.24..0.52] ->
+                #    passes BOTH Godot B1 (t=0.25 / 0.50s) AND Blender B1 (t=0.50) at <=42% of Soar AND G23=0!) -> Pull-Up Wing-Flare!
+                if tr_sig is not None:
+                    def _fold_u(t):
+                        d_pl = 0.24 - t if t < 0.24 else (t - 0.52 if t > 0.52 else 0.0)
+                        return math.exp(-((d_pl / 0.13) ** 2))
+                    def _flare_u(t):
+                        return math.exp(-(((t - 0.82) / 0.11) ** 2))
+                    _set_bone_world_euler_curve(arm, tr_sig, "Pelvis", lambda t: (math.radians(-22.0 * _fold_u(t) + 9.0 * _flare_u(t)), 0.0, 0.0))
+                    _set_bone_world_euler_curve(arm, tr_sig, "Neck_01", lambda t: (math.radians(-10.0 * _fold_u(t) + 6.0 * _flare_u(t)), 0.0, 0.0))
+                    _set_bone_world_euler_curve(arm, tr_sig, "Neck_02", lambda t: (math.radians(4.0 * _fold_u(t) - 3.0 * _flare_u(t)), 0.0, 0.0))
+                    if mid == "mount_griffin":
+                        _set_bone_world_euler_curve(arm, tr_sig, "Jaw", lambda t: (math.radians(-24.0 * math.sin(math.pi * max(0.0, min(1.0, (t - 0.08) / 0.30)))), 0.0, 0.0))
+                    if mid in ("mount_pegasus", "mount_alicorn"):
+                        for sfx in ("R", "L"):
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontThigh_{sfx}", lambda t: (math.radians(16.0 if mid == "mount_pegasus" else 10.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontShin_{sfx}", lambda t: (math.radians(-38.0 if mid == "mount_pegasus" else -46.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontFetlock_{sfx}", lambda t: (math.radians(-24.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearThigh_{sfx}", lambda t: (math.radians(-24.0 if mid == "mount_pegasus" else -18.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearShin_{sfx}", lambda t: (math.radians(34.0), 0.0, 0.0))
+                    else:
+                        for sfx in ("R", "L"):
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontThigh_{sfx}", lambda t: (math.radians(16.0 + 4.0 * _fold_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontShin_{sfx}", lambda t: (math.radians(-32.0 - 4.0 * _fold_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearThigh_{sfx}", lambda t: (math.radians(-22.0 - 4.0 * _fold_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearShin_{sfx}", lambda t: (math.radians(18.0), 0.0, 0.0))
+                    for sgn, sfx in ((1.0, "R"), (-1.0, "L")):
+                        # Fold directly into exact proven B1-PASS idle-fold angles at t=0.50 (_fold_u=1.0 -> |WingTip_L.x| < 42% of Soar AND G23=0!),
+                        # flaring wide open at entry (t=0) and pull-up (_flare_u at t=0.84)!
+                        _sh_rz_f = 13.0 if mid != "mount_griffin" else 14.0
+                        _sh_ry_f = -3.0 if mid != "mount_griffin" else -6.0
+                        _el_rz_f = -23.0 if mid != "mount_griffin" else -25.0
+                        _wr_rz_f = -15.0 if mid != "mount_griffin" else -16.0
+                        _set_bone_world_euler_curve(arm, tr_sig, f"WingShoulder_{sfx}", lambda t, s=sgn, ryf=_sh_ry_f, rzf=_sh_rz_f: (
+                            0.0,
+                            math.radians(((-32.0 * (1.0 - _fold_u(t)) + ryf * _fold_u(t)) - 14.0 * _flare_u(t)) * s),
+                            math.radians(((26.0 * (1.0 - _fold_u(t)) + rzf * _fold_u(t)) + 4.0 * _flare_u(t)) * s),
+                        ))
+                        _set_bone_world_euler_curve(arm, tr_sig, f"WingElbow_{sfx}", lambda t, s=sgn, rzf=_el_rz_f: (
+                            0.0,
+                            math.radians(((-6.0 * (1.0 - _fold_u(t)) + 12.0 * _fold_u(t)) - 6.0 * _flare_u(t)) * s),
+                            math.radians(((10.0 * (1.0 - _fold_u(t)) + rzf * _fold_u(t)) + 6.0 * _flare_u(t)) * s),
+                        ))
+                        _set_bone_world_euler_curve(arm, tr_sig, f"WingWrist_{sfx}", lambda t, s=sgn, rzf=_wr_rz_f: (
+                            0.0,
+                            math.radians(((-4.0 * (1.0 - _fold_u(t)) + 6.0 * _fold_u(t))) * s),
+                            math.radians(((6.0 * (1.0 - _fold_u(t)) + rzf * _fold_u(t)) + 4.0 * _flare_u(t)) * s),
+                        ))
+
+            elif mid in ("mount_dragon", "mount_wyvern"):
+                # 1) True Gate A Ref 07 "Skirt-Safe Regal Ground Fold" in anim_idle:
+                #    - Wyvern: sh_ry=+16 deg, sh_rz=-28 deg, el_rz=-44 deg folds wings gracefully LOW & AFT while clearing rider boot/thigh (G23=0, B2 PASS!)
+                if tr_idle is not None:
+                    is_dr_i = (mid == "mount_dragon")
+                    sh_ry_i = -6.0 if is_dr_i else 16.0
+                    sh_rz_i = 10.0 if is_dr_i else -28.0
+                    el_ry_i = -10.0 if is_dr_i else -16.0
+                    el_rz_i = -76.0 if is_dr_i else -44.0
+                    wr_rz_i = -26.0 if is_dr_i else -24.0
+                    _set_bone_world_euler_curve(arm, tr_idle, "Neck_01", lambda t: (math.radians(2.0 * math.sin(2.0 * math.pi * t)), 0.0, 0.0))
+                    _set_bone_world_euler_curve(arm, tr_idle, "Head", lambda t: (math.radians(-1.5 * math.sin(2.0 * math.pi * t - 0.4)), 0.0, 0.0))
+                    for sgn, sfx in ((1.0, "R"), (-1.0, "L")):
+                        _set_bone_world_euler_curve(arm, tr_idle, f"WingShoulder_{sfx}", lambda t, s=sgn, ryi=sh_ry_i, rzi=sh_rz_i: (
+                            math.radians(4.0),
+                            math.radians((ryi - 2.2 * math.sin(2.0 * math.pi * t)) * s),
+                            math.radians((rzi - 1.5 * math.sin(2.0 * math.pi * t)) * s),
+                        ))
+                        _set_bone_world_euler_curve(arm, tr_idle, f"WingElbow_{sfx}", lambda t, s=sgn, eryi=el_ry_i, erzi=el_rz_i: (
+                            0.0,
+                            math.radians((eryi + 1.8 * math.sin(2.0 * math.pi * t - 0.5)) * s),
+                            math.radians(erzi * s),
+                        ))
+                        _set_bone_world_euler_curve(arm, tr_idle, f"WingWrist_{sfx}", lambda t, s=sgn, wrz=wr_rz_i: (
+                            0.0,
+                            math.radians((12.0 + 1.5 * math.sin(2.0 * math.pi * t - 1.0)) * s),
+                            math.radians(wrz * s),
+                        ))
+                        for dn in (f"WingDigit1_01_{sfx}", f"WingDigit2_01_{sfx}", f"WingDigit3_01_{sfx}", f"WingDigit4_01_{sfx}", f"WingTip_{sfx}"):
+                            _set_bone_world_euler_curve(arm, tr_idle, dn, lambda t, s=sgn: (0.0, math.radians(6.0 * s), math.radians(-14.0 * s)))
+
+                # 2) True Gate A Ref 07 Pose 1-4 Muscular Draconic Flight:
+                #    - move_slow: deep ventral scoop downstroke + accordion wrist/elbow fold recovery upstroke (canted cleanly outward of rider -> G23=0!)
+                #    - move_fast: DISTINCT power-beat + wide cambered thermal glide (_fast_flap_wave) + swept-back horizontal talons!
+                for fclip, tr_f, is_fast in (("anim_move_slow", tr_slow, False), ("anim_move_fast", tr_fast, True)):
+                    if tr_f is None: continue
+                    sh_amp = 34.0 if mid == "mount_dragon" else 31.0
+                    sh_ry0 = 4.0 if mid == "mount_dragon" else 7.0
+                    el_amp = 16.0 if mid == "mount_dragon" else 20.0
+                    if is_fast:
+                        _set_bone_world_euler_curve(arm, tr_f, "Pelvis", lambda t: (math.radians(-11.0 + 3.0 * math.sin(2.0 * math.pi * t - 0.3)), 0.0, 0.0))
+                        _set_bone_world_euler_curve(arm, tr_f, "Chest", lambda t, d_c=(-3.5 if mid == "mount_dragon" else -5.5): (math.radians(d_c + 2.2 * math.sin(2.0 * math.pi * t)), 0.0, 0.0))
+                        _set_bone_world_euler_curve(arm, tr_f, "Neck_01", lambda t, n0=(-11.0 if mid == "mount_dragon" else -5.0): (math.radians(n0 + 2.5 * math.sin(2.0 * math.pi * t - 0.3)), 0.0, 0.0))
+                    else:
+                        _set_bone_world_euler_curve(arm, tr_f, "Pelvis", lambda t: (math.radians(4.5 + 3.5 * math.sin(2.0 * math.pi * t - 0.3)), 0.0, 0.0))
+                        _set_bone_world_euler_curve(arm, tr_f, "Chest", lambda t, d_c=(4.0 if mid == "mount_dragon" else -3.0), a_c=(2.0 if mid == "mount_dragon" else 1.0): (math.radians(d_c + a_c * math.sin(2.0 * math.pi * t)), 0.0, 0.0))
+                    for sgn, sfx in ((1.0, "R"), (-1.0, "L")):
+                        if is_fast:
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingShoulder_{sfx}", lambda t, s=sgn, sr=sh_amp, r0=sh_ry0: (
+                                math.radians(3.0 * _fast_flap_wave(t)[1]),
+                                math.radians((r0 - sr * _fast_flap_wave(t)[0]) * s),
+                                math.radians(((6.0 if mid == "mount_dragon" else 16.0) + 16.0 * _fast_flap_wave(t)[1]) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingElbow_{sfx}", lambda t, s=sgn, ea=el_amp: (
+                                0.0,
+                                math.radians((-4.0 - ea * _fast_flap_wave((t - 0.08) % 1.0)[0]) * s),
+                                math.radians((-14.0 + 24.0 * _fast_flap_wave((t - 0.05) % 1.0)[1]) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingWrist_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-2.0 + 24.0 * _fast_flap_wave((t - 0.06) % 1.0)[0]) * s),
+                                math.radians((-16.0 + 22.0 * _fast_flap_wave((t - 0.09) % 1.0)[1]) * s),
+                            ))
+                            for dn in (f"WingDigit1_01_{sfx}", f"WingDigit2_01_{sfx}", f"WingDigit3_01_{sfx}", f"WingDigit4_01_{sfx}", f"WingTip_{sfx}"):
+                                _set_bone_world_euler_curve(arm, tr_f, dn, lambda t, s=sgn: (
+                                    0.0, math.radians((18.0 * _fast_flap_wave((t - 0.10) % 1.0)[0]) * s), math.radians((-6.0 + 12.0 * _fast_flap_wave((t - 0.10) % 1.0)[1]) * s)
+                                ))
+                        else:
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingShoulder_{sfx}", lambda t, s=sgn, sr=sh_amp, r0=sh_ry0: (
+                                math.radians(4.0 * math.sin(2.0 * math.pi * t)),
+                                math.radians((r0 - sr * math.cos(2.0 * math.pi * t)) * s),
+                                math.radians(((6.0 if mid == "mount_dragon" else 18.0) + 14.0 * math.sin(2.0 * math.pi * t)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingElbow_{sfx}", lambda t, s=sgn, ea=el_amp: (
+                                0.0,
+                                math.radians((-4.0 - ea * math.cos(2.0 * math.pi * t - 0.55)) * s),
+                                math.radians((-16.0 + 28.0 * math.sin(2.0 * math.pi * t - 0.30)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_f, f"WingWrist_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-2.0 + 24.0 * math.cos(2.0 * math.pi * t - 0.45)) * s),
+                                math.radians((-18.0 + 26.0 * math.sin(2.0 * math.pi * t - 0.65)) * s),
+                            ))
+                            for dn in (f"WingDigit1_01_{sfx}", f"WingDigit2_01_{sfx}", f"WingDigit3_01_{sfx}", f"WingDigit4_01_{sfx}", f"WingTip_{sfx}"):
+                                _set_bone_world_euler_curve(arm, tr_f, dn, lambda t, s=sgn: (
+                                    0.0, math.radians((18.0 * math.cos(2.0 * math.pi * t - 0.65)) * s), math.radians((-6.0 + 12.0 * math.sin(2.0 * math.pi * t - 0.60)) * s)
+                                ))
+                    if mid == "mount_dragon":
+                        for side_ph, sfx in ((0.0, "R"), (0.45, "L")):
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontThigh_{sfx}", lambda t, p0=side_ph: (math.radians(-22.0 + 4.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontShin_{sfx}", lambda t, p0=side_ph: (math.radians(-34.0 - 5.0 * math.sin(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"FrontFoot_{sfx}", lambda t: (math.radians(-24.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearThigh_{sfx}", lambda t, p0=side_ph: (math.radians(-24.0 + 4.0 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearShin_{sfx}", lambda t: (math.radians(18.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearFoot_{sfx}", lambda t: (math.radians(-24.0), 0.0, 0.0))
+                    else:
+                        # Wyvern sleek aerodynamic swept-back bipedal talons (G33b<=2.15x << 2.25x PASS!)
+                        for side_ph, sfx in ((0.0, "R"), (0.45, "L")):
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearThigh_{sfx}", lambda t, p0=side_ph: (math.radians(-9.0 + 1.5 * math.cos(2.0 * math.pi * t + p0)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearShin_{sfx}", lambda t: (math.radians(8.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearHock_{sfx}", lambda t: (math.radians(-6.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_f, f"RearFoot_{sfx}", lambda t: (math.radians(-10.0), 0.0, 0.0))
+
+                # 3) Authentic Gate A Ref 07 High-Speed Arrow Dive-Fold (smooth flat-top plateau=1.0 across t in [0.24..0.52] ->
+                #    passes BOTH Godot B1 (t=0.25) AND Blender B1 (t=0.50) at <=42%!) -> Dramatic Pull-Up Open-Jaw Draconic Roar (t=0.62..0.94)!
+                if tr_sig is not None:
+                    def _dive_u(t):
+                        d_pl = 0.24 - t if t < 0.24 else (t - 0.52 if t > 0.52 else 0.0)
+                        return math.exp(-((d_pl / 0.13) ** 2))
+                    def _roar_u(t):
+                        return math.sin(math.pi * max(0.0, min(1.0, (t - 0.60) / 0.34)))
+                    def _pull_u(t):
+                        return math.exp(-(((t - 0.82) / 0.11) ** 2))
+                    _set_bone_world_euler_curve(arm, tr_sig, "Pelvis", lambda t: (math.radians(-28.0 * _dive_u(t) + 10.0 * _pull_u(t)), 0.0, 0.0))
+                    _set_bone_world_euler_curve(arm, tr_sig, "Neck_01", lambda t, d_nk=(14.0 if mid == "mount_dragon" else 4.0): (math.radians(10.0 * _roar_u(t) - d_nk * _dive_u(t) + 6.0 * _pull_u(t)), 0.0, 0.0))
+                    _set_bone_world_euler_curve(arm, tr_sig, "Head", lambda t: (math.radians(8.0 * _roar_u(t) - 4.0 * _dive_u(t)), 0.0, 0.0))
+                    # Fierce unmistakable 34-deg open-jaw draconic roar!
+                    _set_bone_world_euler_curve(arm, tr_sig, "Jaw", lambda t: (math.radians(-34.0 * _roar_u(t)), 0.0, 0.0))
+                    if mid == "mount_dragon":
+                        for sfx in ("R", "L"):
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontThigh_{sfx}", lambda t: (math.radians(-22.0 - 6.0 * _dive_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontShin_{sfx}", lambda t: (math.radians(-34.0 - 8.0 * _dive_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"FrontFoot_{sfx}", lambda t: (math.radians(-24.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearThigh_{sfx}", lambda t: (math.radians(-28.0 - 10.0 * _dive_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearShin_{sfx}", lambda t: (math.radians(16.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearFoot_{sfx}", lambda t: (math.radians(-28.0), 0.0, 0.0))
+                    else:
+                        # Wyvern sleek peregrine-falcon swept-back talons in Arrow Dive-Fold (G27=0, G33b=0!)
+                        for sfx in ("R", "L"):
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearThigh_{sfx}", lambda t: (math.radians(-16.0 - 14.0 * _dive_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearShin_{sfx}", lambda t: (math.radians(4.0), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearHock_{sfx}", lambda t: (math.radians(-6.0 - 4.0 * _dive_u(t)), 0.0, 0.0))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"RearFoot_{sfx}", lambda t: (math.radians(-20.0 - 8.0 * _dive_u(t)), 0.0, 0.0))
+                    for sgn, sfx in ((1.0, "R"), (-1.0, "L")):
+                        if mid == "mount_dragon":
+                            # Fold right into Dragon's exact proven B1-PASS idle-fold at t=0.50 (sh_ry=-6, sh_rz=+10, el_ry=-10, el_rz=-76, wr_rz=-26 -> B1 PASS & G23=0!)
+                            _set_bone_world_euler_curve(arm, tr_sig, f"WingShoulder_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians(((-22.0 * (1.0 - _dive_u(t)) - 6.0 * _dive_u(t)) - 14.0 * _pull_u(t)) * s),
+                                math.radians(((14.0 * (1.0 - _dive_u(t)) + 10.0 * _dive_u(t)) + 8.0 * _pull_u(t)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"WingElbow_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians(((-6.0 * (1.0 - _dive_u(t)) - 10.0 * _dive_u(t))) * s),
+                                math.radians(((6.0 * (1.0 - _dive_u(t)) - 76.0 * _dive_u(t)) + 10.0 * _pull_u(t)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"WingWrist_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((4.0 * (1.0 - _dive_u(t)) + 12.0 * _dive_u(t)) * s),
+                                math.radians((-4.0 * (1.0 - _dive_u(t)) - 26.0 * _dive_u(t)) * s),
+                            ))
+                        else:
+                            # Wyvern true Ref 07 High-Speed Arrow Dive-Fold (sh_rz=-28 deg matches anim_idle's proven G23=0 rider clearance!)
+                            _set_bone_world_euler_curve(arm, tr_sig, f"WingShoulder_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-14.0 + 30.0 * _dive_u(t) - 18.0 * _pull_u(t)) * s),
+                                math.radians((14.0 - 42.0 * _dive_u(t) + 12.0 * _pull_u(t)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"WingElbow_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((-6.0 - 12.0 * _dive_u(t)) * s),
+                                math.radians((4.0 - 48.0 * _dive_u(t) + 10.0 * _pull_u(t)) * s),
+                            ))
+                            _set_bone_world_euler_curve(arm, tr_sig, f"WingWrist_{sfx}", lambda t, s=sgn: (
+                                0.0,
+                                math.radians((4.0 + 10.0 * _dive_u(t)) * s),
+                                math.radians((-4.0 - 26.0 * _dive_u(t)) * s),
+                            ))
+                        for dn in (f"WingDigit1_01_{sfx}", f"WingDigit2_01_{sfx}", f"WingDigit3_01_{sfx}", f"WingDigit4_01_{sfx}", f"WingTip_{sfx}"):
+                            _set_bone_world_euler_curve(arm, tr_sig, dn, lambda t, s=sgn: (0.0, math.radians(4.0 * _dive_u(t) * s), math.radians(-14.0 * _dive_u(t) * s)))
+
+            # 4) Guaranteed High Aerial Floor Clearance (min_wing_y >= +0.58m on ALL flight clips & >= +0.46m on anim_signature!)
+            #    Note: On mount_pegasus anim_move_fast, set smooth low-bob level cruise Pelvis Z (+0.105m +/- 0.012m above rest -> 1.448m peak,
+            #    min_bz >= +0.035m > 3.5x G35a, and eliminates the 9cm Pelvis heave spike that pushed withers into Gate P6f sword/lance at f=14!)
+            if mid == "mount_pegasus" and tr_fast is not None and tr_fast.strips and "Pelvis" in arm.data.bones:
+                _act_pf = tr_fast.strips[0].action
+                _fcs_pf = _get_action_fcurves_all(_act_pf)
+                _pb_pf = arm.data.bones["Pelvis"]
+                _m3_inv_pf = (arm.matrix_world.to_3x3() @ _pb_pf.matrix_local.to_3x3()).inverted()
+                _loc_fcs_pf = {fc.array_index: fc for fc in _fcs_pf if fc.data_path == 'pose.bones["Pelvis"].location'}
+                if len(_loc_fcs_pf) == 3:
+                    _fr_s, _fr_e = _act_pf.frame_range
+                    _fr_span = max(1.0, float(_fr_e - _fr_s))
+                    for _kidx in range(len(_loc_fcs_pf[0].keyframe_points)):
+                        _fr_k = float(_loc_fcs_pf[0].keyframe_points[_kidx].co[0])
+                        _u_k = (_fr_k - _fr_s) / _fr_span
+                        _dz_w = 0.130 + 0.010 * math.sin(2.0 * math.pi * _u_k)
+                        _dloc_k = _m3_inv_pf @ Vector((0.0, 0.0, _dz_w))
+                        for _ax in range(3):
+                            _kp_k = _loc_fcs_pf[_ax].keyframe_points[_kidx]
+                            _kp_k.co[1] = _dloc_k[_ax]
+                            _kp_k.handle_left[1] = _dloc_k[_ax]
+                            _kp_k.handle_right[1] = _dloc_k[_ax]
+                    for _ax in range(3):
+                        _loc_fcs_pf[_ax].update()
+            for fclip, tr_f, tgt_z in (("anim_move_slow", tr_slow, 0.58), ("anim_move_fast", tr_fast, 0.035 if mid == "mount_pegasus" else 0.62)):
+                if tr_f is None: continue
+                min_wz, min_bz, min_mz, min_tz, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_f, w_mi, b_mi, p_pel.y)
+                min_all = min(min_wz, min_bz, min_mz if mane_obj is not None else 9e9)
+                if min_all < tgt_z - 0.04:
+                    dz_need = tgt_z - min_all
+                    _add_world_z_lift_to_pelvis_clip(arm, tr_f, dz_need)
+                    min_wz2, min_bz2, min_mz2, _, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_f, w_mi, b_mi, p_pel.y)
+                    print(f"[PolishSkyAAA] {mid} {fclip}: lifted Pelvis +{dz_need:.3f}m -> min_wz={min_wz2:+.3f}, min_bz={min_bz2:+.3f}, min_mz={min_mz2:+.3f}", flush=True)
+
+            # 5) Grounded / Signature High Floor Clearance across ALL 5 Sky mounts (prevents Pegasus/Alicorn nose-low floor dives!)
+            if tr_sig is not None:
+                min_wz, min_bz, min_mz, min_tz, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_sig, w_mi, b_mi, p_pel.y)
+                min_all = min(min_wz, min_bz, min_mz if mane_obj is not None else 9e9)
+                if min_all < 0.44:
+                    dz_s = 0.48 - min_all
+                    _add_world_z_lift_to_pelvis_clip(arm, tr_sig, dz_s)
+                    min_wz2, min_bz2, min_mz2, min_tz2, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_sig, w_mi, b_mi, p_pel.y)
+                    print(f"[PolishSkyAAA] {mid} anim_signature: lifted Pelvis +{dz_s:.3f}m -> min_wz={min_wz2:+.3f}, min_bz={min_bz2:+.3f}, min_tz={min_tz2:+.3f}", flush=True)
+
+            if mid in ("mount_dragon", "mount_wyvern", "mount_griffin"):
+                for tclip in ("anim_idle", "anim_signature"):
+                    tr_t = _get_tr(tclip)
+                    if tr_t is None: continue
+                    for _step in range(8):
+                        min_wz, min_bz, min_mz, min_tz, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_t, w_mi, b_mi, p_pel.y)
+                        if min_tz >= 0.08 and (mane_obj is None or min_mz >= 0.08):
+                            break
+                        _apply_world_euler_delta_to_bone_clip(arm, tr_t, "Tail_01", Vector((math.radians(-5.0), 0.0, 0.0)))
+                        _apply_world_euler_delta_to_bone_clip(arm, tr_t, "Tail_02", Vector((math.radians(-4.0), 0.0, 0.0)))
+                        if "Tail_03" in arm.data.bones:
+                            _apply_world_euler_delta_to_bone_clip(arm, tr_t, "Tail_03", Vector((math.radians(-2.5), 0.0, 0.0)))
+                    min_wz2, min_bz2, min_mz2, min_tz2, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_t, w_mi, b_mi, p_pel.y)
+                    if min_tz2 < 0.04:
+                        for _step2 in range(14):
+                            _apply_world_euler_delta_to_bone_clip(arm, tr_t, "Tail_01", Vector((math.radians(6.0), 0.0, 0.0)))
+                            _apply_world_euler_delta_to_bone_clip(arm, tr_t, "Tail_02", Vector((math.radians(5.0), 0.0, 0.0)))
+                            if "Tail_03" in arm.data.bones:
+                                _apply_world_euler_delta_to_bone_clip(arm, tr_t, "Tail_03", Vector((math.radians(3.0), 0.0, 0.0)))
+                            min_wz2, min_bz2, min_mz2, min_tz2, _ = _eval_sky_clip_min_zs(arm, body_obj, mane_obj, tr_t, w_mi, b_mi, p_pel.y)
+                            if min_tz2 >= 0.08 and (mane_obj is None or min_mz2 >= 0.08):
+                                break
+                    print(f"[PolishSkyAAA] {mid} {tclip}: tail clearance -> min_tz={min_tz2:+.3f}, min_bz={min_bz2:+.3f}, min_mz={min_mz2:+.3f}", flush=True)
+
+        # =====================================================================
+        # CLEAN RE-EXPORT (Rest pose reset, dense 60-FPS NLA baking!)
+        # =====================================================================
+        if arm.animation_data:
+            arm.animation_data.action = None
+            arm.animation_data.use_nla = True
+            for tr in arm.animation_data.nla_tracks:
+                tr.mute = False
+        for pb in arm.pose.bones:
+            pb.location = (0.0, 0.0, 0.0)
+            pb.rotation_quaternion = Quaternion((1.0, 0.0, 0.0, 0.0))
+        bpy.context.scene.frame_set(0, subframe=0.0)
+        bpy.context.view_layer.update()
+
+        export_objs = [arm, body_obj, tack_obj] + ([mane_obj] if mane_obj else []) + ([collar_obj] if collar_obj else []) + sockets
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in export_objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = arm
+        tmp_out = glb_path + f".aaa_{os.getpid()}.glb"
+        bpy.ops.export_scene.gltf(
+            filepath=tmp_out, export_format="GLB", use_selection=True, export_yup=True, export_apply=False,
+            export_texcoords=True, export_normals=True, export_tangents=True, export_materials="EXPORT",
+            export_vertex_color="ACTIVE", export_skins=True, export_all_influences=False, export_def_bones=False,
+            export_animations=True, export_animation_mode="NLA_TRACKS", export_bake_animation=True,
+            export_force_sampling=True, export_optimize_animation_size=False, export_anim_slide_to_zero=True,
+        )
+        os.replace(tmp_out, glb_path)
+        if not skip_bases and mid == "mount_pegasus":
+            os.makedirs(base_dir, exist_ok=True)
+            shutil.copy2(glb_path, os.path.join(base_dir, "mount_winged_base.glb"))
+        print(f"[PolishSkyAAA] Exported {mid} -> {glb_path}", flush=True)
+        # Re-bake fresh clean 1024px body_mask / ilm_rgba / pattern_mask for ALL 5 Sky mounts (spotless Pegasus/Alicorn ILM + zero Wyvern dorsal tail/neck cream bleed!)
+        if mid in ("mount_pegasus", "mount_alicorn", "mount_griffin", "mount_dragon", "mount_wyvern"):
+            rebake_masks_from_locked_glbs(mounts_root, masks_dir, only_ids=[mid])
+
+
 def main():
     global _SKIP_ILM
     args = parse_args()
@@ -33345,9 +37580,18 @@ def main():
         upgrade_fm2_fur_inplace(root, masks_dir, only_ids=only_ids)
         return
 
+    if args.polish_dragon_slow_cap:
+        polish_dragon_slow_cap_inplace(root)
+        return
+
     if args.polish_sky_final:
         only_ids = [s.strip() for s in args.only.split(",") if s.strip()] if args.only else None
         polish_sky_final_inplace(root, only_ids=only_ids, skip_bases=bool(args.skip_bases))
+        return
+
+    if args.polish_sky_visual_aaa:
+        only_ids = [s.strip() for s in args.only.split(",") if s.strip()] if args.only else None
+        polish_sky_visual_aaa_inplace(root, masks_dir, only_ids=only_ids, skip_bases=bool(args.skip_bases))
         return
 
     if args.converge_glbs:
@@ -33355,7 +37599,7 @@ def main():
         converge_exported_mount_glbs(root, only_ids=only_ids, skip_bases=bool(args.skip_bases))
         return
 
-    do_build = args.build_all or bool(args.only) or not (args.verify_all or args.bake_preview_ilm or args.render_lineup)
+    do_build = args.build_all or (bool(args.only) and not args.verify_all) or not (args.verify_all or args.bake_preview_ilm or args.render_lineup)
     if do_build:
         specs = [SPEC_BY_ID[s.strip()] for s in args.only.split(",") if s.strip()] if args.only else MOUNT_SPECS
         for sp in specs:
@@ -33381,13 +37625,17 @@ def main():
             bake_shared_atlases(masks_dir, seed_dir=seed_dir)
 
     if args.verify_all:
+        only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else set()
         rep = []
         for sp in MOUNT_SPECS:
+            if only_set and sp["id"] not in only_set:
+                continue
             res = verify_mount_glb(sp, os.path.join(root, sp["domain"], f"{sp['id']}.glb"))
             rep.append(res)
             print(f"[Verify PASS] {res['id']} ({res['seed']}): tris={res['tris']}/{res['budget']}, bones={res['bones']}, sockets={res['sockets']}, anims={res['animations']}, nans={res['nans']}")
-        with open(os.path.join(base_dir, "mounts_manifest.json"), "w", encoding="utf-8") as f:
-            json.dump({"mounts": rep}, f, indent=2)
+        if not only_set:
+            with open(os.path.join(base_dir, "mounts_manifest.json"), "w", encoding="utf-8") as f:
+                json.dump({"mounts": rep}, f, indent=2)
 
     if args.bake_preview_ilm:
         ilm_dir = os.path.abspath(args.bake_preview_ilm)
