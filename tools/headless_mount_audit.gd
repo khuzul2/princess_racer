@@ -3499,7 +3499,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var b_tris_c: PackedVector3Array = _collect_skinned_tris(body_surfs, skel, inv_mc)
 				var belly_y_c: float = 999.0
 				for bp_c: Vector3 in b_tris_c:
-					if absf(bp_c.x) < 0.14 and absf(bp_c.z - (p_pv_c0.z + p_hd_c0.z) * 0.35) < 0.32 and bp_c.y > 0.42 and bp_c.y < p_pv_c0.y:
+					# The belly line runs along the middle; farther out the forelegs would be taken for it.
+					if absf(bp_c.x) < 0.05 and absf(bp_c.z - (p_pv_c0.z + p_hd_c0.z) * 0.35) < 0.32 and bp_c.y > 0.42 and bp_c.y < p_pv_c0.y:
 						belly_y_c = minf(belly_y_c, bp_c.y)
 				if belly_y_c < 900.0:
 					for gc_fast: String in ["anim_move_slow", "anim_move_fast"]:

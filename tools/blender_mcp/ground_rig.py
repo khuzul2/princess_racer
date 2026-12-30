@@ -1,4 +1,5 @@
-"""Joints and skin weights of the ground mounts horse, unicorn and kirin.
+"""Joints and skin weights of the ground mounts. Horse, unicorn and kirin take theirs from the shared body, the pony
+has its own table in `ground_pony.py`.
 
 The trunk and neck bend along one smooth parameter that runs from the pelvis to the head. Skin, tack and hair roots
 take their weights from the same functions here, so that parts lying on each other move together.
@@ -45,6 +46,7 @@ class Rig:
                 self.legs[side, sgn] = dict(d, hoof=x + hoof * (0, 1, 1))
         self.scale = self.legs["front", 1]["knee"][2] / 0.476
         self.belly = t.co[t.rows["B4"][-1]][2]  # lowest point of the trunk
+        self.tail = [t.joint(q) * (0, 1, 1) for q in gt.TAIL]
 
     # ---- weights ------------------------------------------------------------------------------------
 
@@ -128,7 +130,7 @@ class Rig:
         k, j = self.scale, self.legs[side, 1]
         if side == "front":
             chain = [self.shoulder, np.array(j["knee"][1:]), np.array(j["fetlock"][1:]), np.array(j["hoof"][1:])]
-            bones, widths = ("FrontThigh", "FrontShin", "FrontFetlock"), (0.072 * k, 0.050 * k)
+            bones, widths = ("FrontThigh", "FrontShin", "FrontFetlock"), (0.090 * k, 0.050 * k)
         else:
             chain = [self.hip, self.stifle, np.array(j["hock"][1:]), np.array(j["fetlock"][1:]), np.array(j["hoof"][1:])]
             bones, widths = ("RearThigh", "RearShin", "RearHock", "RearPastern"), (0.115 * k, 0.078 * k, 0.050 * k)
@@ -179,14 +181,13 @@ class Rig:
 
     def place_bones(self, arm):
         """Move all joints to the template. The sideways axis of the bones stays the world's."""
-        k, t, where, bones = self.scale, self.t, {}, arm.data.bones
+        k, where, bones = self.scale, {}, arm.data.bones
         flat = lambda q: np.array([0.0, *q])
         chain = self.spine + [self.chest] + self.neck + [np.array(bones["Head"].head_local[1:])]
         for name, a, b in zip(TRUNK, chain[:-1], chain[1:]):
             where[name] = (flat(a), flat(b))
-        tail = [t.joint(q) * (0, 1, 1) for q in gt.TAIL]
-        for i in range(len(tail) - 1):
-            where[f"Tail_{i + 1:02d}"] = (tail[i], tail[i + 1])
+        for i in range(len(self.tail) - 1):
+            where[f"Tail_{i + 1:02d}"] = (self.tail[i], self.tail[i + 1])
         for s, sgn in (("R", 1.0), ("L", -1.0)):
             f, r = self.legs["front", int(sgn)], self.legs["rear", int(sgn)]
             fx, rx = f["knee"][0], r["hock"][0]
@@ -210,8 +211,8 @@ class Rig:
                 at = rfet if tuft.parent.name.startswith("Rear") else fet
                 where["FetlockTuft_" + s] = (at + np.array([0, -0.05 * k, 0.0]), at + np.array([0, -0.07 * k, -0.035 * k]))
         where = {n: q for n, q in where.items() if n in bones}
-        for b in arm.data.bones:  # the rest keeps its place next to its parent; parents come first
-            if b.name not in where and b.parent and b.parent.name in where and "Dyn" not in b.name and b.parent.name != "Head" and not b.name.startswith("Whisker"):
+        for b in arm.data.bones:  # the head has its place already; the rest keeps its place next to its parent, parents come first
+            if b.name not in where and b.parent and b.parent.name in where and b.name != "Head" and "Dyn" not in b.name and b.parent.name != "Head" and not b.name.startswith("Whisker"):
                 d = where[b.parent.name][0] - np.array(b.parent.head_local[:])
                 where[b.name] = (np.array(b.head_local[:]) + d, np.array(b.tail_local[:]) + d)
         bpy.context.view_layer.objects.active = arm

@@ -105,9 +105,9 @@ REAR = (
     ((643, 675.8, 691.6), (630, 632.0, 650.8), 8.5, 33.4, 0.70),
 )
 HOOF = {"front": ((453.0, 667.0), (431.5, 652.0), 30.5), "rear": ((679.0, 667.0), (637.5, 652.0), 33.5)}  # middle of the sole, distance from the middle
-JOINTS = {  # sheet 6, sheet 7
-    "knee": ((461.0, 562.0), (442.4, 559.0)), "front_fetlock": ((465.6, 632.5), (443.6, 620.5)),
-    "hock": ((681.0, 555.0), (645.0, 548.0)), "rear_fetlock": ((688.4, 632.5), (646.4, 621.5)),
+JOINTS = {  # sheet 6, sheet 7. Knee and hock sit close to the side that closes, so that the skin is not crushed there
+    "knee": ((468.0, 562.0), (449.4, 559.0)), "front_fetlock": ((465.6, 632.5), (443.6, 620.5)),
+    "hock": ((676.0, 555.0), (640.0, 548.0)), "rear_fetlock": ((688.4, 632.5), (646.4, 621.5)),
 }
 
 
