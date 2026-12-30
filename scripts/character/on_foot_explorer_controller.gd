@@ -44,6 +44,8 @@ var is_charging_melee: bool = false
 var _lunge_dir_ws: Vector3 = Vector3.FORWARD
 var _lunge_speed_mps: float = 0.0
 var _lunge_timer: float = 0.0
+var _lunge_distance_m: float = 0.0
+var _lunge_duration: float = 0.0
 
 var _collider: CollisionShape3D = null
 var _visual_pivot: Node3D = null
@@ -132,9 +134,34 @@ func apply_combat_lunge(dir_ws: Vector3, speed_mps: float, duration_sec: float =
 	_lunge_dir_ws = flat_d.normalized()
 	_lunge_speed_mps = clampf(speed_mps, 1.5, 14.5)
 	_lunge_timer = clampf(duration_sec, 0.06, 0.34)
-	var tgt_y: float = atan2(-_lunge_dir_ws.x, -_lunge_dir_ws.z)
+	_lunge_distance_m = 0.0
+	face_combat_direction(_lunge_dir_ws)
+
+
+## Carries her over an exact distance towards the target, fast at first and slower at the end. A negative distance
+## is a step back. She faces the target in both cases.
+func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: float) -> void:
+	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
+	if flat_d.length_squared() < 0.0001:
+		return
+	flat_d = flat_d.normalized()
+	face_combat_direction(flat_d)
+	_lunge_dir_ws = flat_d * signf(distance_m)
+	_lunge_distance_m = absf(distance_m)
+	_lunge_duration = clampf(duration_sec, 0.05, 0.40)
+	_lunge_timer = _lunge_duration if _lunge_distance_m > 0.01 else 0.0
+
+
+func face_combat_direction(dir_ws: Vector3) -> void:
+	var tgt_y: float = atan2(-dir_ws.x, -dir_ws.z)
 	global_rotation.y = tgt_y
 	_prev_yaw = tgt_y
+
+
+## Part of an exact step that is done when `remaining_sec` are left.
+func _get_step_progress(remaining_sec: float) -> float:
+	var x: float = 1.0 - clampf(remaining_sec / maxf(0.01, _lunge_duration), 0.0, 1.0)
+	return x * (1.5 - 0.5 * x * x)
 
 
 func handoff_princess_for_mounting() -> PrincessCharacter:
@@ -300,8 +327,11 @@ func _physics_process(delta: float) -> void:
 		var roll_spd: float = dodge_roll_speed_mps * (1.0 - 0.42 * roll_u * roll_u)
 		horiz_vel = _roll_dir_ws * roll_spd
 	elif _lunge_timer > 0.0:
+		var remaining_before: float = _lunge_timer
 		_lunge_timer = maxf(0.0, _lunge_timer - delta)
 		var l_spd: float = _lunge_speed_mps * clampf(_lunge_timer / 0.12, 0.35, 1.0)
+		if _lunge_distance_m > 0.0:
+			l_spd = _lunge_distance_m * (_get_step_progress(_lunge_timer) - _get_step_progress(remaining_before)) / maxf(0.001, delta)
 		horiz_vel = _lunge_dir_ws * l_spd
 	elif is_melee_committed and is_on_floor():
 		horiz_vel = horiz_vel.move_toward(Vector3.ZERO, deceleration_mps2 * delta)

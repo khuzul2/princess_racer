@@ -18,6 +18,8 @@ const SLASH_WINDOWS: Dictionary = {
 	&"anim_sword_slash_1": Vector2(0.27, 0.54),
 	&"anim_sword_slash_2": Vector2(0.26, 0.54),
 	&"anim_sword_slash_3": Vector2(0.28, 0.505),
+	&"anim_lance_sweep": Vector2(0.25, 0.66),
+	&"anim_lance_tempest_wheel": Vector2(0.24, 0.95),
 	&"anim_mount_sword_sweep_R": Vector2(0.24, 0.60),
 	&"anim_mount_sword_sweep_L": Vector2(0.25, 0.60),
 	&"anim_sky_mount_sword_strike_R": Vector2(0.30, 0.62),
@@ -365,6 +367,8 @@ func _begin_blade_trail(span: Vector2) -> void:
 	_blade_trail = _trails[_next_trail]
 	_next_trail = (_next_trail + 1) % _trails.size()
 	var extra_m: float = [0.30, 0.55, 0.90][_swing_tier]
+	if LanceAttackPose.is_sweep(_swing_clip):
+		extra_m += 0.45
 	if _controller.is_currently_mounted():
 		extra_m += 0.85
 	_blade_trail.begin_stroke(
@@ -378,7 +382,8 @@ func _begin_blade_trail(span: Vector2) -> void:
 		0.84,
 		(span.y - span.x) / (span.y + extra_m - span.x)
 	)
-	if _swing_tier >= 2 and _controller.is_whirl_attack(_swing_tier, _anim.last_melee_is_secondary):
+	# The sword needs a light of its own for a blow all around her. The lance goes round itself.
+	if _controller.is_whirl_attack(_swing_tier, _anim.last_melee_is_secondary) and _swing_clip != LanceAttackPose.WHEEL_CLIP:
 		_begin_whirl()
 
 

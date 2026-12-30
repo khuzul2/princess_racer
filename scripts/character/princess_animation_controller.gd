@@ -44,6 +44,8 @@ const MELEE_CONTACT_FRACTIONS: Dictionary = {
 	&"anim_sword_heavy_lunge": 0.48,
 	&"anim_lance_thrust_combo": 0.37,
 	&"anim_lance_charge_thrust": 0.50,
+	&"anim_lance_sweep": 0.44,
+	&"anim_lance_tempest_wheel": 0.40,
 	&"anim_mount_sword_sweep_R": 0.38,
 	&"anim_mount_sword_sweep_L": 0.47,
 	&"anim_sky_mount_sword_strike_R": 0.43,
@@ -58,6 +60,8 @@ const MELEE_CHAIN_FRACTIONS: Dictionary = {
 	&"anim_sword_heavy_lunge": 0.65,
 	&"anim_lance_thrust_combo": 0.58,
 	&"anim_lance_charge_thrust": 0.68,
+	&"anim_lance_sweep": 0.72,
+	&"anim_lance_tempest_wheel": 0.92,
 }
 
 enum BaseState {
@@ -111,6 +115,12 @@ var _melee_charge_time_acc: float = 0.0
 var last_melee_charge_tier: int = 0
 var last_melee_is_secondary: bool = false
 var attack_hitstop_active: bool = false
+
+# Point that a lance attack should hit. Without a target the lance points straight ahead.
+var melee_aim_target_ws: Vector3 = Vector3.ZERO
+var has_melee_aim_target: bool = false
+var _lance_pose: LanceAttackPose = LanceAttackPose.new()
+var _melee_wait_sec: float = 0.0
 
 # Direct deterministic clip preview override (used by headless Gate C audits & fixed-dt 60 FPS video capture)
 var deterministic_clip_override: StringName = &""
@@ -281,10 +291,12 @@ func get_loaded_clip_names() -> PackedStringArray:
 
 func has_clip(clip_name: StringName) -> bool:
 	ensure_library_loaded()
-	return _shared_clip_data.has(String(clip_name))
+	return _shared_clip_data.has(String(clip_name)) or LanceAttackPose.BUILT_CLIPS.has(clip_name)
 
 
 func get_clip_length(clip_name: StringName) -> float:
+	if LanceAttackPose.BUILT_CLIPS.has(clip_name):
+		return float(LanceAttackPose.BUILT_CLIPS[clip_name])
 	ensure_library_loaded()
 	var d: Dictionary = _shared_clip_data.get(String(clip_name), {}) as Dictionary
 	return float(d.get("length", 0.5))
@@ -323,6 +335,19 @@ func get_active_melee_fraction() -> float:
 	if clip.is_empty():
 		return 0.0
 	return clampf((_mounted_time_sec if is_mounted_mode else _state_time_sec) / maxf(0.01, get_clip_length(clip)), 0.0, 1.0)
+
+
+## Seconds until the running swing on foot meets its target, without pauses.
+func get_time_to_melee_contact() -> float:
+	if is_mounted_mode or _base_state != BaseState.MELEE_ACTION or _melee_hit_emitted:
+		return 0.0
+	var left_sec: float = get_clip_length(_state_clip) * get_melee_contact_fraction(_state_clip) - _state_time_sec
+	return maxf(0.0, left_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0) + _melee_wait_sec
+
+
+## Lets the swing wait at the end of its wind-up, so that it lands when she has come into reach.
+func delay_melee_strike(wait_sec: float) -> void:
+	_melee_wait_sec = clampf(wait_sec, 0.0, 0.40)
 
 
 func can_start_melee_attack() -> bool:
@@ -581,7 +606,7 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 		if is_mounted_mode:
 			clip_n = &"anim_mount_lance_couched_charge" if is_secondary else &"anim_mount_lance_jab"
 		else:
-			clip_n = &"anim_lance_charge_thrust" if is_secondary else &"anim_lance_thrust_combo"
+			clip_n = LanceAttackPose.SWEEP_CLIP if is_secondary else LanceAttackPose.HEAVY_CLIP
 	elif is_mounted_mode:
 		clip_n = (&"anim_sky_mount_sword_strike_R" if flank_right else &"anim_sky_mount_sword_strike_L") if is_winged_mount else (&"anim_mount_sword_sweep_R" if flank_right else &"anim_mount_sword_sweep_L")
 		if not has_clip(clip_n):
@@ -590,6 +615,7 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 	if not has_clip(clip_n):
 		return false
 	_melee_charge_active = true
+	_melee_wait_sec = 0.0
 	_melee_charge_ratio = 0.0
 	_melee_charge_tier = 0
 	_melee_charge_is_secondary = is_secondary
@@ -626,6 +652,10 @@ func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
 	last_melee_charge_tier = clampi(charge_tier, 0, 2)
 	last_melee_is_secondary = is_secondary
 	_melee_is_heavy = (charge_tier >= 1) or is_secondary
+	if not is_mounted_mode and _state_clip == LanceAttackPose.SWEEP_CLIP and charge_tier >= 2:
+		var wound: float = _state_time_sec / get_clip_length(_state_clip)
+		_state_clip = LanceAttackPose.WHEEL_CLIP
+		_state_time_sec = wound * get_clip_length(_state_clip)
 	if is_mounted_mode and is_winged_mount and String(_mounted_clip).contains("sword"):
 		var s_f: float = -1.0 if String(_mounted_clip).ends_with("_L") else 1.0
 		strike_wing_bank_requested.emit(s_f, 0.42)
@@ -754,6 +784,7 @@ func cancel_bow_aim() -> void:
 func _start_dismounted_melee(clip_n: StringName, is_heavy: bool) -> bool:
 	if not has_clip(clip_n):
 		return false
+	_melee_wait_sec = 0.0
 	_base_state = BaseState.MELEE_ACTION
 	_state_clip = clip_n
 	_state_time_sec = 0.0
@@ -978,6 +1009,10 @@ func _process_modification_with_delta(delta: float) -> void:
 	# 2. Step one-shot agility / melee full-body state & crossfade cleanly over base locomotion
 	if _base_state != BaseState.LOCOMOTION:
 		var hold_melee_pose: bool = (_base_state == BaseState.MELEE_ACTION and not _melee_charge_active and attack_hitstop_active)
+		if _melee_wait_sec > 0.0 and _base_state == BaseState.MELEE_ACTION and not _melee_charge_active and not hold_melee_pose:
+			if _state_time_sec >= get_clip_length(_state_clip) * LanceAttackPose.get_wound_fraction(_state_clip) - 0.001:
+				_melee_wait_sec = maxf(0.0, _melee_wait_sec - dt)
+				hold_melee_pose = true
 		if not hold_melee_pose:
 			_state_time_sec += dt
 		var s_len: float = get_clip_length(_state_clip)
@@ -1042,15 +1077,19 @@ func _process_modification_with_delta(delta: float) -> void:
 					last_melee_charge_tier = 0
 					action_finished.emit(done_c)
 
+		_step_lance_pose(skel, dt, base_rot, base_hpos)
 		if _state_blend_w > 0.001:
 			var st_rot: Dictionary = {}
 			var st_hp: Array[Vector3] = [base_hpos]
-			if _sample_clip_pose(skel, String(_state_clip), _state_time_sec, st_rot, st_hp):
+			var is_lance_attack: bool = _base_state == BaseState.MELEE_ACTION and _lance_pose.is_attacking()
+			if _lance_pose.sample_body(self, skel, st_rot, st_hp) if is_lance_attack else _sample_clip_pose(skel, String(_state_clip), _state_time_sec, st_rot, st_hp):
 				for bi: int in _core_bone_indices:
 					var qa: Quaternion = base_rot[bi] as Quaternion
 					var qb: Quaternion = st_rot[bi] as Quaternion
 					base_rot[bi] = qa.slerp(qb, _state_blend_w).normalized()
 				base_hpos = base_hpos.lerp(st_hp[0], _state_blend_w)
+	elif _lance_pose.is_active():
+		_step_lance_pose(skel, dt, base_rot, base_hpos)
 
 	_apply_inertialized_full_pose(skel, base_rot, base_hpos, dt)
 
@@ -1064,6 +1103,9 @@ func _process_modification_with_delta(delta: float) -> void:
 		var qc: Quaternion = skel.get_bone_pose_rotation(chest_bi)
 		skel.set_bone_pose_rotation(chest_bi, (qc * Quaternion(Vector3.FORWARD, clampf(turn_lean_rad * 0.45, -0.20, 0.20))).normalized())
 
+	if _lance_pose.is_active():
+		_apply_lance_pose(skel)
+
 	# 4. Upper-Body Strafe-Archery Blend Layer (walk/strafe in 360° while drawing & firing Wooden Recurve Bow!)
 	_step_bow_upper_state(dt, false)
 	if _bow_blend_w > 0.005:
@@ -1072,6 +1114,35 @@ func _process_modification_with_delta(delta: float) -> void:
 		if _sample_clip_pose(skel, String(_bow_clip), _bow_time_sec, ub_rot, ub_hp):
 			_blend_pose_layer_onto_skeleton(skel, ub_rot, _upper_body_weights, _bow_blend_w, aim_relative_yaw_rad, aim_pitch_rad, true)
 			_sync_live_bow_string_and_arrow(skel, _bow_state != BowUpperState.RELEASING or _bow_time_sec < 0.06)
+
+
+## Hands the running lance attack over to its pose layer. `rot` and `hips` are the pose without the attack.
+func _step_lance_pose(skel: Skeleton3D, dt: float, rot: Dictionary, hips: Vector3) -> void:
+	var weapon: Node3D = _get_lance_node()
+	if weapon == null:
+		_lance_pose.reset()
+		return
+	var clip: StringName = _state_clip if _base_state == BaseState.MELEE_ACTION and LanceAttackPose.handles(_state_clip) else &""
+	var fraction: float = _state_time_sec / maxf(0.01, get_clip_length(clip)) if not clip.is_empty() else 0.0
+	var is_dropped: bool = clip.is_empty() and _base_state != BaseState.LOCOMOTION
+	_lance_pose.set_attack(clip, fraction, get_melee_contact_fraction(clip), dt, is_dropped)
+	if _lance_pose.is_active():
+		_lance_pose.capture_carry(skel, rot, hips, weapon.transform, princess_owner._get_socket_transform("weapon_grip_r").origin)
+
+
+func _apply_lance_pose(skel: Skeleton3D) -> void:
+	var weapon: Node3D = _get_lance_node()
+	if weapon == null:
+		_lance_pose.reset()
+		return
+	var aim: Vector3 = skel.global_transform.affine_inverse() * melee_aim_target_ws if has_melee_aim_target else LanceAttackPose.AIM_AHEAD
+	_lance_pose.apply(skel, weapon.transform, princess_owner._get_socket_transform("weapon_grip_r").origin, aim, 0.25 if has_melee_aim_target else INF)
+
+
+func _get_lance_node() -> Node3D:
+	if princess_owner == null or not is_instance_valid(princess_owner) or princess_owner.get_equipped_training_weapon_id() != &"wooden_lance":
+		return null
+	return princess_owner.get_equipped_training_weapon_node()
 
 
 func _evaluate_locomotion_4way_blend(skel: Skeleton3D, out_rot: Dictionary) -> Vector3:

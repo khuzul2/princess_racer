@@ -33,6 +33,14 @@ const BOW_QUICK_DRAW_MIN_SEC: float = 0.18
 const BOW_RMB_TAP_MAX_SEC: float = 0.22
 const BOW_STANCE_YAW_COMP_RAD: float = 0.5427974  # Exact measured 31.1 deg RH->LH archery draw line so bow & arm align 0.0 deg to crosshair!
 const MELEE_QUEUE_MAX_AGE_SEC: float = 0.55
+const LANCE_AIM_RANGE_M: float = 6.2
+
+## Distance to the middle of the target at which the weapon meets its surface.
+const SWORD_STANDOFF_M: float = 1.45
+const LANCE_STANDOFF_M: float = 3.22
+const LANCE_SWEEP_STANDOFF_M: float = 2.35
+const LANCE_STEP_BACK_M: float = 1.10
+const LUNGE_SPEED_MPS: float = 13.0
 const MELEE_RELEASE_GLOW_FADE_SEC: float = 0.15
 
 signal weapon_changed(weapon_id: StringName, display_name: String)
@@ -66,6 +74,7 @@ var _hitstop_timer: float = 0.0
 var _hitstop_anim_controller: PrincessAnimationController = null
 var _hitstop_held_targets: Dictionary = {}
 var _melee_feedback: MeleeFeedback3D = null
+var _melee_aim_target: Node3D = null
 
 # Hold-to-Charge Melee State (Sword & Lance — Primary LMB & Secondary RMB)
 var _prim_down: bool = false
@@ -370,6 +379,7 @@ func _process(delta: float) -> void:
 
 	# Compute exact crosshair world target + update bow & upper-body aim angles
 	_update_aim_angles(ac, delta)
+	_update_melee_aim(ac)
 	_update_armory_rack_sensor()
 
 	if external_preview_bow_aim and active_weapon_id == &"wooden_bow":
@@ -718,9 +728,6 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 	charge_state_changed.emit(false, 0.0, 0, is_secondary, "")
 	charge_fov_offset_changed.emit(0.0)
 
-	# Apply Melee Target-Lock Orientation & Magnetic Step-In Lunge!
-	_apply_melee_attack_orientation_and_lunge(is_lance, charge_tier)
-
 	if ac.is_melee_charging():
 		ac.release_melee_charge(charge_tier, is_secondary)
 	else:
@@ -732,8 +739,11 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 			var flank_r: bool = _resolve_mounted_flank_right()
 			ac.trigger_sword_attack(is_secondary or charge_tier >= 1, flank_r)
 
+	# Apply Melee Target-Lock Orientation & Magnetic Step-In Lunge!
+	_apply_melee_attack_orientation_and_lunge(ac, is_lance, charge_tier)
 
-func _apply_melee_attack_orientation_and_lunge(is_lance: bool, charge_tier: int) -> void:
+
+func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, is_lance: bool, charge_tier: int) -> void:
 	if is_currently_mounted() or explorer_ref == null or not is_instance_valid(explorer_ref):
 		return
 	var lock_mode: int = get_melee_lock_mode()
@@ -742,7 +752,9 @@ func _apply_melee_attack_orientation_and_lunge(is_lance: bool, charge_tier: int)
 		target_node = _locked_target
 	elif lock_mode != 2:
 		# Options L1 & L2: Auto Soft-Lock turns Princess & applies crisp magnetic step-in lunge toward nearest enemy!
-		target_node = _find_best_combat_target(6.2 if is_lance else 5.2, false)
+		target_node = _find_best_combat_target(LANCE_AIM_RANGE_M if is_lance else 5.2, false)
+
+	_melee_aim_target = target_node
 
 	if target_node != null:
 		var to_t: Vector3 = _get_target_aim_point(target_node) - explorer_ref.global_position
@@ -750,15 +762,21 @@ func _apply_melee_attack_orientation_and_lunge(is_lance: bool, charge_tier: int)
 		var dist_t: float = to_t.length()
 		if dist_t > 0.15:
 			var dir_t: Vector3 = to_t / dist_t
-			var ideal_standoff: float = 2.15 if is_lance else 1.45
-			var gap_m: float = maxf(0.0, dist_t - ideal_standoff)
-			var max_lunge_m: float = (3.4 if is_lance else 2.4) + float(charge_tier) * 0.85
-			if gap_m > 0.20:
-				var close_m: float = minf(gap_m, max_lunge_m)
-				var dur_l: float = 0.18 if charge_tier >= 1 else 0.14
-				explorer_ref.apply_combat_lunge(dir_t, clampf(close_m / dur_l, 3.5, 13.5), dur_l)
+			# The lance needs its length: too close, she steps back while she draws it.
+			var standoff_m: float = SWORD_STANDOFF_M
+			if is_lance:
+				standoff_m = LANCE_SWEEP_STANDOFF_M if LanceAttackPose.is_sweep(ac.get_active_melee_clip()) else LANCE_STANDOFF_M
+			var gap_m: float = dist_t - standoff_m
+			var max_lunge_m: float = 3.4 + float(charge_tier) * 0.85
+			var step_m: float = clampf(gap_m, -LANCE_STEP_BACK_M if is_lance else 0.0, max_lunge_m)
+			if absf(step_m) > 0.05:
+				# She arrives just before the weapon does. On a long way the swing waits for her.
+				var contact_sec: float = ac.get_time_to_melee_contact()
+				var step_sec: float = maxf(absf(step_m) / LUNGE_SPEED_MPS, clampf(contact_sec - 0.03, 0.08, 0.20))
+				explorer_ref.apply_combat_step(dir_t, step_m, step_sec)
+				ac.delay_melee_strike(step_sec + 0.03 - contact_sec)
 			else:
-				explorer_ref.global_rotation.y = atan2(-dir_t.x, -dir_t.z)
+				explorer_ref.face_combat_direction(dir_t)
 		return
 
 	# No target (or Option L3 unlocked manual facing): align melee swing cleanly toward Camera Crosshair!
@@ -1508,6 +1526,17 @@ func _update_armory_rack_sensor() -> void:
 		_near_armory_rack = found
 		var cur_lbl: String = String(WEAPON_DISPLAY_NAMES.get(String(active_weapon_id), "Wooden Sword"))
 		armory_rack_prompt_changed.emit(found, "[E] Cycle Royal Wooden Armory • Equipped: %s  ([1] Sword • [2] Lance • [3] Bow)" % cur_lbl)
+
+
+## Gives the pose the point that a lance attack should hit. While she still charges, the target may change.
+func _update_melee_aim(ac: PrincessAnimationController) -> void:
+	if ac.is_melee_charging() or not ac.is_melee_attacking():
+		_melee_aim_target = _locked_target
+		if _locked_target == null and get_melee_lock_mode() != 2 and ac.is_melee_charging():
+			_melee_aim_target = _find_best_combat_target(LANCE_AIM_RANGE_M, false)
+	ac.has_melee_aim_target = _melee_aim_target != null and is_instance_valid(_melee_aim_target) and _melee_aim_target.is_inside_tree()
+	if ac.has_melee_aim_target:
+		ac.melee_aim_target_ws = _get_target_aim_point(_melee_aim_target)
 
 
 func _gather_combat_targets() -> Array[Node3D]:
