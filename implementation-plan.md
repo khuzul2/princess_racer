@@ -27,11 +27,12 @@
 ---
 
 ## Claude Workstream: Graphics & Animation Steps
-Claude builds these steps next to the waves, with one `claude/...` branch and one pull request per step. The owner starts each step. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
+Claude directs the whole project (see `CLAUDE.md`). These steps come with one `claude/...` branch and one pull request each. The owner starts each step. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
 
-* **Antigravity does not build the steps in this table.** If a task needs one of them, tell the user.
-* **On a shared file, Antigravity goes first.** Antigravity may change any file below for its own tasks. Before each step, Claude checks for unpushed changes in the files it needs and waits for the push.
-* **Claude updates its row here in the same pull request as the step.** Antigravity leaves this section as it is.
+* **Neon builds the code of a step when Claude hands it over.** Models, shaders, animations and effects stay with Claude Opus.
+* **An Antigravity conversation that the owner starts does not build these steps.** If a task needs one of them, tell the user.
+* **Before each step, Claude checks for unpushed changes** in the files it needs, and waits for the push.
+* **Claude updates the row here in the same pull request as the step.**
 
 | Step | What changes | Main files | Waits for | Status |
 | :---: | :--- | :--- | :--- | :---: |

@@ -10,6 +10,8 @@ description: >-
 # Princess Combat Racer — Multi-Agent Studio Orchestration Playbook
 
 ## 1. `/swarm` Initialization & Exact Model Pinning
+> Claude directs the project (`CLAUDE.md`) and calls Neon with prompts that start with `DELEGATED TASK`. Do not start a swarm in such a run. This playbook is for conversations that the user starts in Antigravity.
+
 When `/swarm` is invoked by the user:
 1. Load the `swarm_pane` skill first (`C:\Users\aless\.gemini\antigravity\builtin\skills\swarm_pane\SKILL.md`) so the Swarm Overview UI displays the studio goal, work groups, and contact-sheet screenshot timeline.
 2. Call `swarm(action="models", all=true)` once to verify the exact model strings matching:

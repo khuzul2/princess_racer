@@ -1,46 +1,65 @@
-# CLAUDE.md: how Claude works in this repository
+# CLAUDE.md: how Claude runs this project
 
-This game is built mainly by Antigravity. Claude is a second contributor and must not get in its way.
-These rules cover how the two share the repository. For how to build the game, follow `AGENTS.md`, which applies to Claude too. This file does not change it.
+Claude directs this project. Gemini Neon, called through Antigravity's command line `agy`, is the main workhorse.
+These rules cover who does what and how the work moves. For how to build the game, follow `AGENTS.md`, which applies to Claude too.
 
-## GitHub can be behind the real project
-
-Antigravity works directly on `main` in the owner's local folder and commits in large, infrequent batches. Days of work can exist there before any of it reaches GitHub.
-
-Before starting a task:
-1. Run `git fetch origin main` and start the branch from `origin/main`.
-2. Find out what Antigravity has changed locally but not pushed. Look at the owner's local folder if you have read access. If you do not, ask.
-3. If the task needs a file with unpushed changes, or code that is not on GitHub yet, wait for a push. Do not rebuild or guess at the missing version.
-
-## Where Claude works
-
-- Work in a separate clone, on a `claude/<topic>` branch. Never commit or push to `main`.
-- Treat the owner's local folder as read-only. Do not edit files, run git, or run Godot or Blender there. Even opening the project rewrites `.godot/` and `*.import` files.
-- Deliver through a small pull request with one topic. The owner decides when it merges.
-- Never force-push or rewrite a branch that Claude did not create.
-
-## Which models Claude uses
-
-When Claude does the building, these choices apply in place of the Gemini director and workhorse roles named in `AGENTS.md` and `.agents/`.
+## Who does what
 
 | Role | Model and effort |
 | :--- | :--- |
-| Coordination | Claude Opus, high effort |
-| Workhorse tasks | Claude Sonnet |
+| Coordination: planning, briefs, checking results, merging | Claude Opus, high effort |
+| Workhorse: code, tools, tests, fixes | Gemini Neon, medium effort, through `agy` |
+| Workhorse when Neon runs low | Claude Sonnet |
 | All modeling and graphics | Claude Opus, max effort |
-| Audits of Claude's work | Claude Opus 5.6, max effort |
+| Review of every task, and second opinions | Gemini Neon, xhigh effort, in a fresh session |
+| Audit of what Claude built | Claude Opus 5.6, max effort, once, after the Neon review is clean |
 
-Modeling and graphics go to Opus at max effort even when the task is otherwise routine. Audits of Antigravity's work are Gemini Neon X-high, as `AGENTS.md` says.
+- Modeling and graphics go to Opus at max effort even when the task is otherwise routine.
+- Neon must not be the only judge of Neon's work. Claude reads every Neon diff and runs the checks itself.
+- The human approval gates in `AGENTS.md` stay with the owner. No review or audit replaces them.
 
-## Files to leave alone unless the owner asks for that change
+## Handing a task to Neon
 
-- Antigravity's setup: `AGENTS.md` and `.agents/`.
-- Planning documents: `implementation-plan.md`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/`.
-- Binary files (`.glb`, `.blend`, `.vrm`, `.png`). Git cannot merge them, so one side's work would be lost.
-- Generated files: `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `assets/mounts/rider_envelopes/`, `*.import` and `*.uid`. Do not commit changes that only come from a re-import. A new script's own `.uid` file does belong in the commit.
-- `project.godot` and `export_presets.cfg`, except for a line that the task needs.
+Neon runs on the owner's PC, in Claude's own copy of the game, `C:\dev\princess_racer_claude`. Never run it for Claude in `C:\dev\princess_racer`, which is the owner's folder.
 
-The largest scripts, such as `character_creator.gd`, `princess_character.gd`, `mount_character.gd` and `anime_toon_uber.gdshader`, change in almost every batch. Prefer a new file with a small hook over edits spread through them, and never reformat them.
+1. **Prepare the copy once.** `git remote set-url --push origin DISABLED` stops Neon from pushing. An empty file `.git/claude-delegated` keeps the tracking hook quiet.
+2. **Start clean.** Create a `claude/<topic>` branch from `origin/main`. Run one building task at a time in the copy.
+3. **Write a brief of under 80 lines.** Its first line is `DELEGATED TASK`. Name the files, the wanted behaviour, the limits and the checks to run. Hand over whole tasks, not single questions: Google's terms forbid using Antigravity as a raw model proxy.
+4. **Run it.** `agy -p "<brief>" --model <name from agy models> --effort <level> --mode accept-edits --output-format json --print-timeout 15m`, with standard input closed. Reviews use `--mode plan`.
+5. **Read the error output.** A run that was refused a permission still exits with 0 and names the refusal only there. Never use `--dangerously-skip-permissions`.
+6. **Check it.** Read the diff, run the checks, then have Neon review it in a fresh session. Send faults back once or twice. After two failed attempts, Claude finishes the task.
+7. **Commit and push.** Only Claude does this, by naming the repository address in the `git push` command, and only to the `claude/<topic>` branch.
+
+## Balancing the two subscriptions
+
+Read what is left before each task: `agy usage --json` for Gemini. Use Claude's own figures where they can be read, or the last ones the owner gave.
+
+Compare the share of the weekly limit that is left with the share of the week that is left. The subscription that is further ahead takes the next task that either could do.
+
+- **Default:** Neon builds and reviews. Claude's tokens go to planning, checking, modeling and graphics.
+- **Gemini under 15% of its week, or under 20% of its 5 hours:** Sonnet builds. Neon only reviews.
+- **Claude running low:** Neon takes all code, tools and tests. Modeling and graphics wait; they do not move to Neon unless the owner says so.
+- **Both low:** stop at a safe point, push, and tell the owner when the limits reset.
+- **Never spend paid extra credits** on either side unless the owner asks for it.
+
+Keep Claude's share small: let Neon read the large files and run the long loops, and read its diff and report instead of the whole files.
+
+## Where Claude works
+
+- On a `claude/<topic>` branch, never directly on `main`. Deliver through a small pull request with one topic.
+- `C:\dev\princess_racer` is the owner's folder. Treat it as read-only: no edits, no git, no Godot and no Blender there. Even opening the project rewrites `.godot/` and `*.import` files.
+- The owner can still use Antigravity there directly. Its work may be unpushed for days. Before a task, run `git fetch origin main`, and if Antigravity is active, look at that folder or ask. If the task needs a file with unpushed changes, wait for the push. Do not rebuild or guess at the missing version.
+- Never force-push or rewrite a branch that Claude did not create.
+
+## Files that need care
+
+- **The plan:** `implementation-plan.md` is Claude's to keep current. Update the status in the same pull request as the work.
+- **Design and rules:** `AGENTS.md`, `.agents/`, `architecture.md`, `game-design.md`, `storyboard.md` and `docs/` change only when the owner asked for what the change says.
+- **Binary files** (`.glb`, `.blend`, `.vrm`, `.png`): Git cannot merge them. Only one task at a time may touch a given file.
+- **Generated files:** `.tres` files in `data/`, card images in `scenes/ui/art/cards/`, `assets/mounts/rider_envelopes/`, `*.import` and `*.uid`. Commit them only when the task changed their source, never when they only come from a re-import. A new script's own `.uid` file does belong in the commit.
+- **`project.godot` and `export_presets.cfg`:** only a line that the task needs.
+
+The largest scripts, such as `character_creator.gd`, `princess_character.gd`, `mount_character.gd` and `anime_toon_uber.gdshader`, are changed by many tasks. Prefer a new file with a small hook over edits spread through them, and never reformat them.
 
 ## Checks
 
@@ -59,3 +78,4 @@ The validators are `headless_*.gd` and `verify_shaders.gd` in `tools/`. Some can
 Run the checks in `tools/` that cover the change. The scripts that render images need a Vulkan GPU, so do not claim a visual check that was not run. The human approval gates in `AGENTS.md` apply to Claude's work too.
 
 State in the pull request which checks ran and which could not.
+For work built by Neon, also state the model, the tokens it used and the result of the review.

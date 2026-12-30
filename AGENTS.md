@@ -179,6 +179,8 @@ res://
 ---
 
 ## 6. Project Tracking (mandatory)
+**Exception, delegated tasks:** if your prompt starts with `DELEGATED TASK`, Claude called you and does the tracking itself. The rest of this section does not apply. Do not commit, pull, push, switch branches or edit `implementation-plan.md`. Leave your changes uncommitted and end with a report of under 40 lines: files changed, checks run with their exit codes, what you could not test, and open problems.
+
 Before you start a task, run `git pull --no-rebase --no-edit`, so that you build on the pull requests the user has merged.
 
 A task is not finished, paused or presented at a human gate until all of this is done:
@@ -197,7 +199,9 @@ A task is not finished, paused or presented at a human gate until all of this is
 * **Audit Model Rule (Applies to All Reviews & Audits):**
   * **Work built by Antigravity** is audited by **`Gemini Neon X-high`** (`Gemini Neon (XHigh)`).
   * **Work built by Claude** is audited by **`Claude Opus 5.6` at max effort**.
-* **Main Director & Coordinator (`Gemini Carbon (High)`):** Owns sprint planning, visual reference distillation, task slicing, human taste-gate communication, and milestone coordination.
+  * **Work that Claude delegated to Neon** is reviewed by **`Gemini Neon X-high`** in a fresh session. Claude then reads the diff and runs the checks itself.
+* **Main Director & Coordinator (`Claude Opus` at high effort; see `CLAUDE.md`):** Owns sprint planning, visual reference distillation, task slicing, human taste-gate communication, and milestone coordination. In a conversation that the user starts in Antigravity directly, `Gemini Carbon (High)` has this role.
+* **3D Modeling & Graphics (`Claude Opus` at max effort):** Builds models, textures, shaders, animations and effects when Claude directs.
 * **Coding & Tech-Art Workhorses (`Neon (Medium)` — `godot-workhorse`, `tech-art-workhorse`):** Execute focused GDScript, shader, UI, and deterministic Blender 5.3 (`tools/blender_mcp/*.py`) authoring + headless CLI validation loops.
 * **Independent 3D Asset & Animation Step Auditor (`asset-step-auditor`, ZERO Authoring Tools — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Strictly read-only (`tools: [read_file]` only — zero access to Tripo MCP, Blender, Godot CLI, Nano Banana 3, or file writes). Invoked **after every individual step (`Steps 1–6`)** of the 3D Modeling & Animation Pipeline to judge visual/anatomical/fur/animation quality objectively and drive iterations.
 * **Sprint Technical Reviewer (`sprint-reviewer` — `Gemini Neon X-high` for Antigravity work; `Claude Opus 5.6` at max effort for Claude work):** Audits every completed Sprint diff against `AGENTS.md` and `architecture.md` invariants (static typing, `Skin.duplicate()`, Forward+ stencil transparent pass, 99-bone freeze, `< 16.6 ms` 8-racer budget) before a Sprint closes.

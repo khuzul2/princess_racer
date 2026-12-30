@@ -8,7 +8,8 @@ Checks (strictly read-only — never modifies, commits, or pushes):
 
 Lets the agent stop immediately when continuationActive is true (prevents loops),
 when fullyIdle is explicitly false (waiting on background tasks), or when the user
-canceled the turn.
+canceled the turn. Also allows it in a copy that holds .git/claude-delegated, where
+Claude commits and tracks the work itself (see CLAUDE.md).
 """
 
 from __future__ import annotations
@@ -92,6 +93,12 @@ def main() -> int:
         repo_dir = _resolve_repo_dir(event)
         inside = _run_git(repo_dir, ["rev-parse", "--is-inside-work-tree"])
         if inside.returncode != 0 or inside.stdout.strip().lower() != "true":
+            _emit({"decision": "allow"})
+            return 0
+
+        # Claude's own copy of the game: Claude commits and tracks there itself.
+        marker = _run_git(repo_dir, ["rev-parse", "--git-path", "claude-delegated"])
+        if marker.returncode == 0 and (repo_dir / marker.stdout.strip()).is_file():
             _emit({"decision": "allow"})
             return 0
 
