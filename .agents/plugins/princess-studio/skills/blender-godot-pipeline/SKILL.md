@@ -35,6 +35,11 @@ description: >-
     --python tools/blender_mcp/bake_canonical_uv_masks.py -- `
     --out-dir assets/characters/princess_base/masks --resolution 2048
   ```
+- **All checks, one line per result (logs in `test_output/check_logs/`):**
+  ```powershell
+  python tools/run_checks.py --scope all      # or fast, character, mounts, world, shaders
+  python tools/run_checks.py --only headless_fit_test
+  ```
 - **Headless Fit & UV Audits:**
   ```powershell
   godot --headless --script res://tools/headless_fit_test.gd
@@ -42,11 +47,13 @@ description: >-
   ```
 - **Headless Mount Audit (`G1–G38` Zero-Tolerance Symmetry, Clean-UV, Exact Triangle-Triangle Wing/Tack/Limb Clipping, Zero-Bounce & Facial Anatomy Gates):**
   ```powershell
-  godot --headless --script res://tools/headless_mount_audit.gd
+  godot --headless --script res://tools/headless_mount_audit.gd -- --v6-strict
   ```
 - **Visual Render Parity, Fixed-Timestep `60 FPS` `.mp4` Video Capture + Mandatory 16-Frame Filmstrips & Worst-Clearance Macros (Gates B & C):**
   Note: `--headless` uses the Dummy rendering driver (no 3D pixels). Gate B turntables MUST lock camera `pos`/`center`/`fov` at Frame 0 with pose frozen (`t = 0.0`, `MountAliveModifier3D` paused); Gate C animations step at fixed `dt = 1/60 s`, and every `.mp4` MUST emit paired `*_filmstrip_16f.png` and `*_min_clearance_macro.png` sheets for `asset-step-auditor`:
   ```powershell
-  godot --rendering-driver vulkan --script res://tools/render_mount_cards_and_sheets.gd -- --mode=all --out-dir=test_output
-  ffmpeg -y -framerate 60 -i "test_output/video_frames/%04d.png" -c:v libx264 -pix_fmt yuv420p -crf 17 "test_output/mount_review.mp4"
+  # Gate B (models), Gate C (animations), close-ups. --mode=all makes still pictures only.
+  godot --rendering-driver vulkan --script res://tools/render_mount_cards_and_sheets.gd -- --mode=video-models --mount=<ids> --out-dir=test_output/<name>
+  godot --rendering-driver vulkan --script res://tools/render_mount_cards_and_sheets.gd -- --mode=video-anims --with-rider=true --mount=<ids> --out-dir=test_output/<name>
+  godot --rendering-driver vulkan --script res://tools/render_mount_cards_and_sheets.gd -- --mode=macros --mount=<ids> --out-dir=test_output/<name>
   ```

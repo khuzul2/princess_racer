@@ -10,7 +10,7 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 
 1. Read `implementation-plan.md` for the current state and the next step.
 2. **New visual designs:** first study how good anime and stylized 3D games solve it. Then show the owner several concrete alternatives as pictures (concept sheets or engine renders), and build only what they chose. This covers new designs and undecided art direction. It does not cover repairs, or work towards a design the owner has already approved.
-3. Build it, then run the checks in `tools/` that cover the change.
+3. Build it, then run the checks that cover the change: `python tools/run_checks.py --scope fast|character|mounts|world|shaders|all`, or `--only <name>`. The Godot and Blender commands are in `.agents/plugins/princess-studio/skills/blender-godot-pipeline/SKILL.md`.
 4. Render every visual change in Vulkan Forward+ and compare it side by side with the approved reference before you call it done.
 
 ## 2. Where things live
@@ -21,7 +21,7 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 | `scripts/{character,racing,combat,ui}/`, `scenes/`, `shaders/` | Game code, scenes and shaders |
 | `data/` | `.tres` resources (garments, accessories, hair, mounts, weapons) |
 | `assets/characters/princess_base/` | The frozen princess: cage, `base_princess.glb`, UV masks |
-| `assets/mounts/ground/`, `assets/mounts/sky/` | Ground: pony, horse, unicorn, kirin, lion. Flying: Pegasus, griffin, wyvern, alicorn, dragon. |
+| `assets/mounts/ground/`, `assets/mounts/sky/` | Ground: pony, horse, unicorn, kirin, lion. Flying: Pegasus, griffin, wyvern, alicorn, dragon. Base rigs and seeds are in `mount_base/` next to them. |
 | `assets/tracks/`, `assets/weapons/`, `assets/mobs_and_obstacles/` | Track kit, weapons, targets |
 | `tools/` | Checks (`headless_*.gd`, `verify_shaders.gd`) and render tools |
 | `tools/blender_mcp/` | Blender Python scripts |
@@ -42,7 +42,7 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 
 1. **Engine:** Godot 4.7 stable, `Forward+`, built-in Jolt Physics 3D, AgX tonemapping. Never fall back to GodotPhysics3D or the Compatibility renderer. Blender 5.3.
 2. **Frame budget:** 60 FPS (16.6 ms) with 8 active racers. Triangle, bone, draw-call and physics budgets are in `architecture.md`.
-3. **One shader, colors by uniform:** characters, garments, mounts and props use `shaders/anime_toon_uber.gdshader`. Recolor through its 3-channel palette uniforms and packed masks. Never duplicate or recolor textures.
+3. **One shader, colors by uniform:** characters, garments and mounts use `shaders/anime_toon_uber.gdshader`. World props of the track kit use `shaders/stylized_pbr_environment.gdshader`, without outlines. Recolor through its 3-channel palette uniforms and packed masks. Never duplicate or recolor textures.
 4. **Frozen princess skeleton:** the 99 bones of `base_princess.glb`, their rest axes and `UV0` never change. No garment, hair or animation task may rename, reparent or re-pose them.
 5. **Duplicate skins:** call `mesh_instance.skin = mesh_instance.skin.duplicate()` before changing bind poses for height, or all racers change together.
 6. **Hair and skull seam:** hair hangs on the `Head` bone (`HairRoot`) and gets its height from there. Never put `Height_*` BlendShapes on hair. All `Face_*` BlendShapes are zero above the hairline.
@@ -61,7 +61,8 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 * Static typing everywhere: `var speed: float = 0.0`, `func apply_hit(dmg: float) -> void:`.
 * Prefer typed signals and `.tres` resources over hardcoded dictionaries.
 * Every new `.gdshader`, `.glb` and `.tres` imports headless without warnings or shader errors.
-* Do not reformat files or change lines that the task does not need.
+* Do not reformat files or change lines that the task does not need. The largest scripts are changed by many tasks: prefer a new file with a small hook.
+* Godot rewrites `*.import` files on every import. Do not hand them in unless the task changed the asset. A new script's own `.uid` file belongs to it. `assets/mounts/rider_envelopes/` is generated and not in Git.
 
 ## 6. Project tracking
 

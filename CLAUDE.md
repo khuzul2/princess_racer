@@ -38,7 +38,7 @@ Neon runs on the owner's PC, in the workshop of the topic (see "Where Claude wor
 ### What Neon can run itself
 
 - **Build runs** (`--mode accept-edits`) have a command shell in a sandbox, with the owner's own Antigravity settings. Do not change those settings. The sandbox blocks web requests, and reading and writing outside the workshop. Only programs in `C:\Program Files` can be used from there.
-- **Review runs** (`--mode plan`) are not tested with a shell. Add to the brief: "You have no command shell in this run, and a shell call would end it. Use only your file tools."
+- **Review runs** (`--mode plan`) are not tested with a shell, so run the checks yourself and put their results into the brief. Add to the brief: "You have no command shell in this run, and a shell call would end it. Use only your file tools."
 - **Blender**, with the script and its results in a folder of the workshop:
   `& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --python-exit-code 1 --python .\<folder>\script.py -- "$PWD\<folder>"`
 - **Godot** lies in the owner's user folder, which the sandbox cannot read. Copy `C:\Users\aless\bin\godot47` once to `.agy_tools\godot47` in the workshop, and list `.agy_tools/` in `.git\info\exclude`. Start it like this, in one command, which also keeps the owner's savegame out of reach:
@@ -110,6 +110,8 @@ godot --headless --import
 godot --headless --quit
 godot --headless --script res://tools/<name>.gd
 ```
+
+`python tools/run_checks.py --scope all` runs all checks and prints one line for each. `--scope fast`, `character`, `mounts`, `world` or `shaders` runs a part, `--only <name>` a single one. The full output is in `test_output/check_logs/`. Prefer it to single calls: it runs the mount audit in strict mode and the wardrobe check at a fixed frame rate, and it notices errors that Godot reports with exit code 0.
 
 The first import of a fresh clone can crash inside Godot (signal 11). Run it again, and check that it exits with 0 before running anything else.
 

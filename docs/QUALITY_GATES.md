@@ -1,8 +1,10 @@
 # Quality Gates: Models, Animations, Environments & Roads
 
-Read this file when you build, change or audit a 3D model, an animation, an environment, a prop, a road or water. `AGENTS.md` keeps only the short version. The section numbers in brackets are the `AGENTS.md` numbers that code comments and older notes use.
+Read this file when you build, change or audit a 3D model, an animation, an environment, a prop, a road or water. `AGENTS.md` keeps only the short version. The section numbers in brackets are the older `AGENTS.md` numbers that code comments and older notes use.
 
 How to build an asset step by step is in `docs/AI_AGENT_ASSET_GUIDE.md`. If the two differ, this file wins.
+
+**Rule and check are not always the same.** `tools/headless_mount_audit.gd` samples 12 to 30 frames per clip instead of all 60, allows a girth 26 mm below the belly instead of 8 mm, and does not measure how the wrist turns. A pass there does not prove the stricter rule, so the auditor has to look at these points in the videos and filmstrips.
 
 **When Gate A applies:** new designs, and rebuilds that change an approved look. A repair, or work towards a reference the owner has already approved, needs no new reference package. It still needs the automated gates, an audit, and Gates B and C when the model or its movement visibly changes.
 
@@ -42,7 +44,7 @@ How to build an asset step by step is in `docs/AI_AGENT_ASSET_GUIDE.md`. If the 
   - Shipping untextured procedural brick/grid/noise floor math in place of real `2048×2048` hand-painted anime surface/botanical textures + derived linear Normal, Height-blend, and AO/ILM maps.
   - Barren test planes, raw polygon terrain horizon cutoffs, flat single-light wide-FOV un-composed cameras, or stiff placeholder animations.
 * **Mandatory 1st-Iteration Production Bar:**
-  - Every 3D environment structure, prop, tree, and obstacle MUST be authored as a real sculpted, UV-unwrapped, TBN-outline-baked (`COLOR.rgb` *Iro-Trace*) `.glb` asset (`Tripo MCP` + headless `Blender 5.3`) rendered through `anime_toon_uber.gdshader` + `anime_toon_outline.gdshader`.
+  - Every 3D environment structure, prop, tree, and obstacle MUST be authored as a real sculpted, UV-unwrapped, TBN-outline-baked (`COLOR.rgb` *Iro-Trace*) `.glb` asset (`Tripo MCP` + headless `Blender 5.3`) rendered through `anime_toon_uber.gdshader` + `anime_toon_outline.gdshader`. Exception: architecture, props and trees of the track kit use `stylized_pbr_environment.gdshader` without outlines (`scripts/racing/track_kit_builder.gd`).
   - Every playable 3D scene MUST match the **Princess Creator / Royal Stables** visual standard from Iteration 1: 3-point warm/fill/rim anime lighting, camera-mounted `anime_screen_crease.gdshader` inner calligraphy, height-blended 2K painted terrain & road splatting, dense multi-species 3D botanical dressing, painted 360° panoramic anime vistas, atmospheric *komorebi* sunbeams & particles, and responsive motion VFX.
   - Both `asset-step-auditor` and `sprint-reviewer` MUST reject (`REJECTED_ITERATE` / `CHANGES_REQUIRED`) any deliverable whose rendered Vulkan Forward+ screenshots fall short of `docs/reference_art/` or the Princess Creator screen before it ever reaches the human.
 
@@ -59,11 +61,13 @@ How to build an asset step by step is in `docs/AI_AGENT_ASSET_GUIDE.md`. If the 
   - **`Gate R7` (Placed-Tree Canopy Mask Zero-Swamp-Blotch Lock & Pasture Clearances):** Dark forest-floor moss/AO on terrain and foliage MUST be driven by a baked world-space mask of actual placed trees (`0` dark canopy blotches across open-pasture probes `> 10.8 m` from trees), with `>= 7.5 m` road centerline clearance on all pasture props.
   - **`Gate R8` (Stylized Anime Water & Shoreline Integrity):** Anime rivers/brooks MUST keep `caustics_strength == 0.0` (`0` polygonal Voronoi giraffe-skin caustic webbing and `0` `SCREEN_TEXTURE` terrain-triangle facets), active shoreline flora/lilies, and `0` dry pasture props submerged below `WATER_SURFACE_Y`.
   - **`Gate R9` (Watertight Seam-Welded 3D Props & Close-Up QA Sheet):** All `.glb` world props MUST undergo native C++ quantization seam-welding (`WELD`) before decimation plus above-base pinhole/branch sealing (`open_edge_ratio <= 0.045..0.055`, bridge deck tucked inside parapets) and render `prop_watertight_qa_5panel.png`.
-  - **`Gate R10` (100% Solid Jolt Physics World Prop Collisions & Open Portals):** `TrackKitBuilder.instantiate_glb_prop` MUST attach cached local-space Jolt `StaticBody3D` trimesh/trunk colliders across architectural & interactive props (verified solid via ray probes on fountains, arch pillars, bridge parapets, balustrades, cottages, and tree trunks) while keeping archway portals, bridge roadways, and overhanging tree crowns 100% open.
+  - **`Gate R10` (100% Solid Jolt Physics World Prop Collisions & Open Portals):** `TrackKitBuilder.instantiate_glb_prop` MUST attach cached local-space Jolt `StaticBody3D` trimesh/trunk colliders across architectural & interactive props (verified solid via ray probes on fountains, arch pillars, bridge parapets, balustrades, cottages, and tree trunks) while keeping archway portals, bridge roadways, and the space under tree crowns 100% open. The crowns themselves are solid.
+  - **`Gate R13` (Horizon & World Boundary):** The mountain horizon spans `>= 1,200 m` radius with peaks `>= 120 m` and upright normals, and the wind boundary keeps every mount within `245 m` of the center, also under a full dragon surge.
+  - `R11` and `R12` are checked by `tools/headless_proving_grounds_verify.gd`.
 
 ---
 
-## 4. Milestone Taste Gates (`AGENTS.md` §7.3)
+## 4. Milestone Taste Gates
 Autonomous work pauses here and shows the owner rendered pictures or videos:
 * **Taste Gate 0 (`Milestone 0` — Base Princess Rig, Proportions & UV Masks):** Present orthographic/3-quarter turnaround renders of `base_princess.glb` across neutral proportions, morph extremes, and cel-shaded Face SDF light sweeps. **Do not freeze the 99-bone Master Skeleton until the human approves the base princess look.**
 * **Taste Gate 1 (`Milestone 1` — Modular Hair & Character Creator Playtest):** Present starter 3-slot modular hair archetypes and deliver the playable 60 FPS Character Creator after sprint review and Milestone 1 audit (reviews as in `CLAUDE.md`).
