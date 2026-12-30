@@ -172,7 +172,7 @@ func spawn_impact(contact: Vector3, out_dir: Vector3, cut_dir: Vector3, tier: in
 
 	_flash_age = 0.0
 	_flash_life = lerpf(0.10, 0.20, power)
-	_flash_energy = lerpf(0.22, 1.5, power)
+	_flash_energy = lerpf(0.22, 0.90, power)
 	_flash_light.light_color = tint.lerp(Color.WHITE, 0.35)
 	_flash_light.omni_range = lerpf(2.4, 5.0, power)
 	_flash_light.global_position = contact + n * 0.45 + Vector3(0.0, 0.25, 0.0)
