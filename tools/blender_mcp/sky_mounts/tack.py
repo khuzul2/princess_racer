@@ -159,9 +159,9 @@ class Fitter:
         return p
 
     # ---------------------------------------------------------- saddle
-    def cloth(self, y0, y1, low, rows=6, cols=6, off=.010, corner=.055):
-        """Quilted cloth down to the height `low`, with rounded corners and a gold border."""
-        ys = np.linspace(y0, y1, rows + 1)
+    def cloth(self, y0, y1, low, rows=6, cols=6, off=.010, corner=.055, band=.015, u=.6995):
+        """Quilted cloth down to the height `low`, with rounded corners, a gold band and a rim that reaches the skin."""
+        ys = np.concatenate([[y0], np.linspace(y0 + band, y1 - band, rows - 1), [y1]])
         zc = self.middle(ys)
         an = np.radians(np.linspace(0, 150, 100))
         G, M = [], []
@@ -169,11 +169,11 @@ class Fitter:
             P, N = self.cast(np.tile([0, y, zc[k]], (100, 1)), np.stack([np.sin(an), 0 * an, np.cos(an)], 1))
             P[0, 0] = N[0, 0] = 0
             d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
-            e = min(k, rows - k) * (y1 - y0) / rows
+            e = min(y - y0, y1 - y)
             z = low + (corner * (1 - np.sqrt(1 - (1 - e / corner) ** 2)) if e < corner else 0)
             i = np.argmax(P[:, 2] < z)
             end = np.interp(z, P[[i, i - 1], 2], d[[i, i - 1]])
-            s = np.linspace(0, end, cols + 1)
+            s = np.append(np.linspace(0, end - band, cols), end)
             f = lambda A: np.stack([np.interp(s, d, A[:, i]) for i in range(3)], 1)
             G.append(f(P))
             M.append(unit(f(N)))
@@ -182,16 +182,28 @@ class Fitter:
         V, N = (G + M * off).reshape(-1, 3), M.reshape(-1, 3)
         F = grid(nr, nc, V, N)
         V = lift(V, F, N, [self.skin], off - .002)
+        self.top = Skin(V, F)       # what the saddle and its flaps lie on
         gi, gj = np.indices((nr, nc)).reshape(2, -1)
-        uv = np.stack([.40 + .20 * gi / (nr - 1), .06 + .88 * np.abs(gj - nc // 2) / (nc // 2)], 1)
-        c = Part('tack', V, F, uv=uv, crease=60, tag='cloth')
-        c.W = self.skin.weights(c.V)
+        edge = lambda q: (gi[q] == 0) | (gi[q] == nr - 1) | (gj[q] == 0) | (gj[q] == nc - 1)
+        gold = edge(F).any(1)
         idx = [(0, j) for j in range(nc)] + [(i, nc - 1) for i in range(1, nr)] + [(nr - 1, j) for j in range(nc - 2, -1, -1)] + [(i, 0) for i in range(nr - 2, 0, -1)]
         k = np.array([i * nc + j for i, j in idx])
-        b = loop(V[k] - N[k] * .002, .0100, N[k], 3, tag='border')
-        b.W = self.skin.weights(b.V)
-        self.top = Skin(V, F)       # what the saddle and its flaps lie on
-        return [c, b]
+        m = len(k)
+        R = np.vstack([V[k], V[k] - N[k] * (off - .0026)])
+        g = np.array([[i, (i + 1) % m, m + (i + 1) % m] for i in range(m)] + [[i, m + (i + 1) % m, m + i] for i in range(m)])
+        out = V[k] - V.mean(0)
+        fn = np.cross(R[g[:, 1]] - R[g[:, 0]], R[g[:, 2]] - R[g[:, 0]])
+        if (fn[:m] * out).sum() < 0:
+            g = g[:, ::-1]
+        o = len(V)
+        FF = np.vstack([F[~gold], F[gold] + o, g + 2 * o])
+        VV = np.vstack([V, V, R])
+        q = np.stack([.40 + .20 * gi / (nr - 1), .06 + .88 * np.abs(gj - nc // 2) / (nc // 2)], 1)
+        uv = np.vstack([q, np.column_stack([np.full(o, u), q[:, 1]]), np.column_stack([np.full(2 * m, u), np.tile(np.linspace(.1, .9, m), 2)])])
+        used, inv = np.unique(FF, return_inverse=True)
+        c = Part('tack', VV[used], inv.reshape(-1, 3), uv=uv[used], crease=60, tag='cloth')
+        c.W = self.skin.weights(c.V)
+        return [c]
 
     def flaps(self, yc, half, z0, height, slant=0.0, off=.0065, thick=.006, nu=5, nv=5, bone='Spine_02'):
         u, v = np.meshgrid(np.linspace(-1, 1, nu), np.linspace(0, 1, nv))
@@ -291,10 +303,10 @@ class Fitter:
     def medal(self, p, n, r=.045, up=(0, 0, 1), bone=None):
         """Gold disc with a red stone."""
         p, n = np.asarray(p, float), unit(np.asarray(n, float))
-        x = unit(np.cross(np.asarray(up, float), n))
+        x = unit(np.asarray(up, float) - (np.asarray(up, float) @ n) * n)   # first corner on top: both halves are alike
         row = lambda h, k: [*(p + n * h), r * k, r * k]
-        d = tube('tack', [row(-.004, .85), row(.005, 1.0), row(.011, .72)], 9, side=x, uvbox=(GOLD, .3, GOLD + .05, .6), crease=40, tag='medal')
-        g = tube('tack', [row(.010, .42), row(.017, .30), row(.020, 0)], 6, side=x, uvbox=(.485, .47, .515, .53), crease=40, tag='gem')
+        d = tube('tack', [row(-.004, .85), row(.005, 1.0), row(.011, .72)], 8, side=x, uvbox=(GOLD, .3, GOLD + .05, .6), crease=40, tag='medal')
+        g = tube('tack', [row(.010, .42), row(.017, .30), row(.020, 0)], 5, side=x, uvbox=(.485, .47, .515, .53), crease=40, tag='gem')
         for q in (d, g):
             q.W = self.rig.one(bone, len(q.V)) if bone else np.tile(self.skin.weights(p[None]), (len(q.V), 1))
         return [d, g]

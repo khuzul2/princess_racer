@@ -29,6 +29,7 @@ TRUNK = Loft([[0, -.35, .775, .085, .075, .10], [0, -.24, .79, .165, .165, .17],
               [0, .77, .93, .292, .215, .385], [0, .925, 1.05, .25, .175, .355], [0, 1.02, 1.175, .19, .148, .265],
               [0, 1.075, 1.29, .14, .13, .18], [0, 1.10, 1.35, .10, .10, .12]], cap=(.05, .05))
 BREAST = Ellipsoid([0, .97, .80], [.20, .20, .21])
+BOSS = Ellipsoid([.180, .670, 1.030], [.080, .160, .110])   # shoulder that the wing grows out of
 SKULL = Ellipsoid([0, 1.135, 1.318], [.132, .172, .130])
 FACE = Loft([[0, 1.18, 1.272, .10, .09, .085], [0, 1.275, 1.268, .066, .080, .078], [0, 1.338, 1.272, .040, .060, .064]], cap=(.05, .02))
 CHEEK = Ellipsoid([.080, 1.150, 1.232], [.068, .10, .074])
@@ -60,7 +61,7 @@ TAIL = Loft([[0, -.29, .84, .055], [0, -.385, .765, .042], [0, -.455, .61, .033]
 def body():
     s = Shape(0.05)
     s.add(TRUNK)
-    s.add(BREAST, .12)
+    s.add(BREAST, .12).add(BOSS, .07)
     s.add(SKULL, .05).add(FACE, .035).add(CHEEK, .05).add(BROW, .030)
     s.cut(SOCKET, .014)
     s.add(FLEG, .07).add(SHANK, .010)
@@ -75,14 +76,14 @@ def body():
 
 def detail(P):
     """Finer triangles around the eyes and in the toes."""
-    h = .0125 + np.maximum(np.linalg.norm(P - [.076, 1.275, 1.335], axis=1) - .05, 0) * .32
+    h = .0135 + np.maximum(np.linalg.norm(P - [.076, 1.275, 1.335], axis=1) - .05, 0) * .32
     h = np.minimum(h, .042 + np.maximum(1.18 - P[:, 2], 0) * .5)
-    f = .0215 + np.maximum(P[:, 2] - .10, 0) * .5 + np.maximum(.72 - P[:, 1], 0) * .5
-    t = .017 + np.maximum(np.linalg.norm((P - [.195, -.095, .036]) * [.6, 1, 1], axis=1) - .035, 0) * .6
+    f = .0275 + np.maximum(P[:, 2] - .10, 0) * .5 + np.maximum(.72 - P[:, 1], 0) * .5
+    t = .020 + np.maximum(np.linalg.norm((P - [.195, -.095, .036]) * [.6, 1, 1], axis=1) - .035, 0) * .6
     return np.minimum(h, np.minimum(f, t))
 
 
-MESH = dict(h0=.011, chord=.0055, lo=.0165, hi=.115, iters=7)
+MESH = dict(h0=.011, chord=.0066, lo=.0165, hi=.115, iters=7)
 
 
 # ---------------------------------------------------------------- skeleton
@@ -122,18 +123,18 @@ def skeleton():
 
 # ---------------------------------------------------------------- wings
 WING = feathers.Wing(
-    [.205, .60, 1.04], 18, S=(0, 0), E=(.42, -.09), W=(.88, .055), H=(1.18, -.04),
-    arm=[(-.09, .15, -.110, .085), (0, .150, -.115, .084), (.14, .128, -.114, .070), (.28, .106, -.122, .056), (.44, .092, -.185, .047), (.66, .092, -.130, .040),
+    [.212, .660, 1.045], 18, S=(0, 0), E=(.40, -.085), W=(.88, .055), H=(1.18, -.04),
+    arm=[(-.045, .040, -.040, .040), (.015, .076, -.074, .072), (.085, .108, -.092, .072), (.18, .122, -.112, .063), (.30, .104, -.122, .054), (.44, .092, -.185, .047), (.66, .092, -.130, .040),
          (.88, .118, -.030, .036), (1.04, .072, -.050, .026), (1.18, .005, -.078, .015)],
     #           s, direction, length, width - from the tip inwards
     primaries=[(1.195, 9, .70, .098), (1.165, 16, .85, .102), (1.133, 24, .93, .106), (1.101, 32, .93, .110), (1.069, 40, .88, .112), (1.037, 48, .81, .114),
                (1.005, 56, .75, .114), (.973, 63.5, .70, .114), (.941, 70.5, .66, .114), (.909, 77, .63, .114)],
     secondaries=[(.862, 83, .60, .116), (.810, 86, .585, .116), (.756, 88, .57, .116), (.700, 89.5, .555, .116), (.644, 90.5, .54, .116), (.588, 91.5, .52, .114),
                  (.532, 92, .49, .112), (.476, 92.5, .44, .108), (.424, 92.5, .37, .100), (.378, 92.5, .28, .090)],
-    coverts=[dict(paint='greater', n=15, s0=.36, s1=1.150, l=.46, w=.098, h0=.022, h1=.016, f=.055),
-             dict(paint='median', n=13, s0=.34, s1=1.120, l=.27, w=.088, h0=.036, h1=.030, f=.085),
-             dict(paint='median', n=4, s0=.05, s1=.29, l=.20, w=.098, h0=.052, h1=.030, f=.075, still=True),
-             dict(paint='under', n=14, s0=.36, s1=1.145, l=.60, w=.105, h0=-.020, h1=-.017, f=.050)])
+    coverts=[dict(paint='greater', n=14, s0=.36, s1=1.150, l=.46, w=.104, h0=.022, h1=.016, f=.055),
+             dict(paint='median', n=12, s0=.34, s1=1.120, l=.27, w=.094, h0=.036, h1=.030, f=.085),
+             dict(paint='median', n=3, s0=.12, s1=.28, l=.20, w=.100, h0=.052, h1=.034, f=.075, still=True),
+             dict(paint='under', n=12, s0=.36, s1=1.145, l=.60, w=.120, h0=-.020, h1=-.017, f=.050)])
 
 ATLAS = dict(arm=(.512, .012, .760, .550), primary=feathers.grid_boxes(.772, .012, .216, .538, 3), secondary=feathers.grid_boxes(.512, .564, .228, .336, 3),
              greater=feathers.grid_boxes(.750, .564, .238, .196, 3), median=feathers.grid_boxes(.750, .774, .118, .126, 2), under=feathers.grid_boxes(.880, .774, .108, .214, 2))
@@ -168,7 +169,7 @@ def paint_wings(res=1024):
 def zones():
     f = lambda i: ['Talon%d_R' % i]
     return [
-        HalfTube('trunk', [TRUNK, BREAST], ['Pelvis', 'Spine_01', 'Spine_02', 'Spine_03', 'Chest', 'Neck_01', 'Neck_02', 'Neck_03'], soft=.030, joint=.5, width=.78),
+        HalfTube('trunk', [TRUNK, BREAST, BOSS], ['Pelvis', 'Spine_01', 'Spine_02', 'Spine_03', 'Chest', 'Neck_01', 'Neck_02', 'Neck_03'], soft=.030, joint=.5, width=.78),
         Dome('head', [SKULL, FACE, CHEEK, BROW], ['Head'], soft=.035, bias=.002, centre=[0, 1.13, 1.285], axis=[0, 1, .06], radius=.17, size=1.55),
         Tube('fleg', [FLEG], ['Scapula_R', 'FrontThigh_R', 'FrontShin_R'], soft=.045, joint=.5, width=.62, seam=-90),
         Tube('shank', [SHANK], ['FrontShin_R', 'FrontFetlock_R', 'FrontPastern_R', 'FrontFoot_R'], soft=.010, joint=.3, width=.30, seam=-90),
@@ -400,17 +401,16 @@ def tack(fit):
     P, N = fit.cast(np.stack([0 * b, 0 * b + .80, np.linspace(.780, .862, 6)], 1), np.stack([np.sin(b), np.cos(b), 0 * b], 1))
     P2, N2 = fit.cast([[0, y, z] for y, z in ((.70, .882), (.60, .902), (.51, .925), (.425, .955))], [1, 0, 0])
     out.append(fit.strap(*both(np.vstack([P, P2]), np.vstack([N, N2])), .038, .006, tag='breast', tol=.003, **on))
-    y = np.array([1.18, 1.10, .98, .84, .70, .56, .43, .32])
-    P, N = fit.cast(np.stack([0 * y, y - np.maximum(y - .98, 0), 0 * y + .78], 1), np.stack([0 * y, np.maximum(y - .98, 0) * 6, -1 + 0 * y], 1))
-    P[:, 0] = N[:, 0] = 0
-    out.append(fit.strap(P, N, .032, on=[fit.skin], tag='martingale', tol=.003))
     f, n = fit.cast([0, .80, .780], [0, 1, 0])
     out += fit.medal(f[0] + n[0] * .009, n[0], .044)
+    d = f[0] + n[0] * .008
+    out.append(tube('tack', [[*(d + [0, .001, -.036]), .010, .004], [*(d + [0, -.001, -.056]), .017, .005], [*(d + [0, -.006, -.092]), 0, 0]], 4, side=(1, 0, 0), uvbox=(GOLD, .3, GOLD + .05, .6), crease=35, tag='drop'))
+    out[-1].W = np.tile(fit.skin.weights(f[:1]), (len(out[-1].V), 1))
     # bridle: band over the crown, down behind the eye to the ring at the corner of the beak
     a = np.radians([0, 22, 44, 66, 88])
     P, N = fit.cast([0, 1.115, 1.30], np.stack([np.sin(a), 0 * a + .05, np.cos(a)], 1))
     low, n2 = fit.cast([[0, 1.14, 1.262], [0, 1.18, 1.243], [0, 1.214, 1.228]], [1, 0, 0])
-    out.append(fit.strap(*both(np.vstack([P, low]), np.vstack([N, n2])), .017, .005, rigid='Head', tag='crown', most=15, **on))
+    out.append(fit.strap(*both(np.vstack([P, low]), np.vstack([N, n2])), .017, .005, .0018, rigid='Head', tag='crown', most=15, **on))
     t = np.radians(np.arange(6) * 60)
     out += fit.pair(fit.rigid(loop(BIT + np.stack([0 * t, np.cos(t), np.sin(t)], 1) * .020, .0046, [1, 0, 0], 3, tag='bit'), 'Head'))
     # gold circlet across the forehead with a stone and a point
@@ -419,7 +419,7 @@ def tack(fit):
     p, n = P[0], unit(N[0] + [0, .15, 0])
     out += fit.medal(p + n * .006, n, .021, up=(0, -1, .3), bone='Head')
     q, s = p + [0, -.012, .004], unit([0, -.42, 1])
-    out.append(fit.rigid(tube('tack', [[*(q + s * h), w, .005] for h, w in ((0, .010), (.020, .015), (.036, .008))] + [[*(q + s * .062), 0, 0]], 4, side=(1, 0, 0), uvbox=(GOLD, .3, GOLD + .05, .6), crease=35, tag='point'), 'Head'))
+    out.append(fit.rigid(tube('tack', [[*(q + s * h), w, .005] for h, w in ((0, .012), (.012, .012))] + [[*(q + s * .034), 0, 0]], 4, side=(1, 0, 0), uvbox=(GOLD, .3, GOLD + .05, .6), crease=35, tag='point'), 'Head'))
     return out
 
 
@@ -493,3 +493,18 @@ def paint_mane():
     from .. import plumes
     f, k = plumes.stamp_feather, plumes.stamp_lock
     return plumes.atlas([lambda r, i=i: f(r, i) for i in range(4)] + [lambda r, i=i: f(r, 7 + i, root=.20, tip=.52, dark_tip=.14, splits=2) for i in range(2)] + [lambda r, i=i: k(r, i) for i in range(2)])
+
+
+# ---------------------------------------------------------------- movement
+MOVE = dict(
+    fold=dict(E=(.500, .500, 1.262), W=(.505, .945, 1.055), hand=(0, -.965, -.26), inner=(.05, -.93, -.36)),
+    front_foot=('FrontFoot', 30.0, -10.0), rear_foot=('RearFoot', 40.0, -60.0),
+    front_call=(74, 34, 40, 44), rear_call=(20, -40, -10, -6), foot_call=108.0,
+    toes=[('Talon%d' % (i + 1), np.cross(toe_dir(a), UP)) for i, (a, l) in enumerate(TOES)])
+
+
+def motions(rig):
+    from ..flight import Flyer
+    f = Flyer(rig, WING, MOVE)
+    f.clips()
+    return f.motions

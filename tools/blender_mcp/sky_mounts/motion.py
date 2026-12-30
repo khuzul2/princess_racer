@@ -256,7 +256,7 @@ class Flap:
             a = wing.direction(s)[0]
             self.feathers.append((name, par, s, a, np.cos(np.radians(a)) * wing.ex - np.sin(np.radians(a)) * wing.ey))
 
-    def pose(self, up, back=0.0, twist=0.0, elbow=0.0, wrist=0.0, bend=0.0, hand=0.0, close=0.0, flex=0.0, slot=0.0, wash=0.0, straight=90.0):
+    def pose(self, up=0.0, back=0.0, twist=0.0, elbow=0.0, wrist=0.0, bend=0.0, hand=0.0, close=0.0, flex=0.0, slot=0.0, wash=0.0, straight=90.0):
         """up: lift of the arm; back: sweep; twist: leading edge up; elbow, wrist: folding in the plane;
         bend, hand: lift of forearm and hand against the arm; close: 0 = fan open, 1 = feathers straight back;
         flex: feather tips bent up; slot: feathers turned like a blind; wash: rear edge lifted."""

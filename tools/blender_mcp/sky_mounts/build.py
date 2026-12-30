@@ -109,12 +109,13 @@ def assemble(sp, mesh, shape, rig, res=1024, maps=True):
     return groups, maps
 
 
-def export(sp, out_dir, mask_dir, cache=None, clips=None, res=1024, maps=True, log=print):
+def export(sp, out_dir, mask_dir, cache=None, res=1024, maps=True, log=print):
     shape, mesh = body_mesh(sp, cache, log=None)
     rig = sp.skeleton()
     groups, maps = assemble(sp, mesh, shape, rig, res, maps)
     objects = [(k, k, [tidy(p) for p in by_material(v)]) for k, v in groups.items()]
-    glb.write(os.path.join(out_dir, sp.ID + '.glb'), rig, objects, clips or {})
+    clips = {k: m.clip() for k, m in sp.motions(rig).items()}
+    glb.write(os.path.join(out_dir, sp.ID + '.glb'), rig, objects, clips)
     for k, A in maps.items():
         paint.write_png(os.path.join(mask_dir, '%s_%s.png' % (sp.ID, k)), A)
     n = {o[0]: sum(len(p.F) for p in o[2]) for o in objects}
