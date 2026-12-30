@@ -154,7 +154,7 @@ def main() -> int:
                 + "; ".join(missing)
                 + ". Follow AGENTS.md -> 'Project Tracking (mandatory)' "
                 "(update implementation-plan.md, commit task files with the plan, "
-                "run git pull --ff-only and git push, and report hash/push/plan lines)."
+                "run git pull --no-rebase --no-edit and git push, and report hash/push/plan lines)."
             )
             _emit({"decision": "continue", "reason": reason})
             return 0
