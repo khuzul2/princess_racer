@@ -95,9 +95,9 @@ func _run() -> void:
 			only = a.substr(7).split(",", false)
 	var in_the_grounds: Array[Callable] = _pick(only, [
 		_gate_fast_clicks, _gate_click_at_any_moment, _gate_hold_during_swing, _gate_dodge, _gate_glow,
-		_gate_commitment, _gate_freeze, _gate_mounted_clicks,
+		_gate_commitment, _gate_freeze, _gate_interrupted_freeze, _gate_mounted_clicks, _gate_mounted_freeze,
 	])
-	var on_the_floor: Array[Callable] = _pick(only, [_gate_sword_blows, _gate_lance_blows, _gate_broken_off_thrust])
+	var on_the_floor: Array[Callable] = _pick(only, [_gate_sword_blows, _gate_lance_blows, _gate_broken_off_thrust, _gate_freed_in_freeze])
 	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
 
 	if not in_the_grounds.is_empty() and await _open_proving_grounds():
@@ -412,6 +412,45 @@ func _gate_freeze() -> void:
 		_assert(is_equal_approx(Engine.time_scale, 1.0) and _dummy.is_processing(), "Time and the dummy go on after a tier %d hit" % tier)
 
 
+## Whatever she does while a blow is frozen: nobody stays frozen, and the target gets its place and colours back.
+func _gate_interrupted_freeze() -> void:
+	var on_foot: PrincessAnimationController = _cc.get_active_anim_controller()
+	var interruptions: Dictionary = {
+		"Taking another weapon": func() -> void: _cc.equip_weapon(&"wooden_lance"),
+		"Opening a menu": func() -> void: _cc.input_blocked = true,
+		"Mounting": func() -> void: _pg.whistle_and_mount_by_id(&"mount_horse"),
+	}
+	for what: String in interruptions:
+		_cc.equip_weapon(&"wooden_sword")
+		var is_hit: bool = await _strike_until_frozen()
+		(interruptions[what] as Callable).call()
+		await _frames(2)
+		_assert(is_hit and not _cc.is_hit_frozen() and not on_foot.attack_hitstop_active and _dummy.is_processing(), "%s ends the freeze" % what)
+		await _frames(60)
+		_assert(_is_target_at_rest() and not _cc.get_melee_feedback().is_showing(), "%s leaves nothing of the blow behind" % what)
+		_cc.input_blocked = false
+	_pg.active_racer.request_dismount(true)
+	await _frames(30)
+	_assert(not _cc.is_currently_mounted(), "She stands on her own feet again")
+
+
+## Lands a fully charged cut, which freezes for the longest time, and stops in the frame after the hit.
+func _strike_until_frozen() -> bool:
+	await _place_at_dummy()
+	Input.action_press(PRIMARY)
+	await _frames(54)
+	Input.action_release(PRIMARY)
+	var guard: int = 0
+	while _hits.is_empty() and guard < 60:
+		await _frames(1)
+		guard += 1
+	return _cc.is_hit_frozen()
+
+
+func _is_target_at_rest() -> bool:
+	return _dummy.get_spring_pivot().position == Vector3.ZERO and _count_overlays() == 0
+
+
 func _gate_mounted_clicks() -> void:
 	_release_all()
 	_pg.whistle_and_mount_by_id(&"mount_horse")
@@ -435,6 +474,50 @@ func _gate_mounted_clicks() -> void:
 		print("  mounted, a click every %d frames: %d swings, %d reach their hit" % [gap, _swings, _hit_frames])
 		_assert(_swings >= 4 and _hit_frames == _swings, "Mounted, a click every %d frames: every swing reaches its hit (%d swings, %d hits)" % [gap, _swings, _hit_frames])
 	ac.melee_hit_frame_reached.disconnect(counter)
+
+
+## At a gallop only her swing stands still, the horse runs on. Getting off in that moment ends it.
+func _gate_mounted_freeze() -> void:
+	_release_all()
+	_cc.equip_weapon(&"wooden_sword")
+	_pg.whistle_and_mount_by_id(&"mount_horse")
+	await _frames(70)
+	var racer: RacerEntity = _pg.active_racer
+	var rider: PrincessAnimationController = _cc.get_active_anim_controller()
+	# The courtyard is flat and has a free run-up from this side.
+	var before: TrainingDummyTarget3D = _dummy
+	_dummy = _pg.dummy_targets.filter(func(d: Node) -> bool: return d.name == &"CourtyardSparringDummy_01").front()
+	var yaw: float = deg_to_rad(238.0)
+	var start: Vector3 = _dummy.global_position + Basis(Vector3.UP, yaw) * Vector3(-1.5, 0.0, 16.0)
+	start.y = _pg.sample_terrain_height(start.x, start.z) + 0.05
+	racer.global_position = start
+	racer.global_rotation = Vector3(0.0, yaw, 0.0)
+	_pg.camera_rig.bind_racer(racer, true)
+	_pg.camera_rig._orbit_yaw_rad = yaw
+	_reset_counters()
+	Input.action_press(&"move_forward")
+	var f: int = 0
+	while _hits.is_empty() and f < 240:
+		if f % 10 == 0:
+			Input.action_press(PRIMARY)
+		elif f % 10 == 2:
+			Input.action_release(PRIMARY)
+		await _frames(1)
+		f += 1
+	Input.action_release(PRIMARY)
+	_assert(not _hits.is_empty() and _cc.is_hit_frozen(), "She hits the dummy while she rides past")
+	var held_at: float = rider._mounted_time_sec
+	var ridden_from: Vector3 = racer.global_position
+	await _frames(1)
+	_assert(is_equal_approx(rider._mounted_time_sec, held_at), "Her swing stands still after a hit from the saddle")
+	_assert(racer.global_position.distance_to(ridden_from) > 0.05, "The horse runs on during the freeze (%.2f m in a frame)" % racer.global_position.distance_to(ridden_from))
+	racer.request_dismount(true)
+	await _frames(2)
+	_assert(not _cc.is_hit_frozen() and not rider.attack_hitstop_active and _dummy.is_processing(), "Getting off the horse ends the freeze")
+	await _frames(60)
+	_assert(_is_target_at_rest() and not _cc.get_melee_feedback().is_showing(), "Getting off the horse leaves nothing of the blow behind")
+	_dummy = before
+	_release_all()
 
 
 ## The pose of her bones is final only while the skeleton reports it.
@@ -567,6 +650,24 @@ func _get_weapon_gap_m(blow: Blow) -> float:
 		blow.grip + blow.blade_dir * span.x, blow.grip + blow.blade_dir * span.y, foot + Vector3(0.0, 0.5, 0.0), foot + Vector3(0.0, 1.7, 0.0)
 	)
 	return closest[0].distance_to(closest[1])
+
+
+## The target or the princess can disappear while a blow is frozen, for example when the scene changes.
+func _gate_freed_in_freeze() -> void:
+	_cc.equip_weapon(&"wooden_sword")
+	var is_hit: bool = await _strike_until_frozen()
+	var stage: Node = _dummy.get_parent()
+	_dummy.queue_free()
+	await _frames(60)
+	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+	_assert(is_hit and not _cc.is_hit_frozen() and not ac.attack_hitstop_active and not _cc.get_melee_feedback().is_showing(), "A target that disappears ends the freeze and the effects")
+	_dummy = TrainingDummyTarget3D.new()
+	stage.add_child(_dummy)
+	is_hit = await _strike_until_frozen()
+	_ex.queue_free()
+	await _wait(60)
+	_assert(is_hit and not _cc.is_hit_frozen() and _dummy.is_processing(), "A princess who disappears doesn't leave the target frozen")
+	_assert(_is_target_at_rest() and not _cc.get_melee_feedback().is_showing(), "A princess who disappears leaves nothing of the blow behind")
 
 
 ## A roll or a jump ends a running thrust. After a short blend it must look like the same move without a thrust.
