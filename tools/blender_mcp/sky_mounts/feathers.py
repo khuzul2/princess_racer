@@ -272,7 +272,7 @@ def feather_paint(outline, lead, base, tip, dark=1.0, tip_at=(.45, .8), seed=0, 
     return fn
 
 
-def arm_paint(rows_top, rows_low, length, chord, n_top=5, n_low=5, dark=.75):
+def arm_paint(rows_top, rows_low, length, chord, n_top=5, n_low=5, dark=.75, edge=.12):
     """Small coverts on the arm. x < 0 is the underside, 0 the leading edge, x > 0 the top."""
     def fn(x, t):
         q = np.abs(x)
@@ -287,7 +287,14 @@ def arm_paint(rows_top, rows_low, length, chord, n_top=5, n_low=5, dark=.75):
             col = col * (1 + .10 * (hash01(R, C, 3) - .5))[..., None]
             col[..., 1] += .16 * smoothstep(.35, .85, T) * smoothstep(.7, .2, np.abs(U))
             col /= col.sum(-1, keepdims=True)
-            ink = np.maximum(smoothstep(.0045, .0015, E * cell) * dark, smoothstep(.012, 0, S * cell) * .30)[..., None]
+            ink = np.maximum(smoothstep(.0045, .0015, E * cell) * dark, smoothstep(.012, 0, S * cell) * .30)
+            if edge > 0:                   # small scales along the leading edge, also where the folded wing stretches it
+                k = np.mod(t * length / .026 + (q / edge) ** 2 * .55, 1)
+                small = q < edge
+                line = np.maximum(smoothstep(.10, .03, np.minimum(k, 1 - k)), smoothstep(.12, .04, np.abs(q / edge - 1)) * .7) * dark * .8
+                ink = np.where(small, line, ink)
+                col = np.where(small[..., None], np.asarray(rows, float)[0] * (1 - .16 * smoothstep(.9, .3, k))[..., None], col)
+            ink = ink[..., None]
             col = col * (1 - ink) + np.array([0, 0, 1.0]) * ink
             out[m, :3] = col[m]
         return out

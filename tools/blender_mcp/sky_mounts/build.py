@@ -31,6 +31,8 @@ def body_mesh(sp, cache=None, log=None):
             h.update(np.asarray(p.__dict__[v], dtype=object if p.__dict__[v] is None else float).tobytes() if p.__dict__[v] is not None else b'-')
     g = np.random.default_rng(1).random((500, 3)) * [.4, 3, 1.8] - [0, 1.2, 0]
     h.update(np.round(sp.detail(g), 6).tobytes() + repr(sorted(m.items())).encode())
+    with open(surface.__file__, 'rb') as f:
+        h.update(f.read())
 
     def make():
         half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log, pins=m.get('pins', ()))

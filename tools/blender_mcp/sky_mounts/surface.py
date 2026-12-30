@@ -158,6 +158,8 @@ class _Topo:
             p = self.V[a] if self.V[a] in self.pins else self.V[b]
         if len(na | nb) - 2 < 3:
             return False
+        if pa and not pb and any(self.plane[q] for q in nb - na - {a}):
+            return False                                 # would close a thin part into a flat sheet on the middle plane
         for q in (na | nb) - {a, b}:
             if dist(self.V[q], p) > lim:
                 return False
@@ -185,7 +187,7 @@ class _Topo:
         f0, f1 = self.T[ts[0]], self.T[ts[1]]
         c = next(v for v in f0 if v not in (a, b))
         d = next(v for v in f1 if v not in (a, b))
-        if c == d or self.edge_tris(c, d):
+        if c == d or self.edge_tris(c, d) or self.plane[c] and self.plane[d]:
             return False
         i = f0.index(a)
         if f0[(i + 1) % 3] != b:
