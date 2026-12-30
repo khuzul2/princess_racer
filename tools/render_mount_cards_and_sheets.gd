@@ -7,8 +7,8 @@ const MAIN_MENU_SCENE_PATH: String = "res://scenes/ui/main_menu.tscn"
 const CARDS_OUT_DIR: String = "res://scenes/ui/art/cards"
 const DEFAULT_OUT_DIR: String = "test_output"
 
-const CARD_W: int = 264
-const CARD_H: int = 228
+const CARD_W: int = 528
+const CARD_H: int = 456
 const PANEL_W: int = 512
 const PANEL_H: int = 512
 
@@ -200,6 +200,13 @@ func _create_stage_vp(w: int, h: int, preset_id: String = "meadowbrook_pavilion"
 func _capture_vp(vp: SubViewport, frames: int = 5) -> Image:
 	for _i: int in range(frames):
 		await process_frame
+	RenderingServer.force_draw(false)
+	return vp.get_texture().get_image()
+
+
+func _grab_subvp_frame(vp: SubViewport) -> Image:
+	await process_frame
+	RenderingServer.force_draw(false)
 	return vp.get_texture().get_image()
 
 
@@ -219,6 +226,24 @@ func _frame_mount(ctx: Dictionary, mount_char: Node3D, pitch_deg: float, fill_fa
 		var live_aabb: AABB = mount_char.call("get_visual_aabb") as AABB
 		if live_aabb.size.length() > 0.1:
 			aabb = live_aabb
+	# Tight live-posed AABB for folded anim_idle portrait cards (prevents 5m wide rest-pose wing AABB from shrinking Wyvern/Dragon to 15% of frame!)
+	if fill_factor <= 1.15 and mount_char != null:
+		var skel_c: Skeleton3D = mount_char.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skel_c != null and skel_c.get_bone_count() > 8:
+			skel_c.force_update_all_bone_transforms()
+			var p_min: Vector3 = Vector3(1e9, 1e9, 1e9)
+			var p_max: Vector3 = Vector3(-1e9, -1e9, -1e9)
+			for bi: int in range(skel_c.get_bone_count()):
+				var wp: Vector3 = skel_c.global_transform * skel_c.get_bone_global_pose(bi).origin
+				p_min = p_min.min(wp)
+				p_max = p_max.max(wp)
+			if p_max.x > p_min.x:
+				var pad_v: Vector3 = Vector3(0.32, 0.28, 0.36)
+				p_min = Vector3(p_min.x - pad_v.x, maxf(0.0, p_min.y - 0.14), p_min.z - pad_v.z)
+				p_max = p_max + pad_v
+				var posed_aabb: AABB = AABB(p_min, p_max - p_min)
+				if posed_aabb.size.length() > 0.8 and posed_aabb.size.length() < aabb.size.length() * 0.92:
+					aabb = posed_aabb
 	if max_dist <= 8.0 and aabb.size.z > 3.8:
 		var excess_z: float = aabb.size.z - 3.6
 		aabb.position.z += excess_z * 0.5
@@ -1183,6 +1208,7 @@ func _set_procedural_modifiers_active(node: Node, is_active: bool, freeze_spring
 		var sm: SkeletonModifier3D = node as SkeletonModifier3D
 		var keep_for_anim: bool = (not freeze_springs) and (
 			(sm is MountCharacter.RiderSeatedModifier3D)
+			or (sm is MountCharacter.MountJumpBasculeModifier3D)
 			or (sm is MountFurPhysicsModifier3D)
 			or (sm is AnimeHairPhysicsModifier3D)
 			or (sm is LayeredClothPhysicsModifier3D)
@@ -1969,8 +1995,7 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 			anchor_full.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 			cam_full.global_transform = bare_xform
 			cam_full.fov = bare_fov
-			await process_frame
-			var img: Image = vp_full.get_texture().get_image()
+			var img: Image = await _grab_subvp_frame(vp_full)
 			img.save_png(bare_dir.path_join("frame_%04d.png" % fi))
 		vp_full.queue_free()
 		await process_frame
@@ -2019,32 +2044,28 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 			cam_quad.fov = float(lock_tl["fov"])
 			if backdrop_quad != null:
 				backdrop_quad.update_camera_framing(cam_quad, float(lock_tl["dist"]), float(lock_tl["center_y"]), 145.0)
-			await process_frame
-			_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 0)
+			_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 0, 0)
 			# TR: Front 3/4
 			anchor_quad.rotation_degrees = Vector3(0.0, 145.0 + base_yaw, 0.0)
 			cam_quad.global_transform = lock_tr["transform"] as Transform3D
 			cam_quad.fov = float(lock_tr["fov"])
 			if backdrop_quad != null:
 				backdrop_quad.update_camera_framing(cam_quad, float(lock_tr["dist"]), float(lock_tr["center_y"]), 145.0)
-			await process_frame
-			_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 1, 0)
+			_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 1, 0)
 			# BL: Rear 3/4
 			anchor_quad.rotation_degrees = Vector3(0.0, 25.0 + base_yaw, 0.0)
 			cam_quad.global_transform = lock_bl["transform"] as Transform3D
 			cam_quad.fov = float(lock_bl["fov"])
 			if backdrop_quad != null:
 				backdrop_quad.update_camera_framing(cam_quad, float(lock_bl["dist"]), float(lock_bl["center_y"]), 145.0)
-			await process_frame
-			_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 1)
+			_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 0, 1)
 			# BR: Macro Head/Saddle/Wing-Root Close-Up
 			anchor_quad.rotation_degrees = Vector3(0.0, 148.0 + base_yaw, 0.0)
 			cam_quad.global_transform = lock_br_xform
 			cam_quad.fov = lock_br_fov
 			if backdrop_quad != null:
 				backdrop_quad.update_camera_framing(cam_quad, br_dist, macro_y, 145.0)
-			await process_frame
-			_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 1, 1)
+			_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 1, 1)
 			_draw_quad_dividers(quad_img)
 			quad_img.save_png(quad_dir.path_join("frame_%04d.png" % fi))
 		vp_quad.queue_free()
@@ -2130,6 +2151,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 			if mc_full.has_method("set_fur_manual_step_mode"):
 				mc_full.call("set_fur_manual_step_mode", true)
 			mc_full.set_process(false)
+			_prepare_seated_rider_deterministic(mc_full)
 			var warm_frames_full: int = maxi(60, int(round(anim_len * 60.0)))
 			for wi: int in range(warm_frames_full):
 				var wt: float = fposmod(float(wi - warm_frames_full) / 60.0, anim_len)
@@ -2160,9 +2182,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				_step_seated_rider_aero(mc_full, 1.0 / 60.0)
 				cam_full.global_transform = hero_xform
 				cam_full.fov = hero_fov
-				await process_frame
-				await RenderingServer.frame_post_draw
-				vp_full.get_texture().get_image().save_png(hero_dir.path_join("frame_%04d.png" % fi))
+				(await _grab_subvp_frame(vp_full)).save_png(hero_dir.path_join("frame_%04d.png" % fi))
 			vp_full.queue_free()
 			await process_frame
 			var hero_stem: String = abs_out_dir.path_join("%s_%s_hero_1080p60" % [mid, cname])
@@ -2228,6 +2248,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 			if mc_quad.has_method("set_fur_manual_step_mode"):
 				mc_quad.call("set_fur_manual_step_mode", true)
 			mc_quad.set_process(false)
+			_prepare_seated_rider_deterministic(mc_quad)
 			anchor_quad.rotation_degrees = Vector3(0.0, 270.0, 0.0)
 			await process_frame
 			var warm_frames_q: int = maxi(60, int(round(anim_len * 60.0)))
@@ -2267,8 +2288,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_tl["dist"]), float(qlock_tl["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 0)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 0, 0)
 				# TR: Front 3/4 (orbit camera +125 deg around stationary mount)
 				cam_quad.global_transform = xform_tr_orb
 				cam_quad.fov = float(qlock_tr["fov"])
@@ -2278,8 +2298,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_tr["dist"]), float(qlock_tr["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 1, 0)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 1, 0)
 				# BL: Rear 3/4 (orbit camera +245 deg around stationary mount)
 				cam_quad.global_transform = xform_bl_orb
 				cam_quad.fov = float(qlock_bl["fov"])
@@ -2289,8 +2308,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_bl["dist"]), float(qlock_bl["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 0, 1)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 0, 1)
 				# BR: Full Combined Mount + Rider Crown-to-Hoof Framing (orbit camera +25 deg around stationary mount)
 				cam_quad.global_transform = xform_br_orb
 				cam_quad.fov = qlock_br_fov
@@ -2300,8 +2318,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 						mc_quad.call("set_sun_direction", -key_light_qa.global_transform.basis.z)
 				if backdrop_qa != null:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_br["dist"]), float(qlock_br["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp_quad.get_texture().get_image(), 1, 1)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 1, 1)
 				_draw_quad_dividers(quad_img)
 				quad_img.save_png(quad_dir.path_join("frame_%04d.png" % fi))
 			vp_quad.queue_free()
@@ -2367,26 +2384,27 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 				base_union.size.y += 0.62
 			var lock_tl: Dictionary = _lock_camera_from_aabb(ctx, mc, base_union, 5.0, 1.16, 16.0 / 9.0, 15.5, true)
 			var lock_tr: Dictionary = _lock_camera_from_aabb(ctx, mc, base_union, 8.0, 1.16, 16.0 / 9.0, 15.5, true)
-			# BL: True Tight Close-Up on Lion's Head, 9-Tuft Crown, Cheek/Shoulder Ruffs & Brisket Mane (rider hidden in BL so mane fills frame!)
+			# BL: True Tight Close-Up on Mount Head, Crown, Cheek/Shoulder Ruffs & Brisket Mane (rider hidden in BL so mane fills frame!)
 			var rider_for_aabb: Node3D = mc.call("get_rider_character") as Node3D if mc.has_method("get_rider_character") else null
 			if rider_for_aabb != null:
 				rider_for_aabb.visible = false
-			anchor.rotation_degrees = Vector3(0.0, 232.0 if is_jump_case else 214.0, 0.0)
+			var bl_yaw_deg: float = 232.0 if is_jump_case else 214.0
+			anchor.rotation_degrees = Vector3(0.0, bl_yaw_deg, 0.0)
 			var head_p0: Vector3 = _bone_world_pos(mc, "Head", Vector3(0.0, 1.28, 0.55))
 			var neck_p0: Vector3 = _bone_world_pos(mc, "Chest", head_p0 - Vector3(0.0, 0.34, 0.0))
 			var head_macro_box: AABB = _compute_head_macro_aabb(mc, head_p0, neck_p0)
 			if is_jump_case:
-				head_macro_box.position.x -= 0.12
-				head_macro_box.size.x += 0.24
+				head_macro_box.position.x -= 0.16
+				head_macro_box.size.x += 0.32
+				head_macro_box.position.y -= 0.34
+				head_macro_box.size.y += 0.48
+			else:
+				head_macro_box.position.x -= 0.16
+				head_macro_box.size.x += 0.32
 				head_macro_box.position.y -= 0.28
 				head_macro_box.size.y += 0.34
-			else:
-				head_macro_box.position.x -= 0.14
-				head_macro_box.size.x += 0.28
-				head_macro_box.position.y -= 0.24
-				head_macro_box.size.y += 0.26
-			var lock_bl: Dictionary = _lock_camera_from_aabb(ctx, mc, head_macro_box, 3.0, 1.26 if is_jump_case else 1.18, 16.0 / 9.0, 4.6, false, 23.0)
-			var base_neck_y0: float = _bone_world_pos(mc, "Neck_02", Vector3(0.0, 1.12, 0.0)).y
+			var lock_bl: Dictionary = _lock_camera_from_aabb(ctx, mc, head_macro_box, 3.0, 1.42 if is_jump_case else 1.24, 16.0 / 9.0, 5.2, false, 24.0)
+			var base_neck_y0: float = 0.5 * (_bone_world_pos(mc, "Head", Vector3(0.0, 1.24, 0.0)).y + _bone_world_pos(mc, "Chest", Vector3(0.0, 0.94, 0.0)).y)
 			if rider_for_aabb != null:
 				rider_for_aabb.visible = true
 			anchor.rotation_degrees = Vector3(0.0, 245.0, 0.0)
@@ -2395,10 +2413,20 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 				br_box.size.y += 0.74
 			var lock_br: Dictionary = _lock_camera_from_aabb(ctx, mc, br_box, 8.0, 1.16, 16.0 / 9.0, 15.5, false, 26.0)
 
+			var key_light_fp: DirectionalLight3D = ctx.get("key_light", null) as DirectionalLight3D
+			var base_key_rot_fp: Vector3 = key_light_fp.rotation_degrees if key_light_fp != null else Vector3(-34.0, 44.0, 0.0)
+			# Pre-orbit all 4 locked cameras around stationary anchor (270 deg) so mount & rider NEVER suffer +/-25 deg camera-panel head-whip!
+			var xform_tl_fp: Transform3D = lock_tl["transform"] as Transform3D
+			var xform_tr_fp: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(270.0 - 152.0)), Vector3.ZERO) * (lock_tr["transform"] as Transform3D)
+			var xform_bl_fp: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(270.0 - bl_yaw_deg)), Vector3.ZERO) * (lock_bl["transform"] as Transform3D)
+			var xform_br_fp: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(270.0 - 245.0)), Vector3.ZERO) * (lock_br["transform"] as Transform3D)
+
 			if mc.has_method("set_fur_manual_step_mode"):
 				mc.call("set_fur_manual_step_mode", true)
 			mc.set_process(false)
+			_prepare_seated_rider_deterministic(mc)
 			anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
+			await process_frame
 
 			# Pre-warm 24 frames so initial frame starts smoothly settled
 			mc.call("set_wind_vector", 3.0 if is_jump_case else 0.0, 8.0, 0.0)
@@ -2418,7 +2446,6 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 			for fi: int in range(total_frames):
 				var t_sec: float = float(fi) / 60.0
 				var sample_t: float = fposmod(t_sec, anim_len)
-				anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
 
 				if is_jump_case:
 					# Trigger two heroic leaps (first at 0.30s, second with 14 m/s cross-headwind at 1.65s!)
@@ -2459,54 +2486,62 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 				var rider_c: Node = mc.call("get_rider_character") as Node if mc.has_method("get_rider_character") else null
 
 				var quad_img: Image = Image.create(1920, 1080, false, Image.FORMAT_RGBA8)
-				# TL (0,0): Bare Mount Left Profile (rider & reins hidden so dorsal mane & saddle pommel clearance are 100% unobstructed!)
+				# TL (0,0): Bare Mount Left Profile (stationary anchor at 270 deg; rider & reins hidden)
 				if rider_c is Node3D:
 					(rider_c as Node3D).visible = false
 				mc.call("refresh_mounted_rider_and_reins")
-				anchor.rotation_degrees = Vector3(0.0, 270.0, 0.0)
-				cam.global_transform = lock_tl["transform"] as Transform3D
+				cam.global_transform = xform_tl_fp
 				cam.fov = float(lock_tl["fov"])
+				if key_light_fp != null:
+					key_light_fp.rotation_degrees = base_key_rot_fp
+					if mc.has_method("set_sun_direction"):
+						mc.call("set_sun_direction", -key_light_fp.global_transform.basis.z)
 				if backdrop != null:
 					backdrop.update_camera_framing(cam, float(lock_tl["dist"]), float(lock_tl["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 0, 0)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp), 0, 0)
 
-				# TR (1,0): Bare Mount Front 3/4 (shows 9-tuft crown, left vs right cheek-shoulder ruff parting & deep brisket V-cape!)
-				anchor.rotation_degrees = Vector3(0.0, 152.0, 0.0)
-				cam.global_transform = lock_tr["transform"] as Transform3D
+				# TR (1,0): Bare Mount Front 3/4 (orbit camera +118 deg around stationary mount)
+				cam.global_transform = xform_tr_fp
 				cam.fov = float(lock_tr["fov"])
+				if key_light_fp != null:
+					key_light_fp.rotation_degrees = Vector3(base_key_rot_fp.x, base_key_rot_fp.y + (270.0 - 152.0), base_key_rot_fp.z)
+					if mc.has_method("set_sun_direction"):
+						mc.call("set_sun_direction", -key_light_fp.global_transform.basis.z)
 				if backdrop != null:
 					backdrop.update_camera_framing(cam, float(lock_tr["dist"]), float(lock_tr["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 1, 0)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp), 1, 0)
 
-				# BL (0,1): Tight Close-Up Head, 9-Tuft Crown, Cheek/Shoulder Ruffs & Brisket Fur Macro (tracks vertical Neck_02 Y in jump_and_landing so 0% crown/brisket cropping!)
-				anchor.rotation_degrees = Vector3(0.0, 232.0 if is_jump_case else 214.0, 0.0)
-				var bl_xf: Transform3D = lock_bl["transform"] as Transform3D
+				# BL (0,1): Tight Close-Up Head, Crown, Cheek/Shoulder Ruffs & Brisket Fur Macro
+				var bl_xf: Transform3D = xform_bl_fp
 				var bl_cy: float = float(lock_bl["center_y"])
 				if is_jump_case:
-					var cur_neck_y: float = _bone_world_pos(mc, "Neck_02", Vector3(0.0, base_neck_y0, 0.0)).y
+					var cur_neck_y: float = 0.5 * (_bone_world_pos(mc, "Head", Vector3(0.0, base_neck_y0, 0.0)).y + _bone_world_pos(mc, "Chest", Vector3(0.0, base_neck_y0, 0.0)).y)
 					var dy_track: float = cur_neck_y - base_neck_y0
 					bl_xf.origin.y += dy_track
 					bl_cy += dy_track
 				cam.global_transform = bl_xf
 				cam.fov = float(lock_bl["fov"])
+				if key_light_fp != null:
+					key_light_fp.rotation_degrees = Vector3(base_key_rot_fp.x, base_key_rot_fp.y + (270.0 - bl_yaw_deg), base_key_rot_fp.z)
+					if mc.has_method("set_sun_direction"):
+						mc.call("set_sun_direction", -key_light_fp.global_transform.basis.z)
 				if backdrop != null:
 					backdrop.update_camera_framing(cam, float(lock_bl["dist"]), bl_cy, 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 0, 1)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp), 0, 1)
 
-				# BR (1,1): Full Combined Lion + Clothed Princess Rider + Live Reins Crown-to-Paw Framing
+				# BR (1,1): Full Combined Mount + Clothed Princess Rider + Live Reins Crown-to-Hoof Framing
 				if rider_c is Node3D:
 					(rider_c as Node3D).visible = true
 				mc.call("refresh_mounted_rider_and_reins")
-				anchor.rotation_degrees = Vector3(0.0, 245.0, 0.0)
-				cam.global_transform = lock_br["transform"] as Transform3D
+				cam.global_transform = xform_br_fp
 				cam.fov = float(lock_br["fov"])
+				if key_light_fp != null:
+					key_light_fp.rotation_degrees = Vector3(base_key_rot_fp.x, base_key_rot_fp.y + (270.0 - 245.0), base_key_rot_fp.z)
+					if mc.has_method("set_sun_direction"):
+						mc.call("set_sun_direction", -key_light_fp.global_transform.basis.z)
 				if backdrop != null:
 					backdrop.update_camera_framing(cam, float(lock_br["dist"]), float(lock_br["center_y"]), 145.0)
-				await process_frame
-				_blit_quad_cell(quad_img, vp.get_texture().get_image(), 1, 1)
+				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp), 1, 1)
 
 				_draw_quad_dividers(quad_img)
 				quad_img.save_png(out_frames_dir.path_join("frame_%04d.png" % fi))
@@ -2516,6 +2551,23 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 			var stem: String = abs_out_dir.path_join("%s_%s_quad_1080p60" % [mid, tag])
 			_save_filmstrip_16f(out_frames_dir, total_frames, stem + "_filmstrip_16f.png", float(lock_tl["ground_y_frac"]) * 0.5, float(lock_tl["crown_y_frac"]) * 0.5)
 			_encode_video_ffmpeg(out_frames_dir, stem + ".mp4")
+
+
+func _prepare_seated_rider_deterministic(mc: Node3D) -> void:
+	if mc == null or not mc.has_method("get_rider_character"):
+		return
+	var rider_c: Node = mc.call("get_rider_character") as Node
+	if rider_c == null or not is_instance_valid(rider_c):
+		return
+	rider_c.set_process(false)
+	var r_aero: Variant = rider_c.get("aero")
+	if r_aero is Node:
+		(r_aero as Node).set_process(false)
+	if rider_c.has_method("get_hair_physics_modifiers"):
+		var hmods: Array = rider_c.call("get_hair_physics_modifiers") as Array
+		for hm: Variant in hmods:
+			if hm is SkeletonModifier3D and "manual_step_mode" in hm:
+				hm.set("manual_step_mode", true)
 
 
 func _step_seated_rider_aero(mc: Node3D, dt: float) -> void:
