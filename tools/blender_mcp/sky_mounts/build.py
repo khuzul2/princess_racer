@@ -1,0 +1,122 @@
+"""Builds one flying mount from its species module: model, textures and animation."""
+import hashlib
+import os
+import pickle
+import numpy as np
+from . import surface, skin, glb, paint, tack, parts as pt
+from .shapes import unit
+
+
+def cached(folder, key, make):
+    if folder is None:
+        return make()
+    f = os.path.join(folder, key + '.pkl')
+    if os.path.exists(f):
+        with open(f, 'rb') as h:
+            return pickle.load(h)
+    r = make()
+    os.makedirs(folder, exist_ok=True)
+    with open(f, 'wb') as h:
+        pickle.dump(r, h)
+    return r
+
+
+def body_mesh(sp, cache=None, log=None):
+    s = sp.body()
+    m = sp.MESH
+    h = hashlib.md5()
+    for op, p, k in s.parts:
+        h.update(repr((op, k)).encode())
+        for v in sorted(p.__dict__):
+            h.update(np.asarray(p.__dict__[v], dtype=object if p.__dict__[v] is None else float).tobytes() if p.__dict__[v] is not None else b'-')
+    g = np.random.default_rng(1).random((500, 3)) * [.4, 3, 1.8] - [0, 1.2, 0]
+    h.update(np.round(sp.detail(g), 6).tobytes() + repr(sorted(m.items())).encode())
+
+    def make():
+        half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log)
+        return half
+    return s, cached(cache, sp.ID + '_' + h.hexdigest()[:12], make)
+
+
+def rigid(rig, p, bone):
+    p.W = rig.one(bone, len(p.V))
+    return p
+
+
+def by_material(ps):
+    """One surface per material, in a fixed order."""
+    order = ['body', 'wings', 'accents', 'oral', 'teeth', 'eye_sclera', 'eye_iris', 'eyelash', 'mane', 'tack']
+    out = []
+    for m in order:
+        q = [p for p in ps if p.mat == m]
+        if q:
+            j = pt.join(q)
+            j.mat = m
+            out.append(j)
+    return out
+
+
+def tidy(p):
+    """Weights per vertex: at most four, summing up to one."""
+    from .rig import limit
+    assert len(p.W) == len(p.V), p.mat
+    p.W = limit(p.W)
+    return p
+
+
+def assemble(sp, mesh, shape, rig, res=1024, maps=True):
+    """All parts with weights and texture coordinates, and the painted maps (unless maps is False)."""
+    Z = sp.zones()
+    boxes = getattr(sp, 'LID_BOXES', [(.055, .022), (.055, .018)])
+    half, left, ex, s = skin.build(shape, Z, rig, mesh, boxes, lambda V, W, g: sp.special(V, W, g, rig))
+    ps = [half, left]
+    for p in sp.solids():
+        b = sp.bone_of(p)
+        if isinstance(b, tuple):
+            p.W = sum(rig.one(k, len(p.V)) for k in b) / len(b)
+        else:
+            rigid(rig, p, b)
+        if p.tag.startswith('lid'):
+            pos, size = ex[0 if p.tag == 'lid_up' else 1]
+            p.uv = pos + np.clip(p.uv, .03, .97) * size
+        middle = np.abs(p.V[:, 0].min() + p.V[:, 0].max()) < 1e-4
+        ps += [p] if middle else [p, p.mirrored(rig.twin)]
+    for p in sp.WING.build(rig, sp.ATLAS):
+        ps += [p, p.mirrored(rig.twin)]
+    fit = tack.Fitter(shape, rig, [half, left], sp.ANCHOR)
+    tk = sp.tack(fit)
+    B = [p for p in ps if p.mat == 'body']
+    lo, hi = np.min([p.V.min(0) for p in B], 0), np.max([p.V.max(0) for p in B], 0)
+    mn = sp.mane(fit, rig)
+    for p in ps + tk + mn:
+        p.uv2 = skin.body_uv2(p.V, lo, hi)
+    groups = {'Mount_Body': ps, 'Mount_Mane': mn, 'Mount_Tack': tk}
+    if not maps:
+        return groups, {}
+    c = paint.Canvas(half.uv, half.F, half.V, half.N, res)
+    sp.paint_body(c, shape)
+    body_mask, ilm = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
+    # rim of the lids is dark
+    r = res
+    for k, (pos, size) in enumerate(ex):
+        x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
+        for flip in (False, True):
+            xs = slice(r - x1, r - x0) if flip else slice(x0, x1)
+            body_mask[y0:y1, xs] = getattr(sp, 'LIDS', ((0, 0, 0, 0), (0, 0, 0, 0)))[k]
+            ilm[y0:y1, xs] = (232, 128, 56, 0)
+            ilm[y0:y0 + int((y1 - y0) * .38), xs] = (130, 128, 56, 200)
+    maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'accent_mask': sp.paint_accents(), 'wing_mask': sp.paint_wings(), 'mane_detail': sp.paint_mane()}
+    return groups, maps
+
+
+def export(sp, out_dir, mask_dir, cache=None, clips=None, res=1024, maps=True, log=print):
+    shape, mesh = body_mesh(sp, cache, log=None)
+    rig = sp.skeleton()
+    groups, maps = assemble(sp, mesh, shape, rig, res, maps)
+    objects = [(k, k, [tidy(p) for p in by_material(v)]) for k, v in groups.items()]
+    glb.write(os.path.join(out_dir, sp.ID + '.glb'), rig, objects, clips or {})
+    for k, A in maps.items():
+        paint.write_png(os.path.join(mask_dir, '%s_%s.png' % (sp.ID, k)), A)
+    n = {o[0]: sum(len(p.F) for p in o[2]) for o in objects}
+    log(sp.ID, n, 'total', sum(n.values()))
+    return rig, objects, maps

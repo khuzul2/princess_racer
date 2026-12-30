@@ -2026,6 +2026,8 @@ func _apply_mount_materials() -> void:
 	var unicorn_mane_detail_tex: Texture2D = _get_cached_tex(UNICORN_MANE_DETAIL_TEX_PATH)
 	var kirin_mane_detail_tex: Texture2D = _get_cached_tex(KIRIN_MANE_DETAIL_TEX_PATH)
 	var equine_mane_detail_tex: Texture2D = _get_cached_tex(EQUINE_MANE_DETAIL_TEX_PATH)
+	# Flying mounts bring their own painted locks and neck feathers
+	var own_mane_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_mane_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
 	var iris_mask_tex: Texture2D = _get_cached_tex(IRIS_MASK_TEX_PATH)
 	var hair_flow_tex: Texture2D = _get_cached_tex(HAIR_FLOW_TEX_PATH)
@@ -2125,7 +2127,7 @@ func _apply_mount_materials() -> void:
 
 			if mat_name_l.contains("mane") or is_mane_mesh:
 				var is_draconic_frill: bool = id_l.contains("wyvern") or id_l.contains("dragon")
-				var is_closed_fm2_mane: bool = id_l in ["mount_lion", "mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"]
+				var is_closed_fm2_mane: bool = id_l in ["mount_lion", "mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"] or (own_mane_det != null and not is_draconic_frill)
 				var is_collar_surf: bool = is_collar_mesh or mat_name_l.contains("collar")
 				if is_mane_mesh and (not mi_name_l.contains("body")):
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2141,6 +2143,8 @@ func _apply_mount_materials() -> void:
 					sheen_val = 0.12
 				elif id_l == "mount_pony":
 					sheen_val = 0.14
+				elif own_mane_det != null:
+					sheen_val = 0.0 # the light is painted in
 				elif is_closed_fm2_mane:
 					sheen_val = 0.11
 				smat.set_shader_parameter("hair_sheen_intensity", sheen_val)
@@ -2151,7 +2155,9 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("use_seamfree_fur_detail", false)
 				var mane_det: Texture2D = null
 				if (not is_draconic_frill) and (not is_griffin_undercoat):
-					if id_l.contains("lion"):
+					if own_mane_det != null:
+						mane_det = own_mane_det
+					elif id_l.contains("lion"):
 						mane_det = lion_mane_detail_tex if lion_mane_detail_tex != null else equine_mane_detail_tex
 					elif id_l == "mount_pony":
 						mane_det = pony_mane_detail_tex if pony_mane_detail_tex != null else (fur_collar_detail_tex if is_collar_surf else equine_mane_detail_tex)
