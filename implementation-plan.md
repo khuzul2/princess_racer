@@ -27,7 +27,7 @@
 ---
 
 ## Claude Workstream: Graphics & Animation Steps
-Claude builds these steps next to the waves, with one `claude/...` branch and one pull request per step. The owner starts each step and decides when it merges. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
+Claude builds these steps next to the waves, with one `claude/...` branch and one pull request per step. The owner starts each step. The step numbers follow the owner's document "Princess Racer: closing the gap to AAA anime games".
 
 * **Antigravity does not build the steps in this table.** If a task needs one of them, tell the user.
 * **On a shared file, Antigravity goes first.** Antigravity may change any file below for its own tasks. Before each step, Claude checks for unpushed changes in the files it needs and waits for the push.
