@@ -440,7 +440,8 @@ LIGHT = {  # long soft streaks along the muscles
 
 HIP = (0.46, 1.6, (597, 392), (601, 386.6), (607, 388), (610.4, 396), (609.6, 405), (605.4, 411), (602.4, 404), (601.4, 396))  # hollow ahead of the hip, horse only
 BLAZE = ((-3, 262), (4, 264), (9, 275), (12.6, 286), (12.6, 297), (10, 309), (7.6, 321), (6, 333), (3.6, 343), (0, 347), (-3, 347))  # of the pony, front view of the head
-STAR = ((-3, 265), (4, 266), (9.4, 273), (9.8, 279), (7.6, 285), (4.2, 290), (1.8, 295), (1.0, 301), (0.6, 309), (-3, 310))
+STAR = ((-3, 271), (3, 272), (8.8, 279), (9.4, 282), (8.0, 286.5), (5.2, 291), (2.9, 295.5), (1.5, 300), (0, 304), (-3, 304))  # of the horse, below its diadem
+CHIN = ((337.6, 341), (336.7, 342.6), (334.3, 347.2), (331.7, 351.4), (327.5, 357.3), (323.3, 361.9), (319, 365.2), (314, 367), (318, 374), (332, 372), (342, 360), (343, 346))
 CREAM = (  # throat, breast below the medallion and belly of the kirin, side view
     ((380, 334), (392, 334), (404, 348), (411, 362), (416, 378), (419, 392), (417, 402), (400, 404), (384, 384), (376, 350)),
     ((400, 468), (409, 464), (417, 470), (427, 480), (437, 491), (440, 506), (396, 506), (398, 474)),
@@ -460,14 +461,14 @@ SCALES = (  # fields of drawn scales of the kirin, in pixels of its own sheet: t
 SCALED = (370, 283, 645, 531)  # the part of that sheet with scales
 
 
-def draw(kind):
-    """The three views of one kind of brush work: ink lines, shade or light."""
+def draw(kind, fine=1.0):
+    """The three views of one kind of brush work: ink lines, their width times `fine`, shade or light."""
     out = {}
     for view, box in (("side", SIDE), ("front", FRONT), ("back", BACK)):
         c = Canvas(*box)
         for item in {"ink": INK, "shade": SHADE, "light": LIGHT}[kind][view]:
             if kind == "ink":
-                c.line(item[0], item[1], *item[2:])
+                c.line(item[0] * fine, item[1], *item[2:])
             else:
                 c.area(item[0], item[1], *item[2:])
         out[view] = c
@@ -659,7 +660,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     inner = nrm[:, 0] < 0
 
     def views(kind):
-        c = draw(kind)
+        c = draw(kind, 0.75 if mount_id == "mount_horse" else 1.0)
         a = c["side"].at(sx, sy) * (smooth(0.44, 0.70, np.abs(nrm[:, 0])) if kind == "ink" else side) * np.where(inner & leg, 0.6, 1.0)
         seen = ahead * (sx < 480) * (1.0 if kind == "ink" else 1.0 - is_head)  # shade and light of the front view lie on neck and chest, behind the head
         return np.maximum(np.maximum(a, c["front"].at(np.abs(w), sy) * seen), c["back"].at(np.abs(w), sy) * behind * (sx > 560)) * skin
@@ -680,6 +681,9 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     lip.line(3.4, 1.0, *(t.head.lip(*q) for q in ((337.6, 340.0), (336.7, 341.6), (334.3, 346.2), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366))), blur=0.5)
     lips = lip.at(sx, sy) * is_head
     ink = np.maximum(ink, lips)
+    chin = Canvas(*SIDE)
+    chin.area({"mount_horse": 0.8, "mount_unicorn": 0.55}.get(mount_id, 0.0), 1.2, *(t.head.lip(*q) for q in CHIN))
+    shade = np.maximum(shade, chin.at(sx, sy) * is_head)  # the lower lip lies in the shade of the upper one
     # skin around the eye: a soft dark rim, the fold of the lid above it and the tear line toward the nose
     ex, ey = t.head.look["at"]
     rim = np.array(t.head.look["rim"]) + (ex, ey)
@@ -758,9 +762,11 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         trim = np.maximum(trim, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
         belly = 0.55 * smooth(470.0, 500.0, sy) * smooth(0.55, 0.15, nrm[:, 0]) * is_trunk
         star = Canvas(*FRONT)
-        star.area(1.0, 0.45, *STAR)
+        star.area(1.0, 1.3, *STAR)
+        star.line(3.4, 0.46, (0, 297), (0, 304), (0, 312), (0, 320), blur=0.5)
+        star.area(0.42, 0.8, (-3, 323), (2.8, 324), (1.5, 330), (0, 337), (-3, 337))
         inside = star.at(np.abs(w), sy) * is_head * smooth(0.0, 0.12, nrm[:, 1]) * (sx < 356)
-        socks = np.maximum(socks, inside)
+        socks = np.maximum(socks, np.where(inside > 0.02, cut - 0.034 + 0.068 * inside, 0.0))  # soft edges: half white where the picture is half full
         shade, ink = shade * (1 - 0.35 * inside), ink * (1 - inside * 0.6)
     elif mount_id == "mount_pony":
         muzzle = 0.95 * smooth(-8.0, 13.0, snout) * is_head
@@ -833,6 +839,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         ao = np.minimum(ao, 1.0 - 0.44 * lower)
     ao = np.minimum(ao, 1.0 - leg * smooth(588.0, 604.0, sy) * np.maximum(0.80 * ink, 0.95 * shade))  # on the pale stockings the drawing alone would be too faint
     ao = np.where(np.isin(region, ("mouth", "pit")), 0.2, np.where(region == "ear_in", np.minimum(ao, 0.62), ao))
+    if mount_id == "mount_horse":  # nostrils and mouth line are drawn in black: 0 in the red channel, see `drawn_black` in anime_toon_uber.gdshader
+        ao = np.minimum(ao, 1.0 - np.maximum.reduce([smooth(0.25, 0.75, nostril), smooth(0.62, 0.92, lips), np.isin(region, ("mouth", "pit"))]))
 
     klass = np.where((muzzle > 0.5) & (mount_id != "mount_unicorn"), 25 / 255, 56 / 255)  # on white the change of class shows as an edge
     lines = np.clip(np.maximum(ink, 0.0), 0, 1)

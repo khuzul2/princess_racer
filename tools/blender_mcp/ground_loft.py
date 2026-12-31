@@ -298,9 +298,8 @@ class Head(Loft):
     def nostril(self, grid, side):
         """Replace the four quads around one grid point by a raised rim and a deep, comma-shaped hole that looks forward and out."""
         i, k = NOSTRIL
-        g = [grid[j][side] for j in (i - 1, i, i + 1)]
-        c = g[1][k]
-        rim = [g[0][k - 1], g[1][k - 1], g[2][k - 1], g[2][k], g[2][k + 1], g[1][k + 1], g[0][k + 1], g[0][k]]
+        around = ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0))
+        c, rim = grid[i][side][k], [grid[i + a][side][k + b] for a, b in around]
         patch = set(rim) | {c}
         self.faces = [f for f in self.faces if not patch.issuperset(f)]
         sgn = 1.0 if side == 0 else -1.0
@@ -317,9 +316,15 @@ class Head(Loft):
         up, back = up * math.cos(turn) + back * math.sin(turn), back * math.cos(turn) - up * math.sin(turn)
         u = PX * self.s
         self.nose = (centre, up, back, out, u)
-        edge = []
-        for j in range(len(rim)):  # round below, narrow at the upper end
-            a, r = j * math.pi / 4, (1.0, 0.92, 1.0, 1.04, 1.0, 1.06, 1.0, 0.92)[j]
+        place = lambda q: (float((q * mirror - centre) @ up) / (5.7 * u), -float((q * mirror - centre) @ back) / (3.4 * u))
+        edge, eighth = [], math.pi / 4
+        for j, (v, (di, dk)) in enumerate(zip(rim, around)):
+            q, way = self.co[v], self.co[grid[i + 2 * di][side][k + 2 * dk]] - self.co[v]
+            self.co[v] = q + way * next((x for x in np.linspace(0.0, 0.8, 41) if math.hypot(*place(q + way * x)) >= 1.45), 0.8)  # clear of the hole
+            y, x = place(self.co[v])[::-1]
+            a = math.atan2(y, x)
+            a = 0.5 * (a + 2 * math.pi * round((j * eighth - a) / (2 * math.pi)) + j * eighth)  # between an even oval and the points of the skin, or its faces turn over
+            r = float(np.interp(a / eighth, range(-1, 10), (0.92, 1.0, 0.92, 1.0, 1.04, 1.0, 1.06, 1.0, 0.92, 1.0, 0.92)))  # round below, narrow at the upper end
             edge.append((centre + (up * 5.7 * r * math.cos(a) - back * 3.4 * r * math.sin(a)) * u + out * 0.0038 * self.s) * mirror)
         edge = self.put(edge, "nostril")
         inward = (out + back * 0.25) * mirror

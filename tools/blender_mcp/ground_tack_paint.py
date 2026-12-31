@@ -524,7 +524,7 @@ STYLES = {
         dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER}, tones={"rim": 0.92}, rosette="leather", keeper="leather"),
     "mount_horse": dict(
         diamond=0.064, pommel=((509.0, 343.0), (512.0, 349.0), (507.8, 354.5), (503.6, 359.0), (501.3, 364.0), (500.6, 372.0)),
-        dyes={"bit": "#9c8b82", "stud": SILVER, "stirrup": "#c0a57c"}, tones={**{n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}, **GILT}),
+        dyes={"bit": "#bfb7b3", "stud": SILVER, "stirrup": "#c0a57c"}, tones={**{n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}, **GILT}),
     "mount_unicorn": dict(
         diamond=0.074, thread=0.56, pommel=HORNED_POMMEL,
         dyes={"stirrup": SILVER, "bit": "#aba3b0", "stud": SILVER, "crown": "plain", "throat": "plain", "cheek": "plain"}, tones=GILT),

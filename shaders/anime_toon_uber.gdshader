@@ -1526,6 +1526,7 @@ void light() {
 	float ilm_matclass = ilm.b;
 	float ilm_ink = ilm.a;
 	float deep_shade = painted_shade * (1.0 - smoothstep(0.20, 0.75, ilm_ao));
+	float drawn_black = painted_shade * (1.0 - smoothstep(0.02, 0.10, ilm.r)); // 0 in the picture's red: drawn in black, such as nostrils
 	float rim_open = 1.0 - deep_shade;
 
 	if (is_hair && use_seamfree_fur_detail) {
@@ -1984,7 +1985,7 @@ void light() {
 				vec3 wc_ink = compute_anime_chromatic_shadow(ALBEDO, shadow_color.rgb, is_skin_px, 0.26, 0.42);
 				final_c = mix(final_c, wc_ink, clamp(ilm_ink * 0.48, 0.0, 0.48));
 			}
-			final_c *= mix(vec3(1.0), vec3(0.56, 0.55, 0.60), deep_shade);
+			final_c *= mix(vec3(1.0), vec3(0.56, 0.55, 0.60), deep_shade) * (1.0 - 0.62 * drawn_black);
 		}
 
 		// Porcelain Subsurface Skin Terminator Band + Backlit Couture Chiffon/Petticoat Hem Translucency!
@@ -2034,6 +2035,7 @@ void light() {
 				// Broad directional satin muscle-groom highlight + velvety golden silhouette peach-fuzz scatter (V4 Pillar 4!)
 				float aniso_band = smoothstep(0.50, 0.88, ndh_f) * (0.65 + 0.35 * sin(v_uv.x * 18.0 + NORMAL.y * 4.0));
 				float coat_luma_f = dot(ALBEDO, vec3(0.299, 0.587, 0.114));
+				white_damp *= 1.0 - drawn_black;
 				float coat_sheen = (pow(max(0.0001, ndh_f), 8.0) * 0.28 + aniso_band * 0.12) * lit_factor * white_damp;
 				float fur_fuzz = pow(max(0.0001, 1.0 - ndv_f), 3.1) * (0.28 + 0.72 * lit_factor) * 0.24 * white_damp;
 				vec3 coat_rim_tint = backlight_rim_color.rgb * mix(ALBEDO * 2.10 + vec3(0.055, 0.030, 0.014), vec3(1.0), smoothstep(0.22, 0.72, coat_luma_f));

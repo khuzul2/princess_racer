@@ -4472,7 +4472,7 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.rising_trot = true
 		_rider_seated_mod.trot_absorb = 1.33
 		_rider_seated_mod.trot_fold_deg = 3.5
-		_rider_seated_mod.rear_fold_deg = 14.0
+		_rider_seated_mod.rear_fold_deg = 6.0
 		_rider_seated_mod.rear_forward_m = 0.050
 		_rider_seated_mod.rise_scale = 0.60
 		_rider_seated_mod.jump_forward_m = -0.060
@@ -4868,7 +4868,7 @@ func _rein_tint() -> Color:
 	"""Leather reins to the bridles that were drawn after the approved sheets, gold ones for the others."""
 	match String(_mount_data.id) if _mount_data != null else "":
 		"mount_horse":
-			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color).darkened(0.12)
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.754, 0.812, 0.880)
 		"mount_pony":
 			return (_current_config.get("tack_primary", Color(0.90, 0.72, 0.66)) as Color).darkened(0.18)
 		"mount_unicorn":

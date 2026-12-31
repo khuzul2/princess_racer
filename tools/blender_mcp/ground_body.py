@@ -163,7 +163,7 @@ def add_template(shape, t, paper):
     right, left, shape.twins = halves(t.co, paper.faces, skin, t.tag, paper.pixel(np.array(paper.co)))
     for pair in shape.twins:  # no drawn outline around eyeballs and nostrils
         for i in pair:
-            shape.alpha[i] = [0.0 if shape.part[v] in ("lid", "fold", "pit") else 0.85 for v in shape.faces[i]]
+            shape.alpha[i] = [0.0 if shape.part[v] in ("lid", "fold", "pit", "nostril") else 0.85 for v in shape.faces[i]]
     feet = {}
     for (side, lf), (_, pf) in zip(t.hooves, paper.hooves):
         r, l, pairs = halves(lf.co, pf.faces, horn)
