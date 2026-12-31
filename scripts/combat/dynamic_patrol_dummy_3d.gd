@@ -43,13 +43,16 @@ func receive_weapon_strike(
 	push_dir_ws: Vector3,
 	damage: float,
 	impact_speed_mps: float,
-	weapon_label: String
+	weapon_label: String,
+	with_puff: bool = true
 ) -> void:
 	_stagger_pause_sec = clampf(0.45 + damage * 0.008, 0.45, 1.05)
-	super.receive_weapon_strike(hit_pos_ws, push_dir_ws, damage, impact_speed_mps, weapon_label)
+	super.receive_weapon_strike(hit_pos_ws, push_dir_ws, damage, impact_speed_mps, weapon_label, with_puff)
 
 
 func _physics_process(delta: float) -> void:
+	if knockout != null and knockout.holds_walk():
+		return
 	if _stagger_pause_sec > 0.0:
 		_stagger_pause_sec = maxf(0.0, _stagger_pause_sec - delta)
 		_velocity_ws = _velocity_ws.lerp(Vector3.ZERO, minf(1.0, delta * 10.0))

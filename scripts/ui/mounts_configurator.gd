@@ -347,18 +347,42 @@ var _toast_timer: float = 0.0
 
 
 func _ready() -> void:
+	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
+	if loader != null:
+		loader.begin_scene_build(self)
+		loader.set_stage("Preparing royal stables...", 0.25, 0.36)
 	_load_fonts()
 	_setup_environment()
 	_load_profiles()
+	if loader != null:
+		loader.set_stage("Preparing steed stage...", 0.36, 0.50)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_spawn_mount_character()
+	if loader != null:
+		loader.set_stage("Setting atmosphere backdrop...", 0.50, 0.60)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_setup_atmosphere_stage()
+	if loader != null:
+		loader.set_stage("Building stables interface...", 0.60, 0.72)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_build_shell_ui()
+	if loader != null:
+		loader.set_stage("Summoning companion mount...", 0.72, 0.88)
+		if loader.should_yield():
+			await loader.yield_frame()
 
 	var initial_id: StringName = &"mount_horse"
 	if _mounts_profile != null and _mounts_profile.get("equipped_ground_mount_id") != null:
 		initial_id = _mounts_profile.get("equipped_ground_mount_id") as StringName
 	_active_domain = 0
 	select_mount_by_id(initial_id)
+	if loader != null:
+		loader.set_stage("Framing stables camera...", 0.88, 0.96)
+		if loader.should_yield():
+			await loader.yield_frame()
 
 	var initial_atmo: String = "royal_rose_garden"
 	var sm: Node = get_node_or_null("/root/SaveManager")
@@ -374,6 +398,8 @@ func _ready() -> void:
 	_mark_dirty(false)
 	_refresh_undo_button()
 	_ui_ready = true
+	if loader != null:
+		loader.finish_scene_build()
 	if OS.get_cmdline_user_args().has("--quit"):
 		call_deferred("_on_quit_cli")
 
@@ -454,6 +480,8 @@ static func _colors_close(a: Color, b: Color, eps: float = 0.032) -> bool:
 
 
 func _process(delta: float) -> void:
+	if not _ui_ready:
+		return
 	if delta > 0.0005:
 		_smoothed_fps = lerpf(_smoothed_fps, clampf(1.0 / delta, 1.0, 240.0), 0.18)
 	if _fps_label != null and _show_fps_badge:
@@ -544,6 +572,8 @@ func _close_popovers() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _ui_ready:
+		return
 	if _unsaved_modal != null and _unsaved_modal.visible:
 		if event.is_action_pressed("ui_cancel"):
 			_unsaved_modal.visible = false
@@ -799,7 +829,7 @@ func _request_leave_to(scene_path: String) -> void:
 		_pending_leave_scene = scene_path
 		_unsaved_modal.visible = true
 		return
-	get_tree().change_scene_to_file(scene_path)
+	RoyalLoadingScreen.change_to(get_tree(), scene_path)
 
 
 func _on_back_requested() -> void:
@@ -1276,11 +1306,11 @@ func _build_shell_ui() -> void:
 	var on_confirm_save: Callable = func() -> void:
 		_on_save_pressed()
 		if not _pending_leave_scene.is_empty():
-			get_tree().change_scene_to_file(_pending_leave_scene)
+			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
 		if not _pending_leave_scene.is_empty():
-			get_tree().change_scene_to_file(_pending_leave_scene)
+			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
 		_root_control,
 		_font_serif,
@@ -1539,6 +1569,8 @@ func _clear_content() -> void:
 
 
 func _populate_active_content() -> void:
+	if not is_inside_tree():
+		return
 	_clear_content()
 	if _active_tab == 0:
 		match _mount_sec:
@@ -1785,7 +1817,7 @@ func _build_mount_coat_and_wings() -> void:
 		cpb.popup_closed.connect(func() -> void:
 			_populate_active_content()
 			_sync_ui_from_config()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -2212,7 +2244,7 @@ func _build_accessories_tab() -> void:
 		cpb.popup_closed.connect(func() -> void:
 			_populate_active_content()
 			_sync_ui_from_config()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return

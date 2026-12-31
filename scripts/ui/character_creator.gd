@@ -492,6 +492,7 @@ var _atmo_shade_dots_row: HBoxContainer = null
 var _sliders: Dictionary = {}
 var _slider_labels: Dictionary = {}
 var _pickers: Dictionary = {}
+var _hold_content_rebuild: bool = false
 var _picker_core_styles: Dictionary = {}
 var _card_overlays: Dictionary = {}
 var _lash_style_btns: Array[Button] = []
@@ -571,6 +572,10 @@ var _paperdoll_tile_tex_rects: Dictionary = {}
 
 
 func _ready() -> void:
+	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
+	if loader != null:
+		loader.begin_scene_build(self)
+		loader.set_stage("Preparing studio lighting...", 0.25, 0.35)
 	_load_fonts()
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_method("apply_anime_environment"):
@@ -601,10 +606,30 @@ func _ready() -> void:
 	else:
 		profile = PrincessProfile.new()
 
+	if loader != null:
+		loader.set_stage("Summoning Royal Princess...", 0.35, 0.55)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_spawn_princess()
+	if loader != null:
+		loader.set_stage("Setting atmosphere stage...", 0.55, 0.65)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_setup_atmosphere_stage()
+	if loader != null:
+		loader.set_stage("Building atelier interface...", 0.65, 0.78)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_build_shell_ui()
+	if loader != null:
+		loader.set_stage("Applying wardrobe & persona...", 0.78, 0.90)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_apply_profile_to_princess(true)
+	if loader != null:
+		loader.set_stage("Framing studio camera...", 0.90, 0.96)
+		if loader.should_yield():
+			await loader.yield_frame()
 
 	var initial_atmo: String = "royal_rose_garden"
 	if sm != null:
@@ -620,6 +645,8 @@ func _ready() -> void:
 	_undo_stack.clear()
 	_mark_dirty(false)
 	_ui_ready = true
+	if loader != null:
+		loader.finish_scene_build()
 	if OS.get_cmdline_user_args().has("--quit"):
 		call_deferred("_on_quit_cli")
 
@@ -785,6 +812,8 @@ static func _colors_close(a: Color, b: Color, eps: float = 0.032) -> bool:
 
 
 func _process(delta: float) -> void:
+	if not _ui_ready:
+		return
 	if delta > 0.0005:
 		_smoothed_fps = lerpf(_smoothed_fps, clampf(1.0 / delta, 1.0, 240.0), 0.18)
 	if _fps_label != null and _show_fps_badge:
@@ -874,6 +903,8 @@ func _close_popovers() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _ui_ready:
+		return
 	if _unsaved_modal != null and _unsaved_modal.visible:
 		if event.is_action_pressed("ui_cancel"):
 			_unsaved_modal.visible = false
@@ -1029,7 +1060,7 @@ func set_camera_preset(preset: String) -> void:
 		"hands":
 			_active_cam_preset = "upper"
 			_focus_y_target = lerpf(y_min, y_max, 0.50)
-			_cam_dist_target = 1.45
+			_cam_dist_target = 2.25
 			_cam_pitch_target = 6.0
 		"footwear":
 			_active_cam_preset = "full"
@@ -1148,7 +1179,7 @@ func _request_leave_to(scene_path: String) -> void:
 		_pending_leave_scene = scene_path
 		_unsaved_modal.visible = true
 		return
-	get_tree().change_scene_to_file(scene_path)
+	RoyalLoadingScreen.change_to(get_tree(), scene_path)
 
 
 func _on_back_requested() -> void:
@@ -1574,11 +1605,11 @@ func _build_shell_ui() -> void:
 	var on_confirm_save: Callable = func() -> void:
 		_on_save_pressed()
 		if not _pending_leave_scene.is_empty():
-			get_tree().change_scene_to_file(_pending_leave_scene)
+			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
 		if not _pending_leave_scene.is_empty():
-			get_tree().change_scene_to_file(_pending_leave_scene)
+			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
 		_root_control,
 		_font_serif,
@@ -2963,6 +2994,8 @@ func _clear_active_containers() -> void:
 
 
 func _populate_active_content() -> void:
+	if _hold_content_rebuild or not is_inside_tree():
+		return
 	_clear_active_containers()
 	if _main_mode == 0:
 		_sync_restyle_paintbox_visibility()
@@ -3515,7 +3548,7 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 		cpb.popup_closed.connect(func() -> void:
 			_request_live_card_bake(equipped_gdata)
 			_populate_active_content()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -3605,7 +3638,7 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 	wheel_picker.popup_closed.connect(func() -> void:
 		_request_live_card_bake(equipped_gdata)
 		_populate_active_content()
-	)
+	, CONNECT_DEFERRED)
 	dot_flow.add_child(cust_info["wrap"] as Control)
 	_pickers["wpal_active_wheel"] = wheel_picker
 
@@ -3898,7 +3931,7 @@ func _populate_jewelry_restyle_box(
 		cpb.popup_closed.connect(func() -> void:
 			_request_live_card_bake(equipped_gdata)
 			_populate_active_content()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -3994,7 +4027,7 @@ func _populate_jewelry_restyle_box(
 	jwheel_picker.popup_closed.connect(func() -> void:
 		_request_live_card_bake(equipped_gdata)
 		_populate_active_content()
-	)
+	, CONNECT_DEFERRED)
 	dot_flow.add_child(cust_jinfo["wrap"] as Control)
 	_pickers["wpal_active_wheel"] = jwheel_picker
 
@@ -5937,7 +5970,16 @@ func _add_flat_palette_row(parent: VBoxContainer, colors: Array[Color], active_c
 				_push_undo_snapshot()
 				on_pick.call(cap_c)
 		))
-	_add_flow_custom_dot(hb, picker_key, "Custom Color", active_col, on_pick)
+	# A rebuild frees the picker and shuts its popup, so it waits until the popup closes.
+	_add_flow_custom_dot(hb, picker_key, "Custom Color", active_col, func(c: Color) -> void:
+		_hold_content_rebuild = true
+		on_pick.call(c)
+		_hold_content_rebuild = false
+	)
+	(_pickers[picker_key] as ColorPickerButton).popup_closed.connect(func() -> void:
+		_populate_active_content()
+		_sync_ui_from_profile()
+	, CONNECT_DEFERRED)
 
 
 func _add_flow_custom_dot(parent: Container, key: String, tip: String, initial_col: Color, on_change: Callable) -> void:

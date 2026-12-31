@@ -12,6 +12,7 @@ const BROW_STENCIL_SHADER_PATH: String = "res://shaders/anime_eye_brow_stencil.g
 const CLOTH_TRANSLUCENT_SHADER_PATH: String = "res://shaders/anime_cloth_translucent.gdshader"
 const COUTURE_TEX_DIR: String = "res://assets/characters/garments/textures"
 const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/socket_transforms.json"
+const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -1575,7 +1576,6 @@ func _load_socket_transforms() -> void:
 		"neck_pendant": {"pos": [0.0, 0.073, 0.017], "rot_deg": [0.0, 0.0, 0.0]},
 		"weapon_grip_r": {"pos": [0.0, 0.065, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
 		"weapon_grip_l": {"pos": [0.0, 0.065, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
-		"quiver_hip_r": {"pos": [-0.175, 0.02, 0.14], "rot_deg": [-30.0, 14.0, 0.0]},
 		"back_holster": {"pos": [0.0, 0.045, 0.14], "rot_deg": [-8.0, 0.0, 26.0]},
 	}
 	if FileAccess.file_exists(SOCKET_TRANSFORMS_JSON):
@@ -3423,7 +3423,6 @@ func equip_training_weapon(weapon_id: StringName) -> bool:
 		var q_node: Node3D = _instantiate_styled_weapon_glb(wdata.companion_quiver_path, wdata.companion_quiver_palette, 0.08)
 		if q_att != null and q_node != null:
 			q_node.name = "EquippedPracticeQuiver"
-			q_node.transform = _get_socket_transform(q_sk)
 			q_att.add_child(q_node)
 			_equipped_quiver_node = q_node
 			var ac_q: PrincessAnimationController = get_animation_controller()
@@ -3487,15 +3486,9 @@ func _has_equipped_outer_coat() -> bool:
 func set_quiver_mounted_posture(mounted: bool) -> void:
 	if _equipped_quiver_node == null or not is_instance_valid(_equipped_quiver_node):
 		return
-	var q_sk: String = String(_equipped_weapon_data.companion_quiver_socket_id) if _equipped_weapon_data != null else "quiver_hip_r"
-	var base_xf: Transform3D = _get_socket_transform(q_sk)
-	var coat_pad: Vector3 = Vector3(0.026, 0.016, 0.088) if _has_equipped_outer_coat() else Vector3.ZERO
-	if mounted:
-		# Cavalry saddle-skirt quiver angle: sweep fletchings -48 deg aft/downward behind hip (+25 cm clear of drawing elbow, chin & velvet capes!)
-		var cav_rot: Basis = Basis(Vector3.RIGHT, deg_to_rad(-48.0)) * Basis(Vector3.FORWARD, deg_to_rad(-16.0))
-		_equipped_quiver_node.transform = Transform3D(base_xf.basis * cav_rot, base_xf.origin + Vector3(0.038, -0.052, 0.068) + coat_pad)
-	else:
-		_equipped_quiver_node.transform = Transform3D(base_xf.basis, base_xf.origin + coat_pad)
+	var wdb: Node = get_node_or_null("/root/WardrobeDB")
+	var skirt: GarmentData = wdb.call("get_garment", _equipped_wardrobe_ids.get("BOTTOM", &"")) as GarmentData if wdb != null else null
+	_equipped_quiver_node.transform = QuiverOnHip.place(mounted, skirt.skirt_shell_radii if skirt != null else Vector4.ZERO, current_profile)
 
 
 func set_bow_draw_to_world_target(draw_target_ws: Vector3, show_nocked_arrow: bool = true) -> void:

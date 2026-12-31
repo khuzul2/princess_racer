@@ -6,6 +6,14 @@
 
 All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 passed. The two failures belong to Milestone 3.
 
+**Loading screens (2026-12-31):** every screen change and the start show one loading screen with a progress bar (`scripts/ui/royal_loading_screen.gd`). The Proving Grounds build runs over many frames behind it. Time it with `tools/perf_loading_transitions.gd`, windowed.
+
+**Mounting lag (2026-12-31):** pressing E froze the game twice for about 1.4 s. The mounted cloth now settles on the GPU (`warm_start_mounted_drape`); worst frame 30-41 ms. The headless checks still run the CPU path, so judge the mounted drape in a windowed run.
+
+**Charged power moves (2026-12-31, approved by the owner):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it.
+
+**Wardrobe fixes (2026-12-31):** custom colour pickers no longer crash the wardrobe or Royal Stables, makeup pickers stay open, 13 blank outfit cards are redrawn, and the gloves and wrists view shows the hands. Checked by `tools/headless_wardrobe_ui_verify.gd`. Open: dresses that replace top and skirt (another conversation).
+
 | Area / Milestone | Status | Verified Checks & Current Notes |
 | :--- | :---: | :--- |
 | **Milestone 0** — Base Princess Rig & 12 Canonical UV Masks | `[x]` | `headless_uv_mask_audit.gd` **`EXIT 0`** (`12/12` masks). `headless_fit_test.gd` passes base rig (`99/99` bones, `42/42` morphs, `6/6` sockets, frozen SHA-256 `C310044C...`, `0` cranium violations), shoes, twin-braid symmetry, wooden armory, and equestrian suspension — *the script exits `1` on `Gate P6d` (wing `7 mm` too close) and `Gate P6f` (lance crosses a wing), both on `mount_pegasus.glb` and part of Milestone 3*. |
@@ -38,7 +46,7 @@ Claude directs the whole project (see `CLAUDE.md`). Each step is built on its ow
 | Step | What changes | Main files | Waits for | Status |
 | :---: | :--- | :--- | :--- | :---: |
 | 1 | **Living face:** blinking, eyes that lead into a turn, a smile after a win, a wince on a hit | new script in `scripts/character/`, hook in `scripts/character/princess_character.gd` | - | `[ ]` |
-| 2 | **Hits with force:** the hit freeze that is already set takes effect, sparks where the blow lands, a trail that follows the blade | `scripts/combat/princess_combat_controller.gd`, `scripts/combat/training_dummy_target_3d.gd`, new trail script in `scripts/combat/` | - | `[ ]` |
+| 2 | **Hits with force:** she steps in, leaps or draws back, so that the weapon touches its target. A short freeze, sparks where the blow lands, a trail that follows the blade, a target that swings away and a small push of the camera. A sweep and a full circle with the lance. In the saddle the blow lands when the target is beside her | `scripts/combat/` (new: `melee_feedback_3d.gd`, `melee_impact_vfx_3d.gd`, `weapon_trail_3d.gd`), new in `scripts/character/`: `lance_attack_pose.gd`, `combat_footwork_pose.gd`; four new shaders; check `headless_hit_feedback_verify` | - | `[x]` |
 | 3 | **Camera that feels speed:** a pulse with the stride, lean in bends, speed lines and blurred edges on a boost, a slider for each | `scripts/racing/racer_chase_camera_3d.gd`, `scripts/ui/royal_settings_panel.gd`, `scripts/autoloads/save_manager.gd`, new overlay shader in `shaders/` | - | `[ ]` |
 | 4 | **Rider who looks ahead:** her head turns into the bend or towards a rival (keeping it level belongs to the new gallops) | `RiderSeatedModifier3D` in `scripts/racing/mount_character.gd` | new gallops of the ground mounts | `[ ]` |
 | 5 | **Dust at every hoof strike:** dust, grass and splashes where each hoof lands, longer trails in a drift | `scripts/racing/racer_entity.gd`, new effect script in `scripts/racing/` | - | `[ ]` |
@@ -54,6 +62,8 @@ Claude directs the whole project (see `CLAUDE.md`). Each step is built on its ow
 | 18 | **Effects in one drawn style:** boosts, magic, splashes, petals and impact stars from one set | new sprite set in `assets/`, `scripts/racing/racer_entity.gd`, `scripts/combat/princess_combat_controller.gd` | - | `[ ]` |
 
 Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part of the ground mounts under Milestone 3; the others wait until the owner asks for them. Steps 19, 20, 22 and 23 are not assigned yet.
+
+Fixed between the steps: the quiver lies on her right hip, on foot and in the saddle, and no longer floats behind her back (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`).
 
 ---
 
