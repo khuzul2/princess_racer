@@ -192,7 +192,7 @@ def rebuild(arm, obj, mount_id, masks=None):
     uv, zones = ground_coat.layout(paper)
     ground_coat.skin_uv(shape, uv)  # before any face is dropped: `twins` counts faces
     if mount_id == "mount_kirin":
-        new_antlers(shape, t.head)
+        new_antlers(shape, t)
     if mount_id == "mount_unicorn":
         move_horn(shape, t.head)
     new_eyes(shape, arm, t)
@@ -338,24 +338,22 @@ def new_eyes(shape, arm, t):
 # Antlers, horn, eyes and pattern coordinates
 # --------------------------------------------------------------------------------------------------
 
-ANTLER = (  # beam and tines of the right antler: sheet pixels (side view) with the distance from the middle, then the radius
-    (((358, 283, 17), (359, 272, 20.5), (365, 262.5, 25), (377, 255.5, 33), (391, 248.5, 41), (404, 238, 47), (411.5, 225, 48.5), (412.5, 212, 45), (408.5, 201, 41)),
-     (6.2, 5.2, 4.7, 4.3, 3.9, 3.5, 2.8, 1.9, 0.0), 6),
-    (((361, 266, 23.5), (357.5, 256, 22.5), (357, 247, 22), (360.5, 237, 24)), (3.6, 2.9, 2.1, 0.0), 5),
-    (((389, 249.5, 40), (389, 239, 39), (387, 229, 36), (389.5, 218, 33)), (3.4, 2.8, 2.0, 0.0), 5),
+ANTLER = (  # beam and tines of one antler: pixels of the kirin's sheet (side view) with the distance from the middle, then the radius
+    (((356.5, 302, 13.5), (358.5, 286, 18.2), (362.5, 272, 21.5), (371, 264.5, 27), (381, 259, 34), (391, 254.5, 39.5), (401, 249.5, 43.5), (409, 242.5, 46), (414.8, 232.5, 47), (417.6, 220, 47.2),
+      (417.5, 210.5, 45), (416.2, 203, 42.4)), (6.8, 6.2, 5.8, 5.2, 4.8, 4.9, 4.9, 4.5, 3.8, 2.9, 2.0, 0.0), 6),
+    (((363.5, 273, 21), (360.8, 260, 22.6), (361.6, 251, 22.2), (364.6, 244, 21.3), (365.9, 241.8, 21)), (5.4, 4.2, 2.9, 1.5, 0.0), 5),
+    (((393.5, 254, 41), (395.3, 242, 37.8), (396, 232, 35.6), (394.8, 224.6, 33.9), (394.3, 222.4, 33.4)), (4.5, 3.8, 2.8, 1.5, 0.0), 5),
 )
 
 
-def new_antlers(shape, head):
-    """Slender antlers that sweep back, with two tines each. They replace the old antlers and nose strokes."""
+def new_antlers(shape, t):
+    """Antlers that sweep back and up, with two tines each. They replace the old antlers and nose strokes."""
     horn = shape.index("mat_mount_accents")
     shape.drop([i for i in shape.of("mat_mount_accents") if min(shape.co[v][2] for v in shape.faces[i]) > 0.5])
-    k = PX * head.s
     for sgn in (1, -1):
         lf = Loft()
         for points, radii, sides in ANTLER:
-            foot = head.p(358, 283, 17)
-            lf.tube([foot + k * np.array([w - 17, 358 - x, 283 - y]) for x, y, w in points], [r * k for r in radii], sides)
+            lf.tube([t.at(*q) for q in points], [r * t.k for r in radii], sides)
         at = len(shape.co)
         shape.co += [q * (sgn, 1, 1) for q in lf.co]
         shape.w += [{"Head": 1.0}] * len(lf.co)

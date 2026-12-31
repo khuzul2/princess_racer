@@ -6,6 +6,7 @@ a hand-drawn strand texture, soft volume normals, outline thickness and spring-c
 
 Coordinates are Blender's: +Y forward, +Z up, the mount's right side is +X.
 """
+import copy
 import math
 import os
 
@@ -62,6 +63,20 @@ def curve(points, ts):
     return np.stack([np.interp(want, s, d[:, c]) for c in range(3)], axis=1)
 
 
+def rows_along(points, count, bends=0.55):
+    """`count` arc-length fractions of a line from root to tip. The share `bends` of them goes where the line turns."""
+    t = np.linspace(0.0, 1.0, 161)
+    c = curve(points, t)
+    d = np.diff(c, axis=0)
+    d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
+    turn = np.arccos(np.clip((d[1:] * d[:-1]).sum(1), -1.0, 1.0))
+    turn = np.convolve(np.concatenate([[0.0], turn, [0.0]]), np.ones(9) / 9.0, mode="same")
+    cum = np.concatenate([[0.0], np.cumsum(0.5 * (turn[1:] + turn[:-1]))])
+    mix = (1.0 - bends) * t[:-1] + bends * np.interp(t[:-1], np.linspace(0, 1, len(cum)), cum) / max(1e-6, cum[-1])
+    mix = np.append(mix, 1.0)
+    return np.interp(np.linspace(0.0, 1.0, count), mix, t)
+
+
 class RestSurface:
     """Ray and distance queries on the resting body, without ears, hooves, horn and antlers."""
 
@@ -84,11 +99,45 @@ class RestSurface:
                     accents.append(t)
         verts = [Vector(c) for c in self.co]
         self.skin = BVHTree.FromPolygons(verts, skin)
+        more, caps = self._caps(skin)
+        self.smooth_skin = BVHTree.FromPolygons(verts + more, [t for t in skin if not self._covered(verts, t)] + caps)
         self.whole = BVHTree.FromPolygons(verts, [t for t in everything if t not in set(accents)])
         self.everything = BVHTree.FromPolygons(verts, everything)
         self.accents = BVHTree.FromPolygons(verts, accents) if accents else None
         self.bone = {b.name: np.array(b.head_local[:]) for b in arm.data.bones}
         self.tail = {b.name: np.array(b.tail_local[:]) for b in arm.data.bones}
+
+    def _covered(self, verts, t):
+        """True for a triangle that faces other skin close by, as under the rear edge of the jaw."""
+        a, b, c = (verts[i] for i in t)
+        n = (b - a).cross(c - a)
+        return n.length > 1e-12 and self.skin.ray_cast((a + b + c) / 3 + n.normalized() * 1e-4, n, 0.03)[0] is not None
+
+    def _caps(self, skin):
+        """Lids for the holes that the ears leave in the skin, or the inside could not be told from the outside there."""
+        key = [tuple(k) for k in np.round(self.co / 1e-4).astype(int)]
+        edges = {}
+        for t in skin:
+            for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+                edges.setdefault(frozenset((key[a], key[b])), []).append((a, b))
+        rim = [e[0] for e in edges.values() if len(e) == 1]
+        group = {}
+
+        def root(k):
+            while group.setdefault(k, k) != k:
+                k = group[k]
+            return k
+
+        for a, b in rim:
+            group[root(key[a])] = root(key[b])
+        loops = {}
+        for a, b in rim:
+            loops.setdefault(root(key[a]), []).append((a, b))
+        more, caps = [], []
+        for loop in loops.values():
+            caps += [(b, a, len(self.co) + len(more)) for a, b in loop]
+            more.append(Vector(np.mean([self.co[a] for a, _ in loop], axis=0)))
+        return more, caps
 
     def _ray(self, origin, direction, tree=None):
         hit = (tree or self.skin).ray_cast(Vector(origin), Vector(direction))
@@ -108,10 +157,21 @@ class RestSurface:
         h = self._ray((x, 4.0, z), (0, -1, 0))
         return None if h is None else float(h[1])
 
-    def depth(self, p):
+    def depth(self, p, tree=None):
         """Signed distance to the skin, negative inside."""
-        co, nrm, _, _ = self.whole.find_nearest(Vector(p))
-        return float((Vector(p) - co).dot(nrm))
+        p, tree = Vector(p), tree or self.whole
+        co, nrm, _, d = tree.find_nearest(p)
+        if d < 1e-6:
+            return 0.0
+        for _, other, _, e in tree.find_nearest_range(p, d + 1e-5):  # on an edge the faces on both sides decide together
+            nrm = nrm + other
+        return math.copysign(d, (p - co).dot(nrm))
+
+    def earless(self):
+        """The same surface for locks on neck and forehead: the skin that can be seen, without the ears."""
+        bare = copy.copy(self)
+        bare.whole = bare.skin = self.smooth_skin
+        return bare
 
     def accent_gap(self, p):
         return 9.0 if self.accents is None else float(self.accents.find_nearest(Vector(p))[3])
@@ -129,7 +189,7 @@ class HairMesh:
         return sum(len(f) - 2 for f in self.faces)
 
     def lock(self, points, width, height, normal, weight, *, rings=9, sides=4, stamp=0, root=0.55, belly=0.5,
-             power=1.7, cup=0.0, dome=None, twist=0.0, bury=1, v0=0.02, v1=0.98, soft=0.55, ts=None, surf=None, gap=0.006, free=0.12):
+             power=1.7, cup=0.0, dome=None, twist=0.0, bury=1, v0=0.02, v1=0.98, soft=0.55, ts=None, surf=None, gap=0.006, free=0.12, bends=0.0):
         """Add one closed lock with a flat underside.
 
         points  centre line from root to tip          width, height  half width and ridge height in metres
@@ -139,8 +199,9 @@ class HairMesh:
         twist   turn of the lock along its length (radians)
         bury    rings that stay hidden and unoutlined soft           share of the volume normal in the shading
         surf    keeps the lock `gap` metres off this surface beyond the share `free` of its length
+        bends   share of the rings that goes where the line turns; `ts` places all of them by hand
         """
-        ts = np.asarray(ts if ts is not None else np.linspace(0.0, 1.0, rings) ** 0.92, float)
+        ts = np.asarray(ts, float) if ts is not None else rows_along(points, rings, bends)
         c = curve(points, ts)
         prof = (root + (1.0 - root) * smoothstep(0.0, 0.32, ts)) * (1.0 - np.clip((ts - belly) / (1.0 - belly), 0, 1) ** power)
         sec = {3: [(-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)],
@@ -400,12 +461,13 @@ def along(nodes):
 # Strand texture
 # --------------------------------------------------------------------------------------------------
 
-def paint_strands(path, *, root, mid, tip, line, shine, seed, size=1024, wave=1.0, shine_v=0.30, edge=0.07, lines=2, gloss=0.72):
+def paint_strands(path, *, root, mid, tip, line, shine, seed, size=1024, wave=1.0, shine_v=0.30, edge=0.07, lines=2, gloss=0.72, streaks=15, scrolls=()):
     """Draw seven painted locks with streaked light and a few flowing ink lines, plus one plain cell.
 
     The shader reads the red channel: below 0.18 is the crevice colour, 0.18 to 0.62 runs from the root
     colour to the tip colour. `root`, `mid`, `tip` set that tone along a lock, `line` the depth of the ink
-    lines, `shine` the strength of the painted light, `gloss` its brightest value, `edge` the darker sides.
+    lines, `shine` the strength of the painted light, `gloss` its brightest value, `edge` the darker sides. Fewer
+    `streaks` are broader ones. `scrolls` draws a rolled-up curl into cells: (cell, place v, height in v).
     """
     rng = np.random.default_rng(seed)
     w, h = size // 4, size // 2
@@ -416,7 +478,7 @@ def paint_strands(path, *, root, mid, tip, line, shine, seed, size=1024, wave=1.
     for cell in range(8):
         t = np.repeat(along_v, w, axis=1)
         if cell == PLAIN:
-            t = root * 0.75 + (mid - root) * 0.45 * smoothstep(0.1, 0.9, v) + 0.0 * u
+            t = t - 0.10 + 0.0 * u  # a shade darker than the outer side
         else:
             sway, ph = 0.060 * wave, rng.uniform(0, 2 * math.pi)
             bend = sway * np.sin(2 * math.pi * 0.75 * v + ph) + 0.30 * sway * np.sin(2 * math.pi * 1.7 * v + 1.7 * ph)
@@ -427,14 +489,14 @@ def paint_strands(path, *, root, mid, tip, line, shine, seed, size=1024, wave=1.
                 t = t + amp * np.exp(-((u - x0 - bend) / wid) ** 2) * smoothstep(0.05, 0.30, v)
             # light on the raised part: tapered streaks that merge in the middle
             light = np.zeros_like(t)
-            for _ in range(15):
+            for _ in range(streaks):
                 x0 = 0.44 + 0.17 * rng.normal()
                 if not 0.12 < x0 < 0.86:
                     continue
                 half = rng.uniform(0.07, 0.20) * (1.0 - 0.9 * abs(x0 - 0.44))
                 s0 = shine_v + rng.normal() * 0.045
                 on = np.clip(1.0 - np.abs(v - s0) / half, 0, 1)
-                sw = rng.uniform(0.012, 0.042) * on ** 0.6 + 1e-4
+                sw = rng.uniform(0.012, 0.042) * (15.0 / streaks) ** 0.7 * on ** 0.6 + 1e-4
                 light = np.maximum(light, rng.uniform(0.55, 1.0) * on ** 0.55 * (1.0 - smoothstep(sw * 0.45, sw, np.abs(u - x0 - bend))))
             for _ in range(5):  # a few thin glints further down
                 x0, s0 = rng.uniform(0.25, 0.75), rng.uniform(0.60, 0.82)
@@ -453,6 +515,17 @@ def paint_strands(path, *, root, mid, tip, line, shine, seed, size=1024, wave=1.
                 x0, va = rng.uniform(0.18, 0.82), rng.uniform(0.45, 0.65)
                 wid = 0.010 * smoothstep(va, va + 0.25, v) + 1e-4
                 t = t - 0.8 * line * smoothstep(va, va + 0.10, v) * (1.0 - smoothstep(wid * 0.5, wid * 1.5, np.abs(u - x0 - bend)))
+            for at, v0, high in scrolls:
+                if at != cell:
+                    continue
+                x, y = (u - 0.50) / 0.40, (v - v0) / high
+                r, a = np.sqrt(x * x + y * y), np.arctan2(y, x)
+                turn = 1.55  # turns of the spiral from the rim to the middle
+                near = np.minimum.reduce([np.abs(r - np.clip(1.0 - (a / (2 * math.pi) + n) / turn, 0.0, 2.0)) for n in (0.0, 1.0)])
+                near = np.where(r < 0.16, np.abs(r - 0.16), near)
+                inside = 1.0 - smoothstep(0.92, 1.04, r)
+                t = np.where(inside > 0, t * (1 - inside) + inside * (mid + 0.30 * (gloss - mid) * (1.0 - 0.8 * r)), t)
+                t = t - line * 1.15 * (1.0 - smoothstep(0.050, 0.115, near)) * (1.0 - smoothstep(0.98, 1.10, r))
             rim = np.minimum(u, 1.0 - u)
             t = t - 0.5 * line * (1.0 - smoothstep(0.004, 0.034, rim))
         r, c = cell // 4, cell % 4

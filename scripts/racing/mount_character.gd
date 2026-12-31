@@ -1257,7 +1257,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mid_col_s: String = String(_mount_data.id) if _mount_data != null else ""
 	var is_pony_collar: bool = (mid_col_s == "mount_pony")
 	var is_kirin_collar: bool = (mid_col_s == "mount_kirin")
-	var collar_root_col: Color = mane_root if is_pony_collar else (Color(0.80, 0.62, 0.36, fur_collar_color.a) if is_kirin_collar else (Color(
+	var collar_root_col: Color = mane_root if is_pony_collar else (Color(0.90, 0.84, 0.66, fur_collar_color.a) if is_kirin_collar else (Color(
 		fur_collar_color.r * 0.91,
 		fur_collar_color.g * 0.80,
 		fur_collar_color.b * 0.65,
@@ -2234,7 +2234,7 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("use_vertex_color_normal", true)
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
-					omat.set_shader_parameter("outline_width", 0.0014 if is_closed_fm2_mane else 0.0012)
+					omat.set_shader_parameter("outline_width", 0.0024 if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"] else (0.0014 if is_closed_fm2_mane else 0.0012))
 					smat.next_pass = omat
 					if is_fetlock_mesh:
 						_fetlock_outline_mats.append(omat)

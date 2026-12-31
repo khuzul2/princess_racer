@@ -20,9 +20,9 @@ GLB = os.path.join(ROOT, "assets", "mounts", "ground", "{}.glb")
 MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
 
 STRANDS = {
-    "mount_horse": dict(root=0.25, mid=0.33, tip=0.37, line=0.13, shine=0.27, seed=61, gloss=0.62),
-    "mount_unicorn": dict(root=0.26, mid=0.42, tip=0.66, line=0.15, shine=0.12, seed=71),
-    "mount_kirin": dict(root=0.26, mid=0.46, tip=0.66, line=0.16, shine=0.12, seed=81),
+    "mount_horse": dict(root=0.27, mid=0.35, tip=0.39, line=0.13, shine=0.17, seed=61, gloss=0.54, streaks=8),
+    "mount_unicorn": dict(root=0.26, mid=0.42, tip=0.70, line=0.17, shine=0.22, seed=71, gloss=0.54, edge=0.10, streaks=8),
+    "mount_kirin": dict(root=0.25, mid=0.45, tip=0.60, line=0.12, shine=0.17, seed=81, gloss=0.62, edge=0.14, streaks=4, lines=1, scrolls=((6, 0.72, 0.17),)),
 }
 
 

@@ -613,10 +613,13 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         brow.line(3.4, 1.0, (339.6, 291.0), (340.2, 285.6), (343.8, 281.4), (350.4, 279.2), (356.0, 279.6))
         brow.line(1.8, 0.8, (346.5, 300.8), (352.6, 299.4), (357.6, 295.6), (360.6, 290.6))
         belly = np.maximum(belly, brow.at(sx, sy) * is_head * side)
+        sign = Canvas(*FRONT)
+        sign.area(1.0, 0.6, (-3, 303), (0, 302.5), (3.4, 294), (6.4, 287), (9.6, 282.6), (5.6, 284.4), (2.6, 287.4), (0, 291.4), (-3, 292))
+        belly = np.maximum(belly, sign.at(np.abs(w), sy) * is_head * ahead * (sx < 356))
         muzzle = 0.95 * smooth(-6.0, 9.0, snout + 0.2 * tufts) * is_head
-        muzzle = np.maximum(muzzle, np.where(region == "ear_in", 0.9, 0.0))
-        trim = 0.72 * scale_lines().at(sx, sy) * side * (is_trunk | leg | is_head) * (1 - belly)
-        ink = np.maximum(ink, np.where(region == "ear_in", 0.55, 0.0))
+        belly = np.maximum(belly, 0.50 * scale_lines().at(sx, sy) * side * (is_trunk | leg | is_head))
+        trim = np.where(np.isin(region, ("ear_in", "mouth", "pit")), 1.0, 0.0)
+        ink = np.maximum(ink, np.where(region == "ear_in", 1.0, 0.0))
 
     verts, polys = [], []
     for sgn in (1, -1):
