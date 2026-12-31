@@ -59,6 +59,8 @@ uniform vec4 hemi_ground_color : source_color = vec4(0.42, 0.36, 0.62, 1.0);
 uniform float hemi_strength : hint_range(0.0, 1.0, 0.01) = 0.28;
 uniform float velvet_sheen : hint_range(0.0, 1.5, 0.01) = 0.26;
 uniform float terminator_glow : hint_range(0.0, 1.0, 0.01) = 1.0; // warm light that shines through cloth and coat where the shade begins; 0 for leather and metal
+uniform float shade_tint : hint_range(0.0, 1.0, 0.01) = 1.0; // how far the shade turns towards the colour of its surroundings and gains colour; browns go brick-red at 1
+uniform float gold_gleam : hint_range(0.0, 1.0, 0.01) = 1.0; // white flash on gold trim in the sun; lower where the gold has its light painted in
 uniform bool is_tack_gold_matcap = false;
 uniform bool is_accent_gold = false;
 
@@ -304,11 +306,11 @@ vec3 compute_anime_chromatic_shadow(vec3 alb, vec3 env_shadow_tint, bool is_skin
 	// If near-white/achromatic (like Alicorn coat), adopt luminous periwinkle-lavender shadow chroma directly
 	if (hsv.y < 0.14) {
 		hsv.x = target_cool_h;
-		hsv.y = clamp(hsv.y + sat_boost * 1.15, 0.16, 0.42);
+		hsv.y = clamp(hsv.y + sat_boost * 1.15 * shade_tint, 0.16 * shade_tint, 0.42);
 	} else {
-		float max_shift = 0.055; // ~20 deg
+		float max_shift = 0.055 * shade_tint; // ~20 deg
 		hsv.x = fract(hsv.x + clamp(dh_c, -max_shift, max_shift));
-		hsv.y = clamp(hsv.y + sat_boost, 0.0, 0.92);
+		hsv.y = clamp(hsv.y + sat_boost * shade_tint, 0.0, 0.92);
 	}
 	float v_floor = mix(0.08, min(0.08, hsv.z * 0.58), clamp(dark_dye_fold_lift, 0.0, 1.0));
 	hsv.z = clamp(hsv.z * val_scale, max(0.0025, v_floor), 0.94);
@@ -2021,7 +2023,7 @@ void light() {
 					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, vec3(1.0, 0.88, 0.52), 0.45) : vec3(1.0, 0.86, 0.48))
 					: (ALBEDO * 1.22 + vec3(0.06));
 				vec3 gold_c = mix(metal_base, vec3(1.0, 0.98, 0.93), clamp(g2, 0.0, 1.0));
-				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78;
+				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78 * (is_trim_gold ? gold_gleam : 1.0);
 				SPECULAR_LIGHT += gold_c * LIGHT_COLOR * ((g1 * 0.38 + g2 * 0.78) * metal_str * (0.38 + 0.62 * atten_band) * back_spec_scale);
 			} else if ((!disable_fur_pearl_ring && is_mount_coat) || wing_translucency_strength > 0.01) {
 				// V4 Velvety Brushed Equine/Feline Groom Sheen: Anisotropic satin muscle gleam + warm peach-gold grazing peach-fuzz (white_damp prevents RGB 255 blowout on snow-white Unicorn/Pegasus/Alicorn!)

@@ -5,9 +5,9 @@ pixels of sheet 6. Every texel knows its place on that sheet: the side view is p
 side, the front and back views onto what faces forward and backward. The right half fills u 0-0.5, the left half is its
 mirror image.
 
-Writes `mount_<id>_body_mask.png` (R belly, G muzzle, B socks and star, A dark or light trim) and
-`mount_<id>_ilm_rgba.png` (R ambient occlusion, G highlights, B material class, A ink), and the thread of the unicorn's
-horn as `mount_unicorn_accent_detail.png`.
+Writes `mount_<id>_body_mask.png` (R belly, G muzzle, B socks and star, A dark or light trim),
+`mount_<id>_ilm_rgba.png` (R ambient occlusion, G highlights, B material class, A ink), and `mount_<id>_accent_detail.png`,
+the drawing on hooves, horn and antlers.
 """
 import math
 
@@ -325,8 +325,10 @@ INK = {
     ),
     "front": (
         (1.3, 0.60, (15.6, 279), (13.2, 288), (12.2, 298), (13, 309), (14.4, 319)),
-        (1.6, 0.62, (12, 456), (18.4, 460), (24.2, 468), (26, 478), (22, 487), (14, 494)),
-        (1.4, 0.55, (13.6, 386), (11.4, 401), (8.4, 416), (5, 429)),
+        (1.5, 0.70, (13.6, 454.6), (19.4, 461), (24.6, 468.6), (25.8, 476), (24.6, 484), (21.4, 493), (17, 502)),  # breast
+        (1.6, 0.75, (45, 466), (39.4, 476), (32.4, 484.4), (25.6, 489.6), (21.6, 493.4)),  # upper arm
+        (1.5, 0.60, (17, 378), (14.4, 390), (11, 403), (8, 414), (5, 425)),
+        (1.3, 0.45, (30, 391), (26, 400), (21.6, 409)),
         (1.2, 0.50, (-1, 442), (0, 460), (0, 480), (-1, 500)),
         (1.4, 0.65, (27.4, 480), (33, 487), (38, 499), (37.6, 512)),
         (1.2, 0.60, (23.6, 555), (28.6, 552.6), (34, 555)),
@@ -334,7 +336,7 @@ INK = {
         (1.1, 0.50, (25.6, 640), (30, 637.4), (34.6, 640)),
     ),
     "back": (
-        (1.6, 0.80, (24, 411), (31, 420), (36.5, 431)),  # goes on in the side view
+        (1.7, 0.75, (42, 429), (40.2, 443), (40.8, 457), (45.6, 473)),
         (1.6, 0.90, (-1, 398), (0, 430), (0, 460), (-1, 486)),
         (1.5, 0.70, (17, 486), (26, 492.6), (37, 495), (47, 491)),
         (1.4, 0.75, (32.6, 510), (32, 524), (30.6, 537)),
@@ -346,60 +348,86 @@ INK = {
 }
 SHADE = {  # strength, softness, outline
     "side": (
-        (0.62, 0.7, (485, 502), (488, 488), (505, 481.6), (525, 480), (545, 476), (563, 469), (576, 459.5), (586, 453.4), (593, 458), (598, 464), (602, 472), (590, 484), (566, 494), (540, 501), (510, 503)),
-        (0.60, 0.6, (443.6, 474), (456, 488.4), (470, 495.6), (480.6, 491), (482, 504), (462, 505), (446, 500), (439, 489)),
-        (0.52, 1.0, (381, 334), (389, 331), (395, 340), (400, 354), (404, 369), (408.4, 387), (412.4, 403), (411, 419), (405, 431), (396, 430), (390, 384), (381, 346)),
-        (0.50, 0.8, (402, 432), (411, 438), (414.6, 452), (419.4, 465.6), (428, 478.6), (439, 489), (439, 503), (420, 496), (402, 464)),
-        (0.60, 0.7, (684.8, 430), (692, 430), (690, 448), (684, 472), (678.6, 492), (674, 502), (662, 493), (651, 481), (660, 472), (668, 462), (676, 451), (681.4, 440.6)),
-        (0.46, 0.8, (589, 452.6), (598, 445), (604.8, 447), (608.6, 457), (615, 477), (604, 471.4), (597, 464)),
-        (0.55, 0.7, (353, 322), (358, 329), (368, 333), (377.6, 332), (384, 323.6), (388.4, 312), (392.4, 319), (389.6, 332), (380, 339), (364, 339), (350, 346), (346, 340)),
-        (0.45, 0.9, (465.6, 499), (479, 498), (476, 520), (474.6, 541), (468, 541), (466.6, 520)),
-        (0.42, 0.9, (627, 495), (636, 501), (648, 516), (660, 534), (668, 553), (660, 549), (642, 520)),
-        (0.45, 0.8, (683, 540), (695, 545), (695.6, 562), (688, 557)),
-        (0.34, 0.8, (466.4, 586), (474, 582), (476, 628), (469, 627)),
-        (0.34, 0.8, (688.4, 580), (697, 578), (700, 628), (691, 624)),
-        (0.45, 0.8, (482.8, 440), (490, 452), (492.4, 470), (487, 482), (483.6, 480), (486, 470), (485.8, 460)),
+        # belly, and the hollow under the upper arm
+        (0.62, 0.9, (485, 502), (488, 488), (505, 481.6), (525, 480), (545, 476), (563, 469), (576, 459.5), (586, 453.4), (593, 458), (598, 464), (602, 472), (590, 484), (566, 494), (540, 501), (510, 503)),
+        (0.62, 0.8, (446, 467), (452, 474.4), (461, 479), (471, 479.6), (479.6, 473), (483.4, 461), (485.8, 468), (483.4, 482), (479.8, 492), (475, 498.6), (467, 495), (458, 488.8), (449.6, 480.8), (444, 474)),
+        # where shoulder, breast and upper arm meet, and the groove along the breast
+        (0.50, 1.1, (430, 460.6), (437.6, 463.6), (444.6, 456), (453, 450), (449.4, 457.6), (446.2, 466), (444.4, 472.6), (440.4, 477), (437.6, 483.6), (434.2, 480), (433.6, 470)),
+        (0.46, 0.9, (402, 432), (411, 438), (414.6, 452), (419.4, 465.6), (428, 478.6), (439, 489), (439, 503), (420, 496), (402, 464)),
+        # throat, foot of the neck, two short strokes above the breastplate
+        (0.50, 1.2, (381, 334), (389, 331), (395, 340), (400, 354), (404, 369), (408.4, 387), (411, 398), (409, 414), (404, 428), (396, 428), (390, 384), (381, 346)),
+        (0.52, 0.8, (409.6, 393), (415, 397.6), (424.4, 397.4), (420, 407), (413.6, 420), (406, 430), (404, 414)),
+        (0.44, 0.8, (433, 399.4), (440.4, 392), (449.4, 387.4), (442.6, 393.8), (436, 399.4)),
+        (0.38, 0.8, (461.6, 381), (467.6, 377.4), (474, 375.2), (468, 380.2)),
+        # groove behind the thigh, and the buttock behind it
+        (0.62, 0.8, (677.8, 416), (680.4, 430), (677.8, 444), (671.4, 457), (663, 468), (653.4, 478), (658.4, 468.4), (666.8, 455), (672.8, 440), (675.4, 428)),
+        (0.50, 1.4, (684, 436), (692, 438), (690, 456), (684, 472), (678.6, 490), (674, 502), (662, 497.4), (650, 491.6), (660, 490.4), (667, 482), (671, 470), (677.4, 456)),
+        # flank, front of the stifle, under the jaw
+        (0.46, 1.0, (589, 452.6), (598, 445), (604.8, 447), (608.6, 457), (615, 477), (604, 471.4), (597, 464)),
+        (0.40, 0.9, (613.6, 477.6), (622, 478), (629, 483), (631.6, 488.6), (624, 487), (617.6, 483)),
+        (0.55, 0.8, (353, 322), (358, 329), (368, 333), (377.6, 332), (384, 323.6), (388.4, 312), (392.4, 319), (389.6, 332), (380, 339), (364, 339), (350, 346), (346, 340)),
+        # forearm, gaskin, hock and cannons
+        (0.45, 1.0, (465.6, 499), (479, 498), (476, 520), (474.6, 541), (468, 541), (466.6, 520)),
+        (0.42, 1.1, (627, 495), (636, 501), (648, 516), (660, 534), (668, 553), (660, 549), (642, 520)),
+        (0.45, 0.9, (683, 540), (695, 545), (695.6, 562), (688, 557)),
+        (0.34, 0.9, (466.4, 586), (474, 582), (476, 628), (469, 627)),
+        (0.34, 0.9, (688.4, 580), (697, 578), (700, 628), (691, 624)),
+        # behind the elbow, and the hollow above the eye
+        (0.48, 0.9, (483, 440), (489, 452), (493.6, 466), (499, 476), (498, 498), (484, 500), (482.6, 482), (486, 470), (485.8, 460)),
         (0.55, 0.9, (356, 284.6), (363, 280.6), (371, 279.6), (369, 284.4), (362, 288.4)),
     ),
     "front": (
-        (0.60, 0.7, (-3, 496), (8, 498), (20, 491), (27, 484), (34, 491), (38, 505), (20, 510), (-3, 508)),
-        (0.60, 0.9, (-3, 336), (13, 338), (15, 372), (12, 396), (7.4, 416), (-3, 420)),
-        (0.40, 0.8, (44, 440), (58, 440), (56, 486), (48, 492), (46, 470)),
+        (0.62, 0.9, (-3, 478), (3.6, 479.6), (10.6, 486.4), (20.6, 489.6), (26, 487), (31, 492), (30, 503), (20, 510), (-3, 508)),
+        (0.60, 1.0, (-3, 336), (15.6, 338), (18, 360), (14, 377), (9, 389), (3.4, 398), (-3, 399.4)),
+        (0.40, 0.9, (44, 440), (58, 440), (56, 486), (48, 492), (46, 470)),
     ),
     "back": (
-        (0.55, 0.9, (-3, 392), (11, 400), (17, 428), (20, 458), (24, 484), (14, 506), (-3, 506)),
-        (0.55, 0.8, (54, 436), (66, 436), (64, 472), (56, 496), (47, 494), (53, 472)),
-        (0.45, 0.8, (22, 500), (28, 504), (29, 526), (25, 545), (19, 540)),
+        (0.55, 1.0, (-3, 392), (11, 400), (17, 428), (20, 458), (24, 484), (14, 506), (-3, 506)),
+        (0.45, 1.2, (54, 436), (66, 436), (64, 472), (56, 496), (47, 494), (53, 472)),
+        (0.45, 0.9, (22, 500), (28, 504), (29, 526), (25, 545), (19, 540)),
     ),
 }
-LIGHT = {
+LIGHT = {  # long soft streaks along the muscles
     "side": (
-        (0.85, 1.0, (604, 381.6), (620, 379), (636, 384), (650, 393), (661, 405.6), (668, 420), (662, 420.6), (651, 409), (638, 398), (622, 391), (606, 388)),
-        (0.55, 1.4, (621, 424), (633, 413), (645, 420), (650, 440), (644, 457), (632, 465), (624, 452), (619, 438)),
-        (0.70, 1.0, (427, 443), (438, 427), (451, 414), (459, 419), (449, 436), (438, 453), (429, 463)),
-        (0.80, 1.0, (447.6, 456), (458, 448), (470, 449), (477.6, 458), (475, 470), (463, 475.6), (452, 470)),
-        (0.70, 0.8, (442.6, 484), (448.6, 480), (452.4, 493), (452, 509), (447, 502)),
-        (0.60, 1.2, (417, 348), (425, 351), (431, 372), (434, 394), (425, 394), (420, 373)),
-        (0.60, 1.0, (391, 266), (399, 279), (405, 297), (399, 297), (392.6, 282)),
-        (0.70, 1.0, (355, 302), (365, 296), (375, 303), (378, 315), (371, 324), (361, 321), (354.6, 312)),
-        (0.60, 0.8, (327, 298), (333.6, 293), (331, 307), (322, 323), (314.4, 334), (311.6, 332), (318.6, 316)),
-        (0.75, 0.9, (640, 499), (652, 500), (665, 514), (674, 529), (664, 526), (650, 514)),
-        (0.60, 0.7, (570, 438), (577, 442), (591, 456), (587, 458.6), (574, 447)),
-        (0.60, 0.7, (597.6, 462), (606, 463.4), (612.6, 471), (604, 469)),
-        (0.45, 0.8, (454, 582), (459, 584), (460.4, 606), (460, 624), (457, 612)),
-        (0.45, 0.8, (679.6, 584), (684, 586), (684.6, 606), (683, 624), (680.4, 610)),
+        # croup: a band from the hip over the haunch and down along the tail, and one beside the hollow of the hip
+        (0.78, 1.5, (600, 385.6), (612, 383), (626, 383.6), (640, 388.4), (652, 395.6), (663, 402), (674, 404), (681, 409), (684.4, 421), (683.4, 438), (680.6, 440), (679.2, 426), (675.4, 415.4), (670, 411.8), (664, 415.4), (656, 409.4), (644, 401.6), (631, 395), (617, 391), (607, 389.4)),
+        (0.60, 1.4, (609.6, 391.4), (614.8, 392), (618, 399.6), (616.6, 410), (613.6, 422), (610.6, 433), (610.4, 418), (612, 405)),
+        # thigh and gaskin
+        (0.62, 2.6, (630, 417), (636, 423), (644, 435), (649.4, 448), (647, 460), (641, 456), (637, 444), (632, 431)),
+        (0.78, 1.7, (636, 499.6), (647, 500.6), (660, 502), (667.6, 508.6), (669.6, 520), (665, 531), (656.6, 526), (648, 515.6), (640, 507)),
+        (0.45, 1.0, (671.4, 463), (674.4, 461.6), (672.4, 474), (668, 486.6), (665.4, 488.4), (668.6, 476)),
+        # shoulder: three streaks that run with the blade
+        (0.70, 1.3, (421, 446.4), (421.6, 436), (429, 429.4), (437, 420.4), (446, 413.4), (444.8, 423.4), (437.8, 436.4), (430.8, 444)),
+        (0.58, 1.9, (440.6, 437.4), (448.6, 424.4), (458.6, 413.4), (470, 408.6), (476.4, 411.6), (471.4, 422.4), (461.6, 428.6), (452.4, 438.6), (445.4, 444.6)),
+        (0.50, 0.9, (456.4, 448), (460.4, 439), (465.8, 434.4), (463.6, 443.2), (459.4, 448.6)),
+        (0.45, 1.2, (416, 443), (421.4, 452), (427.6, 464), (433.4, 474), (434, 480.4), (427, 474), (420, 463), (415.4, 452)),
+        # forearm
+        (0.75, 1.2, (440.8, 487), (445, 480), (450, 481.4), (452.8, 492), (452.2, 508), (449.2, 521), (445.8, 508), (442.4, 498)),
+        (0.35, 1.0, (468.4, 503.6), (472.4, 507.6), (473.4, 528), (471.8, 543), (469.2, 528)),
+        # neck, behind the jaw, along the bone of the face, under the eye
+        (0.55, 2.0, (411.6, 334), (420, 337), (426, 352), (429.4, 372), (428.6, 387), (422.4, 386), (418.6, 370), (414.6, 351)),
+        (0.60, 1.1, (381, 264), (388, 262), (392.4, 272), (393.6, 283), (388, 285), (383.4, 276)),
+        (0.60, 1.0, (327, 298), (333.6, 293), (331, 307), (322, 323), (314.4, 334), (311.6, 332), (318.6, 316)),
+        (0.50, 1.2, (350.6, 301.6), (354.6, 304.6), (351, 312.6), (345, 318), (341, 314.6), (345.4, 307)),
+        (0.55, 2.4, (358, 306), (366, 299), (375, 301), (379, 309), (374, 316), (365, 316)),
+        # belly and fold of the flank, point of the hock, cannons
+        (0.55, 0.9, (570, 438), (577, 442), (591, 456), (587, 458.6), (574, 447)),
+        (0.80, 0.7, (596.4, 462.8), (602, 461.2), (608, 465.8), (613.2, 473.8), (609, 473.2), (603, 467.6)),
+        (0.50, 0.7, (684, 540.4), (689, 543), (691.8, 549), (687, 549.8)),
+        (0.45, 0.9, (454, 582), (459, 584), (460.4, 606), (460, 624), (457, 612)),
+        (0.45, 0.9, (679.6, 584), (684, 586), (684.6, 606), (683, 624), (680.4, 610)),
     ),
     "front": (
-        (0.55, 1.4, (8, 462), (15, 462.6), (21, 471), (18.4, 481), (9.4, 482), (5.6, 472)),
-        (0.60, 1.0, (30, 422), (40, 427), (43, 445), (36, 456), (28.6, 441)),
-        (0.60, 0.9, (30, 500), (36, 504), (35, 530), (31, 540), (28.6, 520)),
-        (0.45, 0.8, (26, 584), (31, 584), (31, 626), (27, 626)),
+        (0.60, 1.2, (6.4, 462), (10.4, 459.6), (14.4, 464), (14.6, 471), (11, 474), (7.6, 469.6)),  # breast
+        (0.58, 1.6, (37, 423), (39.4, 432), (35.4, 444.6), (30, 453), (25.8, 446.6), (28.8, 435.6)),
+        (0.50, 1.4, (22, 377), (19.4, 391), (18.8, 404), (22.8, 406.6), (25.2, 394), (25.6, 381)),  # neck
+        (0.60, 1.1, (39, 489), (35, 493.6), (33.4, 508), (34.4, 526), (38, 520), (40, 503)),
+        (0.45, 0.9, (26, 584), (31, 584), (31, 626), (27, 626)),
     ),
     "back": (
-        (0.80, 1.0, (16, 390), (36, 384), (51, 397), (54, 411), (44, 405), (30, 410), (17, 409)),
-        (0.45, 1.2, (24, 440), (34, 432), (37, 455), (32, 475), (25, 465)),
-        (0.60, 0.9, (36, 502), (42, 505), (42, 526), (37, 535), (35, 518)),
-        (0.45, 0.8, (30.6, 584), (35, 584), (34.6, 622), (31.4, 622)),
+        (0.72, 1.6, (19, 400.6), (28, 397.4), (38, 402.6), (48, 400), (56.4, 405), (55.4, 417.4), (48, 418.4), (42, 411.6), (34, 416.4), (24, 412.4)),
+        (0.60, 1.2, (35, 500), (42, 502), (43.4, 524), (39.6, 553), (35.4, 540), (34, 516)),
+        (0.45, 0.9, (30.6, 584), (35, 584), (34.6, 622), (31.4, 622)),
     ),
 }
 
@@ -407,14 +435,23 @@ HIP = (0.46, 1.6, (597, 392), (601, 386.6), (607, 388), (610.4, 396), (609.6, 40
 BLAZE = ((-3, 262), (4, 264), (9, 275), (12.6, 286), (12.6, 297), (10, 309), (7.6, 321), (6, 333), (3.6, 343), (0, 347), (-3, 347))  # of the pony, front view of the head
 STAR = ((-3, 265), (4, 266), (9.4, 273), (9.8, 279), (7.6, 285), (4.2, 290), (1.8, 295), (1.0, 301), (0.6, 309), (-3, 310))
 CREAM = (  # throat, breast below the medallion and belly of the kirin, side view
-    ((380, 334), (386, 335), (392, 347), (397, 362), (401, 378), (404, 392), (402, 402), (392, 400), (384, 384), (376, 350)),
+    ((380, 334), (392, 334), (404, 348), (411, 362), (416, 378), (419, 392), (417, 402), (400, 404), (384, 384), (376, 350)),
     ((400, 468), (409, 464), (417, 470), (427, 480), (437, 491), (440, 506), (396, 506), (398, 474)),
-    ((478, 495), (490, 493.6), (502, 495), (514, 491.6), (526, 493), (538, 489), (550, 489.6), (562, 483), (574, 479), (584, 471.6), (593, 466.6), (602, 469), (606, 479), (604, 510), (478, 512)),
+    ((474, 486), (486, 485), (500, 487), (516, 488.4), (534, 487.6), (550, 485), (562, 481.6), (574, 477.6), (584, 474), (593, 472), (602, 474), (607, 483), (604, 512), (472, 512)),
 )
-SCALES = (  # clusters of drawn scales of the kirin: centre, half size
-    (410, 336, 15, 26), (424, 372, 13, 14), (446, 404, 22, 14), (444, 452, 17, 16), (550, 455, 15, 8), (616, 386, 22, 13), (632, 462, 17, 14), (650, 506, 8, 11), (447, 505, 6, 14), (376, 268, 7, 8), (404, 296, 10, 14),
+SCALES = (  # clusters of drawn scales of the kirin: centre, half size, way the scales point (degrees from straight down toward
+    # the tail), half width and length of a scale, roundness of its end, strength of the light faces and of the dark lines
+    (402.5, 312, 9.5, 21, 30, 2.7, 6.2, 2.0, 0.50, 0.55),
+    (413, 342, 10.5, 21, 34, 2.9, 6.6, 2.0, 0.62, 0.62),
+    (426, 370, 14, 13, 38, 3.2, 6.8, 2.0, 0.70, 0.66),
+    (446, 402, 23, 11, -46, 3.1, 6.6, 2.0, 0.85, 0.40),
+    (443, 452, 18, 16, 8, 4.3, 7.0, 2.0, 0.62, 0.80),
+    (612, 384, 27, 13, 58, 3.9, 8.4, 2.0, 0.74, 0.55),
+    (632, 462, 15, 15, 4, 4.3, 7.6, 2.0, 0.22, 0.90),
+    (650, 506, 10, 11, 10, 3.2, 6.0, 2.0, 0.70, 0.70),
+    (446.6, 505, 7, 15, 6, 3.1, 6.6, 1.35, 0.72, 0.70),
+    (548, 453, 17, 8, 2, 4.5, 7.2, 2.0, 0.10, 0.80),
 )
-
 
 def draw(kind):
     """The three views of one kind of brush work: ink lines, shade or light."""
@@ -431,24 +468,36 @@ def draw(kind):
 
 
 def scales():
-    """Clusters of rounded six-sided scales: their dark gaps, their lighter faces and the light on them."""
-    rng, r = np.random.default_rng(17), 4.7
-    gaps, faces, light = (Canvas(*SIDE) for _ in range(3))
-    turn = np.linspace(0.0, 2 * math.pi, 24, endpoint=False)
-    edge = np.minimum(1.0 / np.cos((turn + math.pi / 6) % (math.pi / 3) - math.pi / 6), 1.035)[:, None] * np.stack([np.sin(turn), np.cos(turn)], 1)[:, ::-1]
-    x0, y0, x1, y1 = SIDE
-    for j, y in enumerate(np.arange(y0, 545, r * 1.75)):
-        for x in np.arange(x0 + (j % 2) * r, x1, 2 * r):
-            far = min(math.hypot((x - q[0]) / q[2], (y - q[1]) / q[3]) for q in SCALES) + rng.uniform(-0.20, 0.20)
-            if far < 1.05:
-                m, w = np.array([x, y]) + rng.uniform(-0.55, 0.55, 2), float(smooth(1.30, 0.40, far))
-                a, tilt = r * rng.uniform(0.92, 1.05), rng.uniform(-0.16, 0.16)
-                shape = edge @ np.array([[math.cos(tilt), math.sin(tilt)], [-math.sin(tilt), math.cos(tilt)]]) * (0.97, 1.05) * a
-                gaps._put([m + (0.10, 0.35) + shape * 1.05], w, 0.0)  # the lower edge casts a line on the next row
-                faces._put([m + (0.0, -0.15) + shape * 0.89], 1.0, 0.0)
-                light._put([m + (-0.9, -1.2) + shape * 0.40], w * rng.uniform(0.4, 1.0), 0.8)
-    gaps.a, faces.a = np.clip(gaps.a - faces.a, 0.0, 1.0), np.minimum(gaps.a, faces.a)
-    return gaps, faces, light
+    """Clusters of rounded scales that lie over each other like tiles: their light faces and the dark lines of their ends."""
+    rng, faces, lines = np.random.default_rng(17), Canvas(*SIDE), Canvas(*SIDE)
+    y, x = (np.mgrid[0 : faces.size[1], 0 : faces.size[0]] + 0.5) / Canvas.RES
+    x, y = x + SIDE[0], y + SIDE[1]
+    for cx, cy, wide, high, turn, half, length, power, light, dark in SCALES:
+        down = np.array([math.sin(math.radians(turn)), math.cos(math.radians(turn))])
+        over = np.array([down[1], -down[0]])
+        reach, step = int(max(wide, high) / half) + 2, length * 0.86
+        for j in range(reach, -reach - 1, -1):  # from the last row back: every row lies on the one after it
+            for i in range(-reach, reach + 1):
+                m = np.array([cx, cy]) + over * (2 * i + j % 2) * half + down * j * step + rng.uniform(-0.35, 0.35, 2)
+                far = math.hypot((m[0] - cx) / wide, (m[1] - cy) / high) + rng.uniform(-0.16, 0.16)
+                share = float(smooth(1.12, 0.62, far))
+                if share < 0.05:
+                    continue
+                r = int((half + length + 3.0) * Canvas.RES)
+                px, py = (int((q - o) * Canvas.RES) for q, o in zip(m, SIDE[:2]))
+                box = (slice(max(0, py - r), max(0, py + r)), slice(max(0, px - r), max(0, px + r)))
+                dx, dy = x[box] - m[0], y[box] - m[1]
+                p, q = (dx * over[0] + dy * over[1]) / (half * rng.uniform(0.95, 1.05)), (dx * down[0] + dy * down[1]) / (0.62 * length)
+                edge = np.maximum(np.abs(p) ** power + np.clip(q, 0.0, None) ** power, 1e-6) ** (1.0 / power)  # 1 on the outline
+                gap = (edge - 1.0) * half  # pixels outside the outline
+                inside = smooth(0.35, -0.35, gap) * (q > -1.3)
+                below = smooth(0.0, 0.35, q)  # only the free end has a line
+                f, l = faces.a[box], lines.a[box]
+                line = below * np.exp(-(((gap + 0.1) / 0.55) ** 2)) * dark * share
+                cast = below * smooth(1.7, 0.0, gap) * (gap > 0) * 0.35 * dark * share
+                f[:] = f * (1.0 - inside) + inside * light * share * (0.45 + 0.55 * smooth(-0.9, 0.7, q)) * smooth(1.0, 0.72, edge * (q > 0))
+                l[:] = np.maximum(l * (1.0 - inside), np.maximum(line, cast))
+    return faces, lines
 
 
 # --------------------------------------------------------------------------------------------------
@@ -630,8 +679,9 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     tip = co[t.ear_tip]
     gap = edge_distance(pos[inside], co, t.faces, part, "ear", "ear_in") / t.head.s / 0.00473
     along = np.linalg.norm(pos[inside] - tip, axis=1) / t.head.s / 0.00473
-    fringe = 0.9 * np.abs((along / 3.4) % 1.0 * 2.0 - 1.0)
-    hollow[inside] = smooth(1.0, 2.4, gap - fringe) * smooth(2.0, 9.0, along)
+    fringe = 0.32 * np.abs(np.sin(0.55 * along + 0.4)) + 0.20 * np.abs(np.sin(1.27 * along))  # short hair at its edge
+    foot = along / np.linalg.norm(np.subtract(t.spec["ear"]["tip"], t.spec["ear"]["base"]))  # the coat closes over it where the ear grows out
+    hollow[inside] = smooth(1.0, 2.4, gap - fringe) * smooth(2.0, 9.0, along) * smooth(0.96, 0.80, foot)
     ink[inside] = np.maximum(ink[inside], 0.8 * smooth(0.9, 0.0, np.abs(gap - fringe - 1.6)))
 
     # nostrils: a dark comma, a raised light rim, and the fold behind it
@@ -646,24 +696,24 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     ink = np.maximum(ink * (1.0 - near * smooth(1.7, 1.4, r)), nostril)
     shade = np.maximum(shade * (1.0 - near * smooth(1.7, 1.4, r)), 0.42 * near * smooth(1.45, 1.62, r) * smooth(2.1, 1.7, r) * (b > 0))
 
-    rng = np.random.default_rng(7)
-    phase = rng.uniform(0, 2 * math.pi, 4)
+    # brush strokes at the edge of the stockings: one long tongue, at the fore leg in front and at the hind leg behind, and small ones
     turn = np.arctan2(nrm[:, 0], nrm[:, 1])
-    tufts = sum(a * np.abs(np.sin(turn * f + q)) for a, f, q in zip((9.0, 5.0, 3.0), (2.0, 3.5, 6.0), phase)) - 7.0
+    tongue = 0.5 + 0.5 * np.cos(turn - np.where(region == "leg_f", 0.5, 2.5))
+    tufts = 4.0 - 11.0 * tongue ** 2.5 - 2.6 * np.sin(5.0 * turn + 0.8) - 1.5 * np.abs(np.sin(8.5 * turn + 0.4)) - 0.8 * np.abs(np.sin(21.0 * turn))
     ground = np.where(leg, 667.0 - sy, 400.0)
 
     muzzle, belly, trim = np.zeros_like(sx), np.zeros_like(sx), np.zeros_like(sx)
     snout = (sy - 334.0) + 0.18 * (318.0 - sx)
     cut = {"mount_pony": 0.6656, "mount_horse": 0.6304, "mount_unicorn": 0.7008, "mount_kirin": 0.6832}[mount_id]  # 1 - 0.88 x default stocking height
-    edge = {"mount_pony": 80.0, "mount_horse": 76.0, "mount_unicorn": 104.0, "mount_kirin": 84.0}[mount_id]
-    soft = {"mount_pony": 14.0, "mount_horse": 1.8, "mount_unicorn": 16.0, "mount_kirin": 6.0}[mount_id]
-    above = ground - edge - (0.0 if soft > 10.0 else tufts)
+    edge = {"mount_pony": 80.0, "mount_horse": 76.0, "mount_unicorn": 104.0, "mount_kirin": 75.0}[mount_id]
+    soft = {"mount_pony": 14.0, "mount_horse": 2.6, "mount_unicorn": 16.0, "mount_kirin": 7.0}[mount_id]
+    above = ground - edge - {"mount_horse": 1.0, "mount_kirin": 0.35}.get(mount_id, 0.0) * tufts
     slope = np.where(np.abs(above) < soft, above / soft * 0.034, np.sign(above) * (0.034 + (np.abs(above) - soft) * 0.0045))
     socks = np.clip(cut - slope, 0.02, 1.0) * leg
 
     if mount_id == "mount_horse":
         muzzle = 0.92 * smooth(0.0, 15.0, snout) * is_head
-        dark = smooth(536.0, 572.0, sy + 0.4 * tufts) * leg
+        dark = smooth(538.0, 574.0, sy) * leg
         trim = np.maximum(dark, 0.62 * ink * skin)
         trim = np.maximum(trim, 0.86 * hollow)
         trim = np.maximum(trim, 0.7 * (region == "ear") * smooth(240.0, 226.0, sy))
@@ -695,25 +745,29 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         cream = Canvas(*SIDE)
         for poly in CREAM:
             cream.area(1.0, 1.0, *poly)
-        belly = cream.at(sx, sy) * (is_trunk | is_head)
+        brush = lambda v: 0.9 * np.abs(np.sin(0.42 * v + 0.6)) + 0.6 * np.abs(np.sin(1.13 * v)) - 0.8  # strokes at its edge
+        belly = cream.at(sx + brush(sy), sy + brush(sx)) * (is_trunk | is_head)
         front = Canvas(*FRONT)
         front.area(1.0, 0.8, (-6, 330), (13, 334), (17, 360), (16, 384), (12, 402), (6, 416), (-1, 424), (-6, 422))
         front.area(1.0, 0.6, (-6, 471), (3, 469), (9, 465.5), (15, 465.5), (21, 469), (25.4, 476), (26.4, 484), (23.4, 493), (17, 500), (8, 505), (-6, 506))
         belly = np.maximum(belly, front.at(np.abs(w), sy) * ahead * is_trunk)
-        belly = np.maximum(belly, smooth(0.45, 0.80, -nrm[:, 2]) * is_trunk * smooth(462.0, 482.0, sy)) * (1.0 - groin)
+        belly = np.maximum(belly, smooth(0.62, 0.86, -nrm[:, 2]) * is_trunk * smooth(470.0, 486.0, sy)) * (1.0 - groin)
         brow = Canvas(*SIDE)
-        brow.line(3.4, 1.0, (339.6, 291.0), (340.2, 285.6), (343.8, 281.4), (350.4, 279.2), (356.0, 279.6))
-        brow.line(1.8, 0.8, (346.5, 300.8), (352.6, 299.4), (357.6, 295.6), (360.6, 290.6))
+        brow.area(0.62, 1.1, (338.4, 288.4), (339.4, 283.4), (343.4, 280.0), (349.6, 278.8), (353.6, 280.0), (348.4, 281.8), (343.8, 284.8), (341.0, 289.0))
+        brow.line(1.5, 0.40, (343.5, 300.4), (349.6, 300.6), (355.6, 297.6), (359.0, 293.6), blur=0.5)
         belly = np.maximum(belly, brow.at(sx, sy) * is_head * side)
-        sign = Canvas(*FRONT)
-        sign.area(1.0, 0.6, (-3, 303), (0, 302.5), (3.4, 294), (6.4, 287), (9.6, 282.6), (5.6, 284.4), (2.6, 287.4), (0, 291.4), (-3, 292))
-        belly = np.maximum(belly, sign.at(np.abs(w), sy) * is_head * ahead * (sx < 356))
-        muzzle = 0.95 * smooth(-6.0, 9.0, snout + 0.2 * tufts) * is_head
-        gaps, faces, gleam = (c.at(sx, sy) * side * (is_trunk | leg | is_head) for c in scales())
-        belly = np.maximum(belly, 0.19 * faces)
-        shade, light = np.maximum(shade, 0.90 * gaps), np.maximum(light, 0.80 * gleam)
+        sign, core = Canvas(*FRONT), Canvas(*FRONT)  # small golden chevron on the forehead
+        sign.area(0.75, 1.0, (-3, 298.6), (0, 298.2), (3.2, 291.8), (6.4, 284.6), (8.8, 277.6), (4.4, 278.4), (2.0, 284.6), (0, 288.2), (-3, 288.6))
+        core.area(1.0, 0.5, (-3, 296.4), (0, 296.0), (2.4, 290.8), (5.2, 284.2), (7.2, 278.8), (5.2, 279.4), (2.8, 285.4), (0, 290.2), (-3, 290.6))
+        ahead_face = is_head * ahead * (sx < 356)
+        belly = np.maximum(belly, sign.at(np.abs(w), sy) * ahead_face)
+        socks = np.maximum(socks, core.at(np.abs(w), sy) * ahead_face)
+        muzzle = 0.95 * smooth(-7.0, 9.0, snout) * is_head
+        faces, lines = (c.at(sx, sy) * side * (is_trunk | leg) for c in scales())
+        belly, shade = np.maximum(belly, 0.42 * faces), np.maximum(shade, lines)
         belly = np.maximum(belly, hollow)
-        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.62 * hollow)
+        under = belly * is_trunk * smooth(476.0, 492.0, sy) * smooth(440.0, 470.0, sx)  # the belly lies in the shade of the trunk
+        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum(0.62 * hollow, 0.40 * under))
 
     trim, muzzle, belly = np.maximum(trim, nostril), muzzle * (1.0 - nostril) * (1.0 - (0.75 if mount_id == "mount_unicorn" else 0.0) * pale), belly * (1.0 - nostril)
     verts, polys = [], []
@@ -738,32 +792,71 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
 
 
 # --------------------------------------------------------------------------------------------------
-# Horn of the unicorn
+# Hooves, horn and antlers: one picture that is multiplied with their colours, white where nothing is drawn
 # --------------------------------------------------------------------------------------------------
 
-HORN = (0.37, 0.66)  # columns of the accent picture that run once around the horn; its rows run from the foot up to the tip
+HOOF, HORN = (0.02, 0.28), (0.37, 0.66)  # columns that run once around a hoof from its toe, and once around horn or antler
+WALL = (0.2, 0.8)  # rows of a hoof from the ground up to the crown; those of horn and antler run from the foot (0.02) up to the tip (0.98)
 
 
-def paint_horn(path, size=1024):
-    """Thread of the horn: two thin lines that wind up side by side, and soft light on every winding. The picture is
-    multiplied with the colour of the accents and stays white beside the horn."""
-    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
-    s, a = np.clip((0.98 - v) / 0.96, 0.0, 1.0), (u - HORN[0]) / (HORN[1] - HORN[0])
+def _put(img, columns, tone, ragged=0.02):
+    """Lays `tone` over the columns of one part and a little beside them."""
+    u = (np.arange(img.shape[1]) + 0.5) / img.shape[1]
+    beside = np.maximum(smooth(0.0, ragged, columns[0] - 0.03 - u), smooth(0.0, ragged, u - columns[1] - 0.02))[None, :, None]
+    img[:] = img * beside + tone * (1.0 - beside)
+
+
+def _hoof(v, u):
+    """Wall of a hoof: upright bands of light at the toe, darker toward the heel, a line under the crown."""
+    a = np.abs((u - HOOF[0]) / (HOOF[1] - HOOF[0]) * 2.0 * math.pi)
+    a = np.where(a > math.pi, a - 2.0 * math.pi, a)  # from the toe, positive on the outer side
+    s = np.clip((v - WALL[0]) / (WALL[1] - WALL[0]), 0.0, 1.0)
+    band = lambda at, half: np.exp(-(((a - at) / half) ** 4))
+    tone = 0.86 + 0.14 * band(0.34, 0.17) + 0.07 * band(0.72, 0.07) + 0.09 * band(-0.30, 0.10) - 0.13 * smooth(1.0, 2.4, np.abs(a)) + 0.012 * np.sin(23.0 * a) * np.sin(7.0 * a + 1.0)
+    tone = tone * (1.0 - 0.12 * smooth(0.16, 0.0, s)) * (1.0 - 0.34 * smooth(0.90, 0.97, s))
+    return tone[..., None] * np.array((1.0, 1.0, 1.0))
+
+
+def _thread(v, u):
+    """Thread of the horn: two thin lines that wind up side by side, and soft light on every winding."""
+    s, a = np.clip((v - 0.02) / 0.96, 0.0, 1.0), (u - HORN[0]) / (HORN[1] - HORN[0])
     high = 12.0 - 4.0 * s  # pixels of the sheet from line to line: 12 at the foot, 8 at the tip, on a length of 83
     f = (83.0 / 4.0 * np.log(12.0 / high) - 2.0 * a) % 1.0  # place on the winding, from the line below it to the line above it
     slope = 2.0 * high / (2 * math.pi * 7.5 * np.maximum(1.0 - s, 0.02) ** 0.82)
     off = np.minimum(f, 1.0 - f) * high / np.sqrt(1.0 + slope ** 2)  # pixels to the line
     fade = 1.0 - smooth(0.80, 0.96, s)
-    low, mid, top = (np.array(c) for c in ((0.84, 0.75, 0.67), (0.95, 0.91, 0.86), (1.0, 1.0, 1.0)))
-    x = smooth(0.0, 0.42, f)[..., None]
-    y = smooth(0.40, 0.88, f)[..., None]
+    low, mid, top = (np.array(c) for c in ((0.90, 0.83, 0.77), (0.97, 0.94, 0.90), (1.0, 1.0, 1.0)))
+    x, y = smooth(0.0, 0.42, f)[..., None], smooth(0.40, 0.88, f)[..., None]
     tone = (low * (1 - x) + mid * x) * (1 - y) + top * y
     tone = tone * fade[..., None] + mid * (1 - fade[..., None])
-    tone = tone * (1.0 - 0.16 * (1.0 - smooth(0.0, 0.12, s)))[..., None]
-    ink = (1.0 - smooth(0.26, 0.62, off)) * fade
-    tone = tone * (1 - ink[..., None]) + np.array((0.50, 0.37, 0.31)) * ink[..., None]
-    beside = np.maximum(smooth(0.0, 0.02, HORN[0] - 0.03 - u), smooth(0.0, 0.02, u - HORN[1] - 0.02))[..., None]
-    write_png(path, (np.clip(tone * (1 - beside) + beside, 0, 1) * 255 + 0.5).astype(np.uint8))
+    tone = tone * (1.0 - 0.12 * (1.0 - smooth(0.0, 0.12, s)))[..., None]
+    ink = 0.85 * (1.0 - smooth(0.16, 0.50, off)) * fade
+    return tone * (1 - ink[..., None]) + np.array((0.66, 0.52, 0.43)) * ink[..., None]
+
+
+def _antler(v, u):
+    """Bark of an antler: long dark grain lines that sway along it, a pale ridge beside them, a darker foot."""
+    s, a = np.clip((v - 0.02) / 0.96, 0.0, 1.0), (u - HORN[0]) / (HORN[1] - HORN[0])
+    dark, pale = np.zeros_like(s), np.zeros_like(s)
+    for at, first, last, half, much in ((0.08, 0.05, 0.62, 0.030, 0.9), (0.27, 0.22, 0.88, 0.022, 0.7), (0.45, 0.06, 0.50, 0.026, 0.9), (0.60, 0.34, 0.96, 0.020, 0.6), (0.80, 0.08, 0.74, 0.028, 0.8), (0.94, 0.40, 0.90, 0.020, 0.6)):
+        t = np.clip((s - first) / (last - first), 0.0, 1.0)
+        d = (a - at - 0.035 * np.sin(7.0 * s + 9.0 * at) + 0.5) % 1.0 - 0.5
+        wide = half * np.sin(math.pi * t) ** 0.6 + 1e-4
+        dark = np.maximum(dark, much * (t > 0.0) * (t < 1.0) * smooth(1.35, 0.55, np.abs(d) / wide))
+        pale = np.maximum(pale, much * np.sin(math.pi * t) * smooth(0.055, 0.0, np.abs(d - 0.055)))
+    foot = smooth(0.075, 0.030, s)  # the ring where it leaves the skin
+    tone = (0.86 + 0.06 * smooth(0.0, 0.8, s) + 0.10 * pale)[..., None] * (1.0 - np.maximum(0.42 * dark, 0.38 * foot)[..., None] * np.array((0.80, 1.0, 1.25)))
+    return np.clip(tone, 0.0, 1.0)
+
+
+def paint_accents(path, mount_id, size=1024):
+    """Picture of hooves, horn and antlers of one mount."""
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    v, img = 1.0 - v, np.ones((size, size, 3))  # v runs up, rows run down
+    _put(img, HOOF, _hoof(v, u))
+    if mount_id in ("mount_unicorn", "mount_kirin"):
+        _put(img, HORN, (_thread if mount_id == "mount_unicorn" else _antler)(v, u))
+    write_png(path, (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
 
 
 # --------------------------------------------------------------------------------------------------

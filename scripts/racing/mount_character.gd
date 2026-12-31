@@ -24,6 +24,9 @@ const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"] # built after their approved sheets
 
+## The eye around the iris. On their approved sheets horse and kirin show no white, and the unicorn's is lilac.
+const EYE_WHITES: Dictionary = {"mount_horse": Color(0.17, 0.10, 0.075), "mount_unicorn": Color(0.80, 0.72, 0.86), "mount_kirin": Color(0.11, 0.15, 0.13)}
+
 const LEFT_IRIS_UV: Vector4 = Vector4(0.75, 0.50, 0.20, 0.36)
 const RIGHT_IRIS_UV: Vector4 = Vector4(0.25, 0.50, 0.20, 0.36)
 
@@ -1270,6 +1273,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var tack_trim: Color = _current_config.get("tack_trim", Color(0.92, 0.78, 0.42, 1.0)) as Color
 
 	var body_outline_col: Color = Color(0.36, 0.40, 0.56, 1.0) if (body_primary.v > 0.88 and body_primary.s < 0.14) else body_primary.darkened(0.66)
+	if _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS:
+		body_outline_col = Color(0.27, 0.20, 0.31, 1.0) if _is_white_coat() else body_primary.darkened(0.70)
 	for bm: ShaderMaterial in _body_mats:
 		var has_pat_tex: bool = bm.get_shader_parameter("mount_pattern_tex") != null
 		bm.set_shader_parameter("primary_color", body_primary)
@@ -1288,6 +1293,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		bm.set_shader_parameter("mount_pattern_scale", pattern_scale)
 	for om: ShaderMaterial in _body_outline_mats:
 		om.set_shader_parameter("outline_color", body_outline_col)
+		if _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS:
+			om.set_shader_parameter("outline_width", 0.0055 if _is_white_coat() else (0.0034 if String(_mount_data.id) == "mount_pony" else 0.0046)) # the glow of the stage eats into the contour of a white coat
 
 	var mane_tip_lum: float = mane_tip.r * 0.299 + mane_tip.g * 0.587 + mane_tip.b * 0.114
 	var is_cool_white_mane: bool = (mane_tip_lum > 0.78 and mane_tip.s < 0.16 and (mane_root.r - mane_root.b) <= 0.06)
@@ -1301,7 +1308,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mid_col_s: String = String(_mount_data.id) if _mount_data != null else ""
 	var is_pony_collar: bool = (mid_col_s == "mount_pony")
 	var is_kirin_collar: bool = (mid_col_s == "mount_kirin")
-	var collar_root_col: Color = mane_root if is_pony_collar else (fur_collar_color * Color(0.72, 0.694, 0.698) if is_kirin_collar else (Color(
+	var collar_root_col: Color = mane_root if is_pony_collar else (fur_collar_color * Color(0.88, 0.776, 0.651) if is_kirin_collar else (Color(
 		fur_collar_color.r * 0.91,
 		fur_collar_color.g * 0.80,
 		fur_collar_color.b * 0.65,
@@ -2226,6 +2233,10 @@ func _apply_mount_materials() -> void:
 				# Mounts after the approved sheets: iris and white of the eye are one dome, whose texture coordinates are laid out for 0.9.
 				var iris_rad_sc: float = 0.9 if is_sheet_coat else 1.38
 				im.set_shader_parameter("iris_radius_scale", iris_rad_sc)
+				if EYE_WHITES.has(id_l):
+					var around: Color = (EYE_WHITES[id_l] as Color).srgb_to_linear()
+					im.set_shader_parameter("white_color", Vector3(around.r, around.g, around.b))
+					im.set_shader_parameter("white_shade", Vector3(around.r, around.g, around.b) * 0.55)
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
 				continue
@@ -2235,6 +2246,9 @@ func _apply_mount_materials() -> void:
 				sm.shader = sclera_shader
 				if imported_tex != null:
 					sm.set_shader_parameter("albedo_tex", imported_tex)
+				if EYE_WHITES.has(id_l): # here it is only the rim of the lower lid
+					sm.set_shader_parameter("sclera_color", (EYE_WHITES[id_l] as Color).lightened(0.12))
+					sm.set_shader_parameter("upper_shadow_color", EYE_WHITES[id_l])
 				mi.set_surface_override_material(surf_i, sm)
 				_sclera_mats.append(sm)
 				continue
@@ -2285,7 +2299,8 @@ func _apply_mount_materials() -> void:
 				var sheen_val: float = 0.08
 				if is_sheet_coat:
 					sheen_val = 0.0 # their strand texture has the light painted in; the band would cross every lock as a bar
-					smat.set_shader_parameter("painted_light", 0.0 if is_collar_mesh and id_l == "mount_kirin" else 1.0) # the short fur of the kirin has a plain grey picture
+					smat.set_shader_parameter("painted_light", 1.0)
+					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.5)
 				elif is_closed_fm2_mane:
 					sheen_val = 0.11
 				smat.set_shader_parameter("hair_sheen_intensity", sheen_val)
@@ -2396,8 +2411,13 @@ func _apply_mount_materials() -> void:
 				if own_accent_det != null:
 					smat.set_shader_parameter("albedo_tex", own_accent_det)
 					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
+				if is_sheet_coat:
+					smat.set_shader_parameter("scale_sheen_intensity", 0.0)
+					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.35)
 				if omat != null:
-					omat.set_shader_parameter("outline_width", 0.0020)
+					omat.set_shader_parameter("outline_width", 0.0030 if is_sheet_coat else 0.0020)
+					if is_sheet_coat:
+						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
 					_accent_outline_mats.append(omat)
 				_accent_mats.append(smat)
@@ -2407,6 +2427,9 @@ func _apply_mount_materials() -> void:
 				var tack_mask: Texture2D = _get_cached_tex(TACK_MASK_TEX_PATH if tack_art == null else TACK_ART_TEX_PATH % [String(_mount_data.id), "mask"])
 				if tack_mask == null:
 					tack_mask = imported_tex
+				if is_sheet_coat and id_l != "mount_pony":
+					smat.set_shader_parameter("shade_tint", 0.35) # gold stays gold in the shade
+					smat.set_shader_parameter("gold_gleam", 0.30) # its reflections are drawn
 				if tack_art != null:
 					smat.set_shader_parameter("albedo_tex", tack_art)
 					smat.set_shader_parameter("velvet_sheen", 0.0)
@@ -2451,8 +2474,9 @@ func _apply_mount_materials() -> void:
 				if is_sheet_coat:
 					smat.set_shader_parameter("terminator_glow", 0.25)
 					smat.set_shader_parameter("painted_shade", 1.0)
+					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.30) # or a brown coat turns crimson in the shade
 				if omat != null and is_sheet_coat:
-					omat.set_shader_parameter("trace_lift", 0.15) # the lifted trace is lighter than the coats and faint on white
+					omat.set_shader_parameter("trace_lift", 0.0)
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)
@@ -4844,6 +4868,7 @@ func _ensure_rein_mesh_node() -> void:
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
 	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _has_leather_reins())
 	if _has_leather_reins():
+		_rein_mat.set_shader_parameter("shade_tint", 1.0 if String(_mount_data.id) == "mount_pony" else 0.35)
 		_rein_mat.set_shader_parameter("velvet_sheen", 0.0)
 		_rein_mat.set_shader_parameter("terminator_glow", 0.0)
 	if out_sh != null:
@@ -5118,6 +5143,11 @@ func _detect_mount_forward_sign() -> float:
 	return 1.0
 
 
+func _is_white_coat() -> bool:
+	var coat: Color = _current_config.get("body_primary", Color.GRAY) as Color
+	return coat.v > 0.88 and coat.s < 0.14
+
+
 func _sync_atmosphere_to_materials() -> void:
 	var all_groups: Array[Array] = [_body_mats, _mane_mats, _collar_mats, _fetlock_mats, _wing_mats, _accent_mats, _tack_mats, _teeth_mats, _oral_mats]
 	# A white rim turns the edges of dark hair chalky, so the rebuilt manes take the rim light in their own colour
@@ -5128,6 +5158,10 @@ func _sync_atmosphere_to_materials() -> void:
 		mane_rim_color = _atmo_rim_color * root_c.lerp(_current_config.get("mane_tip", _atmo_rim_color) as Color, 0.5)
 	var is_drawn_tack: bool = mid_rim in SHEET_MOUNTS
 	var coat_depth: float = _atmo_shadow_depth * (0.55 if mid_rim == "mount_pony" else 1.0) # deep shade turns a cream coat orange
+	var is_lilac: bool = is_drawn_tack and mid_rim != "mount_pony" and _is_white_coat() # white takes the hue of the shade colour itself: lilac as on the sheet, not beige
+	var coat_shadow: Color = Color(0.79, 0.73, 0.90) if is_lilac else _atmo_shadow_color
+	var coat_ground: Color = Color(0.78, 0.72, 0.86) if is_lilac else _atmo_hemi_ground
+	var metal_depth: float = _atmo_shadow_depth * (0.7 if is_drawn_tack and mid_rim != "mount_pony" else 1.0) # gold and horn stay bright in it
 	for g_idx: int in range(all_groups.size()):
 		var group: Array = all_groups[g_idx]
 		var is_mane_group: bool = (g_idx == 1 or g_idx == 2 or g_idx == 3)
@@ -5140,13 +5174,14 @@ func _sync_atmosphere_to_materials() -> void:
 				continue
 			sm.set_shader_parameter("backlight_rim_intensity", eff_rim)
 			sm.set_shader_parameter("backlight_rim_color", mane_rim_color if is_mane_group else _atmo_rim_color)
-			sm.set_shader_parameter("shadow_depth", coat_depth if g_idx == 0 else _atmo_shadow_depth)
-			sm.set_shader_parameter("shadow_color", _atmo_shadow_color)
+			var is_metal: bool = group == _tack_mats or group == _accent_mats
+			sm.set_shader_parameter("shadow_depth", coat_depth if g_idx == 0 else (metal_depth if is_metal else _atmo_shadow_depth))
+			sm.set_shader_parameter("shadow_color", coat_shadow if g_idx == 0 else _atmo_shadow_color)
 			sm.set_shader_parameter("dapple_intensity", _atmo_dapple_intensity)
 			sm.set_shader_parameter("dapple_offset", _atmo_dapple_offset)
 			sm.set_shader_parameter("theatrical_twilight_mode", _atmo_theatrical_twilight)
 			sm.set_shader_parameter("hemi_sky_color", _atmo_hemi_sky)
-			sm.set_shader_parameter("hemi_ground_color", _atmo_hemi_ground)
+			sm.set_shader_parameter("hemi_ground_color", coat_ground if g_idx == 0 else _atmo_hemi_ground)
 	if _rein_mat != null:
 		_rein_mat.set_shader_parameter("backlight_rim_intensity", 0.0 if is_drawn_tack else _atmo_rim_intensity)
 		_rein_mat.set_shader_parameter("backlight_rim_color", _atmo_rim_color)

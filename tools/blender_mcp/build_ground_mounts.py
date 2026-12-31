@@ -29,10 +29,14 @@ MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
 
 STRANDS = {  # tones: upper locks, lower locks, outer and inner locks of the tail
     "mount_pony": dict(tones=((0.36, 0.52, 0.60), (0.30, 0.46, 0.60), (0.36, 0.52, 0.62), (0.26, 0.42, 0.56)), light=0.52, shade=0.50, line=0.90, soft=1.0, seed=51, lines=(1, 1, 2, 2)),
-    "mount_horse": dict(tones=((0.20, 0.30, 0.34), (0.20, 0.30, 0.36), (0.20, 0.30, 0.36), (0.18, 0.26, 0.33)), light=0.34, shade=0.42, line=0.90, soft=0.7, seed=61),
-    "mount_unicorn": dict(tones=((0.20, 0.24, 0.55), (0.20, 0.26, 0.70), (0.20, 0.24, 0.70), (0.18, 0.22, 0.62)), light=0.62, shade=0.46, line=0.90, soft=1.0, seed=71),
-    "mount_kirin": dict(tones=((0.24, 0.42, 0.56), (0.24, 0.40, 0.60), (0.24, 0.42, 0.60), (0.20, 0.34, 0.55)), light=0.70, shade=0.58, line=0.90, soft=0.9, seed=81, lines=(1, 1, 2, 2), scroll=(0.76, 0.17)),
+    "mount_horse": dict(tones=((0.20, 0.30, 0.34), (0.20, 0.30, 0.36), (0.20, 0.30, 0.36), (0.18, 0.26, 0.33)), light=0.05, glow=0.95, shade=0.42, line=0.90, seed=61),
+    "mount_unicorn": dict(tones=((0.20, 0.24, 0.55), (0.20, 0.26, 0.70), (0.20, 0.24, 0.70), (0.18, 0.22, 0.62)), light=0.85, shade=0.56, line=0.90, seed=71),
+    "mount_kirin": dict(tones=((0.24, 0.42, 0.56), (0.24, 0.40, 0.60), (0.24, 0.42, 0.60), (0.20, 0.34, 0.55)), light=0.70, shade=0.78, line=0.95, seed=81, scroll=(0.76, 0.17)),
 }
+
+
+def paint_hair(mount_id, path):
+    (gh.paint_strands if mount_id == "mount_pony" else gh.paint_silk)(path, **STRANDS[mount_id])
 
 
 def open_mount(path):
@@ -99,11 +103,9 @@ def dress(arm, mount_id, masks):
     for name, q in sockets.items():
         gb.place_socket(name, q)
     if masks:
-        gh.paint_strands(os.path.join(masks, f"{mount_id}_mane_detail.png"), **STRANDS[mount_id])
-        if mount_id == "mount_kirin":
-            gh.paint_fur(os.path.join(masks, f"{mount_id}_collar_detail.png"), seed=23)
-        elif mount_id == "mount_pony":
-            ground_ruff.paint(os.path.join(masks, f"{mount_id}_collar_detail.png"))
+        paint_hair(mount_id, os.path.join(masks, f"{mount_id}_mane_detail.png"))
+        if mount_id in ground_ruff.RUFFS:
+            ground_ruff.paint(os.path.join(masks, f"{mount_id}_collar_detail.png"), mount_id)
         gp.save(tack.paper.cells, mount_id, t.k, masks)
 
 
