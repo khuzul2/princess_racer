@@ -101,7 +101,7 @@ void fragment() {
 	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
 	float w_dirt = clamp(v_splat.g + n_edge * v_splat.g * (1.0 - v_splat.g), 0.0, 1.0) * (1.0 - w_stone * 0.85);
 	float w_cliff = clamp(max(v_splat.b, rocky) + n_edge * 0.35 * rocky, 0.0, 1.0);
-	float w_meadow = 1.0 - max(max(w_stone, w_dirt), w_cliff);
+	float w_meadow = 1.0 - clamp(max(w_stone + w_cliff, w_dirt), 0.0, 1.0); // no grass between paving and bare rock
 
 	vec2 strokes = vec2(0.5);
 	vec3 meadow = MEADOW_MID;

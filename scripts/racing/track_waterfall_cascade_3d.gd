@@ -14,6 +14,19 @@ var _sheet_mesh_inst: MeshInstance3D = null
 var _mist_particles: CPUParticles3D = null
 var _mist_mat: StandardMaterial3D = null
 
+const HILL_PLACES: int = 6 # across a stream, where the hill is measured
+var _hill: Callable = Callable() # the height of the ground at (x, z), if the water runs down over a hill
+var _streams: int = 0
+
+
+## How far in front of the crest the hill is as low as y, at some places across a stream. before: the same for the row above.
+func _hill_front(rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, lat: float, width: float, y: float, before: PackedFloat32Array) -> PackedFloat32Array:
+	for i: int in HILL_PLACES:
+		var side: Vector3 = global_position + rel_crest + right_dir * (lat + (float(i) / (HILL_PLACES - 1) - 0.5) * width)
+		while before[i] < 16.0 and float(_hill.call(side.x + fwd_dir.x * before[i], side.z + fwd_dir.z * before[i])) > global_position.y + y:
+			before[i] += 0.1
+	return before
+
 
 func _append_ribbon_curtain(
 	st: SurfaceTool,
@@ -28,11 +41,19 @@ func _append_ribbon_curtain(
 	mid_shelf_v: float,
 	mid_shelf_out: float,
 	cols: int = 20,
-	rows: int = 42
+	rows: int = 42,
+	lift: float = 0.0
 ) -> void:
 	var grid_p: Array[PackedVector3Array] = []
 	var grid_n: Array[PackedVector3Array] = []
 	var grid_c: Array[PackedColorArray] = []
+
+	var on_hill: bool = _hill.is_valid()
+	var hill: PackedFloat32Array = PackedFloat32Array()
+	hill.resize(HILL_PLACES)
+	hill.fill(-3.0)
+	var gap: float = 0.24 + 0.07 * float(_streams) # so that two streams that cross do not lie in the same plane
+	_streams += 1
 
 	var eff_crest_y: float = maxf(1.5, rel_crest.y - crest_y_drop)
 	for r: int in range(rows + 1):
@@ -57,6 +78,10 @@ func _append_ribbon_curtain(
 		row_n.resize(cols + 1)
 		row_c.resize(cols + 1)
 
+		if on_hill:
+			hill = _hill_front(rel_crest, fwd_dir, right_dir, lat_offset_m, w_cur, y_t + lift, hill)
+			fwd_t = shelf_step + lerpf(-0.15, gap, smoothstep(0.0, 0.10, v))
+
 		var splash_boost: float = clampf(exp(-(dv_shelf * dv_shelf)) * 1.15, 0.0, 1.0)
 		for c: int in range(cols + 1):
 			var u: float = float(c) / float(cols)
@@ -64,7 +89,11 @@ func _append_ribbon_curtain(
 			# Gently recessed rock-channel trough (-0.18m center) + fine vertical liquid stream flutings (NO +1.6m convex dome!)
 			var channel_cup: float = -(1.0 - s_lat * s_lat) * 0.16 + 0.22
 			var fluting: float = sin(u * PI * 4.0 + v * 2.4) * 0.08 * (1.0 - absf(s_lat))
-			var pt: Vector3 = rel_crest + fwd_dir * (fwd_t + channel_cup + fluting)
+			var out: float = fwd_t + channel_cup + fluting
+			if on_hill:
+				var place: int = mini(int(u * (HILL_PLACES - 1)), HILL_PLACES - 2)
+				out += lerpf(hill[place], hill[place + 1], u * (HILL_PLACES - 1) - place)
+			var pt: Vector3 = rel_crest + fwd_dir * out
 			pt.y = y_t
 			pt += right_dir * (lat_offset_m + s_lat * w_cur * 0.5)
 			row_p[c] = pt
@@ -139,9 +168,11 @@ func build_cascade(
 	top_width_m: float = 8.5,
 	bottom_width_m: float = 12.8,
 	cascade_speed: float = 2.15,
-	dress_boulders: bool = true
+	dress_boulders: bool = true,
+	hill_height_at: Callable = Callable()
 ) -> void:
 	global_position = Vector3(plunge_ws.x, plunge_ws.y, plunge_ws.z)
+	_hill = hill_height_at
 	var rel_crest: Vector3 = crest_ws - global_position
 	var drop_h: float = maxf(2.0, rel_crest.y)
 	var horiz_vec: Vector3 = Vector3(-rel_crest.x, 0.0, -rel_crest.z)
@@ -170,12 +201,12 @@ func build_cascade(
 	_append_ribbon_curtain(
 		st_upper, upper_crest_rel, fwd_dir, right_dir, shelf_fwd,
 		-sep * 0.88, top_width_m * 0.42, top_width_m * 0.48,
-		0.0, 0.52, 0.22
+		0.0, 0.52, 0.22, 20, 42, shelf_y
 	)
 	_append_ribbon_curtain(
 		st_upper, upper_crest_rel, fwd_dir, right_dir, shelf_fwd * 1.02,
 		sep * 0.92, top_width_m * 0.32, top_width_m * 0.36,
-		0.22, 0.50, 0.20
+		0.22, 0.50, 0.20, 20, 42, shelf_y
 	)
 	# Shift Stage 1 upper streams onto the mid-cliff shelf elevation (y = shelf_y) + frothy mid-shelf pool boil!
 	var upper_arr: ArrayMesh = st_upper.commit()
@@ -189,7 +220,8 @@ func build_cascade(
 					st.set_normal(mdt.get_vertex_normal(vi_u))
 					st.set_uv(mdt.get_vertex_uv(vi_u))
 					st.add_vertex(mdt.get_vertex(vi_u) + Vector3(0.0, shelf_y, 0.0))
-	_append_plunge_ripple_disc(st, rel_crest + fwd_dir * (shelf_fwd * 0.92) + Vector3(0.0, -rel_crest.y + shelf_y + 0.06, 0.0), fwd_dir, right_dir, top_width_m * 0.62, 1.25)
+	if not _hill.is_valid(): # a hill has no shelf
+		_append_plunge_ripple_disc(st, rel_crest + fwd_dir * (shelf_fwd * 0.92) + Vector3(0.0, -rel_crest.y + shelf_y + 0.06, 0.0), fwd_dir, right_dir, top_width_m * 0.62, 1.25)
 
 	# Stage 2: 3 Lower Stepped Streams spilling off the mossy mid-cliff shelf around grounded lower splitter crags into the open river plunge pool!
 	var mid_origin: Vector3 = Vector3(rel_crest.x, shelf_y + 0.08, rel_crest.z) + fwd_dir * (shelf_fwd * 0.94)
@@ -229,7 +261,7 @@ func build_cascade(
 	# Option W1 Solid Grounded Cliff Architecture & Plunge Boulders:
 	# Uses deep riverbed-grounded KIT_CLIFF_BUTTRESS_GLB for the stepped mid-cliff rock shelf & rock-split divider pillar (ZERO floating midair boulders!)
 	if dress_boulders:
-		if ResourceLoader.exists(TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB):
+		if not _hill.is_valid() and ResourceLoader.exists(TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB):
 			var shelf_sc_y: float = clampf(drop_h * 0.046, 0.32, 0.78)
 			var shelf_sc_xz: float = clampf(bottom_width_m * 0.056, 0.30, 0.76)
 			for butt_spec: Array in [

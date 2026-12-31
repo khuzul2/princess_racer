@@ -1,10 +1,9 @@
-"""Builds the rocks of the painted landscape from blocks of layered stone: a crag of ten pillars that stands beside the
-waterfalls, and three single pillars that scripts/racing/cliff_pillars.gd stands on steep slopes.
+"""Builds the crag beside the water mill's waterfall from ten pillars, each a stack of blocks of layered stone.
 
-  python build_rocks.py [name ...]      Blender 5.3 as the Python module bpy, or
-  blender --background --factory-startup --python-exit-code 1 --python build_rocks.py -- [name ...]
+  python build_rocks.py      Blender 5.3 as the Python module bpy, or
+  blender --background --factory-startup --python-exit-code 1 --python build_rocks.py
 
-It writes <name>.glb to assets/tracks/kit/. shaders/painted_stone.gdshader lays the painted cliff on them, with moss where
+It writes kit_cliff_rock_buttress.glb to assets/tracks/kit/. shaders/painted_stone.gdshader lays the painted cliff on them, with moss where
 they are level, and reads:
   COLOR  r g b how light this part of the stone is, lighter on worn edges
   UV2.y  open sky, 0 in the darkest corner to 1
@@ -34,8 +33,6 @@ CRAG_PILLARS = [  # across, back, radius, top; together 14.8 x 15.8 m and 19.4 m
     (-5.0, -1.0, 2.2, 8.8), (0.3, -4.0, 2.6, 6.8), (5.4, -3.4, 1.9, 5.2), (-3.5, -4.9, 2.1, 3.9), (2.9, -6.1, 1.6, 2.2),
 ]  # fmt: skip
 CRAG_FOOT, CRAG_GROUND = -9.7, -1.0  # it goes on below the ground, because hills are not level
-SINGLE = dict(kit_cliff_pillar_a=(3, 7), kit_cliff_pillar_b=(5, 6), kit_cliff_pillar_c=(12, 8))  # seed, corners
-SINGLE_RADIUS, SINGLE_FOOT, SINGLE_GROUND = 1.5, -9.0, -6.5  # their top lies at 0
 
 
 def corners(rng, count, radius):
@@ -45,12 +42,11 @@ def corners(rng, count, radius):
     return np.stack([np.cos(a) * r, np.sin(a) * r], -1)
 
 
-def block(m, rng, low, high, z0, z1, tilt, plain):
-    """One convex block between two polygons, with worn edges and a top that is not quite level. plain: it lies in the
-    ground and needs no detail."""
+def block(m, rng, low, high, z0, z1, lean_low, lean_high, plain):
+    """One convex block between two polygons that are not quite level, with worn edges. plain: it lies in the ground and
+    needs no detail."""
     bm = bmesh.new()
-    lean = rng.uniform(-tilt, tilt, 2)
-    for ring, z in ((low, z0), (high, z1)):
+    for ring, z, lean in ((low, z0, lean_low), (high, z1, lean_high)):
         for x, y in ring:
             bm.verts.new((x, y, z + (x - ring[:, 0].mean()) * lean[0] + (y - ring[:, 1].mean()) * lean[1]))
     bmesh.ops.convex_hull(bm, input=bm.verts)
@@ -84,8 +80,10 @@ def block(m, rng, low, high, z0, z1, tilt, plain):
 
 
 def pillar(m, rng, shape, x, y, foot, ground, top):
-    """Blocks on top of each other, from the top down. Each stands a little farther out than the one above."""
+    """Blocks on top of each other, from the top down. Each stands a little farther out than the one above and leans as
+    that one does where they meet, so that no gap opens between them."""
     place, share, z = np.array([x, y]), 0.94, top
+    lean = rng.uniform(-0.16, 0.16, 2)
 
     def ring():
         return place + shape * share * rng.uniform(0.97, 1.03, (len(shape), 1))
@@ -96,28 +94,22 @@ def pillar(m, rng, shape, x, y, foot, ground, top):
             low = foot
         high = ring()
         share *= rng.uniform(1.00, 1.05)
-        block(m, rng, ring(), high, low, z + 0.04, 0.16 if z == top else 0.06, z < ground)
-        z = low
+        lean_low = rng.uniform(-0.06, 0.06, 2)
+        block(m, rng, ring(), high, low, z + (0.04 if z == top else 0.12), lean_low, lean, z < ground)
+        z, lean = low, lean_low
         share *= rng.uniform(0.97, 1.05)
         place = place + rng.uniform(-0.1, 0.1, 2)
 
 
 def main():
-    asked = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
-    for name in asked or [CRAG, *SINGLE]:
-        m = Mesh()
-        if name == CRAG:
-            rng = np.random.default_rng(CRAG_SEED)
-            for x, y, radius, top in CRAG_PILLARS:
-                pillar(m, rng, corners(rng, int(rng.integers(5, 8)), radius), x, y, CRAG_FOOT, CRAG_GROUND, top)
-        else:
-            seed, count = SINGLE[name]
-            rng = np.random.default_rng(seed)
-            pillar(m, rng, corners(rng, count, SINGLE_RADIUS), 0.0, 0.0, SINGLE_FOOT, SINGLE_GROUND, 0.0)
-        m = open_sky(m, ground=CRAG_GROUND - 3.0 if name == CRAG else SINGLE_GROUND)
-        count = save_glb(OUT_DIR / f"{name}.glb", name, [m], "PaintedRock")
-        p = m.arrays()[0]
-        print(name, count, "triangles", p.min(0).round(2), p.max(0).round(2))
+    m = Mesh()
+    rng = np.random.default_rng(CRAG_SEED)
+    for x, y, radius, top in CRAG_PILLARS:
+        pillar(m, rng, corners(rng, int(rng.integers(5, 8)), radius), x, y, CRAG_FOOT, CRAG_GROUND, top)
+    m = open_sky(m, ground=CRAG_GROUND - 3.0)
+    count = save_glb(OUT_DIR / f"{CRAG}.glb", CRAG, [m], "PaintedRock")
+    p = m.arrays()[0]
+    print(CRAG, count, "triangles", p.min(0).round(2), p.max(0).round(2))
 
 
 if __name__ == "__main__":

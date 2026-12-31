@@ -3063,24 +3063,6 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 				loader.set_stage_fraction(0.75)
 				await loader.yield_frame()
 
-	# 4. Pillars of rock climb the steep sides of the flying mounts' hill in steps, below the edge of the platform
-	var cliff_pillars: CliffPillars = CliffPillars.new()
-	cliff_pillars.name = "EyrieCliffPillars"
-	_kit_container.add_child(cliff_pillars)
-	cliff_pillars.build(Rect2(EYRIE_CENTER_XZ - Vector2.ONE * 40.0, Vector2.ONE * 80.0), painted_landscape.height_at, _cliff_pillar_may_stand)
-
-
-## Only on the upper cliff, because the hill below is a meadow. Not on the platform, on the ramp or in front of the two
-## waterfalls, which have crags of their own.
-func _cliff_pillar_may_stand(x: float, z: float, radius: float) -> bool:
-	var at: Vector2 = Vector2(x, z)
-	return (
-		painted_landscape.height_at(x, z) > 9.0
-		and at.distance_to(EYRIE_CENTER_XZ) > 20.2 + radius * 0.7
-		and not painted_landscape.on_eyrie(at, 0.0, 6.0 + radius)
-		and not Rect2(30.0, -66.0, 17.5, 14.5).grow(radius * 0.6).has_point(at)
-	)
-
 
 func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = null) -> void:
 	# 1. Twin +22m High Eyrie Cliffside Waterfalls + Upper Mill-Gorge Waterfall (visible directly from Stone Bridge & Sky Ring!)
@@ -3156,7 +3138,8 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			float(wfs["top_w"]),
 			float(wfs["bot_w"]),
 			float(wfs["spd"]),
-			true
+			true,
+			painted_landscape.height_at if String(wfs["name"]).begins_with("HighEyrie") else Callable() # those two run down over the hill
 		)
 		_waterfalls.append(wf)
 		if loader != null and loader.should_yield():
