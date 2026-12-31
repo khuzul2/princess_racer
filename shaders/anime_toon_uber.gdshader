@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambient_light_disabled;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/anime_couture_weave.gdshaderinc"
 
 // Base Albedo & Palette Recoloring
 group_uniforms BaseAlbedo;
@@ -75,6 +76,7 @@ uniform sampler2D couture_ilm_ao_tex : filter_linear_mipmap, repeat_enable, hint
 uniform bool use_couture_normal = false;
 uniform sampler2D couture_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float couture_normal_depth : hint_range(0.0, 2.0, 0.05) = 0.85;
+uniform float couture_weave_strength : hint_range(0.0, 1.0, 0.05) = 1.0; // cloth threads up close; 0 on leather and shoes
 uniform bool use_couture_baked_ao = false;
 uniform sampler2D couture_baked_ao_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform bool use_couture_lace_scissor = false;
@@ -970,27 +972,20 @@ void fragment() {
 		}
 	}
 
-	// Infinity Nikki Tactile Couture Micro-Weave Thread Normal (mip-safe analytic 2/2 Jacquard Satin-Twill on ALL Style 0 UV2 garments + fine brushed fur on Style 0 mounts!)
-	if (g_anime_shader_style == 0 && !is_jewelry_mode && !is_face_sdf && !is_hair) {
-		if (use_uv2_palette) {
-			vec2 w_uv = UV * 155.0;
-			vec2 fw = fwidth(w_uv);
-			float weave_fade = 1.0 - smoothstep(0.16, 0.68, max(fw.x, fw.y));
-			if (weave_fade > 0.01) {
-				float wx = sin(w_uv.x * 6.2831853 + sin(w_uv.y * 6.2831853) * 0.45);
-				float wy = cos(w_uv.y * 6.2831853 - cos(w_uv.x * 6.2831853) * 0.45);
-				float twill = sin((w_uv.x + w_uv.y) * 3.14159265) * 0.38;
-				vec2 wn = vec2(wx + twill, wy - twill) * (0.115 * weave_fade * (1.0 - uv2_trim * 0.50));
-				if (use_couture_normal) {
-					vec3 cn = texture(couture_normal_tex, UV * couture_uv_scale).rgb;
-					NORMAL_MAP = vec3(clamp(cn.r + wn.x, 0.0, 1.0), clamp(cn.g + wn.y, 0.0, 1.0), cn.b);
-					NORMAL_MAP_DEPTH = max(couture_normal_depth, 0.92);
-				} else {
-					NORMAL_MAP = vec3(0.5 + wn.x, 0.5 + wn.y, 1.0);
-					NORMAL_MAP_DEPTH = 0.95;
-				}
-				col *= (1.0 + twill * 0.055 * weave_fade * (1.0 - uv2_trim * 0.6));
+	// Fine cloth threads on all Style 0 garments, never on metal (thread size in metres: anime_couture_weave.gdshaderinc)
+	if (couture_weave_strength > 0.0 && g_anime_shader_style == 0 && use_uv2_palette && !use_matcap && !is_jewelry_mode && !is_face_sdf && !is_hair) {
+		vec3 weave = couture_weave(UV, VERTEX) * (couture_weave_strength * (1.0 - uv2_trim * 0.55));
+		if (abs(weave.x) + abs(weave.y) > 0.001) {
+			vec2 wn = weave.xy * 0.042;
+			if (use_couture_normal) {
+				vec3 cn = texture(couture_normal_tex, UV * couture_uv_scale).rgb;
+				NORMAL_MAP = vec3(clamp(cn.r + wn.x, 0.0, 1.0), clamp(cn.g + wn.y, 0.0, 1.0), cn.b);
+				NORMAL_MAP_DEPTH = max(couture_normal_depth, 0.92);
+			} else {
+				NORMAL_MAP = vec3(0.5 + wn.x, 0.5 + wn.y, 1.0);
+				NORMAL_MAP_DEPTH = 0.95;
 			}
+			col *= 1.0 + weave.z * 0.030;
 		}
 	}
 
@@ -2044,8 +2039,7 @@ void light() {
 				float glint_mask = max(c_ilm_l.a, smoothstep(0.45, 0.95, couture_glint_intensity) * 0.82);
 				if (couture_glint_intensity > 0.001 && glint_mask > 0.12) {
 					vec3 h_gl = normalize(LIGHT + VIEW);
-					float sparkle_wave = sin(v_uv.x * 260.0 + VIEW.x * 24.0) * cos(v_uv.y * 260.0 + VIEW.y * 24.0);
-					float glint = smoothstep(0.68, 0.94, sparkle_wave) * smoothstep(0.38, 0.88, dot(NORMAL, h_gl)) * glint_mask;
+					float glint = couture_sequins(v_uv, v_local_pos, VIEW) * smoothstep(0.10, 0.80, dot(NORMAL, h_gl)) * glint_mask;
 					SPECULAR_LIGHT += vec3(1.0, 0.97, 0.88) * LIGHT_COLOR * (glint * couture_glint_intensity * 1.65 * back_spec_scale);
 				}
 			}

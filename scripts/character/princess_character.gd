@@ -1956,6 +1956,7 @@ static func build_couture_garment_material(
 	mat.set_shader_parameter("use_couture_normal", false)
 	mat.set_shader_parameter("use_couture_baked_ao", false)
 	mat.set_shader_parameter("couture_uv_scale", Vector2(1.0, 1.0))
+	mat.set_shader_parameter("couture_weave_strength", 0.0 if (is_shoe or fclass == int(GarmentData.FabricMaterialClass.SUPPLE_LEATHER)) else 1.0)
 
 	var use_metal_matcap: bool = (fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL)) or is_metal_hint or (override_fabric_class < 0 and gdata.use_matcap)
 	if use_metal_matcap:
