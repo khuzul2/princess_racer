@@ -43,7 +43,7 @@ class Wing:
         self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb, cuff=cuff)
         self.end, self.arch, self.sweep, self.thumb, self.cuff = end, arch, sweep, thumb, cuff
         self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1])
-        self.seat = None
+        self.seat, self.size = None, 1.0
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
@@ -73,7 +73,9 @@ class Wing:
         plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
         plan['panel'] = [tuple(x if i == 3 else x * k for i, x in enumerate(c)) for c in q['panel']]      # only the angles stay
         plan['flight'] = [(kind, s * k, a, l * k * (primary if kind == 'primary' else 1), w * k) for kind, s, a, l, w in q['flight']]
-        return Wing(root, dihedral, roll=self.roll, res=self.res, slim=self.slim, shapes=(self.shapes['primary'], self.shapes['secondary']), **plan)
+        w = Wing(root, dihedral, roll=self.roll, res=self.res, slim=self.slim, shapes=(self.shapes['primary'], self.shapes['secondary']), **plan)
+        w.size = k
+        return w
 
     # ------------------------------------------------------------ places
     def at(self, s, f, h=0.0):
@@ -303,7 +305,7 @@ class Wing:
         th = np.radians(q['a'] + bend * t)
         tm = np.radians(q['a'] + bend * (t - np.diff(t, prepend=0) * .5))
         cs = q['s'] + np.cumsum(dt * np.cos(tm))
-        cf = q.get('f', self.axis(q['s']) - .012) - np.cumsum(dt * np.sin(tm))
+        cf = q.get('f', self.axis(q['s']) - .012 * self.size) - np.cumsum(dt * np.sin(tm))
         h = h0 + up * t * t
         ro = np.sin(np.radians(self.roll[0] + (self.roll[1] - self.roll[0]) * np.clip(t * 1.6, 0, 1)))
         n = len(t) - 1
@@ -587,3 +589,50 @@ class Field:
             t0, sg, ln = .55 + .4 * hash01(seed, j, 11), np.sign(hash01(seed, j, 12) - .5), .35 + .4 * hash01(seed, j, 13)
             i = np.maximum(i, .85 * smoothstep(line, line * .3, np.abs(g - (t0 * l - w * .3))) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * (hash01(seed, j, 14) > .35))
         S.put(ys, xs, inside, col, np.clip(T, 0, 1), i, np.full(t.shape, glow), ink)
+
+
+def lay_sleeve(wing, C, T, Ws, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135):
+    """Lays the round root of a wing on the skin of the shoulder (points C, triangles T, weights Ws): `edge` above it at its rim, `gap` elsewhere. It
+    moves with the skin under it. Returns the places and weights of the points P of the arm, whose triangles are F."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons([tuple(c) for c in C], T.tolist())
+
+    def clear(p):
+        q, n, i, _ = tree.find_nearest(Vector(p))
+        q, n = np.array(q, float), np.array(n, float)
+        d = p - q
+        return float(np.sign(d @ n) * np.linalg.norm(d)), i, q, n
+    E = np.stack([wing.ex, wing.ey, wing.ez], 1)
+    a = (P - wing.o) @ E
+    at = lambda a: wing.o + E @ a
+    rim = np.flatnonzero(a[:, 0] < a[:, 0].min() + 1e-4)
+    root = np.flatnonzero((a[:, 0] < reach[1]) & (np.hypot(a[:, 1], a[:, 2]) > .055))      # not the head of the bone inside the shoulder
+    for i in root:
+        for _ in range(6):                                      # to the nearest place outside the skin
+            d, _, q, n = clear(at(a[i]))
+            if d >= gap - 1e-5:
+                break
+            a[i] = E.T @ (q + n * gap * 1.02 - wing.o)
+    for i in rim:                                               # the rim goes on along the arm until it lies on the body; below it leaves room for the strap
+        while a[i, 0] > -.19 + low * smoothstep(.02, -.06, a[i, 2]) and clear(at(a[i] - (.002, 0, 0)))[0] > edge:
+            a[i, 0] -= .002
+    near = [f for f in F if (a[f, 0] < reach[1]).any() and np.isin(f, root).any()]
+    for _ in range(8):                                          # nor may the skin come through between the points
+        worst = 0
+        for f in near:
+            for b in ((.5, .5, 0), (0, .5, .5), (.5, 0, .5), (1 / 3, 1 / 3, 1 / 3)):
+                d, _, _, n = clear(at(np.array(b) @ a[f]))
+                if d < .004:
+                    worst += 1
+                    a[f] += E.T @ n * (.0045 - d) * .8
+        if not worst:
+            break
+    P, W = np.array([at(x) for x in a]), W.copy()
+    for i in root:                                              # as the skin under it
+        _, j, q, _ = clear(P[i])
+        A = np.column_stack([C[T[j]], np.ones(3)]).T
+        b = np.clip(np.linalg.lstsq(A, np.array([*q, 1.0]), rcond=None)[0], 0, 1)
+        k = float(smoothstep(reach[1], reach[0], a[i, 0]))
+        W[i] = W[i] * (1 - k) + (b / b.sum()) @ Ws[T[j]] * k
+    return P, W

@@ -23,6 +23,8 @@ uniform float clean_iris : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform vec2 clean_pupil = vec2(0.34, 0.34);
 // Place (x, y) and size of the light in it: a low lid hides the usual one.
 uniform vec3 clean_light = vec3(-0.32, -0.34, 0.27);
+// The small lights at the lower and the rear rim (1 = as on the princess)
+uniform float small_lights : hint_range(0.0, 1.0, 0.01) = 1.0;
 
 float star4_shape(vec2 p, float size) {
 	vec2 q = abs(p) / max(size, 0.001);
@@ -165,7 +167,7 @@ void fragment() {
 	float hl_star_l = smoothstep(0.044, 0.022, length(p_cornea - vec2(-0.18, 0.54)));
 	float hl_star_r = smoothstep(0.044, 0.022, length(p_cornea - vec2(0.15, 0.58)));
 
-	float catchlight = max(max(hl1, hl2 * 0.92), max(hl3 * 0.78, max(hl_star_l, hl_star_r) * 0.96));
+	float catchlight = max(hl1, max(max(hl2 * 0.92, hl3 * 0.78), max(hl_star_l, hl_star_r) * 0.96) * small_lights);
 	catchlight = max(catchlight, m.a * 0.75 * (1.0 - clean_iris));
 
 	// Style-specific signature catchlight motif

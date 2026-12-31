@@ -320,16 +320,18 @@ def strap(f, style, *, line=0.0030, shadow=0.0, hem=False, keepers=(), holes=())
 
 
 def band(f, style):
-    """Gold band with a raised border on both sides."""
+    """Gold band with a raised border on both sides and two reflections that cross it at a slant, as on polished metal."""
     c = f.cell
     half = np.interp(f.b, c["run"], c["half"]) if "run" in c else np.full(f.a.shape, c["half"])
     inner, x = half - np.abs(f.a), f.a / half
-    f.tone = 0.86 + 0.12 * bump(x + 0.20, 0.42)
-    border = np.minimum(0.0050, 0.26 * half)
-    f.light(f.cover(border - inner))
+    share = f.b / c["b"][1] + 0.05 * x
+    glint = np.maximum(bump(share - 0.50, 0.15), 0.60 * bump(share - 0.83, 0.05))
+    f.tone = 0.66 + 0.09 * bump(x + 0.20, 0.55) + 0.25 * glint * (0.55 + 0.45 * bump(x + 0.10, 0.60)) - 0.06 * smooth(0.35, 1.0, x)
+    border = np.minimum(0.0050, 0.24 * half)
+    f.light(f.cover(border - inner), 0.90)
     f.stroke(inner - border, 0.0008, 0.55)
     f.dye(f.cover(0.0011 - np.abs(inner - border)), "#8a6234")
-    f.tone = np.where(inner < 0.0, 0.52, f.tone)
+    f.tone = np.where(inner < 0.0, 0.40, f.tone)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -506,7 +508,8 @@ LOOKS = {
 }
 
 HORNED_POMMEL = ((520.0, 343.0), (515.6, 348.6), (510.8, 356.4), (506.1, 363.4), (499.9, 369.7), (494.0, 374.0))
-SILVER = "#d3d6e2"
+SILVER = "#c0c3ce"
+GILT = {n: 0.92 for n in ("shield", "star", "heart", "diadem", "drop", "buckle")} | {"rosette": 0.80}  # beside the bands with their reflections
 SCROLL = (  # stem before (or none), its share or the place beside the corner, angle, length, bend, turns, half width
     (None, (-0.008, -0.044), 90.0, 0.047, 34.0, 0.0, 0.0025),
     (None, (-0.008, -0.044), -92.0, 0.250, -1.0, -1.30, 0.0029), (None, (-0.038, -0.009), 176.5, 0.235, 0.8, 1.30, 0.0029),
@@ -521,14 +524,14 @@ STYLES = {
         dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER}, tones={"rim": 0.92}, rosette="leather", keeper="leather"),
     "mount_horse": dict(
         diamond=0.064, pommel=((509.0, 343.0), (512.0, 349.0), (507.8, 354.5), (503.6, 359.0), (501.3, 364.0), (500.6, 372.0)),
-        dyes={"bit": SILVER, "stud": SILVER}, tones={n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}),
+        dyes={"bit": "#9c8b82", "stud": SILVER, "stirrup": "#c0a57c"}, tones={**{n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}, **GILT}),
     "mount_unicorn": dict(
         diamond=0.074, thread=0.56, pommel=HORNED_POMMEL,
-        dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER, "crown": "plain", "throat": "plain", "cheek": "plain"}, tones={}),
+        dyes={"stirrup": SILVER, "bit": "#aba3b0", "stud": SILVER, "crown": "plain", "throat": "plain", "cheek": "plain"}, tones=GILT),
     "mount_kirin": dict(
         scroll=SCROLL, pommel=HORNED_POMMEL, cushion="plain", **{"pommel dye": "plain"},
-        dyes={"stirrup": SILVER, "bit": SILVER, **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
-        tones={}),
+        dyes={"stirrup": SILVER, "bit": "#82938b", **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
+        tones=GILT),
 }
 
 

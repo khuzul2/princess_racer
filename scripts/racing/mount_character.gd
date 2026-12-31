@@ -19,6 +19,13 @@ const KIRIN_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_kiri
 const EQUINE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_equine_mane_detail.png"
 const FUR_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_fur_collar_detail.png"
 const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_iris_mask_rgba.png"
+## Winged mounts with a plain animal's eye: half width and height of the pupil, place and size of the light in it.
+const CLEAN_EYES: Dictionary = {
+	"mount_griffin": [Vector2(0.28, 0.28), Vector3(0.12, -0.20, 0.17)],
+	"mount_dragon": [Vector2(0.080, 0.78), Vector3(-0.24, -0.03, 0.105)],
+	"mount_wyvern": [Vector2(0.080, 0.78), Vector3(-0.24, -0.03, 0.105)],
+	"mount_pegasus": [Vector2(0.50, 0.50), Vector3(-0.27, -0.22, 0.24)],
+}
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 
@@ -2152,10 +2159,11 @@ func _apply_mount_materials() -> void:
 				# Pegasus and alicorn: iris and white of the eye are one dome, whose texture coordinates are laid out for 0.9.
 				var iris_rad_sc: float = 0.9 if is_sheet_coat else (1.64 if id_l == "mount_horse" else (1.48 if (id_l == "mount_unicorn" or id_l == "mount_kirin") else 1.38))
 				im.set_shader_parameter("iris_radius_scale", iris_rad_sc)
-				if id_l == "mount_griffin" or id_l == "mount_dragon" or id_l == "mount_wyvern":
+				if CLEAN_EYES.has(id_l):
 					im.set_shader_parameter("clean_iris", 1.0)
-					im.set_shader_parameter("clean_pupil", Vector2(0.34, 0.34) if id_l == "mount_griffin" else Vector2(0.080, 0.78))
-					im.set_shader_parameter("clean_light", Vector3(0.28, 0.24, 0.20) if id_l == "mount_griffin" else Vector3(-0.24, -0.03, 0.105))
+					im.set_shader_parameter("clean_pupil", CLEAN_EYES[id_l][0])
+					im.set_shader_parameter("clean_light", CLEAN_EYES[id_l][1])
+					im.set_shader_parameter("small_lights", 1.0 if id_l == "mount_pegasus" else 0.0)
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
 				continue
@@ -2228,7 +2236,9 @@ func _apply_mount_materials() -> void:
 					sheen_val = 0.14
 				elif own_mane_det != null:
 					sheen_val = 0.0 # their strand texture has the light painted in; the band would cross every lock as a bar
-					smat.set_shader_parameter("painted_light", 1.0 if is_sheet_coat else 0.0)
+					smat.set_shader_parameter("painted_light", 1.0 if is_sheet_coat or id_l == "mount_griffin" else 0.0)
+					if id_l == "mount_griffin":
+						smat.set_shader_parameter("hair_shade_power", Vector3(1.0, 1.30, 1.65)) # warm shade on white
 					smat.set_shader_parameter("hair_aurora", 1.0 if id_l == "mount_alicorn" else 0.0)
 				elif is_closed_fm2_mane:
 					sheen_val = 0.11

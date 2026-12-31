@@ -61,7 +61,7 @@ def curve(points, ts):
     d = np.vstack(dense)
     s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(d, axis=0), axis=1))])
     want = np.clip(np.asarray(ts, float), 0.0, 1.0) * s[-1]
-    return np.stack([np.interp(want, s, d[:, c]) for c in range(3)], axis=1)
+    return np.stack([np.interp(want, s, d[:, c]) for c in range(d.shape[1])], axis=1)
 
 
 def rows_along(points, count, bends=0.55, edges=None):
@@ -199,7 +199,7 @@ class HairMesh:
         return sum(len(f) - 2 for f in self.faces)
 
     def lock(self, points, width, height, normal, weight, *, rings=9, sides=3, stamp=0, root=0.55, belly=0.5,
-             power=1.7, blunt=1.0, cup=0.0, dome=None, twist=0.0, tile=0.0, flip=False, place=None, bury=1, v0=0.02, v1=0.98, soft=0.55, ts=None, surf=None, gap=0.006, free=0.12, bends=0.0):
+             power=1.7, blunt=1.0, cup=0.0, dome=None, twist=0.0, tile=0.0, flip=False, place=None, bury=1, v0=0.02, v1=0.98, soft=0.55, ts=None, surf=None, gap=0.006, free=0.12, bends=0.0, bare=0.0, lining=None):
         """Add one closed lock with a flat underside.
 
         points  centre line from root to tip          width, height  half width and ridge height in metres
@@ -214,6 +214,8 @@ class HairMesh:
         bury    rings that stay hidden and unoutlined soft           share of the volume normal in the shading
         surf    keeps the lock `gap` metres off this surface beyond the share `free` of its length
         bends   share of the rings that goes where the line turns; `ts` places all of them by hand
+        lining  picture of the underside where it shows, as on tips that curl; plain if not given
+        bare    share of the length without an underside, where the lock lies on others: no outline is drawn around it there
         """
         def profile(t):
             return (root + (1.0 - root) * smoothstep(0.0, 0.32, t)) * (1.0 - np.clip((t - belly) / (1.0 - belly), 0, 1) ** power) ** blunt
@@ -294,13 +296,14 @@ class HairMesh:
         tip = base + (n - 1) * m
         v = [v0 + (v1 - v0) * float(t if place is None else place(p)) for t, p in zip(ts, c)]
         frac = [0.5 * ((-1.0 if flip else 1.0) * sec[k][0] + 1.0) for k in range(m)]
-        new, under = [], []
+        new, under, leave = [], [], []
         for i in range(n - 1):
             for k in range(m):
                 k2 = (k + 1) % m
                 drawn = k < top - 1
                 under.append(not drawn)
-                q = stamp if drawn else self.plain
+                leave.append(not drawn and ts[i + 1] <= bare)
+                q = stamp if drawn else self.plain if lining is None else lining
                 a0, a1 = self.uv(q, frac[k], v[i]), self.uv(q, frac[k2], v[i])
                 r0, r1 = base + i * m + k, base + i * m + k2
                 if i < n - 2:
@@ -311,7 +314,8 @@ class HairMesh:
         for k in range(1, m - 1):
             new.append(((base, base + k + 1, base + k), (o, o, o)))
             under.append(True)
-        self._add_closed(new, soft, under)
+            leave.append(bare > 0.0)
+        self._add_closed(new, soft, under, leave)
         self.locks += 1
 
     def _attr(self, p, t, normal, weight, bury, ring):
@@ -319,18 +323,133 @@ class HairMesh:
         self.alpha.append(0.0 if ring < bury else (0.32 if ring == bury else 0.82))
         self.weights.append(weight(float(t), np.asarray(p, float)))
 
-    def _add_closed(self, new, soft, under=None):
-        """Append faces of one closed part and make sure that they face outward."""
+    def _add_closed(self, new, soft, under=None, leave=None):
+        """Append faces of one closed part, except those marked in `leave`, and make sure that they face outward."""
         vol = 0.0
         for f, _ in new:
             a = np.asarray(self.verts[f[0]])
             for k in range(1, len(f) - 1):
                 vol += float(np.dot(a, np.cross(self.verts[f[k]], self.verts[f[k + 1]])))
         for j, (f, uv) in enumerate(new):
+            if leave and leave[j]:
+                continue
             if vol < 0.0:
                 f, uv = tuple(reversed(f)), tuple(reversed(uv))
             self.faces.append(f)
             self.uvs.append((uv, soft, bool(under and under[j])))
+
+    def plume(self, rows, weight, place, *, ridges=7, rings=15, groove=0.07, turn=0.3, sway=0.30, cells=TAIL, v0=0.04, v1=0.99, soft=0.8, bury=1, bends=0.5, seed=1):
+        """One closed bundle of long hair with soft ridges that run from the root to its pointed tip.
+
+        rows    (centre, vector from the centre to the outer edge, half width across) as seven numbers, root first; the last
+                one is the tip                        weight, place  as for a lock
+        ridges  number of locks around the bundle     groove  depth of the grooves between them as a share
+        turn    how far they wind around it, `sway` how far they swing to and fro on the way, in radians
+        Returns callable(t, angle, lift) -> point on the bundle; the angle runs from the outer edge to the mount's right.
+        """
+        rng, rows = np.random.default_rng(seed), np.asarray(rows, float)
+        ts = rows_along(rows, rings, bends)
+        phase = np.arange(2 * ridges) - 1.0 + 0.6 * rng.uniform(-0.5, 0.5, 2 * ridges) * (np.arange(2 * ridges) != 1)
+        phase *= math.pi / ridges  # one ridge runs along the outer edge
+        deep = np.where(np.arange(2 * ridges) % 2, 1.0 + groove, 1.0 - groove * rng.uniform(0.7, 1.3, 2 * ridges))
+
+        def wind(t):
+            """The ridges wind around the bundle and sway on their way down."""
+            return turn * (t - 0.3) + sway * math.sin(2 * math.pi * (1.15 * t - 0.10)) * float(smoothstep(0.02, 0.30, t))
+
+        def on(t, angle, lift=0.0, share=1.0):
+            row = curve(rows, (t,))[0] if np.isscalar(t) else t
+            d, w = row[3:6], row[6]
+            a, b = math.cos(angle), math.sin(angle)
+            out = unit(d * a / max(1e-9, float(d @ d)) + np.array([b / max(1e-9, w), 0.0, 0.0]))
+            return row[:3] + (d * a + np.array([w * b, 0.0, 0.0])) * share + out * lift, out
+
+        base, m, at = len(self.verts), 2 * ridges, curve(rows, ts)
+        for i, t in enumerate(ts[:-1]):
+            for c in range(m):
+                p, out = on(at[i], phase[c] + wind(t), 0.0, 1.0 + (deep[c] - 1.0) * float(smoothstep(0.02, 0.2, t)))
+                self.verts.append(p)
+                self._attr(p, t, lambda _, out=out: out, weight, bury, i)
+        self.verts.append(at[-1, :3])
+        self._attr(at[-1, :3], 1.0, lambda _: unit(at[-1, :3] - at[-3, :3]), weight, bury, rings)
+        tip, new = len(self.verts) - 1, []
+        far = [v0 + (v1 - v0) * float(place(p)) for p in self.verts[base:]]
+        for c in range(m):
+            cell, lock, c2 = cells[(c // 2) % len(cells)], c % 2, (c + 1) % m
+            mirror = (c // 2) % 2
+            u0, u1 = (0.5 * lock, 0.5 * lock + 0.5) if not mirror else (1.0 - 0.5 * lock, 0.5 - 0.5 * lock)
+            for i in range(rings - 1):
+                r0, r1 = i * m + c, i * m + c2
+                if i < rings - 2:
+                    new.append(((base + r0, base + r1, base + r1 + m, base + r0 + m),
+                                (self.uv(cell, u0, far[r0]), self.uv(cell, u1, far[r1]), self.uv(cell, u1, far[r1 + m]), self.uv(cell, u0, far[r0 + m]))))
+                else:
+                    new.append(((base + r0, base + r1, tip), (self.uv(cell, u0, far[r0]), self.uv(cell, u1, far[r1]), self.uv(cell, 0.5, far[-1]))))
+        for c in range(1, m - 1):
+            new.append(((base, base + c + 1, base + c), (self.uv(self.plain, 0.5, 0.0),) * 3))
+        self._add_closed(new, soft)
+        self.locks += ridges
+        return lambda t, angle, lift=0.0: on(t, angle + wind(t), lift)[0]
+
+    def curtain(self, lines, ridge, valley, normal, weights, ts, *, cells, v=(0.04, 0.66), edge=5.0, fold=(5.0, 4.0), soft=0.8, bury=1):
+        """One sheet of hair over neighbouring locks, with a round ridge along each of them. It closes the mass where the locks
+        leave the neck; further down it dives under them.
+
+        lines    centre line of every lock at the places `ts`, all from the same end of the neck to the other
+        ridge    height of the ridges at these places, `valley` that of the grooves between them, in metres
+        weights  callable(t, p) -> {bone: weight} for every lock       cells  picture of every lock
+        edge     how far the first and the last lock reach beyond their centre line and down, in metres
+        fold     how far the first row turns in under the sheet and back, in metres
+        """
+        lines, n = np.asarray(lines, float), len(ts)
+        lift = lambda q, h: q + np.array([unit(normal(p)) * x for p, x in zip(q, h)])
+        outer = [lines[a] + np.array([unit(p - q) * edge for p, q in zip(lines[a], lines[b])]) for a, b in ((0, 1), (-1, -2))]
+        grooves = [lift(outer[0], np.full(n, -edge))] + [lift(0.5 * (p + q), valley) for p, q in zip(lines, lines[1:])] + [lift(outer[1], np.full(n, -edge))]
+        rows, lock, u = [], [], []  # columns from groove to groove; the last one of a lock is the first one of the next
+        for i, line in enumerate(lines):
+            top = lift(line, ridge)
+            for share, place in ((0.0, 1.0), (0.5, 0.78), (1.0, 0.5), (0.5, 0.22)):
+                low = grooves[i] if place >= 0.5 else grooves[i + 1]
+                rows.append(low + (top - low) * share + (lift(line, 0.24 * np.asarray(ridge)) - line if share == 0.5 else 0.0))
+                lock.append(i)
+                u.append(place)
+        rows.append(grooves[-1])
+        m, base = len(rows), len(self.verts)
+
+        def weigh(col, j, p):
+            i = min(col // 4, len(lines) - 1)
+            w = weights[i](float(ts[j]), p)
+            if col % 4 == 0 and 0 < col < m - 1:  # between two locks
+                w = {b: 0.5 * x for b, x in w.items()}
+                for b, x in weights[i - 1](float(ts[j]), p).items():
+                    w[b] = w.get(b, 0.0) + 0.5 * x
+            return w
+
+        for col, row in enumerate(rows):
+            tuck = row[0] - unit(normal(row[0])) * fold[0] + unit(row[1] - row[0]) * fold[1]
+            for j, p in enumerate([*row, tuck]):
+                self.verts.append(p)
+                self.proxy.append(unit(normal(p)))
+                self.alpha.append(0.0 if j > n - 1 - bury or col in (0, m - 1) else 0.82)
+                self.weights.append(weigh(col, min(j, n - 1) if j < n else 0, p))
+        step, new, o = n + 1, [], self.uv(self.plain, 0.5, 0.0)
+        for col in range(m - 1):
+            cell, u0, u1, a0, a1 = cells[lock[col]], u[col], u[col + 1] if (col + 1) % 4 else 0.0, base + col * step, base + (col + 1) * step
+            for j in range(n - 1):
+                a, b = v[0] + (v[1] - v[0]) * ts[j], v[0] + (v[1] - v[0]) * ts[j + 1]
+                new.append(((a0 + j, a1 + j, a1 + j + 1, a0 + j + 1), (self.uv(cell, u0, a), self.uv(cell, u1, a), self.uv(cell, u1, b), self.uv(cell, u0, b)), False))
+            new.append(((a0 + n, a1 + n, a1, a0), (o,) * 4, True))
+        turned = 0.0
+        for f, _, under in new:
+            if not under:
+                a, b, c = (np.asarray(self.verts[f[k]]) for k in (0, 1, 2))
+                turned += float(np.cross(b - a, c - a) @ self.proxy[f[0]])
+        for f, uv, under in new:
+            if turned < 0.0:
+                f, uv = tuple(reversed(f)), tuple(reversed(uv))
+            self.faces.append(f)
+            self.uvs.append((uv, soft, under))
+        self.locks += len(lines)
 
     def shell(self, rings, normal, weight, *, soft=0.8, alpha=0.0, v0=0.05, v1=0.30):
         """Closed strip under the locks. `rings` is a list of point rows of equal length, each row from side to side."""
@@ -558,6 +677,91 @@ def paint_strands(path, *, tones, light, shade, line, seed, soft=0.6, size=1024,
             dark = np.maximum(dark, line * (1.0 - smoothstep(0.020, 0.070, np.minimum(u, 1.0 - u))))
         r, c = cell // 8, cell % 8
         t = np.clip(t, 0.12, 0.90)
+        img[r * h : (r + 1) * h, c * w : (c + 1) * w] = np.stack([t, t + (1.0 - t) * np.clip(light * lit, 0, 1), t * (1.0 - np.clip(dark, 0, 0.96))], axis=2)
+    _save(img, path)
+
+
+def paint_silk(path, *, tones, light, shade, line, seed, glow=0.0, size=1024, scroll=None):
+    """Draw the same cells as `paint_strands` for hair that lies as one closed mass: soft shade under the neighbour, a band of
+    light streaks on the bulge and fine lines that follow the lock. Same meaning of the three channels and of the settings.
+    The side u = 0 of the upper locks lies on top and carries the drawn line; ridges of a plume meet in a line on both sides.
+    glow    how far the light also turns the hair to the colour of its tips, which keeps it warm on dark hair"""
+    rng = np.random.default_rng(seed)
+    w, h = size // 8, size // 2
+    img = np.zeros((size, size, 3))
+    v = np.repeat((np.arange(h)[:, None] + 0.5) / h, w, axis=1)
+    u = np.repeat(np.clip(((np.arange(w)[None, :] + 0.5) / w - 0.02) / 0.96, 0.0, 1.0), h, axis=0)
+
+    def stroke(x, at, top, end, half, soft, blunt=0.6):
+        s = np.clip((v - top) / (end - top), 0.0, 1.0)
+        wide = half * np.sin(math.pi * s) ** blunt + 1e-5
+        return np.where((s > 0.0) & (s < 1.0), 1.0 - smoothstep(wide * (1.0 - soft), wide * (1.0 + soft), np.abs(x - at)), 0.0)
+
+    def spikes(x, count):
+        """Uneven strands across the lock, 0..1."""
+        at = np.linspace(-0.2, 1.2, 2 * count + 1) + rng.uniform(-0.3, 0.3, 2 * count + 1) / count
+        high = np.where(np.arange(2 * count + 1) % 2, rng.uniform(0.55, 1.0, 2 * count + 1), rng.uniform(0.0, 0.35, 2 * count + 1))
+        return np.interp(x, np.sort(at), high)
+
+    def flow(k, a, b):
+        """Place across the lock that sways once along it."""
+        return u - 0.030 * k * np.sin(2 * math.pi * (0.75 * v + a)) - 0.012 * np.sin(2 * math.pi * (1.7 * v + b))
+
+    for cell in range(16):
+        kind = next((i for i, cells in enumerate((OVER + (SCROLL,), UNDER, TAIL, DEEP)) if cell in cells), 0)
+        first, body, last = tones[kind]
+        turn = (0.66, 1.00) if kind == 0 else (0.42, 0.92)
+        x = flow(1.0, *rng.uniform(0, 1, 2))
+        t = np.where(v < 0.4, first + (body - first) * smoothstep(0.0, 0.25, v), body + (last - body) * smoothstep(*turn, v + 0.12 * (x - 0.5)))
+        lit, dark = np.zeros_like(t), np.zeros_like(t)
+        if cell == PLAIN:
+            dark = dark + 0.8 * shade
+        else:
+            low = smoothstep(0.45, 1.0, x)  # toward the side that lies under the neighbour
+            valley = np.clip(np.abs(2.0 * x - 1.0), 0.0, 1.0) ** 2.2
+            if kind == 0:
+                dark = 0.9 * low * (1.0 - 0.75 * smoothstep(0.50, 0.95, v))
+            elif kind == 1:
+                dark = np.maximum(1.0 - smoothstep(0.18, 0.52, v + 0.10 * np.sin(2 * math.pi * (1.3 * x + rng.uniform()))), 0.7 * low * (1.0 - 0.7 * smoothstep(0.5, 0.95, v)))
+            elif kind == 2:
+                dark = 0.34 * valley * (1.0 - 0.6 * smoothstep(0.55, 1.0, v)) + (0.0, 0.30, 0.14)[cell % 3 - 2]
+            else:
+                dark = 0.75 - 0.35 * smoothstep(0.35, 0.95, v) + 0.25 * valley
+            dark = dark * shade + 0.10 * shade * spikes(x, 14)
+            # light: a band across the lock whose upper and lower edge run out in strands, on the bulge and weaker further down
+            for mid, half, much in ([(0.31, 0.085, 1.0), (0.66, 0.05, 0.40)], [(0.58, 0.07, 0.45)], [(0.28, 0.034, 1.0), (0.63, 0.030, (0.55, 0.20, 0.40)[cell % 3])], [(0.28, 0.05, 0.45), (0.66, 0.04, 0.30)])[kind]:
+                if kind == 0:  # not every lock shines
+                    mid, much = mid + rng.uniform(-0.04, 0.03), much * (1.0, 0.25, 0.75, 0.10, 0.55, 0.8)[cell % 6]
+                over, below, much_here = spikes(x, 9), spikes(x, 11), spikes(x, 7)
+                reach = (1.0 - smoothstep(0.34, 0.80, x)) * smoothstep(0.0, 0.10, x) if kind < 2 else 1.0 - 0.75 * valley
+                top, end = mid - half * (0.5 + 1.1 * over * reach), mid + half * (0.4 + 1.9 * below * reach)
+                one = smoothstep(top - 0.03, top + 0.03, v) * (1.0 - smoothstep(end - 0.022, end + 0.022, v)) * reach * (0.50 + 0.50 * much_here)
+                lit = np.maximum(lit, much * one)
+            # lines along the lock: strong ones that swell in the middle, and one that opens the tip
+            for i in range(1):
+                at = 0.50 + rng.uniform(-0.14, 0.14)
+                y = flow(2.4, *rng.uniform(0, 1, 2))
+                top = rng.uniform(0.10, 0.40)
+                dark = np.maximum(dark, 0.62 * line * stroke(y, at, top, top + rng.uniform(0.35, 0.50), 0.019 if kind < 2 else 0.030, 0.45, 1.1))
+            dark = np.maximum(dark, 0.55 * line * stroke(x, rng.uniform(0.35, 0.65), rng.uniform(0.55, 0.66), 1.04, 0.015, 0.45))
+            if cell == SCROLL and scroll:
+                v0, high = scroll
+                a, b = (u - 0.50) / 0.42, (v - v0) / high
+                r, turns = np.sqrt(a * a + b * b), 1.55
+                near = np.minimum.reduce([np.abs(r - np.clip(1.0 - (np.arctan2(b, a) / (2 * math.pi) + n) / turns, 0.0, 2.0)) for n in (0.0, 1.0)])
+                near = np.where(r < 0.16, np.abs(r - 0.16), near)
+                inside = 1.0 - smoothstep(0.92, 1.04, r)
+                lit = np.maximum(lit * (1.0 - inside), inside * 0.55 * (1.0 - r))
+                dark = np.maximum(dark * (1.0 - inside), 0.75 * line * (1.0 - smoothstep(0.035, 0.095, near)) * (1.0 - smoothstep(0.98, 1.10, r)))
+            if kind < 2:
+                dark = np.maximum(dark, line * (1.0 - smoothstep(0.014, 0.040, u)))
+                dark = np.maximum(dark, 0.7 * line * (1.0 - smoothstep(0.010, 0.034, 1.0 - u)) * smoothstep(0.45, 0.70, v))
+            else:
+                part = 0.15 + 0.85 * smoothstep(-0.3, 0.6, np.sin(2 * math.pi * (1.4 * v + rng.uniform())))
+                dark = np.maximum(dark, 0.65 * line * part * (1.0 - smoothstep(0.010, 0.038, np.minimum(u, 1.0 - u))))
+        r, c = cell // 8, cell % 8
+        lit = lit * (1.0 - 0.6 * dark)
+        t = np.clip(t + np.maximum(0.62 - t, 0.0) * glow * lit, 0.12, 0.90)
         img[r * h : (r + 1) * h, c * w : (c + 1) * w] = np.stack([t, t + (1.0 - t) * np.clip(light * lit, 0, 1), t * (1.0 - np.clip(dark, 0, 0.96))], axis=2)
     _save(img, path)
 

@@ -321,12 +321,12 @@ class Tack:
                 self.face((low[hub], low[i], low[j]), uv(pts[hub], a, b), -out, crease)
 
     def ring(self, middle, out, radius, wire, weights, *, count=8, look="iron"):
-        """Round wire ring in the plane across `out`."""
+        """Round wire ring in the plane across `out`. wire: its thickness, or (thickness, half depth)."""
         out = unit(out)
         a = unit(np.cross(out, (0.0, 0.0, 1.0)))
         b = np.cross(out, a)
         loop = [a * math.cos(2 * math.pi * i / count) + b * math.sin(2 * math.pi * i / count) for i in range(count)]
-        self.wire([middle + d * radius for d in loop], loop, [out] * count, [(wire, wire)] * count, weights, look)
+        self.wire([middle + d * radius for d in loop], loop, [out] * count, [wire if isinstance(wire, tuple) else (wire, wire)] * count, weights, look)
 
     def wire(self, points, away, deep, size, weights, look="iron"):
         """Closed loop of three-sided wire: flat inside, a ridge outside. size: (thickness, half depth) of every point."""
@@ -784,9 +784,9 @@ class Saddle:
 STYLES = {  # places in pixels of the mount's own sheet; a word names the view for the places after it; `bands` is the material of breastplate and browband
     "mount_pony": dict(
         seat=HORNED,
-        stirrup=(0.290, -0.590), rosette=(367.8, 295, 4.7), bit=(329.0, 359.2, 6.6), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
+        stirrup=(0.290, -0.590), rosette=(367.8, 295, 4.7), bit=(329.0, 359.2, 6.0), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
         breast=("flank", (461, 397), (450, 406), (437, 415), (424, 425), "front", (38, 432), (26, 443), (14, 451), (0, 456)),
-        band=((0.0, 0.6, 1.0), (4.8, 5.4, 5.8)), bands="leather", medal=(455.5, "heart"), chest=("leather", 464), studs=((444.5, 412.5, 6.0),),
+        band=((0.0, 0.6, 1.0), (4.8, 5.4, 5.8)), bands="leather", clear=(0.0055, 0.0045), medal=(455.5, "heart"), chest=("leather", 464), studs=((444.5, 412.5, 6.0),),
         brow=("flank", (367.8, 295), (359, 289.5), (350, 284), (342.5, 280), "middle", (337.5, 276.5)), nose_band="leather",
         crown=("flank", (367.8, 294), (369.5, 281), (370, 270), "top", (370.5,)),
         cheek=("flank", (366.6, 297.5), (360.5, 311), (350, 328), (340.5, 342), (331.5, 354)),
@@ -794,9 +794,9 @@ STYLES = {  # places in pixels of the mount's own sheet; a word names the view f
         nose=("middle", (305, 332.5), "flank", (315, 336), (324.5, 343), (331.5, 351.5)),
         **{"skirt lift": ((494, 505, 525, 545, 560, 575, 586), (0.030, 0.030, 0.029, 0.030, 0.032, 0.034, 0.035))}),
     "mount_horse": dict(
-        stirrup=(0.352, -0.62), rosette=(374.5, 278.5, 4.6), bit=(336.4, 342.0, 7.3), billet=((527, 386.5), (538, 401), (547.5, 412)),
-        breast=("flank", (462.5, 395), (446, 404), (431, 413.5), "front", (33, 420), (25, 427), (15, 434.5), (0, 441)), hang=(496, 376), join=(462.5, 395, 6.0),
-        band=((0.0, 0.12, 0.7, 1.0), (3.2, 4.6, 5.2, 5.0)), medal=(441.5, "shield"), chest=("leather", 447),
+        stirrup=(0.352, -0.62), rosette=(374.5, 278.5, 4.6), bit=(336.4, 342.0, 6.0), billet=((527, 386.5), (538, 401), (547.5, 412)),
+        breast=("flank", (462.5, 395), (446, 404), (431, 413.5), "front", (33, 420), (25, 427), (15, 434.5), (0, 441)), hang=(496, 376), join=(462.5, 395, 5.4),
+        band=((0.0, 0.12, 0.7, 1.0), (4.2, 5.6, 6.2, 6.0)), medal=(441.5, "shield"), chest=("leather", 447),
         brow=("flank", (374.5, 278.5), (364, 270.5), (354, 268), (345.5, 269.5), "middle", (339.5, 274)), jewel=(274.5, "diadem"), nose_band="leather",
         crown=("flank", (374.5, 278), (377, 268), (379.5, 259), "top", (380.5,)),
         cheek=("flank", (374, 280), (370.5, 291), (361.5, 306), (351.5, 321), (342, 335.5)),
@@ -804,19 +804,19 @@ STYLES = {  # places in pixels of the mount's own sheet; a word names the view f
         nose=("middle", (315.5, 316.5), "flank", (325, 320.5), (334, 327), (341.5, 334.5))),
     "mount_unicorn": dict(
         seat=HORNED,
-        stirrup=(0.345, -0.61), rosette=(368, 298, 4.8), bit=(325.0, 358.4, 7.3), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
+        stirrup=(0.345, -0.61), rosette=(368, 298, 4.8), bit=(325.0, 358.4, 6.0), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
         breast=("flank", (470, 389), (455, 400), (438, 412), (422, 423.5), "front", (38, 430), (28, 440), (15, 449), (0, 455)),
-        band=((0.0, 0.05, 0.7, 1.0), (4.4, 4.6, 5.2, 5.2)), medal=(455.5, "star"), chest=("metal", 462),
-        brow=("flank", (368, 298), (359, 296), (350, 294), (341, 294), (333, 296.5), "middle", (327.5, 299.5)), jewel=(302, "drop"), nose_band="metal",
+        band=((0.0, 0.05, 0.7, 1.0), (4.2, 4.6, 6.0, 6.2)), medal=(455.5, "star"), chest=("metal", 462),
+        brow=("flank", (368, 298), (359.5, 294.5), (351, 291), (342.5, 290.5), (334.5, 294), "middle", (327.5, 300)), jewel=(302.5, "drop"), nose_band="metal",
         crown=("flank", (368, 297), (369.5, 284), (371, 273), "top", (372,)),
         cheek=("flank", (367.5, 300), (362, 309.5), (352, 324), (341.5, 339.5), (332.5, 353)),
         throat=("flank", (368.5, 301), (372.5, 316), (374.5, 331), (373.5, 345), "low", (371.5,)),
         nose=("middle", (306, 334.5), "flank", (316, 337.5), (325, 344), (331.5, 352))),
     "mount_kirin": dict(
         seat=HORNED,
-        stirrup=(0.322, -0.585), rosette=(366.5, 311.5, 4.8), bit=(326.4, 358.7, 7.3), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
+        stirrup=(0.322, -0.585), rosette=(366.5, 311.5, 4.8), bit=(326.4, 358.7, 6.0), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
         breast=("flank", (470, 389), (455, 402), (440, 413), (424, 425), "front", (38, 432), (26, 443), (14, 451), (0, 456)),
-        band=((0.0, 0.22, 0.30, 1.0), (3.4, 3.4, 5.0, 5.4)), medal=(457.5, "heart"), chest=("leather", 464), studs=((444, 410.5, 6.0),),
+        band=((0.0, 0.22, 0.30, 1.0), (4.2, 4.2, 6.6, 6.9)), medal=(457.5, "heart"), chest=("leather", 464), studs=((444, 410.5, 6.0),),
         brow=("flank", (366.5, 311.5), (359.5, 304.5), (352, 298.5), (344, 296), (336, 298.5), "middle", (329.5, 302.5)), nose_band="metal",
         cheek=("flank", (365, 314), (357, 325.5), (346, 338.5), (333, 352)),
         throat=("flank", (368, 315), (372.5, 328), (374.5, 340), "low", (373,)),
@@ -830,7 +830,7 @@ PLATES = {  # outlines of ornaments in sheet pixels, from the top around the wea
     "diadem": ((0, 8), (7, 4), (14, 0), (7, -4), (0, -10), (-7, -4), (-14, 0), (-7, 4)),
     "drop": ((0, 6), (5, 3), (5, -2), (0, -11), (-5, -2), (-5, 3)),
 }
-IRON = ((0.0, 0.150), (0.019, 0.146), (0.042, 0.118), (0.056, 0.074), (0.063, 0.028), (0.0645, 0.0), (0.051, -0.0045))  # half of a stirrup iron: (out, up)
+IRON = ((0.0, 0.150), (0.020, 0.146), (0.045, 0.118), (0.059, 0.074), (0.066, 0.028), (0.0675, 0.0), (0.054, -0.0045))  # half of a stirrup iron: (out, up)
 
 
 def circle(r, n):
@@ -877,6 +877,14 @@ class Harness:
                 out.append(p)
         return out
 
+    def even(self, line, count=25, rounds=14):
+        """The line without the bend where the drawn side and front view meet: evened out on the skin, its ends stay."""
+        p = curve(np.asarray(line, float), np.linspace(0.0, 1.0, count))
+        for _ in range(rounds):
+            mean = 0.25 * p[:-2] + 0.5 * p[1:-1] + 0.25 * p[2:]
+            p[1:-1] = [self.coat.near(q)[0] for q in mean]
+        return list(p)
+
     def pair(self, make):
         """Build a part on the right side and mirror it."""
         faces, verts = len(self.tack.faces), len(self.tack.co)
@@ -914,6 +922,7 @@ class Harness:
         out, drop = self.style["stirrup"]
         seat = t.at(t.spec["saddle"][0], 357.0)
         tread = np.array([out, s.px(517.0, 0)[1], seat[2] + drop])
+        fine = min(1.0, k / 0.00449)  # thinner wire for the pony, whose irons are as wide as the others: they take the same boot
         a = math.radians(20.0)  # turned a little to the horse's side: it shows its shape from there and still takes a boot, 100 mm wide
         wide, ahead = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0])
         up = np.array([0.0, 0.0, 1.0])
@@ -935,7 +944,7 @@ class Harness:
                 d = -d if d @ np.array([x, y - 0.06]) < 0 else d
                 points.append(tread + wide * x + up * y)
                 away.append(wide * d[0] + up * d[1])
-                size.append((0.0072, 0.0105) if y < 0.01 else (0.0045, 0.0055))
+                size.append(tuple(q * fine for q in ((0.0095, 0.0115) if y < 0.01 else (0.0070, 0.0063))))
             self.tack.wire(points, away, [ahead] * n, size, {"Iron_R": 1.0}, "stirrup")
 
         self.pair(make)
@@ -971,15 +980,15 @@ class Harness:
 
     def breastplate(self):
         k, style, t, tack = self.k, self.style, self.t, self.tack
-        band = self.track(style["breast"])
+        band = self.even(self.track(style["breast"]))
         if "hang" in style:  # a leather strap comes from the saddle and holds the band by a ring
             sx, sy, r = style["join"]
             strap = self.saddle.path(style["hang"], (484, 383.5)) + [self.spot("flank", 474, 389), self.spot("flank", sx + 2, sy - 1)]
             self.pair(lambda: self.strap(strap[::8] + strap[-2:], 2.8, "leather", "strap", 5, floor=((0.0, 0.25, 0.42, 0.65), (0.019, 0.019, 0.017, 0.004)), over=self.saddle.pads))
             q, n = self.coat.near(band[0])
-            self.pair(lambda: tack.ring(q + n * 0.0085, n, r * k, 0.0034, self.coat.weights(q)))
+            self.pair(lambda: tack.ring(q + n * 0.0095, n, r * k, 0.0055, self.coat.weights(q)))
         shares, half = style["band"]
-        self.pair(lambda: self.strap(band, (shares, tuple(w * k for w in half)), style.get("bands", "metal"), "band", 10, 0.0048, floor=((0.0, 0.05), (0.004, 0.003)), ends=(True, False), box=False))
+        self.pair(lambda: self.strap(band, (shares, tuple(w * k for w in half)), style.get("bands", "metal"), "band", 10, 0.0048, floor=((0.0, 0.05), style.get("clear", (0.004, 0.003))), ends=(True, False), box=False))
         for sx, sy, r in style.get("studs", ()):
             q, n = self.coat.near(self.spot("flank", sx, sy))
             self.pair(lambda: tack.badge(q, n, (0, 0, 1), circle(r * k, 8), 0.0075, self.coat.weights(q), lift=0.0045, bevel=False, look="rosette"))
@@ -1048,7 +1057,7 @@ class Harness:
         m, lift = self.beside_jaw(p, r * k)
         y, z = -0.86 * r * k, -0.50 * r * k  # the rein hangs from the lower back of the ring
         self.bit = p + (lift - (m[1] * y + m[2] * z) / m[0], y, z)
-        self.pair(lambda: tack.ring(p + (lift, 0.0, 0.0), m, r * k, 0.0040, self.coat.weights(p), count=10, look="bit"))
+        self.pair(lambda: tack.ring(p + (lift, 0.0, 0.0), m, r * k, (1.7 * k, 1.06 * k), self.coat.weights(p), count=10, look="bit"))
         if "jewel" in s:
             tack.now = "jewel"
             sy, kind = s["jewel"]

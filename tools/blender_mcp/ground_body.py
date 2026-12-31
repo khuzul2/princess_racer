@@ -167,9 +167,16 @@ def add_template(shape, t, paper):
     feet = {}
     for (side, lf), (_, pf) in zip(t.hooves, paper.hooves):
         r, l, pairs = halves(lf.co, pf.faces, horn)
-        top = max(q[2] for q in lf.co)
+        top, crown = max(q[2] for q in lf.co), lf.co[:12]
+        turn = {}  # place around the wall, from the toe over the outer side; both rings have twelve points
+        for ids in (r, l):
+            turn |= {ids[v]: v % 12 for v in range(24)}
         for i in (i for pair in pairs for i in pair):
-            shape.uv[i] = [(0.12, 0.2 + 0.6 * float(shape.co[v][2]) / top) for v in shape.faces[i]]
+            f = shape.faces[i]
+            a = [turn[v] for v in f]
+            a = [x + 12 if max(a) - x > 6 else x for x in a]  # the last faces end where the first begin
+            (u0, u1), (v0, v1) = ground_coat.HOOF, ground_coat.WALL
+            shape.uv[i] = [(u0 + (u1 - u0) * x / 12, v0 + (v1 - v0) * float(np.clip(shape.co[v][2] / crown[x % 12][2], 0.0, 1.0))) for x, v in zip(a, f)]
         for ids, s in ((r, "_R"), (l, "_L")):
             for v in ids.values():
                 shape.w[v] = {("Front" if side == "front" else "Rear") + "Foot" + s: 1.0}
@@ -209,14 +216,13 @@ def rebuild(arm, obj, mount_id, masks=None):
             w = {"Ear_" + s: 1.0}
         elif part in ("lid", "pit"):
             w = {"Head": 1.0}
-        elif part in ("leg_f", "leg_r") and q[2] < (1.04 * feet["front" if part == "leg_f" else "rear"]):
+        elif part in ("leg_f", "leg_r") and q[2] < (1.02 * feet["front" if part == "leg_f" else "rear"]):
             w = {("Front" if part == "leg_f" else "Rear") + "Foot_" + s: 1.0}
         shape.w[v] = w
     pattern_uv(shape)
     if masks:
         ground_coat.paint(mount_id, t, paper, uv, zones, os.path.join(masks, f"{mount_id}_body_mask.png"), os.path.join(masks, f"{mount_id}_ilm_rgba.png"))
-        if mount_id == "mount_unicorn":
-            ground_coat.paint_horn(os.path.join(masks, f"{mount_id}_accent_detail.png"))
+        ground_coat.paint_accents(os.path.join(masks, f"{mount_id}_accent_detail.png"), mount_id)
     shape.smooth("mat_mount_body")
     shape.smooth("mat_mount_accents")
     calm_jaw(shape, t)
@@ -332,7 +338,7 @@ def new_eyes(shape, arm, t):
             offs = [(x * scale, y * scale) for x, y in look["lid"]][: n if scale else 1]
             ids = points([(head.eye_at(x, y, lift), ball) for x, y in offs])
             for v, (x, y) in zip(ids, offs):
-                p, q = x * math.hypot(1.0, 0.70) / look["iris"] * 0.18, y / look["iris"] * 0.324
+                p, q = x / look["iris"][0] * 0.18, y / look["iris"][1] * 0.324  # the game draws the iris this wide and high
                 uv[v] = (0.25 + p, 0.5 - q) if sgn > 0 else (0.75 - p, 0.5 - q)
             rings.append(ids)
         add(band(rings[0], rings[1]) + [(rings[1][i], rings[2][0], rings[1][(i + 1) % n]) for i in range(n)], iris, uv)
@@ -393,20 +399,31 @@ def new_antlers(shape, t):
     """Antlers that sweep back and up, with two tines each. They replace the old antlers and nose strokes."""
     horn = shape.index("mat_mount_accents")
     shape.drop([i for i in shape.of("mat_mount_accents") if min(shape.co[v][2] for v in shape.faces[i]) > 0.5])
+    (u0, u1), beam = ground_coat.HORN, np.array([q for q in ANTLER[0][0]], float)
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(beam, axis=0), axis=1))]
     for sgn in (1, -1):
-        lf = Loft()
+        lf, place = Loft(), []  # place of every point in the picture: around, along; a tine goes on where it leaves the beam
         for points, radii, sides in ANTLER:
             lf.tube([t.at(*q) for q in points], [r * t.k for r in radii], sides)
+            q = np.array(points, float)
+            start = along[np.linalg.norm(beam - q[0], axis=1).argmin()] / along[-1] if points is not ANTLER[0][0] else 0.0
+            way = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+            rows = start + (1.0 - start) * way / way[-1]
+            place += [(k / sides, r) for r in rows[:-1] for k in range(sides)] + [(None, 1.0)]
         at = len(shape.co)
         shape.co += [q * (sgn, 1, 1) for q in lf.co]
         shape.w += [{"Head": 1.0}] * len(lf.co)
         shape.add([f if sgn > 0 else f[::-1] for f in lf.faces], horn, at)
-        for i in range(len(shape.faces) - len(lf.faces), len(shape.faces)):
-            shape.uv[i] = [(0.55, 0.5)] * 3
+        for i, f in enumerate(shape.faces[len(shape.faces) - len(lf.faces):], len(shape.faces) - len(lf.faces)):
+            a = [place[v - at] for v in f]
+            seen = [x for x, _ in a if x is not None]
+            seam = max(seen) - min(seen) > 0.5
+            a = [(np.mean([x + 1.0 if seam and x < 0.5 else x for x in seen]) if x is None else x + 1.0 if seam and x < 0.5 else x, y) for x, y in a]
+            shape.uv[i] = [(u0 + (u1 - u0) * x, 0.02 + 0.96 * y) for x, y in a]
 
 
 def new_horn(shape, t):
-    """Smooth horn with a round foot in the forehead, in place of the old one. Its thread is painted, see `paint_horn`."""
+    """Smooth horn with a round foot in the forehead, in place of the old one. Its thread is painted, see `ground_coat.paint_accents`."""
     horn, sides = shape.index("mat_mount_accents"), 12
     shape.drop([i for i in shape.of("mat_mount_accents") if min(shape.co[v][2] for v in shape.faces[i]) > 0.5])
     tip, foot = t.at(279.0, 226.0), t.at(333.5, 287.5)

@@ -47,7 +47,7 @@ def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff',
     tb, tc = np.linspace(0, 180, n + 1), (np.arange(n) + .5) * 180 / n
     w = 180 / n
     tb[1:-1] += r(np.arange(1, n), 1) * .16 * w
-    rows = [(tb, 0 * tb, -.004 + 0 * tb), (tb, .46 + 0 * tb, .62 * lift(tb)), (tb, notch * (1 + .10 * r(np.arange(n + 1), 2)), .86 * lift(tb)),
+    rows = [(tb, 0 * tb, -.004 + 0 * tb), (tb, .66 * notch + 0 * tb, .62 * lift(tb)), (tb, notch * (1 + .10 * r(np.arange(n + 1), 2)), .86 * lift(tb)),
             (tb, notch * (1 + .10 * r(np.arange(n + 1), 2)), .86 * lift(tb) - .007), (tc + r(np.arange(n), 3) * .22 * w, 1 + .16 * r(np.arange(n), 4), lift(tc) * (1 + .3 * r(np.arange(n), 5)))]
     T, K, H = (np.concatenate(x) for x in zip(*rows))
     s = root(T) + (edge(T) - root(T)) * K
@@ -79,6 +79,7 @@ def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff',
     fn = unit(np.cross(p.V[p.F[:, 1]] - p.V[p.F[:, 0]], p.V[p.F[:, 2]] - p.V[p.F[:, 0]]))
     np.maximum.at(face, p.F.ravel(), np.repeat((fn * N[src][p.F].mean(1)).sum(1) > .2, 3).astype(float))
     p.N = unit(p.N * (1 - soft * face[:, None]) + unit(N)[src] * soft * face[:, None])
+    p.ol = np.where((face > 0) | (src >= 4 * m), 1.0, 0.0)      # the outline of the hidden side would break through the ring as rows of dashes
     return p, T[src], np.clip(K[src], 0, 1), P[src]
 
 
@@ -189,3 +190,109 @@ def inner(box, pad=.003):
     """The box without a small margin, so that neighbours in the texture do not bleed in."""
     u0, v0, u1, v1 = box
     return u0 + pad, v0 + pad, u1 - pad, v1 - pad
+
+
+# ---------------------------------------------------------------- pictures with separate light and shade
+# For `painted_light` of the game's shader: red = tone between the two colours of the hair (0 root .. 1 tip), green above it = light, blue below it = shade.
+def draw_skirt(shape, n, tone, notch=.70, seed=0, vary=1.0, deep=.42):
+    """One ring of a ruff as slender white tufts that overlap: on every point of the sheet a large one with a shorter one at each side, and above them rows of others.
+
+    tone(x) = where the colour of a tuft lies between the two colours of the hair, at its root and at its point; x runs from the nape (0) to the throat (1).
+    deep = shade at the root of the ring. Every tuft throws a soft shade on those behind it and has a shaded side; a thin line runs only along its free end.
+    """
+    h, w = shape
+    Y, X = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
+    K = Y * 1.09
+    r = lambda k, *z: hash01(int(k), seed, *z)
+    m0, m1 = (np.broadcast_to(np.asarray(v, float), X.shape) for v in tone(X))
+    T, L, D = m0.copy(), np.zeros(shape), np.full(shape, min(deep, .20))
+    # place of the point (along the ring, down), half width, length and bend of each tuft; the later ones lie on top
+    tufts = []
+    for j in range(-1, n + 1):
+        c, e = (j + .5 + (hash01(j, seed, 3) - .5) * .22 * vary) / n, 1 + .16 * vary * (hash01(j, seed, 4) - .5)
+        lead = [(c - (.27 + .06 * r(j, 21)) / n, notch + (e - notch) * (.34 + .24 * r(j, 22)), .30 / n, .52, -.5), (c + (.27 + .06 * r(j, 23)) / n, notch + (e - notch) * (.34 + .24 * r(j, 24)), .30 / n, .52, .5)]
+        tufts += [(j, *q) for q in lead[::1 if r(j, 25) > .5 else -1]] + [(j, c, e, .46 / n, .78, .5 * (r(j, 26) - .5))]
+    for row, (at, many, wide, long) in enumerate(((notch + .16, 1.15, .42, .62), (notch - .08, 1.30, .40, .54), (.15, 1.30, .40, .44))):
+        N = int(round(many * n))
+        for i in np.argsort([hash01(i, seed, 30 + row) for i in range(N + 2)]):
+            k = 100 * (row + 1) + i
+            tufts.append((k, (i - .5 + .55 * (r(k, 1) - .5)) / N, at + .13 * (r(k, 2) - .5), wide * (.75 + .5 * r(k, 3)) / n, long * (.8 + .4 * r(k, 4)), 1.1 * (r(k, 5) - .5)))
+    for k, c, e, wd, long, bend in tufts:
+        x0, x1 = max(int((c - wd * 2.2) * w), 0), min(int((c + wd * 2.2) * w) + 1, w)
+        y0, y1 = max(int((e - long) / 1.09 * h), 0), min(int((e + .08) / 1.09 * h) + 1, h)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        s = (slice(y0, y1), slice(x0, x1))
+        t = (K[s] - e + long) / long                                                               # 0 at its root, 1 at its point
+        a = (X[s] - c) / wd - bend * (1 - t) ** 2 * smoothstep(0, .3, 1 - t)
+        lim = np.clip(1 - np.clip((t - .25) / .75, 0, 1) ** 1.55, 0, 1) * (.80 + .20 * smoothstep(0, .35, t))
+        d = lim - np.abs(a)
+        on = smoothstep(-.03, .05, d) * (t < 1) * smoothstep(.0, .16, t)
+        turn = 1 if r(k, 8) > .24 else -1                                                          # most have their shade on the same side
+        q = turn * a / np.maximum(lim, .08)
+        cast = smoothstep(.55, 0, -d) * smoothstep(1.10, .92, t) * smoothstep(.25, .60, t) * (1 - on) * np.where(turn * a > 0, 1, .55)
+        hair = .5 + .5 * np.sin(a * 11 + 2.0 * np.sin(t * 3 + k) + 1.7 * k)
+        shade = (.16 * smoothstep(-.05, .95, q) + .05 * smoothstep(.5, .95, hair)) * smoothstep(.15, .55, t) + .30 * deep * smoothstep(.55, .15, t)
+        line = smoothstep(.115, .030, d) * smoothstep(.40, .78, t) * np.where(q > 0, .58, .28)
+        shine = .42 * smoothstep(-.05, -.60, q) * smoothstep(-1.0, -.75, q) * smoothstep(.30, .55, t) * smoothstep(1.0, .80, t)
+        D[s] = np.maximum(D[s], .22 * cast)
+        D[s] = D[s] * (1 - on) + np.maximum(shade, line) * on
+        L[s] = L[s] * (1 - on) * (1 - cast) + shine * (1 - line) * on
+        T[s] = T[s] * (1 - on) + (m0[s] + (m1[s] - m0[s]) * smoothstep(.25, .80, t)) * (1 - .5 * line) * on
+    return T, L, D
+
+
+def draw_feather(shape, seed=0, outline=((0, .93), (.25, .97), (.62, .97), (.82, .76), (.92, .54), (1, .02)), tone=((0, 1), (.16, .85), (.42, .05), (1, 0)), dark=.10):
+    """One feather with its quill, a shaded half and a few splits; `tone` along it from root to point."""
+    h, w = shape
+    t, x = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
+    a = x * 2 - 1
+    lim = np.interp(t, *np.array(outline).T)
+    d = lim - np.abs(a)
+    f = t - .22 * np.abs(a) + .015 * np.sin(a * 21 + seed)
+    T = np.interp(f, *np.array(tone, float).T)
+    q = a / np.maximum(lim, .05)
+    D = .17 * smoothstep(.05, .13, q + .05 * np.sin(t * 11 + seed)) * smoothstep(.10, .35, t) + dark * smoothstep(.55, 1.0, t)
+    D = np.maximum(D, .30 * smoothstep(.20, .02, t))
+    L = .50 * smoothstep(-.20, -.50, q + .06 * np.sin(t * 13 + seed)) * smoothstep(-.92, -.72, q) * smoothstep(.18, .40, t) * smoothstep(1, .75, t)
+    fine = smoothstep(.10, .03, d) * smoothstep(.10, .30, t) * .85
+    fine = np.maximum(fine, .30 * smoothstep(.055, .015, np.abs(a)) * smoothstep(.12, .3, t) * smoothstep(.97, .80, t))
+    rng = np.random.default_rng(seed + 3)
+    for k in range(4):
+        t0, sg, ln = .38 + .15 * k + rng.uniform(-.05, .05), (-1, 1)[(k + seed) % 2], rng.uniform(.35, .6)
+        g = np.abs(t - t0 + (1 - np.abs(q)) * .20)
+        fine = np.maximum(fine, .60 * smoothstep(.016, .004, g) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, np.abs(q)))
+    return T * (1 - .6 * fine), L * (1 - fine), np.maximum(D, fine)
+
+
+def draw_lock(shape, seed=0, outline=((0, .95), (.3, .97), (.6, .82), (.85, .46), (1, .03)), tone=0.0, dark=((0, .42), (.45, .48), (1, .80)), strands=4):
+    """One lock of long hair that gets darker towards its point."""
+    h, w = shape
+    t, x = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
+    a = x * 2 - 1
+    lim = np.interp(t, *np.array(outline).T)
+    q = a / np.maximum(lim, .03)
+    rng = np.random.default_rng(seed + 11)
+    D = np.interp(t + .10 * np.abs(q) + .03 * np.sin(q * 17 + seed), *np.array(dark, float).T)
+    L = np.zeros(shape)
+    fine = smoothstep(.10, .03, (1 - np.abs(q)) * lim) * .9
+    for k, p in enumerate(np.linspace(-.72, .72, strands) + rng.uniform(-.10, .10, strands)):
+        c = p + .10 * np.sin(t * 3.0 + rng.uniform(0, 6))
+        wd = rng.uniform(.05, .09)
+        L = np.maximum(L, .30 * smoothstep(.16, .05, np.abs(q - c - .20)) * smoothstep(.06, .25, t) * smoothstep(.75, .45, t))
+        fine = np.maximum(fine, smoothstep(wd, wd * .3, np.abs(q - c)) * smoothstep(rng.uniform(.0, .25), .5, t) * rng.uniform(.62, .86))
+    return np.full(shape, float(tone)), L * (1 - fine), np.maximum(D, fine)
+
+
+def picture(items, res=1024):
+    """The pieces in one picture: (u0, v0, u1, v1) and a function that draws a piece of the given size as (tone, light, shade)."""
+    A = np.zeros((res, res, 3)) + [.5, 0, .3]
+    for (u0, v0, u1, v1), fn in items:
+        x0, x1, y0, y1 = (int(round(k * res)) for k in (u0, u1, v0, v1))
+        A[y0:y1, x0:x1] = np.stack(fn((y1 - y0, x1 - x0)), -1)
+    tone, light, dark = np.moveaxis(np.clip(A, 0, 1), -1, 0)
+    s = np.interp(tone, np.linspace(0, 1, 65) ** 2 * (3 - 2 * np.linspace(0, 1, 65)), np.linspace(0, 1, 65))      # the shader eases between the colours
+    r = .18 + .44 * s
+    out = np.stack([r, r + light * (1 - r), r * (1 - dark)], -1)
+    out = np.where(out <= .0031308, out * 12.92, 1.055 * np.maximum(out, 1e-9) ** (1 / 2.4) - .055)               # the game reads the file as sRGB
+    return np.dstack([np.round(out * 255).astype(np.uint8), np.full((res, res), 255, np.uint8)])

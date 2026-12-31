@@ -47,12 +47,14 @@ class Comb:
         """Path of points (sx, sy, w) that do not lie on the body."""
         return [self.t.at(sx, sy, -w) for sx, sy, w in line]
 
-    def drape(self, side, line, near=2.4, far=6.0, cross=2.0, roots=True, flick=0.0, height=0.0):
+    def drape(self, side, line, near=2.4, far=6.0, cross=2.0, roots=True, flick=0.0, height=0.0, roll=0.0, tuck=0.0):
         """Path of a lock that leaves the crest of the neck and falls along (sx, sy) on one side.
 
         near, far  distance from the neck at the crest and at the tip     cross  how far the root lies beyond the middle, or
                    short of it if negative
         flick      how much further the tip swings away from the neck     height  how far the crest of the lock is lowered
+        roll       how far the lock reaches down the other side, so that the crest carries one thick roll of hair
+        tuck       the same for the side whose locks come out from under that roll
         """
         k, q = self.k, np.array([self.t.at(sx, sy) for sx, sy in line])
         x = [self.surf.side(y, z, side) for _, y, z in q]
@@ -66,6 +68,21 @@ class Comb:
             pts.insert(0, np.array([-side * max(cross, -0.5) * k, y, z - (4.5 if cross > 0 else 8.0) * k]))
             top = pts[1]  # the drawing shows the outer side of the lock, `height` above this line
             pts[1] = np.array([side * max(0.4, -cross) * k, top[1], max(self._crest(top[1])[1] + 2.0 * k, top[2] - height * k)])
+            if tuck:
+                tuck *= 1.0 - 0.8 * float(smoothstep(436, 460, line[0][0]))  # toward the withers they close the crest
+                fine = curve(q, np.linspace(0, 1, 80))
+                deep = np.array([self._crest(p[1])[1] - p[2] for p in fine]) / k
+                level = [min(d * tuck, e * float(deep.max())) for d, e in ((0.25, 0.20), (0.80, 0.55), (1.35, 0.80))]
+                hidden, edge = (fine[int(np.argmax(deep > d))] for d in level[:2])
+                pts = [np.array([side * (self.surf.side(p[1], p[2], side) + up * k), p[1], p[2]]) for p, up in ((hidden, 0.5), (edge, 1.0))]
+                pts += [p for p, (_, y, z) in zip([np.array([side * (a + (near + (far - near) * f + flick * max(0.0, f - 0.62) ** 1.5 * 4.27) * k), y, z]) for a, f, (_, y, z) in zip(x, s, q)], q)
+                        if self._crest(y)[1] - z > level[2] * k and y < edge[1] - 3.0 * k]
+            if roll:
+                y, z = self._crest(q[0][1] + 17.0 * k)
+                over = pts[1][2] - self._crest(pts[1][1])[1]  # how high the hair stands above the crest
+                pts[0] = np.array([-side * roll * k, y, z - 0.50 * roll * k])
+                pts[1][0] = -side * 0.12 * roll * k
+                pts.insert(1, np.array([-side * 0.76 * roll * k, 0.6 * y + 0.4 * pts[1][1], z - 0.05 * roll * k + 0.5 * over]))
         else:
             pts.insert(0, pts[0] - self.out(pts[0]) * 6.0 * k)
         return pts
@@ -121,26 +138,43 @@ class Comb:
 
     def mane(self, mesh, side, tiers, **look):
         """Locks of one side. tiers: rows of (kind, half width, line, settings), where kind is a key of KINDS. `both` among
-        the settings holds for the lock on the other side too, `look` for all locks."""
+        the settings holds for the lock on the other side too, `look` for all locks. With `mass` the broad locks grow out of
+        one closed sheet that lies over the crest."""
         k = self.k
+        look = dict(look)
+        mass = MASS if look.pop("mass", False) else {}
+        joined = []
         for i, (kind, width, line, *more) in enumerate(tiers):
-            o = dict(KINDS[kind], **look)
+            o = dict(KINDS[kind], **dict(mass.get(kind, {}), **(look.get(kind) or {})))
+            o.update({n: x for n, x in look.items() if n not in KINDS})
             o.update(more[0] if more else {})
             o.update(o.pop("both", {}))
-            path = self.drape(side, line, o["near"], o["far"], o["cross"], o["roots"], o["flick"], o["height"] + (5.0 if side > 0 else 0.0))
+            path = self.drape(side, line, o["near"], o["far"], o["cross"], o["roots"], o["flick"], o["height"] + (5.0 if side > 0 else 0.0), o.get("roll", 0.0), o.get("tuck", 0.0))
             calm = 1.0 - 0.45 * float(smoothstep(432, 456, line[0][0]))  # the rider's hands are at the withers
             w = self.hang(side, line[0][0], start=o["start"], full=o["full"], gain=o["gain"] * calm, reach=o["reach"])
-            mesh.lock(path, width * k, o["height"] * k, self.out, w, sides=o["sides"], rings=o["rings"], bends=0.75, stamp=o.get("stamp", o["cells"][(3 * i + (side > 0)) % len(o["cells"])]),
-                      v0=o["v"][0], v1=o["v"][1], root=o["root"], belly=o["belly"], power=o["power"], blunt=o.get("blunt", 1.0), cup=o["cup"], dome=o["dome"],
-                      tile=side * o["tile"], flip=side > 0, surf=self.surf, gap=o["gap"] * k, free=o["free"], soft=o["soft"])
+            stamp, (v0, v1), ts = o.get("stamp", o["cells"][(3 * i + (side > 0)) % len(o["cells"])]), o["v"], o.get("ts")
+            t0 = o.get("grow", 0.0)
+            if t0:
+                joined.append((curve(path, SHEET), w, stamp, o))
+                path = curve(path, np.linspace(t0, 1.0, 15))
+                path[:4] -= np.array([self.out(p) * x * k for p, x in zip(path[:4], (3.0, 2.0, 1.0, 0.4))])  # out of the sheet
+                w, v0 = (lambda t, p, w=w: w(t0 + (1.0 - t0) * t, p)), v0 + (v1 - v0) * t0
+            mesh.lock(path, width * k, o["height"] * k, self.out, w, sides=o["sides"], rings=o["rings"], bends=0.75, stamp=stamp,
+                      v0=v0, v1=v1, root=o["root"], belly=o["belly"], power=o["power"], blunt=o.get("blunt", 1.0), cup=o["cup"], dome=o["dome"],
+                      tile=side * o["tile"], flip=side > 0, surf=self.surf, gap=o["gap"] * k, free=o["free"], soft=o["soft"], bare=o.get("bare", 0.0), ts=ts)
+        if joined:
+            high = np.array([o["height"] for *_, o in joined]).mean() * k
+            dive = 1.0 - np.asarray(smoothstep(0.62 * SHEET[-1], SHEET[-1], np.array(SHEET)))
+            mesh.curtain([line for line, *_ in joined], high * (1.5 * dive - 0.5), high * (0.9 * dive - 0.8), self.out, [w for _, w, *_ in joined], SHEET, cells=[c for _, _, c, _ in joined], v=joined[0][3]["v"], edge=6.0 * k, fold=(5.0 * k, 4.0 * k))
 
-    def other(self, tiers, leave, behind):
-        """The locks of the other side: moved down the crest, of other lengths, without the rows `leave`."""
+    def other(self, tiers, leave, behind, longer=1.0, sway=(6, 4)):
+        """The locks of the other side: moved down the crest, of other lengths, without the rows `leave`. `longer` stretches the
+        broad ones, `sway` is how far two of three tips swing out."""
         out = []
         for i, (kind, width, line, *more) in enumerate(tiers):
             if i not in leave:
-                moved = self.beside(line, 5.0 if line[0][0] < behind else 2.0, (0.92, 1.05, 0.96, 0.90)[i % 4])
-                out.append((kind, width * (1.06 if i % 2 else 0.96), moved, dict(flick=(6, 0, 4)[i % 3], both=more[0].get("both", {}) if more else {})))
+                moved = self.beside(line, 5.0 if line[0][0] < behind else 2.0, (0.92, 1.05, 0.96, 0.90)[i % 4] * (longer if kind == "over" else 1.0))
+                out.append((kind, width * (1.06 if i % 2 else 0.96), moved, dict(flick=(sway[0], 0, sway[1])[i % 3], both=more[0].get("both", {}) if more else {})))
         return out
 
     def forelock(self, mesh, locks):
@@ -151,6 +185,23 @@ class Comb:
             weight = chain_weight(lambda p: {"Head": 1.0}, "ManeDynCrown", 2, start=0.20, gain=0.46 if i < len(locks) - 1 else 0.10)
             mesh.lock(self.free(line), width * self.k, 3.8 * self.k, lambda p, wrap=wrap: self.head(p, *wrap), weight, sides=3, rings=12, bends=0.5, stamp=OVER[stamp], v0=0.08, v1=0.90, root=0.55, belly=0.46, power=1.9,
                       cup=0.10, twist=twist, surf=self.surf, gap=1.0 * self.k, free=0.2, soft=0.80)
+
+    def fringe(self, mesh, locks, *, grow=0.26, ts=(0.0, 0.08, 0.17, 0.28, 0.41, 0.56), v=(0.06, 0.92), height=5.2, wrap=0.8, belly=0.42, power=1.45):
+        """One half of a parted forelock: a closed sheet that falls from the parting, and locks that grow out of it. Each lock
+        is half width, line of (sx, sy, w), cell and settings, ordered from the parting outward."""
+        k, normal, paths, weights = self.k, lambda p: self.head(p, wrap), [], []
+        for width, line, stamp, *more in locks:
+            o = dict(dict(belly=belly, power=power, grow=grow, twist=0.0), **(more[0] if more else {}))
+            w = chain_weight(lambda p: {"Head": 1.0}, "ManeDynCrown", 2, start=0.20, gain=0.46)
+            path, t0 = np.array(self.free(line)), o["grow"]
+            paths.append(curve(path, ts))
+            weights.append(w)
+            own = curve(path, np.linspace(t0, 1.0, 12))
+            own[:3] -= np.array([normal(p) * x * k for p, x in zip(own[:3], (2.6, 1.6, 0.6))])  # out of the sheet
+            mesh.lock(own, width * k, height * k, normal, lambda t, p, w=w, t0=t0: w(t0 + (1.0 - t0) * t, p), sides=3, rings=12, bends=0.6, stamp=OVER[stamp], v0=v[0] + (v[1] - v[0]) * t0, v1=v[1],
+                      root=0.34, belly=o["belly"], power=o["power"], cup=0.12, twist=o["twist"], surf=self.surf, gap=0.8 * k, free=0.30, soft=0.80, flip=line[-1][2] < 0, bare=0.2)
+        dive = 1.0 - np.asarray(smoothstep(0.60 * ts[-1], ts[-1], np.array(ts)))
+        mesh.curtain(paths, height * k * (1.4 * dive - 0.5), height * k * (1.0 * dive - 0.8), normal, weights, ts, cells=[OVER[c] for _, _, c, *_ in locks], v=v, edge=4.5 * k, fold=(3.0 * k, 3.0 * k))
 
     def ridge(self, mesh, line, width, stamp=OVER[2], last=True):
         """Lock that lies on the crest and closes the mane toward the withers. The tip of the last one comes down to the skin."""
@@ -205,6 +256,54 @@ class Comb:
             mesh.lock(path, width * k, o["height"] * k, facing, weight, rings=o["rings"], bends=0.65, sides=o["sides"], stamp=o.get("stamp", (DEEP if inner else TAIL)[i % 3]), v0=o["v"][0], v1=o["v"][1], flip=path[len(path) // 2][0] > 0,
                       root=o["root"], belly=o["belly"], power=o["power"], cup=o["cup"], soft=o["soft"], place=lambda p: int(np.argmin(np.linalg.norm(whole - p, axis=1))) / 99.0)
 
+    def plume(self, mesh, chains, rows, locks, *, joints=5, base=0.12, look=None, **bundle):
+        """Tail as the sheets draw it: one closed bundle, and locks that lie on it and leave it with their tips.
+
+        rows    outer edge (sx, sy), inner edge (sx, sy), half width, shift to the drawn left side; the last one is the tip
+        locks   half width, place around the bundle in degrees (0 behind, 90 on the drawn left side), the shares of the
+                bundle's length between which the lock lies on it, and the line of (sx, sy, w) that it takes from there
+        """
+        k, look = self.k, dict(LOOK, **(look or {}))
+        shape = []
+        for ox, oy, ix, iy, half, shift in rows:
+            shape.append((*self.t.at((ox + ix) / 2, (oy + iy) / 2, -shift), *(0.5 * (self.t.at(ox, oy) - self.t.at(ix, iy))), half * k))
+        shape = np.array(shape)
+        fine = curve(shape[:, :3], np.linspace(0, 1, 100))
+        chains.append(("TailDyn", "Tail_01", [tuple(p) for p in curve(shape[:, :3], np.linspace(base, 0.94, joints + 1))]))
+
+        def near(p):
+            return int(np.argmin(np.linalg.norm(fine - p, axis=1)))
+
+        def dock(p):
+            a = float(smoothstep(0.0, 1.0, np.clip((fine[0][1] - p[1]) / (14 * k), 0, 1)))
+            return {"Pelvis": 1.0 - a, "Tail_01": a}
+
+        follow = chain_weight(dock, "TailDyn", joints, start=base, full=0.50, gain=0.97)
+
+        def weight(t, p):
+            """Along the bundle, not along the lock: neighbours bend together."""
+            return follow(near(p) / 99.0, p)
+
+        def place(p):
+            return near(p) / 99.0
+
+        on = mesh.plume(shape, weight, place, **bundle)
+        for i, (width, around, t0, t1, line, *more) in enumerate(locks):
+            o = dict(look, **(more[0] if more else {}))
+            a = -math.radians(around)
+            lie = [on(t0 + (t1 - t0) * f, a, up * k) for f, up in ((0.0, -3.5), (0.16, 0.2), (0.55, 0.8), (1.0, 1.0))]
+            path = np.array(lie + self.free(line))
+
+            def facing(p, a=a):
+                """Away from the bundle where the lock lies on it, and the same direction further on."""
+                t = min(near(p) / 99.0, t1)
+                return unit(on(t, a, 0.01) - on(t, a))
+
+            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+            mesh.lock(path, width * k, o["height"] * k, facing, weight, rings=o["rings"], bends=0.70, sides=3, stamp=o.get("stamp", TAIL[i % 3]), v0=o["v"][0], v1=o["v"][1], flip=around < 0,
+                      root=o["root"], belly=o["belly"], power=o["power"], blunt=o.get("blunt", 1.0), cup=o["cup"], soft=o["soft"], place=place if o.get("place", True) else None, bare=o.get("bare", s[3] / s[-1]), bury=2, lining=DEEP[i % 3])
+        return on
+
 
 KINDS = {
     # broad locks that cross the crest and overlap like tiles
@@ -248,6 +347,14 @@ PONY_LOCKS = (
 )
 
 
+MASS = {  # settings of the locks of a mane that lies as one closed mass, for the tiers of `KINDS`. The broad ones grow out of its sheet
+    "over": dict(far=9.0, grow=0.36, root=0.30, belly=0.42, power=1.35, bare=0.30, tile=0.08, rings=11, dome=0.20, gap=1.5, free=0.42),
+    "under": dict(far=8.0, root=0.80, belly=0.42, power=1.4, bare=0.30, ts=(0, 0.09, 0.20, 0.32, 0.44, 0.55, 0.65, 0.74, 0.82, 0.89, 0.95, 1)),
+}
+TUCKED = dict(grow=0.0, dome=0.45, gap=2.0, free=0.40, root=0.86, belly=0.46, power=1.4, bare=0.36, tile=0.22, ts=(0, 0.07, 0.16, 0.27, 0.39, 0.51, 0.62, 0.72, 0.81, 0.89, 0.95, 1))  # broad locks that come out from under the sheet of the other side
+SHEET = (0.0, 0.055, 0.12, 0.20, 0.29, 0.39, 0.50, 0.62)  # rows of that sheet as shares of the length of the locks
+
+
 def pony(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(PONY_CHAINS)
@@ -269,7 +376,7 @@ def pony(c):
         (9.4, ((384, 268, 0), (374, 262, 0), (364, 259, 0), (354, 259.5, 0), (345, 263, 0)), 4, 0.0),
     ))
     c.tail(mane, chains, PONY_TAIL, (14.0, 15.0), PONY_LOCKS)
-    return chains, {"Mount_Mane": mane, "Mount_FurCollar": ground_ruff.build(c, chains), "Mount_Fetlocks": ground_wing.build(c)}
+    return chains, {"Mount_Mane": mane, "Mount_FurCollar": ground_ruff.build(c, chains, "mount_pony"), "Mount_Fetlocks": ground_wing.build(c)}
 
 
 # --------------------------------------------------------------------------------------------------
@@ -277,56 +384,59 @@ def pony(c):
 # --------------------------------------------------------------------------------------------------
 
 HORSE_MANE = (
-    ("under", 6.6, ((415, 290), (424, 307), (429, 320), (429.5, 331), (422.5, 339.5)), dict(flick=5)),
-    ("under", 6.0, ((426, 303), (433, 321), (435, 337), (438.5, 349), (444, 357.5))),
-    ("under", 8.4, ((436, 309), (445, 327), (449.5, 344), (450, 357), (442, 369.5)), dict(flick=6)),
-    ("under", 8.2, ((449, 323), (458, 341), (463, 356), (463, 371.5)), dict(flick=2)),
-    ("under", 6.2, ((461, 336), (469, 350), (474, 361), (475, 371))),
-    ("over", 6.6, ((371, 254), (383, 253), (391.5, 262), (394.5, 275), (395.5, 287), (399.5, 296), (406, 301.5)), dict(both=dict(cross=-3.2, root=0.45))),
-    ("over", 11.0, ((386, 250), (399, 260), (407, 275), (411.5, 290), (417.5, 303), (418.5, 314), (411, 322)), dict(flick=5)),
-    ("over", 11.0, ((399, 254.5), (412, 262), (421, 275), (426, 290), (431.5, 302), (438.5, 308.5), (447, 310.5)), dict(flick=3)),
-    ("over", 10.6, ((414, 257.5), (427, 268.5), (436, 283), (440.5, 299), (443.5, 315), (448.5, 329), (455, 337.5))),
-    ("over", 10.2, ((428, 267), (441, 279.5), (449.5, 295), (453.5, 311), (456, 325), (460, 336), (466, 342)), dict(flick=4)),
-    ("over", 8.8, ((441, 278), (453, 291.5), (461, 307), (464, 323), (465, 338), (467, 350), (472.5, 358)), dict(height=3.8)),
-    ("over", 7.6, ((454, 290.5), (466, 305), (473, 321), (475, 337), (474.5, 351), (477, 363)), dict(height=3.4)),
-    ("over", 6.2, ((467, 311), (477, 325), (482, 338), (482, 347), (484.5, 354)), dict(height=3.2)),
+    ("under", 7.8, ((415, 290), (424, 307), (429.5, 320), (430, 331), (422.5, 339.5)), dict(flick=5)),
+    ("under", 7.4, ((426, 303), (433, 321), (434.5, 337), (437.5, 349), (443.5, 357.5))),
+    ("under", 9.8, ((436, 309), (445, 327), (450.5, 344), (451, 357), (442, 369.5)), dict(flick=6)),
+    ("under", 9.4, ((449, 323), (457.5, 341), (462.5, 356), (463, 371.5)), dict(flick=2)),
+    ("under", 7.2, ((461, 336), (469, 350), (474, 361), (475, 371))),
+    ("over", 7.2, ((371, 254), (383, 253), (391.5, 262), (394.5, 275), (394.5, 287), (397.5, 295), (404.5, 301)), dict(both=dict(cross=-3.2, root=0.45, roll=0.0, tuck=0.0, grow=0.0))),
+    ("over", 12.6, ((385, 250), (398, 259.5), (406.5, 275), (411.5, 290), (417.5, 303), (418.5, 314), (410.5, 322)), dict(flick=5)),
+    ("over", 12.4, ((398, 254.5), (411, 261.5), (420, 275), (424.5, 290), (429.5, 302), (436.5, 309), (447, 310.5)), dict(flick=3)),
+    ("over", 12.0, ((413, 257.5), (426, 268), (435, 283), (439, 299), (441.5, 315), (446.5, 329), (456, 338.5))),
+    ("over", 11.8, ((427, 266.5), (440, 279), (448.5, 295), (452, 311), (454, 325), (458, 336), (466, 343)), dict(flick=4)),
+    ("over", 10.4, ((440, 277.5), (452, 291), (460, 307), (463, 323), (464, 338), (466, 350), (472.5, 359)), dict(height=3.8)),
+    ("over", 8.8, ((453, 290), (465, 304.5), (472, 321), (474, 337), (473.5, 351), (477, 364)), dict(height=3.4)),
+    ("over", 7.0, ((466, 310.5), (476, 325), (481, 338), (481.5, 347), (484.5, 355)), dict(height=3.2)),
 )
 HORSE_CHAINS = (((390, 250), (405, 270), (412, 292), (419, 312), (419, 330)), ((421, 262), (437, 284), (443, 308), (447, 330), (449, 350)), ((449, 285), (463, 308), (466, 330), (468, 352)))
-HORSE_TAIL = ((646, 389), (674, 382), (692, 386), (705, 397), (712, 413), (714, 432), (712, 452), (709, 472), (707, 492), (709, 512), (715, 532))
-HORSE_LOCKS = (
-    (9.0, ((645, 386, 2), (668, 378, 5), (690, 377, 9), (706, 381, 13), (718, 392, 16), (726, 409, 18), (728, 430, 19), (726, 452, 18), (725, 472, 20), (729, 487, 27), (737, 496, 32), (748, 499, 34))),
-    (8.8, ((646, 387, -3), (670, 379, -9), (692, 379, -14), (709, 387, -18), (720, 402, -21), (725, 422, -21), (724, 444, -20), (722, 466, -19), (724, 486, -24), (731, 506, -27), (738, 524, -23), (741, 542, -20), (735, 561, -18))),
-    (9.0, ((647, 386, 0), (672, 376, 1), (692, 375, 3), (709, 382, 5), (722, 396, 6), (729, 414, 6), (731, 434, 4), (729, 456, 0), (727, 476, -4), (727, 494, -2), (732, 510, 4))),
-    (12.0, ((648, 389, 0), (674, 384, 4), (692, 386, 6), (706, 396, 8), (714, 412, 9), (716, 434, 10), (714, 456, 10), (712, 478, 9), (712, 500, 8), (717, 522, 3), (723, 544, -5), (724, 563, -11), (718, 578, -14), (708, 589, -16))),
-    (9.2, ((649, 390, 4), (672, 386, 10), (688, 390, 15), (700, 401, 18), (708, 417, 20), (709, 438, 20), (706, 460, 18), (702, 482, 19), (701, 502, 24), (705, 520, 28), (710, 536, 26), (710, 550, 20), (703, 562, 14))),
-    (8.6, ((650, 392, -2), (672, 390, -5), (686, 396, -8), (696, 407, -10), (701, 424, -11), (701, 444, -12), (697, 464, -12), (692, 484, -12), (691, 504, -12), (695, 520, -12), (702, 538, -11))),
-    (7.6, ((650, 392, 3), (673, 390, 7), (687, 396, 10), (697, 408, 12), (702, 426, 12), (701, 446, 12), (697, 466, 11), (693, 486, 10), (692, 506, 6), (698, 525, 1))),
-    (9.4, ((649, 390, -4), (672, 386, -10), (689, 390, -15), (702, 401, -18), (711, 417, -19), (713, 438, -18), (711, 460, -16), (707, 482, -14), (707, 504, -15), (712, 526, -17), (717, 546, -18), (715, 563, -14))),
-    (8.2, ((647, 387, -1), (672, 378, -4), (692, 378, -8), (709, 387, -11), (720, 403, -13), (726, 423, -13), (726, 446, -11), (723, 468, -9), (721, 490, -9), (724, 510, -12), (730, 528, -15), (731, 547, -13))),
+HORSE_TAIL = (  # outer edge, inner edge, half width, shift
+    (640, 380, 652, 394, 8, 0), (661, 374, 668, 392, 10, 0), (683, 371.5, 684, 394.5, 12.5, 0), (703, 377, 692.5, 404, 15.5, 0), (719, 389.5, 697, 417, 18, 0), (729, 406, 698, 431, 19.5, 0),
+    (734, 427, 696, 445, 19.5, 0), (734.5, 449, 692, 460, 17.5, 0), (732, 470, 687.5, 478, 16.5, 0), (731, 489, 686.5, 496, 17, 0), (732.5, 505, 690, 513, 17, 0), (735.5, 519, 697, 527, 16, 1),
+    (736.5, 532, 704, 539, 14.5, 2.5), (734.5, 546, 709.5, 551, 12.5, 4.5), (731, 560, 713, 563, 10, 5.5), (726, 572, 714.5, 575, 7, 3), (719, 582, 714, 583, 3.5, -5), (708, 589, 708, 589, 0, -14),
+)
+HORSE_LOCKS = (  # half width, place around the bundle, where it lies on it, its line from there
+    (8.0, 32, 0.06, 0.47, ((734.5, 462, 20), (734, 477, 24), (738, 490.5, 30), (747.5, 499, 34))),
+    (9.4, -36, 0.20, 0.52, ((732.5, 482, -21), (734.5, 497, -27), (739, 513, -28.5), (742, 530, -26), (741, 546, -20), (735.5, 561, -13))),
+    (7.6, 152, 0.12, 0.52, ((686.5, 497, 13), (688.5, 512, 15), (693.5, 526, 13), (701.5, 537.5, 8))),
+    (7.8, 160, 0.30, 0.64, ((698, 520, 12), (704.5, 534, 14), (709, 547, 11), (704.5, 561, 7))),
+    (10.0, 86, 0.04, 0.46, ((710, 484, 23), (711, 500, 27), (714, 516, 28), (720, 532, 26), (726, 546, 21))),
+    (9.6, 96, 0.24, 0.58, ((703, 514, 21), (706, 533, 20), (711, 551, 18), (716, 569, 14), (715, 583, 9))),
+    (9.6, -96, 0.12, 0.50, ((711, 488, -25), (709, 505, -28), (713, 521, -26), (721, 534, -18))),
+    (8.6, -84, 0.30, 0.62, ((718, 528, -18), (722, 544, -12), (724, 560, -9), (728, 573, -11), (733.5, 580, -17))),
+)
+
+
+HORSE_FORELOCK = (  # half width, line, cell, from the parting outward
+    (6.4, ((364, 249, 1), (355, 252, 4.5), (347.5, 257, 9.5), (341.5, 262, 15), (337, 267.5, 20), (333, 274.5, 24), (330, 282, 27), (327, 288.5, 30)), 1),
+    (8.0, ((364, 248, 2), (356, 249.5, 8), (348.5, 253.5, 14.5), (342, 259, 20.5), (337, 266, 25), (333.5, 274.5, 28), (331.5, 283.5, 29.5), (330, 291.5, 31), (326.5, 297.5, 34)), 2),
+    (6.4, ((364, 247.5, 3), (356.5, 247.5, 9.5), (349, 250.5, 17), (341.5, 256, 24), (335.5, 261.5, 30), (330, 264.5, 35.5), (324.5, 262.5, 40.5)), 0),
 )
 
 
 def horse(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(HORSE_CHAINS)
-    c.cap(mane, 476, 366, ((366, 6), (376, 9), (388, 20), (410, 36), (448, 30), (466, 12), (476, 0.8)), crown=6.0, count=11)
-    c.mane(mane, LEFT, HORSE_MANE)
-    c.mane(mane, RIGHT, c.other(HORSE_MANE, (1, 12), 425))
+    c.cap(mane, 476, 366, ((366, 8), (376, 18), (388, 30), (410, 40), (448, 34), (466, 17), (476, 0.8)), crown=1.0, count=11)
+    c.mane(mane, LEFT, HORSE_MANE, mass=True, over=dict(roll=12.5))
+    c.mane(mane, RIGHT, c.other(HORSE_MANE, (1, 12), 425, 1.16, (4, 2)), mass=True, over=dict(TUCKED, tuck=10.0))
     c.ridge(mane, ((451, 292, 1), (465, 308, 2), (476, 325, 1), (485, 340, 0), (491, 349, 0)), 6.6)
 
     chains.append(("ManeDynCrown", "Head", [tuple(p) for p in c.free(((360, 250, 0), (340, 262, 0), (328, 280, 0)))]))
-    c.forelock(mane, (
-        (8.0, ((363, 246.5, 4), (354, 248, 10), (345, 253, 17), (337.5, 259, 24), (331, 264.5, 30), (325.5, 267, 35), (321, 265, 39)), 0, 0.3),
-        (10.6, ((364, 247, 3), (355, 249, 8), (346, 255, 14.5), (339, 263, 21), (333.5, 272, 26), (329.5, 282, 29), (328.5, 292.5, 29.5)), 2, 0.1, 1.4),
-        (8.0, ((363, 247, 1), (353.5, 248, 4), (345, 253.5, 8), (339, 261, 13), (335, 269.5, 18), (333, 277, 22)), 0, 0.2),
-        (8.4, ((364, 251, 4), (355, 256, 13), (347.5, 262, 19), (341, 269, 24), (336, 277, 27), (332, 286, 28)), 4, 0.0, 2.4),
-        (8.0, ((363, 246.5, -4), (354, 248, -10), (345, 253, -18), (337, 259.5, -25), (330.5, 264, -32), (325, 266, -37), (320.5, 263.5, -41)), 3, -0.3),
-        (10.6, ((364, 247, -3), (355, 249, -8), (346, 255, -15.5), (338.5, 263.5, -22), (332.5, 273, -27), (328.5, 284, -29.5), (328.5, 295, -28.5)), 1, -0.1, 1.4),
-        (8.0, ((363, 247, -1), (353.5, 248, -4), (345, 253.5, -8), (338.5, 261.5, -13), (334.5, 270.5, -18), (332, 279, -21)), 1, -0.2),
-        (8.4, ((364, 251, -4), (355, 256, -13), (347, 262, -19.5), (340.5, 270, -24.5), (335, 278.5, -27.5), (331, 288, -28)), 0, 0.0, 2.4),
-        (9.0, ((398, 259, 0), (385, 252, 0), (372, 248, 0), (361, 247, 0), (352, 250, 0)), 4, 0.0),
-    ))
-    c.tail(mane, chains, HORSE_TAIL, (14.0, 15.0), HORSE_LOCKS)
+    for side in (LEFT, RIGHT):
+        c.fringe(mane, [(width, [(sx, sy, -side * w) for sx, sy, w in line], stamp + (side > 0), *more) for width, line, stamp, *more in HORSE_FORELOCK])
+        c.forelock(mane, ((2.8, ((373, 248, 0), (367, 244.5, -3.0 * side), (362, 241, -6.5 * side), (358.5, 240, -10.5 * side)), 3, 0.0),))
+    c.forelock(mane, ((9.0, ((398, 259, 0), (385, 252, 0), (372, 248, 0), (361, 245, 0), (352, 246, 0)), 4, 0.0),))
+    c.plume(mane, chains, HORSE_TAIL, HORSE_LOCKS, ridges=6, rings=19, look=dict(rings=15, height=4.0, belly=0.55, power=1.7, root=0.30))
     return chains, {"Mount_Mane": mane}
 
 
@@ -335,52 +445,59 @@ def horse(c):
 # --------------------------------------------------------------------------------------------------
 
 UNICORN_MANE = (
-    ("under", 4.6, ((390, 288), (399, 308), (401, 324), (403, 337), (411, 349.5))),
-    ("under", 8.0, ((402, 298), (411, 320), (418, 340), (419, 355), (414, 366), (405, 370.5)), dict(flick=7)),
-    ("under", 6.2, ((413, 310), (423, 335), (428, 354), (430, 370), (423, 382.5))),
-    ("under", 8.8, ((424, 318), (435, 342), (441, 362), (440, 381), (444, 395), (452, 400.5)), dict(flick=5)),
-    ("under", 6.6, ((437, 332), (446, 352), (450, 370), (453, 383), (460, 390.5))),
-    ("over", 6.8, ((361, 269), (368, 266), (377, 266.5), (383.5, 273), (386, 285), (386.5, 298), (392, 312.5)), dict(both=dict(cross=-3.2, root=0.40))),
-    ("over", 11.4, ((381, 262.5), (393, 268.5), (400, 281), (401.5, 296), (404, 310), (411, 319), (420, 321.5)), dict(flick=5)),
-    ("over", 11.2, ((395, 267.5), (408, 276.5), (416, 291), (418.5, 308), (422, 324), (430, 336.5), (441, 342))),
-    ("over", 10.4, ((411, 276.5), (424, 287.5), (431.5, 303), (434, 320), (437.5, 335), (445, 346), (454, 350)), dict(flick=5)),
-    ("over", 9.2, ((426, 289), (438, 302), (444.5, 318), (446.5, 335), (449, 349), (454, 358), (461, 362))),
-    ("over", 7.8, ((441, 306), (451, 321), (456, 337), (457, 353), (458, 367), (464, 377))),
-    ("over", 6.2, ((452, 324), (460.5, 337), (464.5, 350), (465, 360), (468, 368))),
+    ("under", 6.0, ((390, 288), (398, 308), (400.5, 324), (403, 337), (411, 349.5))),
+    ("under", 9.4, ((402, 298), (411, 320), (418, 340), (420, 355), (416, 365), (406, 370.5)), dict(flick=7)),
+    ("under", 7.6, ((413, 310), (423, 335), (429, 354), (431.5, 369), (423, 382.5))),
+    ("under", 10.2, ((424, 318), (435, 342), (441, 362), (440.5, 381), (444, 394), (452, 400.5)), dict(flick=5)),
+    ("under", 7.8, ((437, 332), (446, 352), (450, 370), (453, 383), (460, 390.5))),
+    ("over", 7.4, ((361, 269), (368, 266), (377, 266.5), (383.5, 273), (386, 285), (386.5, 298), (393, 313.5)), dict(both=dict(cross=-3.2, root=0.40, roll=0.0, tuck=0.0, grow=0.0))),
+    ("over", 13.0, ((379, 262), (391, 268), (399, 281), (400, 296), (402.5, 309), (409, 318), (419, 321.5)), dict(flick=5)),
+    ("over", 12.6, ((394, 267), (407, 276.5), (415.5, 291), (418, 308), (421.5, 324), (429, 336), (440, 342))),
+    ("over", 12.0, ((410, 275.5), (423, 287), (431, 303), (433.5, 320), (437, 335), (444.5, 346), (454, 350)), dict(flick=5)),
+    ("over", 11.0, ((425, 288), (437, 301), (444, 318), (446, 335), (448.5, 349), (454, 358.5), (462, 362))),
+    ("over", 9.4, ((440, 305), (450, 320), (455.5, 337), (456.5, 353), (458, 367), (465, 377))),
+    ("over", 7.2, ((452, 323), (460, 336.5), (464, 350), (465, 360), (468.5, 368))),
 )
 UNICORN_CHAINS = (((384, 262), (398, 282), (402, 305), (410, 330), (416, 352)), ((413, 278), (428, 300), (434, 328), (438, 358), (441, 384)), ((440, 306), (453, 326), (457, 348), (456, 370)))
-UNICORN_TAIL = ((626, 389), (648, 380), (662, 384), (674, 395), (681, 411), (683, 430), (681, 450), (677, 470), (674, 490), (677, 508), (683, 528))
-UNICORN_LOCKS = (
-    (8.8, ((627, 384, 2), (650, 372.5, 6), (668, 374.5, 10), (684, 386, 13), (695, 402, 16), (699, 422, 18), (698, 444, 18), (696, 464, 20), (700, 478, 26), (708, 486, 33), (718, 487, 38))),
-    (8.4, ((629, 385, -3), (654, 375, -9), (672, 380, -15), (686, 394, -20), (694, 414, -22), (695, 440, -21), (692, 462, -20), (693, 482, -25), (701, 500, -27), (712, 516, -22), (718, 532, -15), (713, 546, -22))),
-    (9.0, ((631, 384, 0), (656, 372, 1), (674, 378, 3), (688, 392, 6), (697, 410, 7), (700, 432, 5), (699, 452, 0), (697, 472, -4), (695, 488, 0), (693, 503, 9))),
-    (11.6, ((631, 388, 0), (656, 380, 4), (670, 386, 7), (682, 400, 9), (688, 420, 10), (686, 445, 11), (683, 470, 12), (682, 492, 11), (687, 515, 7), (693, 538, 0), (692, 560, -4), (695, 575, -1), (705, 584, 8))),
-    (9.0, ((632, 390, 4), (656, 383, 10), (670, 392, 15), (679, 408, 18), (682, 430, 19), (678, 452, 18), (673, 474, 20), (670, 494, 26), (673, 514, 30), (682, 531, 25), (688, 544, 15), (685, 553, 11), (676, 555, 12))),
-    (8.4, ((633, 392, -2), (654, 392, -5), (663, 401, -8), (669, 415, -10), (669, 435, -11), (665, 455, -12), (660, 474, -12), (658, 494, -12), (661, 510, -12), (668, 521, -12), (679, 529, -12))),
-    (7.4, ((633, 392, 3), (655, 391, 7), (665, 401, 10), (671, 416, 12), (671, 437, 12), (667, 458, 11), (662, 478, 10), (659, 497, 6), (660, 512, 2), (667, 525, -2))),
-    (9.0, ((632, 389, -4), (656, 382, -10), (671, 390, -15), (681, 405, -18), (685, 427, -18), (682, 450, -17), (677, 472, -14), (676, 495, -13), (682, 516, -15), (688, 533, -17), (689, 549, -14))),
-    (7.8, ((631, 386, -1), (656, 375.5, -4), (673, 382, -8), (687, 396, -11), (694, 415, -12), (695, 437, -11), (692, 458, -9), (689, 480, -9), (692, 500, -11), (699, 516, -14), (703, 534, -11))),
+UNICORN_TAIL = (  # outer edge, inner edge, half width, shift
+    (622, 384, 634, 396, 8, 0), (640, 372.5, 646, 392.5, 10, 0), (657, 369, 657, 399, 12.5, 0), (673, 374, 663.5, 411, 15.5, 0), (686, 386, 666, 425, 18.5, 0), (696, 401.5, 665.5, 438, 20, 0),
+    (702.5, 419, 662, 450, 20, 0), (704, 437, 658.5, 462, 18, 0), (703, 455, 656, 474, 17, 0.5), (700.5, 472, 655.5, 487, 17.5, 1), (699, 490, 658, 500, 18, 1.5), (702, 508, 666, 513, 17, 1.5),
+    (708, 524, 677, 526, 15, -0.5), (710, 538, 687, 540, 12.5, -3), (706.5, 552, 692.5, 554, 10, -5.5), (701, 564, 691.5, 565, 7.5, -6), (698, 574, 691.5, 575, 4.5, -4), (705, 583.5, 705, 583.5, 0, 1),
+)
+UNICORN_LOCKS = (  # half width, place around the bundle, where it lies on it, its line from there
+    (8.0, 30, 0.06, 0.47, ((701, 464, 20), (703, 475, 25), (708, 483.5, 31), (716.5, 487.5, 37))),
+    (9.0, -38, 0.20, 0.51, ((701, 478, -22), (703, 491, -29), (709, 505, -30), (716, 520, -27), (719.5, 533, -22), (714.5, 546, -16))),
+    (7.4, 150, 0.10, 0.50, ((653.5, 492, 17), (656, 507, 21), (663.5, 520, 22), (676, 528, 17))),
+    (7.6, 158, 0.30, 0.62, ((669, 514, 13), (678.5, 527, 14), (684.5, 540, 11), (683.5, 549.5, 7), (677.5, 554, 5))),
+    (10.0, 84, 0.04, 0.44, ((680, 472, 23), (682, 488, 29), (686, 503, 33), (691, 517, 33), (696, 531, 28), (697, 543, 21))),
+    (9.4, 98, 0.24, 0.58, ((675, 502, 21), (680, 520, 21), (687, 538, 15), (693, 554, 8), (699, 566, 7), (704, 570, 9))),
+    (9.4, -98, 0.12, 0.50, ((679, 478, -26), (678, 494, -29), (684, 508, -27), (692, 519, -21))),
+    (8.4, -86, 0.30, 0.62, ((688, 517, -18), (693, 531, -13.5), (696, 544, -14), (700, 552, -18), (706, 556.5, -25))),
+)
+
+
+UNICORN_FORELOCK = (  # half width, line, cell, from the horn outward: the ribbon of the drawn left side hangs, the other one flicks out
+    ((7.6, ((359, 264.5, 2), (351, 265, 8), (345, 270, 13), (341.5, 278, 18), (341.5, 287, 23.5), (344.5, 294.5, 28.5), (348, 299, 31.5)), 1),
+     (9.6, ((359, 263, 3), (352, 262.5, 11), (347, 267, 18.5), (345, 276, 25), (346, 287, 31), (350, 296.5, 35.5), (354.5, 304.5, 37), (354.5, 312, 34)), 0)),
+    ((7.6, ((359, 264.5, -2), (351, 265, -8), (344, 270, -13), (339, 278, -18.5), (336, 287, -23), (335, 295.5, -26), (337, 303, -26)), 2),
+     (9.6, ((359, 263, -3), (351.5, 262.5, -11), (345, 266.5, -18.5), (339.5, 274.5, -25.5), (334.5, 284.5, -31.5), (329, 292.5, -37), (322, 296.5, -42), (315.5, 293.5, -45.5)), 4)),
 )
 
 
 def unicorn(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(UNICORN_CHAINS)
-    c.cap(mane, 460, 377, ((377, 7), (385, 20), (405, 34), (436, 28), (451, 11), (460, 0.8)), crown=6.0, count=11)
-    c.mane(mane, LEFT, UNICORN_MANE)
-    c.mane(mane, RIGHT, c.other(UNICORN_MANE, (2, 11), 420))
+    c.cap(mane, 460, 377, ((377, 9), (385, 26), (405, 38), (436, 33), (451, 16), (460, 0.8)), crown=1.0, count=11)
+    c.mane(mane, LEFT, UNICORN_MANE, mass=True, over=dict(roll=12.5))
+    c.mane(mane, RIGHT, c.other(UNICORN_MANE, (2, 11), 420, 1.16, (4, 2)), mass=True, over=dict(TUCKED, tuck=10.0))
     c.ridge(mane, ((436, 304, 1), (447, 317, 2), (456, 331, 1), (463.5, 344, 0), (468, 351, 0)), 6.4)
 
     # Twin ribbons, parted by the horn
     chains.append(("ManeDynCrown", "Head", [tuple(p) for p in c.free(((349, 264, 0), (330, 278, 0), (318, 298, 0)))]))
-    c.forelock(mane, (
-        (9.5, ((356, 266, 3), (348, 266, 9), (342, 271.5, 15), (340.5, 280, 21), (343, 290, 26), (349, 300, 31), (353.5, 311, 34)), 0, 0.3),
-        (9.0, ((354, 264, -3), (345, 266, -9), (337.5, 272, -15), (330, 281, -22), (322, 290, -30), (314, 296.5, -37), (306, 296, -43)), 3, -0.3),
-        (5.5, ((349, 268, 7), (342, 277, 13), (340, 287, 18), (343, 295, 23), (347, 299.5, 26)), 0, 0.2),
-        (5.5, ((349, 267, -8), (338, 275, -15), (328, 286, -22), (320.5, 296, -28), (316.5, 305, -31), (318, 313, -31)), 1, -0.2),
-        (9.4, ((372, 267, 0), (362, 263.5, 0), (352, 263.5, 0), (344, 267.5, 0), (338, 273.5, 0)), 1, 0.0),
-    ))
-    c.tail(mane, chains, UNICORN_TAIL, (14.0, 15.0), UNICORN_LOCKS)
+    c.fringe(mane, UNICORN_FORELOCK[0])
+    c.fringe(mane, UNICORN_FORELOCK[1])
+    c.forelock(mane, ((9.0, ((376, 268, 0), (366, 266, 0), (356, 265, 0), (347, 267, 0), (340, 270.5, 0)), 1, 0.0),))
+    c.plume(mane, chains, UNICORN_TAIL, UNICORN_LOCKS, ridges=6, rings=19, look=dict(rings=15, height=4.0, belly=0.55, power=1.7, root=0.30))
     return chains, {"Mount_Mane": mane, "Mount_Fetlocks": ground_wing.build(c)}
 
 
@@ -389,90 +506,73 @@ def unicorn(c):
 # --------------------------------------------------------------------------------------------------
 
 KIRIN_MANE = (
-    ("under", 5.6, ((428, 312), (437, 328), (441, 342), (438, 352), (442, 361))),
-    ("over", 7.6, ((371, 268), (381, 267.5), (392, 272.5), (400.5, 283), (403, 295), (399.5, 306), (397.8, 314), (400.5, 319.5), (405, 321)), dict(flick=3, both=dict(cross=-3.0, root=0.5, v=(0.20, 0.72)))),
-    ("over", 9.8, ((398, 276), (408, 282.5), (414.5, 291), (417.5, 302), (417.5, 313.5)), dict(stamp=SCROLL, v=(0.04, 0.98), belly=0.74, power=2.0, blunt=0.5, near=12.0, far=17.0)),
-    ("over", 8.0, ((410, 284), (421, 299), (430, 314), (432, 326), (427.5, 337), (424.8, 345), (426.5, 350.5), (431.5, 352.5)), dict(flick=3)),
-    ("over", 7.0, ((423, 293), (435, 308), (443.5, 324), (447, 338), (446, 349), (441, 357.5), (434.5, 360.5)), dict(flick=3, near=3.0)),
-    ("over", 7.6, ((436, 304), (446, 320), (451.5, 335), (453.5, 346), (458, 354), (466.5, 355.5)), dict(flick=2, near=2.0)),
+    ("under", 7.0, ((428, 312), (437, 328), (441, 342), (438, 352), (443, 361))),
+    ("over", 7.8, ((375, 268), (384, 268.5), (394, 274), (400.5, 284), (402.5, 295), (400, 305), (397.5, 313), (399, 318.5), (404.5, 321)), dict(flick=3, both=dict(cross=-3.0, root=0.5, v=(0.20, 0.72)))),
+    ("over", 10.6, ((397, 275.5), (407, 282), (413.5, 291), (416.5, 302), (416.5, 313)), dict(stamp=SCROLL, v=(0.04, 0.98), belly=0.74, power=2.0, blunt=0.5, near=9.0, far=13.0)),
+    ("over", 10.0, ((409, 283.5), (420, 297), (428, 311), (431, 324), (427, 336), (423.5, 345), (426, 350.5), (432, 353)), dict(flick=5)),
+    ("over", 9.4, ((422, 292.5), (434, 308), (442, 324), (445, 338), (444, 349), (440.5, 356.5), (434.5, 360.5)), dict(flick=5, near=3.0)),
+    ("over", 9.0, ((435, 303.5), (445, 320), (450.5, 335), (453, 346), (459, 354), (468, 354.5)), dict(flick=3, near=2.0)),
 )
 KIRIN_CHAINS = (((385, 266), (397, 282), (403, 300), (408, 318), (414, 334)), ((408, 278), (425, 300), (430, 320), (429, 336), (432, 350)), ((429, 300), (443, 319), (448, 336), (450, 352)))
-KIRIN_FLAMES = (  # half width, line of (sx, sy, w) that sweeps back from the crest and curls up
-    (5.6, ((380, 271, 3), (392, 273.5, 5), (402, 275, 7), (410, 274, 8), (414.2, 270, 9), (413.2, 265.5, 9))),
-    (10.4, ((390, 276, 4), (405, 282, 8), (419, 290, 11), (431, 296, 13), (440, 296.3, 14), (445.8, 291.5, 14), (445.6, 285.5, 14), (442, 281.5, 14))),
-    (10.4, ((408, 288, 5), (423, 298.5, 8), (436, 312, 11), (446, 323.5, 13), (454.5, 326.3, 14), (461.2, 321.5, 14), (461.6, 315, 14), (457.5, 310.5, 14))),
-    (8.6, ((426, 304, 5), (440, 318.5, 8), (451, 334, 10), (458.5, 345, 11), (464.3, 348.4, 11), (469, 345.4, 11), (468.4, 341.5, 11))),
+KIRIN_FLAMES = (  # half width, line of (sx, sy, w) that sweeps back from the crest and curls up and out
+    (5.6, ((380, 271, 3), (392, 273.5, 5), (402, 275, 8), (410, 274, 11), (414.2, 270, 14), (413.2, 265.5, 15))),
+    (10.4, ((390, 276, 4), (405, 282, 8), (419, 290, 12), (431, 296, 15), (440, 296.3, 18), (445.8, 291.5, 21), (445.6, 285.5, 23), (442, 281.5, 24))),
+    (10.4, ((408, 288, 5), (423, 298.5, 9), (436, 312, 13), (446, 323.5, 16), (454.5, 326.3, 19), (461.2, 321.5, 22), (461.6, 315, 24), (457.5, 310.5, 25))),
+    (8.6, ((426, 304, 5), (440, 318.5, 8), (451, 334, 10), (458.5, 345, 11), (464.3, 348.4, 12), (469, 345.4, 13), (468.4, 341.5, 13))),
 )
-KIRIN_TAIL = ((618, 394), (645, 382), (660, 385), (672, 396), (679, 411), (682, 429), (681, 448), (678, 466), (676, 484), (679, 502), (685, 520))
-KIRIN_LOCKS = (
-    (9.6, ((619, 390, 2), (646, 373, 6), (664, 369.5, 9), (680, 375, 12), (692, 385, 13), (703, 392, 13), (711.5, 390, 12), (715, 382, 11)), dict(rings=14)),
-    (11.0, ((620, 390, -3), (650, 376, -6), (672, 379, -10), (688, 390, -13), (697, 406, -14), (701, 424, -14), (703, 440, -15), (710, 451, -18), (718.5, 451.5, -20), (723, 443, -21))),
-    (11.2, ((620, 390, 3), (650, 378, 9), (672, 382, 14), (686, 394, 17), (693, 411, 19), (696, 430, 20), (696, 450, 20), (698, 468, 22), (705, 483, 27), (715.5, 487, 30), (723, 477, 31))),
-    (14.5, ((621, 394, 0), (650, 382, 3), (668, 386, 6), (680, 399, 8), (685, 418, 9), (685, 440, 9), (682, 462, 8), (682, 484, 6), (687, 505, 2), (695, 524, -2), (698, 540, -4), (694, 552, -2), (683, 557, 2))),
-    (11.4, ((620, 391, 0), (650, 373, 1), (674, 377, 1), (688, 390, 0), (695, 408, -2), (697, 428, -4), (695, 450, -4), (693, 472, -2), (697, 492, 1), (706, 508, 3), (711, 522, 3), (704, 537, 2))),
-    (7.6, ((622, 396, 1), (647, 389, 2), (661, 395, 4), (669, 408, 5), (671.5, 423, 6), (668, 434, 6), (660.5, 433.5, 6), (659, 425, 6)), dict(rings=14)),
-    (10.0, ((622, 397, -2), (649, 389, -5), (664, 397, -8), (671, 413, -10), (670, 433, -12), (664, 453, -13), (658, 471, -12), (656, 489, -11), (659, 504, -9), (670, 512, -7))),
-    (11.6, ((622, 395, 5), (653, 385, 11), (668, 394, 16), (677, 409, 19), (679, 430, 21), (674, 452, 22), (669, 474, 22), (669, 494, 22), (675, 513, 20), (684, 524, 16), (684, 535, 12), (674.5, 540, 9))),
-    (10.8, ((622, 395, -5), (653, 385, -11), (669, 394, -16), (678, 410, -18), (681, 431, -18), (678, 453, -17), (675, 474, -16), (676, 494, -18), (683, 512, -21), (691, 527, -20), (695, 543, -16))),
+KIRIN_TAIL = (  # outer edge, inner edge, half width, shift
+    (621, 383, 634, 393.5, 8, 0), (638, 372, 646, 390.5, 10, 0), (655, 366.5, 656, 394, 12.5, 0), (672, 369, 664, 404, 15.5, 0), (687, 378, 669.5, 417, 18.5, 0), (698, 392, 671, 430, 20, 0),
+    (705.5, 409, 668.5, 442, 20.5, 0), (708, 427, 663.5, 453, 18.5, 0), (706, 444, 659, 465, 17, 0), (703, 460, 656.5, 478, 17, 1), (700.5, 475, 658, 490, 17.5, 2.5), (700, 490, 664, 502, 17, 3),
+    (703.5, 505, 673, 513, 15, 2.5), (706.5, 519, 682, 523, 12.5, 0), (705, 532, 690, 534, 9.5, -3), (700, 542, 693.5, 543, 6.5, -5), (693.5, 550, 690.5, 548, 4, -5), (682.5, 552.5, 682.5, 552.5, 0, -1),
 )
-KIRIN_RUFF = (  # half width, root and tip as (degrees around the neck from its front, sy), share of the fur's depth, outward swing of the tip
-    # lower row
-    (9.0, (84, 396), (78, 416), 0.80, 7), (9.0, (64, 398), (58, 425), 0.76, 7), (8.8, (46, 402), (40, 433), 0.74, 6), (8.6, (29, 406), (24, 440), 0.76, 5), (8.4, (14, 408), (9, 445), 0.80, 3),
-    (8.8, (0, 408), (0, 451), 0.86, 0),
-    # tufts that point up beside the throat, then the upper row
-    (6.4, (78, 390), (86, 366), 0.80, 4),
-    (8.6, (88, 379), (98, 405), 1.45, 11), (8.8, (68, 380), (71, 413), 1.18, 8), (8.6, (49, 382), (46, 417), 1.06, 6), (8.6, (32, 383), (26, 421), 1.04, 4), (8.6, (16, 383), (10, 426), 1.06, 3), (9.2, (0, 382), (0, 432), 1.12, 0),
+KIRIN_LOCKS = (  # half width, place around the bundle, where it lies on it, its line from there
+    (8.0, 46, 0.02, 0.24, ((690, 382, 13), (698, 389.5, 18), (706, 391.5, 23), (712.5, 389, 27), (714.5, 382.5, 29)), dict(belly=0.42)),
+    (9.0, 38, 0.18, 0.42, ((707, 434, 16), (707.5, 445, 21), (711.5, 452.5, 27), (718.5, 452.5, 34), (722.5, 445.5, 38)), dict(belly=0.45)),
+    (9.0, -34, 0.28, 0.54, ((701.5, 465, -14), (703, 477, -20), (708, 486.5, -27), (716, 488, -33), (722.5, 480, -37)), dict(belly=0.45)),
+    (8.6, -44, 0.36, 0.64, ((701, 499, -17), (706, 511, -15), (711, 522, -14), (710, 533, -17), (703, 541, -24))),
+    (8.0, 164, 0.10, 0.32, ((670.5, 424, 8), (668.5, 433, 9), (663, 434.5, 10), (660.5, 427, 10)), dict(belly=0.42)),
+    (7.6, 150, 0.24, 0.54, ((654, 477, 17), (654.5, 491, 19), (659, 502.5, 18), (667, 510, 15))),
+    (8.0, 146, 0.38, 0.66, ((673, 506, 18), (681, 518, 19), (683, 527.5, 16), (676, 533, 12))),
+    (10.6, 84, 0.10, 0.36, ((684, 446, 24), (681, 460, 25), (680, 474, 25), (681, 486, 25)), dict(stamp=SCROLL, belly=0.80, power=2.0, blunt=0.5, v=(0.04, 0.98), place=False)),
+    (9.8, 100, 0.32, 0.58, ((678, 495, 25), (683, 509, 32), (690, 522, 33), (694, 534, 29), (692, 545, 23))),
+    (9.6, -98, 0.12, 0.50, ((678, 474, -26), (677, 490, -29), (683, 505, -27), (691, 517, -21))),
+)
+KIRIN_FORELOCK = (  # half width, line of (sx, sy, w), cell, settings: one thick comma between the antlers, and what lies around it
+    (9.4, ((367, 268, 7), (356, 266.5, 4.5), (347, 268.5, 0.5), (339, 273.5, -3.8), (332.5, 280.5, -6.0), (329, 288, -5.0), (326, 295.5, -2.2), (321.5, 301, 0), (316.8, 299.5, 1), (315.2, 292.5, 1.2)), 2,
+     dict(sides=6, height=5.0, rings=15, root=0.72, belly=0.30, power=1.25, wrap=0.25, gap=0.6)),
+    (4.4, ((355, 267, -2), (344, 269, -8), (335.5, 275.5, -12.6), (331.5, 283.5, -14.2), (331, 291, -12.6), (329, 296.5, -10)), 1, dict(height=4.0, wrap=0.8, gap=2.4)),
+    (6.6, ((368, 267, 9), (357, 266, 10.4), (348, 270, 11), (341.5, 277.5, 9.6), (338, 285.5, 6.4), (335.5, 292.5, 3.6)), 4, dict(height=3.8, wrap=0.6)),
+    (3.6, ((364, 268, 6), (355, 263.5, 3), (349, 260.5, -1.5), (345, 257.5, -5), (345, 253.5, -7.2)), 3, dict(height=3.4)),
+    (4.2, ((368, 269, -3), (358, 266, -9), (351.5, 267.5, -13.5), (347.5, 271.5, -16.5)), 0, dict(height=3.4, wrap=0.6, rings=9)),
+    (8.0, ((384, 268, 0), (373, 265.5, 0), (362, 265, 0), (352, 266.5, 0)), 1, dict(height=3.8, gain=0.10, rings=8)),
 )
 
 
 def kirin(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(KIRIN_CHAINS)
-    c.cap(mane, 459, 374, ((374, 7), (384, 18), (405, 30), (434, 25), (449, 10), (459, 0.8)), crown=5.0, count=10)
-    c.mane(mane, LEFT, KIRIN_MANE, rings=14)
-    c.mane(mane, RIGHT, c.other(KIRIN_MANE, (0,), 420), rings=13)
-    c.ridge(mane, ((378, 266, 0), (396, 270, 0), (412, 281, 0), (426, 293, 0), (438, 307, 0)), 7.0, last=False)
-    c.ridge(mane, ((428, 297, 0), (440, 311, 0), (452, 327, 0), (464, 345, 0), (473, 358, 0)), 6.4)
+    c.cap(mane, 459, 374, ((374, 7), (384, 18), (405, 30), (434, 25), (449, 10), (459, 0.8)), crown=1.0, count=10)
+    hang = dict(TUCKED, belly=0.52, power=1.7)
+    c.mane(mane, LEFT, KIRIN_MANE, mass=True, over=hang)
+    c.mane(mane, RIGHT, c.other(KIRIN_MANE, (0,), 420), mass=True, over=hang)
+    # strands that cross the crest between the flames of both sides
+    for line in (((373, 268, 11), (381, 263, 6), (392, 264.5, -2), (401, 271, -10)), ((384, 270.5, 12), (393, 266, 7), (405, 271, -2), (414, 280.5, -11)), ((396, 276, 12.5), (406, 273, 7), (418, 280.5, -2), (426, 292, -11)),
+                 ((409, 285.5, 12.5), (419, 283.5, 7), (430, 293, -2), (437, 306, -11)), ((422, 297, 12), (431, 296, 7), (441, 307, -2), (447, 320.5, -10))):
+        c.ridge(mane, line, 9.4, last=False)
+    c.ridge(mane, ((432, 300, 5), (444, 315, 1), (455, 331, 0), (465, 346, 0), (473, 358, 0)), 6.4)
     for side in (LEFT, RIGHT):
         for i, (width, line) in enumerate(KIRIN_FLAMES):
             line = [(sx + (side > 0) * 1.5, sy, -side * w) for sx, sy, w in line]
             w = c.hang(side, line[1][0], start=0.30, full=1.0, gain=0.45, reach=0.6)
-            mane.lock(c.free(line), width * k, 4.6 * k, lambda p, side=side: unit((side, 0.0, 0.45)), w, rings=15 if i else 12, bends=0.75, sides=3, stamp=TAIL[(i + (side > 0)) % 3], v0=0.05, v1=0.92, root=0.80,
+            mane.lock(c.free(line), width * k, 4.6 * k, lambda p, side=side: unit((side, 0.0, 0.45)), w, rings=12 if i else 10, bends=0.75, sides=3, stamp=TAIL[(i + (side > 0)) % 3], v0=0.05, v1=0.92, root=0.80,
                       belly=0.15, power=1.9, cup=0.20, tile=-side * 0.15, flip=side > 0, surf=c.surf, gap=(9.0, 8.5, 8.0, 5.0)[i] * k, free=0.15, soft=0.80)
 
     # Cloud scroll between the antlers
     chains.append(("ManeDynCrown", "Head", [tuple(p) for p in c.free(((356, 269, 0), (338, 270, 0), (328, 288, 0)))]))
-    c.forelock(mane, (
-        (11.0, ((367, 269, 2), (355, 266.5, 2), (344, 268, 0), (335.5, 273.5, -3), (330, 281.5, -5), (327.5, 290, -4), (324.5, 297.5, -1), (320, 299.5, 1), (316, 293.5, 1)), 2, 0.1),
-        (9.0, ((366, 271, 5), (355, 270, 9), (345, 273, 12), (337, 279, 12), (331.5, 287, 9.5), (328, 295, 5)), 0, 0.0, 2.2),
-        (9.0, ((366, 271, -5), (355, 270, -9), (345, 273, -13), (337, 279.5, -14.5), (331.5, 288, -12), (328, 296, -8)), 0, 0.0, 2.2),
-        (7.0, ((362, 268, 0), (352, 267, 3), (343, 270.5, 7), (336.5, 277.5, 7.5), (333, 286, 4)), 1, 0.0),
-        (4.0, ((360, 268, -2), (352, 264.5, -3), (346, 262.5, -5), (343, 259.5, -6.5), (343.5, 256.5, -6.5)), 3, 0.0),
-    ))
-    c.tail(mane, chains, KIRIN_TAIL, (13.5, 14.5), KIRIN_LOCKS, look=dict(belly=0.35, power=1.8, root=0.50, rings=15))
-
-    # Chest fur
-    ruff, chest = HairMesh(cols=4), []
-    for sy in (392, 415, 440):
-        z = c.t.at(0, sy)[2]
-        chest.append((0.0, c.surf.front(0.0, z) + 5 * k, z))
-    chains.append(("ManeDynBrisket", "Chest", chest))
-    hang = chain_weight(c.skin, "ManeDynBrisket", 2, start=0.25, gain=0.28)
-    axis = c.t.at(414, 400)[1]
-
-    def outward(p):
-        return unit((p[0], p[1] - axis, 0.0))
-
-    for i, (width, root, tip, deep, swing) in enumerate(KIRIN_RUFF):
-        for side in (LEFT, RIGHT) if root[0] else (LEFT,):
-            path = []
-            for f, share, out in ((0.0, -0.30, 0.0), (0.30, 0.62, -0.25), (0.64, 1.0, -0.20), (1.0, 1.25, 1.0)):
-                turn, sy = (root[j] + (tip[j] - root[j]) * f for j in (0, 1))
-                turn += swing * out
-                way = np.array([side * math.sin(math.radians(turn)), math.cos(math.radians(turn)), 0.0])
-                skin = c.surf._ray(np.array([0.0, axis, c.t.at(0, sy)[2]]) + way, -way)
-                path.append(skin + way * (3.0 + 7.0 * max(0.0, way[1])) * share * (deep if share > 0 else 1.0) * k)
-            cell = 3 + (i + (side > 0)) % 4 if root[1] > 392 else (i + (side > 0)) % 3  # the lower row lies in the shade of the upper one
-            ruff.lock(path, width * k, 3.4 * k, outward, hang, ts=(0, 0.24, 0.50, 0.76, 1.0), sides=3, stamp=cell, v0=0.02, v1=0.98, root=0.50, belly=0.34, power=1.45,
-                      cup=0.20, twist=side * 0.10, bury=2, surf=c.surf, gap=0.6 * k, free=0.25, soft=0.8)
-    return chains, {"Mount_Mane": mane, "Mount_FurCollar": ruff, "Mount_Fetlocks": ground_wing.build(c)}
+    for width, line, stamp, more in KIRIN_FORELOCK:
+        o = dict(dict(sides=3, rings=11, root=0.60, belly=0.42, power=1.6, wrap=0.0, gap=1.0, gain=0.46), **more)
+        w = chain_weight(lambda p: {"Head": 1.0}, "ManeDynCrown", 2, start=0.20, gain=o["gain"])
+        mane.lock(c.free(line), width * k, o["height"] * k, lambda p, wrap=o["wrap"]: c.head(p, wrap), w, sides=o["sides"], rings=o["rings"], bends=0.6, stamp=OVER[stamp], v0=0.06, v1=0.92,
+                  root=o["root"], belly=o["belly"], power=o["power"], cup=0.12, flip=line[2][2] < 0, surf=c.surf, gap=o["gap"] * k, free=0.2, soft=0.80)
+    c.plume(mane, chains, KIRIN_TAIL, KIRIN_LOCKS, ridges=6, rings=19, look=dict(rings=13, height=4.0, belly=0.52, power=1.7, root=0.30))
+    return chains, {"Mount_Mane": mane, "Mount_FurCollar": ground_ruff.build(c, chains, "mount_kirin"), "Mount_Fetlocks": ground_wing.build(c)}

@@ -223,10 +223,11 @@ class _Topo:
         return np.array(self.V)[used], m[F], np.array(self.plane)[used]
 
 
-def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, pins=()):
+def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, pins=(), lines=()):
     """Half mesh (x >= 0) of a Shape with triangles sized by the curvature of the form.
 
     pins: ends of thin parts (tail, toes) that must not melt away.
+    lines: drawn lines on which the form gets a crisp edge, such as the brow over an eye.
     """
     ax, D = shape.grid(h0) if grid is None else grid
     V, F = surface_nets(ax, D)
@@ -277,7 +278,54 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
             log(f'  remesh {it}: {len(F)} tris')
     V, F, plane = T.arrays()
     V = relax(V, F, plane, shape, H, 6, pins)
+    for line in lines:
+        V, chain = follow(V, F, plane, line)
+        pins = pins | {tuple(q) for q in V[chain].tolist()}
+        V = relax(V, F, plane, shape, H, 4, pins)
     return V, F, plane
+
+
+def follow(V, F, plane, line, reach=.030):
+    """Lays a chain of the mesh's own edges on a drawn line, so that the form gets a crisp edge there without more triangles.
+
+    The chain is the shortest way through the mesh that stays close to the line. Returns the moved vertices and their numbers.
+    """
+    import heapq
+    P = np.asarray(line, float)
+    run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    s = np.linspace(0, run[-1], max(int(run[-1] / .001), 2))
+    fine = np.stack([np.interp(s, run, P[:, k]) for k in range(3)], 1)
+    d, at = Nearest(fine).query(V)
+    E = edges_of(F)
+    E = E[(d[E] < reach).all(1) & ~plane[E].any(1)]
+    cost = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) * (1 + (d[E].mean(1) / .004) ** 2)
+    ways = {}
+    for (a, b), c in zip(E.tolist(), cost):
+        ways.setdefault(a, []).append((b, c)), ways.setdefault(b, []).append((a, c))
+    near = np.array(sorted(ways))
+    first, last = (int(near[np.argmin(((V[near] - q) ** 2).sum(1))]) for q in (P[0], P[-1]))
+    best, came, heap = {first: 0.0}, {}, [(0.0, first)]
+    while heap:
+        c, a = heapq.heappop(heap)
+        if a == last:
+            break
+        if c > best[a]:
+            continue
+        for b, w in ways[a]:
+            if c + w < best.get(b, 1e9):
+                best[b], came[b] = c + w, a
+                heapq.heappush(heap, (c + w, b))
+    chain = [last]
+    while chain[-1] != first:
+        chain.append(came[chain[-1]])
+    chain = np.array(chain[::-1])
+    u = np.maximum.accumulate(s[at[chain]])
+    u[0], u[-1] = 0, run[-1]
+    for _ in range(20):                                             # no two of them at one place
+        u[1:-1] = u[1:-1] * .7 + .15 * (u[:-2] + u[2:])
+    V = V.copy()
+    V[chain] = np.stack([np.interp(u, run, P[:, k]) for k in range(3)], 1)
+    return V, chain
 
 
 def relax(V, F, plane, shape, H, it, pins=()):

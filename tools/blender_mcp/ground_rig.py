@@ -49,7 +49,7 @@ class Rig:
         self.hip, self.stifle, self.shoulder, self.withers = (yz(k) for k in ("hip", "stifle", "shoulder", "withers"))
         self.legs = {}
         for side, joints in (("front", ("knee", "front_fetlock")), ("rear", ("hock", "rear_fetlock"))):
-            hoof = t.at(*gt.HOOF[side][t.seven], gt.HOOF[side][2])
+            hoof = t.at(*gt.HOOF[side][t.seven])
             for sgn in (1, -1):
                 x = np.array([hoof[0] * sgn, 0.0, 0.0])
                 d = {n.split("_")[-1]: x + t.joint(gt.JOINTS[n]) * (0, 1, 1) for n in joints}

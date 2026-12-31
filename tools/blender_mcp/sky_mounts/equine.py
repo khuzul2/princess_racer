@@ -43,7 +43,7 @@ PLUMES = (                                   # feathers of a fetlock tuft: line 
     (((.6, .2, .5), (3.2, 5.6, 1.0), (7.2, 9.8, 2.1), (12.2, 12.2, 4.0), (17.4, 11.6, 6.4)), 2.5, .9, 5),
     (((1.4, -1.0, .8), (4.4, 1.8, 1.4), (8.4, 4.0, 2.6), (12.8, 4.4, 4.4)), 2.1, .8, 4))
 FAN_SIZE = 1.5                               # how many times larger the wings at the fetlocks are than their drawing
-SLIM = (('%s6', .95, .96), ('%s7', .92, .92), ('%s8', .92, .90), ('%s9', .97, .95), ('%s11', .84, .85), ('crown_%s', .925, .94))      # rows of the legs: how wide and how long they stay
+SLIM = (('crown_%s', .94, .95),)               # rows of the legs: how wide and how long they stay
 CELLS = {'hoof': (.02, .02, .32, .42), 'fan': (.69, .02, .97, .58), 'disc': (.70, .64, .94, .88)}      # places on the texture of the hard parts: u0, v0, u1, v1; the horn keeps its column
 PIECES = {'iron': 'iron', 'breast': 'breastplate plate buckle chest medal hips pendant', 'bridle': 'crown throat cheek nose brow rosette bit jewel'}      # parts of the harness; the rest is the saddle
 gk.PLATES['vee'] = ((0, 6.2), (6.5, 5.9), (12.8, 4.4), (12.0, -.8), (5.4, -5.8), (0, -14.5), (-5.4, -5.8), (-12.0, -.8), (-12.8, 4.4), (-6.5, 5.9))      # brow plate, as in ground_tack.PLATES
@@ -141,6 +141,17 @@ class Saddle(gk.Saddle):
         """`pad room` in the style of the harness lifts the pad off a back that is uneven beside the root of the wing."""
         return super().pad_lift(q) + self.style.get('pad room', 0.0)
 
+    def lines(self):
+        """`pad steps back` in the harness (rows of the drawing, pixels) keeps the front edge of the pad clear of the root of the wing."""
+        back, key = self.style.get('pad steps back'), 6 if self.t.id == 'mount_horse' else 7
+        usual = gk.PADS[key]
+        if back:
+            gk.PADS[key] = tuple((x + (float(np.interp(y, *back)) if y is not None and x < 520 else 0.0), y) for x, y in usual)
+        try:
+            super().lines()
+        finally:
+            gk.PADS[key] = usual
+
     def horn(self):
         """The knob on the pommel, in a shape of its own if the harness gives one: rings (sx, sy, half length, half width, how much the front is higher)."""
         if 'horn' not in self.style:
@@ -174,8 +185,12 @@ class Harness(gk.Harness):
             super().billets()
 
     def bridle(self):
-        ring = self.tack.ring
-        self.tack.ring = lambda *a, count=8, **more: ring(*a, count=8, **more)
+        ring, k = self.tack.ring, self.k
+
+        def wire(middle, out, radius, wire, weights, count=8, **more):
+            """The ring of the bit is a round wire: with a flat one its edges are so sharp that they count as folded leather."""
+            ring(middle, out, radius, (1.25 * k, 1.15 * k) if isinstance(wire, tuple) else wire, weights, count=count, **more)
+        self.tack.ring = wire
         try:
             super().bridle()
         finally:
@@ -184,7 +199,7 @@ class Harness(gk.Harness):
     def breastplate(self):
         style, k, tack = self.style, self.k, self.tack
         if 'plate' not in style:
-            return super().breastplate()
+            return self.breast_band() if 'climb' in style else super().breastplate()
         spec = style['plate']
         height = lambda sy: self.t.at(0, sy)[2]
         for (pad, corner, half), n in zip(spec['straps'], 'ab'):
@@ -202,6 +217,29 @@ class Harness(gk.Harness):
         tack.now = 'chest strap'
         material, sy = style['chest']
         self.pair(lambda: self.chest_strap(sy, 503 + self.saddle.shift, 4.2 * k, material))
+
+    def breast_band(self):
+        """The band climbs over the edge of the pad and ends there under a rosette. `climb` in the style: heights of the band above the coat
+        (shares of its length, metres); `end`: radius of the rosette in pixels."""
+        style, k, tack, usual, rows = self.style, self.k, self.tack, self.strap, []
+
+        def strap(line, half, band, look, count, *more, **given):
+            if look == 'band':
+                given.update(floor=style['climb'], over=self.saddle.pads)
+            laid = usual(line, half, band, look, count, *more, **given)
+            if look == 'band':
+                rows[:] = laid
+            return laid
+        self.strap = strap
+        try:
+            super().breastplate()
+        finally:
+            del self.strap
+        tack.now = 'band end'
+        r = rows[0]
+        n = 8
+        shape = [(style['end'] * k * math.sin(2 * math.pi * (i + .5) / n), style['end'] * k * math.cos(2 * math.pi * (i + .5) / n)) for i in range(n)]
+        self.pair(lambda: tack.badge(r['mid'] + r['out'] * .0040, r['out'], (0, 0, 1), shape, .0070, self.coat.weights(r['base']), lift=0.0, bend=0.0, bevel=False, look='rosette'))
 
     def hips(self):
         """A broad band from the edge of the pad round the hip to below the tail, as one ring over the cleft of the thighs, with pendants.
@@ -320,6 +358,12 @@ class Comb(gs.Comb):
             mesh.lock(self.free(line), width * self.k, 4.2 * self.k, self.out, self.hang(side, line[0][0], start=.2, full=.95, gain=.6, reach=.85), stamp=gs.OVER[stamp],
                       **dict(dict(rings=9, sides=3, bends=.6, v0=.05, v1=.75, root=.5, belly=.40, power=1.6, blunt=1.15, cup=.12, surf=self.surf, gap=1.5 * self.k, free=.1, soft=.80), **shape))
 
+    def crown(self, mesh, locks):
+        """Locks that lie on the crest over the roots of all others and hug it: line of (sx, sy, w), half width."""
+        for i, (line, width) in enumerate(locks):
+            mesh.lock(self.free(line), width * self.k, 3.6 * self.k, self.out, lambda t, p: self.skin(p), rings=9, sides=3, stamp=gs.OVER[(2, 0, 3)[i % 3]], v0=.05, v1=.60, root=.70, belly=.42, power=1.9,
+                      cup=.62, surf=self.surf, gap=.5 * self.k, free=0.0, soft=.80)
+
     def tufts(self, mesh, cell):
         """Three small curved feathers, swept back and up, on the outer side of every fetlock; they are drawn side by side in the cell `cell` of the strands."""
         for foot, bone in (('front', 'FrontShin'), ('rear', 'RearHock')):
@@ -437,51 +481,11 @@ class Horse:
                 out[n] = out.get(n, 0.0) + x
         return out
 
-    def sleeve(self, rig, wing, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135):
-        """Lays the round root of the wing on the shoulder: `edge` above the skin at its rim, `gap` elsewhere. It moves with the skin under it."""
+    def sleeve(self, rig, wing, P, F, W):
+        """Lays the round root of the wing on the shoulder."""
         s = self.shape
         T = np.array([(f[0], f[i], f[i + 1]) for f, m in zip(s.faces, s.mat) if m == 0 for i in range(1, len(f) - 1)])
-        C, Ws = np.array([tuple(c) for c in s.co], float), self.matrix(rig, s.w)
-        tree = BVHTree.FromPolygons([tuple(c) for c in C], T.tolist())
-
-        def clear(p):
-            q, n, i, _ = tree.find_nearest(Vector(p))
-            q, n = np.array(q, float), np.array(n, float)
-            d = p - q
-            return float(np.sign(d @ n) * np.linalg.norm(d)), i, q, n
-        E = np.stack([wing.ex, wing.ey, wing.ez], 1)
-        a = (P - wing.o) @ E
-        at = lambda a: wing.o + E @ a
-        rim = np.flatnonzero(a[:, 0] < a[:, 0].min() + 1e-4)
-        root = np.flatnonzero((a[:, 0] < reach[1]) & (np.hypot(a[:, 1], a[:, 2]) > .055))      # not the head of the bone inside the shoulder
-        for i in root:
-            for _ in range(6):                                      # to the nearest place outside the skin
-                d, _, q, n = clear(at(a[i]))
-                if d >= gap - 1e-5:
-                    break
-                a[i] = E.T @ (q + n * gap * 1.02 - wing.o)
-        for i in rim:                                               # the rim goes on along the arm until it lies on the body; below it leaves room for the strap
-            while a[i, 0] > -.19 + low * smoothstep(.02, -.06, a[i, 2]) and clear(at(a[i] - (.002, 0, 0)))[0] > edge:
-                a[i, 0] -= .002
-        near = [f for f in F if (a[f, 0] < reach[1]).any() and np.isin(f, root).any()]
-        for _ in range(8):                                          # nor may the skin come through between the points
-            worst = 0
-            for f in near:
-                for b in ((.5, .5, 0), (0, .5, .5), (.5, 0, .5), (1 / 3, 1 / 3, 1 / 3)):
-                    d, _, _, n = clear(at(np.array(b) @ a[f]))
-                    if d < .004:
-                        worst += 1
-                        a[f] += E.T @ n * (.0045 - d) * .8
-            if not worst:
-                break
-        P, W = np.array([at(x) for x in a]), W.copy()
-        for i in root:                                              # as the skin under it
-            _, j, q, _ = clear(P[i])
-            A = np.column_stack([C[T[j]], np.ones(3)]).T
-            b = np.clip(np.linalg.lstsq(A, np.array([*q, 1.0]), rcond=None)[0], 0, 1)
-            k = float(smoothstep(reach[1], reach[0], a[i, 0]))
-            W[i] = W[i] * (1 - k) + (b / b.sum()) @ Ws[T[j]] * k
-        return P, W
+        return feathers.lay_sleeve(wing, np.array([tuple(c) for c in s.co], float), T, self.matrix(rig, s.w), P, F, W)
 
     # ------------------------------------------------------------ harness
     def saddle_up(self):

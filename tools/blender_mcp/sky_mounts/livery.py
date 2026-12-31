@@ -35,8 +35,14 @@ def caught(pictures):
 
 @contextlib.contextmanager
 def calmer(share=.45):
-    """The drawn lines of the muscles, which look like cracks on a white coat, at this share of their strength; those of the head stay."""
-    kept, gc.INK = gc.INK, {view: tuple((q[0], q[1] * (1 if min(p[0] for p in q[2:]) < 382 and view == 'side' else share), *q[2:]) for q in lines) for view, lines in gc.INK.items()}
+    """The drawn lines of the muscles, which look like cracks on a white coat, at this share of their strength; those of the head stay,
+    except the line from the eye to the nose, which looks like the track of a tear from the front."""
+    def strength(view, line):
+        if view == 'front' and max(p[1] for p in line) < 330:
+            return 0.0
+        return 1.0 if view == 'side' and min(p[0] for p in line) < 382 else share
+
+    kept, gc.INK = gc.INK, {view: tuple((q[0], q[1] * strength(view, q[2:]), *q[2:]) for q in lines) for view, lines in gc.INK.items()}
     try:
         yield
     finally:
@@ -245,7 +251,7 @@ def accents(cells, horn=False, res=1024, rims=None):
     if horn:                                                       # the horn's thread is drawn by the ground mounts' own painter
         pictures = []
         with caught(pictures):
-            gc.paint_horn('horn', res)
+            gc.paint_accents('horn', 'mount_unicorn', res)
         on = (u > gc.HORN[0] - .03) & (u < gc.HORN[1] + .02)
         T[on] = pictures[0][on] / 255
         A[on, :3] = (0, 1, 0)

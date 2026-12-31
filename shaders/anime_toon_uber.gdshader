@@ -150,6 +150,7 @@ group_uniforms HairShading;
 uniform bool is_hair = false;
 uniform bool use_seamfree_fur_detail = false;
 uniform float painted_light : hint_range(0.0, 1.0) = 0.0; // strand picture with the tone in red, light in green above it, shade and ink in blue below it
+uniform vec3 hair_shade_power = vec3(1.0); // colour of the shade in a strand picture: above 1 a channel gets darker faster, (1, 1.3, 1.65) is a warm brown
 uniform float hair_aurora : hint_range(0.0, 1.0) = 0.0; // painted hair only: root and tip meet in violet, the light turns from cream to mint, the shade is violet
 uniform bool is_shaved_stubble = false;
 uniform bool is_bare_cranium = false;
@@ -788,7 +789,7 @@ void fragment() {
 				drawn.g *= 1.0 - hair_aurora * 0.42 * tone * (1.0 - tone);
 				vec3 lit_strand = mix(sqrt(drawn), vec3(1.0), 0.3) * mix(vec3(1.0), mix(vec3(1.04, 0.98, 0.82), vec3(0.88, 1.03, 0.98), tone), hair_aurora);
 				drawn = mix(drawn, lit_strand, clamp((tex_albedo.g - tex_albedo.r) / max(1.0 - tex_albedo.r, 0.02), 0.0, 1.0));
-				drawn *= pow(vec3(mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0))), mix(vec3(1.0), vec3(1.0, 1.10, 0.84), hair_aurora));
+				drawn *= pow(vec3(mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0))), mix(vec3(1.0), vec3(1.0, 1.10, 0.84), hair_aurora) * hair_shade_power);
 				col = mix(col, drawn, painted_light);
 			}
 			if (use_hair_flow) {
