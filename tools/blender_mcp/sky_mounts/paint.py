@@ -1,6 +1,5 @@
 """Painting the body: colour zones and shading maps, texel by texel from the place on the model."""
 import numpy as np
-from .shapes import unit
 from .strokes import even
 from .uvpaint import shingles, smoothstep, hash01, raster
 
@@ -142,30 +141,6 @@ class Rows:
         R = L(self.line.rad)
         s, c = np.sin(f), np.cos(f)
         return L(self.line.C) + L(self.line.S) * (R[:, 0] * s)[:, None] + L(self.line.U) * (np.where(c >= 0, R[:, 1], R[:, 2]) * c)[:, None], arc
-
-
-class Rings:
-    """Rows around a pole (head feathers grow away from the beak)."""
-    def __init__(self, centre, axis, n, step, radius, up=(0, 0, 1)):
-        self.c, self.ax = np.asarray(centre, float), unit(axis)
-        self.up = unit(np.asarray(up, float) - (np.asarray(up, float) @ self.ax) * self.ax)
-        self.sd = np.cross(self.ax, self.up)
-        if self.sd[0] < 0:
-            self.sd = -self.sd
-        self.n, self.step, self.r = n, step, radius
-
-    def place(self, P):
-        q = P - self.c
-        d = unit(q)
-        t = np.arccos(np.clip(d @ self.ax, -1, 1))
-        f = np.arctan2(np.abs(d @ self.sd), d @ self.up)
-        return t * self.r / self.step, f / np.pi * self.n, np.full(len(P), self.step)
-
-    def centre(self, row, col, along=0.8):
-        t = (row + along) * self.step / self.r
-        f = col / self.n * np.pi
-        d = np.cos(t)[:, None] * self.ax + np.sin(t)[:, None] * (np.cos(f)[:, None] * self.up + np.sin(f)[:, None] * self.sd)
-        return self.c + d * self.r, t * self.r
 
 
 class Plumage:

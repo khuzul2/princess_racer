@@ -170,18 +170,6 @@ class Loft:
         return np.where(k < 0.35, (k - 1) * lim, d)
 
 
-class Half:
-    """Everything on one side of a plane (use with 'cut')."""
-    def __init__(self, p, n, lo, hi):
-        self.p, self.n, self.lo, self.hi = np.asarray(p, float), unit(n), np.asarray(lo, float), np.asarray(hi, float)
-
-    def bounds(self):
-        return self.lo, self.hi
-
-    def dist(self, P):
-        return (P - self.p) @ self.n
-
-
 class Shape:
     def __init__(self, default_k=0.03):
         self.parts = []  # (op, prim, k)
@@ -193,11 +181,6 @@ class Shape:
 
     def cut(self, prim, k=0.01):
         self.parts.append(('cut', prim, k))
-        return self
-
-    def dent(self, prim, depth, k=0.02):
-        """Push the surface in by at most `depth` around prim."""
-        self.parts.append(('dent', prim, (depth, k)))
         return self
 
     def bounds(self):

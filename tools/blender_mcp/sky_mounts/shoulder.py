@@ -1,7 +1,6 @@
 """Where a feathered wing grows out of the body: a sleeve that leaves the skin of the shoulder in a hollow curve, like the foot of a tree."""
 import numpy as np
 from .shapes import unit
-from .uvpaint import smoothstep
 
 
 class Coat:

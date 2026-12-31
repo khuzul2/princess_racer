@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 from . import scales
 from .shapes import unit
-from .motion import about, basis, slerp, Flap, M, Y, Z
+from .motion import about, basis, slerp, Flap, Y, Z
 from .feathers import corner_part, Sheet
 from .surface import Nearest
 from .uvpaint import smoothstep, hash01, ramp, raster

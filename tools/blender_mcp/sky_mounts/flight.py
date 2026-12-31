@@ -6,7 +6,7 @@ arm, the wing folds on its way up, the head stays calm and the tail follows late
 Leg angles are measured in the side plane of the body: 0 = straight down, 90 = forward, -90 = backward.
 """
 import numpy as np
-from .motion import Motion, Curve, about, slerp, soften, X, Y, Z
+from .motion import Motion, about, X, Y, Z
 
 # one wingbeat: top, middle of the stroke, bottom, early, middle and late recovery (parts of the beat)
 BEAT = np.array([0, .18, .38, .52, .70, .87])

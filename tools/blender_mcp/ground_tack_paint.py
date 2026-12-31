@@ -240,7 +240,7 @@ def flaps(f, style):
     f.tone = np.where(cushion, tone, f.tone)
     if "cushion" in style:
         f.dye(cushion * 1.0, style["cushion"])
-    f.shade(1.0 - 0.38 * bump(below, 0.012))
+    f.shade(1.0 - 0.24 * bump(below, 0.009))
 
 
 def seat(f, style):
@@ -262,13 +262,13 @@ def seat(f, style):
     side, up = np.where(skirt, 0.0, 1.0), (a - roll) / (top - roll)
     f.light(side * (0.35 + 0.55 * cantle) * (1.0 - 0.5 * front) * bump(up - 0.10, 0.45))
     f.light(side * 0.85 * (1.0 - 0.4 * front) * bump(up - 0.02, 0.10))
-    f.shade(1.0 - side * 0.18 * bump((a - seam) / (roll - seam), 0.60))
+    f.shade(1.0 - side * 0.12 * bump((a - seam) / (roll - seam), 0.60))
     rise = sx - 567.0 + 14.0 * (px[..., 2] / 20.0) ** 2  # pixels behind the bend where the seat turns up into the cantle
     dish = side * smooth(roll, top, a)
-    f.shade(1.0 - 0.24 * dish * np.where(rise < 0.0, bump(rise, 11.0), bump(rise, 3.5)))
+    f.shade(1.0 - 0.10 * dish * np.where(rise < 0.0, bump(rise, 11.0), bump(rise, 3.5)))
     f.light(0.40 * dish * bump(rise - 9.0, 6.0))
     f.groove(roll - 0.0060 - a, 0.0008, 0.62)
-    f.stroke(np.where(a < seam, (seam - a) * 0.9, a - seam), 0.0019, INK, 0.006)
+    f.stroke(np.where(a < seam, (seam - a) * 0.9, a - seam), 0.0019, INK, 0.0025)
     line = np.asarray(style["pommel"])
     d, _ = Field.to(_Px(f, sx, sy), line)
     d = d * style["px"]
@@ -524,13 +524,13 @@ STYLES = {
         dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER}, tones={"rim": 0.92}, rosette="leather", keeper="leather"),
     "mount_horse": dict(
         diamond=0.064, pommel=((509.0, 343.0), (512.0, 349.0), (507.8, 354.5), (503.6, 359.0), (501.3, 364.0), (500.6, 372.0)),
-        dyes={"bit": "#9c8b82", "stud": SILVER, "stirrup": "#c0a57c"}, tones={**{n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}, **GILT}),
+        dyes={"bit": "#bfb7b3", "stud": SILVER, "stirrup": "#c0a57c"}, tones={**{n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}, **GILT}),
     "mount_unicorn": dict(
         diamond=0.074, thread=0.56, pommel=HORNED_POMMEL,
         dyes={"stirrup": SILVER, "bit": "#aba3b0", "stud": SILVER, "crown": "plain", "throat": "plain", "cheek": "plain"}, tones=GILT),
     "mount_kirin": dict(
         scroll=SCROLL, pommel=HORNED_POMMEL, cushion="plain", **{"pommel dye": "plain"},
-        dyes={"stirrup": SILVER, "bit": "#82938b", **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
+        dyes={"stirrup": SILVER, "bit": "#c6cabf", **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
         tones=GILT),
 }
 

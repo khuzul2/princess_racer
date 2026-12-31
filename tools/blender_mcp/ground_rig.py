@@ -28,7 +28,7 @@ def strongest(weights, bones):
     where the fourth place would go to one of such a pair, both stay out."""
     top = sorted(((n, x) for n, x in weights.items() if x > 1e-3 and n in bones), key=lambda t: -t[1])
     end = 4
-    if len(top) > 4 and top[3][0][:-2] == top[4][0][:-2] and top[4][1] > 0.98 * top[3][1]:
+    if len(top) > 4 and {top[3][0], top[4][0]} == {top[3][0][:-2] + "_L", top[3][0][:-2] + "_R"} and top[4][1] > 0.98 * top[3][1]:
         end = 3
     s = sum(x for _, x in top[:end])
     return [(n, x / s) for n, x in top[:end]]
@@ -128,6 +128,7 @@ class Rig:
     # below that joint; `inner`, the share between the thighs; `below`, the way from the belly to the free leg; `stifle`, the
     # half width of that bend. The hamstrings: `ham`, where they start and end behind the thigh bone; `web`, from above the
     # hip to below the stifle; `full`, their greatest share. Fitted so that the skin stretches and folds least in all gaits.
+    FETLOCK = 0.070  # over how many metres above and below the joint the skin bends, like the other numbers here for the horse
     HAUNCH = dict(
         ahead=(-0.10, 0.25), low=0.08, buttock=(-135.0, -60.0), hip=(-0.20, 0.12), inner=0.93, below=0.14, stifle=0.10,
         ham=(-0.12, 0.10), web=(0.15, -0.32), full=0.82,
@@ -162,10 +163,10 @@ class Rig:
         k, j = self.scale, self.legs[side, 1]
         if side == "front":
             chain = [self.shoulder, np.array(j["knee"][1:]), np.array(j["fetlock"][1:]), np.array(j["hoof"][1:])]
-            bones, widths = ("FrontThigh", "FrontShin", "FrontFetlock"), (0.090 * k, 0.050 * k)
+            bones, widths = ("FrontThigh", "FrontShin", "FrontFetlock"), (0.090 * k, self.FETLOCK * k)
         else:
             chain = [self.hip, self.stifle, np.array(j["hock"][1:]), np.array(j["fetlock"][1:]), np.array(j["hoof"][1:])]
-            bones, widths = ("RearThigh", "RearShin", "RearHock", "RearPastern"), (self.HAUNCH["stifle"] * k, 0.078 * k, 0.050 * k)
+            bones, widths = ("RearThigh", "RearShin", "RearHock", "RearPastern"), (self.HAUNCH["stifle"] * k, 0.078 * k, self.FETLOCK * k)
         rest, out = np.ones(len(q)), {}
         for i, (name, wd) in enumerate(zip(bones[:-1], widths)):
             a, b, c = chain[i], chain[i + 1], chain[i + 2]

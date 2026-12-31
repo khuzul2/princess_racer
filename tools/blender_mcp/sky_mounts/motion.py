@@ -286,9 +286,11 @@ class Flap:
                 D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), flex * (.55 + .12 * k))
         return D
 
-    def folded(self, E, W, hand, fan, arm_n=(.8, 0, .6), fore_n=(.96, 0, .28), hand_n=(.985, 0, .17), feather_n=(.98, 0, .2), bend=0.0):
+    def folded(self, E, W, hand, fan, arm_n=(.8, 0, .6), fore_n=(.96, 0, .28), hand_n=(.985, 0, .17), feather_n=(.98, 0, .2), bend=0.0, trim=None):
         """Wing at rest, given by the places of elbow and wrist. fan: rows (s, direction x, y, z) of the feathers
-        along the wing; *_n: where the upper side of each part looks. Same keys as `pose`, without frames."""
+        along the wing; *_n: where the upper side of each part looks; trim: for every feather bone how far it is turned about
+        its shaft and how far its point is lifted (degrees), so that all feathers lie on each other like shingles and none cuts
+        through its neighbour or the coverts. Same keys as `pose`, without frames."""
         w = self.w
         S, E0, W0, H0 = w.at(*w.S), w.at(*w.E), w.at(*w.W), w.at(*w.H)
         n = self.n0
@@ -302,7 +304,7 @@ class Flap:
         knee = [0, w.E[0] * .5, .5 * (w.E[0] + w.W[0]), .5 * (w.W[0] + w.H[0]), w.H[0]]
         ways = np.array([h, h, f, unit(np.asarray(hand, float)), unit(np.asarray(hand, float))])
         sides = np.array([A['WingShoulder'] @ n, A['WingShoulder'] @ n, A['WingElbow'] @ n, A['WingWrist'] @ n, A['WingWrist'] @ n])
-        for name, par, s, a, d in self.feathers:
+        for i, (name, par, s, a, d) in enumerate(self.feathers):
             g = unit(np.array([np.interp(s, fan[:, 0], fan[:, k]) for k in (1, 2, 3)]))
             q = fn if fn.ndim == 1 else np.array([np.interp(s, fan[:, 0], fn[:, k]) for k in range(3)])
             if feather_n is None:
@@ -311,6 +313,11 @@ class Flap:
                 k = np.linalg.norm(c)                        # feathers that go on in the line of the hand have its upper side
                 t = np.clip((k - .12) / .45, 0, 1)
                 q = unit(c / max(k, 1e-6) * np.sign(c @ q) * t + q * (1 - t))
+            if trim is not None:
+                r, l = np.radians(trim[i])
+                q = unit(q - g * (q @ g))
+                g, q = g * np.cos(l) + q * np.sin(l), q * np.cos(l) - g * np.sin(l)
+                q = q * np.cos(r) + np.cross(g, q) * np.sin(r)
             D[name] = A[par].T @ basis(g, q) @ basis(d, n).T
             if 'Primary' in name and bend:
                 D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), bend)

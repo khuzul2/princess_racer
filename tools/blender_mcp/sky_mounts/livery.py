@@ -12,15 +12,11 @@ import ground_coat as gc
 import ground_tack_paint as gp
 from . import paint
 from .batwing import noise
-from .feathers import ROUND
 from .shapes import unit
 from .uvpaint import smoothstep, hash01
 
 LINE, SOFT = np.array([.66, .63, .68]), np.array([.87, .86, .92])       # drawn line and soft shade on white
 HOLLOW = np.array([.75, .72, .80])                # brushed shade of the coat
-DOWN = np.array([.74, .72, .81])                  # drawn line of the small feathers on the shoulder
-
-
 # ---------------------------------------------------------------- coat
 @contextlib.contextmanager
 def caught(pictures):
@@ -79,7 +75,23 @@ def coat(h, res=2048, body=None):
     if body:
         body(c, h)
     h.wing.skin = c.P, c.tone                                 # the feathers of the wing begin on the coat
+    calm_nose(h.t.head, c, pictures[1])
     return dict(body_mask=pictures[0], ilm_rgba=pictures[1], body_detail=c.images()[2])
+
+
+def calm_nose(head, c, light, share=.96):
+    """Takes the light from the raised rim around the nostril, which shines like a white ring on a white coat."""
+    centre, up, back, out, size = head.nose
+    side = np.array([np.sign(centre[0]) or 1.0, 1, 1])
+    a, b, d = ((c.P * side - centre) @ q / size for q in (up, back, out))
+    r = np.hypot(a / 6.1, (b - .012 * a * a) / 3.7)
+    ring = np.zeros((c.res, c.res), np.float32)
+    ring[c.has] = smoothstep(-5, -2.5, d) * smoothstep(1.0, 1.06, r) * smoothstep(1.95, 1.70, r)
+    n = c.res // light.shape[0]
+    ring = ring.reshape(light.shape[0], n, light.shape[1], n).mean((1, 3))
+    ring = np.maximum(ring, ring[:, ::-1])
+    g = light[..., 1].astype(np.float32)
+    light[..., 1] = np.round(g - share * ring * np.maximum(g - 128, 0)).astype(light.dtype)
 
 
 def hollows(c, V, F, N, reach=.45, rays=72):
@@ -229,27 +241,6 @@ def fade(strands, cells, at, red):
         part[..., :3] = encoded(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1))
 
 
-def tuft(strands, cell, seed=5):
-    """Draws the three feathers of the fetlock tufts side by side into a cell of the picture of the strands (see `ground_hair.paint_strands`): pearly
-    white, with the colour of the tips at their ends. Their outline is the shape of the feather itself."""
-    H, W = strands.shape[0] // 2, strands.shape[1] // 8
-    y, x = np.indices((H, W)) + .5
-    q, t = np.clip((x / W - .02) / .96, 0, .9999) * 3, y / H
-    i, a = np.floor(q).astype(int), (q % 1) * 2 - 1                # feather, place across it
-    ink = np.maximum(smoothstep(.82, .95, np.abs(a)) * smoothstep(.02, .20, t), .50 * smoothstep(.10, .03, np.abs(a - .06)) * smoothstep(.08, .25, t) * smoothstep(.97, .85, t))
-    for n in range(3):
-        for k in range(5):                                          # barbs that part at the edge
-            r = [hash01(k + 7 * n, seed, m) for m in range(3)]
-            at = .34 + .125 * k + .05 * r[0] - .10 * np.abs(a)
-            ink = np.maximum(ink, .45 * (i == n) * (a * (1 if r[2] > .5 else -1) > 0) * smoothstep(.012, .004, np.abs(t - at)) * smoothstep(.40, .95, np.abs(a)))
-    red = .40 + .22 * smoothstep(.45, .95, t + .05 * np.sign(a))
-    light = .97 - .62 * smoothstep(.50, 1.0, t)
-    dark = np.maximum(.62 * ink, .16 * smoothstep(.40, .02, t) + .09 * (a < 0))
-    r0, c0 = cell // 8 * H, cell % 8 * W
-    picture = np.stack([red, red + (1 - red) * light, red * (1 - np.clip(dark, 0, .9))], -1)
-    strands[r0:r0 + H, c0:c0 + W, :3] = encoded(picture)
-
-
 class _Plane(gp.Field):
     """A plane of its own for the distances of `ground_tack_paint.Field`."""
 
@@ -368,6 +359,18 @@ def gilded_seat(f, style):
     f.stroke(f.a - wide, .0011, .42, .0018)
 
 
+def boss(f, style):
+    """Golden button at the temple: a rolled rim, a groove of darker gold and a dome. All of it is metal, so that it stays gold from afar."""
+    full = max(q[1] for q in f.cell['outline'])
+    x, y = f.a / full, f.b / full
+    r = np.hypot(x, y)
+    lit = (-.45 * x + .85 * y) / np.maximum(r, 1e-6)
+    dome = .66 + .26 * smoothstep(.62, .05, np.hypot(x + .20, y - .24)) - .12 * smoothstep(.35, .70, r) * (lit < .2)
+    rim = .80 + .14 * lit
+    f.tone = np.where(r > .74, rim, dome) - .34 * np.exp(-((r - .74) / .075) ** 2) - .30 * smoothstep(.95, 1.03, r)
+    f.dye(1.0, 'metal')
+
+
 def gold_horn(f, style):
     """Post with a cap: the light lies on the rim and on the dome, the shade below the cap and in the waist."""
     f.tone = np.interp(f.b, (.020, .034, .046, .054, .0590, .066, .072), (.86, .82, .74, .70, .98, .96, .92))
@@ -477,7 +480,7 @@ def jewel_band(f, style):
 
 LOOKS = {
     'jewel band': jewel_band, 'heart gem': gem(.76, sharp=(0, 5)), 'drop gem': gem(.70),
-    'breastplate': breastplate, 'vee': brow_plate, 'gilded flaps': gilded_flaps, 'gilded seat': gilded_seat, 'gold horn': gold_horn, 'crowned seat': crowned_seat, 'hip band': scroll_band, 'pendant': pendant,
+    'breastplate': breastplate, 'vee': brow_plate, 'gilded flaps': gilded_flaps, 'gilded seat': gilded_seat, 'gold horn': gold_horn, 'boss': boss, 'crowned seat': crowned_seat, 'hip band': scroll_band, 'pendant': pendant,
     'girth': lambda f, s: gp.strap(f, s, line=.0060, hem=True, keepers=((.34, .026),)), 'leathers': lambda f, s: gp.strap(f, s, line=.0042, shadow=.018, keepers=((.90, .014),)),
     'breast strap': lambda f, s: gp.strap(f, s, line=.0036, keepers=((.90, .009),), holes=(.42, .47, .52)),
 }

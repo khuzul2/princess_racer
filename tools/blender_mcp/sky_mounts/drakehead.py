@@ -9,10 +9,8 @@ import numpy as np
 from .shapes import Shape, Loft, Ellipsoid, rot, unit
 from .parts import Part, tube, disc_cap, lid, outward
 from .skin import HalfTube, Front, Hollow, Cavity
-from .uvpaint import smoothstep, hash01
+from .uvpaint import smoothstep
 from .motion import about
-from .strokes import scatter
-from . import scales
 from . import drakelines
 from .drake import UP, HORN_BOX, PLATE_BOX, BAND_BOX, open_base, spike
 
@@ -524,7 +522,7 @@ class Head:
         its end follows the line of the plates (cut: front and rear corner). stud: its place and its radius."""
         side = lambda pts: fit.cast(np.stack([self.hp(f, u) for f, u in pts]), self.x)[0]
         above = lambda pts: fit.cast(np.stack([self.hp(f, 0, x) for f, x in pts]), self.u)[0]
-        tied = t.hoop('bit', self.bit - self.x * .006, ring, .0048, off=.0075, bone='Head')
+        tied = t.hoop('bit', self.bit - self.x * .006, ring, .0048, off=.0075, bone='Head', count=11)
         t.belt('cheek', side(cheek), .0105, look='cheek', rows=4, bone='Head', lift=.0030, tied=tied, ends=(True, False))
         t.disc('stud', side([stud[:2]])[0], stud[2], .0060, 7, look='knob', lift=.0055, bone='Head')
         t.belt('nose', np.vstack([side(nose), above([(bridge, .024), (bridge + .004, 0)])]), .0110, look='cheek', rows=6, middle=(False, True), bone='Head', lift=.0030, tied=tied)

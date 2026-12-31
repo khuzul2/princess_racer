@@ -1,6 +1,6 @@
 """Skeleton, sockets and skin weights."""
 import numpy as np
-from .shapes import unit, spline
+from .shapes import unit
 
 
 def frame(y, x=None, z=None):

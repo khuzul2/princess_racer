@@ -460,8 +460,9 @@ def dyed_seat(f, style):
     sx, (seam, roll, top, middle) = drawn_at(f)
     behind = smoothstep(552.0, 574.0, sx)
     line = roll - .0060
-    f.dye(f.cover(f.a - line) * (sx > np.interp(f.a, (roll, middle), (499.0, 505.0))), 'cloth')
-    f.shade(np.where(f.a > line, 1.06, 1.0))
+    cloth = sx > np.interp(f.a, (roll, middle), (499.0, 505.0))
+    f.dye(f.cover(f.a - line) * cloth, 'cloth')
+    f.shade(np.where(f.a > line, np.where(cloth, 1.06, .80), 1.0))                   # the gold of the pommel faces the sun, which would wash it out to cream
     gild(f, np.minimum(f.a - line + .0062 + .0100 * behind, line + .0012 - f.a))
     gild(f, .0058 - f.a)
 
@@ -531,7 +532,7 @@ def knob(f, style):
 LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'knob': knob, 'gem': gem(.68), 'gem big': gem(.56), 'gem top': gem(.68, .84)}
 STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
-    'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
+    'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS} | {'cheek': 1.06}, **{'pommel dye': 'metal'}),
     'mount_dragon': dict(diamond=.060, tones={n: .86 for n in STRAPS}, **{'pommel dye': 'metal'}),
     'mount_wyvern': dict(diamond=.060, tones={n: .86 for n in STRAPS}, **{'pommel dye': 'metal'}),
 }

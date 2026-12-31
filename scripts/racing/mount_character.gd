@@ -2315,9 +2315,9 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("mount_surface_tex", surf_tex)
 				smat.set_shader_parameter("mount_surface_uv_scale", 2.8 if is_feathered_wing else 12.0)
 				smat.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_wing or own_wing_det != null else 0.55)
-				if own_wing_det != null and not is_feathered_wing: # painted scales shine like those of the body, without the velvet of fur
+				if own_wing_det != null: # painted scales and feathers shine like those of the body, or the root of the wing stands out from the shoulder
 					smat.set_shader_parameter("disable_fur_pearl_ring", true)
-					smat.set_shader_parameter("velvet_sheen", 0.08)
+					smat.set_shader_parameter("velvet_sheen", 0.05 if is_feathered_wing else 0.08)
 				smat.set_shader_parameter("use_mount_pattern_atlas", pat_atlas_tex != null)
 				if pat_atlas_tex != null:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)

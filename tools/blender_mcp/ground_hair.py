@@ -14,8 +14,10 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
 
 import clean_and_decimate as cad
+from ground_rig import strongest
 
 # Cells of the strand picture, 8 columns by 2 rows: broad upper locks, long locks in their shade, outer and inner locks of
 # the tail, a rolled-up curl (kirin only) and a plain one for undersides and the inner cap
@@ -80,6 +82,58 @@ def rows_along(points, count, bends=0.55, edges=None):
     mix = (1.0 - bends) * even[:-1] + bends * np.interp(t[:-1], np.linspace(0, 1, len(cum)), cum) / max(1e-6, cum[-1])
     mix = np.append(mix, 1.0)
     return np.interp(np.linspace(0.0, 1.0, count), mix, t)
+
+
+def _frames(c, ts, normal, twist=0.0):
+    """Outward, sideways and skin direction of every ring of a lock. Where its line runs along the outward direction, as in
+    hooked tips and at the roots, that one says nothing: the ring then takes its turn over from its neighbour."""
+    n = len(ts)
+    tan = [unit(q) for q in np.gradient(c, ts, axis=0, edge_order=2)]
+    want = [q - T * float(q @ T) for q, T in ((unit(normal(p)), T) for p, T in zip(c, tan))]
+    sure = [float(np.linalg.norm(q)) for q in want]
+    first = max((i for i in range(1, n - 1) if 0.15 < ts[i] < 0.75), key=lambda i: round(sure[i], 1), default=1)
+    out = [None] * n
+    for way in (range(first, n), range(first - 1, -1, -1)):
+        prev = unit(want[first])
+        for i in way:
+            q, T = unit(want[i]), tan[i]
+            prev = unit(prev - T * float(prev @ T))
+            share = float(smoothstep(0.35, 0.90, sure[i]) * smoothstep(-0.2, 0.4, q @ prev))
+            prev = N = unit(prev * (1.0 - share) + q * share)
+            B, turn = np.cross(T, N), twist * (ts[i] - 0.25)
+            out[i] = (N * math.cos(turn) + B * math.sin(turn), B * math.cos(turn) - N * math.sin(turn), q if sure[i] > 0.2 else N)
+    return out
+
+
+def _lift_off(c, ts, normal, twist, edges, surf, gap, free):
+    """Moves the centre line `c` of a lock outward until it and its two `edges` lie at least `gap` over the skin beyond the
+    share `free` of its length."""
+    n = len(ts)
+    for turn in range(7):
+        fr = _frames(c, ts, normal, twist)
+        rows = [edges(c, fr, i) for i in range(n)]
+        need = np.zeros(n)
+        for i in range(n):
+            if ts[i] < free:
+                continue
+            low = [*rows[i], c[i]]
+            need[i] = max(need[i], max(gap - surf.depth(p) for p in low))
+            if i + 1 < n:
+                mid = max(gap - surf.depth(0.5 * (p + q)) for p, q in zip(low, (*rows[i + 1], c[i + 1])))
+                need[i], need[i + 1] = max(need[i], mid), max(need[i + 1], mid)
+        if need.max() < 5e-4:
+            break
+        push = need.copy()  # lift the neighbours too, or the edge of the lock turns into a zigzag
+        for reach, share in ((1, 0.80), (2, 0.45)):
+            push[reach:] = np.maximum(push[reach:], share * need[:-reach])
+            push[:-reach] = np.maximum(push[:-reach], share * need[reach:])
+        for i in range(n):
+            if ts[i] >= free:
+                c[i] = c[i] + fr[i][2] * min(0.05, push[i])
+        if turn in (1, 3):
+            inner = c[1:-1] + 0.35 * (0.5 * (c[:-2] + c[2:]) - c[1:-1])
+            keep = (ts[1:-1] >= free)[:, None]
+            c[1:-1] = np.where(keep, inner, c[1:-1])
 
 
 class RestSurface:
@@ -233,25 +287,6 @@ class HairMesh:
         m, n = len(sec), len(ts)
         top = 4 if sides == 6 else m  # points on the drawn side
 
-        def frames(c):
-            """Outward, sideways and skin direction of every ring. Where the line runs along the outward direction, as in
-            hooked tips and at the roots, that one says nothing: the ring then takes its turn over from its neighbour."""
-            tan = [unit(q) for q in np.gradient(c, ts, axis=0, edge_order=2)]
-            want = [q - T * float(q @ T) for q, T in ((unit(normal(p)), T) for p, T in zip(c, tan))]
-            sure = [float(np.linalg.norm(q)) for q in want]
-            first = max((i for i in range(1, n - 1) if 0.15 < ts[i] < 0.75), key=lambda i: round(sure[i], 1), default=1)
-            out = [None] * n
-            for way in (range(first, n), range(first - 1, -1, -1)):
-                prev = unit(want[first])
-                for i in way:
-                    q, T = unit(want[i]), tan[i]
-                    prev = unit(prev - T * float(prev @ T))
-                    share = float(smoothstep(0.35, 0.90, sure[i]) * smoothstep(-0.2, 0.4, q @ prev))
-                    prev = N = unit(prev * (1.0 - share) + q * share)
-                    B, turn = np.cross(T, N), twist * (ts[i] - 0.25)
-                    out[i] = (N * math.cos(turn) + B * math.sin(turn), B * math.cos(turn) - N * math.sin(turn), q if sure[i] > 0.2 else N)
-            return out
-
         def ring(c, fr, i):
             w, h = width * prof[i], height * (0.35 + 0.65 * prof[i])
             N, B, _ = fr[i]
@@ -260,32 +295,8 @@ class HairMesh:
             return [c[i] + B * (sx * w) + N * (sy * h + lean * sx * w - k * (sx * w) ** 2 / max(1e-6, width)) for sx, sy in sec]
 
         if surf is not None:
-            for turn in range(7):
-                fr = frames(c)
-                rows = [ring(c, fr, i) for i in range(n)]
-                need = np.zeros(n)
-                for i in range(n):
-                    if ts[i] < free:
-                        continue
-                    low = [rows[i][0], rows[i][-1], c[i]]
-                    need[i] = max(need[i], max(gap - surf.depth(p) for p in low))
-                    if i + 1 < n:
-                        mid = max(gap - surf.depth(0.5 * (p + q)) for p, q in zip(low, (rows[i + 1][0], rows[i + 1][-1], c[i + 1])))
-                        need[i], need[i + 1] = max(need[i], mid), max(need[i + 1], mid)
-                if need.max() < 5e-4:
-                    break
-                push = need.copy()  # lift the neighbours too, or the edge of the lock turns into a zigzag
-                for reach, share in ((1, 0.80), (2, 0.45)):
-                    push[reach:] = np.maximum(push[reach:], share * need[:-reach])
-                    push[:-reach] = np.maximum(push[:-reach], share * need[reach:])
-                for i in range(n):
-                    if ts[i] >= free:
-                        c[i] = c[i] + fr[i][2] * min(0.05, push[i])
-                if turn in (1, 3):
-                    inner = c[1:-1] + 0.35 * (0.5 * (c[:-2] + c[2:]) - c[1:-1])
-                    keep = (ts[1:-1] >= free)[:, None]
-                    c[1:-1] = np.where(keep, inner, c[1:-1])
-        fr = frames(c)
+            _lift_off(c, ts, normal, twist, lambda c, fr, i: [q for k, q in enumerate(ring(c, fr, i)) if k in (0, m - 1)], surf, gap, free)
+        fr = _frames(c, ts, normal, twist)
         base = len(self.verts)
         for i in range(n - 1):
             for p in ring(c, fr, i):
@@ -391,65 +402,226 @@ class HairMesh:
         self.locks += ridges
         return lambda t, angle, lift=0.0: on(t, angle + wind(t), lift)[0]
 
-    def curtain(self, lines, ridge, valley, normal, weights, ts, *, cells, v=(0.04, 0.66), edge=5.0, fold=(5.0, 4.0), soft=0.8, bury=1):
-        """One sheet of hair over neighbouring locks, with a round ridge along each of them. It closes the mass where the locks
-        leave the neck; further down it dives under them.
+    def fleece(self, locks, normal, *, ts, split, ridge, groove, over, under, edge, laps=(0.30, 0.45), spread=0.18, surf=None, gap=0.006, free=0.12, fold=None, soft=0.8, bare=0.5):
+        """Neighbouring locks as one surface: a closed sheet from the roots to the row `split`, from there on every lock lies
+        over the next one and ends in its own tip. Its lines run on from the crest to the tips without a seam, and no gap
+        opens between two locks before they taper.
 
-        lines    centre line of every lock at the places `ts`, all from the same end of the neck to the other
-        ridge    height of the ridges at these places, `valley` that of the grooves between them, in metres
-        weights  callable(t, p) -> {bone: weight} for every lock       cells  picture of every lock
-        edge     how far the first and the last lock reach beyond their centre line and down, in metres
-        fold     how far the first row turns in under the sheet and back, in metres
+        locks   one after the other as dict(points, width, weight, stamp, v0, v1, belly, power, blunt), meant as in `lock`;
+                `width` holds on the free side of the first and the last one. With `half`, callable(p) -> half width, the
+                tips follow a drawn outline instead of `width`, `belly`, `power` and `blunt`
+        ts      places of the rows, the same for all locks           split   the last row in which they hang together
+        ridge   height of the middle of a lock, `groove` depth of the line between two of them in the sheet, `over` height of
+                the edge that lies on the next lock and `under` depth of the other one, in metres
+        laps    how far these two edges reach beyond the line between the locks, as shares of the way to it
+        edge    half width of the first and the last lock on their free side as long as they belong to the sheet
+        spread  share of the length after `split` over which the edges come apart
+        fold    how far the first row turns in under the sheet and back      bare   as in `lock`
         """
-        lines, n = np.asarray(lines, float), len(ts)
-        lift = lambda q, h: q + np.array([unit(normal(p)) * x for p, x in zip(q, h)])
-        outer = [lines[a] + np.array([unit(p - q) * edge for p, q in zip(lines[a], lines[b])]) for a, b in ((0, 1), (-1, -2))]
-        grooves = [lift(outer[0], np.full(n, -edge))] + [lift(0.5 * (p + q), valley) for p, q in zip(lines, lines[1:])] + [lift(outer[1], np.full(n, -edge))]
-        rows, lock, u = [], [], []  # columns from groove to groove; the last one of a lock is the first one of the next
-        for i, line in enumerate(lines):
-            top = lift(line, ridge)
-            for share, place in ((0.0, 1.0), (0.5, 0.78), (1.0, 0.5), (0.5, 0.22)):
-                low = grooves[i] if place >= 0.5 else grooves[i + 1]
-                rows.append(low + (top - low) * share + (lift(line, 0.24 * np.asarray(ridge)) - line if share == 0.5 else 0.0))
-                lock.append(i)
-                u.append(place)
-        rows.append(grooves[-1])
-        m, base = len(rows), len(self.verts)
+        ts, count, n = np.asarray(ts, float), len(locks), len(ts)
+        taper = [(1.0 - np.clip((ts - o["belly"]) / (1.0 - o["belly"]), 0, 1) ** o["power"]) ** o["blunt"] for o in locks]
+        apart = np.asarray(smoothstep(ts[split], min(0.98, ts[split] + spread), ts))
+        lines = [curve(o["points"], ts) for o in locks]
+        drawn = [[o["half"](p) for p in c] if "half" in o else None for o, c in zip(locks, lines)]
+        taper = [t if h is None else np.clip(np.array(h) / max(h[split:]), 0.0, 1.0) for t, h in zip(taper, drawn)]
+        way = [lines[min(a + 1, count - 1)][split] - lines[max(a - 1, 0)][split] for a in range(count)]
+        sides = [1.0 if float(_frames(c, ts, normal)[split][1] @ w) > 0 else -1.0 for c, w in zip(lines, way)]
 
-        def weigh(col, j, p):
-            i = min(col // 4, len(lines) - 1)
-            w = weights[i](float(ts[j]), p)
-            if col % 4 == 0 and 0 < col < m - 1:  # between two locks
-                w = {b: 0.5 * x for b, x in w.items()}
-                for b, x in weights[i - 1](float(ts[j]), p).items():
-                    w[b] = w.get(b, 0.0) + 0.5 * x
-            return w
+        def seam(a, i):
+            """Point between lock `a` and the next one in row `i`, or on the free side of the first and the last lock."""
+            if 0 <= a < count - 1:
+                p = 0.5 * (lines[a][i] + lines[a + 1][i])
+                return p - unit(normal(p)) * groove
+            b = max(a, 0)
+            N, B, _ = frames[b][i]
+            wide = edge * (0.3 + 0.7 * float(smoothstep(0.05, ts[split], ts[i])))
+            wide += ((locks[b]["width"] if drawn[b] is None else drawn[b][i]) - wide) * apart[i]
+            return lines[b][i] + B * sides[b] * (1.0 if a >= 0 else -1.0) * wide - N * edge * (1.0 - 0.7 * apart[i])
 
-        for col, row in enumerate(rows):
-            tuck = row[0] - unit(normal(row[0])) * fold[0] + unit(row[1] - row[0]) * fold[1]
-            for j, p in enumerate([*row, tuck]):
-                self.verts.append(p)
-                self.proxy.append(unit(normal(p)))
-                self.alpha.append(0.0 if j > n - 1 - bury or col in (0, m - 1) else 0.82)
-                self.weights.append(weigh(col, min(j, n - 1) if j < n else 0, p))
-        step, new, o = n + 1, [], self.uv(self.plain, 0.5, 0.0)
-        for col in range(m - 1):
-            cell, u0, u1, a0, a1 = cells[lock[col]], u[col], u[col + 1] if (col + 1) % 4 else 0.0, base + col * step, base + (col + 1) * step
-            for j in range(n - 1):
-                a, b = v[0] + (v[1] - v[0]) * ts[j], v[0] + (v[1] - v[0]) * ts[j + 1]
-                new.append(((a0 + j, a1 + j, a1 + j + 1, a0 + j + 1), (self.uv(cell, u0, a), self.uv(cell, u1, a), self.uv(cell, u1, b), self.uv(cell, u0, b)), False))
-            new.append(((a0 + n, a1 + n, a1, a0), (o,) * 4, True))
-        turned = 0.0
-        for f, _, under in new:
-            if not under:
-                a, b, c = (np.asarray(self.verts[f[k]]) for k in (0, 1, 2))
-                turned += float(np.cross(b - a, c - a) @ self.proxy[f[0]])
-        for f, uv, under in new:
-            if turned < 0.0:
-                f, uv = tuple(reversed(f)), tuple(reversed(uv))
-            self.faces.append(f)
-            self.uvs.append((uv, soft, under))
-        self.locks += len(lines)
+        def rims(a, i):
+            """The two edges of lock `a`: the one on top of the next lock, and the one below the last."""
+            c, N, f, thin, out = lines[a][i], frames[a][i][0], apart[i], taper[a][i], []
+            for b, lap, high in ((a, laps[0], over), (a - 1, laps[1], -under)):
+                way, B = seam(b, i) - c, frames[a][i][1] * (sides[a] if b == a else -sides[a])
+                far = float(np.linalg.norm(way))
+                if drawn[a] is None:
+                    flat = way * (far * (1.0 + lap * f if 0 <= b < count - 1 else 1.0) * (thin if i > split else 1.0) / max(far, 1e-9))
+                    flat = flat + B * max(0.0, 0.45 * f * thin * locks[a]["width"] - float(flat @ B))  # where two locks run into each other, or it would turn over
+                else:  # from the line between two locks to the drawn outline, which lies square to the lock
+                    flat = unit(way / max(far, 1e-9) * (1.0 - f) + B * f) * (far + (drawn[a][i] - far) * f)
+                out.append(c + flat + N * (high - float(flat @ N)) * (0.35 + 0.65 * thin) * f)
+            return out
+
+        for turn in range(7):
+            frames = [_frames(c, ts, normal) for c in lines]
+            if surf is None:
+                break
+            edges = [[rims(a, i) for i in range(n)] for a in range(count)]
+            need = np.zeros((count, n))
+            for a, c in enumerate(lines):
+                for i in np.flatnonzero(ts >= free):
+                    low = [*edges[a][i], c[i]]
+                    need[a, i] = max(need[a, i], max(gap - surf.depth(p) for p in low))
+                    if i + 1 < n:
+                        mid = max(gap - surf.depth(0.5 * (p + q)) for p, q in zip(low, (*edges[a][i + 1], c[i + 1])))
+                        need[a, i], need[a, i + 1] = max(need[a, i], mid), max(need[a, i + 1], mid)
+            if need.max() < 5e-4:
+                break
+            push = need.copy()  # lift the neighbours too, or the edges turn into zigzags
+            for reach, share in ((1, 0.80), (2, 0.45)):
+                push[:, reach:] = np.maximum(push[:, reach:], share * need[:, :-reach])
+                push[:, :-reach] = np.maximum(push[:, :-reach], share * need[:, reach:])
+            push[1:], push[:-1] = np.maximum(push[1:], 0.5 * need[:-1]), np.maximum(push[:-1], 0.5 * need[1:])
+            for a, c in enumerate(lines):
+                for i in np.flatnonzero(ts >= free):
+                    c[i] = c[i] + frames[a][i][2] * min(0.05, push[a, i])
+                if turn in (1, 3):
+                    inner = c[1:-1] + 0.35 * (0.5 * (c[:-2] + c[2:]) - c[1:-1])
+                    c[1:-1] = np.where((ts[1:-1] >= free)[:, None], inner, c[1:-1])
+
+        edges = [[rims(a, i) for i in range(n)] for a in range(count)]
+        crown = [[lines[a][i] + frames[a][i][0] * ridge * (0.35 + 0.65 * (taper[a][i] if i > split else 1.0)) for i in range(n)] for a in range(count)]
+        for a in range(count - 2, -1, -1):  # every lock lies on the next one, also where that one stands out further
+            below = BVHTree.FromPolygons([Vector(p) for i in range(n) for p in (edges[a + 1][i][0], crown[a + 1][i], edges[a + 1][i][1])],
+                                         [(3 * i + x, 3 * i + x + 1, 3 * i + x + 4, 3 * i + x + 3) for i in range(split, n - 1) for x in (0, 1)])
+            lift = np.zeros(n)
+            for i in range(split + 1, n):
+                N = unit(normal(lines[a][i]))
+                for p in (edges[a][i][0], 0.5 * (edges[a][i][0] + crown[a][i]), crown[a][i]):
+                    hit = below.ray_cast(Vector(p + N * 0.06), Vector(-N), 0.06)
+                    if hit[0] is not None:
+                        lift[i] = max(lift[i], 0.06 - hit[3] + 0.25 * over)
+            lift = np.maximum(lift, 0.5 * np.maximum(np.append(lift[1:], 0.0), np.append(0.0, lift[:-1])))
+            for i in range(split + 1, n):
+                N = unit(normal(lines[a][i])) * min(0.04, lift[i]) * apart[i] ** 0.5
+                edges[a][i][0], crown[a][i], lines[a][i] = edges[a][i][0] + N, crown[a][i] + N, lines[a][i] + N
+                edges[a][i][1] = edges[a][i][1] + N * 0.5
+
+        for a in range(1, count):  # and none comes out of the one above it
+            above = BVHTree.FromPolygons([Vector(p) for i in range(n) for p in (edges[a - 1][i][0], crown[a - 1][i], edges[a - 1][i][1])],
+                                         [(3 * i + x, 3 * i + x + 1, 3 * i + x + 4, 3 * i + x + 3) for i in range(split, n - 1) for x in (0, 1)])
+            for i in range(split + 1, n):
+                N = unit(normal(edges[a][i][1]))
+                hit = above.ray_cast(Vector(edges[a][i][1]), Vector(-N), 0.04)
+                if hit[0] is not None:
+                    edges[a][i][1] = edges[a][i][1] - N * (hit[3] + 0.3 * under)
+
+        def put(p, i, owners, alpha):
+            w = {}
+            for a in owners:
+                for bone, x in locks[a]["weight"](float(ts[i]), p).items():
+                    w[bone] = w.get(bone, 0.0) + x / len(owners)
+            self.verts.append(p)
+            self.proxy.append(unit(normal(p)))
+            self.alpha.append(alpha)
+            self.weights.append(w)
+            return len(self.verts) - 1
+
+        ink = lambda i: 0.0 if fold and i == 0 else 0.82
+        seams = [[put(seam(a, i), i, [b for b in (a, a + 1) if 0 <= b < count], ink(i) if 0 <= a < count - 1 else 0.0) for i in range(split + 1)] for a in range(-1, count)]
+        top, plain = [], self.uv(self.plain, 0.5, 0.0)
+        for a, (o, c) in enumerate(zip(locks, lines)):
+            mid = [put(crown[a][i], i, [a], ink(i)) for i in range(n - 1)]
+            tip = put(c[-1], n - 1, [a], 0.82)
+            hi, lo = list(seams[a + 1]), list(seams[a])
+            for i in range(split + 1, n - 1):
+                for rim, place in zip((hi, lo), edges[a][i]):
+                    rim.append(put(place, i, [a], 0.82))
+            top.append((hi, mid, lo))
+            v = [o["v0"] + (o["v1"] - o["v0"]) * float(t) for t in ts]
+            faces = []
+            for i in range(n - 1):
+                for (left, u0), (right, u1) in (((hi, 0.0), (mid, 0.5)), ((mid, 0.5), (lo, 1.0))):
+                    a0, a1 = self.uv(o["stamp"], u0, v[i]), self.uv(o["stamp"], u1, v[i])
+                    if i < n - 2:
+                        faces.append(((left[i], right[i], right[i + 1], left[i + 1]), (a0, a1, self.uv(o["stamp"], u1, v[i + 1]), self.uv(o["stamp"], u0, v[i + 1])), False))
+                    else:
+                        faces.append(((left[i], right[i], tip), (a0, a1, self.uv(o["stamp"], 0.5, v[-1])), False))
+                if ts[i + 1] > bare and i >= split:  # the wind turns the tips over
+                    b0, b1 = self.uv(DEEP[a % 3], 0.0, v[i]), self.uv(DEEP[a % 3], 1.0, v[i])
+                    if i == n - 2:
+                        faces.append(((lo[i], hi[i], tip), (b0, b1, self.uv(DEEP[a % 3], 0.5, v[-1])), True))
+                    else:
+                        faces.append(((lo[i], hi[i], hi[i + 1], lo[i + 1]), (b0, b1, self.uv(DEEP[a % 3], 1.0, v[i + 1]), self.uv(DEEP[a % 3], 0.0, v[i + 1])), True))
+            self._add_sheet(faces, soft)
+        if fold:
+            hem = []
+            for hi, mid, lo in top:
+                hem += [lo, mid]
+            hem.append(top[-1][0])
+            tucked = []
+            for column, x in zip(hem, range(len(hem))):
+                p0, p1 = (np.asarray(self.verts[column[i]]) for i in (0, 1))
+                owners = [b for b in ((x // 2,) if x % 2 else (x // 2 - 1, x // 2)) if 0 <= b < count]
+                tucked.append(put(p0 - unit(normal(p0)) * fold[0] + unit(p1 - p0) * fold[1], 0, owners, 0.0))
+            faces = [((hem[x][0], hem[x + 1][0], tucked[x + 1], tucked[x]), (plain,) * 4, True) for x in range(len(hem) - 1)]
+            self._add_sheet([(f[::-1], uv, under) for f, uv, under in faces] if self._looks_out(faces) else faces, soft, turn=False)
+        self.locks += count
+
+    def ribbon(self, line, half, normal, *, height, stamp, side=1, rim=0, sink=0.004, slope=0.25, v0=0.05, v1=0.90, lap=0.002, soft=0.8):
+        """Lock that lies on the hair built so far and moves with it, such as a rolled-up curl. It needs no underside.
+
+        line    points along its middle, near the hair     half    half width at each of them
+        height  of its middle above that hair              lap     the same for its edges, in metres
+        slope   how steeply it may follow the hair below   side    -1 swaps the two edges, so that the drawn line lies outside
+        rim     points from the start on that also get a wall from the outer edge down to the hair, and `sink` metres into it
+        """
+        below = BVHTree.FromPolygons([Vector(v) for v in self.verts], self.faces)
+        line, half, n = np.asarray(line, float), np.asarray(half, float), len(line)
+        places, axes = [], []
+        for p, d, wide in zip(line, np.gradient(line, axis=0), half):
+            N = unit(normal(p))
+            aside = unit(np.cross(d, N)) * wide * side
+            places.append((p + aside, p, p - aside))
+            axes.append(N)
+        hits = []
+        for row, N in zip(places, axes):
+            for p in row:
+                hit = below.ray_cast(Vector(p + N * 0.08), Vector(-N), 0.20)
+                hits.append(hit if hit[0] is not None else below.find_nearest(Vector(p)))
+        flat = np.array([p for row in places for p in row])
+        high = np.array([(np.array(hit[0]) - p) @ axes[i // 3] for i, (hit, p) in enumerate(zip(hits, flat))])
+        level = np.max(high[None, :] - slope * np.linalg.norm(flat[:, None] - flat[None, :], axis=2), axis=1)  # it bridges hollows
+
+        def put(j, up, alpha=0.82):
+            face, w = self.faces[hits[j][2]], {}
+            for i, share in zip(face, poly_3d_calc([Vector(self.verts[i]) for i in face], hits[j][0])):
+                for bone, x in self.weights[i].items():
+                    w[bone] = w.get(bone, 0.0) + x * share
+            self.verts.append(flat[j] + axes[j // 3] * up)
+            self.proxy.append(axes[j // 3])
+            self.alpha.append(alpha)
+            self.weights.append(w)
+            return len(self.verts) - 1
+
+        far = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+        v = v0 + (v1 - v0) * far / far[-1]
+        rows = [[put(3 * i, level[3 * i] + lap), put(3 * i + 1, level[3 * i + 1] + lap + height * min(1.0, 2.0 * half[i] / max(half))), put(3 * i + 2, level[3 * i + 2] + lap)] for i in range(n)]
+        faces = []
+        for i in range(n - 1):
+            for k, u in ((0, 0.0), (1, 0.5)):
+                a, b = rows[i], rows[i + 1]
+                faces.append(((a[k], a[k + 1], b[k + 1], b[k]), tuple(self.uv(stamp, x, y) for x, y in ((u, v[i]), (u + 0.5, v[i]), (u + 0.5, v[i + 1]), (u, v[i + 1]))), False))
+        foot = [put(3 * i, min(high[3 * i], level[3 * i]) - sink) for i in range(rim)]
+        for i in range(rim - 1):
+            q = [self.uv(DEEP[0], x, y) for x, y in ((0.3, v[i]), (0.6, v[i]), (0.6, v[i + 1]), (0.3, v[i + 1]))]
+            faces.append(((foot[i], rows[i][0], rows[i + 1][0], foot[i + 1]), tuple(q), False))
+        self._add_sheet(faces, soft)
+
+    def _looks_out(self, faces):
+        """Whether these faces look away from the body on the whole."""
+        total = 0.0
+        for f, _, _ in faces:
+            a, b, c = (np.asarray(self.verts[f[k]]) for k in (0, 1, 2))
+            total += float(np.cross(b - a, c - a) @ self.proxy[f[0]])
+        return total > 0.0
+
+    def _add_sheet(self, faces, soft, turn=True):
+        """Append (corners, places in the picture, underside?) and turn them all if the drawn ones look inward."""
+        flip = turn and not self._looks_out([f for f in faces if not f[2]])
+        for f, uv, under in faces:
+            self.faces.append(tuple(reversed(f)) if flip else f)
+            self.uvs.append((tuple(reversed(uv)) if flip else uv, soft, under))
 
     def shell(self, rings, normal, weight, *, soft=0.8, alpha=0.0, v0=0.05, v1=0.30):
         """Closed strip under the locks. `rings` is a list of point rows of equal length, each row from side to side."""
@@ -510,10 +682,8 @@ class HairMesh:
             col.data[l.index].color = (c[0], c[1], c[2], self.alpha[l.vertex_index])
         groups = {b.name: obj.vertex_groups.new(name=b.name) for b in arm.data.bones if b.name != "Root"}
         for i, w in enumerate(self.weights):
-            top = sorted(((k, x) for k, x in w.items() if x > 1e-4), key=lambda kv: -kv[1])[:4]
-            s = sum(x for _, x in top)
-            for k, x in top:
-                groups[k].add([i], x / s, "REPLACE")
+            for k, x in strongest(w, groups):
+                groups[k].add([i], x, "REPLACE")
         obj.parent = arm
         obj.modifiers.new(name="Armature", type="ARMATURE").object = arm
         return obj

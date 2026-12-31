@@ -1915,9 +1915,11 @@ void light() {
 		bool is_mount_coat = (use_mount_body_zones || use_mount_pattern || use_mount_surface_tex || wing_translucency_strength > 0.01 || (!is_hair && !is_skin_px && ilm_matclass > 0.45));
 		atten_band = is_skin_px ? smoothstep(0.06, 0.94, ATTENUATION) : smoothstep(0.12, 0.88, ATTENUATION);
 		if (use_mount_body_zones || wing_translucency_strength > 0.01) { // where light only grazes coat or wing, the shadow map shows as a hatch pattern
-			atten_band = mix(1.0, atten_band, smoothstep(cel_threshold + 0.08, cel_threshold + 0.38, ndotl));
-			if (wing_shadow_through > 0.001 && use_palette_mask) {
-				atten_band = mix(atten_band, 1.0, wing_shadow_through * smoothstep(0.02, 0.30, texture(palette_mask_tex, v_uv).a));
+			float wing_a = wing_translucency_strength > 0.01 && use_palette_mask ? texture(palette_mask_tex, v_uv).a : 0.0;
+			float wing_coat = smoothstep(0.02, 0.05, wing_a) * smoothstep(0.12, 0.08, wing_a); // the coat that runs up a wing is painted with this alpha: it takes the shadow like the body around it
+			atten_band = mix(1.0, atten_band, smoothstep(cel_threshold + 0.08 - 0.28 * wing_coat, cel_threshold + 0.38 - 0.28 * wing_coat, ndotl));
+			if (wing_shadow_through > 0.001) {
+				atten_band = mix(atten_band, 1.0, wing_shadow_through * smoothstep(0.02, 0.30, wing_a));
 			}
 		}
 		// Soft anatomical & couture shadow wrap (eliminates razor-hard 2-tone plastic steps on creature barrels & silk folds!)

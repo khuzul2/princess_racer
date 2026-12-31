@@ -19,7 +19,7 @@ import ground_coat as gc
 import ground_rig as gr
 import ground_tack as gk
 import ground_template as gt
-from ground_hair import RestSurface, chain_weight, paint_strands
+from ground_hair import RestSurface, paint_silk, paint_strands
 from ground_loft import PX
 import ground_styles as gs
 from . import feathers, livery, saddlery, shoulder
@@ -34,10 +34,6 @@ BLEND = (-.05, .10)                          # place along the arm where the ski
 SIDE = np.array([-1.0, 1, 1])
 FAN = ((-1.3, 1.6), (-.2, 6.2), (2.2, 10.9), (5.8, 14.6), (5.1, 10.9), (8.0, 11.6), (6.3, 8.1), (9.0, 8.2), (6.8, 5.5), (8.8, 5.0), (5.6, 2.9), (1.6, .3))      # outline of a fetlock wing in cm: back, up
 HUB = (2.6, 5.2)                             # sees every corner of the outline
-PLUMES = (                                   # feathers of a fetlock tuft: line in cm behind, above and out of its root, half width and height in cm, rings
-    (((-.4, 1.0, .0), (.8, 7.5, .3), (3.4, 13.6, 1.2), (8.2, 18.2, 3.0), (14.0, 19.6, 5.4)), 2.7, .9, 5),
-    (((.6, .2, .5), (3.2, 5.6, 1.0), (7.2, 9.8, 2.1), (12.2, 12.2, 4.0), (17.4, 11.6, 6.4)), 2.5, .9, 5),
-    (((1.4, -1.0, .8), (4.4, 1.8, 1.4), (8.4, 4.0, 2.6), (12.8, 4.4, 4.4)), 2.1, .8, 4))
 FAN_SIZE = 1.5                               # how many times larger the wings at the fetlocks are than their drawing
 SLIM = (('crown_%s', .94, .95),)               # rows of the legs: how wide and how long they stay
 CELLS = {'hoof': (.02, .02, .32, .42), 'fan': (.69, .02, .97, .58), 'disc': (.70, .64, .94, .88)}      # places on the texture of the hard parts: u0, v0, u1, v1; the horn keeps its column
@@ -115,7 +111,7 @@ class Saddle(gk.Saddle):
         """The knob on the pommel, in a shape of its own if the harness gives one: rings (sx, sy, half length, half width, how much the front is higher)."""
         if 'horn' not in self.style:
             return super().horn()
-        tack, n, rows = self.tack, 8, self.style['horn']
+        tack, n, rows = self.tack, 12, self.style['horn']
         w, turn = tack.coat.weights(self.px(503.0, 365.0)), 2 * np.pi * np.arange(n) / n
         rings = [[tack.put(self.px(sx - a * np.cos(t), sy - tilt * np.cos(t), b * np.sin(t)), w) for t in turn] for sx, sy, a, b, tilt in rows]
         tip, cell = tack.put(self.px(rows[-1][0], rows[-1][1] - 1.2), w), tack.plain('leather', 'horn')
@@ -302,47 +298,35 @@ class Harness(gk.Harness):
 
 
 class Comb(gs.Comb):
-    def forelock(self, mesh, locks, **shape):
-        """As on the ground mounts, but `shape` says how the locks taper."""
-        for i, (width, line, stamp, twist, *wrap) in enumerate(locks):
-            own = wrap.pop() if wrap and isinstance(wrap[-1], dict) else {}
-            weight = chain_weight(lambda p: {'Head': 1.0}, 'ManeDynCrown', 2, start=.20, gain=.46 if i < len(locks) - 1 else .10)      # the last one lies on top of the head
-            mesh.lock(self.free(line), width * self.k, 3.8 * self.k, lambda p, wrap=wrap: self.head(p, *wrap), weight,
-                      **dict(dict(sides=3, rings=12, bends=.5, stamp=gs.OVER[stamp], v0=.08, v1=.90, root=.55, belly=.46, power=1.9, cup=.10, twist=twist, surf=self.surf, gap=own.pop('gap', 1.0) * self.k, free=.2, soft=.80), **dict(shape, **own)))
+    def curls(self, mesh, locks, gap=2.0, high=3.4):
+        """Locks that lie on the finished mane beside the crest and leave it with a tip that curls up. locks: half width, line of (sx, sy, w), share of its
+        length that hugs the mane. The front one lies on the root of the one behind it."""
+        ts = (0, .11, .23, .35, .47, .60, .73, .86, 1)
+        for i, (width, line, on) in reversed(list(enumerate(locks))):
+            below, first = _Above(mesh, self.out), len(mesh.verts)
+            mesh.lock(self.free(line), width * self.k, high * self.k, self.out, lambda t, p: self.skin(p), ts=ts, sides=3, stamp=gs.OVER[1 + i % 3], v0=.10, v1=.90, root=.34, belly=.55, power=1.35, cup=.25, soft=.8)
+            rows = np.array(mesh.verts[first:first + 3 * (len(ts) - 1)]).reshape(-1, 3, 3)
+            out = np.array([[self.out(q) for q in row] for row in rows])
+            move = np.array([[(gap + high * (k == 1)) * self.k - below.depth(q) for k, q in enumerate(row)] for row in rows])      # onto the mane
+            move = np.where(move > 0, move, move * smoothstep(on + .28, on, np.array(ts[:-1]))[:, None])
+            way = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rows[:, 1], axis=0), axis=1))]
+            stiff = (move[None] - .16 * np.abs(way[:, None] - way[None])[..., None])[:, 1:].max(1)                                     # a lock bridges the gaps between those below it
+            stiff[:, ::2] = np.maximum(stiff[:, ::2], stiff[:, 1:2] - .20 * width * self.k)
+            stiff[0] = move[0].max() - 7 * self.k                                                                                      # its root is hidden in the mane
+            mesh.verts[first:first + 3 * (len(ts) - 1)] = list((rows + out * stiff[..., None]).reshape(-1, 3))
+            mesh.verts[-1] = mesh.verts[-1] + out[-1, 1] * stiff[-1, 1]
 
-    def strays(self, mesh, locks, **shape):
-        """Locks that run along the crest and flick up: half width, line of (sx, sy, w), stamp."""
-        for width, line, stamp in locks:
-            side = gs.LEFT if self.free([line[-1]])[0][0] * gs.LEFT > 0 else gs.RIGHT
-            mesh.lock(self.free(line), width * self.k, 4.2 * self.k, self.out, self.hang(side, line[0][0], start=.2, full=.95, gain=.6, reach=.85), stamp=gs.OVER[stamp],
-                      **dict(dict(rings=9, sides=3, bends=.6, v0=.05, v1=.75, root=.5, belly=.40, power=1.6, blunt=1.15, cup=.12, surf=self.surf, gap=1.5 * self.k, free=.1, soft=.80), **shape))
 
-    def crown(self, mesh, locks):
-        """Locks that lie on the crest over the roots of all others and hug it: line of (sx, sy, w), half width."""
-        for i, (line, width) in enumerate(locks):
-            mesh.lock(self.free(line), width * self.k, 3.6 * self.k, self.out, lambda t, p: self.skin(p), rings=9, sides=3, stamp=gs.OVER[(2, 0, 3)[i % 3]], v0=.05, v1=.60, root=.70, belly=.42, power=1.9,
-                      cup=.62, surf=self.surf, gap=.5 * self.k, free=0.0, soft=.80)
+class _Above:
+    """How far a point lies above the locks that `mesh` holds so far; stands for `RestSurface` when a lock has to stay off them."""
 
-    def tufts(self, mesh, cell):
-        """Three small curved feathers, swept back and up, on the outer side of every fetlock; they are drawn side by side in the cell `cell` of the strands."""
-        for foot, bone in (('front', 'FrontShin'), ('rear', 'RearHock')):
-            j = self.rig.legs[foot, 1]
-            up = unit(j['knee' if foot == 'front' else 'hock'] - j['fetlock'])
-            back = unit(np.array([.16, -.99, 0]) - up * (np.array([.16, -.99, 0]) @ up))
-            out = np.cross(back, up) * np.sign(np.cross(back, up)[0])
-            hit = j['fetlock'] + up * .012 + out * .024 + back * .012
-            for sgn, x in ((1, 'R'), (-1, 'L')):
-                side = np.array([sgn, 1, 1])
-                for i, (line, wide, high, rings) in enumerate(PLUMES):
-                    first = len(mesh.uvs), len(mesh.verts)
-                    mesh.lock([(hit + (back * b + up * h + out * o) * .01) * side for b, h, o in line], wide * .01, high * .01, lambda p, d=out * side: d,
-                              lambda t, p, n='%s_%s' % (bone, x): {n: 1.0}, rings=rings, sides=3, stamp=cell, root=.42, belly=.50, power=1.8, bury=0, v0=.02, v1=.98, soft=.55, flip=sgn < 0)
-                    mesh.alpha[first[1]:] = [.45] * (len(mesh.verts) - first[1])
-                    u0, u1 = mesh.uv(cell, 0, 0)[0], mesh.uv(cell, 1, 0)[0]
-                    for k in range(first[0], len(mesh.uvs)):
-                        uv, soft, under = mesh.uvs[k]
-                        if not under:
-                            mesh.uvs[k] = (tuple((u0 + (i + (u - u0) / (u1 - u0)) / 3 * (u1 - u0), v) for u, v in uv), soft, under)
+    def __init__(self, mesh, out):
+        self.tree, self.out = BVHTree.FromPolygons([Vector(v) for v in mesh.verts], [tuple(f) for f in mesh.faces]), out
+
+    def depth(self, p, far=.12):
+        out = self.out(p)
+        hit = self.tree.ray_cast(Vector(p + out * far), Vector(-out), 2 * far)[0]
+        return 1.0 if hit is None else float((np.asarray(p) - np.array(hit)) @ out)
 
 
 class Horse:
@@ -729,7 +713,7 @@ class Horse:
         out['tack_detail'], out['tack_mask'] = livery.tack(self.tack.paper, self.id, self.k, look['tack'])
         with tempfile.TemporaryDirectory() as folder:             # the strands are only written to files
             path = os.path.join(folder, 'mane.png')
-            paint_strands(path, **look['strands'])
+            paint_silk(path, **look['silk']) if 'silk' in look else paint_strands(path, **look['strands'])
             image = bpy.data.images.load(path)
             image.colorspace_settings.name = 'Non-Color'
             w, h = image.size
@@ -737,8 +721,6 @@ class Horse:
             image.pixels.foreach_get(a)
             out['mane_detail'] = np.round(a.reshape(h, w, -1)[::-1] * 255).astype(np.uint8)
             bpy.data.images.remove(image)
-        if 'fade' in look:
-            livery.fade(out['mane_detail'], **look['fade'])
-        if 'tuft' in look:
-            livery.tuft(out['mane_detail'], look['tuft'])
+        for run in look.get('fade', ()):
+            livery.fade(out['mane_detail'], **run)
         return out

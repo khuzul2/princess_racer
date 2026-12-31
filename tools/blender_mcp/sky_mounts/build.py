@@ -5,7 +5,6 @@ import os
 import pickle
 import numpy as np
 from . import surface, skin, glb, paint, tack, shoulder, parts as pt
-from .shapes import unit
 
 
 def cached(folder, key, make):

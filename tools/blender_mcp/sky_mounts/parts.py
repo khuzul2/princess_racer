@@ -1,6 +1,6 @@
 """Mesh pieces: closed tubes (beaks, claws, horns, teeth), eyes and lids, and joining them up."""
 import numpy as np
-from .shapes import unit, spline, rot
+from .shapes import unit, spline
 
 
 class Part:
@@ -273,31 +273,3 @@ def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1,
     if ((V[F].mean(1) - V.mean(0)) * fn).sum() < 0:
         F = F[:, ::-1]
     return Part(mat, V, F, uv=np.array(q), crease=60, tag=tag)
-
-
-def lash(c, r, gaze, up, edge, half, nu=8, width=9.0, lift=0.004, sign=1, wing=0.0, tag='lash'):
-    """Dark line that follows the rim of the upper lid."""
-    g = unit(gaze)
-    s = unit(np.cross(g, up))
-    w = np.cross(s, g)
-    a = np.linspace(-half, half, nu + 1)
-    V = []
-    for k in range(3):
-        for i, aa in enumerate(a):
-            t = (i / nu) * 2 - 1
-            taper = np.sqrt(max(0.0, 1 - abs(t) ** 3)) * 0.9 + 0.1
-            e = edge(aa)
-            psi = e + (-1.0 if k == 0 else (width * taper * 0.55 if k == 1 else width * taper))
-            rr = r + (0.0 if k == 0 else (lift if k == 1 else lift * 0.3))
-            ar, pr = np.radians(aa + wing * max(0, t) ** 3), np.radians(psi)
-            V.append(np.asarray(c) + rr * (np.cos(ar) * (np.cos(pr) * g + np.sin(pr) * w) + np.sin(ar) * s))
-    F, n = [], nu + 1
-    for k in range(2):
-        for i in range(nu):
-            p, q = k * n + i, k * n + i + 1
-            F += [[p, q, q + n], [p, q + n, p + n]]
-    F, V = np.array(F), np.array(V)
-    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    if ((V[F].mean(1) - c) * fn).sum() < 0:
-        F = F[:, ::-1]
-    return Part('eyelash', V, F, crease=80, tag=tag)

@@ -149,11 +149,19 @@ class Loft:
 
 
 class Head(Loft):
-    """Head template placed on one mount: `eye` (y, z), `scale`, nose-up `tilt` in degrees, `slim` width factor."""
+    """Head template placed on one mount: `eye` (y, z), `scale`, nose-up `tilt` in degrees, `slim` width factor. `muzzle` changes
+    the mouth and nose of one mount: `rise` and `wide` for the rows of UPPER, `chin_rise` and `chin_wide` for those of LOWER
+    (pixels that the edge of the lip moves up, width factors), `bridge` rounds the bridge of the nose (width factors of the
+    points 1 and 2), `slant` turns the upper end of the nostrils outward (degrees)."""
 
-    def __init__(self, eye, scale, tilt=0.0, slim=1.0):
+    def __init__(self, eye, scale, tilt=0.0, slim=1.0, muzzle=None):
         super().__init__()
         self.eye, self.s, self.a, self.slim = np.array(eye, float), scale, math.radians(tilt), slim
+        self.muzzle = dict(dict(rise=(0.0,) * 5, wide=(1.0,) * 5, chin_rise=(0.0,) * 4, chin_wide=(1.0,) * 4, bridge=(1.0, 1.0), slant=0.0), **(muzzle or {}))
+
+    def lip(self, sx, sy):
+        """Pixel of the drawn mouth line, moved with the edge of the upper lip."""
+        return sx, sy - float(np.interp(sx, [m[0] for _, m, _ in UPPER[::-1]], self.muzzle["rise"][::-1]))
 
     def p(self, sx, sy, w=0.0):
         """Sheet pixel and half width to a point of the mount."""
@@ -179,8 +187,11 @@ class Head(Loft):
     def build(self, ear, eye):
         """Builds everything in front of the neck and returns the first ring; `ear` is a dict of ear settings, `eye` a name of EYES."""
         rings, self.look = [], EYES[eye]
-        for (d, v, ws, bow) in MAIN:
+        flat = (1.0, *self.muzzle["bridge"], *(1.0,) * 6)
+        for i, (d, v, ws, bow) in enumerate(MAIN):
             half = []
+            if i == len(MAIN) - 1:
+                ws = [w * x for w, x in zip(ws, flat)]
             for h, w in zip(H9, ws):
                 back = bow * math.exp(-((h - 0.58) / 0.26) ** 2)
                 half.append(self.p(d[0] + (v[0] - d[0]) * h + back, d[1] + (v[1] - d[1]) * h, w))
@@ -194,8 +205,8 @@ class Head(Loft):
         roof = self.put([0.5 * (self.co[last[6]] + self.co[last[10]]) + self.up(6.0)], "mouth")[0]
         # upper jaw
         prev_r, prev_l, prev_m, grid = up_r, up_l, roof, []
-        for d, m, ws in UPPER:
-            pts = [self.p(d[0] + (m[0] - d[0]) * h, d[1] + (m[1] - d[1]) * h, w) for h, w in zip(HU, ws)]
+        for (d, m, ws), rise, wide in zip(UPPER, self.muzzle["rise"], self.muzzle["wide"]):
+            pts = [self.p(d[0] + (m[0] - d[0]) * h, d[1] + (m[1] - rise - d[1]) * h, w * wide * x) for h, w, x in zip(HU, ws, flat)]
             r = self.put(pts, "head")
             l = [r[0]] + self.put([q * (-1, 1, 1) for q in pts[1:]], "head")
             mid = self.put([pts[-1] * (0, 1, 1) + self.up(5.0)], "mouth")[0]
@@ -206,14 +217,14 @@ class Head(Loft):
             self.quad(prev_m, prev_l[6], l[6], mid)
             prev_r, prev_l, prev_m = r, l, mid
             grid.append((r, l))
-        c = self.put([self.p(307.6, 365.6)], "head")[0]  # the upper lip closes the gap in the middle
+        c = self.put([self.p(*self.lip(307.6, 365.6))], "head")[0]  # the upper lip closes the gap in the middle
         rim = prev_r + [prev_m] + prev_l[:0:-1]
         for k in range(len(rim)):
             self.faces.append((rim[k], rim[(k + 1) % len(rim)], c))
         # lower lip and chin
         prev_r, prev_l, prev_m = lo_r, lo_l, roof
-        for m, v, wm, wv, hs in LOWER:
-            pts = [self.p(*m, wm), self.p(m[0] + (v[0] - m[0]) * hs, m[1] + (v[1] - m[1]) * hs, wv), self.p(*v)]
+        for (m, v, wm, wv, hs), rise, wide in zip(LOWER, self.muzzle["chin_rise"], self.muzzle["chin_wide"]):
+            pts = [self.p(m[0], m[1] - rise, wm * wide), self.p(m[0] + (v[0] - m[0]) * hs, m[1] + (v[1] - m[1]) * hs, wv * wide), self.p(*v)]
             r = self.put(pts, "chin")
             l = self.put([q * (-1, 1, 1) for q in pts[:2]], "chin") + [r[2]]
             mid = self.put([pts[0] * (0, 1, 1) - self.up(1.0)], "mouth")[0]
@@ -223,7 +234,7 @@ class Head(Loft):
             self.quad(prev_m, prev_r[0], r[0], mid)
             self.quad(prev_l[0], prev_m, mid, l[0])
             prev_r, prev_l, prev_m = r, l, mid
-        c = self.put([self.p(318.4, 366.0)], "chin")[0]
+        c = self.put([self.p(318.4, 366.0 - 0.6 * self.muzzle["chin_rise"][-1])], "chin")[0]
         rim = [prev_m] + prev_r + prev_l[1::-1]
         for k in range(len(rim)):
             self.faces.append((rim[k], rim[(k + 1) % len(rim)], c))
@@ -287,26 +298,33 @@ class Head(Loft):
     def nostril(self, grid, side):
         """Replace the four quads around one grid point by a raised rim and a deep, comma-shaped hole that looks forward and out."""
         i, k = NOSTRIL
-        g = [grid[j][side] for j in (i - 1, i, i + 1)]
-        c = g[1][k]
-        rim = [g[0][k - 1], g[1][k - 1], g[2][k - 1], g[2][k], g[2][k + 1], g[1][k + 1], g[0][k + 1], g[0][k]]
+        around = ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0))
+        c, rim = grid[i][side][k], [grid[i + a][side][k + b] for a, b in around]
         patch = set(rim) | {c}
         self.faces = [f for f in self.faces if not patch.issuperset(f)]
         sgn = 1.0 if side == 0 else -1.0
         mirror = np.array([sgn, 1.0, 1.0])
         out = np.array([0.66, 0.74, 0.10])
         out /= np.linalg.norm(out)
-        centre = self.p(309.6, 348.0, 12.1)
+        centre = self.p(309.6, 348.0 - 0.4 * self.muzzle["rise"][i], 12.1 * self.muzzle["wide"][i])
         up = self.p(350.0 + 0.24, 292.0 - 0.97) - self.p(350.0, 292.0)  # the upper end leans back
         up -= out * float(up @ out)
         up /= np.linalg.norm(up)
         back = np.cross(up, out)
         back *= -np.sign(back[1]) / np.linalg.norm(back)
+        turn = math.radians(self.muzzle["slant"])
+        up, back = up * math.cos(turn) + back * math.sin(turn), back * math.cos(turn) - up * math.sin(turn)
         u = PX * self.s
         self.nose = (centre, up, back, out, u)
-        edge = []
-        for j in range(len(rim)):  # round below, narrow at the upper end
-            a, r = j * math.pi / 4, (1.0, 0.92, 1.0, 1.04, 1.0, 1.06, 1.0, 0.92)[j]
+        place = lambda q: (float((q * mirror - centre) @ up) / (5.7 * u), -float((q * mirror - centre) @ back) / (3.4 * u))
+        edge, eighth = [], math.pi / 4
+        for j, (v, (di, dk)) in enumerate(zip(rim, around)):
+            q, way = self.co[v], self.co[grid[i + 2 * di][side][k + 2 * dk]] - self.co[v]
+            self.co[v] = q + way * next((x for x in np.linspace(0.0, 0.8, 41) if math.hypot(*place(q + way * x)) >= 1.45), 0.8)  # clear of the hole
+            y, x = place(self.co[v])[::-1]
+            a = math.atan2(y, x)
+            a = 0.5 * (a + 2 * math.pi * round((j * eighth - a) / (2 * math.pi)) + j * eighth)  # between an even oval and the points of the skin, or its faces turn over
+            r = float(np.interp(a / eighth, range(-1, 10), (0.92, 1.0, 0.92, 1.0, 1.04, 1.0, 1.06, 1.0, 0.92, 1.0, 0.92)))  # round below, narrow at the upper end
             edge.append((centre + (up * 5.7 * r * math.cos(a) - back * 3.4 * r * math.sin(a)) * u + out * 0.0038 * self.s) * mirror)
         edge = self.put(edge, "nostril")
         inward = (out + back * 0.25) * mirror

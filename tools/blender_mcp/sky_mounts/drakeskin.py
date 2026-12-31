@@ -6,7 +6,6 @@ skin to an orange (or pale) light. The colour of the palette is the brightest on
 player picks.
 """
 import numpy as np
-from .shapes import unit
 from .strokes import pen, patch, to_line, Brush
 from .drakehead import SHEET
 from .uvpaint import smoothstep, hash01, ramp

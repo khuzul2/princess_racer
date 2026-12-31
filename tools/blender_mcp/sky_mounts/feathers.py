@@ -19,6 +19,7 @@ LEAF = ((0, .62), (.45, 1.0), (.76, .86), (.91, .48), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
 BROAD = ((0, .62), (.45, 1.0), (.80, .93), (.94, .60), (1, 0))      # a blunt, rounded end
 GREAT = ((0, .70), (.55, 1.0), (.80, .97), (.90, .78), (.97, .42), (1, 0))
+THUMB = ((0, .14), (.16, .62), (.44, 1.0), (.74, .82), (.91, .44), (1, 0))      # small feathers on the hand: narrow where they begin, too, for nothing covers their roots
 SCALLOP = ((.07, .46), (.27, 1.0), (.50, .50), (.73, 1.0), (.93, .46))      # points of the rear edge for the ends of two great coverts: across it, and how far out
 
 
@@ -48,7 +49,7 @@ class Wing:
         self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb, cuff=cuff, flare=flare)
         self.end, self.arch, self.sweep, self.thumb, self.cuff, self.flare = end, arch, sweep, thumb, cuff, flare
         self.coat = self.skin = None                         # the skin it grows out of (shoulder.Coat), and places and tones of its painting
-        self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1])
+        self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1], **({'thumb': THUMB} if thumb else {}))
         self.size = 1.0
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
@@ -178,6 +179,11 @@ class Wing:
             self.box[kind, 0] = [box(i, y0, h) for i in range(a)]
             self.box[kind, 1] = [box(i, y0, h) for i in range(a, n)]
         self.box['tertial', 0], self.box['tertial', 1] = self.box['secondary', 0], self.box['secondary', 1]
+        if self.thumb:                                       # below the end of the hand
+            end = max(self.L[:, 0].max(), *(q[:, 0].max() for q in self.scallops()[0]))
+            assert self.top[1] + (end - self.s0) * self.k < .872, 'no room for the feathers of the thumb'
+            for side, u in ((0, self.top[0]), (1, self.low[0])):
+                self.box['thumb', side] = [(u + .012 + .064 * i, .876, u + .064 + .064 * i, .992) for i in range(len(self.thumb))]
 
     def flat_uv(self, p, side):
         """Texture place of points of the arm (s, f); side 0 = top, 1 = underside."""
@@ -350,7 +356,7 @@ class Wing:
 
     def look(self, q):
         """Which outline and picture a feather has: only the outer primaries have those of the primaries."""
-        return 'primary' if q['kind'] == 'primary' and q['i'] < self.slim else 'secondary'
+        return 'thumb' if q['kind'] == 'thumb' else 'primary' if q['kind'] == 'primary' and q['i'] < self.slim else 'secondary'
 
     def leaf(self, rig, q, image, h0=0.0, up=0.0, bend=0.0, lead=.40):
         """One flight feather: two thin sheets, each with its own painting, that meet at the root and at the point."""
@@ -414,7 +420,7 @@ class Wing:
         for i, (s, a, l, w, inset) in enumerate(self.thumb):  # they lie on the upper side of the hand, and only their points reach over the front edge
             f = np.interp(s, self.L[:, 0], self.L[:, 1]) - inset
             q = dict(kind='thumb', s=s, a=a, l=l, w=w, i=99, f=f)
-            p = self.leaf(rig, q, [self.box['secondary', sd][i % len(self.box['secondary', sd])] for sd in (0, 1)], h0=np.interp(s, self.col[:, 0], self.col[:, 5]) + .005 + .005 * i, bend=self.sweep[2], lead=.44)
+            p = self.leaf(rig, q, [self.box['thumb', sd][i] for sd in (0, 1)], h0=np.interp(s, self.col[:, 0], self.col[:, 5]) + .005 + .005 * i, bend=self.sweep[2], lead=.44)
             p.W = np.repeat(rig.along(self.at(np.array([s]), self.axis(np.array([s]))), ['WingShoulder_R', 'WingElbow_R', 'WingWrist_R'], .26), len(p.V), 0)
             out.append(p)
         return out
@@ -471,11 +477,11 @@ class Wing:
                 k, t = smoothstep(s1, s0, at), smoothstep(.02, .16, at)
                 C.C[y0:y1, x0:x1, :3] = C.C[y0:y1, x0:x1, :3] * (1 - k) + (np.asarray(look['coat']['mix'], float) * (1 - t) + np.asarray(col, float) * t) * k
         for kind, o in self.shapes.items():
-            w = np.mean([q['w'] for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'])
-            l = np.mean([q['l'] for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'])
+            own = [(q['l'], q['w']) for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'] if kind != 'thumb' else [t[2:4] for t in self.thumb]
+            l, w = np.mean(own, 0)
             for side in (0, 1):
                 for i, b in enumerate(self.box[kind, side]):
-                    C.image(b, w, l, o, .39 if kind == 'primary' else .44, look['flight', kind, side], seed=i + 10 * side + (50 if kind == 'secondary' else 0))
+                    C.image(b, w, l, o, .39 if kind == 'primary' else .44, look.get(('flight', kind, side)) or look['flight', 'secondary', side], seed=i + 10 * side + (50 if kind == 'secondary' else 0))
         return C.maps()
 
     def grow(self, C, mix, tint=(1, 1, 1), ends=(.03, .16)):
@@ -496,7 +502,7 @@ class Wing:
         k = k[i, None]
         C.T[y, x] = C.T[y, x] * (1 - k) + np.clip(under, 0, 1) * k
         C.C[y, x, :3] = C.C[y, x, :3] * (1 - k) + np.asarray(mix, float) * k
-        C.C[y, x, 3] *= 1 - k[:, 0]
+        C.C[y, x, 3] = C.C[y, x, 3] * (1 - k[:, 0]) + .06 * k[:, 0]      # tells the shader that this is coat, on which shadows fall as on the body
 
     def paint_row(self, m, L, A, V, row, seed, thin=(-9, -8), young=lambda s: 1):
         """One row of coverts. at = place of the points between front edge (0) and rear edge (1). thin: up to the first place on the arm none is drawn, up to

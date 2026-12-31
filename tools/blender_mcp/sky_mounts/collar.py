@@ -31,8 +31,9 @@ class Row:
         return [(self.b[i], self.notch[i]) if 0 <= i < self.n - 1 else None for i in (j - 1, j)]
 
 
-def mesh(row, belly=.55, drop=.006):
-    """Corners (across, down, how high) and triangles of a row. The height is a share of the full one; the hidden side of the edge lies `drop` metres lower."""
+def mesh(row, belly=.55, drop=.013):
+    """Corners (across, down, how high) and triangles of a row. The height is a share of the full one; the hidden side of the edge lies `drop` metres lower,
+    enough to stay below the upper side of a broad feather that bends around the neck."""
     U = np.concatenate([[0], row.b, [1]])
     k = np.concatenate([row.notch[:1], row.notch, row.notch[-1:]])
     m = len(U)
@@ -231,3 +232,65 @@ def feathers_of(shape, box, pieces, tone, look):
         D = D * (1 - on) + np.maximum(shade, fine) * on
         L = L * (1 - on) + shine * (1 - fine) * on
     return np.clip(T, 0, 1), L, np.clip(D, 0, 1)
+
+
+# ---------------------------------------------------------------- the tuft at the end of a tail
+def flame(line, high, wide, strip, sides=4, tag='tuft'):
+    """A full tuft that runs out to a point. line = its middle, the last place is the point; high, wide = half its height and its width at every place but the last.
+    In the texture its right half is spread from the upper side (u0) to the lower one (u1), v from the tail to the point; the left half shows the same picture."""
+    from .parts import Part, outward
+    C, k = np.asarray(line, float), len(line) - 1
+    T = unit(np.gradient(C, axis=0))
+    U = unit(np.cross(np.tile([1.0, 0, 0], (k + 1, 1)), T))
+    U *= np.sign(U[0, 2]) or 1.0
+    a = np.arange(2 * sides) * np.pi / sides                                     # around it from the upper side, first down the right half
+    ring = lambda i: C[i] + np.outer(np.cos(a), U[i]) * high[i] + np.outer(np.sin(a), [1.0, 0, 0]) * wide[i]
+    arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]
+    u0, v0, u1, v1 = strip
+    n, share = 2 * sides, np.minimum(np.arange(2 * sides), 2 * sides - np.arange(2 * sides)) / sides
+    uv = np.vstack([np.column_stack([u0 + (u1 - u0) * share, np.full(n, v0 + (v1 - v0) * arc[i] / arc[-1])]) for i in range(k)] + [[[.5 * (u0 + u1), v1]]])
+    F = [[0, j, j + 1] for j in range(1, n - 1)]
+    for i in range(k - 1):
+        for j in range(n):
+            q, r = i * n + j, i * n + (j + 1) % n
+            F += [[q, r, r + n], [q, r + n, q + n]]
+    o = (k - 1) * n
+    F += [[o + j, o + (j + 1) % n, k * n] for j in range(n)]
+    F = np.array(F)
+    F[:n - 2] = F[:n - 2, ::-1]
+    return outward(Part('mane', np.vstack([ring(i) for i in range(k)] + [C[k:]]), F, uv=uv, crease=100, tag=tag))
+
+
+def spike(p, way, out, long, high, wide, uv, tag='tuft'):
+    """The free point of a lock: a flat pyramid whose foot lies inside the tuft. way = where it points, out = away from the tuft."""
+    from .parts import Part, outward
+    p, w = np.asarray(p, float), unit(np.asarray(way, float))
+    o = unit(np.asarray(out, float) - w * (np.asarray(out, float) @ w))
+    s = np.cross(w, o)
+    V = np.array([p + o * high, p + s * wide, p - o * high, p - s * wide, p + w * long])
+    return outward(Part('mane', V, np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [0, 2, 1], [0, 3, 2]]), uv=np.array([uv[0]] * 4 + [uv[1]], float), crease=30, tag=tag))
+
+
+def draw_flame(shape, seed=0, ground=((0, .13), (.08, .30), (.18, .80), (.50, .87), (.82, .91), (1, .97))):
+    """Picture of the tuft: the pale hair of the tail reaches in points into the brown of the tuft, long light and dark locks follow its form."""
+    h, w = shape
+    t, q = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
+    r = lambda k, z: hash01(int(k), seed, z) - .5
+    bend = q + .045 * np.sin(3.1 * t + 1.0) * np.sin(np.pi * q)
+    saw = np.abs(np.mod(bend * 4.5 + .2, 1) - .5) * 2
+    D = np.interp(np.clip(t - .13 * (1 - saw) * smoothstep(.45, .1, t), 0, 1), *np.array(ground, float).T) + .13 * smoothstep(.40, .90, q)
+    L = np.zeros(shape)
+    for k in range(7):                                      # locks: light on their upper side, a dark line below
+        c, wd = (k + .5) / 7 + .06 * r(k, 1), .058 + .030 * r(k, 2)
+        a, b = .08 + .30 * (r(k, 3) + .5), .70 + .26 * (r(k, 4) + .5)
+        x = (bend - c) / np.maximum(wd * np.sin(np.pi * np.clip((t - a) / (b - a), 0, 1)) ** .6, 1e-4)
+        on = (t > a) & (t < b)
+        if k % 2:
+            D = np.where(on, D - .16 * smoothstep(1.0, .60, np.abs(x)) * smoothstep(.95, .5, q), D)
+        else:
+            D = np.where(on, D + .13 * smoothstep(1.0, .60, np.abs(x)), D)
+        s = np.clip((t - a) / (b - a), 0, 1)
+        line = np.where(on, smoothstep(.0068, .0022, np.abs(bend - c - wd * .9 * np.sin(np.pi * s) ** .6) / np.sin(np.pi * np.clip(s, .06, .94))), 0) * (r(k, 5) > -.22)
+        D = np.maximum(D, .70 * line)
+        L = L * (1 - line)
+    return np.zeros(shape), L, np.clip(D, 0, 1)

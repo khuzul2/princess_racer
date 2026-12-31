@@ -146,14 +146,17 @@ def hoof_ring(n, ahead, behind, half, toe, heel):
 # --------------------------------------------------------------------------------------------------
 
 MOUNTS = {
-    "mount_horse": dict(sheet=6, k=0.00506, saddle=(537.0, 0.100), ground=667.0, eye=(350.0, 292.0), head=dict(scale=1.075), lids="horse",
+    "mount_horse": dict(sheet=6, k=0.00506, saddle=(537.0, 0.100), ground=667.0, eye=(350.0, 292.0), lids="horse",
+                        head=dict(scale=1.075, muzzle=dict(rise=(0.0, 0.2, 0.7, 1.5, 1.9), wide=(1.0, 1.0, 1.03, 1.06, 1.05), chin_rise=(0.0, 0.2, 0.7, 1.5), chin_wide=(1.0, 1.02, 1.05, 1.08), bridge=(0.84, 0.94), slant=12.0)),
                         ear=dict(base=(366.0, 259, 19.0), tip=(354.5, 223.5, 24.0), width=8.8, depth=6.4, bend=1.4, face=(0.40, 0.91, 0.05), sink=5.0)),
-    "mount_unicorn": dict(sheet=7, k=0.00497, saddle=(515.9, 0.031), ground=652.0, eye=(338.0, 312.0), head=dict(scale=0.965, slim=0.97), lids="unicorn",
+    "mount_unicorn": dict(sheet=7, k=0.00497, saddle=(515.9, 0.031), ground=652.0, eye=(338.0, 312.0), lids="unicorn",
+                          head=dict(scale=0.965, slim=0.97, muzzle=dict(rise=(0.0, 0.2, 0.7, 1.5, 1.9), wide=(1.0, 1.01, 1.05, 1.08, 1.06), chin_rise=(0.0, 0.2, 0.7, 1.5), chin_wide=(1.0, 1.02, 1.06, 1.09), bridge=(0.84, 0.94), slant=14.0)),
                           ear=dict(base=(366.0, 259, 20.0), tip=(355.5, 218.5, 26.5), width=9.2, depth=6.4, bend=1.6, face=(0.34, 0.93, 0.05), sink=10.0)),
     "mount_pony": dict(sheet=7, k=0.0035, saddle=(515.9, 0.0), ground=652.0, eye=(338.0, 309.5), head=dict(scale=0.69, slim=1.13), lids="pony",
                        ear=dict(base=(369.0, 256, 20.0), tip=(358.0, 219, 23.0), width=9.0, depth=6.6, bend=1.0, face=(0.62, 0.78, 0.05)),
                        stout=dict(crest=((374, 394, 414, 434, 452, 466), (0.0, 4.0, 7.0, 8.5, 7.0, 0.0)), barrel=1.09)),
-    "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), head=dict(scale=0.845, tilt=4.0, slim=1.02), lids="kirin",
+    "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), lids="kirin",
+                        head=dict(scale=0.845, tilt=4.0, slim=1.12, muzzle=dict(rise=(0.0, 0.2, 0.8, 1.7, 2.1), wide=(1.0, 1.0, 1.02, 1.05, 1.14), chin_rise=(0.0, 0.2, 0.6, 1.2), chin_wide=(1.0, 1.03, 1.10, 1.18), bridge=(0.76, 0.90), slant=16.0)),
                         ear=dict(base=(384.5, 271.5, 22.5), tip=(406.3, 235.7, 54.5), width=9.4, depth=6.0, bend=1.0, face=(0.50, 0.86, -0.10))),
 }
 
@@ -166,6 +169,7 @@ class Template(Loft):
         self.spec = MOUNTS[mount_id]
         self.id, self.k, self.seven = mount_id, self.spec["k"], int(self.spec["sheet"] == 7)
         self.rows, self.hooves = {}, []
+        self.roots = []  # where horn or antlers stand in the skin: two points of the axis and the radius at each
         self.trunk()
         self.leg("front")
         self.leg("rear")

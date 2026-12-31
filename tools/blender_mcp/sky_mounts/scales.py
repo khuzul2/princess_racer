@@ -54,31 +54,6 @@ class Worn:
         self.P, self.N, self.px, self.tone, self.mask = c.P1, c.N1, c.px, c.tone, c.mask
 
 
-def shields(c, seeds, inside, near, weights=None, tone=.90, vary=.09, ink=DARK, line=.0021, bold=.70, round_=.10, up=(0, 0, 1.0), rim=None):
-    """Angular plates as on the head of a lizard: a texel belongs to the nearest of the places `seeds`, and a fine line runs where two of
-    them meet. inside: which places are plates, the others only bound them; near: texels to look at; weights: colour zones of each plate;
-    vary: how different their tones are; round_: light on the upper rim of a plate, shade at the lower one; rim: metres to a border that cuts all of them."""
-    i = np.flatnonzero(near if rim is None else near & (rim > 0))
-    P = c.P[i] * [1, 1, 1]
-    P[:, 0] = np.abs(P[:, 0])
-    d, k = Nearest(seeds).query(P, 4)
-    on = inside[k[:, 0]]
-    i, d, k = i[on], d[on], k[on]
-    way = seeds[k[:, 1:]] - seeds[k[:, :1]]
-    gap = np.linalg.norm(way, axis=2)
-    e = (d[:, 1:] ** 2 - d[:, :1] ** 2) / (2 * gap)                        # metres to the plates beside it
-    r = hash01(k[:, 0], 31), hash01(k[:, 0], 32)
-    n, a = e.argmin(1), np.arange(len(i))
-    e, h = e[a, n], ((way / gap[..., None]) @ np.asarray(up, float))[a, n]
-    e = e if rim is None else np.minimum(e, rim[i])
-    T = tone * (1 + vary * (r[0] - .5)) * (1 + round_ * h * smoothstep(.0085, .0020, e)) * (1 + .035 * smoothstep(.004, .012, e))
-    T = T[:, None] * (1 + .03 * (r[1] - .5)[:, None] * np.array([.3, -.6, -1.4]))
-    soft = np.maximum(line, 2.2 * c.px[i])
-    c.tone[i] = T * (1 - (smoothstep(soft, .25 * soft, e) * bold * (.35 + .65 * c.flat[i]))[:, None] * (1 - np.asarray(ink)))
-    if weights is not None:
-        c.mask[i] = weights[k[:, 0]]
-
-
 def warts(c, seeds, k, light=.11, dark=.20, ink=DARK, size=.0042):
     """Small round warts as on the cheek of a lizard: a light on each one and a soft line around it. seeds: their places, k: strength at every texel."""
     i = np.flatnonzero(k > .02)
@@ -90,21 +65,6 @@ def warts(c, seeds, k, light=.11, dark=.20, ink=DARK, size=.0042):
     c.tone[i] *= (1 + light * k[i] * smoothstep(big, .35 * big, d[:, 0]))[:, None]
     ring = smoothstep(1.35 * big, 1.05 * big, d[:, 0]) * smoothstep(.80 * big, big, d[:, 0]) + smoothstep(.0014, .0003, e) * smoothstep(3.2 * big, 1.6 * big, d[:, 0])
     c.tone[i] *= 1 - (dark * k[i] * np.clip(ring, 0, 1))[:, None] * (1 - np.asarray(ink)) / .6
-
-
-def spread(half, spacing, fixed, region, seed=7, rounds=5):
-    """Places of plates all over a region of the skin: some are given, the others spread out evenly between them."""
-    R, _ = scatter(half.V, half.F, lambda P: np.full(len(P), .012), seed=seed, pool=6)              # samples of the skin
-    R = R[region(R)]
-    Q, _ = scatter(half.V, half.F, lambda P: np.full(len(P), spacing), seed=seed)
-    Q = Q[region(Q)]
-    Q = Q[Nearest(fixed).query(Q)[0] > .80 * spacing]
-    for _ in range(rounds):
-        k = Nearest(np.vstack([fixed, Q])).query(R)[1]
-        n = np.bincount(k, minlength=len(fixed) + len(Q))[len(fixed):]
-        m = np.stack([np.bincount(k, R[:, j], len(fixed) + len(Q)) for j in range(3)], 1)[len(fixed):]
-        Q = np.where(n[:, None] > 0, m / np.maximum(n, 1)[:, None], Q)
-    return np.vstack([fixed, Q])
 
 
 class Belly:

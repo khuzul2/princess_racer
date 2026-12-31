@@ -7,7 +7,7 @@ from .shapes import unit, spline
 from .parts import Part, tube, ring
 from .fit import Skin, lift
 
-LEATHER, GOLD, VELVET = .18, .85, .50
+LEATHER, GOLD = .18, .85
 GRAIN = .60
 SIDE = np.array([-1.0, 1, 1])
 

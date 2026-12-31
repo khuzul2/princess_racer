@@ -1,7 +1,7 @@
 """From a Shape to a clean low-poly half mesh: even triangles, finer where the form is tight."""
 from math import dist, sqrt
 import numpy as np
-from .shapes import surface_nets, unit
+from .shapes import surface_nets
 
 
 class Nearest:
@@ -34,10 +34,6 @@ class Nearest:
 def edges_of(F):
     E = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1)
     return np.unique(E, axis=0)
-
-
-def face_normals(V, F):
-    return unit(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]))
 
 
 def size_field(V, F, N, chord, lo, hi, extra=None, growth=0.35):

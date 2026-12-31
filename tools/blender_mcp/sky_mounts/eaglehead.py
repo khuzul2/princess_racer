@@ -7,7 +7,7 @@ import numpy as np
 from .shapes import Loft, Ellipsoid, rot, unit
 from .parts import Part, tube, disc_cap, sphere_patch, lid, outward
 from .strokes import to_line, pen, inside
-from .uvpaint import smoothstep, hash01
+from .uvpaint import smoothstep
 
 S = .00093
 side = lambda X, Y: np.array([1.262 + (290 - X) * S, 1.420 + (375 - Y) * S])      # left view: y, z
@@ -35,10 +35,10 @@ SKULL = Ellipsoid([0, 1.150, 1.430], [.163, .172, .160])
 FACE = Loft([[0, 1.215, 1.420, .128, .145, .110], [0, 1.262, 1.420, .088, .136, .105], [0, 1.300, 1.418, .058, .120, .098], [0, 1.340, 1.412, .046, .098, .088]], cap=(.05, .018))
 FOREHEAD = Loft([[0, 1.200, 1.500, .128, .076, .050], [0, 1.275, 1.492, .104, .062, .045], [0, 1.330, 1.478, .078, .052, .036], [0, 1.372, 1.460, .050, .038, .022],
                  [0, 1.396, 1.452, .034, .024, .014]], cap=(.05, .016))
-CHEEK = Ellipsoid([.086, 1.120, 1.345], [.080, .104, .088])
+CHEEK = Ellipsoid([.085, 1.114, 1.345], [.080, .102, .088])
 # from the beak back to the corner of the mouth the cheek spreads, the lips lie on it
-JOWL = Loft([[.020, 1.350, 1.334, .033, .026, .024], [.029, 1.318, 1.336, .038, .030, .032], [.046, 1.285, 1.336, .046, .034, .042], [.060, 1.247, 1.336, .048, .040, .052],
-             [.076, 1.200, 1.338, .056, .050, .060]], cap=(.012, .04))
+JOWL = Loft([[.020, 1.350, 1.334, .033, .026, .024], [.029, 1.318, 1.336, .038, .030, .032], [.044, 1.285, 1.336, .044, .034, .042], [.056, 1.247, 1.336, .047, .040, .052],
+             [.071, 1.200, 1.338, .055, .050, .060]], cap=(.012, .04))
 THROAT = Loft([[0, 1.350, 1.302, .046, .022, .020], [0, 1.300, 1.272, .070, .045, .040], [0, 1.225, 1.226, .100, .07, .070]], cap=(.018, .07))
 NAPE = Loft([[0, 1.190, 1.270, .080, .07, .070], [0, 1.145, 1.120, .118, .08, .080], [0, 1.075, .930, .142, .09, .088]], cap=(.05, .08))      # front of the neck below it
 # lower edge of the brow from the beak past the eye: x, y, z, half width of the bulge above it, its thickness
@@ -265,12 +265,6 @@ def lid_look(k, v, u):
     return np.tile([1.0, 0, 0, 0], (len(v), len(u), 1)), np.repeat(t[:, None], len(u), 1)
 
 
-#        jagged edge of the white cheek, and a few lines on it (pixels of the left view)
-CHEEK_EDGE = ((330, 533), (345, 544), (358, 550), (356, 541), (390, 545), (422, 546), (416, 532), (405, 517), (440, 519), (474, 517), (465, 502), (455, 488), (490, 478), (518, 465), (500, 446), (480, 428), (511, 413),
-              (480, 398), (456, 387), (478, 376), (455, 370), (426, 367))
-CHEEK_LINES = (((440, 481), (455, 488)), ((449, 420), (480, 416), (509, 416)), ((354, 540), (330, 533)))
-
-
 def paint_face(c, wet=(.40, .16, .16)):
     """Calm white face with the few lines and shades of the drawing. c: the canvas of the body (cream = first colour of its mask)."""
     P = c.P
@@ -291,23 +285,22 @@ def paint_face(c, wet=(.40, .16, .16)):
     tint(bowl * (.40 + .32 * fore) * smoothstep(1.385, 1.425, z), (.74, .65, .61))
     tint(smoothstep(.062, .044, r) * (e > .0) * bowl * .30, (.70, .60, .55))
     # below the sharp rim of the brow all is dark; the rim itself is a thin line that runs out at both ends
-    ends = smoothstep(0, .16, u) * smoothstep(1, .80, u)
+    ends = smoothstep(0, .16, u) * smoothstep(.93, .70, u)
     lower = np.maximum(smoothstep(.02, -.12, c.N[:, 2]) * smoothstep(.006, -.001, k), smoothstep(.004, -.004, k) * smoothstep(.028, .016, q) * (z > EYE[2]) * smoothstep(.22, .05, c.N[:, 2]))
     lower = np.where(y > 1.14, lower, 0) * below
     tint(lower * smoothstep(.052, .022, q) * (.40 + .60 * ends), (.58, .485, .45))                      # the hollow is grey brown,
-    w = .0088 * np.sin(np.pi * np.clip(.13 + .80 * u, 0, 1)) ** .8                                    # right below the rim runs a dark line that swells over the eye
-    tint(lower * smoothstep(w + .0016, w - .0014, q), (.20, .125, .11))
-    tint(smoothstep(.0030, .0014, q) * (.25 + .75 * ends) * .90, (.26, .17, .15))
+    w = .0088 * np.sin(np.pi * np.clip(.13 + .92 * u, 0, 1)) ** .8 * smoothstep(.95, .72, u)           # right below the rim runs a dark line that swells over the eye
+    tint(lower * smoothstep(w + .0016, w - .0014, q) * smoothstep(.93, .80, u), (.20, .125, .11))
+    tint(smoothstep(.0030, .0014, q) * np.minimum(.25 + .75 * ends, smoothstep(.90, .74, u)) * .90, (.26, .17, .15))
     # the groove between brow and forehead, folds behind the eye
     for line, w, a in ((((183, 350), (185, 331), (200, 313), (226, 300)), 2.2, .62), (((341, 350), (362, 360), (380, 378)), 1.5, .34), (((344, 366), (358, 378), (366, 394)), 1.3, .28),
                        (((262, 430), (290, 440), (322, 441)), 1.4, .22), (((232, 322), (262, 312), (300, 312)), 1.4, .20)):
         tint(np.where(side_, pen(line, X, Y, w), 0) * a, (.50, .40, .37))
-    # white cheek with a jagged edge that throws its shade on the neck; the throat lies in shade down to the first points of the neck
-    far, _ = to_line(CHEEK_EDGE, X, Y)
-    cheek = side_ & inside(CHEEK_EDGE + ((300, 367), (300, 533)), X, Y)
-    out = side_ & ~cheek & (X > 318)
-    tint(np.where(out, smoothstep(34, 0, far), 0) * .42, (.72, .64, .60))
-    tint(np.where(cheek, smoothstep(26, 6, far) * smoothstep(330, 420, X), 0) * .16, (.82, .74, .68))
+    # the fringe of the cheek throws its shade on the neck; the throat lies in shade down to the first points of the neck
+    free = [q[:2] for q in CHEEKS]
+    far, _ = to_line(free, X, Y)
+    out = side_ & ~inside(free, X, Y) & (X > 330) & (X > np.interp(Y, [350, 514], [411, 330]))
+    tint(np.where(out, smoothstep(30, 2, far), 0) * .34, (.74, .665, .63))
     # the throat is grey beige; from below, the points of white feathers reach into this shade
     turn = np.degrees(np.arctan2(x, y - 1.23))
     point = lambda wide, shift: (1 - np.abs(np.mod(turn / wide + shift, 1) - .5) * 2) ** 1.4          # 1 at a point, 0 between two of them
@@ -315,12 +308,10 @@ def paint_face(c, wet=(.40, .16, .16)):
     front = np.where(head & (Y > 505) & (y > 1.13), smoothstep(1.306, 1.296, z), 0) * smoothstep(1.13, 1.19, y)
     tint(front * smoothstep(hem - .0020, hem + .0070, z) * (.40 + .28 * smoothstep(1.27, 1.30, z)), (.74, .665, .63))
     tint(front * smoothstep(.0028, .0008, np.abs(z - hem)) * .16, (.55, .45, .41))
-    tint(np.where(side_, smoothstep(2.1, .9, far) * smoothstep(322, 345, X), 0) * (.50 + .30 * smoothstep(400, 500, X)), (.40, .31, .28))
-    for line in CHEEK_LINES:
-        tint(np.where(side_, pen(line, X, Y, 1.5), 0) * .45, (.45, .35, .32))
     # what lies behind the lips: dark red, seen only when the mouth opens
     line = mouth_line(y)
-    m = np.where(side_ & (y > 1.232) & (y < 1.375) & (x > .035), smoothstep(.0115, .0085, np.abs(z - line)), 0)
+    half = .0100 * smoothstep(1.240, 1.285, y)                                                         # it narrows to nothing towards the corner of the mouth
+    m = np.where(side_ & (y > 1.240) & (y < 1.375) & (x > .035), smoothstep(half + .0015, half - .0015, np.abs(z - line)) * smoothstep(1.243, 1.252, y), 0)
     q = np.where((y > 1.29) & (x < .10), MOUTH.dist(P), 1.0)
     m = np.maximum(m, smoothstep(.0085, .0045, q))[:, None]
     c.mask[:] = c.mask * (1 - m)
