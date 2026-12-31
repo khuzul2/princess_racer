@@ -59,6 +59,22 @@ class RiderSeatedModifier3D:
 	var tread_up_extra: float = 0.0
 	var foot_lateral_bias: float = -0.006
 	var min_knee_lateral_m: float = 0.0
+	# The sole stays on the tread whatever the heel does, and a knee that has to clear the barrel turns about the line from hip to ankle.
+	var feet_stay_on_tread: bool = false
+	var heel_scale: float = 1.0
+	# Half-seat in the gallop: how far the hips rise off the saddle and at most, their own swing, how much of the mount's heave the
+	# knees take up, how far the hips move toward the pommel, how far the trunk leans and how much further per metre of heave.
+	var gallop_lift_m: float = 0.068
+	var gallop_lift_max_m: float = 0.165
+	var gallop_swing_m: float = 0.026
+	var gallop_absorb: float = 0.85
+	var gallop_forward_m: float = 0.042
+	var gallop_lean_deg: float = 12.5
+	var gallop_fold_deg_per_m: float = 0.0
+	# Trot and jump: share of the full rise out of the saddle, shift of the hips over a fence and how far the trunk folds there.
+	var rise_scale: float = 1.0
+	var jump_forward_m: float = 0.0
+	var jump_fold_deg: float = 11.5
 
 	# V10.1 4-Joint Equestrian Kinetic Suspension (Walk 3-Point Absorption -> Trot Posting -> Gallop/Combat Two-Point Half-Seat + Heels-Down Ankle Spring!)
 	var equestrian_active: bool = false
@@ -136,7 +152,8 @@ class RiderSeatedModifier3D:
 		target_skel: Vector3,
 		pole_skel: Vector3,
 		min_mid_lat_x: float = 0.0,
-		max_reach_ratio: float = 0.992
+		max_reach_ratio: float = 0.992,
+		keep_end: bool = false
 	) -> void:
 		if root_i < 0 or mid_i < 0 or end_i < 0:
 			return
@@ -172,11 +189,21 @@ class RiderSeatedModifier3D:
 			var sgn_x: float = -1.0 if (pole_skel.x < 0.0 or p_root.x < 0.0) else 1.0
 			if absf(pole_skel.x) > 0.05:
 				sgn_x = signf(pole_skel.x)
-			var req_dx: float = clampf(sgn_x * min_mid_lat_x - p_root.x, -len1 * 0.92, len1 * 0.92)
-			var rem_yz: float = sqrt(maxf(0.0004, len1 * len1 - req_dx * req_dx))
-			var cur_yz: Vector2 = Vector2(desired_mid.y - p_root.y, desired_mid.z - p_root.z)
-			var yz_dir: Vector2 = (cur_yz / cur_yz.length()) if cur_yz.length() > 1e-4 else Vector2(-0.707, -0.707)
-			desired_mid = Vector3(p_root.x + req_dx, p_root.y + yz_dir.x * rem_yz, p_root.z + yz_dir.y * rem_yz)
+			var outward: Vector3 = Vector3(sgn_x, 0.0, 0.0) - dir_t * (dir_t.x * sgn_x)
+			if keep_end and sin_a > 0.02 and outward.length_squared() > 0.01:
+				outward = outward.normalized()
+				var centre: Vector3 = p_root + dir_t * (cos_a * len1)
+				var share: float = clampf((min_mid_lat_x - centre.x * sgn_x) / (sin_a * len1 * outward.x * sgn_x), -1.0, 1.0)
+				var onward: Vector3 = outward.cross(dir_t).normalized()
+				if onward.dot(pole_perp) < 0.0:
+					onward = -onward
+				desired_mid = centre + (outward * share + onward * sqrt(1.0 - share * share)) * (sin_a * len1)
+			else:
+				var req_dx: float = clampf(sgn_x * min_mid_lat_x - p_root.x, -len1 * 0.92, len1 * 0.92)
+				var rem_yz: float = sqrt(maxf(0.0004, len1 * len1 - req_dx * req_dx))
+				var cur_yz: Vector2 = Vector2(desired_mid.y - p_root.y, desired_mid.z - p_root.z)
+				var yz_dir: Vector2 = (cur_yz / cur_yz.length()) if cur_yz.length() > 1e-4 else Vector2(-0.707, -0.707)
+				desired_mid = Vector3(p_root.x + req_dx, p_root.y + yz_dir.x * rem_yz, p_root.z + yz_dir.y * rem_yz)
 		var cur_u_dir: Vector3 = (p_mid - p_root).normalized()
 		var des_u_dir: Vector3 = (desired_mid - p_root).normalized()
 		var dq_root: Quaternion = _from_to_quat(cur_u_dir, des_u_dir)
@@ -205,10 +232,13 @@ class RiderSeatedModifier3D:
 		return d
 
 	## Skeleton-space ankle target so the ball of the foot lands flush ON TOP of the golden stirrup tread (0-1mm contact, zero under-sole air gap, locked in posed saddle/stirrup basis across +38 deg rears & jumps).
-	func _foot_target_skel(inv_skel: Transform3D, skel_up_ws: Vector3, stirrup_ws: Vector3, skel_back_ws: Vector3, ball_off: Vector3) -> Vector3:
+	func _foot_target_skel(inv_skel: Transform3D, skel_up_ws: Vector3, stirrup_ws: Vector3, skel_back_ws: Vector3, ball_off: Vector3, heel_deg: float) -> Vector3:
 		var lat_in_ws: Vector3 = Vector3(signf(stirrup_ws.x) * foot_lateral_bias, 0.0, 0.0) if absf(stirrup_ws.x) > 0.05 else Vector3.ZERO
 		if ball_align and ball_off.length() > 0.02:
 			var up_ws: Vector3 = skel_up_ws * (minf(0.134, 0.125 * rig_scale) + tread_up_extra)
+			if feet_stay_on_tread:
+				var tread_from_ankle: Vector3 = ball_off - ball_off.normalized() * ball_forward_bias - inv_skel.basis * up_ws
+				return inv_skel * (stirrup_ws + lat_in_ws) - Basis(Vector3.RIGHT, deg_to_rad(heel_deg) * (1.0 if ball_off.z < 0.0 else -1.0)) * tread_from_ankle
 			return inv_skel * (stirrup_ws + up_ws + lat_in_ws) - ball_off + ball_off.normalized() * ball_forward_bias
 		return inv_skel * (stirrup_ws + skel_up_ws * (minf(0.131, 0.122 * rig_scale) + tread_up_extra) + lat_in_ws + skel_back_ws * (0.010 * rig_scale))
 
@@ -306,9 +336,9 @@ class RiderSeatedModifier3D:
 				var ju: float = clampf(equestrian_jump_u, 0.0, 1.0)
 				var air_bell: float = sin(clampf((ju - 0.12) / 0.74, 0.0, 1.0) * PI)
 				var land_abs: float = sin(clampf((ju - 0.80) / 0.20, 0.0, 1.0) * PI)
-				target_lift_m = (0.045 + 0.058 * air_bell - 0.024 * land_abs) * rig_scale
-				target_fwd_m = (0.032 + 0.046 * air_bell) * rig_scale
-				target_hip_lean_extra_deg = 10.0 + 11.5 * air_bell + 4.0 * land_abs
+				target_lift_m = (0.045 + 0.058 * air_bell - 0.024 * land_abs) * rise_scale * rig_scale
+				target_fwd_m = (0.032 + 0.046 * air_bell + jump_forward_m) * rig_scale
+				target_hip_lean_extra_deg = 10.0 + jump_fold_deg * air_bell + 4.0 * land_abs
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.75, -18.0, 22.0)
 				target_heel_l_deg = 15.0 + 7.0 * (air_bell * 0.6 + land_abs)
 				target_heel_r_deg = target_heel_l_deg
@@ -317,11 +347,11 @@ class RiderSeatedModifier3D:
 				# Pelvis actively absorbs full 15-25cm mount gallop heave through hips & knees while boots stay locked on stirrups!
 				var fast_w: float = 1.0 if is_fast else brace_w
 				var stride_pump: float = sin(ph - 0.35)
-				var heave_cancel: float = clampf(-equestrian_barrel_heave_m * 0.85, -0.145, 0.145)
-				var dynamic_bob: float = (0.024 if equestrian_is_flying else 0.026) * stride_pump
-				target_lift_m = clampf((0.068 + 0.014 * brace_w) * fast_w + heave_cancel + dynamic_bob * fast_w, -0.065, 0.165) * rig_scale
-				target_fwd_m = (0.042 + 0.016 * brace_w - 0.032 * cos(ph)) * fast_w * rig_scale
-				target_hip_lean_extra_deg = (12.5 if not equestrian_is_flying else 9.0) * fast_w
+				var heave_cancel: float = clampf(-equestrian_barrel_heave_m * gallop_absorb, -0.145, 0.145)
+				var dynamic_bob: float = (0.024 if equestrian_is_flying else gallop_swing_m) * stride_pump
+				target_lift_m = clampf((gallop_lift_m + 0.014 * brace_w) * fast_w + heave_cancel + dynamic_bob * fast_w, -0.065, gallop_lift_max_m) * rig_scale
+				target_fwd_m = (gallop_forward_m + 0.016 * brace_w - 0.032 * cos(ph)) * fast_w * rig_scale
+				target_hip_lean_extra_deg = (gallop_lean_deg + gallop_fold_deg_per_m * equestrian_barrel_heave_m if not equestrian_is_flying else 9.0) * fast_w
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88 - 2.2 * cos(ph - 0.25) * fast_w, -24.0, 28.0)
 				target_pelvis_roll_deg = (3.4 * sin(ph) * fast_w) + (4.5 * equestrian_combat_brace_side * brace_w)
 				# Heels-down gastrocnemius shock-absorber spring (-12.5 deg base, flexing down to -24 deg under peak compression!)
@@ -334,7 +364,7 @@ class RiderSeatedModifier3D:
 				# Active Posting / Diagonal Trot Suspension (absorbs 5-9cm trot bounce cleanly through hips & knees!)
 				var post_u: float = 0.5 - 0.5 * cos(2.0 * ph - 0.30)
 				var trot_heave_cancel: float = clampf(-equestrian_barrel_heave_m * 0.72, -0.080, 0.080)
-				target_lift_m = clampf(0.012 + 0.044 * post_u + trot_heave_cancel, -0.055, 0.115) * rig_scale
+				target_lift_m = clampf(0.012 + 0.044 * post_u + trot_heave_cancel, -0.055, 0.115) * rise_scale * rig_scale
 				target_fwd_m = (0.026 * post_u) * rig_scale
 				target_hip_lean_extra_deg = 4.5 + 5.5 * post_u
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.80, -16.0, 20.0)
@@ -362,8 +392,8 @@ class RiderSeatedModifier3D:
 		var sm_k: float = minf(1.0, dt_eq * 36.0)
 		_smooth_pelvis_lift = lerpf(_smooth_pelvis_lift, target_lift_m, sm_k) if equestrian_active else 0.0
 		_smooth_pitch_comp = lerpf(_smooth_pitch_comp, target_pitch_comp_deg, sm_k) if equestrian_active else 0.0
-		_smooth_heel_l = lerpf(_smooth_heel_l, target_heel_l_deg, sm_k) if equestrian_active else 0.0
-		_smooth_heel_r = lerpf(_smooth_heel_r, target_heel_r_deg, sm_k) if equestrian_active else 0.0
+		_smooth_heel_l = lerpf(_smooth_heel_l, target_heel_l_deg * heel_scale, sm_k) if equestrian_active else 0.0
+		_smooth_heel_r = lerpf(_smooth_heel_r, target_heel_r_deg * heel_scale, sm_k) if equestrian_active else 0.0
 		_smooth_brace_x = lerpf(_smooth_brace_x, target_brace_x, sm_k) if equestrian_active else 0.0
 
 		# Couple Hips & Spine with active Two-Point elevation + lumbar horizon decoupling so rider actively rides with her legs!
@@ -458,14 +488,14 @@ class RiderSeatedModifier3D:
 			var skel_up_ws: Vector3 = skel.global_transform.basis.y.normalized()
 			var skel_back_ws: Vector3 = skel.global_transform.basis.z.normalized()
 			if stirrup_l_node != null and is_instance_valid(stirrup_l_node) and stirrup_l_node.is_inside_tree():
-				var st_l_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_l_node.global_position, skel_back_ws, _l_ball_off) + Vector3(0.0, 0.0, stirrup_pend_z)
+				var st_l_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_l_node.global_position, skel_back_ws, _l_ball_off, _smooth_heel_l) + Vector3(0.0, 0.0, stirrup_pend_z)
 				var kp_l: Vector3 = (inv_skel * knee_pole_l_node.global_position) if (knee_pole_l_node != null and is_instance_valid(knee_pole_l_node) and knee_pole_l_node.is_inside_tree()) else (st_l_t + Vector3(-0.28, 0.25, -0.35))
-				_solve_two_bone_ik(skel, _l_uleg, _l_lleg, _l_foot, st_l_t, kp_l, min_knee_lateral_m)
+				_solve_two_bone_ik(skel, _l_uleg, _l_lleg, _l_foot, st_l_t, kp_l, min_knee_lateral_m, 0.992, feet_stay_on_tread)
 				_level_foot_to_rest(skel, _l_foot, deg_to_rad(_smooth_heel_l), _l_ball_off)
 			if stirrup_r_node != null and is_instance_valid(stirrup_r_node) and stirrup_r_node.is_inside_tree():
-				var st_r_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_r_node.global_position, skel_back_ws, _r_ball_off) + Vector3(0.0, 0.0, stirrup_pend_z)
+				var st_r_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_r_node.global_position, skel_back_ws, _r_ball_off, _smooth_heel_r) + Vector3(0.0, 0.0, stirrup_pend_z)
 				var kp_r: Vector3 = (inv_skel * knee_pole_r_node.global_position) if (knee_pole_r_node != null and is_instance_valid(knee_pole_r_node) and knee_pole_r_node.is_inside_tree()) else (st_r_t + Vector3(0.28, 0.25, -0.35))
-				_solve_two_bone_ik(skel, _r_uleg, _r_lleg, _r_foot, st_r_t, kp_r, min_knee_lateral_m)
+				_solve_two_bone_ik(skel, _r_uleg, _r_lleg, _r_foot, st_r_t, kp_r, min_knee_lateral_m, 0.992, feet_stay_on_tread)
 				_level_foot_to_rest(skel, _r_foot, deg_to_rad(_smooth_heel_r), _r_ball_off)
 			if rein_grip_l_node != null and is_instance_valid(rein_grip_l_node) and rein_grip_l_node.is_inside_tree():
 				var rg_l_t: Vector3 = inv_skel * rein_grip_l_node.global_position
@@ -4193,9 +4223,9 @@ func _update_rider_seat_offset() -> void:
 		elif mid_s == "mount_alicorn":
 			seat_y_off = 0.072
 			seat_z_off = -0.064
-		elif mid_s == "mount_pony":
-			seat_y_off = 0.098
-			seat_z_off = -0.062
+		elif mid_s == "mount_pony":  # behind the high middle of its saddle
+			seat_y_off = 0.100
+			seat_z_off = 0.066
 		elif mid_s == "mount_horse":  # in the hollow between pommel and cantle, whose lowest point lies just behind the anchor
 			seat_y_off = 0.094
 			seat_z_off = 0.010
@@ -4207,7 +4237,7 @@ func _update_rider_seat_offset() -> void:
 			seat_z_off = 0.008
 		var is_winged_mount: bool = _mount_data != null and _mount_data.has_wings
 		if _gait_mode == GaitMode.MOVE_FAST:
-			seat_y_off += 0.030
+			seat_y_off += 0.0 if mid_s in ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"] else 0.030
 		elif _gait_mode == GaitMode.SIGNATURE:
 			if is_winged_mount:
 				seat_y_off += 0.025
@@ -4307,11 +4337,24 @@ func _attach_rider_ik() -> void:
 	if mid_s in ["mount_horse", "mount_unicorn", "mount_kirin"]:  # the thigh points forward along the flap; min_knee_lateral_m sets how far out it lies
 		knee_pole_x = 0.40
 		knee_pole_z = -0.60
+	if is_ground_equine:
+		_rider_seated_mod.feet_stay_on_tread = true
+		_rider_seated_mod.heel_scale = 0.55
+		_rider_seated_mod.gallop_lift_m = 0.029
+		_rider_seated_mod.gallop_lift_max_m = 0.070
+		_rider_seated_mod.gallop_swing_m = 0.025
+		_rider_seated_mod.gallop_absorb = 0.45
+		_rider_seated_mod.gallop_forward_m = -0.020
+		_rider_seated_mod.gallop_lean_deg = 32.0
+		_rider_seated_mod.gallop_fold_deg_per_m = 90.0
+		_rider_seated_mod.rise_scale = 0.60
+		_rider_seated_mod.jump_forward_m = -0.060
+		_rider_seated_mod.jump_fold_deg = 30.0
 	var min_knee_x_species: float = 0.340
 	if mid_s == "mount_horse":
-		min_knee_x_species = 0.352
+		min_knee_x_species = 0.348
 	elif mid_s == "mount_unicorn":
-		min_knee_x_species = 0.346
+		min_knee_x_species = 0.342
 	elif mid_s == "mount_kirin":
 		min_knee_x_species = 0.322
 	elif mid_s in ["mount_pony", "mount_wyvern"]:
