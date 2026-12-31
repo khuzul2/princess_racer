@@ -153,7 +153,8 @@ MOUNTS = {
     "mount_pony": dict(sheet=7, k=0.0035, saddle=(515.9, 0.0), ground=652.0, eye=(338.0, 309.5), head=dict(scale=0.69, slim=1.13), lids="pony",
                        ear=dict(base=(369.0, 256, 20.0), tip=(358.0, 219, 23.0), width=9.0, depth=6.6, bend=1.0, face=(0.62, 0.78, 0.05)),
                        stout=dict(crest=((374, 394, 414, 434, 452, 466), (0.0, 4.0, 7.0, 8.5, 7.0, 0.0)), barrel=1.09)),
-    "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), head=dict(scale=0.845, tilt=4.0, slim=1.02), lids="kirin",
+    "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), lids="kirin",
+                        head=dict(scale=0.845, tilt=4.0, slim=1.12, muzzle=dict(rise=(0.0, 0.2, 0.8, 1.7, 2.1), wide=(1.0, 1.0, 1.02, 1.05, 1.14), chin_rise=(0.0, 0.2, 0.6, 1.2), chin_wide=(1.0, 1.03, 1.10, 1.18), bridge=(0.76, 0.90), slant=16.0)),
                         ear=dict(base=(384.5, 271.5, 22.5), tip=(406.3, 235.7, 54.5), width=9.4, depth=6.0, bend=1.0, face=(0.50, 0.86, -0.10))),
 }
 

@@ -446,19 +446,19 @@ CREAM = (  # throat, breast below the medallion and belly of the kirin, side vie
     ((400, 468), (409, 464), (417, 470), (427, 480), (437, 491), (440, 506), (396, 506), (398, 474)),
     ((474, 486), (486, 485), (500, 487), (516, 488.4), (534, 487.6), (550, 485), (562, 481.6), (574, 477.6), (584, 474), (593, 472), (602, 474), (607, 483), (604, 512), (472, 512)),
 )
-SCALES = (  # clusters of drawn scales of the kirin: centre, half size, way the scales point (degrees from straight down toward
-    # the tail), half width and length of a scale, roundness of its end, strength of the light faces and of the dark lines
-    (402.5, 312, 9.5, 21, 30, 2.7, 6.2, 2.0, 0.50, 0.55),
-    (413, 342, 10.5, 21, 34, 2.9, 6.6, 2.0, 0.62, 0.62),
-    (426, 370, 14, 13, 38, 3.2, 6.8, 2.0, 0.70, 0.66),
-    (446, 402, 23, 11, -46, 3.1, 6.6, 2.0, 0.85, 0.40),
-    (443, 452, 18, 16, 8, 4.3, 7.0, 2.0, 0.62, 0.80),
-    (612, 384, 27, 13, 58, 3.9, 8.4, 2.0, 0.74, 0.55),
-    (632, 462, 15, 15, 4, 4.3, 7.6, 2.0, 0.22, 0.90),
-    (650, 506, 10, 11, 10, 3.2, 6.0, 2.0, 0.70, 0.70),
-    (446.6, 505, 7, 15, 6, 3.1, 6.6, 1.35, 0.72, 0.70),
-    (548, 453, 17, 8, 2, 4.5, 7.2, 2.0, 0.10, 0.80),
+SCALES = (  # fields of drawn scales of the kirin, in pixels of its own sheet: the line along their middle, half width of the field,
+    # half width and length of a scale, strength of the light faces and of the dark lines
+    (((378, 291), (387, 308), (397, 325), (407, 342), (418, 357), (430, 369), (446, 377)), 12.5, 3.5, 8.2, 1.0, 0.50),
+    (((456, 384), (443, 394), (431, 404), (419, 415)), 7.5, 3.0, 6.4, 0.85, 0.45),
+    (((443, 426), (443, 447), (446, 468)), 13.0, 4.2, 8.0, 0.60, 0.95),
+    (((431, 491), (434, 507), (437, 524)), 5.5, 2.7, 6.8, 0.90, 0.70),
+    (((580, 371), (596, 378), (611, 386), (628, 396)), 10.5, 3.5, 8.6, 1.0, 0.50),
+    (((604, 448), (605, 463), (607, 479)), 12.5, 4.2, 7.8, 0.14, 1.0),
+    (((620, 500), (623, 510), (626, 520)), 8.5, 3.3, 6.4, 0.62, 0.90),
+    (((560, 443), (559, 452), (557, 461)), 14.0, 4.2, 7.2, 0.10, 0.70),
 )
+SCALED = (370, 283, 645, 531)  # the part of that sheet with scales
+
 
 def draw(kind):
     """The three views of one kind of brush work: ink lines, shade or light."""
@@ -475,34 +475,41 @@ def draw(kind):
 
 
 def scales():
-    """Clusters of rounded scales that lie over each other like tiles: their light faces and the dark lines of their ends."""
-    rng, faces, lines = np.random.default_rng(17), Canvas(*SIDE), Canvas(*SIDE)
+    """Fields of rounded scales that lie over each other like tiles: their light faces and the dark lines of their ends."""
+    rng, faces, lines = np.random.default_rng(17), Canvas(*SCALED), Canvas(*SCALED)
     y, x = (np.mgrid[0 : faces.size[1], 0 : faces.size[0]] + 0.5) / Canvas.RES
-    x, y = x + SIDE[0], y + SIDE[1]
-    for cx, cy, wide, high, turn, half, length, power, light, dark in SCALES:
-        down = np.array([math.sin(math.radians(turn)), math.cos(math.radians(turn))])
-        over = np.array([down[1], -down[0]])
-        reach, step = int(max(wide, high) / half) + 2, length * 0.86
-        for j in range(reach, -reach - 1, -1):  # from the last row back: every row lies on the one after it
-            for i in range(-reach, reach + 1):
-                m = np.array([cx, cy]) + over * (2 * i + j % 2) * half + down * j * step + rng.uniform(-0.35, 0.35, 2)
-                far = math.hypot((m[0] - cx) / wide, (m[1] - cy) / high) + rng.uniform(-0.16, 0.16)
-                share = float(smooth(1.12, 0.62, far))
+    x, y = x + SCALED[0], y + SCALED[1]
+    for path, wide, half, length, light, dark in SCALES:
+        way = spline(path)
+        along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))]
+        rows, side = int(along[-1] / (0.86 * length)), int(wide / half / 2) + 2
+        for j in range(rows + 1, -2, -1):  # from the last row back: every row lies on the one after it
+            at = along[-1] * j / rows
+            on = np.clip(at, 0.0, along[-1])
+            mid, before, after = (np.array([np.interp(on + d, along, way[:, i]) for i in (0, 1)]) for d in (0.0, -3.0, 3.0))
+            down = (after - before) / np.linalg.norm(after - before)
+            mid = mid + down * (at - on)
+            over = np.array([down[1], -down[0]])
+            for i in range(-side, side + 1):
+                off = (2 * i + j % 2) * half
+                m = mid + over * off + rng.uniform(-0.35, 0.35, 2)
+                share = float(smooth(1.10, 0.70, abs(off) / wide + rng.uniform(-0.14, 0.14)) * smooth(-0.10, 0.12, at / along[-1]) * smooth(1.10, 0.88, at / along[-1]))
                 if share < 0.05:
                     continue
+                shine = light * share * rng.uniform(0.62, 1.0)  # not all of them alike
                 r = int((half + length + 3.0) * Canvas.RES)
-                px, py = (int((q - o) * Canvas.RES) for q, o in zip(m, SIDE[:2]))
+                px, py = (int((q - o) * Canvas.RES) for q, o in zip(m, SCALED[:2]))
                 box = (slice(max(0, py - r), max(0, py + r)), slice(max(0, px - r), max(0, px + r)))
                 dx, dy = x[box] - m[0], y[box] - m[1]
                 p, q = (dx * over[0] + dy * over[1]) / (half * rng.uniform(0.95, 1.05)), (dx * down[0] + dy * down[1]) / (0.62 * length)
-                edge = np.maximum(np.abs(p) ** power + np.clip(q, 0.0, None) ** power, 1e-6) ** (1.0 / power)  # 1 on the outline
+                edge = np.maximum(np.hypot(p, np.clip(q, 0.0, None)), 1e-6)  # 1 on the outline
                 gap = (edge - 1.0) * half  # pixels outside the outline
                 inside = smooth(0.35, -0.35, gap) * smooth(-1.3, -0.3, q)  # the row above lies over it, and the first row fades out
                 below = smooth(0.0, 0.35, q)  # only the free end has a line
                 f, l = faces.a[box], lines.a[box]
-                line = below * np.exp(-(((gap + 0.1) / 0.55) ** 2)) * dark * share
+                line = below * np.exp(-(((gap + 0.1) / 0.62) ** 2)) * dark * share
                 cast = below * smooth(1.7, 0.0, gap) * (gap > 0) * 0.35 * dark * share
-                f[:] = f * (1.0 - inside) + inside * light * share * (0.45 + 0.55 * smooth(-0.9, 0.7, q)) * smooth(1.0, 0.72, edge * (q > 0))
+                f[:] = f * (1.0 - inside) + inside * shine * (0.60 + 0.40 * smooth(-0.9, 0.7, q)) * smooth(-0.15, -1.0, gap)
                 l[:] = np.maximum(l * (1.0 - inside), np.maximum(line, cast))
     return faces, lines
 
@@ -670,7 +677,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     within = np.maximum.reduce([smooth(0.06, -0.26, nrm[:, 0]) * (leg | (is_trunk & (sx > 600))), groin, cleft])
     # lips: dark line on both sides of the gap
     lip = Canvas(*SIDE)
-    lip.line(3.4, 1.0, (337.6, 340.0), (336.7, 341.6), (334.3, 346.2), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366), blur=0.5)
+    lip.line(3.4, 1.0, *(t.head.lip(*q) for q in ((337.6, 340.0), (336.7, 341.6), (334.3, 346.2), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366))), blur=0.5)
     lips = lip.at(sx, sy) * is_head
     ink = np.maximum(ink, lips)
     # skin around the eye: a soft dark rim, the fold of the lid above it and the tear line toward the nose
@@ -714,8 +721,17 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         way = b - a
         s = np.clip((pos - a) @ way / (way @ way), 0.0, 1.0)
         off = (np.linalg.norm(pos - (a + s[:, None] * way), axis=1) - ra - (rb - ra) * s) / t.k
-        rooted = np.maximum(rooted, np.stack([smooth(1.7, 0.9, off), smooth(7.0, 1.0, off)]) * is_head)
-    ink, shade = np.maximum(ink, 0.85 * rooted[0]), np.maximum(shade, 0.5 * rooted[1])
+        rooted = np.maximum(rooted, np.stack([smooth(1.3, 0.5, off), smooth(6.0, 0.8, off)]) * is_head)
+    ink, shade = np.maximum(ink, 0.85 * rooted[0]), np.maximum(shade, 0.42 * rooted[1])
+    # and where the ear grows out of it, on both sides of the line
+    foot = np.zeros((2, len(sx)))
+    ears = np.isin(region, ("ear", "ear_in"))
+    for own, other in ((ears, ("head", "trunk")), (is_head | is_trunk, ("ear", "ear_in"))):
+        near = np.flatnonzero(own & (np.linalg.norm(pos - t.head.p(*t.spec["ear"]["base"]), axis=1) < 26.0 * t.k))
+        tree = BVHTree.FromPolygons([Vector(q) for q in t.co], [f for f, p in zip(t.faces, part) if p in other])
+        off = np.array([tree.find_nearest(Vector(q))[3] for q in pos[near]]) / t.k
+        foot[:, near] = smooth(1.0, 0.3, off), smooth(5.0, 0.5, off)
+    ink, shade = np.maximum(ink, 0.6 * foot[0]), np.maximum(shade, 0.35 * foot[1])
 
     # brush strokes at the edge of the stockings: one long tongue, at the fore leg in front and at the hind leg behind, and small ones
     turn = np.arctan2(nrm[:, 0], nrm[:, 1])
@@ -728,8 +744,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     snout = (sy - 334.0) + 0.18 * (318.0 - sx)
     cut = {"mount_pony": 0.6656, "mount_horse": 0.6304, "mount_unicorn": 0.7008, "mount_kirin": 0.6832}[mount_id]  # 1 - 0.88 x default stocking height
     edge = {"mount_pony": 80.0, "mount_horse": 76.0, "mount_unicorn": 104.0, "mount_kirin": 75.0}[mount_id]
-    soft = {"mount_pony": 14.0, "mount_horse": 2.6, "mount_unicorn": 16.0, "mount_kirin": 7.0}[mount_id]
-    above = ground - edge - {"mount_horse": 1.0, "mount_kirin": 0.35}.get(mount_id, 0.0) * tufts
+    soft = {"mount_pony": 14.0, "mount_horse": 2.6, "mount_unicorn": 16.0, "mount_kirin": 13.0}[mount_id]
+    above = ground - edge - {"mount_horse": 1.0, "mount_kirin": 0.20}.get(mount_id, 0.0) * tufts
     slope = np.where(np.abs(above) < soft, above / soft * 0.034, np.sign(above) * (0.034 + (np.abs(above) - soft) * 0.0045))
     socks = np.clip(cut - slope, 0.02, 1.0) * leg
 
@@ -779,19 +795,22 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         brow.area(0.62, 1.1, (338.4, 288.4), (339.4, 283.4), (343.4, 280.0), (349.6, 278.8), (353.6, 280.0), (348.4, 281.8), (343.8, 284.8), (341.0, 289.0))
         brow.line(1.5, 0.40, (343.5, 300.4), (349.6, 300.6), (355.6, 297.6), (359.0, 293.6), blur=0.5)
         belly = np.maximum(belly, brow.at(sx, sy) * is_head * side)
-        sign, core = Canvas(*FRONT), Canvas(*FRONT)  # small golden chevron on the forehead
-        sign.area(0.75, 1.0, (-3, 298.6), (0, 298.2), (3.2, 291.8), (6.4, 284.6), (8.8, 277.6), (4.4, 278.4), (2.0, 284.6), (0, 288.2), (-3, 288.6))
-        core.area(1.0, 0.5, (-3, 296.4), (0, 296.0), (2.4, 290.8), (5.2, 284.2), (7.2, 278.8), (5.2, 279.4), (2.8, 285.4), (0, 290.2), (-3, 290.6))
-        ahead_face = is_head * ahead * (sx < 356)
-        belly = np.maximum(belly, sign.at(np.abs(w), sy) * ahead_face)
-        socks = np.maximum(socks, core.at(np.abs(w), sy) * ahead_face)
-        muzzle = 0.95 * smooth(-7.0, 9.0, snout) * is_head
+        own = t.pixel(pos)
+        sign = Canvas(*FRONT)  # golden point on the forehead, below the browband
+        sign.area(1.0, 0.7, (-3, 303.0), (4, 302.5), (7.6, 304.0), (6.4, 308.5), (4.0, 313.6), (1.8, 318.6), (0.0, 322.6), (-1.8, 318.6))
+        point = sign.at(np.abs(own[:, 2]), own[:, 1]) * is_head * ahead * (own[:, 0] < 350)
+        belly = np.maximum(belly, point)
+        socks = np.maximum(socks, (cut + 0.004) * smooth(0.3, 0.9, point))  # half cream, half gold
+        # pale muzzle: it reaches up around the nostrils and ends at the ring of the bit
+        flare = np.exp(-(np.linalg.norm(pos - centre, axis=1) / (8.5 * t.k)) ** 2)
+        muzzle = 0.95 * smooth(-3.5, 5.0, own[:, 1] - 360.0 + 8.0 * flare) * smooth(329.0, 322.0, own[:, 0]) * is_head
         lower = lower * (1.0 - smooth(-2.0, 6.0, -above))  # the golden stockings stay bright
-        faces, lines = (c.at(sx, sy) * side * (is_trunk | leg) for c in scales())
-        belly, shade = np.maximum(belly, 0.42 * faces), np.maximum(shade, np.maximum(lines, 0.40 * lower))
+        plates, ends = (c.at(own[:, 0], own[:, 1]) * smooth(0.10, 0.40, np.abs(nrm[:, 0])) * (is_trunk | leg) * (1.0 - belly) for c in scales())
+        belly, light = np.maximum(belly, 0.30 * plates), np.maximum(light, plates)
+        shade = np.maximum(shade, np.maximum(ends, 0.40 * lower))
         belly = np.maximum(belly, hollow)
         under = belly * is_trunk * smooth(476.0, 492.0, sy) * smooth(440.0, 470.0, sx)  # the belly lies in the shade of the trunk
-        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum.reduce([0.62 * hollow, 0.40 * under, 0.6 * rooted[0]]))
+        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum.reduce([0.62 * hollow, 0.40 * under, 0.5 * rooted[0]]))
 
     black = np.maximum(nostril, 0.85 * lips)  # the shader puts muzzle and belly over the dark colour
     trim = np.maximum(trim, smooth(0.0, 0.25, black))  # full where the muzzle fades, or the coat's colour would show between them

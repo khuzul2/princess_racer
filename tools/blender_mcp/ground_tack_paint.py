@@ -530,7 +530,7 @@ STYLES = {
         dyes={"stirrup": SILVER, "bit": "#aba3b0", "stud": SILVER, "crown": "plain", "throat": "plain", "cheek": "plain"}, tones=GILT),
     "mount_kirin": dict(
         scroll=SCROLL, pommel=HORNED_POMMEL, cushion="plain", **{"pommel dye": "plain"},
-        dyes={"stirrup": SILVER, "bit": "#82938b", **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
+        dyes={"stirrup": SILVER, "bit": "#c6cabf", **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
         tones=GILT),
 }
 

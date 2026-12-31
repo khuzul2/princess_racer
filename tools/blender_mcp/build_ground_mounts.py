@@ -31,7 +31,7 @@ STRANDS = {  # tones: upper locks, lower locks, outer and inner locks of the tai
     "mount_pony": dict(tones=((0.36, 0.52, 0.60), (0.30, 0.46, 0.60), (0.36, 0.52, 0.62), (0.26, 0.42, 0.56)), light=0.52, shade=0.50, line=0.90, soft=1.0, seed=51, lines=(1, 1, 2, 2)),
     "mount_horse": dict(tones=((0.20, 0.30, 0.34), (0.20, 0.30, 0.36), (0.20, 0.30, 0.36), (0.18, 0.26, 0.33)), light=0.05, glow=0.95, shade=0.42, line=0.90, seed=61),
     "mount_unicorn": dict(tones=((0.20, 0.24, 0.55), (0.20, 0.26, 0.70), (0.20, 0.24, 0.70), (0.18, 0.22, 0.62)), light=0.85, shade=0.56, line=0.90, seed=71),
-    "mount_kirin": dict(tones=((0.24, 0.42, 0.56), (0.24, 0.40, 0.60), (0.24, 0.42, 0.60), (0.20, 0.34, 0.55)), light=0.70, shade=0.78, line=0.95, seed=81, scroll=(0.76, 0.17)),
+    "mount_kirin": dict(tones=((0.24, 0.42, 0.56), (0.24, 0.40, 0.60), (0.24, 0.42, 0.60), (0.20, 0.34, 0.55)), light=0.70, shade=0.78, line=0.95, seed=81, scroll=(0.76, 0.13)),
 }
 
 
