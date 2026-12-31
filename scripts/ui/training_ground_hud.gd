@@ -82,9 +82,11 @@ var _opt_profile_btns: Array[Button] = []
 var _sl_opt_glow: HSlider = null
 var _sl_opt_haze: HSlider = null
 var _sl_opt_dof: HSlider = null
-var _sl_opt_strokes: HSlider = null
 var _sl_opt_focus: HSlider = null
 var _sl_opt_trans: HSlider = null
+var _sl_opt_strokes: HSlider = null
+var _sl_opt_strokes_from: HSlider = null
+var _sl_opt_strokes_span: HSlider = null
 
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
@@ -1673,9 +1675,11 @@ func _build_feel_lab_drawer() -> void:
 	_sl_opt_glow = _add_optical_slider(vb, "opt_glow", "Soft Glow & Halation", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_haze = _add_optical_slider(vb, "opt_haze", "Atmospheric Haze", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_dof = _add_optical_slider(vb, "opt_dof", "Distant Lens Blur", 0.0, 200.0, 2.0, 100.0, "%")
-	_sl_opt_strokes = _add_optical_slider(vb, "opt_strokes", "Distant Paint Strokes", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_focus = _add_optical_slider(vb, "opt_focus", "Lens Focus Distance", 12.0, 160.0, 1.0, 24.0, "m")
 	_sl_opt_trans = _add_optical_slider(vb, "opt_trans", "Blur Transition Span", 80.0, 320.0, 5.0, 165.0, "m")
+	_sl_opt_strokes = _add_optical_slider(vb, "opt_strokes", "Distant Paint Strokes", 0.0, 200.0, 2.0, 100.0, "%")
+	_sl_opt_strokes_from = _add_optical_slider(vb, "opt_strokes_from", "Paint Strokes Distance", 12.0, 160.0, 1.0, 24.0, "m")
+	_sl_opt_strokes_span = _add_optical_slider(vb, "opt_strokes_span", "Paint Strokes Span", 40.0, 320.0, 5.0, 165.0, "m")
 
 	# Wire complete vertical & horizontal focus_neighbor_* chain across the entire Feel & Stage Lab drawer
 	var assist_order: Array[Button] = [
@@ -1710,9 +1714,11 @@ func _build_feel_lab_drawer() -> void:
 		[_sl_opt_glow],
 		[_sl_opt_haze],
 		[_sl_opt_dof],
-		[_sl_opt_strokes],
 		[_sl_opt_focus],
 		[_sl_opt_trans],
+		[_sl_opt_strokes],
+		[_sl_opt_strokes_from],
+		[_sl_opt_strokes_span],
 	]
 	_wire_2d_focus_rows(drawer_rows)
 
@@ -1786,6 +1792,8 @@ func _on_optical_slider_changed(key: String, val: float, unit_s: String) -> void
 		"opt_haze": gm.call("set_atmospheric_haze_strength", clampf(val / 100.0, 0.0, 2.0))
 		"opt_dof": gm.call("set_dof_blur_strength", clampf(val / 100.0, 0.0, 2.0))
 		"opt_strokes": gm.call("set_paint_strokes_strength", clampf(val / 100.0, 0.0, 2.0))
+		"opt_strokes_from": gm.call("set_paint_strokes_from_m", val)
+		"opt_strokes_span": gm.call("set_paint_strokes_span_m", val)
 		"opt_focus": gm.call("set_dof_focus_distance_m", clampf(val, 12.0, 160.0))
 		"opt_trans": gm.call("set_dof_transition_span_m", clampf(val, 80.0, 320.0))
 
@@ -1894,18 +1902,24 @@ func _sync_assists_and_graphics_buttons() -> void:
 		var hz_p: float = roundf(float(gm.get("atmospheric_haze_strength")) * 100.0)
 		var db_p: float = roundf(float(gm.get("dof_blur_strength")) * 100.0)
 		var ps_p: float = roundf(float(gm.get("paint_strokes_strength")) * 100.0)
+		var pf_v: float = roundf(float(gm.get("paint_strokes_from_m")))
+		var pt_v: float = roundf(float(gm.get("paint_strokes_span_m")))
 		var df_v: float = roundf(float(gm.get("dof_focus_distance_m")))
 		var dt_v: float = roundf(float(gm.get("dof_transition_span_m")))
 		if _sl_opt_glow != null: _sl_opt_glow.set_value_no_signal(sg_p)
 		if _sl_opt_haze != null: _sl_opt_haze.set_value_no_signal(hz_p)
 		if _sl_opt_dof != null: _sl_opt_dof.set_value_no_signal(db_p)
 		if _sl_opt_strokes != null: _sl_opt_strokes.set_value_no_signal(ps_p)
+		if _sl_opt_strokes_from != null: _sl_opt_strokes_from.set_value_no_signal(pf_v)
+		if _sl_opt_strokes_span != null: _sl_opt_strokes_span.set_value_no_signal(pt_v)
 		if _sl_opt_focus != null: _sl_opt_focus.set_value_no_signal(df_v)
 		if _sl_opt_trans != null: _sl_opt_trans.set_value_no_signal(dt_v)
 		if _val_labels.has("opt_glow"): (_val_labels["opt_glow"] as Label).text = ("Off" if sg_p <= 0.5 else "%d%%" % int(sg_p))
 		if _val_labels.has("opt_haze"): (_val_labels["opt_haze"] as Label).text = ("Off" if hz_p <= 0.5 else "%d%%" % int(hz_p))
 		if _val_labels.has("opt_dof"): (_val_labels["opt_dof"] as Label).text = ("Off" if db_p <= 0.5 else "%d%%" % int(db_p))
 		if _val_labels.has("opt_strokes"): (_val_labels["opt_strokes"] as Label).text = ("Off" if ps_p <= 0.5 else "%d%%" % int(ps_p))
+		if _val_labels.has("opt_strokes_from"): (_val_labels["opt_strokes_from"] as Label).text = "%d m" % int(pf_v)
+		if _val_labels.has("opt_strokes_span"): (_val_labels["opt_strokes_span"] as Label).text = "%d m" % int(pt_v)
 		if _val_labels.has("opt_focus"): (_val_labels["opt_focus"] as Label).text = "%d m" % int(df_v)
 		if _val_labels.has("opt_trans"): (_val_labels["opt_trans"] as Label).text = "%d m" % int(dt_v)
 		_suppress_slider_cb = false

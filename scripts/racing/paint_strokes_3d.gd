@@ -7,7 +7,7 @@ extends MeshInstance3D
 const DAB_PX: float = 8.0 # radius of the largest dabs in a picture that is 900 pixels high
 
 var _mat: ShaderMaterial = ShaderMaterial.new()
-var _set: Vector3 = Vector3.ZERO # what the shader has now: dab, blur_from, blur_over
+var _set: Vector3 = Vector3.ZERO # what the shader has now
 
 
 func _init() -> void:
@@ -23,12 +23,12 @@ func _init() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## The dabs grow over the same distance as the blur of the lens. strength: 0 off, 1 normal
-func follow(lens: CameraAttributesPractical, strength: float) -> void:
-	visible = strength > 0.01
-	var now: Vector3 = Vector3(DAB_PX * strength, lens.dof_blur_far_distance, lens.dof_blur_far_transition)
-	if visible and not now.is_equal_approx(_set):
-		_set = now
-		_mat.set_shader_parameter("dab", now.x)
-		_mat.set_shader_parameter("blur_from", now.y)
-		_mat.set_shader_parameter("blur_over", now.z)
+## look: from GraphicsManager.get_paint_strokes(). x: 0 off, 1 normal; y: where the dabs begin; z: how much farther on they
+## are largest
+func apply(look: Vector3) -> void:
+	visible = look.x > 0.01
+	if visible and not look.is_equal_approx(_set):
+		_set = look
+		_mat.set_shader_parameter("dab", DAB_PX * look.x)
+		_mat.set_shader_parameter("from_m", look.y)
+		_mat.set_shader_parameter("over_m", look.z)

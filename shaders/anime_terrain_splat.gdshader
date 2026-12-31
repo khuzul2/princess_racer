@@ -142,7 +142,10 @@ void fragment() {
 
 	float wet = clamp(v_splat.a, 0.0, 1.0) * 0.5;
 	pic_sun = (meadow * b.x + dirt * b.y + stone * b.z + cliff * b.w) * mix(vec3(1.0), vec3(0.62, 0.70, 0.72), wet);
-	pic_shade = meadow * MEADOW_SHADE * b.x + dirt * DIRT_SHADE * b.y + stone * STONE_SHADE * b.z + cliff * CLIFF_SHADE * b.w;
+	// on a hillside that lies in the shade only the light of the sky shows the strokes
+	float hillside = 1.0 - smoothstep(0.80, 0.93, v_world_nrm.y);
+	vec3 meadow_shade = MEADOW_SHADE * (1.0 + hillside * ((strokes.x - 0.5) * 0.55 + (strokes.y - 0.5) * 1.10));
+	pic_shade = meadow * meadow_shade * b.x + dirt * DIRT_SHADE * b.y + stone * STONE_SHADE * b.z + cliff * CLIFF_SHADE * b.w;
 	pic_shade *= mix(vec3(1.0), vec3(0.70, 0.78, 0.84), wet);
 	float clouds = cloud_shade(xz, strokes);
 	// Near the camera the shadows of the trees come from their models. Farther away, where the light tree models

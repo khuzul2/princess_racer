@@ -157,6 +157,8 @@ var dof_blur_strength: float = 1.00
 var dof_focus_distance_m: float = 24.0
 var dof_transition_span_m: float = 165.0
 var paint_strokes_strength: float = 1.00 # dabs of paint on distant things, see PaintStrokes3D
+var paint_strokes_from_m: float = 24.0
+var paint_strokes_span_m: float = 165.0
 
 # World & Stage Rendering Settings (Locked Gate Defaults: Clouds ON, Trees in Valley and Hills, Stage Option B1)
 var volumetric_clouds_enabled: bool = true
@@ -444,6 +446,8 @@ func _populate_subsettings_from_preset(preset: QualityPreset) -> void:
 			dof_focus_distance_m = 45.0
 			dof_transition_span_m = 200.0
 			paint_strokes_strength = 0.0
+			paint_strokes_from_m = 45.0
+			paint_strokes_span_m = 200.0
 		QualityPreset.MEDIUM:
 			aa_mode = AntiAliasingMode.MSAA_2X
 			render_scale_3d = 1.00
@@ -482,6 +486,8 @@ func _populate_optical_profile_values(profile: OpticalProfile) -> void:
 			dof_focus_distance_m = 45.0
 			dof_transition_span_m = 200.0
 			paint_strokes_strength = 0.60
+			paint_strokes_from_m = 45.0
+			paint_strokes_span_m = 200.0
 		OpticalProfile.NIKKI_DREAM:
 			soft_glow_strength = 1.00
 			atmospheric_haze_strength = 1.00
@@ -489,6 +495,8 @@ func _populate_optical_profile_values(profile: OpticalProfile) -> void:
 			dof_focus_distance_m = 24.0
 			dof_transition_span_m = 165.0
 			paint_strokes_strength = 1.00
+			paint_strokes_from_m = 24.0
+			paint_strokes_span_m = 165.0
 		OpticalProfile.SHINKAI_CINEMA:
 			soft_glow_strength = 1.40
 			atmospheric_haze_strength = 1.40
@@ -496,6 +504,8 @@ func _populate_optical_profile_values(profile: OpticalProfile) -> void:
 			dof_focus_distance_m = 18.0
 			dof_transition_span_m = 145.0
 			paint_strokes_strength = 1.30
+			paint_strokes_from_m = 18.0
+			paint_strokes_span_m = 145.0
 		OpticalProfile.CUSTOM:
 			pass
 
@@ -686,6 +696,22 @@ func set_dof_transition_span_m(span_m: float, save_now: bool = true) -> void:
 
 func set_paint_strokes_strength(val: float, save_now: bool = true) -> void:
 	paint_strokes_strength = clampf(val, 0.0, 2.0)
+	optical_profile = OpticalProfile.CUSTOM
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_paint_strokes_from_m(dist_m: float, save_now: bool = true) -> void:
+	paint_strokes_from_m = clampf(dist_m, 12.0, 160.0)
+	optical_profile = OpticalProfile.CUSTOM
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
+func set_paint_strokes_span_m(span_m: float, save_now: bool = true) -> void:
+	paint_strokes_span_m = clampf(span_m, 40.0, 320.0)
 	optical_profile = OpticalProfile.CUSTOM
 	if save_now and not _is_cli_automated:
 		save_settings()
@@ -1032,10 +1058,23 @@ func apply_dof_to_camera_attributes(
 	attrs.dof_blur_near_enabled = false
 	var eff_dof: float = clampf(dof_blur_strength, 0.0, 2.0)
 	attrs.dof_blur_far_enabled = eff_dof > 0.01
-	var speed_lookahead: float = speed_mps * (0.68 if is_flying else 0.42) + (16.0 if is_flying else 0.0)
-	attrs.dof_blur_far_distance = maxf(min_safe_focus_m, dof_focus_distance_m + speed_lookahead)
+	attrs.dof_blur_far_distance = maxf(min_safe_focus_m, dof_focus_distance_m + _get_far_look_shift_m(speed_mps, is_flying))
 	attrs.dof_blur_far_transition = maxf(80.0, dof_transition_span_m + (45.0 if is_flying else 0.0))
 	attrs.dof_blur_amount = 0.023 * eff_dof * (0.86 if is_flying else 1.0)
+
+
+## The paint strokes now: x how strong, y from which distance on (m), z over how many metres they grow. At speed and in
+## flight they begin farther off, just as the blur of the lens does.
+func get_paint_strokes(speed_mps: float = 0.0, is_flying: bool = false) -> Vector3:
+	return Vector3(
+		paint_strokes_strength,
+		paint_strokes_from_m + _get_far_look_shift_m(speed_mps, is_flying),
+		paint_strokes_span_m + (45.0 if is_flying else 0.0)
+	)
+
+
+static func _get_far_look_shift_m(speed_mps: float, is_flying: bool) -> float:
+	return speed_mps * (0.68 if is_flying else 0.42) + (16.0 if is_flying else 0.0)
 
 
 # =============================================================================
@@ -1075,6 +1114,8 @@ func save_settings(path: String = SETTINGS_CFG_PATH) -> Error:
 	cfg.set_value("optics", "dof_focus_distance_m", dof_focus_distance_m)
 	cfg.set_value("optics", "dof_transition_span_m", dof_transition_span_m)
 	cfg.set_value("optics", "paint_strokes_strength", paint_strokes_strength)
+	cfg.set_value("optics", "paint_strokes_from_m", paint_strokes_from_m)
+	cfg.set_value("optics", "paint_strokes_span_m", paint_strokes_span_m)
 
 	cfg.set_value("world_rendering", "volumetric_clouds_enabled", volumetric_clouds_enabled)
 	cfg.set_value("world_rendering", "distant_forest_mode", int(distant_forest_mode))
@@ -1119,9 +1160,11 @@ func load_settings(path: String = SETTINGS_CFG_PATH, apply_os_window: bool = tru
 	dof_blur_strength = clampf(float(cfg.get_value("optics", "dof_blur_strength", 1.00)), 0.0, 2.0)
 	dof_focus_distance_m = clampf(float(cfg.get_value("optics", "dof_focus_distance_m", 24.0)), 12.0, 160.0)
 	dof_transition_span_m = clampf(float(cfg.get_value("optics", "dof_transition_span_m", 165.0)), 80.0, 320.0)
-	# files from before the paint strokes: as strong as their profile has them, and none where the blur is off
+	# files from before the paint strokes: as strong as their profile has them, none where the blur is off, and as far as it
 	var strokes: float = [0.60, 1.00, 1.30, 1.00][optical_profile] if dof_blur_strength > 0.01 else 0.0
 	paint_strokes_strength = clampf(float(cfg.get_value("optics", "paint_strokes_strength", strokes)), 0.0, 2.0)
+	paint_strokes_from_m = clampf(float(cfg.get_value("optics", "paint_strokes_from_m", dof_focus_distance_m)), 12.0, 160.0)
+	paint_strokes_span_m = clampf(float(cfg.get_value("optics", "paint_strokes_span_m", dof_transition_span_m)), 40.0, 320.0)
 
 	volumetric_clouds_enabled = bool(cfg.get_value("world_rendering", "volumetric_clouds_enabled", true))
 	distant_forest_mode = clampi(int(cfg.get_value("world_rendering", "distant_forest_mode", int(DistantForestMode.VALLEY_AND_HILLS))), 0, 2) as DistantForestMode

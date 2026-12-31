@@ -1292,6 +1292,7 @@ func _apply_canonical_materials() -> void:
 				if brow_stencil_shader != null and brow_styles_tex != null:
 					var sbm: ShaderMaterial = ShaderMaterial.new()
 					sbm.shader = brow_stencil_shader
+					sbm.render_priority = -2 # before the landscape's plants with soft edges, which may stand in front of her
 					sbm.set_shader_parameter("use_brow_mask", true)
 					sbm.set_shader_parameter("brow_styles_tex", brow_styles_tex)
 					sbm.set_shader_parameter("brow_style", 0)

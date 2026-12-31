@@ -1,15 +1,15 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, shadows_disabled, ambient_light_disabled, fog_disabled;
 
-// Lays distant things down again in dabs of paint, as a painter does with a background. The dabs grow with the same
-// curve as the lens blur: none on what is near, the largest at the end of the blur. (Anisotropic Kuwahara filter.)
+// Lays distant things down again in dabs of paint, as a painter does with a background. The dabs grow with the distance
+// as the blur of the lens does: none on what is near, the largest far away. (Anisotropic Kuwahara filter.)
 // It is drawn right after the solid world and the sky, so sparks, trails and signs stay as sharp as they are. The sky is
 // a painting already and stays as it is.
 
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
-uniform float blur_from = 24.0; // the lens blur starts here (m)
-uniform float blur_over = 165.0; // and grows over this distance (m)
+uniform float from_m = 24.0; // the dabs begin at this distance
+uniform float over_m = 165.0; // and are largest so much farther on
 uniform float dab = 8.0; // radius of the largest dabs, in pixels of a picture that is 900 pixels high
 
 const float HARDNESS = 8000.0;
@@ -43,8 +43,8 @@ void fragment() {
 	vec2 lens = vec2(INV_PROJECTION_MATRIX[2][3], INV_PROJECTION_MATRIX[3][3]);
 	vec2 px = 1.0 / VIEWPORT_SIZE;
 	float dist = 1.0 / max(lens.x * raw + lens.y, 1e-6); // metres
-	float amount = smoothstep(blur_from, blur_from + blur_over, dist);
-	float beyond = smoothstep(blur_from + blur_over, 2.4 * (blur_from + blur_over), dist); // mountains a little bolder
+	float amount = smoothstep(from_m, from_m + over_m, dist);
+	float beyond = smoothstep(from_m + over_m, 2.4 * (from_m + over_m), dist); // mountains a little bolder
 	float radius = dab * amount * (1.0 + 0.35 * beyond) * VIEWPORT_SIZE.y / 900.0;
 	if (radius < 0.75) {
 		discard;
@@ -76,6 +76,7 @@ void fragment() {
 	float lod = max(log2(radius) - 1.7, 0.0);
 	vec4 paint_at[16];
 	float bright_at[16];
+	float all_solid = 1.0;
 	for (int i = 0; i < 16; i++) {
 		float turn = float(i) * PI / 8.0; // even places on the inner ring, odd ones between them on the outer ring
 		float r = (i & 1) == 0 ? 0.48 : 0.92;
@@ -85,14 +86,18 @@ void fragment() {
 		vec3 c = to_paint(s.rgb);
 		paint_at[i] = vec4(c, 1.0) * solid;
 		bright_at[i] = dot(c, c) * solid;
+		all_solid *= solid;
 	}
 	vec3 own = to_paint(here.rgb);
-	vec4 near = textureLod(screen_tex, SCREEN_UV, lod);
-	vec3 middle = near.a < 0.95 ? own : to_paint(near.rgb);
+	// next to something in front the coarser picture holds some of its colour too
+	vec3 middle = all_solid > 0.5 ? to_paint(textureLod(screen_tex, SCREEN_UV, lod).rgb) : own;
 	vec4 mixed = vec4(0.0);
 	for (int k = 0; k < 16; k += 2) {
 		vec4 sum = vec4(middle, 1.0) * MIDDLE + paint_at[k] + (paint_at[(k + 1) & 15] + paint_at[(k + 15) & 15]) * OUTER
 			+ (paint_at[(k + 2) & 15] + paint_at[(k + 14) & 15]) * BESIDE;
+		if (sum.w < 1.0) {
+			continue; // nearly all of this wedge lies on something in front
+		}
 		float square = dot(middle, middle) * MIDDLE + bright_at[k] + (bright_at[(k + 1) & 15] + bright_at[(k + 15) & 15]) * OUTER
 			+ (bright_at[(k + 2) & 15] + bright_at[(k + 14) & 15]) * BESIDE;
 		vec3 mean = sum.rgb / sum.w;

@@ -945,7 +945,7 @@ func _count_blocked(land: PaintedLandscape, space: PhysicsDirectSpaceState3D, cr
 ## What a rider would bump into in any lane of the road, apart from the things that belong there. In the courtyard, where
 ## the road runs between stalls and benches, only trees count.
 func _in_the_way(pg: RoyalProvingGrounds, space: PhysicsDirectSpaceState3D) -> PackedStringArray:
-	const TREES: Array[String] = ["TreeSpot", "SakuraSpot", "ForestJolt", "HillJolt"]
+	const TREES: Array[String] = ["TreeSpot", "SakuraSpot", "ForestJolt", "HillJolt", "BroadleafOakTree", "SakuraCanopyTree"]
 	const BELONGS: Array[String] = ["SplineRoad", "Terrain", "stone_arch_bridge", "JumpRamp", "triumphal_arch", "Dummy"]
 	var track: TrackSplineRibbon3D = pg.spline_track
 	var rider: CapsuleShape3D = CapsuleShape3D.new()
@@ -966,7 +966,8 @@ func _in_the_way(pg: RoyalProvingGrounds, space: PhysicsDirectSpaceState3D) -> P
 				var is_named: Callable = func(part: String) -> bool: return path.contains(part)
 				if not TREES.any(is_named) and (Vector2(here.x, here.z).length() < 30.0 or BELONGS.any(is_named)):
 					continue
-				var name: String = "%s at sample %d" % [path.get_slice("/", path.get_slice_count("/") - 2), i]
+				var parts: PackedStringArray = path.split("/")
+				var name: String = "%s at sample %d" % [parts[-2] if parts[-1] == "PropJoltStaticBody3D" else parts[-1], i]
 				if not found.has(name):
 					found.append(name)
 	return found

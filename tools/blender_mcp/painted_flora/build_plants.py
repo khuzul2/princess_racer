@@ -262,7 +262,7 @@ def bough_paths(clumps, trunk, radii, chosen, twigs):
         d = np.linalg.norm(end - trunk[k])
         points = parts.curve(trunk[k], end, 5, -0.09 * d, 0.06)
         ra = min(radii[k] * 0.60, 0.045 + 0.070 * d)
-        paths.append((list(points), [radii[k], ra, ra * 0.74, ra * 0.44, ra * 0.10]))
+        paths.append((list(points), [radii[k] * 0.88, ra * 0.94, ra * 0.62, ra * 0.34, ra * 0.10]))
         if not twigs or d <= 1.6 or r.mean() <= 0.7:
             continue
         for side in (-1, 1):
@@ -277,7 +277,7 @@ def bough_paths(clumps, trunk, radii, chosen, twigs):
             if not near.holds(tip, 0.80) or not 0.5 < np.linalg.norm(tip - start) < 3.2:
                 continue
             middle = (start + tip) / 2 - UP * 0.06 * d
-            thick = ra * (0.74 if side < 0 else 0.44)
+            thick = ra * (0.58 if side < 0 else 0.34)
             paths.append(([start, middle, tip], [thick, ra * 0.26, ra * 0.07]))
     return paths
 

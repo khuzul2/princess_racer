@@ -83,7 +83,7 @@ def y_up(v):
     return np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1).astype(np.float32)
 
 
-def save_glb(path, name, meshes):
+def save_glb(path, name, meshes, material="PaintedFlora"):
     """Writes all meshes as one surface and returns the number of triangles."""
     welded = [weld(*m.arrays()) for m in meshes]
     start = np.cumsum([0] + [len(w[0]) for w in welded])
@@ -114,12 +114,13 @@ def save_glb(path, name, meshes):
         NORMAL=put(y_up(n), FLOAT, "VEC3", VERTICES),
         TEXCOORD_0=put(uv.astype(np.float32), FLOAT, "VEC2", VERTICES),
         TEXCOORD_1=put(k.astype(np.float32), FLOAT, "VEC2", VERTICES),
-        TEXCOORD_2=put(w[:, :2].copy(), FLOAT, "VEC2", VERTICES),
-        TEXCOORD_3=put(w[:, 2:].copy(), FLOAT, "VEC2", VERTICES),
         COLOR_0=put(
             (c * 65535).round().astype(np.uint16), USHORT, "VEC4", VERTICES, False, True
         ),
     )
+    if w.any():  # buildings have no leaves to turn
+        attributes["TEXCOORD_2"] = put(w[:, :2].copy(), FLOAT, "VEC2", VERTICES)
+        attributes["TEXCOORD_3"] = put(w[:, 2:].copy(), FLOAT, "VEC2", VERTICES)
     indices = put(f.astype(np.uint32).ravel(), UINT, "SCALAR", INDICES)
     surface = dict(attributes=attributes, indices=indices, material=0)
     document = dict(
@@ -128,7 +129,7 @@ def save_glb(path, name, meshes):
         scenes=[dict(nodes=[0])],
         nodes=[dict(mesh=0, name=name)],
         meshes=[dict(name=name, primitives=[surface])],
-        materials=[dict(name="PaintedFlora", doubleSided=True)],
+        materials=[dict(name=material, doubleSided=True)],
         accessors=accessors,
         bufferViews=views,
         buffers=[dict(byteLength=sum(map(len, buffers)))],

@@ -57,6 +57,10 @@ var _dof_trans_slider: HSlider = null
 var _dof_trans_val_lbl: Label = null
 var _paint_strokes_slider: HSlider = null
 var _paint_strokes_val_lbl: Label = null
+var _strokes_from_slider: HSlider = null
+var _strokes_from_val_lbl: Label = null
+var _strokes_span_slider: HSlider = null
+var _strokes_span_val_lbl: Label = null
 
 # World & Stage Rendering Controls (Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
 var _clouds_btns: Array[Button] = []
@@ -525,6 +529,14 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 	var ps_sl: Dictionary = _make_labeled_slider(col, "Distant Paint Strokes", 0.0, 200.0, 2.0, _on_paint_strokes_changed)
 	_paint_strokes_slider = ps_sl["slider"] as HSlider
 	_paint_strokes_val_lbl = ps_sl["value_label"] as Label
+
+	var pf_sl: Dictionary = _make_labeled_slider(col, "Paint Strokes Distance", 12.0, 160.0, 1.0, _on_strokes_from_changed)
+	_strokes_from_slider = pf_sl["slider"] as HSlider
+	_strokes_from_val_lbl = pf_sl["value_label"] as Label
+
+	var pt_sl: Dictionary = _make_labeled_slider(col, "Paint Strokes Span", 40.0, 320.0, 5.0, _on_strokes_span_changed)
+	_strokes_span_slider = pt_sl["slider"] as HSlider
+	_strokes_span_val_lbl = pt_sl["value_label"] as Label
 
 	col.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
@@ -1138,7 +1150,10 @@ func sync_from_managers() -> void:
 		var df_m: float = roundf(float(gm.get("dof_focus_distance_m")))
 		var dt_m: float = roundf(float(gm.get("dof_transition_span_m")))
 		var ps_pct: float = roundf(float(gm.get("paint_strokes_strength")) * 100.0)
-		var far_look: bool = db_pct > 0.5 or ps_pct > 0.5 # blur and paint strokes begin at the same distance
+		var pf_m: float = roundf(float(gm.get("paint_strokes_from_m")))
+		var pt_m: float = roundf(float(gm.get("paint_strokes_span_m")))
+		var has_blur: bool = db_pct > 0.5
+		var has_strokes: bool = ps_pct > 0.5
 		if _soft_glow_slider != null:
 			_soft_glow_slider.set_value_no_signal(sg_pct)
 		if _soft_glow_val_lbl != null:
@@ -1153,20 +1168,32 @@ func sync_from_managers() -> void:
 			_dof_blur_val_lbl.text = ("Off" if db_pct <= 0.5 else "%d%%" % int(db_pct))
 		if _dof_focus_slider != null:
 			_dof_focus_slider.set_value_no_signal(df_m)
-			_dof_focus_slider.editable = far_look
-			_dof_focus_slider.modulate = Color(1, 1, 1, 1.0 if far_look else 0.42)
+			_dof_focus_slider.editable = has_blur
+			_dof_focus_slider.modulate = Color(1, 1, 1, 1.0 if has_blur else 0.42)
 		if _dof_focus_val_lbl != null:
 			_dof_focus_val_lbl.text = "%d m" % int(df_m)
 		if _dof_trans_slider != null:
 			_dof_trans_slider.set_value_no_signal(dt_m)
-			_dof_trans_slider.editable = far_look
-			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if far_look else 0.42)
+			_dof_trans_slider.editable = has_blur
+			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if has_blur else 0.42)
 		if _dof_trans_val_lbl != null:
 			_dof_trans_val_lbl.text = "%d m" % int(dt_m)
 		if _paint_strokes_slider != null:
 			_paint_strokes_slider.set_value_no_signal(ps_pct)
 		if _paint_strokes_val_lbl != null:
 			_paint_strokes_val_lbl.text = ("Off" if ps_pct <= 0.5 else "%d%%" % int(ps_pct))
+		if _strokes_from_slider != null:
+			_strokes_from_slider.set_value_no_signal(pf_m)
+			_strokes_from_slider.editable = has_strokes
+			_strokes_from_slider.modulate = Color(1, 1, 1, 1.0 if has_strokes else 0.42)
+		if _strokes_from_val_lbl != null:
+			_strokes_from_val_lbl.text = "%d m" % int(pf_m)
+		if _strokes_span_slider != null:
+			_strokes_span_slider.set_value_no_signal(pt_m)
+			_strokes_span_slider.editable = has_strokes
+			_strokes_span_slider.modulate = Color(1, 1, 1, 1.0 if has_strokes else 0.42)
+		if _strokes_span_val_lbl != null:
+			_strokes_span_val_lbl.text = "%d m" % int(pt_m)
 
 		var clouds_on: bool = bool(gm.get("volumetric_clouds_enabled"))
 		for ci_s: int in range(_clouds_btns.size()):
@@ -1556,6 +1583,22 @@ func _on_paint_strokes_changed(val_pct: float) -> void:
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_method("set_paint_strokes_strength"):
 		gm.call("set_paint_strokes_strength", clampf(val_pct / 100.0, 0.0, 2.0))
+
+
+func _on_strokes_from_changed(val_m: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_paint_strokes_from_m"):
+		gm.call("set_paint_strokes_from_m", val_m)
+
+
+func _on_strokes_span_changed(val_m: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_paint_strokes_span_m"):
+		gm.call("set_paint_strokes_span_m", val_m)
 
 
 func _on_select_volumetric_clouds(enabled: bool) -> void:

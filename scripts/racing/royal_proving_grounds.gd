@@ -24,6 +24,7 @@ const TERRAIN_GRID_N: int = 208
 const EYRIE_CENTER_XZ: Vector2 = Vector2(64.0, -58.0)
 const EYRIE_HEIGHT_M: float = 22.0
 const WATER_SURFACE_Y: float = -1.48
+const CASTLE_FLAG: Vector3 = Vector3(0.9, 43.75, -7.4) # on the pole of the castle model's great tower
 
 const GROUND_MOUNT_IDS: Array[StringName] = [
 	&"mount_pony",
@@ -548,6 +549,13 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	var brook_carve: float = (1.0 - smoothstep(3.4 + plunge_pool_widen - bridge_abut_pinch * 0.35, 9.6 + plunge_pool_widen - bridge_abut_pinch, d_brook_eff)) * brook_gate
 	h = lerpf(h, -2.72, brook_carve)
 
+	# Between the bridge and the cascade the meadow lies lower than the water in places: a low bank holds the brook there.
+	var bank_y: float = WATER_SURFACE_Y + 0.30
+	if h < bank_y and d_brook < 24.0:
+		var bank: float = smoothstep(6.5, 9.6, d_brook_eff) * (1.0 - smoothstep(14.5, 24.0, d_brook)) \
+			* smoothstep(-50.0, -40.0, x) * (1.0 - smoothstep(34.0, 40.0, x))
+		h = lerpf(h, bank_y, bank)
+
 	return h
 
 
@@ -860,8 +868,9 @@ func sync_optical_settings_from_graphics_manager() -> void:
 		if gm.has_method("apply_haze_to_environment"):
 			gm.call("apply_haze_to_environment", world_env.environment, fog_tint, is_twilight)
 	if camera_rig != null and camera_rig._cam_attrs != null and gm != null and gm.has_method("apply_dof_to_camera_attributes"):
-		gm.call("apply_dof_to_camera_attributes", camera_rig._cam_attrs, 0.0, camera_rig.camera_mode == RacerChaseCamera3D.CameraMode.AERIAL_FLIGHT, 10.0)
-		camera_rig._paint_strokes.follow(camera_rig._cam_attrs, float(gm.get("paint_strokes_strength")))
+		var in_flight: bool = camera_rig.camera_mode == RacerChaseCamera3D.CameraMode.AERIAL_FLIGHT
+		gm.call("apply_dof_to_camera_attributes", camera_rig._cam_attrs, 0.0, in_flight, 10.0)
+		camera_rig._paint_strokes.apply(gm.call("get_paint_strokes", 0.0, in_flight))
 	if gaussian_clouds != null and is_instance_valid(gaussian_clouds) and gm != null:
 		gaussian_clouds.sync_quality_preset(int(gm.get("current_preset")))
 		var gm_clouds: bool = bool(gm.get("volumetric_clouds_enabled"))
@@ -894,8 +903,9 @@ func _apply_plant_settings() -> void:
 func _build_stylized_gaussian_clouds() -> void:
 	gaussian_clouds = StylizedGaussianCloudField3D.new()
 	gaussian_clouds.name = "StylizedGaussianClouds"
-	add_child(gaussian_clouds)
-	gaussian_clouds.build_proving_grounds_hybrid_ac()
+	if spline_track != null:
+		gaussian_clouds.to_road_m = func(at: Vector3) -> float: return float(spline_track.project_world_point(at).get("lateral_dist_m", INF))
+	add_child(gaussian_clouds) # which builds it
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null:
 		gaussian_clouds.sync_quality_preset(int(gm.get("current_preset")))
@@ -1618,7 +1628,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 
 	# 3D Sculpted Hilltop Fairy-Tale Royal Castle Citadels (with Ghibli Aerial-Perspective Mist!) & Storybook Countryside Windmills!
 	# 1) North Royal Castle Citadel framed cleanly INSIDE the Climbing-Rose Triumphal Start Arch opening (0 pediment or tree collision!)
-	var castle_n_y: float = sample_terrain_height(-7.2, -196.0) - 0.5
+	var castle_n_y: float = sample_terrain_height(-7.2, -196.0) - 2.0 # its gate, on the slope to the valley, stands on the ground
 	var castle_n: Node3D = TrackKitBuilder.instantiate_glb_prop(
 		_kit_container, TrackKitBuilder.KIT_ROYAL_CASTLE_GLB,
 		Vector3(-7.2, castle_n_y, -196.0), Vector3(0.0, 12.0, 0.0), Vector3.ONE * 0.65, 0.0007, false, true, 650.0
@@ -1628,7 +1638,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		TrackKitBuilder.apply_aerial_perspective_to_hierarchy(castle_n, 0.38)
 		RoyalPennantFlag3D.create_pennant(
 			castle_n,
-			Vector3(0.0, 29.5, 0.0),
+			CASTLE_FLAG,
 			Color(0.78, 0.14, 0.24, 1.0),
 			Color(0.96, 0.80, 0.36, 1.0),
 			Color(0.98, 0.94, 0.86, 1.0),
@@ -1643,8 +1653,8 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		await loader.yield_frame()
 
 	# 2) East Royal Castle Keep crowning the forested hilltop straight down the Tudor Hamlet Jousting Street (Shot 4 — soft Ghibli aerial mist!)
-	# It stands west of the hill's top, so that the road past it stays free, and deep enough that no foot hangs in the air.
-	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 3.0
+	# It stands west of the hill's top, so that the road past it stays free, with its gate on the ground of that slope.
+	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 1.0
 	var castle_e: Node3D = TrackKitBuilder.instantiate_glb_prop(
 		_kit_container, TrackKitBuilder.KIT_ROYAL_CASTLE_GLB,
 		Vector3(140.0, castle_e_y, 60.0), Vector3(0.0, -90.0, 0.0), Vector3.ONE * 0.88, 0.0007, false, true, 650.0
@@ -1654,7 +1664,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		TrackKitBuilder.apply_aerial_perspective_to_hierarchy(castle_e, 0.34)
 		RoyalPennantFlag3D.create_pennant(
 			castle_e,
-			Vector3(0.0, 29.5, 0.0),
+			CASTLE_FLAG,
 			Color(0.16, 0.36, 0.76, 1.0),
 			Color(0.96, 0.80, 0.36, 1.0),
 			Color(0.98, 0.94, 0.86, 1.0),
@@ -2975,6 +2985,7 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 			[Vector2(-72.0, -174.0), Vector2(-24.0, -190.0)],
 			[Vector2(80.0, -154.0), Vector2(128.0, -114.0)],
 		]
+		var tower_feet: Dictionary[Vector2, float] = {} # where two rows of arches meet, and at every end
 		for v_seg: Array in viaduct_chains:
 			var va: Vector2 = v_seg[0] as Vector2
 			var vb: Vector2 = v_seg[1] as Vector2
@@ -2982,12 +2993,14 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 			var span_len: float = va.distance_to(vb)
 			var min_gy: float = minf(sample_terrain_height(va.x, va.y), minf(sample_terrain_height(vb.x, vb.y), sample_terrain_height(v_mid.x, v_mid.y)))
 			var base_vy: float = min_gy - 6.8
+			for v_end: Vector2 in [va, vb]:
+				tower_feet[v_end] = maxf(base_vy, tower_feet.get(v_end, -INF))
 			var viad: Node3D = TrackKitBuilder.instantiate_glb_prop(
 				_kit_container,
 				TrackKitBuilder.KIT_ROYAL_VIADUCT_GLB,
 				Vector3(v_mid.x, base_vy, v_mid.y),
 				Vector3.ZERO,
-				Vector3(1.25, 1.55, span_len / 39.6),
+				Vector3(1.25, 1.55, span_len / 40.5),
 				0.0,
 				false,
 				false,
@@ -2999,6 +3012,11 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 			if loader != null and loader.should_yield():
 				loader.set_stage_fraction(0.50)
 				await loader.yield_frame()
+		for t_at: Vector2 in tower_feet:
+			TrackKitBuilder.instantiate_glb_prop(
+				_kit_container, TrackKitBuilder.KIT_ROYAL_VIADUCT_TOWER_GLB, Vector3(t_at.x, tower_feet[t_at], t_at.y),
+				Vector3(0.0, 90.0 - rad_to_deg(t_at.angle()), 0.0), Vector3(1.25, 1.55, 1.25), 0.0, false, false, 680.0
+			)
 
 	# 3. Watertight Ivory-and-Azure Hilltop Sanctuary Castles Solidly Anchored on Forested Valley Ridges (replaces porous dark-window Tripo spires!)
 	var sanctuary_glb: String = TrackKitBuilder.KIT_ROYAL_CASTLE_GLB if ResourceLoader.exists(TrackKitBuilder.KIT_ROYAL_CASTLE_GLB) else TrackKitBuilder.KIT_CELESTIAL_SPIRE_GLB

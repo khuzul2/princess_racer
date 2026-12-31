@@ -284,12 +284,17 @@ def bark_uv(p, f, paths):
 
     A face takes its bough as a whole, the one that it lies closest to in terms
     of thickness. The bark of two boughs meets in a seam at the fork and never
-    blends from one direction into the other.
+    blends from one direction into the other. Between the boughs the bark of the
+    trunk runs on up into the fork, so that the seam is no ring around the trunk.
     """
     lines = [bough_line(*path) for path in paths]
     middle = p[f].mean(1)
     far = [np.linalg.norm(middle[:, None] - x[0], axis=2) / np.maximum(x[4], 0.02) for x in lines]
-    chosen = np.stack([d.min(1) for d in far]).argmin(0)
+    far = np.stack([d.min(1) for d in far])
+    for i, (line, way, _, _, thick) in enumerate(lines[1:], 1):
+        out = ((middle - line[0]) @ way[0]) / thick[0]
+        far[i] += np.clip(0.9 - out, 0, 2) * (np.linalg.norm(middle - line[0], axis=1) < 4 * thick[0])
+    chosen = far.argmin(0)
     uv = np.zeros((*f.shape, 2))
     for i, (line, way, side, length, thick) in enumerate(lines):
         mine = chosen == i

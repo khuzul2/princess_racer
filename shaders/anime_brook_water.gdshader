@@ -79,9 +79,9 @@ void fragment() {
 	vec3 bg_world = (INV_VIEW_MATRIX * vec4(view_bg.xyz, 1.0)).xyz;
 	bool valid_bg = (raw_d > 0.00001) && ((-view_bg.z) > (-VERTEX.z));
 	float raw_depth_y = valid_bg ? clamp(v_world_pos.y - bg_world.y, 0.0, 2.4) : max(0.0, v_water_depth_m);
-	// Parts of the meadow behind the bank lie lower than the water: the brook ends at a wavy shore instead of flooding them
+	// The drawn ground is coarser than the real bank: the brook ends at a wavy shore even where that lies a little too low
 	float bank = abs(v_stream_uv.x * 2.0 - 1.0) + (paint_noise(v_world_pos.xz * 0.45) - 0.5) * 0.16;
-	raw_depth_y = min(raw_depth_y - 0.10 * smoothstep(0.50, 0.70, bank), (0.90 - bank) * 2.6);
+	raw_depth_y = min(raw_depth_y, (0.90 - bank) * 2.6);
 	if (raw_depth_y <= 0.004) {
 		discard;
 	}

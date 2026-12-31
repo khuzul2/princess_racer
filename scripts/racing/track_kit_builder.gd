@@ -45,6 +45,7 @@ const KIT_RETAINING_WALL_GLB: String = "res://assets/tracks/kit/kit_stone_retain
 const KIT_SAKURA_TREE_GLB: String = "res://assets/tracks/kit/kit_sakura_canopy_tree.glb"
 const KIT_RIVER_BOULDERS_GLB: String = "res://assets/tracks/kit/kit_mossy_river_boulders.glb"
 const KIT_ROYAL_VIADUCT_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_arch.glb"
+const KIT_ROYAL_VIADUCT_TOWER_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_tower.glb"
 const KIT_CELESTIAL_SPIRE_GLB: String = "res://assets/tracks/kit/kit_celestial_sky_spire.glb"
 const KIT_CLIFF_BUTTRESS_GLB: String = "res://assets/tracks/kit/kit_cliff_rock_buttress.glb"
 const KIT_COURTYARD_FOUNTAIN_GLB: String = "res://assets/tracks/kit/kit_courtyard_floral_fountain.glb"
@@ -527,7 +528,7 @@ static func add_countryside_tree(parent: Node3D, pos: Vector3, scale_f: float, v
 	var body: StaticBody3D = StaticBody3D.new()
 	body.name = "SakuraCanopyTree" if use_sakura else "BroadleafOakTree"
 	body.position = pos
-	parent.add_child(body)
+	parent.add_child(body, true)
 
 	var yaw_deg: float = float((variant * 67) % 360)
 	var glb_p: String = KIT_SAKURA_TREE_GLB if (use_sakura and ResourceLoader.exists(KIT_SAKURA_TREE_GLB)) else KIT_OAK_TREE_GLB
