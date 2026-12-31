@@ -44,13 +44,13 @@ class BuildError(Exception):
     pass
 
 
-def git(*args: str, check: bool = True) -> str:
+def git(*args: str, check: bool = True, strip: bool = True) -> str:
     done = subprocess.run(
         ["git", *args], cwd=PROJECT_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     if check and done.returncode != 0:
         raise BuildError(f"git {' '.join(args)} failed: {done.stderr.strip()}")
-    return done.stdout.strip()
+    return done.stdout.strip() if strip else done.stdout
 
 
 def run(command: list[str], env: dict[str, str], timeout: float, label: str) -> tuple[int, str]:
@@ -77,9 +77,19 @@ def require_clean_main(allow_dirty: bool) -> None:
 
 
 def restore_line_ending_noise() -> None:
-    """An import rewrites many .import files with other line endings only."""
-    for name in git("diff", "--name-only").splitlines():
-        if name.endswith(".import") and not git("diff", "--ignore-space-at-eol", "--", name):
+    """Clear files that git status lists as changed although only their line endings differ.
+
+    An import rewrites many .import files. Some then have the very content of the
+    last commit and `git diff` shows nothing, so only `git add` clears them. Files
+    whose content really changed are left as they are.
+    """
+    for entry in git("status", "--porcelain", "-z", "--no-renames", strip=False).split("\0"):
+        if not entry.startswith(" M "):
+            continue
+        name = entry[3:]
+        if git("hash-object", f"--path={name}", name) == git("rev-parse", f":{name}"):
+            git("add", "--", name)  # same content as committed: nothing gets staged
+        elif name.endswith(".import") and not git("diff", "--ignore-space-at-eol", "--", name):
             git("checkout", "--", name)
 
 
@@ -218,6 +228,7 @@ def main() -> int:
         godot = shutil.which(args.godot)
         if not godot:
             raise BuildError(f"Godot not found: {args.godot}")
+        restore_line_ending_noise()  # an import outside this script may have left some
         require_clean_main(args.allow_dirty)
         if not args.no_pull:
             git("pull", "--ff-only")
