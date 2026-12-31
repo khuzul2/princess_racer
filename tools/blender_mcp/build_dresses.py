@@ -1952,7 +1952,7 @@ DRESSES = {
         "sort_order": 220,
         "fabric_class": 0,
         "pattern_id": 2,
-        "hidden_body_zones": 3,
+        "hidden_body_zones": 2,
         "wind_flutter_strength": 0.85,
         "float_gravity_scale": 1.0,
         "cloth_from": (0.935, 0.870),

@@ -322,6 +322,12 @@ func sanitize_unknown_wardrobe_items(wdb: Node) -> bool:
 				equipped_wardrobe[sk] = &""
 				wardrobe_palettes.erase(sk)
 				cleaned = true
+	# A hand-edited save could hold a dress together with a top.
+	if GarmentData.is_one_piece_id(get_equipped_item("BOTTOM")):
+		for top_key: String in ["INNER_TOP", "MID_TOP"]:
+			if not get_equipped_item(top_key).is_empty():
+				set_equipped_item(top_key, &"")
+				cleaned = true
 	return cleaned
 
 

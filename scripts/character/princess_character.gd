@@ -2471,6 +2471,8 @@ func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: Princes
 					or inner_n == &"inner_05b_knight_flared_doublet"
 					or inner_n == &"inner_09a_cropped_baby_tee"
 					or inner_n == &"inner_10a_cropped_sailor_top"
+					or profile.get_equipped_item("BOTTOM") == &"dress_03a_midnight_star_gown"
+					or profile.get_equipped_item("BOTTOM") == &"dress_04a_ranger_riding_dress"
 				)
 			)
 			var neck_morph: float = 0.0
@@ -2895,6 +2897,8 @@ func _sync_layer_contact_bands(
 	var leg_hem_y: float = -10.0
 	if has_bottom and bot_id != &"bottom_08a_swashbuckler_sash_trousers":
 		match bot_id:
+			&"dress_03a_midnight_star_gown", &"dress_04a_ranger_riding_dress":
+				leg_hem_y = -10.0 # slit or breeches below: a hem shadow would cross bare leg
 			&"bottom_02b_boxpleat_laced_skort", &"bottom_05b_lace_pumpkin_bloomers":
 				leg_hem_y = 0.65 * h_scale
 			&"bottom_04b_aristocrat_knee_breeches":

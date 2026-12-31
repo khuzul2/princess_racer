@@ -5186,7 +5186,7 @@
       "sort_order": 220,
       "glb_path": "res://assets/characters/garments/layer4_dresses/dress_02a_meadow_sundress.glb",
       "scene_path": "res://assets/characters/garments/layer4_dresses/dress_02a_meadow_sundress.glb",
-      "hidden_body_zones": 3,
+      "hidden_body_zones": 2,
       "tuck_torso_waist": false,
       "tuck_sleeves": true,
       "tuck_lower_cuff": false,

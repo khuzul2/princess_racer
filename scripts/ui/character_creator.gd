@@ -5619,7 +5619,7 @@ func _reset_scoped(scope_id: String) -> void:
 				profile.under_top_trim = def_p.under_top_trim
 				profile.under_bottom_primary = def_p.under_bottom_primary
 				profile.under_bottom_trim = def_p.under_bottom_trim
-			else:
+			elif not _tile_equipped_id(tmeta).is_empty():
 				profile.set_equipped_item(skey, &"")
 			_mark_dirty(true)
 			_apply_profile_to_princess(false)
