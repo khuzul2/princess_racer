@@ -26,7 +26,7 @@ label_mane = "Cloud-Silk Mane & Tail"
 label_wings = "Feathered Wings"
 label_accents = "Hooves & Pinion Bands"
 default_config = {
-"accent_primary": Color(0.84, 0.78, 0.71, 1),
+"accent_primary": Color(0.77, 0.73, 0.67, 1),
 "accent_secondary": Color(0.95, 0.8, 0.5, 1),
 "body_primary": Color(0.965, 0.962, 0.975, 1),
 "body_secondary": Color(0.79, 0.77, 0.86, 1),
@@ -35,8 +35,8 @@ default_config = {
 "eye_top": Color(0.05, 0.09, 0.2, 1),
 "fur_collar_color": Color(0.93, 0.93, 0.96, 1),
 "iris_style": 1,
-"mane_root": Color(0.47, 0.74, 0.785, 1),
-"mane_tip": Color(0.815, 0.96, 0.955, 1),
+"mane_root": Color(0.55, 0.80, 0.79, 1),
+"mane_tip": Color(0.87, 0.975, 0.955, 1),
 "muzzle_color": Color(0.84, 0.79, 0.82, 1),
 "pattern_color": Color(0.9, 0.9, 0.95, 1),
 "pattern_intensity": 0.0,

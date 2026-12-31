@@ -13,7 +13,7 @@ from .uvpaint import smoothstep, hash01
 PRIMARY = ((0, .42), (.22, .80), (.50, 1.0), (.79, .72), (.94, .36), (1, 0))
 SECONDARY = ((0, .55), (.30, .95), (.68, 1.0), (.89, .77), (.97, .42), (1, 0))
 # long points that stand apart like fingers, and broad ones that end in a point
-LANCE = ((0, .50), (.36, 1.0), (.62, .92), (.80, .62), (.92, .30), (1, 0))
+LANCE = ((0, .48), (.34, .97), (.62, .96), (.80, .69), (.92, .35), (1, 0))
 LEAF = ((0, .62), (.45, 1.0), (.76, .86), (.91, .48), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
 
@@ -29,7 +29,7 @@ def row(at, w, l, base, tip, hint, phase, lean=0, **st):
 
 
 class Wing:
-    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY), end=None, arch=None, sweep=(10, 4, 4), thumb=()):
+    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY), end=None, arch=None, sweep=(10, 4, 4), thumb=(), cuff=None):
         """panel: columns from the body to the hand: place on the arm, front edge (s, f), direction of the coverts,
         their length behind the arm, thickness above and below the arm, and how far the column lies in front of the arm.
         The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
@@ -37,11 +37,13 @@ class Wing:
         flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards.
         nose: table (s, half thickness) of a round front edge; slim: how many of the outer primaries have a narrow tip of their own,
         the others are as broad as the secondaries; droop: how far the inner feathers bend down towards their ends; shapes: outlines of both kinds;
-        sweep: by how many degrees the feathers curve back towards their points: first and last primary, all others; thumb: small feathers that stand off the
-        front edge at the wrist: (s, direction, length, width)."""
-        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb)
-        self.end, self.arch, self.sweep, self.thumb = end, arch, sweep, thumb
+        sweep: by how many degrees the feathers curve back towards their points: first and last primary, all others; thumb: small feathers that lie on the
+        hand and stand off the front edge at the wrist: (s, direction, length, width, how far behind the front edge they begin).
+        cuff: (s, s): up to the first place the arm is a round sleeve over the shoulder, open towards the body, from the second one on it has its own shape."""
+        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb, cuff=cuff)
+        self.end, self.arch, self.sweep, self.thumb, self.cuff = end, arch, sweep, thumb, cuff
         self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1])
+        self.seat = None
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
@@ -64,8 +66,9 @@ class Wing:
         edge for single columns of the panel, before the change of size."""
         q = dict(self.plan, panel=[tuple((front or {}).get(j, x) if i == 2 else x for i, x in enumerate(c)) for j, c in enumerate(self.plan['panel'])])
         plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop', 'droop')}
-        plan['sweep'], plan['thumb'] = q['sweep'], [(s * k, a, l * k, w * k) for s, a, l, w in q['thumb']]
+        plan['sweep'], plan['thumb'] = q['sweep'], [(s * k, a, l * k, w * k, x * k) for s, a, l, w, x in q['thumb']]
         plan['end'], plan['arch'] = q['end'] and q['end'] * k, q['arch'] and tuple(x * k for x in q['arch'])
+        plan['cuff'] = q['cuff'] and tuple(x * k for x in q['cuff'])
         plan['nose'] = None if q['nose'] is None else [(s * k, h * k) for s, h in q['nose']]
         plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
         plan['panel'] = [tuple(x if i == 3 else x * k for i, x in enumerate(c)) for c in q['panel']]      # only the angles stay
@@ -177,6 +180,8 @@ class Wing:
         a, b = self.V[:-1], self.V[1:]
         w = np.linalg.norm(b - a, axis=1)
         near = smoothstep(.02, .22, .5 * (self.col[1:, 0] + self.col[:-1, 0]))      # no loose points where the wing comes out of the shoulder
+        if self.end:
+            near[-1] = 0.0                                                          # and the outermost one ends in a point along the first feather
         e = unit(self.d[:-1] + self.d[1:]) * (self.scallop * np.clip(w / .10, .45, 1.25) * (.15 + .85 * near))[:, None]
         tip = .5 * (a + b) + e
         return a * .76 + b * .24 + e * .60, tip, a * .24 + b * .76 + e * .60
@@ -195,9 +200,14 @@ class Wing:
         g, mid = np.full(n, g), np.zeros(n)
         if self.end:                                                 # the arm closes around the outermost feather
             mid[-1], g[-1], gl[-1], up, dn = -self.stack, self.end, self.end, np.append(up[:-1], self.end * 1.2), np.append(dn[:-1], self.end * 1.2)
+        r1 = np.full(n, .66)
+        if self.cuff:                                                # a sleeve: full cross-section, closed behind
+            q = smoothstep(self.cuff[1], self.cuff[0], s)
+            shut = 1 - smoothstep(self.cuff[1] + .06, self.cuff[1], s)
+            r1, g, gl = .66 - .52 * q, g * shut, gl * shut
         F0, L = L, L if self.nose is None else L + unit(A - L) * (nose * .8)[:, None]
-        rows = [(L, nose, 0, 0), (lerp(L, A, .34), lerp(nose, up, .80), 0, 0), (A, up, 0, 0), (lerp(A, V, .46), lerp(up, g, .66), 0, .42), (V, g, 0, .92),
-                (L, -nose * .8, 1, 0), (A, -dn, 1, 0), (lerp(A, V, .46), -lerp(dn, gl, .66), 1, .42), (V, -gl, 1, .92)]
+        rows = [(L, nose, 0, 0), (lerp(L, A, .34), lerp(nose, up, .80), 0, 0), (A, up, 0, 0), (lerp(A, V, .46), lerp(up, g, r1), 0, .42), (V, g, 0, .92),
+                (L, -nose * .8, 1, 0), (A, -dn, 1, 0), (lerp(A, V, .46), -lerp(dn, gl, r1), 1, .42), (V, -gl, 1, .92)]
         P, H, SD, K, S = [], [], [], [], []
         for p, h, sd, k in rows:
             P.append(p); H.append(h + mid); SD.append(np.full(n, sd)); K.append(np.full(n, float(k))); S.append(s)
@@ -234,13 +244,21 @@ class Wing:
                 w = (0, 0, 1 - 2 * sd)
                 for t in ([r(row, j), a, b], [r(row, j), b, r(row, j + 1)], [a, m, b]):
                     F.append(t); want.append(w); uvside.append(sd)
-        for j, w in ((0, (-1, 0, 0)), (n - 1, (self.d[-1][1] * -1, self.d[-1][0], 0))):   # both ends; the outer one lies along the first feather
+        for j, w in ((0, (-1, 0, 0)), (n - 1, (self.d[-1][1] * -1, self.d[-1][0], 0)))[bool(self.cuff):]:   # both ends; the outer one lies along the first feather
             quad(r(0, j), r(1, j), r(6, j), r(5, j), w, 0)
             if self.nose is not None:
                 F.append([tip0 + j, r(0, j), r(5, j)]); want.append(w); uvside.append(0)
             quad(r(1, j), r(2, j), r(2, j), r(6, j), w, 0)
             quad(r(2, j), r(3, j), r(7, j), r(6, j), w, 0)
             quad(r(3, j), r(4, j), r(8, j), r(7, j), w, 0)
+        if self.cuff:                                        # the head of the arm bone, which sits in the shoulder joint under the sleeve
+            m, turn = len(P2), 2 * np.pi * np.arange(8) / 8
+            head = np.array([(0, .046 * np.cos(x), .034 * np.sin(x)) for x in turn] + [(-.035, 0, 0), (.135, 0, 0)])
+            P2, H, SD, K, S = np.vstack([P2, head[:, :2]]), np.append(H, head[:, 2]), np.append(SD, np.zeros(10)), np.append(K, np.zeros(10)), np.append(S, head[:, 0])
+            for j in range(8):
+                out = np.array([0, head[j, 1] + head[(j + 1) % 8, 1], head[j, 2] + head[(j + 1) % 8, 2]])
+                for tip in (8, 9):
+                    F.append([m + j, m + (j + 1) % 8, m + tip]); want.append(out); uvside.append(0)
         F, want, uvside = np.array(F), np.array(want, float), np.array(uvside)
         ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])
         F, want, uvside = F[ok], want[ok], uvside[ok]
@@ -256,12 +274,14 @@ class Wing:
         uv[front] = self.flat_uv(P2[F] + np.stack([0 * off, off], -1), 0)[front]
         # weights: every column follows the arm at its place, the rear half follows the feathers under it
         arm = rig.along(self.at(S, self.axis(np.maximum(S, 0))), ['WingShoulder_R', 'WingElbow_R', 'WingWrist_R'], .26)
-        k = smoothstep(.10, -.05, S)[:, None]
+        k = smoothstep(.10, -.05, P2[:, 0] if self.cuff else S)[:, None]      # as the skin of the shoulder under it
         arm = arm * (1 - k)
         arm[:, rig.jidx[chest]] += k[:, 0]
         f0 = self.fan[0][2]
         q = (K * smoothstep(f0 - .15, f0 + .03, S))[:, None]
         W = arm * (1 - q) + self.fan_weights(rig, S) * q
+        if self.seat:                                        # lays the sleeve on the skin of the shoulder
+            Q, W = self.seat(rig, self, Q, F, W)
         return corner_part('wings', Q, F, uv, W, 78, 'arm')
 
     def below(self, q):
@@ -334,11 +354,11 @@ class Wing:
             if self.arch:
                 up = 0.0
             out.append(self.leaf(rig, q, img, h0=-self.below(q), up=up, bend=self.sweep[0] + (self.sweep[1] - self.sweep[0]) * x if pr else self.sweep[2], lead=.36 + .06 * x if own == 'primary' else .44))
-        for i, (s, a, l, w) in enumerate(self.thumb):        # they begin right in front of the front edge, without touching it
-            q = dict(kind='thumb', s=s, a=a, l=l, w=w, i=99, f=np.interp(s, self.L[:, 0], self.L[:, 1]) + w * .5 + .003 + .004 * i)
-            p = self.leaf(rig, q, [self.box['secondary', sd][i % len(self.box['secondary', sd])] for sd in (0, 1)], h0=.004 * i, bend=self.sweep[2], lead=.44)
-            p.W = np.zeros_like(p.W)
-            p.W[:, rig.jidx['WingWrist_R']] = 1.0
+        for i, (s, a, l, w, inset) in enumerate(self.thumb):  # they lie on the upper side of the hand, and only their points reach over the front edge
+            f = np.interp(s, self.L[:, 0], self.L[:, 1]) - inset
+            q = dict(kind='thumb', s=s, a=a, l=l, w=w, i=99, f=f)
+            p = self.leaf(rig, q, [self.box['secondary', sd][i % len(self.box['secondary', sd])] for sd in (0, 1)], h0=np.interp(s, self.col[:, 0], self.col[:, 5]) + .005 + .005 * i, bend=self.sweep[2], lead=.44)
+            p.W = np.repeat(rig.along(self.at(np.array([s]), self.axis(np.array([s]))), ['WingShoulder_R', 'WingElbow_R', 'WingWrist_R'], .26), len(p.V), 0)
             out.append(p)
         return out
 

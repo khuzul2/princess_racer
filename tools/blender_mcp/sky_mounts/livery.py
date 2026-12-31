@@ -78,7 +78,8 @@ def coat(h, res=2048, body=None):
     c = paint.Canvas(uv, np.arange(3 * len(F)).reshape(-1, 3), V[F].reshape(-1, 3), N[F].reshape(-1, 3), res)
     c.tone[:] = 1.0
     hollows(c, V, F, N)
-    plumage(c, h.wing)
+    if not h.wing.cuff:                                       # else the feathers of the wing itself reach over the shoulder
+        plumage(c, h.wing)
     if body:
         body(c, h)
     return dict(body_mask=pictures[0], ilm_rgba=pictures[1], body_detail=c.images()[2])
@@ -155,8 +156,9 @@ FEATHERS = (((1.7, 1.7), (9.2, 5.0), 2.5, .10), ((1.4, 2.3), (9.3, 8.3), 2.7, .1
 LEAF = ((-1.9, .2), (-1.7, 2.6), (-.8, 6.0), (.7, 8.7), (2.4, 11.0), (2.0, 8.2), (1.5, 5.4), (1.2, 2.6), (1.0, .4))      # the gold along the front edge
 
 
-def accents(cells, horn=False, res=1024):
-    """Colours (R hooves, G gold) and drawn tone of the hard parts. `cells` as in `equine.CELLS`."""
+def accents(cells, horn=False, res=1024, rims=None):
+    """Colours (R hooves, G gold) and drawn tone of the hard parts. `cells` as in `equine.CELLS`; rims: where the coat ends on each hoof, whose
+    hair hangs over its edge there."""
     v, u = (np.indices((res, res)) + .5) / res
     A, T = np.zeros((res, res, 4)), np.ones((res, res, 3))
     A[..., 3] = 1
@@ -168,8 +170,9 @@ def accents(cells, horn=False, res=1024):
 
     # hooves: upright strokes, darker below the coat and at the heel, worn at the edge
     u0, v0, u1, v1 = cells['hoof']
-    x, y = (u - u0) / (u1 - u0) * 2, (v1 - v) / (v1 - v0)
-    part, x = np.floor(x), x % 1
+    x, y = (u - u0) / (u1 - u0), (v1 - v) / (v1 - v0) * 2      # the hoof of the foreleg, then the one of the hind leg
+    part = np.clip(np.floor(y), 0, 1)
+    y = (y - part - .04) / .92
     tone = np.full(x.shape, .94)
     for foot in (0, 1):
         for i in range(17):                                       # fine lines side by side, some of them short
@@ -182,6 +185,21 @@ def accents(cells, horn=False, res=1024):
     tone += .08 * smoothstep(.09, .02, y)
     foot = (u < u1 + .01) & (v < v1 + .01)
     T[foot] = np.clip(tone, .25, 1)[foot][:, None] * (np.array([1, .985, .97]) if not horn else 1)
+    if rims:
+        hang = np.full(x.shape, -1.0)                             # hair of the coat over the hoof: positive on the hair, in shares of its height
+        for k, name in enumerate(('front', 'rear')):
+            edge = np.interp(x, *rims[name]) - y                  # how far below the coat
+            h = .12 - edge
+            for i in range(38):
+                r = [hash01(i, 31 + k, j) for j in range(3)]
+                at, wide, long = (i + .25 + .5 * r[0]) / 38, .020 + .012 * r[1], .20 + .17 * r[2]
+                h = np.maximum(h, long * (1 - np.abs(x - at + .10 * np.clip(edge, 0, 1)) / wide) - edge)
+            hang = np.where(part == k, h, hang)
+        on = foot * smoothstep(-.004, .010, hang)
+        T[:] = T * (1 - .45 * (foot * smoothstep(-.075, -.004, hang) * (1 - on))[..., None])      # its shade on the hoof
+        hair = np.array([.95, .94, 1.0]) * (1 - .14 * smoothstep(.09, .0, hang))[..., None]
+        T[:] = T * (1 - on[..., None]) + hair * on[..., None]
+        A[..., 0] *= 1 - on
     # fetlock wings
     u0, v0, u1, v1 = cells['fan']
     b, h = ((u - u0) / (u1 - u0) * .112 - .017) * 100, ((v1 - v) / (v1 - v0) * .152 - .002) * 100
@@ -259,36 +277,22 @@ def fade(strands, cells, at, red):
         part[..., :3] = encoded(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1))
 
 
-PLUMES = (((1.6, -.2), (13.2, 4.8), 4.2, -.05), ((1.0, .6), (15.6, 10.6), 4.7, -.03), ((.5, 1.2), (15.0, 16.2), 4.9, .02), ((-.1, 1.8), (11.5, 21.0), 5.2, .08))      # feathers of a tuft from the lowest to the front one, as FEATHERS
-
-
 def tuft(strands, cell, seed=5):
-    """Draws the small feathers of the fetlock tufts into a cell of the picture of the strands (see `ground_hair.paint_strands`): pearly white,
-    with the colour of the tips at their ends."""
+    """Draws the three feathers of the fetlock tufts side by side into a cell of the picture of the strands (see `ground_hair.paint_strands`): pearly
+    white, with the colour of the tips at their ends. Their outline is the shape of the feather itself."""
     H, W = strands.shape[0] // 2, strands.shape[1] // 8
     y, x = np.indices((H, W)) + .5
-    p, q = ((x / W - .02) / .96 - .5) * 19.0 - 1.8, y / H * 27.0 - 1.5                  # back from `equine.tuft_uv`
-    b, h = .5 * q - .866 * p, .866 * q + .5 * p
-    far = np.hypot(b, h)
-    red, light, dark = .42 + .06 * smoothstep(4, 16, far), .84 * np.ones((H, W)), .22 * smoothstep(9, 2, far)
-    for i, (root, tip, wide, bend) in enumerate(PLUMES):
-        root, tip = np.array(root), np.array(tip)
-        l = np.linalg.norm(tip - root)
-        e = (tip - root) / l
-        t, a = ((b - root[0]) * e[0] + (h - root[1]) * e[1]) / l, (b - root[0]) * e[1] - (h - root[1]) * e[0]
-        a = a + bend * l * 4 * t * (1 - t) * .5
-        rim = np.where((t > 0) & (t < 1.03), np.interp(t, (0, .3, .60, .82, .95, 1.03), (.50, .90, 1, .80, .42, .05)) * wide * .5 - np.abs(a), -9)
-        on = smoothstep(0, .10, rim)
-        shadow = smoothstep(-.9, 0, rim) * (rim <= 0) * smoothstep(.15, .45, t)
-        dark = np.maximum(dark, .30 * shadow)
-        ink = np.maximum(smoothstep(.34, .12, rim) * smoothstep(.12, .35, t), .55 * smoothstep(.16, .05, np.abs(a - .15)) * smoothstep(.2, .4, t) * smoothstep(1, .85, t))
-        for k in range(4):                                       # barbs that part at the edge
-            r = [hash01(k + 7 * i, seed, n) for n in range(3)]
-            at = (.42 + .13 * k + .06 * r[0]) - np.abs(a) / l * .9
-            ink = np.maximum(ink, .42 * smoothstep(.012, .004, np.abs(t - at)) * smoothstep(.45, .95, np.abs(a) / (wide * .5)) * (r[1] > .25))
-        red = red * (1 - on) + on * (.42 + .20 * smoothstep(.50, .95, t + .05 * np.sign(a)))
-        light = light * (1 - on) + on * (.97 - .60 * smoothstep(.58, 1.0, t))
-        dark = dark * (1 - on) + on * np.maximum(.62 * ink, .20 * smoothstep(.55, .05, t) + .10 * (a < 0))
+    q, t = np.clip((x / W - .02) / .96, 0, .9999) * 3, y / H
+    i, a = np.floor(q).astype(int), (q % 1) * 2 - 1                # feather, place across it
+    ink = np.maximum(smoothstep(.82, .95, np.abs(a)) * smoothstep(.02, .20, t), .50 * smoothstep(.10, .03, np.abs(a - .06)) * smoothstep(.08, .25, t) * smoothstep(.97, .85, t))
+    for n in range(3):
+        for k in range(5):                                          # barbs that part at the edge
+            r = [hash01(k + 7 * n, seed, m) for m in range(3)]
+            at = .34 + .125 * k + .05 * r[0] - .10 * np.abs(a)
+            ink = np.maximum(ink, .45 * (i == n) * (a * (1 if r[2] > .5 else -1) > 0) * smoothstep(.012, .004, np.abs(t - at)) * smoothstep(.40, .95, np.abs(a)))
+    red = .40 + .22 * smoothstep(.45, .95, t + .05 * np.sign(a))
+    light = .97 - .62 * smoothstep(.50, 1.0, t)
+    dark = np.maximum(.62 * ink, .16 * smoothstep(.40, .02, t) + .09 * (a < 0))
     r0, c0 = cell // 8 * H, cell % 8 * W
     picture = np.stack([red, red + (1 - red) * light, red * (1 - np.clip(dark, 0, .9))], -1)
     strands[r0:r0 + H, c0:c0 + W, :3] = encoded(picture)
@@ -339,25 +343,23 @@ VOLUTES = (                                        # on the right half of the pl
 def breastplate(f, style):
     """The large plate over the breast: raised border, a ridge down the middle with a star, and curls that grow from the tip."""
     line = np.asarray(f.cell['outline'], float)
-    inner = f.depth(line, round_=.004)
+    inner = f.depth(line, np.vstack([line, [(-1, line[-1][1]), (-1, line[0][1])]]), round_=.004)      # the middle is no edge: the other half goes on there
     b0, end = line[0][1], line[:, 0].max()
     border, up = .0125, np.gradient(gp.blur(inner, 3.0), f.texel)[0]
     x = np.clip(inner / border, 0, 1)
-    a, b = f.a, f.b - b0
+    a, b = np.abs(f.a), f.b - b0
     f.tone = .84 + .15 * gp.bump(np.hypot((a - .075) / .085, (b - .030) / .050), 1.0) - .10 * smoothstep(.10, .25, b) - .07 * smoothstep(.5, 1, a / end)
-    f.shade(1 - .16 * gp.bump(a - .006, .010) * (inner > border))
+    f.shade(1 - .13 * gp.bump(a - .016, .014) * (inner > border))
     relief(f, np.where(inner > border + .004, stems(f, VOLUTES, (0, b0)), 9.0))
-    for x0, y0, r in ((.0150, .158, .0062), (.0145, .184, .0052), (.0140, .206, .0043)):      # drops beside the ridge
+    f.tone += .16 * gp.bump(a, .0095) * (inner > border)          # the ridge catches the light, softly
+    for x0, y0, r in ((.0170, .158, .0062), (.0165, .184, .0052), (.0160, .206, .0043)):      # drops beside the ridge
         d = np.hypot((a - x0) / .72, b - y0) - r - .25 * np.clip(b - y0, -r, r)
         relief(f, np.where(inner > border + .002, d, 9.0))
-    star = (np.abs(a) / .0210) ** .70 + (np.abs(b - .066) / .050) ** .70
-    gap = (star - 1) * .010
+    star = (a / .0250) ** .70 + (np.abs(b - .066) / .052) ** .70
+    gap = (star - 1) * .012
     w = f.cover(-gap)
-    f.stroke(np.maximum(gap, 0), .0010, .46, .0020)
-    f.tone = f.tone * (1 - w) + w * np.where(b < .066, 1.0, .80)
-    ridge = (inner > border) * (star > 1)
-    f.light(ridge * f.cover(.0017 - a))
-    f.stroke(np.where(ridge, a - .0026, 9.0), .0005, .66)
+    f.stroke(np.where(a > .0035, np.maximum(gap, 0), 9.0), .0009, .58, .0020)
+    f.tone = f.tone * (1 - w) + w * np.where(b < .066, 1.0, .82 + .16 * gp.bump(a, .004))
     k = f.cover(border - inner)
     f.tone = f.tone * (1 - k) + k * np.clip(.89 + .15 * up * np.cos(np.pi * x), 0, 1)
     f.stroke(inner - border, .0012, .42, .0020)
@@ -415,7 +417,8 @@ def gilded_seat(f, style):
 
 
 def gold_horn(f, style):
-    f.tone = .80 + .20 * gp.smooth(.02, .060, f.b)
+    """Post with a cap: the light lies on the rim and on the dome, the shade below the cap and in the waist."""
+    f.tone = np.interp(f.b, (.020, .034, .046, .054, .0590, .066, .072), (.86, .82, .74, .70, .98, .96, .92))
     f.dye(1.0, 'metal')
 
 
