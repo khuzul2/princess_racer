@@ -656,6 +656,9 @@ func _step_cloth_solver(delta_in: float) -> void:
 		reset_simulation()
 
 	var dt: float = delta_in
+	if Engine.time_scale < 0.99:
+		# In slow motion the cloth keeps its normal steps. In shorter ones every contact would kick it that much harder.
+		dt = minf(delta_in / maxf(Engine.time_scale, 0.01), 1.0 / 60.0)
 	if dt <= 0.0001 or dt > 0.10:
 		dt = 1.0 / 60.0
 
