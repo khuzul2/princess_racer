@@ -25,14 +25,6 @@ const EYES_CENTER: Vector3 = Vector3(0.0, 0.070, -0.08)
 const EYES_CAMERA_WAY: Vector3 = Vector3(0.16, 0.05, -0.62)
 const EYES_FOV_DEG: float = 9.5
 
-## A determined look, added to her own face
-const LOOK_MORPHS: Dictionary = {
-	"Eye_Jitome": 0.32,
-	"Mouth_Smirk_R": 0.60,
-}
-const LOOK_BROW_TILT: float = -0.95
-const LOOK_BROW_POS_Y: float = -0.55
-
 var _rect: ColorRect = null
 var _mat: ShaderMaterial = null
 var _view: SubViewport = null
@@ -51,9 +43,7 @@ var _princess: PrincessCharacter = null
 var _skeleton: Skeleton3D = null
 var _head_bone: int = -1
 var _head_ws: Transform3D = Transform3D.IDENTITY
-var _meshes_before: Array[Dictionary] = []
 var _layers_before: Array[Dictionary] = []
-var _materials_before: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -218,40 +208,21 @@ func _take_face(princess: PrincessCharacter) -> bool:
 	for mi: MeshInstance3D in princess.appearance.get_mesh_instances():
 		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
 			continue
-		for morph: String in LOOK_MORPHS:
-			var idx: int = mi.find_blend_shape_by_name(morph)
-			if idx < 0:
-				continue
-			var before: float = mi.get_blend_shape_value(idx)
-			_meshes_before.append({"node": mi, "idx": idx, "value": before})
-			mi.set_blend_shape_value(idx, maxf(before, float(LOOK_MORPHS[morph])))
 		if _only_eyes and not mi.name.to_lower().contains("face"):
 			_layers_before.append({"node": mi, "layers": mi.layers})
 			mi.layers = GAME_CAMERA_ONLY_LAYER
-	for mat: ShaderMaterial in princess._face_mats + princess.get_stencil_brow_materials():
-		_set_for_now(mat, "brow_tilt", LOOK_BROW_TILT)
-		_set_for_now(mat, "brow_pos_y", LOOK_BROW_POS_Y)
+	# A battle cry, which she holds until the strip closes. Only her eyes are seen with the bow.
+	princess.living_face.show_look(PrincessLivingFace.Look.FOCUSED if _only_eyes else PrincessLivingFace.Look.SHOUT, 60.0, 1.0, true)
 	return true
 
 
-func _set_for_now(mat: ShaderMaterial, param: String, value: float) -> void:
-	var before: Variant = mat.get_shader_parameter(param)
-	_materials_before.append({"mat": mat, "param": param, "value": before})
-	mat.set_shader_parameter(param, value)
-
-
 func _give_face_back() -> void:
-	for d: Dictionary in _meshes_before:
-		if is_instance_valid(d["node"]):
-			(d["node"] as MeshInstance3D).set_blend_shape_value(int(d["idx"]), float(d["value"]))
 	for d: Dictionary in _layers_before:
 		if is_instance_valid(d["node"]):
 			(d["node"] as MeshInstance3D).layers = int(d["layers"])
-	for d: Dictionary in _materials_before:
-		(d["mat"] as ShaderMaterial).set_shader_parameter(String(d["param"]), d["value"])
-	_meshes_before.clear()
 	_layers_before.clear()
-	_materials_before.clear()
+	if _princess != null and is_instance_valid(_princess):
+		_princess.living_face.end_look()
 	if _skeleton != null and is_instance_valid(_skeleton) and _skeleton.skeleton_updated.is_connected(_on_skeleton_updated):
 		_skeleton.skeleton_updated.disconnect(_on_skeleton_updated)
 	_princess = null

@@ -3584,7 +3584,16 @@ func _on_combat_bow_aim_changed(is_aiming: bool, draw_ratio: float) -> void:
 		hud.set_bow_reticle_state(is_aiming, draw_ratio)
 
 
+## Her face answers to what has just happened.
+func _show_look(look: PrincessLivingFace.Look, hold_sec: float) -> void:
+	var her: PrincessCharacter = combat_controller.get_active_princess() if combat_controller != null else null
+	if her != null and her.living_face != null:
+		her.living_face.show_look(look, hold_sec)
+
+
 func _on_combat_hit_scored(_world_pos: Vector3, headline: String, subline: String, is_critical: bool) -> void:
+	if is_critical: # first she finishes the shout of her blow
+		get_tree().create_timer(0.3).timeout.connect(_show_look.bind(PrincessLivingFace.Look.SMIRK, 0.9))
 	if camera_rig != null and combat_controller != null and combat_controller.active_weapon_id == &"wooden_bow":
 		camera_rig.trigger_boost_shake(0.28 if is_critical else 0.14)
 	if hud != null:
@@ -3622,6 +3631,7 @@ func _wire_racer_signals(r: RacerEntity) -> void:
 		if r == active_racer:
 			if camera_rig != null:
 				camera_rig.trigger_boost_shake(0.22 + float(tier) * 0.12)
+			_show_look(PrincessLivingFace.Look.LAUGH if tier >= 3 else PrincessLivingFace.Look.SMILE, 1.4)
 			if hud != null:
 				var tier_names: PackedStringArray = PackedStringArray(["", "Azure Tier 1", "Rose Tier 2", "Sovereign Gold Tier 3"])
 				hud.show_toast("✦ %s Drift Surge!" % tier_names[clampi(tier, 1, 3)], 1.6)
@@ -3806,6 +3816,7 @@ func _on_racer_crossed_arch(racer: RacerEntity, cp_idx: int) -> void:
 		if _lap_active and _last_checkpoint_idx >= 1:
 			var lap_sec: float = float(now_ms - _lap_start_msec) / 1000.0
 			_best_lap_sec = minf(_best_lap_sec, lap_sec)
+			_show_look(PrincessLivingFace.Look.LAUGH, 2.2)
 			if hud != null:
 				hud.show_toast("👑 Figure-8 Lap Completed: %.2f s  (Best: %.2f s)" % [lap_sec, _best_lap_sec], 3.4)
 				hud.update_course_progress_text("Best Lap: %.2f s  •  Wind-Bells: %d/8" % [_best_lap_sec, _rings_chained])
@@ -3830,6 +3841,7 @@ func _on_wind_bell_rung(racer: RacerEntity, ring_idx: int) -> void:
 	if racer != active_racer:
 		return
 	_rings_chained = mini(8, _rings_chained + 1)
+	_show_look(PrincessLivingFace.Look.LAUGH if _rings_chained == 8 else PrincessLivingFace.Look.SMILE, 2.2 if _rings_chained == 8 else 1.4)
 	var notes: PackedStringArray = PackedStringArray(["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti", "High Do"])
 	var note_s: String = notes[posmod(ring_idx, notes.size())]
 	if camera_rig != null:
@@ -3842,6 +3854,7 @@ func _on_wind_bell_rung(racer: RacerEntity, ring_idx: int) -> void:
 func _on_dummy_struck(_dummy: TrainingDummyTarget3D, impact_speed_mps: float) -> void:
 	if not _build_complete:
 		return
+	_show_look(PrincessLivingFace.Look.WINCE, 0.5)
 	if camera_rig != null:
 		camera_rig.trigger_boost_shake(0.24)
 	if hud != null:

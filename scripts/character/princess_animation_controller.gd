@@ -665,6 +665,10 @@ func is_melee_charging() -> bool:
 	return _melee_charge_active
 
 
+func get_melee_charge_ratio() -> float:
+	return _melee_charge_ratio if _melee_charge_active else 0.0
+
+
 func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: bool = true) -> bool:
 	cancel_bow_aim()
 	if not is_mounted_mode and _base_state == BaseState.DODGE_ROLL:

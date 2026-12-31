@@ -116,6 +116,7 @@ uniform sampler2D lip_detail_tex : filter_linear, repeat_disable, hint_default_b
 uniform int mouth_style : hint_range(0, 7, 1) = 0;
 uniform float lip_fullness : hint_range(0.0, 1.0, 0.01) = 0.25;
 uniform float lip_gloss : hint_range(0.0, 1.0, 0.01) = 0.25;
+uniform float mouth_line_shown : hint_range(0.0, 1.0, 0.01) = 1.0; // the painted line of the shut mouth; the living face fades it as it opens her lips
 uniform bool use_face_features = false;
 uniform sampler2D face_features_atlas : filter_linear, repeat_disable, hint_default_black;
 uniform int nose_style : hint_range(0, 5, 1) = 1;
@@ -1172,13 +1173,13 @@ void fragment() {
 
 			// Crisp 4K calligraphy rose-umber genga mouth-slit & fang border ink
 			vec3 mouth_ink = mix(col * vec3(0.46, 0.27, 0.30), vec3(0.18, 0.08, 0.10), 0.32);
-			col = mix(col, mouth_ink, clamp(ld.r * 0.62 * m_win, 0.0, 0.65));
+			col = mix(col, mouth_ink, clamp(ld.r * 0.62 * m_win * mouth_line_shown, 0.0, 0.65));
 
 			// Crisp ivory Yaeba Canine Fang interior fill on Style 6
 			if (ld.a > 0.05) {
-				float fang_w = clamp(ld.a * m_win, 0.0, 1.0);
+				float fang_w = clamp(ld.a * m_win * mouth_line_shown, 0.0, 1.0);
 				col = mix(col, vec3(0.99, 0.97, 0.95), fang_w);
-				col = mix(col, vec3(0.24, 0.13, 0.16), clamp(ld.r * 0.58 * m_win, 0.0, 0.58));
+				col = mix(col, vec3(0.24, 0.13, 0.16), clamp(ld.r * 0.58 * m_win * mouth_line_shown, 0.0, 0.58));
 			}
 		}
 	}

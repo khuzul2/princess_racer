@@ -105,6 +105,7 @@ var _sculpt_hl_bounds: Vector4 = Vector4.ZERO
 var _sculpt_hl_z_mode: float = 0.0
 var _sculpt_hl_color: Color = Color(0.32, 0.92, 0.68, 0.0)
 
+var living_face: PrincessLivingFace = null
 var _face_mats: Array[ShaderMaterial] = []
 var _outline_face_mats: Array[ShaderMaterial] = []
 var _body_mats: Array[ShaderMaterial] = []
@@ -529,6 +530,10 @@ func get_rig_root() -> Node3D:
 
 func get_stencil_brow_materials() -> Array[ShaderMaterial]:
 	return _stencil_brow_mats
+
+
+func get_face_materials() -> Array[ShaderMaterial]:
+	return _face_mats
 
 
 func apply_profile(profile: PrincessProfile, reload_hair: bool = true) -> void:
@@ -1052,6 +1057,7 @@ func _build_base_rig() -> void:
 	_rig_root.name = "RigRoot"
 	add_child(_rig_root)
 
+	PrincessLivingFace.give_face(_rig_root)
 	appearance = PrincessAppearance.new()
 	appearance.name = "PrincessAppearance"
 	add_child(appearance)
@@ -1059,6 +1065,10 @@ func _build_base_rig() -> void:
 	_skeleton = appearance.get_skeleton()
 
 	_apply_canonical_materials()
+	living_face = PrincessLivingFace.new()
+	living_face.name = "PrincessLivingFace"
+	_skeleton.add_child(living_face)
+	living_face.bind(self)
 	_setup_hair_root_and_colliders()
 	_setup_cloth_cage_simulator()
 

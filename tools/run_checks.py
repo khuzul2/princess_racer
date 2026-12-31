@@ -22,6 +22,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_m2_verify",
         "headless_uv_mask_audit",
         "headless_quiver_verify",
+        "headless_living_face_verify",
         "headless_wardrobe_ui_verify",
     ),
     "mounts": (
@@ -66,6 +67,7 @@ CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
     "headless_m2_verify": ("--fixed-fps", "60"),
     "headless_hit_feedback_verify": ("--fixed-fps", "60"),
     "headless_charged_moves_verify": ("--fixed-fps", "60"),
+    "headless_living_face_verify": ("--fixed-fps", "60"),
     "headless_quiver_verify": ("--fixed-fps", "60"),
 }
 

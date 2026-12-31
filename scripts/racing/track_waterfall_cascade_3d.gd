@@ -167,7 +167,7 @@ func _append_streams_on_hill(
 	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, sep: float, top_width_m: float, bottom_width_m: float
 ) -> void:
 	_waterfall_mat.set_shader_parameter("streaks_along", maxf(1.0, rel_crest.y / 11.0))
-	_waterfall_mat.set_shader_parameter("foot_fade", FOOT_FADE_M / (1.52 * rel_crest.y)) # 1.52: how fast the stream falls at the foot
+	_waterfall_mat.set_shader_parameter("foot_fade", minf(0.12, FOOT_FADE_M / (1.52 * maxf(0.5, rel_crest.y)))) # 1.52: how fast the stream falls at the foot
 	for stream: Array in [ # beside the middle, width at the crest and at the pool, crest lower by, where it leaps over a ledge
 		[-0.96, 0.40, 0.36, 0.0, 0.40],
 		[-0.04, 0.36, 0.38, 0.15, 0.58],

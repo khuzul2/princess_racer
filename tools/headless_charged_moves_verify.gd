@@ -255,13 +255,9 @@ func _distance_to_patrol_path(knight: DynamicPatrolDummy3D, pos: Vector3) -> flo
 
 func _snapshot_face(princess: PrincessCharacter) -> Dictionary:
 	var morphs: Dictionary = {}
-	for mi: MeshInstance3D in princess.appearance.get_mesh_instances():
-		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
-			continue
-		for m_name: String in FinisherCutIn.LOOK_MORPHS:
-			var idx: int = mi.find_blend_shape_by_name(m_name)
-			if idx >= 0:
-				morphs["%d:%s" % [mi.get_instance_id(), m_name]] = mi.get_blend_shape_value(idx)
+	var face: MeshInstance3D = princess.get_rig_root().find_child("Princess_Face", true, false) as MeshInstance3D
+	for m_name: StringName in PrincessLivingFace.SHAPES:
+		morphs[String(m_name)] = face.get_blend_shape_value(face.find_blend_shape_by_name(m_name))
 	var mats: Dictionary = {}
 	for mat: ShaderMaterial in princess._face_mats + princess.get_stencil_brow_materials():
 		mats[mat.get_instance_id()] = [
@@ -271,13 +267,22 @@ func _snapshot_face(princess: PrincessCharacter) -> Dictionary:
 	return {"morphs": morphs, "mats": mats}
 
 
+## Her look leaves her face within a few frames, not at once.
+func _face_comes_back(princess: PrincessCharacter, before: Dictionary) -> bool:
+	for _i: int in range(60):
+		if _face_matches(before, _snapshot_face(princess)):
+			return true
+		await _frames(1)
+	return false
+
+
 func _face_matches(a: Dictionary, b: Dictionary) -> bool:
 	var ma: Dictionary = a["morphs"] as Dictionary
 	var mb: Dictionary = b["morphs"] as Dictionary
 	if ma.size() != mb.size():
 		return false
 	for k: String in ma:
-		if not mb.has(k) or not is_equal_approx(float(ma[k]), float(mb[k])):
+		if not mb.has(k) or absf(float(ma[k]) - float(mb[k])) > 0.01:
 			return false
 	var sa: Dictionary = a["mats"] as Dictionary
 	var sb: Dictionary = b["mats"] as Dictionary
@@ -289,9 +294,9 @@ func _face_matches(a: Dictionary, b: Dictionary) -> bool:
 		var va: Array = sa[k] as Array
 		var vb: Array = sb[k] as Array
 		if va[0] != vb[0] or va[1] != vb[1]:
-			if not (va[0] is float and vb[0] is float and is_equal_approx(float(va[0]), float(vb[0]))):
+			if not (va[0] is float and vb[0] is float and absf(float(va[0]) - float(vb[0])) < 0.01):
 				return false
-			if not (va[1] is float and vb[1] is float and is_equal_approx(float(va[1]), float(vb[1]))):
+			if not (va[1] is float and vb[1] is float and absf(float(va[1]) - float(vb[1])) < 0.01):
 				return false
 	return true
 
@@ -737,6 +742,8 @@ func _gate_face() -> void:
 	if p == null or cut_in == null:
 		return
 
+	p.living_face.end_look() # what the blows before have left on it
+	await _frames(45)
 	var before: Dictionary = _snapshot_face(p)
 	cut_in.play(p, _dummy.global_position, 0.25, true, true)
 	var played_with_face: bool = cut_in.is_on() and cut_in._with_face
@@ -744,8 +751,7 @@ func _gate_face() -> void:
 	while cut_in.is_on() and guard < 60:
 		await _frames(1)
 		guard += 1
-	var after_full: Dictionary = _snapshot_face(p)
-	var full_ok: bool = _face_matches(before, after_full)
+	var full_ok: bool = await _face_comes_back(p, before)
 
 	var before2: Dictionary = _snapshot_face(p)
 	cut_in.play(p, _dummy.global_position, 0.50, true, true)
@@ -753,8 +759,7 @@ func _gate_face() -> void:
 	var mid_on: bool = cut_in.is_on()
 	var changed: bool = not (before2["morphs"] as Dictionary).is_empty() and not (before2["mats"] as Dictionary).is_empty() and not _face_matches(before2, _snapshot_face(p))
 	cut_in.stop()
-	var after_stop: Dictionary = _snapshot_face(p)
-	var stop_ok: bool = _face_matches(before2, after_stop)
+	var stop_ok: bool = await _face_comes_back(p, before2)
 	print("  face: played=%s, full_restored=%s (%d frames), mid_stop_restored=%s" % [str(played_with_face), str(full_ok), guard, str(stop_ok)])
 	_assert(played_with_face and changed, "Cut-in took her face and gave her a determined look (changed=%s)" % str(changed))
 	_assert(full_ok, "Face morphs and brow shader params match before and after cut-in")

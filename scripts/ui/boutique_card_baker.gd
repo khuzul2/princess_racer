@@ -72,6 +72,7 @@ func ensure_rig_ready() -> void:
 	_princess.pose_mode = PrincessCharacter.PoseMode.POSE_ROYAL_IDLE
 	_stage.add_child(_princess)
 	_princess.ensure_initialized()
+	_princess.living_face.still = true
 
 	var mannequin_shader: Shader = Shader.new()
 	mannequin_shader.code = """
