@@ -53,8 +53,10 @@ def face(m, points, color, kind=SMOOTH, uv=None, normal=None):
     m.add(p, np.broadcast_to(n, p.shape), uv, fan, color, (kind, 1.0))
 
 
-def sheet(m, corner, a, b, color, kind=STONE, cell=CELL, toward=None, uv0=(0.0, 0.0)):
-    """A rectangle from a corner along a and b, cut into cells; b points up on a wall."""
+def sheet(m, corner, a, b, color, kind=STONE, cell=CELL, toward=None, uv0=(0.0, 0.0), wider=0.0):
+    """A rectangle from a corner along a and b, cut into cells; b points up on a wall.
+
+    wider: so much longer is the lower edge at both ends, so that the sides of a sloping box meet at its corners."""
     corner, a, b = (np.asarray(v, float) for v in (corner, a, b))
     la, lb = np.linalg.norm(a), np.linalg.norm(b)
     nx, ny = max(1, round(la / cell)), max(1, round(lb / cell))
@@ -62,6 +64,7 @@ def sheet(m, corner, a, b, color, kind=STONE, cell=CELL, toward=None, uv0=(0.0, 
     flip = toward is not None and n @ np.asarray(toward, float) < 0
     x, y = np.meshgrid(np.linspace(0, 1, nx + 1), np.linspace(0, 1, ny + 1))
     x, y = x.reshape(-1, 1), y.reshape(-1, 1)
+    x = x + (x - 0.5) * (1 - y) * 2 * wider / la
     p = corner + a * x + b * y
     faces = []
     for j in range(ny):
@@ -80,7 +83,7 @@ def turned(v, angle):
 
 
 def box(m, middle, size, z0, z1, color, kind=STONE, angle=0.0, sides="lrfbt", cell=CELL, slope=0.0):
-    """An upright box, turned around its middle. slope makes its foot wider by so much."""
+    """An upright box, turned around its middle. slope makes its foot wider by so much on every side."""
     c = np.array([middle[0], middle[1], 0.0])
     hx, hy = size[0] / 2, size[1] / 2
     rim = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
@@ -91,7 +94,7 @@ def box(m, middle, size, z0, z1, color, kind=STONE, angle=0.0, sides="lrfbt", ce
         out = turned([(0, -1, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0)][i], angle)
         if names[i] in sides:
             low = c + a + out * slope + [0, 0, z0]
-            sheet(m, low, b - a, np.array([0, 0, z1 - z0]) - out * slope, color, kind, cell, out, (along, 0))
+            sheet(m, low, b - a, np.array([0, 0, z1 - z0]) - out * slope, color, kind, cell, out, (along, 0), slope)
         along += np.linalg.norm(b - a)
     for side, z in (("t", z1), ("u", z0)):
         if side in sides:
@@ -201,7 +204,9 @@ def arch_line(width, height, steps=6, pointed=0.0):
 
 
 def window(m, foot, out, width, height, frame=0.16, steps=6, depth=0.12, glass=WINDOW, sill=True, bars=True):
-    """An arched window in a stone frame. foot: the middle of its lower edge on the wall; out: away from the wall."""
+    """An arched window in a stone frame. foot: the middle of its lower edge on the wall; out: away from the wall.
+
+    Walls have no openings, so the pane lies just in front of them. foot has to be where the wall stands farthest out."""
     foot, out = np.asarray(foot, float), unit(out)
     side = unit(np.cross([0, 0, 1], out))
     up = np.array([0, 0, 1.0])
@@ -218,14 +223,14 @@ def window(m, foot, out, width, height, frame=0.16, steps=6, depth=0.12, glass=W
         middle = side * (c[0] + d[0]) + up * ((c[1] + d[1]) / 2 - height * 0.5) * 2
         face(m, [at(d, -0.25), at(c, -0.25), at(c, depth), at(d, depth)], TRIM, normal=middle)
         face(m, [at(a, depth), at(b, depth), at(b, -0.06), at(a, -0.06)], SAND, normal=-middle)
-    pane = np.array([at(q, -0.02) for q in inner])
+    pane = np.array([at(q, 0.02) for q in inner])
     t = np.clip((pane[:, 2] - foot[2]) / height, 0, 1)[:, None]
     face(m, pane, np.array(GLASS) * (1 - t) + np.array(SKY_GLASS) * t, glass, normal=out)
     if bars:
         thin = 0.045
         for q in ([(-thin, 0), (thin, 0), (thin, height), (-thin, height)],
                   [(-width / 2, height * 0.5), (width / 2, height * 0.5), (width / 2, height * 0.5 + 2 * thin), (-width / 2, height * 0.5 + 2 * thin)]):  # fmt: skip
-            face(m, [at(p, 0.02) for p in q], WOOD, normal=out)
+            face(m, [at(p, 0.045) for p in q], WOOD, normal=out)
     if sill:
         angle = math.atan2(side[1], side[0])
         box(m, foot + out * 0.10, (width + 2 * frame + 0.16, 0.40), foot[2] - 0.20, foot[2], TRIM, SMOOTH, angle, "lrfbtu", 9)
@@ -267,9 +272,7 @@ def round_tower(
         cone(m, middle, z1 + 0.95, g + 0.42, roof, drum, edges, blue, tip, flag)
     for angle, z, width, tall in windows:
         a = math.radians(angle)
-        out = (math.cos(a), math.sin(a), 0.0)
-        deep = r * (1 - math.cos(math.asin(min(0.9, (width / 2 + 0.16) / r))))
-        window(m, around(middle, r - deep * 0.5, a, z), out, width, tall, depth=0.10 + deep * 0.5)
+        window(m, around(middle, r, a, z), (math.cos(a), math.sin(a), 0.0), width, tall)
 
 
 def gable_roof(m, middle, size, z, height, angle=0.0, over=0.55, color=BLUE, wall=IVORY, ends=(True, True)):

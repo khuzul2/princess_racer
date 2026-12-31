@@ -74,23 +74,36 @@ void fragment() {
 	vec2 step_a = along * px * radius * narrow;
 	vec2 step_b = vec2(-along.y, along.x) * px * radius / narrow;
 	float lod = max(log2(radius) - 1.7, 0.0);
+	vec2 place[16];
 	vec4 paint_at[16];
 	float bright_at[16];
 	float all_solid = 1.0;
 	for (int i = 0; i < 16; i++) {
 		float turn = float(i) * PI / 8.0; // even places on the inner ring, odd ones between them on the outer ring
 		float r = (i & 1) == 0 ? 0.48 : 0.92;
-		vec2 at = SCREEN_UV + step_a * (cos(turn) * r) + step_b * (sin(turn) * r);
-		vec4 s = textureLod(screen_tex, at, lod);
-		float solid = s.a < 0.95 || textureLod(depth_tex, at, 0.0).r > in_front ? 0.0 : 1.0; // only solid things have alpha 1
+		place[i] = SCREEN_UV + step_a * (cos(turn) * r) + step_b * (sin(turn) * r);
+		vec4 s = textureLod(screen_tex, place[i], lod);
+		vec4 near = textureGather(depth_tex, place[i]); // four pixels at once, so that thin things do not slip through
+		float solid = s.a < 0.95 || max(max(near.x, near.y), max(near.z, near.w)) > in_front ? 0.0 : 1.0; // only solid things have alpha 1
 		vec3 c = to_paint(s.rgb);
 		paint_at[i] = vec4(c, 1.0) * solid;
 		bright_at[i] = dot(c, c) * solid;
 		all_solid *= solid;
 	}
 	vec3 own = to_paint(here.rgb);
-	// next to something in front the coarser picture holds some of its colour too
-	vec3 middle = all_solid > 0.5 ? to_paint(textureLod(screen_tex, SCREEN_UV, lod).rgb) : own;
+	vec3 middle = own;
+	if (all_solid > 0.5) {
+		middle = to_paint(textureLod(screen_tex, SCREEN_UV, lod).rgb);
+	} else if (lod > 0.0) {
+		// next to something in front the coarser picture holds some of its colour too
+		for (int i = 0; i < 16; i++) {
+			if (paint_at[i].a > 0.5) {
+				vec3 c = to_paint(textureLod(screen_tex, place[i], 0.0).rgb);
+				paint_at[i] = vec4(c, 1.0);
+				bright_at[i] = dot(c, c);
+			}
+		}
+	}
 	vec4 mixed = vec4(0.0);
 	for (int k = 0; k < 16; k += 2) {
 		vec4 sum = vec4(middle, 1.0) * MIDDLE + paint_at[k] + (paint_at[(k + 1) & 15] + paint_at[(k + 15) & 15]) * OUTER

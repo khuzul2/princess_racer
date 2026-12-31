@@ -47,7 +47,8 @@ def outer_wall(m, start, end, top, gate=False):
         spot = a + way * length * (i + 0.5) / slits
         if gate and abs((spot - (a + c) / 2) @ way) < 5.5:
             continue
-        b.window(m, spot + out * 0.06 + [0, 0, 3.6], out, 0.42, 1.7, 0.18, 4, sill=False, bars=False)
+        wall = 0.55 * 0.3 * (top - 3.6) / (top - 1.6)  # it leans back above its foot
+        b.window(m, spot + out * wall + [0, 0, 3.6], out, 0.42, 1.7, 0.18, 4, sill=False, bars=False)
 
 
 def gatehouse(m, y):
@@ -201,8 +202,7 @@ def hanging_turret(m, middle, r, z0, z1, roof, out):
     b.cone(m, middle, z1, r + 0.42, roof, r, 12, AZURE, 0.8)
     for d in (0, 75, -75):
         a = math.radians(out + d)
-        deep = r * (1 - math.cos(math.asin(min(0.9, 0.40 / r))))
-        b.window(m, b.around(middle, r - deep / 2, a, z1 - 2.6), (math.cos(a), math.sin(a), 0), 0.48, 1.5, 0.12, 4, 0.08 + deep / 2)
+        b.window(m, b.around(middle, r, a, z1 - 2.6), (math.cos(a), math.sin(a), 0), 0.48, 1.5, 0.12, 4, 0.10)
 
 
 def chapel(m):
@@ -302,10 +302,10 @@ def pier(m, y):
 
 def aqueduct_tower(m):
     """Stands where two modules meet and at both ends."""
-    w, top = 5.4, 27.0
+    w, foot, top, slope = 5.4, 2.1, 27.0, 0.25
     b.box(m, (0, 0), (w + 1.5, w + 1.5), FOOT, 1.6, IVORY, STONE, sides="lrfb", cell=4, slope=0.6)
-    b.box(m, (0, 0), (w + 1.7, w + 1.7), 1.6, 2.1, TRIM, SMOOTH, sides="lrfbt", cell=9)
-    b.box(m, (0, 0), (w, w), 2.1, top, CREAM, STONE, sides="lrfb", slope=0.25)
+    b.box(m, (0, 0), (w + 1.7, w + 1.7), 1.6, foot, TRIM, SMOOTH, sides="lrfbt", cell=9)
+    b.box(m, (0, 0), (w, w), foot, top, CREAM, STONE, sides="lrfb", slope=slope)
     b.box(m, (0, 0), (w + 0.3, w + 0.3), 15.6, 16.0, TRIM, SMOOTH, sides="lrfbtu", cell=9)
     g = w / 2 + 0.62
     b.box(m, (0, 0), (2 * g, 2 * g), top, top + 1.5, IVORY, STONE, sides="lrfbu", cell=3)
@@ -316,8 +316,9 @@ def aqueduct_tower(m):
         for k in range(5):
             spot = out * w / 2 + side * (k - 2) * 1.12 + [0, 0, top]
             b.bracket(m, spot, side * 0.20, out * 0.60, 1.25)
-        b.window(m, out * (w / 2 + 0.03) + [0, 0, 21.0], out, 1.25, 3.6, 0.2, 7)
-        b.window(m, out * (w / 2 + 0.12) + [0, 0, 10.4], out, 0.7, 2.6, 0.18)
+        for z, wide, high, frame, steps in ((21.0, 1.25, 3.6, 0.20, 7), (10.4, 0.7, 2.6, 0.18, 6)):
+            wall = w / 2 + slope * (top - z) / (top - foot)
+            b.window(m, out * wall + [0, 0, z], out, wide, high, frame, steps)
     b.hip_roof(m, (0, 0), (2 * g, 2 * g), top + 1.9, 9.0, 0, 0.55, BLUE, tip=1.3, flag=RED)
 
 

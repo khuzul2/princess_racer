@@ -71,7 +71,13 @@ void vertex() {
 	bool is_fly_gate = (!is_strata && base_r_xz < 165.0 && center_ws.y < 42.0);
 
 	if (wind_act > 0.5 && (length(g_world_wind_travel.xz) > 0.001 || wind_spd > 0.05)) {
-		if (is_fly_gate) {
+		if (is_strata) {
+			// The valley's banks of cloud lie on the ground beside the road. They sway where they are, or the wind would
+			// carry them over the road and into the trees. (The phase starts anew after 1024 turns, so the factors are 1/8 and 1/4.)
+			float sway = sin(g_world_wind_travel.w * 0.125 + seed * 6.2831853) * min(1.5 + wind_spd * 0.35, 5.0);
+			center_ws.xz += vec2(sin(g_world_wind_gust.z), cos(g_world_wind_gust.z)) * sway;
+			center_ws.y += cos(g_world_wind_travel.w * 0.25 + seed * 6.2831853) * 0.38 * (0.5 + gust_env);
+		} else if (is_fly_gate) {
 			// Keep Fly-Through Sky-Ring veils anchored to the flight corridor while streaming & billowing downwind!
 			float w_xz_c = length(g_world_wind_vec.xz);
 			vec2 wdir_xz = (w_xz_c > 0.05) ? (g_world_wind_vec.xz / w_xz_c) : vec2(0.92, -0.38);
@@ -80,20 +86,20 @@ void vertex() {
 			center_ws.xz += wdir_xz * stream_off;
 			center_ws.y += cos(local_ph * 1.3 + seed * 4.0) * (0.35 + gust_env * 0.55);
 		} else {
-			// Authentic atmospheric altitude shear: high cirrus wisps sail 1.35x, skyline cumulus 0.95x, valley mist 0.55x!
-			float shear_mul = is_strata ? 0.55 : (is_wisp ? 1.35 : 0.95);
-			float box_half = is_strata ? 320.0 : 410.0;
+			// Authentic atmospheric altitude shear: high cirrus wisps sail 1.35x, skyline cumulus 0.95x!
+			float shear_mul = is_wisp ? 1.35 : 0.95;
+			float box_half = 410.0;
 			vec2 drifted_xz = center_ws.xz + g_world_wind_travel.xz * shear_mul;
 			// Seamless toroidal periodic wrap inside [-box_half .. +box_half] so clouds sail infinitely without ever emptying the sky!
 			vec2 wrapped_xz = mod(drifted_xz + vec2(box_half), vec2(box_half * 2.0)) - vec2(box_half);
 			// Prevent wrapped outer skyline towers from drifting directly across the central courtyard/viaduct (keeps valley center crisp!)
 			float wrapped_r = length(wrapped_xz);
-			float min_r = is_strata ? 148.0 : 196.0;
+			float min_r = 196.0;
 			if (wrapped_r < min_r) {
-				float push_t = smoothstep(min_r, min_r * 0.45, wrapped_r);
+				float push_t = 1.0 - smoothstep(min_r * 0.45, min_r, wrapped_r);
 				// Smoothly lift & thin clouds passing near center rather than hard clipping
-				center_ws.y += push_t * (is_strata ? 2.5 : 34.0);
-				v_wrap_fade *= (1.0 - push_t * (is_strata ? 0.72 : 0.35));
+				center_ws.y += push_t * 34.0;
+				v_wrap_fade *= (1.0 - push_t * 0.35);
 			}
 			center_ws.xz = wrapped_xz;
 			// Smooth fade near wrap box perimeter so entering/exiting clouds materialize invisibly on the far horizon!
@@ -101,7 +107,7 @@ void vertex() {
 			v_wrap_fade *= 1.0 - smoothstep(box_half * 0.78, box_half * 0.98, edge_m);
 			// Subtle billowing vertical heave on rolling gusts
 			float billow_t = g_world_wind_travel.w * 0.35 + seed * 6.2831853;
-			center_ws.y += cos(billow_t) * (is_strata ? 0.38 : 0.65) * (0.5 + gust_env);
+			center_ws.y += cos(billow_t) * 0.65 * (0.5 + gust_env);
 		}
 	} else {
 		float drift_t = TIME * wind_drift_speed + seed * 6.2831853;

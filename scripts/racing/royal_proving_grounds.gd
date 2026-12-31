@@ -526,7 +526,8 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	var ab: Vector2 = ramp_b - ramp_a
 	var t_ramp: float = clampf((p - ramp_a).dot(ab) / maxf(0.01, ab.length_squared()), 0.0, 1.0)
 	var d_ramp_axis: float = p.distance_to(ramp_a + ab * t_ramp)
-	var ramp_mask: float = (1.0 - smoothstep(5.4, 11.5, d_ramp_axis)) * smoothstep(0.0, 0.05, t_ramp) * (1.0 - smoothstep(0.95, 1.0, t_ramp))
+	# its upper end reaches into the platform, or a gap 11 m deep would open in front of the gate
+	var ramp_mask: float = (1.0 - smoothstep(5.4, 11.5, d_ramp_axis)) * smoothstep(0.0, 0.05, t_ramp)
 	var ramp_h: float = lerpf(0.55, EYRIE_HEIGHT_M, t_ramp * t_ramp * (3.0 - 2.0 * t_ramp))
 
 	var h: float = roll_h + base_terrace_h
@@ -999,7 +1000,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var ab: Vector2 = ramp_b - ramp_a
 			var tr: float = clampf((p2 - ramp_a).dot(ab) / maxf(0.01, ab.length_squared()), 0.0, 1.0)
 			var dr: float = p2.distance_to(ramp_a + ab * tr)
-			var w_ramp_cob: float = (1.0 - smoothstep(4.0, 6.2, dr)) * smoothstep(0.0, 0.04, tr) * (1.0 - smoothstep(0.96, 1.0, tr))
+			var w_ramp_cob: float = (1.0 - smoothstep(4.0, 6.2, dr)) * smoothstep(0.0, 0.04, tr)
 
 			# Village cottage yards along South-East Tudor Hamlet get subtle mossy cobble/dirt blend
 			var w_hamlet_yard: float = (1.0 - smoothstep(18.0, 42.0, p2.distance_to(Vector2(16.0, 34.0)))) * 0.42

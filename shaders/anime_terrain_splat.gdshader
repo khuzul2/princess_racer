@@ -84,11 +84,14 @@ void fragment() {
 	float n_edge = (paint_noise(xz * 0.85) - 0.5) * 0.26;
 
 	// bare rock on steep slopes only at the eyrie and at the waterfall; all other hills stay green
-	float rocky = max(
+	float cliffs = max(
 		1.0 - smoothstep(26.0, 38.0, distance(xz, eyrie_center_xz)),
 		1.0 - smoothstep(14.0, 25.0, distance(xz, vec2(-46.0, -64.0)))
-	) * (1.0 - smoothstep(0.56, 0.79, v_world_nrm.y));
+	);
+	float rocky = cliffs * (1.0 - smoothstep(0.56, 0.79, v_world_nrm.y));
 	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0);
+	vec3 side = cross(dx, dy); // of the triangle itself: the smoothed one is still level at the edge of the platform
+	w_stone *= 1.0 - cliffs * (1.0 - smoothstep(0.60, 0.78, abs(side.y) / max(length(side), 1e-9))); // no paving down a cliff
 	// the ground shows in the gap between the bridge and the road: stone there, no strip of grass
 	vec2 off_bridge = abs(vec2(dot(xz - bridge.xy, bridge.zw), dot(xz - bridge.xy, vec2(-bridge.w, bridge.z))));
 	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
@@ -144,7 +147,7 @@ void fragment() {
 	pic_sun = (meadow * b.x + dirt * b.y + stone * b.z + cliff * b.w) * mix(vec3(1.0), vec3(0.62, 0.70, 0.72), wet);
 	// on a hillside that lies in the shade only the light of the sky shows the strokes
 	float hillside = 1.0 - smoothstep(0.80, 0.93, v_world_nrm.y);
-	vec3 meadow_shade = MEADOW_SHADE * (1.0 + hillside * ((strokes.x - 0.5) * 0.55 + (strokes.y - 0.5) * 1.10));
+	vec3 meadow_shade = MEADOW_SHADE * clamp(1.0 + hillside * ((strokes.x - 0.5) * 0.55 + (strokes.y - 0.5) * 1.10), 0.45, 1.55);
 	pic_shade = meadow * meadow_shade * b.x + dirt * DIRT_SHADE * b.y + stone * STONE_SHADE * b.z + cliff * CLIFF_SHADE * b.w;
 	pic_shade *= mix(vec3(1.0), vec3(0.70, 0.78, 0.84), wet);
 	float clouds = cloud_shade(xz, strokes);

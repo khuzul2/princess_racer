@@ -357,7 +357,10 @@ func _build_compact_studio_hierarchy() -> void:
 	vb.add_theme_constant_override("separation", 8)
 	add_child(vb)
 	_populate_graphics_controls(vb, false)
-	custom_minimum_size = Vector2(0, 620)
+	# As tall as its content, or the page around it could not scroll down to the last rows.
+	var fit: Callable = func() -> void: custom_minimum_size = Vector2(0.0, maxf(620.0, vb.get_combined_minimum_size().y))
+	vb.minimum_size_changed.connect(fit)
+	fit.call()
 	_build_dropdown_overlay()
 
 
