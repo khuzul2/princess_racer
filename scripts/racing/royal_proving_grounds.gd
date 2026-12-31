@@ -3063,28 +3063,23 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 				loader.set_stage_fraction(0.75)
 				await loader.yield_frame()
 
-	# 4. Sculpted Limestone Cliff Buttresses Armoring the +22m High Eyrie Escarpment (strictly below plateau rim y = 21.1m!)
-	if ResourceLoader.exists(TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB):
-		for cb_deg: float in [-162.0, -124.0, -82.0, -38.0, 14.0, 62.0, 104.0, 168.0]:
-			var cb_rad: float = deg_to_rad(cb_deg)
-			var cbx: float = EYRIE_CENTER_XZ.x + cos(cb_rad) * 24.8
-			var cbz: float = EYRIE_CENTER_XZ.y + sin(cb_rad) * 24.8
-			var cliff_b: Node3D = TrackKitBuilder.instantiate_glb_prop(
-				_kit_container,
-				TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB,
-				Vector3(cbx, -1.85, cbz),
-				Vector3(0.0, -cb_deg + 90.0, 0.0),
-				Vector3(0.96, 0.94, 0.92),
-				0.0,
-				false,
-				true,
-				480.0
-			)
-			if cliff_b != null:
-				cliff_b.name = "HighEyrieCliffButtress"
-			if loader != null and loader.should_yield():
-				loader.set_stage_fraction(0.95)
-				await loader.yield_frame()
+	# 4. Pillars of rock climb the steep sides of the flying mounts' hill in steps, below the edge of the platform
+	var cliff_pillars: CliffPillars = CliffPillars.new()
+	cliff_pillars.name = "EyrieCliffPillars"
+	_kit_container.add_child(cliff_pillars)
+	cliff_pillars.build(Rect2(EYRIE_CENTER_XZ - Vector2.ONE * 40.0, Vector2.ONE * 80.0), painted_landscape.height_at, _cliff_pillar_may_stand)
+
+
+## Only on the upper cliff, because the hill below is a meadow. Not on the platform, on the ramp or in front of the two
+## waterfalls, which have crags of their own.
+func _cliff_pillar_may_stand(x: float, z: float, radius: float) -> bool:
+	var at: Vector2 = Vector2(x, z)
+	return (
+		painted_landscape.height_at(x, z) > 9.0
+		and at.distance_to(EYRIE_CENTER_XZ) > 20.2 + radius * 0.7
+		and not painted_landscape.on_eyrie(at, 0.0, 6.0 + radius)
+		and not Rect2(30.0, -66.0, 17.5, 14.5).grow(radius * 0.6).has_point(at)
+	)
 
 
 func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = null) -> void:

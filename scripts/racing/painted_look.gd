@@ -66,8 +66,8 @@ static func stone_of(model: String, own_picture: Texture2D) -> ShaderMaterial:
 		values = {"tint": VIADUCT_TINT, "far_air": 0.22, "ivy": 0.35}
 	elif model.contains("stone_arch_bridge"):
 		values = {"stone_tex": own_picture, "from_all_sides": false, "tint": BRIDGE_TINT, "moss": 0.0}
-	elif model.contains("cliff_rock_buttress"):
-		values = {"stone_tex": load(CLIFF), "grey": 0.45}
+	elif model.contains("cliff_rock_buttress") or model.contains("cliff_pillar"): # in the colour of the cliff on which they stand
+		values = {"stone_tex": load(CLIFF), "tint": Color(1.0, 0.98, 0.95), "own_shade": true}
 	elif model.contains("boulder"):
 		values = {"stone_tex": load(CLIFF), "grey": 0.45, "tile_m": 5.0}
 	else:
