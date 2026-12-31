@@ -18,6 +18,7 @@ extends SkeletonModifier3D
 @export var look_smooth_speed: float = 4.2
 
 var lift_overlay: Callable # takes off what MountCharacter has put on ahead of the skeleton's update, so that nothing turns twice
+var ears_in_clips: bool = false # the clips move the ears themselves
 var has_wings: bool = false
 var has_seated_rider: bool = false
 var wind_gust_energy: float = 0.0
@@ -274,11 +275,18 @@ func _apply_ear_flicks(skel: Skeleton3D, dt: float) -> void:
 	var idle_l: float = sin(_time * 1.35) * 0.035 + (flick_w * 0.22 if (_ear_side == 0 or _ear_side == 2) else 0.0)
 	var idle_r: float = sin(_time * 1.35 + 0.9) * 0.035 + (flick_w * 0.22 if (_ear_side == 1 or _ear_side == 2) else 0.0)
 	if _idx_ear_l >= 0:
-		var rest_el: Quaternion = skel.get_bone_rest(_idx_ear_l).basis.get_rotation_quaternion()
-		skel.set_bone_pose_rotation(_idx_ear_l, (rest_el * Quaternion(Vector3.FORWARD, idle_l)).normalized())
+		skel.set_bone_pose_rotation(_idx_ear_l, _ear_pose(skel, _idx_ear_l, idle_l))
 	if _idx_ear_r >= 0:
-		var rest_er: Quaternion = skel.get_bone_rest(_idx_ear_r).basis.get_rotation_quaternion()
-		skel.set_bone_pose_rotation(_idx_ear_r, (rest_er * Quaternion(Vector3.FORWARD, -idle_r)).normalized())
+		skel.set_bone_pose_rotation(_idx_ear_r, _ear_pose(skel, _idx_ear_r, -idle_r))
+
+
+func _ear_pose(skel: Skeleton3D, bone: int, flick: float) -> Quaternion:
+	var rest: Quaternion = skel.get_bone_rest(bone).basis.get_rotation_quaternion()
+	if not ears_in_clips:
+		return (rest * Quaternion(Vector3.FORWARD, flick)).normalized()
+	# the clip has set the ear anew this frame; it flicks outward, away from the bridle, and only while the clip leaves it alone
+	var posed: Quaternion = skel.get_bone_pose_rotation(bone)
+	return (posed * Quaternion(Vector3.FORWARD, -flick * (1.0 - smoothstep(0.05, 0.20, posed.angle_to(rest))))).normalized()
 
 
 func _apply_jaw_breathing(skel: Skeleton3D) -> void:

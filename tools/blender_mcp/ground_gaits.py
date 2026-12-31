@@ -63,6 +63,12 @@ def ease(a, b, x):
     return t * t * (3.0 - 2.0 * t)
 
 
+def pulse(phase, start, rise, hold, fall):
+    """Goes up from 0 to 1 at `start`, stays for `hold` and comes back, each as a share of the cycle."""
+    phase = np.mod(phase, 1.0)
+    return ease(start, start + rise, phase) * (1.0 - ease(start + rise + hold, start + rise + hold + fall, phase))
+
+
 def turn(axis, a):
     """Matrices (n, 3, 3) for turns by the angles `a` about a world axis."""
     a = np.atleast_1d(np.asarray(a, float))
@@ -283,9 +289,12 @@ class Gait:
         ph, pose, self.short = np.arange(n) / n, Pose(self.sk, n), {}
         self.trunk(pose, ph)
         legs = {(side, s): self.leg(pose, ph, side, s, *when) for (side, s), when in self.g["steps"].items()}
-        for bone, (axis, f) in self.g.get("extra", {}).items():
+        for bone, turns in self.g.get("extra", {}).items():
+            whole = np.eye(3)
+            for axis, f in turns:
+                whole = whole @ turn(axis, f(ph) * DEG)
             for name in [bone] if bone in self.sk.head else [bone + "_R", bone + "_L"]:
-                pose.set(name, turn(axis, f(ph) * DEG))
+                pose.set(name, whole)
         return pose, legs
 
 
@@ -298,22 +307,24 @@ class Gait:
 # `strap` keeps the forelegs of the gallop clear of a belly strap close behind them: it opens the folded knee by so many
 # degrees, and the forearm swings back less.
 # `frames` is the length of a cycle, `down` how long and over how many metres (of a horse) a hoof stays on the ground,
-# `pair` the time between the two hind and the two fore hooves in the gallop.
+# `pair` the time between the two hind and the two fore hooves in the gallop. `rear` is the pitch at the top of the rearing
+# and the fold of the knee when a foreleg strikes out. `ear` is how far an ear turns out and back in a flick; the pony's
+# crown strap lies so close behind its ears that they can't go back.
 MANNERS = {
     "mount_pony": dict(neck=(-19, 0), head=(-5, -5), lift=(5, 10), tail=(6, 8), bounce=(1.18, 1.25), bend=(1.0, 1.0),
-                       frames=(20, 30), down=((4, 1.30), (8, 0.92)), pair=(2, 3), strap=14),
+                       frames=(20, 30), down=((4, 1.30), (8, 0.92)), pair=(2, 3), strap=14, rear=(36, 58), ear=(11, 0)),
     "mount_horse": dict(neck=(-31, -6), head=(-1, -1), lift=(0, 0), tail=(0, 0), bounce=(1.0, 1.0), bend=(1.0, 1.0),
-                        frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4)),
+                        frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4), rear=(40, 48), ear=(24, 14)),
     "mount_unicorn": dict(neck=(-22, 2), head=(-6, -7), lift=(5, 13), tail=(6, 8), bounce=(1.05, 1.35), bend=(1.0, 1.0),
-                          frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4)),
-    "mount_kirin": dict(neck=(-15, 3), head=(-1, -3), lift=(3, 7), tail=(8, 8), bounce=(1.10, 1.20), bend=(1.45, 1.5),
-                        frames=(24, 40), down=((4, 1.14), (11, 0.90)), pair=(2, 3)),
+                          frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4), rear=(42, 56), ear=(24, 14)),
+    "mount_kirin": dict(neck=(-23, 3), head=(2, -3), lift=(3, 7), tail=(8, 8), bounce=(1.10, 1.20), bend=(1.45, 1.5),
+                        frames=(24, 40), down=((4, 1.14), (11, 0.90)), pair=(3, 4), rear=(38, 50), ear=(24, 14)),
 }
 
 
 def manners(mount_id, i):
     """Numbers of a mount for the gallop (0) or the trot (1), and the length of a frame as a share of the cycle."""
-    m = {n: v if n in ("pair", "strap") else v[i] for n, v in MANNERS[mount_id].items()}
+    m = {n: v if n in ("pair", "strap", "rear", "ear") else v[i] for n, v in MANNERS[mount_id].items()}
     return m, 1.0 / m["frames"]
 
 
@@ -324,7 +335,7 @@ def shifted(points, by, shares):
 def gallop(mount_id):
     m, f = manners(mount_id, 0)
     up, high, (hind, fore), (down, way), free = m["lift"], m["bounce"], m["pair"], m["down"], m.get("strap", 0)
-    lead = 7 * m["frames"] // 24
+    lead, (out, back) = 7 * m["frames"] // 24, m["ear"]
     return dict(
         frames=m["frames"],
         steps={("Rear", "R"): (0, down * f), ("Rear", "L"): (hind * f, down * f), ("Front", "R"): (lead * f, down * f), ("Front", "L"): ((lead + fore) * f, down * f)},
@@ -332,7 +343,7 @@ def gallop(mount_id):
         withers=lambda ph: wave(ph, 0.055 * high, 0.935) - 0.060,
         bend=lambda ph: wave(ph, 7.0 * m["bend"], 0.93),
         sway=lambda ph: wave(ph, 0.008, 0.10), roll=lambda ph: wave(ph, 1.4, 0.60), yaw=lambda ph: wave(ph, 1.2, 0.85),
-        neck=lambda ph: wave(ph, 4.5, 0.05) + m["neck"],
+        neck=lambda ph: wave(ph, 5.5, 0.05) + m["neck"],
         head=lambda ph: wave(ph, 2.0, 0.12) + m["head"],
         front=dict(
             reach=(0.492 + 0.007 * free) * way, length=way, track=0.085, toe=0.078, off=0.55, roll=42.0,
@@ -345,7 +356,10 @@ def gallop(mount_id):
             drop=Curve([(0, 0), (0.45, 30), (1, -6)], (55, -40)),
             air=dict(a=((0.10, -24), (0.25, -5), (0.45, 20), (0.68, 39), (0.86, 40)), fold=((0.10, 6), (0.25, 26), (0.45, 49), (0.68, 47), (0.88, 17)),
                      ankle=((0.15, -40), (0.40, -48), (0.8, -20)), sole=((0.3, -5), (0.7, 0)), lean=((0.35, -3), (0.6, -10), (0.85, -6)))),
-        extra={"Tail_01": ("x", lambda ph: wave(ph, 3.0, 0.80) - m["tail"]), "Tail_02": ("x", lambda ph: wave(ph, 3.5, 0.90))},
+        extra={"Tail_01": [("x", lambda ph: wave(ph, 3.0, 0.80) - m["tail"])], "Tail_02": [("x", lambda ph: wave(ph, 3.5, 0.90))],
+               "Tail_03": [("x", lambda ph: wave(ph, 4.0, 0.0))], "Tail_04": [("x", lambda ph: wave(ph, 4.5, 0.1))],
+               "Ear_R": [("z", lambda ph: 0.0 * ph - 0.4 * out), ("x", lambda ph: 1.2 * back + wave(ph, 2.0, 0.2))],
+               "Ear_L": [("z", lambda ph: 0.0 * ph + 0.4 * out), ("x", lambda ph: 1.2 * back + wave(ph, 2.0, 0.2))]},
     )
 
 
@@ -364,59 +378,76 @@ def trot(mount_id):
         head=lambda ph: two(ph, 1.0, 0.08) + m["head"],
         front=dict(
             reach=0.511 * way, length=way, track=0.088, toe=0.078, off=0.60, roll=38.0,
-            drop=Curve([(0, 0), (0.5, 22), (1, -4)], (30, -25)), knee=lambda u: 2.0 * np.sin(np.pi * u) ** 2,
+            drop=Curve([(0, 0), (0.5, 22), (1, -4)], (30, -25)), knee=lambda u: 1.5 + 5.0 * np.sin(np.pi * u) ** 2,
             blade=Curve([(0.0, 9), (0.275, -8), (0.45, -7), (0.70, 3), (0.90, 10)]),
             air=dict(a=shifted(((0.12, -13), (0.25, 2), (0.48, 24), (0.70, 39), (0.86, 37)), up, (0, 0.2, 0.8, 1, 0.5)),
-                     fold=shifted(((0.12, -34), (0.25, -66), (0.45, -90), (0.68, -64), (0.86, -14)), -up, (0, 0.2, 0.3, 1.2, 0.8)),
+                     fold=shifted(((0.12, -34), (0.25, -66), (0.45, -90), (0.68, -66), (0.86, -22)), -up, (0, 0.2, 0.3, 1.2, 0.6)),
                      ankle=((0.22, -45), (0.5, -40), (0.8, -16)), sole=((0.3, -5), (0.7, 0)), slide=((0.3, 0.0), (0.7, 0.0)), lean=((0.12, 8), (0.6, 4)))),
         rear=dict(
             reach=0.467 * way, length=way, track=0.150, toe=0.075, off=0.60, roll=48.0,
             drop=Curve([(0, 0), (0.5, 20), (1, -4)], (30, -25)),
             air=dict(a=shifted(((0.15, -16), (0.42, 10), (0.66, 25), (0.84, 27)), up, (0, 0.4, 0.6, 0.3)), fold=shifted(((0.15, 14), (0.40, 45), (0.66, 44), (0.88, 14)), up, (0, 0.3, 0.4, 0.4)),
                      ankle=((0.2, -36), (0.45, -42), (0.8, -16)), sole=((0.3, -5), (0.7, 0)), lean=((0.45, 0), (0.75, -3)))),
-        extra={"Tail_01": ("x", lambda ph: two(ph, 1.5, 0.45) - m["tail"]), "Tail_02": ("x", lambda ph: two(ph, 2.0, 0.55))},
+        extra={"Tail_01": [("x", lambda ph: two(ph, 1.5, 0.45) - m["tail"])], "Tail_02": [("x", lambda ph: two(ph, 2.0, 0.55)), ("z", lambda ph: wave(ph, 5.0, 0.2))],
+               "Tail_03": [("y", lambda ph: wave(ph, 5.0, 0.3))], "Tail_04": [("y", lambda ph: wave(ph, 5.0, 0.4))],
+               "Ear": [("x", lambda ph: two(ph, 2.0, 0.5) - 2.0)]},
     )
 
 
 def stand(mount_id):
+    """Two seconds of rest: one breath, the weight goes from side to side, a look around, a flick of each ear and of the tail."""
+    out, back = MANNERS[mount_id]["ear"]
     flatfoot = dict(reach=0.0, length=0.0, toe=0.078, off=0.9, roll=0.0, drop=lambda u: 0.0 * u)
+    flick = lambda at, back: lambda ph: back * pulse(ph, at, 0.035, 0.02, 0.085)
+    swish = Curve([(0, 0), (0.12, 3), (0.30, -1), (0.46, -10), (0.62, 11), (0.80, -4)])
+    late = lambda share, lag: lambda ph: share * (swish(ph - lag) - swish(-lag))  # the tail hangs straight at the start
     return dict(
         frames=120,
         steps={(side, s): (0.0, 1.0) for side in ("Front", "Rear") for s in "RL"},
-        croup=lambda ph: wave(ph, 0.0035, 0.55) - 0.004,
-        withers=lambda ph: wave(ph, 0.0045, 0.50) - 0.005,
-        bend=lambda ph: wave(ph, 0.5, 0.05), sway=lambda ph: wave(ph, 0.006, 0.25), roll=lambda ph: wave(ph, 0.5, 0.25),
-        neck=lambda ph: wave(ph, 1.2, 0.58, 0.35, 0.10) - 0.5, head=lambda ph: wave(ph, 1.8, 0.68, 0.6, 0.30) - 0.5,
-        look=lambda ph: 2.6 * np.sin(2 * np.pi * ph) + 0.6 * np.sin(4 * np.pi * ph),
+        croup=lambda ph: wave(ph, 0.0040, 0.55) - 0.005,
+        withers=lambda ph: wave(ph, 0.0060, 0.50) - 0.007,
+        bend=lambda ph: wave(ph, 0.7, 0.05), sway=lambda ph: wave(ph, 0.009, 0.25), roll=lambda ph: wave(ph, 0.8, 0.25),
+        neck=Curve([(0, 0), (0.16, -1.4), (0.36, -3.0), (0.54, 1.2), (0.74, 0.8)]),
+        head=Curve([(0, 0), (0.14, -1.0), (0.34, -2.6), (0.50, 3.4), (0.62, -1.4), (0.80, 0.9)]),
+        look=lambda ph: 4.6 * np.sin(2 * np.pi * ph) + 0.9 * np.sin(4 * np.pi * ph),
         front=dict(flatfoot, track=None, knee=lambda u: 0.0 * u, blade=lambda t: 0.0 * t),
         rear=dict(flatfoot, track=None),
-        extra={"Tail_01": ("x", lambda ph: wave(ph, 1.5, 0.3)), "Tail_02": ("z", lambda ph: 2.8 * np.sin(2 * np.pi * ph) + 0.8 * np.sin(4 * np.pi * ph))},
+        extra={"Tail_01": [("x", lambda ph: wave(ph, 1.5, 0.3) - 1.5 * pulse(ph, 0.36, 0.10, 0.18, 0.20))], "Tail_02": [("z", late(0.35, 0.0))],
+               "Tail_03": [("y", late(1.0, 0.0))], "Tail_04": [("y", late(0.8, 0.035))], "Tail_05": [("y", late(0.6, 0.07))],
+               "Ear_R": [("z", flick(0.28, -out)), ("x", flick(0.28, back))], "Ear_L": [("z", flick(0.66, out)), ("x", flick(0.66, back))]},
     )
 
 
 def rearing(mount_id):
-    """Crouch, lift the forehand and paw, come down and settle. Both hind hooves stay where they are."""
+    """Dip the forehand and crouch, throw it up, paw with one foreleg after the other, come down and settle.
+
+    Both hind hooves stay where they are. The neck stays low enough to keep the mane clear of the rider's face."""
     path = lambda *points: Curve(points, (0.0, 0.0))
+    (top, paw), back = MANNERS[mount_id]["rear"], 1.8 * MANNERS[mount_id]["ear"][1]
+    swish = Curve([(0, 0), (0.14, 4), (0.30, -10), (0.46, 12), (0.62, -12), (0.78, 8), (0.90, -3)])
+    pitch = path((0, 0), (0.045, -0.9), (0.085, -2.2), (0.125, 0.3), (0.16, 4.6), (0.20, 12.5), (0.25, 23), (0.32, 0.86 * top), (0.42, top), (0.51, top - 3), (0.60, top - 0.5), (0.67, 0.80 * top), (0.73, 17), (0.785, 3.5), (0.83, -1.4), (0.89, -0.9), (0.95, 0.3), (1, 0))
     return dict(
         frames=120,
-        steps={("Rear", "R"): (0.0, 1.0), ("Rear", "L"): (0.0, 1.0), ("Front", "R"): (0.795, 0.425), ("Front", "L"): (0.775, 0.425)},
-        pitch=path((0, 0), (0.09, 0.3), (0.18, 4.5), (0.30, 21), (0.42, 37), (0.52, 39), (0.62, 32), (0.72, 13), (0.80, 0.8), (0.86, -1.6), (0.93, -0.4), (1, 0)),
-        croup=path((0, 0), (0.09, -0.035), (0.19, -0.105), (0.32, -0.155), (0.45, -0.150), (0.60, -0.140), (0.72, -0.10), (0.82, -0.055), (0.90, -0.020), (1, 0)),
-        surge=path((0, 0), (0.12, -0.015), (0.22, -0.045), (0.40, -0.13), (0.55, -0.14), (0.70, -0.09), (0.82, -0.02), (0.92, 0.0), (1, 0)),
-        bend=path((0, 0), (0.18, 5), (0.32, 2), (0.45, -4), (0.60, 0), (0.75, 5), (0.86, 3), (1, 0)),
-        neck=path((0, 0), (0.12, -6), (0.20, -9), (0.32, 12), (0.44, 26), (0.56, 25), (0.68, 14), (0.80, -4), (0.88, -9), (0.95, -2), (1, 0)),
-        head=path((0, 0), (0.12, -8), (0.20, -10), (0.33, 3), (0.46, 12), (0.58, 6), (0.70, -3), (0.82, -8), (0.90, -7), (1, 0)),
-        roll=path((0, 0), (0.35, 1.5), (0.55, -1.5), (0.75, 0.5), (1, 0)), look=path((0, 0), (0.3, 3), (0.5, 7), (0.7, 2), (1, 0)),
+        steps={("Rear", "R"): (0.0, 1.0), ("Rear", "L"): (0.0, 1.0), ("Front", "R"): (0.796, 0.394), ("Front", "L"): (0.767, 0.391)},
+        pitch=pitch,
+        croup=path((0, 0), (0.045, -0.008), (0.085, -0.032), (0.125, -0.090), (0.17, -0.155), (0.22, -0.180), (0.28, -0.165), (0.36, -0.125), (0.44, -0.105), (0.52, -0.125), (0.60, -0.110), (0.68, -0.135), (0.76, -0.085), (0.83, -0.045), (0.90, -0.014), (0.95, 0.002), (1, 0)),
+        surge=path((0, 0), (0.05, 0.012), (0.10, 0.0), (0.16, -0.05), (0.24, -0.13), (0.34, -0.215), (0.44, -0.25), (0.60, -0.245), (0.70, -0.17), (0.80, -0.045), (0.88, -0.005), (0.94, 0.004), (1, 0)),
+        bend=path((0, 0), (0.10, 2), (0.18, 4), (0.28, 2), (0.42, -4), (0.51, 1), (0.60, -3), (0.72, 3), (0.84, 3), (0.93, 1), (1, 0)),
+        neck=path((0, 0), (0.045, -5), (0.095, -14), (0.15, -7), (0.225, 6), (0.32, 11), (0.41, 10), (0.50, 3), (0.60, 10), (0.67, 4), (0.74, -6), (0.81, -13), (0.88, -7), (0.945, 1), (1, 0)),
+        head=path((0, 0), (0.045, -4), (0.095, -12), (0.16, -15), (0.225, -5), (0.32, 9), (0.41, 15), (0.50, -6), (0.60, 14), (0.67, 5), (0.74, -6), (0.81, -14), (0.88, -10), (0.945, 1), (1, 0)),
+        roll=path((0, 0), (0.18, -1.0), (0.40, 2.2), (0.58, -2.2), (0.76, 0.8), (1, 0)), look=path((0, 0), (0.12, -3), (0.38, 6), (0.50, 0), (0.62, -6), (0.80, 1), (1, 0)),
         front=dict(
-            reach=0.0, length=0.0, track=None, toe=0.078, off=0.80, roll=22.0,
-            drop=Curve([(0, 0), (0.12, 16), (0.35, 2), (0.6, 0), (1, 0)], (20, 0)), knee=Curve([(0, 0), (0.12, 5), (0.35, 0), (0.7, 0), (1, 2)], (0, 0)),
+            reach=0.0, length=0.0, track=None, toe=0.078, off=0.84, roll=24.0,
+            drop=Curve([(0, 0), (0.14, 24), (0.32, 8), (0.55, 0), (0.80, 11), (0.93, 3), (1, -3)], (60, -20)), knee=Curve([(0, 3), (0.14, 22), (0.33, 6), (0.55, 0), (0.78, 22), (0.90, 24), (1, 36)], (90, 150)),
             blade=Curve([(0.0, 3), (0.2, 0), (0.42, 0), (0.6, 8), (0.8, 10)]),
-            air=dict(R=dict(a=((0.20, 16), (0.40, 38), (0.55, 48), (0.72, 40), (0.88, 14)), fold=((0.16, -50), (0.38, -96), (0.55, -80), (0.70, -98), (0.86, -36)),
-                            ankle=((0.2, -40), (0.5, -45), (0.8, -30)), sole=((0.5, 0),), slide=((0.5, 0.0),), lean=((0.5, 1.5),)),
-                     L=dict(a=((0.18, 14), (0.38, 46), (0.52, 38), (0.70, 47), (0.88, 16)), fold=((0.16, -48), (0.36, -82), (0.52, -101), (0.70, -78), (0.86, -36)),
-                            ankle=((0.2, -40), (0.5, -45), (0.8, -30)), sole=((0.5, 0),), slide=((0.5, 0.0),), lean=((0.5, 1.5),)))),
-        rear=dict(reach=0.0, length=0.0, track=None, toe=0.078, off=0.9, roll=0.0, drop=path((0, 0), (0.2, 4), (0.45, 9), (0.65, 6), (0.85, 1), (1, 0))),
-        extra={"Tail_01": ("x", path((0, 0), (0.25, -8), (0.45, -26), (0.65, -14), (0.85, -4), (1, 0)))},
+            air=dict(L=dict(a=((0.15, 26), (0.29, 42), (0.45, 60), (0.62, 38), (0.78, 46), (0.92, 14)), fold=((0.13, -72), (0.28, -118), (0.45, -paw), (0.62, -116), (0.78, -62), (0.92, -14)),
+                            ankle=((0.14, -46), (0.30, -58), (0.45, -26), (0.63, -56), (0.80, -36), (0.93, -4)), sole=((0.3, -12), (0.46, -2), (0.63, -12), (0.85, 0)), slide=((0.2, 0.01), (0.5, 0.0), (0.8, -0.01)), lean=((0.5, 1.5),)),
+                     R=dict(a=((0.15, 22), (0.32, 36), (0.45, 42), (0.585, 60), (0.73, 46), (0.885, 16)), fold=((0.13, -70), (0.32, -120), (0.45, -108), (0.585, -paw), (0.73, -72), (0.885, -18)),
+                            ankle=((0.14, -46), (0.32, -58), (0.45, -52), (0.59, -26), (0.74, -44), (0.90, -6)), sole=((0.3, -12), (0.45, -10), (0.60, -2), (0.85, 0)), slide=((0.2, 0.01), (0.5, 0.0), (0.8, -0.01)), lean=((0.5, 1.5),)))),
+        rear=dict(reach=0.0, length=0.0, track=None, toe=0.078, off=0.9, roll=0.0, drop=path((0, 0), (0.12, 4), (0.21, 15), (0.42, 10), (0.52, 13), (0.66, 13), (0.85, 4), (1, 0))),
+        extra={"Tail_01": [("x", lambda ph: -0.55 * pitch(ph))], "Tail_02": [("x", lambda ph: -0.50 * pitch(ph - 0.025))], "Tail_03": [("y", swish)],
+               "Tail_04": [("y", lambda ph: 0.7 * swish(ph - 0.03))],
+               "Ear": [("x", path((0, 0), (0.08, 0.8 * back), (0.20, back), (0.38, 0.2 * back), (0.50, 0.7 * back), (0.60, 0.2 * back), (0.78, 0.8 * back), (0.92, -4), (1, 0)))]},
     )
 
 

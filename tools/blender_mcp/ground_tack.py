@@ -786,7 +786,7 @@ STYLES = {  # places in pixels of the mount's own sheet; a word names the view f
         seat=HORNED,
         stirrup=(0.290, -0.590), rosette=(367.8, 295, 4.7), bit=(329.0, 359.2, 6.0), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
         breast=("flank", (461, 397), (450, 406), (437, 415), (424, 425), "front", (38, 432), (26, 443), (14, 451), (0, 456)),
-        band=((0.0, 0.6, 1.0), (4.8, 5.4, 5.8)), bands="leather", medal=(455.5, "heart"), chest=("leather", 464), studs=((444.5, 412.5, 6.0),),
+        band=((0.0, 0.6, 1.0), (4.8, 5.4, 5.8)), bands="leather", clear=(0.0055, 0.0045), medal=(455.5, "heart"), chest=("leather", 464), studs=((444.5, 412.5, 6.0),),
         brow=("flank", (367.8, 295), (359, 289.5), (350, 284), (342.5, 280), "middle", (337.5, 276.5)), nose_band="leather",
         crown=("flank", (367.8, 294), (369.5, 281), (370, 270), "top", (370.5,)),
         cheek=("flank", (366.6, 297.5), (360.5, 311), (350, 328), (340.5, 342), (331.5, 354)),
@@ -988,7 +988,7 @@ class Harness:
             q, n = self.coat.near(band[0])
             self.pair(lambda: tack.ring(q + n * 0.0095, n, r * k, 0.0055, self.coat.weights(q)))
         shares, half = style["band"]
-        self.pair(lambda: self.strap(band, (shares, tuple(w * k for w in half)), style.get("bands", "metal"), "band", 10, 0.0048, floor=((0.0, 0.05), (0.004, 0.003)), ends=(True, False), box=False))
+        self.pair(lambda: self.strap(band, (shares, tuple(w * k for w in half)), style.get("bands", "metal"), "band", 10, 0.0048, floor=((0.0, 0.05), style.get("clear", (0.004, 0.003))), ends=(True, False), box=False))
         for sx, sy, r in style.get("studs", ()):
             q, n = self.coat.near(self.spot("flank", sx, sy))
             self.pair(lambda: tack.badge(q, n, (0, 0, 1), circle(r * k, 8), 0.0075, self.coat.weights(q), lift=0.0045, bevel=False, look="rosette"))

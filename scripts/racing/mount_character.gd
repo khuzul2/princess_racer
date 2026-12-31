@@ -57,7 +57,6 @@ class RiderSeatedModifier3D:
 	var knee_bend_deg: float = -48.0
 	var knee_counter_roll: float = 0.32
 	var forward_lean_deg: float = 7.0
-	var dynamic_lean_offset_deg: float = 0.0
 	var rig_scale: float = 1.0
 	# Equestrian foot placement: the BALL of the foot (LeftToes/RightToes bone) rests on the stirrup tread, ball_forward_bias m relative to the iron centre.
 	var ball_align: bool = true
@@ -77,6 +76,17 @@ class RiderSeatedModifier3D:
 	var gallop_forward_m: float = 0.042
 	var gallop_lean_deg: float = 12.5
 	var gallop_fold_deg_per_m: float = 0.0
+	var gallop_rock: float = 1.0 # share of the full swing to and fro with every stride
+	# true: hips and trunk even out the barrel's movement without a lag, and take up a new gait softly within half a second.
+	var steady_trunk: bool = false
+	# Trot: false = she gives way at every beat, true = she rises and sits once per stride; share of the heave that she takes up
+	# while she is up, and how far the trunk folds as she rises.
+	var rising_trot: bool = false
+	var trot_absorb: float = 0.72
+	var trot_fold_deg: float = 5.5
+	# Rearing: how far she folds and slides forward.
+	var rear_fold_deg: float = 8.5
+	var rear_forward_m: float = 0.072
 	const BRACE_LEAN_DEG: float = 12.5 # of the trunk while she rises to shoot or strike in a slower gait
 	# Trot and jump: share of the full rise out of the saddle, shift of the hips over a fence and how far the trunk folds there.
 	var rise_scale: float = 1.0
@@ -99,6 +109,11 @@ class RiderSeatedModifier3D:
 	var _smooth_heel_l: float = 0.0
 	var _smooth_heel_r: float = 0.0
 	var _smooth_brace_x: float = 0.0
+	var _smooth_lean: float = 0.0
+	var _smooth_fwd: float = 0.0
+	var _heave_mean: float = 0.0
+	var _last_way: int = -1
+	var _way_time: float = 0.0
 
 	var stirrup_l_node: Node3D = null
 	var stirrup_r_node: Node3D = null
@@ -338,6 +353,10 @@ class RiderSeatedModifier3D:
 			var is_slow: bool = (equestrian_gait_mode == 1)
 			var is_sig: bool = (equestrian_gait_mode == 3)
 			var brace_w: float = clampf(equestrian_combat_brace_w, 0.0, 1.0)
+			var heave_m: float = equestrian_barrel_heave_m
+			if steady_trunk: # she takes up the movement, not the lower carriage of the gait
+				_heave_mean = lerpf(_heave_mean, heave_m, minf(1.0, dt_eq * 1.5))
+				heave_m -= _heave_mean
 			if equestrian_jump_active:
 				# Show-jumper Two-Point Crest-Release Fold over the jump arc (crouch gather -> buoyant apex fold -> landing shock absorption!)
 				var ju: float = clampf(equestrian_jump_u, 0.0, 1.0)
@@ -354,13 +373,13 @@ class RiderSeatedModifier3D:
 				# Pelvis actively absorbs full 15-25cm mount gallop heave through hips & knees while boots stay locked on stirrups!
 				var fast_w: float = 1.0 if is_fast else brace_w
 				var stride_pump: float = sin(ph - 0.35)
-				var heave_cancel: float = clampf(-equestrian_barrel_heave_m * gallop_absorb, -0.145, 0.145)
+				var heave_cancel: float = clampf(-heave_m * gallop_absorb, -0.145, 0.145)
 				var dynamic_bob: float = (0.024 if equestrian_is_flying else gallop_swing_m) * stride_pump
 				target_lift_m = clampf((gallop_lift_m + 0.014 * brace_w) * fast_w + heave_cancel + dynamic_bob * fast_w, -0.065, gallop_lift_max_m) * rig_scale
-				target_fwd_m = (gallop_forward_m + 0.016 * brace_w - 0.032 * cos(ph)) * fast_w * rig_scale
+				target_fwd_m = (gallop_forward_m + 0.016 * brace_w - 0.032 * gallop_rock * cos(ph)) * fast_w * rig_scale
 				var fast_lean_deg: float = gallop_lean_deg + gallop_fold_deg_per_m * equestrian_barrel_heave_m if is_fast else BRACE_LEAN_DEG
 				target_hip_lean_extra_deg = (9.0 if equestrian_is_flying else fast_lean_deg) * fast_w
-				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88 - 2.2 * cos(ph - 0.25) * fast_w, -24.0, 28.0)
+				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88 - 2.2 * gallop_rock * cos(ph - 0.25) * fast_w, -24.0, 28.0)
 				target_pelvis_roll_deg = (3.4 * sin(ph) * fast_w) + (4.5 * equestrian_combat_brace_side * brace_w)
 				# Heels-down gastrocnemius shock-absorber spring (-12.5 deg base, flexing down to -24 deg under peak compression!)
 				var comp_wave: float = clampf(0.5 - 0.5 * stride_pump + maxf(0.0, equestrian_barrel_heave_m * 5.0), 0.0, 1.0)
@@ -370,11 +389,11 @@ class RiderSeatedModifier3D:
 				target_brace_x = (0.028 * equestrian_combat_brace_side * brace_w) * rig_scale
 			elif is_slow:
 				# Active Posting / Diagonal Trot Suspension (absorbs 5-9cm trot bounce cleanly through hips & knees!)
-				var post_u: float = 0.5 - 0.5 * cos(2.0 * ph - 0.30)
-				var trot_heave_cancel: float = clampf(-equestrian_barrel_heave_m * 0.72, -0.080, 0.080)
+				var post_u: float = 0.5 - 0.5 * (cos(ph - 0.88) if rising_trot else cos(2.0 * ph - 0.30))
+				var trot_heave_cancel: float = clampf(-heave_m * trot_absorb * (0.5 + 0.5 * post_u if rising_trot else 1.0), -0.080, 0.080)
 				target_lift_m = clampf(0.012 + 0.044 * post_u + trot_heave_cancel, -0.055, 0.115) * rise_scale * rig_scale
 				target_fwd_m = (0.026 * post_u) * rig_scale
-				target_hip_lean_extra_deg = 4.5 + 5.5 * post_u
+				target_hip_lean_extra_deg = 4.5 + trot_fold_deg * post_u
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.80, -16.0, 20.0)
 				target_pelvis_roll_deg = 2.6 * sin(ph)
 				target_heel_l_deg = 11.0 + 8.5 * post_u
@@ -384,8 +403,8 @@ class RiderSeatedModifier3D:
 				# Heroic Rear / Dive live dynamic counter-balance: lean forward (+b_pitch_deg) & glide pelvis toward pommel in 1:1 phase with rear angle so boots stay 100% locked on stirrup treads!
 				var rear_up_u: float = clampf(b_pitch_deg / 34.0, 0.0, 1.25)
 				target_lift_m = (-0.012 * rear_up_u) * rig_scale
-				target_fwd_m = (0.072 * rear_up_u) * rig_scale
-				target_hip_lean_extra_deg = 8.5 * rear_up_u
+				target_fwd_m = (rear_forward_m * rear_up_u) * rig_scale
+				target_hip_lean_extra_deg = rear_fold_deg * rear_up_u
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88, -24.0, 38.0)
 				target_heel_l_deg = 11.0 + 5.0 * rear_up_u
 				target_heel_r_deg = 11.0 + 5.0 * rear_up_u
@@ -398,14 +417,24 @@ class RiderSeatedModifier3D:
 				target_heel_r_deg = 9.0
 
 		var sm_k: float = minf(1.0, dt_eq * 36.0)
-		_smooth_pelvis_lift = lerpf(_smooth_pelvis_lift, target_lift_m, sm_k) if equestrian_active else 0.0
-		_smooth_pitch_comp = lerpf(_smooth_pitch_comp, target_pitch_comp_deg, sm_k) if equestrian_active else 0.0
+		var body_k: float = sm_k
+		if steady_trunk:
+			var way: int = 4 if equestrian_jump_active else (2 if equestrian_combat_brace_w > 0.10 else equestrian_gait_mode)
+			_way_time = _way_time + dt_eq if way == _last_way else 0.0
+			_last_way = way
+			body_k = minf(1.0, dt_eq * lerpf(5.0, 240.0, smoothstep(0.15, 0.70, _way_time)))
+			_smooth_lean = lerpf(_smooth_lean, target_hip_lean_extra_deg, body_k) if equestrian_active else 0.0
+			_smooth_fwd = lerpf(_smooth_fwd, target_fwd_m, body_k) if equestrian_active else 0.0
+			target_hip_lean_extra_deg = _smooth_lean
+			target_fwd_m = _smooth_fwd
+		_smooth_pelvis_lift = lerpf(_smooth_pelvis_lift, target_lift_m, body_k) if equestrian_active else 0.0
+		_smooth_pitch_comp = lerpf(_smooth_pitch_comp, target_pitch_comp_deg, body_k) if equestrian_active else 0.0
 		_smooth_heel_l = lerpf(_smooth_heel_l, target_heel_l_deg * heel_scale, sm_k) if equestrian_active else 0.0
 		_smooth_heel_r = lerpf(_smooth_heel_r, target_heel_r_deg * heel_scale, sm_k) if equestrian_active else 0.0
 		_smooth_brace_x = lerpf(_smooth_brace_x, target_brace_x, sm_k) if equestrian_active else 0.0
 
 		# Couple Hips & Spine with active Two-Point elevation + lumbar horizon decoupling so rider actively rides with her legs!
-		var eff_lean_deg: float = forward_lean_deg + dynamic_lean_offset_deg + target_hip_lean_extra_deg
+		var eff_lean_deg: float = forward_lean_deg + target_hip_lean_extra_deg
 		if _hips >= 0:
 			var rest_h: Transform3D = skel.get_bone_rest(_hips)
 			skel.set_bone_pose_position(_hips, rest_h.origin + Vector3(_smooth_brace_x, _smooth_pelvis_lift, -target_fwd_m))
@@ -723,6 +752,7 @@ var _gait_slipstream_enabled: bool = true
 var _rein_mesh_inst: MeshInstance3D = null
 var _rein_array_mesh: ArrayMesh = null
 var _resting_reins: MountRestingReins = null
+var _resting_stirrups: MountRestingStirrupsModifier3D = null
 var _rein_verts_buf: PackedVector3Array = PackedVector3Array()
 var _rein_norms_buf: PackedVector3Array = PackedVector3Array()
 var _rein_indices_buf: PackedInt32Array = PackedInt32Array()
@@ -927,6 +957,8 @@ func _compute_gait_slipstream_local(time_s: float) -> Vector3:
 		var gal_pulse: float = 1.0 + 0.18 * sin(ph - 0.20)
 		return aft_local * (14.5 * gal_pulse) + right_local * (2.6 * sin(ph + 0.65)) + Vector3(0.0, 2.2 * sin(ph - 0.75), 0.0)
 	elif _gait_mode == GaitMode.SIGNATURE:
+		if _is_sheet_mount(): # rears on the spot: mane and tail hang and swing with the body
+			return aft_local * 1.1
 		var sig_pulse: float = 0.65 + 0.45 * sin(ph)
 		return aft_local * (8.4 * sig_pulse) + Vector3(0.0, 2.1 * sin(ph - 0.4), 0.0)
 	return Vector3.ZERO
@@ -950,6 +982,8 @@ func _compute_gait_stride_fur_heave() -> Vector3:
 		var billow_t: float = 0.45 * sin(ph * 2.0 - 0.85)
 		return Vector3(v_y_t, a_y_t, billow_t)
 	elif _gait_mode == GaitMode.SIGNATURE:
+		if _is_sheet_mount():
+			return Vector3.ZERO
 		var v_y_s: float = 1.25 * cos(ph * 0.5)
 		var a_y_s: float = -14.0 * sin(ph)
 		var billow_s: float = 0.52 * sin(ph * 0.5)
@@ -1124,6 +1158,8 @@ func _step_mount_aerodynamics(delta: float, step_fur_manually: bool) -> void:
 
 func step_fur_physics_deterministic(dt: float) -> void:
 	_step_mount_aerodynamics(dt, true)
+	if _resting_stirrups != null and not is_rider_visible():
+		_resting_stirrups.step(dt)
 	if _skeleton != null and _skeleton.is_inside_tree():
 		_skeleton.force_update_all_bone_transforms()
 	if is_rider_visible():
@@ -1136,6 +1172,8 @@ func step_fur_physics_deterministic(dt: float) -> void:
 func set_fur_manual_step_mode(enabled: bool) -> void:
 	if _fur_modifier != null and is_instance_valid(_fur_modifier):
 		_fur_modifier.manual_step_mode = enabled
+	if _resting_stirrups != null:
+		_resting_stirrups.manual_step_mode = enabled
 
 
 func set_gait_slipstream_enabled(enabled: bool) -> void:
@@ -2492,16 +2530,17 @@ func _setup_alive_modifier() -> void:
 	_alive_modifier.name = "MountAliveModifier3D"
 	_alive_modifier.has_wings = _mount_data != null and _mount_data.has_wings
 	_alive_modifier.lift_overlay = _lift_alive_overlay
+	_alive_modifier.ears_in_clips = _is_sheet_mount()
 	_skeleton.add_child(_alive_modifier)
 	_jump_bascule_modifier = MountJumpBasculeModifier3D.new()
 	_jump_bascule_modifier.name = "MountJumpBasculeModifier3D"
 	_jump_bascule_modifier.hoofed = _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
 	_skeleton.add_child(_jump_bascule_modifier)
 	if MountRestingStirrupsModifier3D.fits(_skeleton):
-		var stirrups: MountRestingStirrupsModifier3D = MountRestingStirrupsModifier3D.new()
-		stirrups.name = "MountRestingStirrupsModifier3D"
-		stirrups.is_ridden = is_rider_visible
-		_skeleton.add_child(stirrups)
+		_resting_stirrups = MountRestingStirrupsModifier3D.new()
+		_resting_stirrups.name = "MountRestingStirrupsModifier3D"
+		_resting_stirrups.is_ridden = is_rider_visible
+		_skeleton.add_child(_resting_stirrups)
 
 
 func _setup_spring_simulator() -> void:
@@ -4320,13 +4359,8 @@ func _update_rider_seat_offset() -> void:
 		elif _gait_mode == GaitMode.SIGNATURE:
 			if is_winged_mount:
 				seat_y_off += 0.025
-			elif mid_s == "mount_kirin":
-				# Keep upright royal seat clear of Kirin's rearing neck/antlers so hands & reins never enter the neck mesh!
-				seat_y_off += 0.010
-				seat_z_off += 0.028
 		if _rider_seated_mod != null and is_instance_valid(_rider_seated_mod):
-			var rear_lean: float = 4.0 if mid_s == "mount_kirin" else 9.0
-			_rider_seated_mod.forward_lean_deg = rear_lean if (_gait_mode == GaitMode.SIGNATURE and not is_winged_mount) else (10.0 if (mid_s == "mount_wyvern" or mid_s == "mount_dragon") else (8.0 if is_winged_mount else 7.0))
+			_rider_seated_mod.forward_lean_deg = 9.0 if (_gait_mode == GaitMode.SIGNATURE and not is_winged_mount) else (10.0 if (mid_s == "mount_wyvern" or mid_s == "mount_dragon") else (8.0 if is_winged_mount else 7.0))
 		_rider_char.position = Vector3(0.0, -hips_y + seat_y_off * scale_y, seat_z_off)
 
 
@@ -4419,13 +4453,20 @@ func _attach_rider_ik() -> void:
 	if is_ground_equine:
 		_rider_seated_mod.feet_stay_on_tread = true
 		_rider_seated_mod.heel_scale = 0.55
-		_rider_seated_mod.gallop_lift_m = 0.029
+		_rider_seated_mod.gallop_lift_m = 0.050
 		_rider_seated_mod.gallop_lift_max_m = 0.070
 		_rider_seated_mod.gallop_swing_m = 0.025
-		_rider_seated_mod.gallop_absorb = 0.45
+		_rider_seated_mod.gallop_absorb = 0.60
 		_rider_seated_mod.gallop_forward_m = -0.020
 		_rider_seated_mod.gallop_lean_deg = 32.0
-		_rider_seated_mod.gallop_fold_deg_per_m = 90.0
+		_rider_seated_mod.gallop_fold_deg_per_m = 0.0
+		_rider_seated_mod.gallop_rock = 0.0
+		_rider_seated_mod.steady_trunk = true
+		_rider_seated_mod.rising_trot = true
+		_rider_seated_mod.trot_absorb = 1.33
+		_rider_seated_mod.trot_fold_deg = 3.5
+		_rider_seated_mod.rear_fold_deg = 14.0
+		_rider_seated_mod.rear_forward_m = 0.050
 		_rider_seated_mod.rise_scale = 0.60
 		_rider_seated_mod.jump_forward_m = -0.060
 		_rider_seated_mod.jump_fold_deg = 30.0
@@ -4553,21 +4594,18 @@ func _update_rider_rein_grips() -> void:
 		_rider_seated_mod.rig_scale = rig_scale
 	var mid_rg: String = String(_mount_data.id) if _mount_data != null else ""
 	var in_sig_clip: bool = (_gait_mode == GaitMode.SIGNATURE) or (_anim_player != null and is_instance_valid(_anim_player) and _anim_player.current_animation == "anim_signature")
-	var is_kirin_rear: bool = (mid_rg == "mount_kirin" and in_sig_clip)
 	var rear_env: float = 0.0
-	if is_kirin_rear:
-		var ph_sig: float = _get_active_stride_phase()
-		var s_half: float = sin(ph_sig * 0.5)
-		rear_env = clampf(s_half * s_half, 0.0, 1.0)
 	var pel_lift: float = 0.0
 	if _rider_seated_mod != null and is_instance_valid(_rider_seated_mod):
-		_rider_seated_mod.dynamic_lean_offset_deg = -14.5 * rear_env
+		if in_sig_clip and mid_rg in SHEET_MOUNTS:
+			rear_env = clampf(_rider_seated_mod.equestrian_barrel_pitch_rad / deg_to_rad(40.0), 0.0, 1.0)
 		pel_lift = _rider_seated_mod._smooth_pelvis_lift
 	var is_compact_pony: bool = (mid_rg == "mount_pony")
 	var rest_grip_l: Vector3 = Vector3(-0.16, 0.20, -0.22) if is_compact_pony else Vector3(-0.17, 0.17, -0.27)
 	var rest_grip_r: Vector3 = Vector3(0.16, 0.20, -0.22) if is_compact_pony else Vector3(0.17, 0.17, -0.27)
-	var base_l: Vector3 = rest_grip_l.lerp(Vector3(-0.23, 0.24, -0.09), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
-	var base_r: Vector3 = rest_grip_r.lerp(Vector3(0.23, 0.24, -0.09), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
+	# While the mount rears, her hands go forward along the crest and leave the reins long.
+	var base_l: Vector3 = rest_grip_l.lerp(Vector3(-0.20, 0.12, -0.40), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
+	var base_r: Vector3 = rest_grip_r.lerp(Vector3(0.20, 0.12, -0.40), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
 	var inv_root: Transform3D = _rider_mount_root.global_transform.affine_inverse()
 	var bit_pull_w: float = (0.15 if is_compact_pony else 0.22) * (1.0 - 0.72 * rear_env)
 	if _rein_grip_l != null and is_instance_valid(_rein_grip_l):
@@ -4842,7 +4880,7 @@ func _plain_leather() -> Color:
 	return Color.from_hsv(trim.h, trim.s * 0.864, trim.v * 0.75)
 
 
-func _has_leather_reins() -> bool:
+func _is_sheet_mount() -> bool:
 	return _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
 
 
@@ -4866,8 +4904,8 @@ func _ensure_rein_mesh_node() -> void:
 	_rein_mat.set_shader_parameter("base_tint", _rein_tint())
 	_rein_mat.set_shader_parameter("use_palette_mask", false)
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
-	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _has_leather_reins())
-	if _has_leather_reins():
+	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _is_sheet_mount())
+	if _is_sheet_mount():
 		_rein_mat.set_shader_parameter("shade_tint", 1.0 if String(_mount_data.id) == "mount_pony" else 0.35)
 		_rein_mat.set_shader_parameter("velvet_sheen", 0.0)
 		_rein_mat.set_shader_parameter("terminator_glow", 0.0)
@@ -4876,7 +4914,7 @@ func _ensure_rein_mesh_node() -> void:
 		_rein_outline_mat.shader = out_sh
 		_rein_outline_mat.set_shader_parameter("outline_color", Color(0.12, 0.06, 0.04, 1.0))
 		_rein_outline_mat.set_shader_parameter("outline_width", 0.0022)
-		_rein_outline_mat.set_shader_parameter("trace_lift", 0.0 if _has_leather_reins() else 1.0)
+		_rein_outline_mat.set_shader_parameter("trace_lift", 0.0 if _is_sheet_mount() else 1.0)
 		_rein_mat.next_pass = _rein_outline_mat
 	_rein_mesh_inst = MeshInstance3D.new()
 	_rein_mesh_inst.name = "MountCatenaryReins"
@@ -5072,8 +5110,8 @@ func _update_catenary_reins() -> void:
 					_rein_indices_buf[i_off + 4] = r_b + kn_r
 					_rein_indices_buf[i_off + 5] = r_b + k_r
 					i_off += 6
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _has_leather_reins())
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _has_leather_reins())
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _is_sheet_mount())
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _is_sheet_mount())
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	else:
