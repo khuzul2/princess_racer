@@ -8,7 +8,7 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 **Loading screens (2026-12-31):** every screen change and the start show one loading screen with a progress bar (`scripts/ui/royal_loading_screen.gd`). The Proving Grounds build runs over many frames behind it. Time it with `tools/perf_loading_transitions.gd`, windowed.
 
-**Charged power moves (2026-12-31, waiting for the owner's approval of the film):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it.
+**Charged power moves (2026-12-31, approved by the owner):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it.
 
 | Area / Milestone | Status | Verified Checks & Current Notes |
 | :--- | :---: | :--- |
