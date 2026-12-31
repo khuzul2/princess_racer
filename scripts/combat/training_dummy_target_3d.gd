@@ -11,6 +11,9 @@ const SPRING_STEP_SEC: float = 1.0 / 240.0
 
 @export var model_yaw_deg: float = 90.0
 
+## Set by ChargedMoves3D. While it throws or rebuilds the target, the spring and the patrol rest.
+var knockout: TargetKnockout3D = null
+
 var _spring_pivot: Node3D = null
 var _tilt_vec: Vector3 = Vector3.ZERO
 var _tilt_vec_vel: Vector3 = Vector3.ZERO
@@ -29,6 +32,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _hit_cooldown > 0.0:
 		_hit_cooldown = maxf(0.0, _hit_cooldown - delta)
+	if knockout != null and knockout.holds_body():
+		return
 	if _tilt_vec != Vector3.ZERO or _tilt_vec_vel != Vector3.ZERO:
 		if _tilt_vec.length() < 0.001 and _tilt_vec_vel.length() < 0.001:
 			_tilt_vec = Vector3.ZERO
@@ -95,7 +100,7 @@ func _add_strike_impulse(push_dir_ws: Vector3, tilt_speed_rad_s: float, twist_sp
 
 
 func strike_from_direction(push_dir_ws: Vector3, speed_mps: float) -> void:
-	if _hit_cooldown > 0.0:
+	if _hit_cooldown > 0.0 or (knockout != null and knockout.holds_body()):
 		return
 	_hit_cooldown = 0.35
 	var tilt_speed: float = clampf(5.5 + speed_mps * 0.42, 5.5, 15.5)

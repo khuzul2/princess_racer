@@ -9,6 +9,7 @@ const ARROW_GLB_PATH: String = "res://assets/weapons/weapon_wooden_blunt_arrow.g
 const MAX_LODGED_ARROWS: int = 12
 
 signal arrow_scored_hit(world_pos: Vector3, headline: String, subline: String, is_critical: bool)
+signal arrow_struck_target(target: Node3D, hit_ws: Vector3, dir_ws: Vector3)
 
 static var _lodged_arrows: Array[BluntPracticeArrow3D] = []
 
@@ -243,6 +244,7 @@ func _handle_impact(hit: Dictionary) -> void:
 
 	var attach_parent: Node3D = null
 	var hit_combat_target: bool = false
+	var struck_target: Node3D = null
 	var tier_tag: String = "SOVEREIGN PIERCER!" if charge_tier >= 2 else ("SUNLIT ARROW!" if charge_tier == 1 else "Recurve Bow")
 	if is_focused_shot and charge_tier >= 2:
 		tier_tag = "STARFALL PIERCER!"
@@ -258,6 +260,7 @@ func _handle_impact(hit: Dictionary) -> void:
 				arrow_scored_hit.emit(hit_pos, b_head, tier_tag, pts >= 50 or charge_tier >= 2)
 				attach_parent = bull.get_target_attach_pivot()
 				hit_combat_target = true
+				struck_target = bull
 				break
 			elif cur_n.has_method("is_aerial_target") and cur_n.has_method("receive_weapon_strike"):
 				cur_n.call("receive_weapon_strike", hit_pos, dir_n, base_damage, maxf(14.0, velocity_ws.length()), tier_tag)
@@ -266,6 +269,7 @@ func _handle_impact(hit: Dictionary) -> void:
 					air_head = "SKY PIERCER! %d DMG" % int(roundf(base_damage))
 				arrow_scored_hit.emit(hit_pos, air_head, tier_tag, true)
 				hit_combat_target = true
+				struck_target = cur_n as Node3D
 				break
 			elif cur_n is TrainingDummyTarget3D:
 				var dum: TrainingDummyTarget3D = cur_n as TrainingDummyTarget3D
@@ -274,8 +278,11 @@ func _handle_impact(hit: Dictionary) -> void:
 				arrow_scored_hit.emit(hit_pos, dum_head.strip_edges(), tier_tag, charge_tier >= 1)
 				attach_parent = dum.get_spring_pivot()
 				hit_combat_target = true
+				struck_target = dum
 				break
 			cur_n = cur_n.get_parent()
+	if struck_target != null:
+		arrow_struck_target.emit(struck_target, hit_pos, dir_n)
 
 	# Tier 2 Sovereign Piercer arrows punch straight through up to 2 combat targets!
 	if hit_combat_target and pierce_remaining > 0:

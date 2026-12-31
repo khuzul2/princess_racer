@@ -196,9 +196,15 @@ func _open_empty_floor() -> void:
 
 
 func _listen() -> void:
-	_cc.combat_hit_scored.connect(func(_pos: Vector3, head: String, _sub: String, _crit: bool) -> void: _hits.append(head))
+	_cc.combat_hit_scored.connect(_on_hit_message)
 	_cc.melee_impact_landed.connect(_on_impact)
 	_dummy.dummy_struck.connect(func(_d: TrainingDummyTarget3D, _s: float) -> void: _body_reports += 1)
+
+
+func _on_hit_message(_pos: Vector3, head: String, _sub: String, _crit: bool) -> void:
+	# The light of a full charge tells later whom else it has reached.
+	if not head.begins_with("WAVE OF LIGHT"):
+		_hits.append(head)
 
 
 func _on_impact(contact_ws: Vector3, _strike_dir_ws: Vector3, _charge_tier: int, _is_heavy: bool, target_count: int) -> void:
@@ -221,8 +227,30 @@ func _reset_counters() -> void:
 	_prev_time = 0.0
 
 
+## In the Proving Grounds a full charge slows the time after its freeze. What is counted in frames begins after that.
+func _wait_out_slow_motion() -> void:
+	await _frames(2)
+	var guard: int = 0
+	while guard < 120 and (_cc.is_hit_frozen() or Engine.time_scale < 0.999):
+		await _frames(1)
+		guard += 1
+
+
+## A charged blow knocks a target over there. Waits until time runs and the target stands again.
+func _wait_until_it_stands(target: TrainingDummyTarget3D) -> void:
+	if target.knockout == null:
+		return
+	var guard: int = 0
+	while guard < 600 and (Engine.time_scale < 0.999 or not target.knockout.is_ready()):
+		await _frames(1)
+		guard += 1
+	if guard >= 600:
+		_assert(false, "%s stands again within 10 s" % target.name)
+
+
 func _place_at_dummy(dist_m: float = 1.5) -> void:
 	_release_all()
+	await _wait_until_it_stands(_dummy)
 	_ex.velocity = Vector3.ZERO
 	_ex.global_position = _dummy.global_position + Vector3(0.0, 0.05, dist_m)
 	_ex.look_at(Vector3(_dummy.global_position.x, _ex.global_position.y, _dummy.global_position.z), Vector3.UP)
@@ -326,8 +354,9 @@ func _gate_hold_during_swing() -> void:
 	_assert(ac.is_melee_charging(), "Holding the button during a swing leads to the charge stance after it")
 	Input.action_release(PRIMARY)
 	await _frames(70)
-	_assert(_hits.size() == 2, "The swing and the charged swing after it both hit (%d hits)" % _hits.size())
-	_assert(_hits.size() == 2 and _hits[1].contains("ROYAL CRESCENT"), "The second one counts as fully charged (%s)" % ", ".join(_hits))
+	# A full circle can reach a second target that walks by.
+	_assert(_impacts == 2, "The swing and the charged swing after it both hit (%d blows)" % _impacts)
+	_assert(_impacts == 2 and _hits[1].contains("ROYAL CRESCENT"), "The second one counts as fully charged (%s)" % ", ".join(_hits))
 
 
 func _gate_dodge() -> void:
@@ -368,6 +397,7 @@ func _gate_glow() -> void:
 		guard += 1
 		lowest = minf(lowest, _read_glow())
 	_assert(not _hits.is_empty() and lowest > 1.0, "The blade keeps its glow until the blow lands (lowest %.2f)" % lowest)
+	await _wait_out_slow_motion()
 	await _frames(25)
 	_assert(is_zero_approx(_read_glow()), "The glow is gone afterwards (%.2f)" % _read_glow())
 
@@ -440,8 +470,14 @@ func _gate_interrupted_freeze() -> void:
 		(interruptions[what] as Callable).call()
 		await _frames(2)
 		_assert(is_hit and not _cc.is_hit_frozen() and not on_foot.attack_hitstop_active and _dummy.is_processing(), "%s ends the freeze" % what)
+		await _wait_out_slow_motion()
 		await _frames(60)
-		_assert(_is_target_at_rest() and not _cc.get_melee_feedback().is_showing(), "%s leaves nothing of the blow behind" % what)
+		var is_clean: bool = _count_overlays() == 0 and not _cc.get_melee_feedback().is_showing()
+		if _cc.is_currently_mounted():
+			# A dummy doesn't come back together right beside a mount.
+			_place_on_mount(-1.55, 6.0)
+		await _wait_until_it_stands(_dummy)
+		_assert(is_clean and _is_target_at_rest(), "%s leaves nothing of the blow behind" % what)
 		_cc.input_blocked = false
 	_pg.active_racer.request_dismount(true)
 	await _frames(30)
@@ -604,6 +640,7 @@ func _gate_ride_by() -> void:
 		await _frames(60)
 	# Beside a target she doesn't wait for anything.
 	_cc.equip_weapon(&"wooden_sword")
+	await _wait_until_it_stands(_dummy)
 	_place_on_mount(-1.55, 0.8)
 	await _frames(60)
 	_reset_counters()
@@ -780,7 +817,7 @@ func _gate_other_side() -> void:
 	await _frames(70)
 	var before: TrainingDummyTarget3D = _dummy
 	var hidden: Array[Node3D] = _use_only_the_courtyard_dummy()
-	var second: Node3D = hidden.filter(func(d: Node3D) -> bool: return d is TrainingDummyTarget3D and not d is DynamicPatrolDummy3D)[0]
+	var second: TrainingDummyTarget3D = hidden.filter(func(d: Node3D) -> bool: return d is TrainingDummyTarget3D and not d is DynamicPatrolDummy3D)[0]
 	var home: Vector3 = _dummy.global_position
 	var second_home: Vector3 = second.global_position
 	var ahead: Vector3 = Basis(Vector3.UP, deg_to_rad(COURTYARD_YAW_DEG)) * Vector3.FORWARD
@@ -807,6 +844,8 @@ func _gate_other_side() -> void:
 		_dummy.global_position = home
 		_place_on_mount(-1.55, 24.0)
 		await _frames(30)
+		await _wait_until_it_stands(_dummy)
+		await _wait_until_it_stands(second)
 		var places: Array[Vector2] = [row[3], row[4]]
 		_dummy.global_position = racer.global_position + side * places[0].x + ahead * places[0].y
 		second.global_position = racer.global_position + side * places[1].x + ahead * places[1].y
@@ -821,6 +860,10 @@ func _gate_other_side() -> void:
 		_assert(is_struck[0] == row[6] and is_struck[1] == row[7], "A blow in the saddle hits what the weapon passes (%s: first target %s, second target %s)" % [row[0], is_struck[0], is_struck[1]])
 		await _frames(40)
 	ac.last_melee_charge_tier = 0
+	# The full charge has burst both, and they don't come back together right beside a mount.
+	_place_on_mount(-1.55, 8.0)
+	await _wait_until_it_stands(_dummy)
+	await _wait_until_it_stands(second)
 
 	# At a gallop between two targets: weapon, button, her way beside the first target, place of the second one from there
 	for row: Array in [
@@ -833,6 +876,8 @@ func _gate_other_side() -> void:
 		second.global_position = home + side * place.x + ahead * place.y
 		_place_on_mount(float(row[3]), 24.0)
 		await _frames(60)
+		await _wait_until_it_stands(_dummy)
+		await _wait_until_it_stands(second)
 		struck.clear()
 		Input.action_press(&"move_forward")
 		if row[2] == SECONDARY:

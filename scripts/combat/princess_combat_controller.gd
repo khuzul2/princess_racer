@@ -90,6 +90,9 @@ signal weapon_changed(weapon_id: StringName, display_name: String)
 signal bow_aim_mode_changed(is_aiming: bool, draw_ratio: float)
 signal combat_hit_scored(world_pos: Vector3, headline: String, subline: String, is_critical: bool)
 signal melee_impact_landed(contact_ws: Vector3, strike_dir_ws: Vector3, charge_tier: int, is_heavy: bool, target_count: int)
+## Every melee blow in the moment in which it lands or goes into the air
+signal melee_blow_finished(blow: MeleeBlow)
+signal arrow_released(arrow: BluntPracticeArrow3D)
 signal armory_rack_prompt_changed(near_rack: bool, prompt_text: String)
 signal target_lock_changed(locked_target: Node3D)
 signal combat_lock_visual_updated(hard_target: Node3D, soft_target: Node3D, lead_point_ws: Vector3, has_lead: bool)
@@ -421,7 +424,8 @@ func _reset_all_charge_and_bow_states() -> void:
 
 func _process(delta: float) -> void:
 	if _hitstop_timer > 0.0:
-		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		# Slow motion, for instance of an arrow that hits at the same time, doesn't make the freeze longer.
+		_hitstop_timer = maxf(0.0, _hitstop_timer - SlowMotion.to_real_sec(delta))
 		if _hitstop_timer <= 0.0:
 			_end_hitstop()
 	if _couched_hit_cooldown > 0.0:
@@ -1312,6 +1316,10 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 	else:
 		p.set_weapon_charge_glow(0.0)
 
+	# The couched lance ends with a thrust of its own. Right after a joust it would only strike the same target again.
+	if clip_name == &"anim_mount_lance_couched_charge" and _couched_hit_cooldown > 0.0:
+		return
+
 	var is_lance: bool = String(clip_name).contains("lance")
 	var charge_mult: float = 2.40 if c_tier >= 2 else (1.60 if c_tier == 1 else 1.0)
 	var reach_m: float = get_melee_reach_m(is_lance, is_sec, is_heavy, c_tier)
@@ -1405,6 +1413,7 @@ func _evaluate_melee_cone_hits(
 	var hit_targets: Array[Node3D] = _get_targets_beside_weapon(in_reach, origin_ws, side_ws)
 	var first_contact_ws: Vector3 = origin_ws
 	var first_push_ws: Vector3 = strike_dir_ws
+	var pushes: Array[Vector3] = []
 	for tgt: Node3D in hit_targets:
 		var tp: Vector3 = _get_target_aim_point(tgt)
 		var delta_v: Vector3 = tp - origin_ws
@@ -1413,6 +1422,7 @@ func _evaluate_melee_cone_hits(
 		if _melee_feedback != null:
 			contact_ws = _melee_feedback.predict_contact_ws(tgt, tp)
 			push_d = _melee_feedback.get_push_dir_ws(push_d, StringName(tag))
+		pushes.append(push_d)
 		if tgt == hit_targets[0]:
 			first_contact_ws = contact_ws
 			first_push_ws = push_d
@@ -1453,6 +1463,19 @@ func _evaluate_melee_cone_hits(
 		if _melee_feedback != null:
 			_melee_feedback.report_blow(hit_targets, first_contact_ws, strike_dir_ws, charge_tier, is_crit, StringName(tag))
 		melee_impact_landed.emit(first_contact_ws, first_push_ws, charge_tier, is_crit, hit_targets.size())
+	# The couched lance asks in every frame, so there only a hit is a blow.
+	if not hit_targets.is_empty() or tag != "couched_joust":
+		var blow: MeleeBlow = MeleeBlow.new()
+		blow.targets = hit_targets
+		blow.pushes = pushes
+		blow.contact_ws = first_contact_ws
+		blow.charge_tier = charge_tier
+		blow.clip_name = StringName(tag)
+		blow.is_secondary = is_secondary
+		blow.is_heavy = is_crit
+		blow.damage = damage_val
+		blow.speed_mps = spd_mps
+		melee_blow_finished.emit(blow)
 	return not hit_targets.is_empty()
 
 
@@ -1524,6 +1547,7 @@ func _spawn_blunt_arrow(
 	var dmg_arrow: float = custom_dmg if custom_dmg > 0.0 else roundf(lerpf(20.0, 48.0, clampf(draw_ratio, 0.35, 1.0)))
 	arrow.setup_shot(spawn_ws, aim_dir_ws, spd_arrow, dmg_arrow, get_carrier_speed_mps(), _collect_self_rids(), charge_tier, custom_grav, is_focused)
 	arrow.arrow_scored_hit.connect(_on_arrow_hit_scored)
+	arrow_released.emit(arrow)
 	return arrow
 
 
