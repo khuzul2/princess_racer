@@ -72,7 +72,7 @@ How they were built, their checks and which later milestone reuses each part of 
 #### `[~]` Sprints 3.5–3.7 — Mount, Mane & Hair Rework (Gates A, B & C)
 
 ##### Status: ground mounts (pony, horse, unicorn, kirin; lion is approved and locked)
-* 2026-12-31: built by Claude on the branch `claude/ground-mounts`, not on `main` yet. Horse, unicorn and kirin have new bodies, hair and tack after their approved sheets. All four have new joints, weights and gaits, and the rider sits in the saddle, with her boots in the stirrups. The pony keeps its approved model.
+* 2026-12-31: built by Claude on the branch `claude/ground-mounts`, not on `main` yet. Horse, unicorn and kirin have new bodies, hair and tack after their approved sheets. All four have new joints, weights and gaits, and the rider sits in the saddle, with her boots in the stirrups. When nobody rides, the reins lie on the saddle as on the sheets (`mount_resting_reins.gd`). The pony keeps its approved model.
 * Rider's clothes, on all ten mounts: the envelope around the saddle (`anime_toon_uber.gdshader`, `anime_toon_outline.gdshader`) no longer pushes trousers, a tucked blouse and a fitted vest, which opened them in the gallop.
 * Checks: `headless_mount_audit.gd --v6-strict` exits `0` with `0` errors on all ten mounts. `headless_fit_test.gd` still fails on Pegasus alone (`P6d`, `P6f`).
 * How they are built: `tools/blender_mcp/build_ground_mounts.py -- --mount=<id>` with its `ground_*.py` helpers, also over an already built model. `bootstrap_canonical_mounts.py` leaves these four alone unless `--only` names them. `mount_base.glb` is a copy of the horse.

@@ -381,7 +381,7 @@ func _audit_mount_instance(mc: MountCharacter, md: MountData, errors: Array[Stri
 	for mi: MeshInstance3D in meshes:
 		if mi.name.to_lower().contains("mount_tack") or mi.name.to_lower() == "tack":
 			found_tack = true
-		if mi.mesh == null:
+		if mi.mesh == null or mi.name == "MountCatenaryReins": # drawn by the script and never part of this count; G16 checks them
 			continue
 		for s: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(s)
@@ -957,8 +957,19 @@ func _audit_v5_hard_gates(mc: MountCharacter, md: MountData, wdb: Node, errors: 
 	mc.apply_mount_config(cfg_no_tack)
 	mc.set_rider_visible(false)
 	await process_frame
-	if reins_off != null and reins_off.visible:
-		errors.append("G16 FAIL: %s MountCatenaryReins still visible when rider hidden." % id_str)
+	if not MountRestingReins.fits(id_str):
+		if reins_off != null and reins_off.visible:
+			errors.append("G16 FAIL: %s MountCatenaryReins still visible when rider hidden." % id_str)
+	elif reins_off == null or not reins_off.visible or reins_off.mesh == null or reins_off.mesh.get_surface_count() <= 0:
+		errors.append("G16 FAIL: %s reins do not rest on the saddle when rider hidden (the approved sheets show them)." % id_str)
+	else:
+		var rest_faces: PackedVector3Array = reins_off.mesh.get_faces()
+		if rest_faces.size() / 3 > 360:
+			errors.append("G16 FAIL: %s resting reins have %d triangles, more than the two in the rider's hands (360)." % [id_str, rest_faces.size() / 3])
+		for rv: Vector3 in rest_faces:
+			if not rv.is_finite():
+				errors.append("G16 FAIL: %s resting reins contain NaN/Inf." % id_str)
+				break
 
 
 func _find_cloth_modifier(node: Node) -> LayeredClothPhysicsModifier3D:
@@ -1490,6 +1501,39 @@ func _skin_surface_to_local(sc: Dictionary, skel: Skeleton3D, inv_mc: Transform3
 
 static func _pack_grid_key(cx: int, cy: int, cz: int) -> int:
 	return (cx + 512) | ((cy + 512) << 10) | ((cz + 512) << 20)
+
+
+## G32e for the reins that rest on the saddle: they may touch nothing but the bit rings, in the rest pose and while the mount stands.
+func _audit_resting_reins(mc: MountCharacter, skel: Skeleton3D, ap: AnimationPlayer, inv_mc: Transform3D, parts: Dictionary, id_str: String, findings: Array[String]) -> void:
+	var bits: PackedVector3Array = PackedVector3Array()
+	for bit_name: String in ["ReinBit_L", "ReinBit_R"]:
+		var bit: Node3D = mc.find_child(bit_name, true, false) as Node3D
+		if bit != null:
+			bits.append(inv_mc * bit.global_position)
+	for u: float in [-1.0, 0.0, 0.25, 0.5, 0.75]:
+		if u >= 0.0:
+			if ap == null or not ap.has_animation(&"anim_idle"):
+				return
+			ap.play(&"anim_idle")
+			ap.seek(u * ap.get_animation(&"anim_idle").length, true)
+			skel.force_update_all_bone_transforms()
+		mc.call("_update_catenary_reins")
+		var reins: MeshInstance3D = mc.find_child("MountCatenaryReins", true, false) as MeshInstance3D
+		if reins == null or reins.mesh == null:
+			break
+		var tris: PackedVector3Array = PackedVector3Array()
+		for v: Vector3 in reins.mesh.get_faces():
+			tris.append(inv_mc * reins.global_transform * v)
+		var grid: Dictionary = _build_tri_grid(tris, 0.06)
+		for part: String in parts:
+			var surfs: Array[Dictionary] = []
+			surfs.assign(parts[part] as Array)
+			var hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+			var count: int = _count_tri_grid_intersections(_collect_skinned_tris(surfs, skel, inv_mc, bits, 0.055), grid, 4, hit)
+			if count > 0:
+				findings.append("G32e FAIL: %s resting reins pierce %s (%d hits; 0 allowed, %s) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, part, count, "rest pose" if u < 0.0 else "idle %.2f" % u, hit[0].x, -hit[0].z, hit[0].y])
+	if ap != null:
+		ap.stop()
 
 
 static func _build_tri_grid(
@@ -3629,6 +3673,10 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				mc.set_rider_visible(false)
 				skel.reset_bone_poses()
 				skel.force_update_all_bone_transforms()
+				if MountRestingReins.fits(id_str):
+					_audit_resting_reins(mc, skel, ap, inv_mc, {"skin": body_surfs, "hair": mane_surfs, "tack": tack_surfs}, id_str, findings)
+					skel.reset_bone_poses()
+					skel.force_update_all_bone_transforms()
 
 	# G33: Bind-Pose Seamless UV2 + Zero Dynamic Limb Jackknife Creases (G33a) & Zero Limb Edge Crush/Taffy Stretch (G33b)
 	var body_uv2_ok: bool = false

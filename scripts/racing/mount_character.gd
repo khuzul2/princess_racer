@@ -830,7 +830,9 @@ func _process(delta: float) -> void:
 	_update_rider_rein_grips()
 	_sync_rider_collision_envelope()
 	var show_tack_now: bool = bool(_current_config.get("show_tack", true))
-	if (not show_tack_now) or (not is_rider_visible()) or _rider_ik == null or (not is_instance_valid(_rider_ik)) or (not _rider_ik_solved_once):
+	if _reins_rest() and show_tack_now:
+		pass # they follow the mount's own pose, see _on_mount_skeleton_updated()
+	elif (not show_tack_now) or (not is_rider_visible()) or _rider_ik == null or (not is_instance_valid(_rider_ik)) or (not _rider_ik_solved_once):
 		_update_catenary_reins()
 
 
@@ -2114,6 +2116,8 @@ func _locate_sockets() -> void:
 	_stirrup_r = _rig_root.find_child("Stirrup_R", true, false) as Node3D
 	_rein_bit_l = _rig_root.find_child("ReinBit_L", true, false) as Node3D
 	_rein_bit_r = _rig_root.find_child("ReinBit_R", true, false) as Node3D
+	if _skeleton != null and not _skeleton.skeleton_updated.is_connected(_on_mount_skeleton_updated):
+		_skeleton.skeleton_updated.connect(_on_mount_skeleton_updated)
 
 	# If SaddleAnchor is not yet parented under a BoneAttachment3D, create a Spine attachment
 	if _saddle_anchor == null and _skeleton != null:
@@ -4775,6 +4779,16 @@ func _has_leather_reins() -> bool:
 	return _mount_data != null and String(_mount_data.id) in ["mount_horse", "mount_unicorn", "mount_kirin"]
 
 
+## Without a rider the reins of the four ground mounts lie on the saddle.
+func _reins_rest() -> bool:
+	return not is_rider_visible() and _mount_data != null and MountRestingReins.fits(String(_mount_data.id)) and _saddle_anchor != null and _saddle_anchor.is_inside_tree()
+
+
+func _on_mount_skeleton_updated() -> void:
+	if _reins_rest():
+		_update_catenary_reins()
+
+
 func _ensure_rein_mesh_node() -> void:
 	if _rein_mesh_inst != null and is_instance_valid(_rein_mesh_inst):
 		return
@@ -4807,7 +4821,8 @@ func _update_catenary_reins() -> void:
 	if _rig_root == null or not is_inside_tree():
 		return
 	var show_tack: bool = bool(_current_config.get("show_tack", true))
-	if (not show_tack) or (not is_rider_visible()):
+	var at_rest: bool = _reins_rest()
+	if (not show_tack) or (not is_rider_visible() and not at_rest):
 		if _rein_mesh_inst != null and is_instance_valid(_rein_mesh_inst):
 			_rein_mesh_inst.visible = false
 			_rein_mesh_inst.mesh = null
@@ -4821,6 +4836,14 @@ func _update_catenary_reins() -> void:
 	var inv_self: Transform3D = global_transform.affine_inverse()
 	var bit_l: Vector3 = inv_self * _rein_bit_l.global_position
 	var bit_r: Vector3 = inv_self * _rein_bit_r.global_position
+	if at_rest:
+		if _rein_array_mesh == null:
+			_rein_array_mesh = ArrayMesh.new()
+		var strap: Vector2 = Vector2(0.55, 1.60) * 0.0052 if _has_leather_reins() else Vector2(1.25, 0.65) * 0.0060
+		MountRestingReins.lay(_rein_array_mesh, String(_mount_data.id), bit_l, bit_r, inv_self * _saddle_anchor.global_transform, strap.x, strap.y)
+		_rein_mesh_inst.mesh = _rein_array_mesh
+		_prev_rein_bl = Vector3(999.0, 999.0, 999.0)
+		return
 	if _rider_char == null or _rider_char.appearance == null:
 		return
 	var r_skel: Skeleton3D = _rider_char.appearance.get_skeleton()
