@@ -1,7 +1,8 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, fog_disabled, depth_draw_opaque, shadows_disabled, alpha_to_coverage;
+render_mode unshaded, cull_disabled, fog_disabled, depth_draw_opaque, shadows_disabled;
 
 // A painted mountain range on a ring around the valley, mirrored from piece to piece so that it has no seam.
+// Its hard edge belongs to the solid world, so the paint strokes of the distance reach it and soften it.
 #include "res://shaders/painted_look.gdshaderinc"
 
 uniform sampler2D range_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -19,8 +20,6 @@ void fragment() {
 	vec4 p = textureGrad(range_tex, at, dx, dy);
 	ALPHA = p.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	ALPHA_ANTIALIASING_EDGE = 0.5;
-	ALPHA_TEXTURE_COORDINATE = at * vec2(textureSize(range_tex, 0));
 	vec3 c = mix(p.rgb, air_color, clamp(air_amount + air_foot * smoothstep(0.35, 0.95, UV.y), 0.0, 1.0));
 	ALBEDO = light_for_picture(c * mood_sun);
 }

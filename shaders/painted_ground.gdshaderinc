@@ -11,7 +11,7 @@ uniform sampler2D tuft_map : filter_linear, repeat_disable, hint_default_black; 
 uniform bool has_real_canopy_mask = false;
 uniform sampler2D real_canopy_mask_tex : filter_linear, repeat_disable, hint_default_black; // tree crowns, 440 x 440 m
 uniform vec3 sun_dir_ws = vec3(-0.42, -0.56, -0.71);
-uniform vec2 cloud_start = vec2(8.14, 1.62); // where the shadows of the clouds lie at the start
+uniform vec2 cloud_start = vec2(2.22, 0.61); // where the shadows of the clouds lie at the start
 
 const vec3 STONE_MEAN = vec3(0.610, 0.505, 0.360);
 const vec3 STONE_SHADE = vec3(0.225, 0.320, 0.620);

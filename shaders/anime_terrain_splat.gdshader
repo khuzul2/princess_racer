@@ -7,7 +7,6 @@ render_mode depth_draw_opaque, ambient_light_disabled, specular_disabled;
 
 uniform sampler2D dirt_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cliff_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D flower_map : source_color, filter_linear, repeat_disable, hint_default_transparent; // flowers seen from far away, 440 x 440 m
 uniform vec2 eyrie_center_xz = vec2(64.0, -58.0);
 
 varying vec3 v_world_pos;
@@ -92,13 +91,6 @@ void fragment() {
 	vec2 strokes = meadow_strokes(v_world_pos, v_world_nrm, cam, normalize(INV_VIEW_MATRIX[0].xz), dFdx(v_world_pos), dFdy(v_world_pos));
 	vec3 meadow = paint_meadow(v_world_pos, v_world_nrm, cam, strokes);
 	meadow *= mix(vec3(1.0), vec3(0.55, 0.72, 0.80), tree_cover(xz) * 0.45);
-	// Far away single flowers are too small to draw. Dabs in their colours take over, so the fields stay in bloom.
-	float from_afar = smoothstep(46.0, 80.0, cam_dist);
-	if (from_afar > 0.0) {
-		vec4 bloom = texture(flower_map, clamp((xz + 220.0) / 440.0, vec2(0.002), vec2(0.998)));
-		float dabs = paint_noise(xz * 1.35) * 0.62 + paint_noise(xz * 3.1 + 5.0) * 0.38;
-		meadow = mix(meadow, bloom.rgb, smoothstep(0.98, 1.12, bloom.a + dabs * 0.72) * from_afar * 0.85);
-	}
 	float stepping = stepping_stones(xz);
 	if (stepping > 0.01) {
 		meadow = mix(meadow, paint_floor(xz, 0.42, dx, dy, 0.1), stepping);

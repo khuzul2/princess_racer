@@ -1,0 +1,515 @@
+class_name PaintedLandscape
+extends Node3D
+
+## The painted landscape of the Royal Proving Grounds: forest, single trees, hedges, flower beds, strokes on the meadow
+## and mountains. The builders of the track set the trees and hedges of the kit as always. This class takes their places
+## (stand_in_for) and, once everything else stands, plants painted ones there (plant).
+
+const VALLEY_HALF_M: float = 220.0 # the maps of the valley cover 440 x 440 m
+const ROAD_FAR_M: float = 14.0 # greater distances to the road are not measured
+const ROAD_CELL_M: float = 2.0
+const BUSH_CELL_M: float = 3.0
+const PROP_CELL_M: float = 8.0
+const SOLID_WITHIN_M: float = 258.0 # nobody flies farther out, see WorldBoundaryWindGuard3D
+
+const OLD_OAK_TALL_M: float = 7.758
+const OLD_SAKURA_TALL_M: float = 10.519
+const OLD_HEDGE: AABB = AABB(Vector3(-0.886, 0.0, -1.148), Vector3(1.773, 1.361, 2.297))
+const TREE_TALL_M: Dictionary[String, float] = {
+	"tree_linden": 9.05, "tree_sakura": 9.37, "tree_sakura_young": 8.74, "tree_birch": 10.27,
+	"tree_poplar": 13.95, "tree_willow": 8.60, "tree_fir": 11.94, "tree_apple": 5.53,
+}
+const OAK_BECOMES: PackedStringArray = [
+	"tree_linden", "tree_apple", "tree_birch", "tree_linden", "tree_poplar", "tree_linden", "tree_apple", "tree_birch",
+]
+
+var tree_crowns: Array[Vector3] = [] # x, z and radius of all crowns in the valley
+
+var _grounds: RoyalProvingGrounds = null
+var _valley: PaintedFlora = PaintedFlora.new(41)
+var _hills: PaintedFlora = PaintedFlora.new(43) # trees on the outer hills, which a setting can hide
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _tree_spots: Array[Node3D] = []
+var _hedge_spots: Array[Node3D] = []
+var _forest_body: StaticBody3D = StaticBody3D.new()
+var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
+var _crown_shape: SphereShape3D = SphereShape3D.new()
+
+var _heights: PackedFloat32Array = PackedFloat32Array() # corners of the ground mesh, row by row
+var _road: PackedFloat32Array = PackedFloat32Array() # distance to the middle of the road
+var _road_side: int = int(VALLEY_HALF_M * 2.0 / ROAD_CELL_M) + 1
+var _props: Dictionary[Vector2i, Array] = {} # cell -> boxes of houses, walls and fences: way into the box, the box
+var _bushes: Dictionary[Vector2i, PackedVector3Array] = {} # cell -> x, z and radius
+var _small_kinds: PackedStringArray = PackedStringArray()
+var _small_places: PackedVector3Array = PackedVector3Array()
+var _small_looks: PackedVector2Array = PackedVector2Array() # size and petal colour
+
+
+func _init(grounds: RoyalProvingGrounds) -> void:
+	name = "PaintedLandscape"
+	_grounds = grounds
+	_rng.seed = 41
+	_trunk_shape.radius = 0.5
+	_trunk_shape.height = 1.0
+	_crown_shape.radius = 1.0
+	_forest_body.name = "ForestJoltCompoundBody"
+	_valley.name = "ValleyPlants"
+	_hills.name = "HillPlants"
+	for part: Node3D in [_valley, _hills, _forest_body]:
+		add_child(part)
+
+
+# --- places the builders of the track give
+
+
+## An empty node for a tree or hedge of the kit; null for everything else. The builder moves and turns it as it likes.
+func stand_in_for(glb_path: String) -> Node3D:
+	var spot: Node3D = Node3D.new()
+	match glb_path:
+		TrackKitBuilder.KIT_OAK_TREE_GLB:
+			spot.name = "TreeSpot"
+			_tree_spots.append(spot)
+		TrackKitBuilder.KIT_SAKURA_TREE_GLB:
+			spot.name = "SakuraSpot"
+			spot.set_meta("sakura", true)
+			_tree_spots.append(spot)
+		TrackKitBuilder.KIT_ROSE_HEDGEROW_GLB:
+			spot.name = "HedgeSpot"
+			_hedge_spots.append(spot)
+		_:
+			spot.free()
+			return null
+	return spot
+
+
+## The corners of the ground mesh, so that plants stand exactly on it.
+func take_ground(rows: Array[PackedVector3Array]) -> void:
+	_heights.clear()
+	for row: PackedVector3Array in rows:
+		for corner: Vector3 in row:
+			_heights.append(corner.y)
+
+
+func height_at(x: float, z: float) -> float:
+	var side: int = RoyalProvingGrounds.TERRAIN_GRID_N
+	var fx: float = clampf((x / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
+	var fz: float = clampf((z / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
+	var at: int = int(fz) * (side + 1) + int(fx)
+	fx -= floorf(fx)
+	fz -= floorf(fz)
+	var near: float = _heights[at]
+	var across: float = _heights[at + side + 2]
+	if fx >= fz: # every square of the mesh is cut from this corner to the one across
+		var right: float = _heights[at + 1]
+		return near + (right - near) * fx + (across - right) * fz
+	var down: float = _heights[at + side + 1]
+	return near + (down - near) * fz + (across - down) * fx
+
+
+## Distance to the middle of the road in metres, at most ROAD_FAR_M.
+func road_at(x: float, z: float) -> float:
+	if _road.is_empty():
+		_measure_road()
+	var fx: float = (x + VALLEY_HALF_M) / ROAD_CELL_M
+	var fz: float = (z + VALLEY_HALF_M) / ROAD_CELL_M
+	if fx < 0.0 or fz < 0.0 or fx >= _road_side - 1 or fz >= _road_side - 1:
+		return ROAD_FAR_M
+	var at: int = int(fz) * _road_side + int(fx)
+	fx -= floorf(fx)
+	fz -= floorf(fz)
+	return lerpf(lerpf(_road[at], _road[at + 1], fx), lerpf(_road[at + _road_side], _road[at + _road_side + 1], fx), fz)
+
+
+func _measure_road() -> void:
+	_road.resize(_road_side * _road_side)
+	_road.fill(ROAD_FAR_M)
+	var track: TrackSplineRibbon3D = _grounds.spline_track
+	for i: int in range(track._sampled_points.size() - 1):
+		var a3: Vector3 = track.to_global(track._sampled_points[i])
+		var b3: Vector3 = track.to_global(track._sampled_points[i + 1])
+		var a: Vector2 = Vector2(a3.x, a3.z)
+		var b: Vector2 = Vector2(b3.x, b3.z)
+		var low: Vector2 = (a.min(b) + Vector2.ONE * (VALLEY_HALF_M - ROAD_FAR_M)) / ROAD_CELL_M
+		var high: Vector2 = (a.max(b) + Vector2.ONE * (VALLEY_HALF_M + ROAD_FAR_M)) / ROAD_CELL_M
+		for gz: int in range(maxi(0, ceili(low.y)), mini(_road_side - 1, floori(high.y)) + 1):
+			for gx: int in range(maxi(0, ceili(low.x)), mini(_road_side - 1, floori(high.x)) + 1):
+				var p: Vector2 = Vector2(gx, gz) * ROAD_CELL_M - Vector2.ONE * VALLEY_HALF_M
+				var d: float = p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+				if d < _road[gz * _road_side + gx]:
+					_road[gz * _road_side + gx] = d
+
+
+# --- planting
+
+
+## Forest places that were chosen for the oaks, cherry trees and shrubs of the kit. They become groves of eight kinds.
+func plant_forest(oaks: Array[Transform3D], sakuras: Array[Transform3D], shrubs: Array[Transform3D], on_hills: bool) -> void:
+	for place: Transform3D in oaks:
+		_plant_forest_tree(place, false, on_hills)
+	for place: Transform3D in sakuras:
+		_plant_forest_tree(place, true, on_hills)
+	for place: Transform3D in shrubs:
+		var far_out: bool = Vector2(place.origin.x, place.origin.z).length() > 200.0
+		if on_hills or far_out:
+			var at: Vector3 = place.origin - Vector3(0.0, 0.1, 0.0)
+			var size: float = place.basis.y.length() * _rng.randf_range(1.0, 1.7)
+			(_hills if on_hills else _valley).add("bush_round", at, size, _rng.randf())
+		else:
+			_plant_shrub(place.origin, 5.4 * place.basis.x.length())
+
+
+## Call it when all houses, walls and other props stand.
+func plant(loader: RoyalLoadingScreen = null) -> void:
+	_find_props()
+	_plant_single_trees()
+	_plant_hedges()
+	if loader != null and loader.should_yield():
+		await loader.yield_frame()
+	await _plant_beds(loader)
+	for i: int in range(_small_kinds.size()):
+		var place: Vector3 = _small_places[i]
+		if not _in_bush(place.x, place.z, 0.84, 0.0):
+			_valley.add(_small_kinds[i], place, _small_looks[i].x, _small_looks[i].y)
+	await _valley.build(loader)
+	await _hills.build(loader)
+	for list: Variant in [_small_kinds, _small_places, _small_looks, _bushes, _props, _tree_spots, _hedge_spots]:
+		list.clear()
+	_build_mountains()
+
+
+func _plant_single_trees() -> void:
+	var i: int = 0
+	for spot: Node3D in _tree_spots:
+		i += 1
+		var was: Transform3D = spot.global_transform
+		var x: float = was.origin.x
+		var z: float = was.origin.z
+		var stretch: float = was.basis.y.length()
+		if stretch < 0.6:
+			# small oaks on the rims of the waterfalls: only their crowns looked out of the rock
+			var size: float = clampf(stretch * 4.0, 0.9, 1.7)
+			_valley.add("bush_round", was.origin + Vector3(0.0, stretch * 2.9 - 0.15, 0.0), size, _rng.randf())
+			continue
+		var is_sakura: bool = spot.has_meta("sakura")
+		var tall: float = stretch * (OLD_SAKURA_TALL_M if is_sakura else OLD_OAK_TALL_M)
+		var kind: String = OAK_BECOMES[i % OAK_BECOMES.size()]
+		if is_sakura:
+			kind = "tree_sakura_young" if i % 5 == 2 else "tree_sakura"
+		elif absf(z - RoyalProvingGrounds.sample_brook_center_z(x)) < 17.0:
+			kind = "tree_willow"
+		elif was.origin.y > 9.0:
+			kind = "tree_fir"
+		var size: float = clampf(tall / TREE_TALL_M[kind] * 1.02, 0.7, 2.2)
+		if kind == "tree_apple":
+			size = minf(size, 1.35)
+		elif kind == "tree_poplar":
+			size = clampf(tall * 1.35 / TREE_TALL_M[kind], 0.8, 1.7)
+		var foot: Vector3 = Vector3(x, height_at(x, z) - 0.05, z)
+		_valley.add(kind, foot, size)
+		_note_crown(kind, foot, size)
+		_note_bush(x, z, 0.6 * size)
+		var body: StaticBody3D = spot.get_parent() as StaticBody3D
+		if body != null: # a tree of add_countryside_tree brings a body with the shapes of the old model
+			for shape: Node in body.get_children():
+				if shape is CollisionShape3D:
+					shape.free()
+		else:
+			body = StaticBody3D.new()
+			body.name = "PropJoltStaticBody3D"
+			spot.global_transform = Transform3D(Basis.IDENTITY, foot)
+			spot.add_child(body)
+		_make_solid(body, kind, foot - body.global_position, size)
+		for k: int in range(16): # ferns and grass at its foot
+			var turn: float = float(k) * 2.4 + _rng.randf() * 0.5
+			var away: float = size * (0.62 + 1.9 * pow(_rng.randf(), 1.2))
+			_plant_small("fern" if k % 5 < 2 else "grass_tuft", x + cos(turn) * away, z + sin(turn) * away, _rng.randf_range(0.75, 1.25), 0.0)
+
+
+func _plant_forest_tree(was: Transform3D, is_sakura: bool, on_hills: bool) -> void:
+	var p: Vector3 = was.origin
+	var grove: float = 0.5 + 0.5 * sin(p.x * 0.031 + 1.3 * sin(p.z * 0.021 + 0.6)) * cos(p.z * 0.034 - 0.9)
+	var orchard: float = 0.5 + 0.5 * sin(p.x * 0.052 - p.z * 0.043 + 2.2)
+	var a: float = _rng.randf()
+	var b: float = _rng.randf()
+	var kind: String = "tree_linden"
+	if is_sakura or (grove > 0.70 and b < 0.62):
+		kind = "tree_sakura" if a < 0.62 else ("tree_sakura_young" if a < 0.88 else "tree_apple")
+	elif b < smoothstep(16.0, 46.0, p.y) * 0.62:
+		kind = "tree_fir"
+	elif grove < 0.24:
+		kind = "tree_birch" if a < 0.50 else ("tree_poplar" if a < 0.74 else "tree_linden")
+	elif orchard > 0.90 and a < 0.40:
+		kind = "tree_apple"
+	elif a < 0.10:
+		kind = "tree_birch"
+	elif a < 0.18:
+		kind = "tree_poplar"
+	elif a < 0.23:
+		kind = "tree_apple"
+	var size: float = was.basis.y.length() * _rng.randf_range(0.82, 1.22)
+	if kind == "tree_apple":
+		size *= 1.35
+	elif kind == "tree_poplar" or kind == "tree_sakura":
+		size *= 0.92
+	var foot: Vector3 = p - Vector3(0.0, 0.12, 0.0)
+	(_hills if on_hills else _valley).add(kind, foot, size, 0.5, _rng.randf_range(0.92, 1.12))
+	_note_crown(kind, foot, size)
+	if not on_hills:
+		_note_bush(p.x, p.z, 0.6 * size)
+		if Vector2(p.x, p.z).length() <= SOLID_WITHIN_M:
+			_make_solid(_forest_body, kind, foot, size)
+
+
+## A group of bushes. Which ones depends on the place, so roses, hydrangeas and green bushes each have their corners.
+func _plant_shrub(middle: Vector3, wide: float) -> void:
+	var petal: float = _rng.randf()
+	var pick: float = 0.5 + 0.5 * sin(middle.x * 0.081 + 1.7 * sin(middle.z * 0.053)) * cos(middle.z * 0.067 + 0.9)
+	var kinds: PackedStringArray = ["bush_round"]
+	if pick > 0.66:
+		kinds = ["rose_bush", "rose_wide", "bush_round", "rose_low", "rose_bush"]
+	elif pick > 0.46:
+		kinds = ["bush_round", "rose_low", "bush_round", "rose_wide", "bush_round"]
+	elif pick > 0.26:
+		kinds = ["hydrangea", "bush_round"]
+	for k: int in range(clampi(roundi(pow(wide / 1.9, 1.25)), 1, 5)):
+		var turn: float = float(k) * 2.4 + _rng.randf() * 0.7
+		var away: float = 0.0 if k == 0 else wide * _rng.randf_range(0.24, 0.40)
+		var x: float = middle.x + cos(turn) * away
+		var z: float = middle.z + sin(turn) * away
+		_plant_bush(kinds[k % kinds.size()], x, z, _rng.randf_range(1.05, 1.55) * (1.25 if k == 0 else 1.0), petal, 0.06)
+
+
+func _plant_hedges() -> void:
+	for spot: Node3D in _hedge_spots:
+		var was: Transform3D = spot.global_transform
+		var middle: Vector3 = was * OLD_HEDGE.get_center()
+		var along: Vector3 = was.basis.z * OLD_HEDGE.size.z
+		var tall: float = was.basis.y.length() * OLD_HEDGE.size.y
+		var foot_y: float = was.origin.y - 0.02
+		var petal: float = _rng.randf()
+		var number: int = maxi(1, roundi(along.length() / 1.15))
+		for k: int in range(number):
+			var p: Vector3 = middle + along * ((float(k) + 0.5) / float(number) - 0.5)
+			var kind: String = "rose_bush" if k % 2 == 0 else "rose_wide"
+			var size: float = clampf(tall / 0.98, 0.75, 1.5) * _rng.randf_range(0.90, 1.10)
+			_valley.add(kind, Vector3(p.x, foot_y, p.z), size, petal + _rng.randf_range(-0.05, 0.05))
+			_note_bush(p.x, p.z, float(PaintedFlora.KINDS[kind]["wide"]) * size)
+		var box: BoxShape3D = BoxShape3D.new()
+		box.size = Vector3(OLD_HEDGE.size.x * was.basis.x.length() * 0.8, tall * 0.85, along.length())
+		var shape: CollisionShape3D = CollisionShape3D.new()
+		shape.shape = box
+		shape.position = Vector3(0.0, box.size.y * 0.5, 0.0)
+		var body: StaticBody3D = StaticBody3D.new()
+		body.name = "PropJoltStaticBody3D"
+		body.add_child(shape)
+		spot.global_transform = was.orthonormalized()
+		spot.add_child(body)
+
+
+## Flower beds in natural groups with calm grass between them: one kind and one or two colours in every group.
+func _plant_beds(loader: RoyalLoadingScreen) -> void:
+	const STEP_M: float = 3.3
+	const HALF: int = 41
+	for gz: int in range(-HALF, HALF):
+		if loader != null and loader.should_yield():
+			await loader.yield_frame()
+		for gx: int in range(-HALF, HALF):
+			var x: float = (float(gx) + _rng.randf()) * STEP_M
+			var z: float = (float(gz) + _rng.randf()) * STEP_M
+			var field: float = 0.5 + 0.30 * sin(x * 0.115 + z * 0.075 + 0.7) * cos(x * 0.072 - z * 0.122 - 1.2) + 0.20 * sin(x * 0.21 - z * 0.17 + 2.1)
+			var by_the_road: bool = road_at(x, z) <= 9.5
+			if field >= (0.40 if by_the_road else 0.56) and is_free(x, z, 5.5):
+				_plant_bed(x, z, by_the_road)
+
+
+func _plant_bed(x: float, z: float, by_the_road: bool) -> void:
+	var petal: float = _rng.randf()
+	var roll: float = _rng.randf()
+	var turn: float = _rng.randf() * TAU
+	if roll < 0.10: # lupines with ferns at their feet
+		for k: int in range(_rng.randi_range(3, 6)):
+			_plant_in_bed("lupine" if k % 4 != 3 else "fern", x, z, k, 0.75, turn, petal, 0.95)
+	elif roll < (0.42 if by_the_road else 0.22): # roses of different height with small flowers around them
+		for k: int in range(_rng.randi_range(1, 3)):
+			var rose: String = ["rose_bush", "rose_wide", "rose_low"][(k + int(petal * 3.0)) % 3]
+			_plant_in_bed(rose, x, z, k, 0.95 * float(mini(k, 1)), turn, petal, 1.12)
+		for k: int in range(_rng.randi_range(4, 7)):
+			_plant_in_bed(["daisy", "cosmos", "grass_tuft", "daisy"][k % 4], x, z, k + 3, 1.5, turn, petal, 0.95)
+	elif roll < 0.50:
+		_plant_in_bed("hydrangea", x, z, 0, 0.0, turn, petal, 1.25)
+		for k: int in range(4):
+			_plant_in_bed("fern" if k % 2 == 0 else "daisy", x, z, k + 1, 1.1, turn, petal, 0.9)
+	else: # an open flower meadow: two kinds, loose, with grass between them
+		var kinds: PackedStringArray = ["daisy", "cosmos"]
+		if 0.5 + 0.5 * sin(x * 0.066 - z * 0.051 + 1.8) >= 0.45:
+			kinds.reverse()
+		var wide: float = _rng.randf_range(1.6, 3.2)
+		for k: int in range(int(wide * 6.0)):
+			var kind: String = kinds[0] if k % 3 != 2 else (kinds[1] if k % 2 == 0 else "grass_tuft")
+			_plant_in_bed(kind, x, z, k, wide, turn, petal, 0.88)
+
+
+func _plant_in_bed(kind: String, x: float, z: float, k: int, wide: float, turn: float, petal: float, size: float) -> void:
+	var spiral: float = float(k) * 2.4
+	var away: float = wide * sqrt(fposmod(float(k) * 0.618 + 0.21, 1.0))
+	var off: Vector2 = Vector2(cos(spiral) * away * 1.35, sin(spiral) * away * 0.85).rotated(turn)
+	var px: float = x + off.x + _rng.randf_range(-0.12, 0.12)
+	var pz: float = z + off.y + _rng.randf_range(-0.12, 0.12)
+	if _in_bush(px, pz, 0.86, float(PaintedFlora.KINDS[kind]["wide"]) * size * 0.62):
+		return
+	var own_size: float = size * _rng.randf_range(0.80, 1.22)
+	var own_petal: float = petal + _rng.randf_range(-0.12, 0.12)
+	if String(PaintedFlora.KINDS[kind]["sort"]) == "small":
+		_plant_small(kind, px, pz, own_size, own_petal)
+	elif is_free(px, pz, 6.0):
+		_plant_bush(kind, px, pz, own_size, own_petal, 0.03)
+
+
+func _plant_bush(kind: String, x: float, z: float, size: float, petal: float, sunk: float) -> void:
+	_valley.add(kind, Vector3(x, height_at(x, z) - sunk, z), size, petal + _rng.randf_range(-0.12, 0.12))
+	_note_bush(x, z, float(PaintedFlora.KINDS[kind]["wide"]) * size)
+
+
+## Small plants wait until all bushes stand, so that none ends up inside one.
+func _plant_small(kind: String, x: float, z: float, size: float, petal: float) -> void:
+	if is_free(x, z, 5.35):
+		_small_kinds.append(kind)
+		_small_places.append(Vector3(x, height_at(x, z) - 0.03, z))
+		_small_looks.append(Vector2(size, petal))
+
+
+# --- which places are free
+
+
+## Whether a flower may grow here: not in the courtyard, on the eyrie or its ramp, in the brook, on the road or in a prop.
+func is_free(x: float, z: float, road_min_m: float) -> bool:
+	var p: Vector2 = Vector2(x, z)
+	if p.length() < 26.4 or road_at(x, z) < road_min_m or on_eyrie(p, 40.5, 6.4):
+		return false
+	var y: float = height_at(x, z)
+	return not in_brook(x, z, y, 9.6) and not _in_prop(Vector3(x, y + 0.3, z))
+
+
+func on_eyrie(p: Vector2, hill_m: float, ramp_m: float) -> bool:
+	return (
+		p.distance_to(RoyalProvingGrounds.EYRIE_CENTER_XZ) < hill_m
+		or p.distance_to(Geometry2D.get_closest_point_to_segment(p, Vector2(17.0, -13.0), Vector2(47.0, -42.0))) < ramp_m
+	)
+
+
+func in_brook(x: float, z: float, y: float, half_wide_m: float) -> bool:
+	return (
+		x < 44.0
+		and y < RoyalProvingGrounds.WATER_SURFACE_Y + 0.24
+		and absf(z - RoyalProvingGrounds.sample_brook_center_z(x)) < half_wide_m
+	)
+
+
+func _find_props() -> void:
+	for node: Node in _grounds._kit_container.find_children("*", "MeshInstance3D", true, false):
+		var part: MeshInstance3D = node as MeshInstance3D
+		var box: AABB = part.global_transform * part.get_aabb()
+		var middle: Vector3 = box.get_center()
+		if box.size.y < 0.4 or absf(middle.x) > 150.0 or absf(middle.z) > 150.0:
+			continue
+		if box.position.y > height_at(middle.x, middle.z) + 3.0: # rings and drones in the sky
+			continue
+		var entry: Array = [part.global_transform.affine_inverse(), part.get_aabb().grow(0.1)]
+		for cz: int in range(floori(box.position.z / PROP_CELL_M), floori(box.end.z / PROP_CELL_M) + 1):
+			for cx: int in range(floori(box.position.x / PROP_CELL_M), floori(box.end.x / PROP_CELL_M) + 1):
+				var cell: Vector2i = Vector2i(cx, cz)
+				if not _props.has(cell):
+					_props[cell] = []
+				_props[cell].append(entry)
+
+
+func _in_prop(p: Vector3) -> bool:
+	for entry: Array in _props.get(Vector2i(floori(p.x / PROP_CELL_M), floori(p.z / PROP_CELL_M)), []):
+		if (entry[1] as AABB).has_point((entry[0] as Transform3D) * p):
+			return true
+	return false
+
+
+func _note_bush(x: float, z: float, radius: float) -> void:
+	var cell: Vector2i = Vector2i(floori(x / BUSH_CELL_M), floori(z / BUSH_CELL_M))
+	if not _bushes.has(cell):
+		_bushes[cell] = PackedVector3Array()
+	_bushes[cell].append(Vector3(x, z, radius))
+
+
+## part: which part of a bush's radius counts; own: radius of the new plant
+func _in_bush(x: float, z: float, part: float, own: float) -> bool:
+	var cell: Vector2i = Vector2i(floori(x / BUSH_CELL_M), floori(z / BUSH_CELL_M))
+	for dz: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			for bush: Vector3 in _bushes.get(cell + Vector2i(dx, dz), PackedVector3Array()):
+				if Vector2(bush.x - x, bush.y - z).length() < bush.z * part + own:
+					return true
+	return false
+
+
+func _note_crown(kind: String, foot: Vector3, size: float) -> void:
+	if absf(foot.x) < VALLEY_HALF_M + 9.0 and absf(foot.z) < VALLEY_HALF_M + 9.0:
+		var radius: float = clampf(float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.15, 2.2, 8.6)
+		tree_crowns.append(Vector3(foot.x, foot.z, radius))
+
+
+## Trunk and crown for collisions. Riders on the ground pass below the crown.
+func _make_solid(body: StaticBody3D, kind: String, foot: Vector3, size: float) -> void:
+	var crown: Array = PaintedFlora.KINDS[kind]["crown"]
+	var middle: float = float(crown[0]) * size
+	var trunk: CollisionShape3D = CollisionShape3D.new()
+	trunk.shape = _trunk_shape
+	trunk.transform = Transform3D(Basis.from_scale(Vector3(size, middle, size)), foot + Vector3(0.0, middle * 0.5, 0.0))
+	body.add_child(trunk)
+	var radius: float = minf(float(crown[1]) * size, middle - 3.0)
+	if radius > 0.5:
+		var ball: CollisionShape3D = CollisionShape3D.new()
+		ball.shape = _crown_shape
+		ball.transform = Transform3D(Basis.from_scale(Vector3.ONE * radius), foot + Vector3(0.0, middle, 0.0))
+		body.add_child(ball)
+
+
+# --- mountains
+
+
+## Two painted ranges, one behind the other, on rings around the valley.
+func _build_mountains() -> void:
+	# radius, foot and top in metres, copies of the picture, turn, air over all of it, more air at the foot
+	for ring: Array in [[660.0, -26.0, 186.0, 8.0, 0.05, 0.16, 0.18], [430.0, -40.0, 66.0, 10.0, 0.0, 0.06, 0.16]]:
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "PaintedMountains%d" % int(ring[0])
+		node.mesh = _ring_mesh(float(ring[0]), float(ring[1]), float(ring[2]))
+		node.material_override = PaintedLook.make("painted_mountains.gdshader", {
+			"range_tex": load(PaintedLook.TEXTURES + "tex_painted_mountains.png"),
+			"copies": ring[3],
+			"turn": ring[4],
+			"air_amount": ring[5],
+			"air_foot": ring[6],
+		})
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+
+
+func _ring_mesh(radius: float, foot_y: float, top_y: float) -> ArrayMesh:
+	const PIECES: int = 144
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i: int in range(PIECES + 1):
+		var turn: float = TAU * float(i) / float(PIECES)
+		for high: float in [0.0, 1.0]:
+			st.set_uv(Vector2(float(i) / float(PIECES), 1.0 - high))
+			st.add_vertex(Vector3(sin(turn) * radius, lerpf(foot_y, top_y, high), cos(turn) * radius))
+	return st.commit()
+
+
+# --- settings and light moods
+
+
+## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. preset: 0 low to 3 ultra
+func apply_settings(mode: int, preset: int) -> void:
+	_hills.visible = mode != 1
+	var reach: float = [0.65, 0.82, 1.0, 1.3][clampi(preset, 0, 3)]
+	var trees_m: float = 170.0 if mode == 0 else 58.0
+	_valley.set_reach(reach, trees_m)
+	_hills.set_reach(reach, trees_m)
