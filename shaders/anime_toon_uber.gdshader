@@ -43,6 +43,7 @@ uniform float rim_power : hint_range(1.0, 12.0, 0.1) = 4.2;
 uniform float rim_intensity : hint_range(0.0, 1.5, 0.01) = 0.20;
 uniform float backlight_rim_intensity : hint_range(0.0, 2.0, 0.01) = 0.28;
 uniform vec4 backlight_rim_color : source_color = vec4(1.0, 0.93, 0.82, 1.0);
+uniform float painted_shade : hint_range(0.0, 1.0, 0.01) = 0.0; // 1: where the ILM picture's red is low, such as a mount's inner legs, the coat is one tone darker and has no rim light
 uniform float shadow_depth : hint_range(0.2, 1.4, 0.01) = 1.0;
 uniform float dapple_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float dapple_offset : hint_range(-1.0, 1.0, 0.01) = 0.0;
@@ -1515,6 +1516,8 @@ void light() {
 	float ilm_curv = ilm.g;
 	float ilm_matclass = ilm.b;
 	float ilm_ink = ilm.a;
+	float deep_shade = painted_shade * (1.0 - smoothstep(0.20, 0.75, ilm_ao));
+	float rim_open = 1.0 - deep_shade;
 
 	if (is_hair && use_seamfree_fur_detail) {
 		float det_l = clamp(texture(albedo_tex, v_uv).r, 0.18, 1.0);
@@ -1721,7 +1724,7 @@ void light() {
 			float rim_s1 = smoothstep(0.66, 0.685, 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0));
 			float opp_s1 = smoothstep(-0.10, 0.35, dot(NORMAL, -LIGHT));
 			float sh_g1 = clamp(1.0 - lit_factor * 0.82, 0.0, 1.0);
-			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.82) * LIGHT_COLOR * (rim_s1 * opp_s1 * sh_g1 * backlight_rim_intensity * 1.45);
+			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.82) * LIGHT_COLOR * (rim_s1 * opp_s1 * sh_g1 * backlight_rim_intensity * 1.45 * rim_open);
 		}
 	} else if (g_anime_shader_style == 2) {
 		// =====================================================================
@@ -1788,7 +1791,7 @@ void light() {
 			float rim_j = smoothstep(0.28, 0.68, fres_j);
 			float side_w = mix(0.42, 1.45, clamp(1.0 - band_lit2 * 0.75, 0.0, 1.0));
 			vec3 jewel_rim = mix(ALBEDO * 1.25 + vec3(0.22, 0.38, 0.62), backlight_rim_color.rgb, 0.48);
-			SPECULAR_LIGHT += jewel_rim * LIGHT_COLOR * (rim_j * side_w * backlight_rim_intensity * 1.40);
+			SPECULAR_LIGHT += jewel_rim * LIGHT_COLOR * (rim_j * side_w * backlight_rim_intensity * 1.40 * rim_open);
 		}
 	} else if (g_anime_shader_style == 3) {
 		// =====================================================================
@@ -1842,7 +1845,7 @@ void light() {
 		if (backlight_rim_intensity > 0.001 && !is_bare_cranium) {
 			float rim_wc = smoothstep(0.42, 0.90, 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0));
 			float sh_g3 = clamp(1.0 - lit_factor * 0.60, 0.0, 1.0);
-			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.88) * LIGHT_COLOR * (rim_wc * sh_g3 * backlight_rim_intensity * 0.45);
+			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.88) * LIGHT_COLOR * (rim_wc * sh_g3 * backlight_rim_intensity * 0.45 * rim_open);
 		}
 	} else if (g_anime_shader_style == 4) {
 		// =====================================================================
@@ -1900,7 +1903,7 @@ void light() {
 			float opp_s4 = smoothstep(-0.28, 0.42, dot(NORMAL, -LIGHT));
 			float sh_g4 = clamp(1.0 - lit_factor * 0.65, 0.0, 1.0);
 			vec3 hdr_rim4 = mix(backlight_rim_color.rgb, vec3(1.0, 0.82, 0.40), 0.52) * 1.60;
-			SPECULAR_LIGHT += hdr_rim4 * LIGHT_COLOR * (rim_s4 * opp_s4 * sh_g4 * backlight_rim_intensity * 1.90);
+			SPECULAR_LIGHT += hdr_rim4 * LIGHT_COLOR * (rim_s4 * opp_s4 * sh_g4 * backlight_rim_intensity * 1.90 * rim_open);
 		}
 	} else if (!theatrical_twilight_mode) {
 		// ALT 3 / V3 — Style 0: Royal Atelier / Infinity Nikki Subsurface Couture & Velvety Creature Hybrid
@@ -1972,6 +1975,7 @@ void light() {
 				vec3 wc_ink = compute_anime_chromatic_shadow(ALBEDO, shadow_color.rgb, is_skin_px, 0.26, 0.42);
 				final_c = mix(final_c, wc_ink, clamp(ilm_ink * 0.48, 0.0, 0.48));
 			}
+			final_c *= mix(vec3(1.0), vec3(0.56, 0.55, 0.60), deep_shade);
 		}
 
 		// Porcelain Subsurface Skin Terminator Band + Backlit Couture Chiffon/Petticoat Hem Translucency!
@@ -2076,7 +2080,7 @@ void light() {
 				? mix(ALBEDO * 1.34 + vec3(0.035, 0.020, 0.008), mount_rim_tint, 0.42)
 				: mix(ALBEDO * 1.25 + vec3(0.14), backlight_rim_color.rgb, 0.78);
 			float rim_scale = is_mount_coat ? (0.48 * mount_white_rim_guard) : 1.0;
-			SPECULAR_LIGHT += rim_col * LIGHT_COLOR * (rim_fres * opp_side * up_gate * sh_gate * backlight_rim_intensity * (is_hair ? 1.35 : 1.0) * 1.28 * rim_scale);
+			SPECULAR_LIGHT += rim_col * LIGHT_COLOR * (rim_fres * opp_side * up_gate * sh_gate * backlight_rim_intensity * (is_hair ? 1.35 : 1.0) * 1.28 * rim_scale * rim_open);
 		}
 	} else {
 		// ALT 4 — Twilight Cinema (60% Shadow Coverage + Deep Cobalt-Indigo + Blazing 1.75x HDR Rim)
@@ -2125,7 +2129,7 @@ void light() {
 			float opp_side = smoothstep(-0.30, 0.45, dot(NORMAL, -LIGHT));
 			float sh_gate = clamp(1.0 - lit_factor * 0.64, 0.0, 1.0);
 			vec3 hdr_rim = mix(backlight_rim_color.rgb, vec3(1.0, 0.82, 0.46), 0.45) * 1.45;
-			SPECULAR_LIGHT += hdr_rim * LIGHT_COLOR * (rim_fres * opp_side * sh_gate * backlight_rim_intensity * 1.75);
+			SPECULAR_LIGHT += hdr_rim * LIGHT_COLOR * (rim_fres * opp_side * sh_gate * backlight_rim_intensity * 1.75 * rim_open);
 		}
 	}
 

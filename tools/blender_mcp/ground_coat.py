@@ -603,6 +603,9 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         hip = Canvas(*SIDE)
         hip.area(*HIP)
         shade = np.maximum(shade, hip.at(sx, sy) * side * is_trunk)
+    # the inner side of the legs and the groin are one flat tone darker, as on all three sheets (low red in the ILM picture)
+    groin = is_trunk * smooth(602.0, 608.0, sx) * smooth(30.0, 18.0, np.abs(w)) * smooth(0.10, 0.35, -nrm[:, 2])
+    within = np.maximum(smooth(0.06, -0.26, nrm[:, 0]) * (leg | (is_trunk & (sx > 600))), groin)
     # lips: dark line on both sides of the gap
     lip = Canvas(*SIDE)
     lip.line(2.2, 1.0, (341, 340), (336, 345.6), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366))
@@ -672,7 +675,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     elif mount_id == "mount_unicorn":
         muzzle = 0.95 * smooth(-10.0, 12.0, snout) * is_head
         muzzle = np.maximum(muzzle, 0.85 * hollow)
-        belly = np.maximum(0.85 * smooth(478.0, 500.0, sy) * is_trunk, 0.85 * shade)
+        belly = np.maximum(0.85 * smooth(478.0, 500.0, sy) * is_trunk, 0.85 * np.maximum(shade, 0.8 * within))
         trim = np.maximum(0.34 * ink * skin, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
     else:
         cream = Canvas(*SIDE)
@@ -683,7 +686,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         front.area(1.0, 0.8, (-6, 330), (13, 334), (17, 360), (16, 384), (12, 402), (6, 416), (-1, 424), (-6, 422))
         front.area(1.0, 0.6, (-6, 471), (3, 469), (9, 465.5), (15, 465.5), (21, 469), (25.4, 476), (26.4, 484), (23.4, 493), (17, 500), (8, 505), (-6, 506))
         belly = np.maximum(belly, front.at(np.abs(w), sy) * ahead * is_trunk)
-        belly = np.maximum(belly, smooth(0.45, 0.80, -nrm[:, 2]) * is_trunk * smooth(462.0, 482.0, sy))
+        belly = np.maximum(belly, smooth(0.45, 0.80, -nrm[:, 2]) * is_trunk * smooth(462.0, 482.0, sy)) * (1.0 - groin)
         brow = Canvas(*SIDE)
         brow.line(3.4, 1.0, (339.6, 291.0), (340.2, 285.6), (343.8, 281.4), (350.4, 279.2), (356.0, 279.6))
         brow.line(1.8, 0.8, (346.5, 300.8), (352.6, 299.4), (357.6, 295.6), (360.6, 290.6))
@@ -710,7 +713,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
             verts += [q * (sgn, 1, 1) for q in lf.co]
             polys += [tuple(at + v for v in f) for f in lf.faces]
     ao = occlusion(tx, pos, nrm, (verts, polys), 0.55 * t.k / 0.00506)
-    ao = np.clip(0.10 + 1.02 * ao, 0.12, 1.0)
+    ao = np.minimum(np.clip(0.10 + 1.02 * ao, 0.12, 1.0), 1.0 - 0.85 * within)
     ao = np.where(np.isin(region, ("mouth", "pit")), 0.2, np.where(region == "ear_in", np.minimum(ao, 0.62), ao))
 
     klass = np.where(muzzle > 0.5, 25 / 255, 56 / 255)

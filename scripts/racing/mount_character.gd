@@ -2440,6 +2440,7 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("scale_sheen_intensity", body_sheen)
 				if is_sheet_coat:
 					smat.set_shader_parameter("terminator_glow", 0.25)
+					smat.set_shader_parameter("painted_shade", 1.0)
 				if omat != null and is_sheet_coat:
 					omat.set_shader_parameter("trace_lift", 0.15) # the lifted trace is lighter than the coats and faint on white
 				if omat != null:
