@@ -7,9 +7,7 @@ extends SceneTree
 #   godot --rendering-driver vulkan --script res://tools/headless_road_and_path_audit.gd -- --render-diagnostics --out-dir=test_output
 
 const PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
-const TEX_ROAD_ALB: String = "res://assets/tracks/textures/tex_cobble_village_road_albedo.png"
-const TEX_BRIDGE_ALB: String = "res://assets/tracks/textures/tex_bridge_ashlar_limestone_albedo.png"
-const TEX_COURTYARD_ALB: String = "res://assets/tracks/textures/tex_flagstone_courtyard_albedo.png"
+const PAINTED_STONE: String = "painted_stone" # picture of the stone in all painted ground materials
 
 var _failures: int = 0
 
@@ -56,7 +54,7 @@ func _run() -> void:
 	_audit_gate_r1_zero_curb_overflow(trk)
 	_audit_gate_r2_bridge_and_portal_collinearity(pg, trk)
 	_audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg, trk)
-	_audit_gate_r4_stone_luminance_and_bridge_harmony()
+	_audit_gate_r4_stone_luminance_and_bridge_harmony(pg, trk)
 	await _audit_gate_r5_multilane_jolt_and_terrain_clearance(pg, trk)
 	_audit_gate_r7_canopy_mask_and_pasture_prop_clearances(pg, trk)
 	_audit_gate_r8_anime_water_and_shoreline_integrity(pg)
@@ -270,6 +268,11 @@ func _audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg: RoyalProvingGrounds
 		)
 
 
+func _painted_stone_of(mat: ShaderMaterial) -> String:
+	var tex: Texture2D = (mat.get_shader_parameter(PAINTED_STONE) as Texture2D) if mat != null else null
+	return tex.resource_path if tex != null else ""
+
+
 func _compute_texture_luma_stats(res_path: String) -> Dictionary:
 	var tex: Texture2D = ResourceLoader.load(res_path) as Texture2D
 	if tex == null:
@@ -304,11 +307,11 @@ func _compute_texture_luma_stats(res_path: String) -> Dictionary:
 	return {"ok": true, "mean_l": mean_l, "p10_l": p10, "mean_rgb": mean_rgb}
 
 
-func _audit_gate_r4_stone_luminance_and_bridge_harmony() -> void:
+func _audit_gate_r4_stone_luminance_and_bridge_harmony(pg: RoyalProvingGrounds, trk: TrackSplineRibbon3D) -> void:
 	print("[Gate R4] Auditing Stone Luminance, Mortar Floor & Bridge Masonry Harmony...")
-	var st_road: Dictionary = _compute_texture_luma_stats(TEX_ROAD_ALB)
-	var st_bridge: Dictionary = _compute_texture_luma_stats(TEX_BRIDGE_ALB)
-	var st_court: Dictionary = _compute_texture_luma_stats(TEX_COURTYARD_ALB)
+	var st_road: Dictionary = _compute_texture_luma_stats(_painted_stone_of(trk._road_mesh_inst.material_override as ShaderMaterial))
+	var st_bridge: Dictionary = _compute_texture_luma_stats(_painted_stone_of(TrackKitBuilder.get_bridge_cobblestone_deck_material()))
+	var st_court: Dictionary = _compute_texture_luma_stats(_painted_stone_of(pg.terrain_material))
 
 	_assert(bool(st_road.get("ok", false)) and bool(st_bridge.get("ok", false)) and bool(st_court.get("ok", false)), "R4.a Load road, bridge & Screenshot-3 courtyard stone albedos")
 	if not bool(st_road.get("ok", false)) or not bool(st_bridge.get("ok", false)) or not bool(st_court.get("ok", false)):
@@ -486,9 +489,11 @@ func _audit_gate_r7_canopy_mask_and_pasture_prop_clearances(pg: RoyalProvingGrou
 		_assert(lit_under_tree_hits >= 100, "R7.b Canopy mask shades ground under actual placed trees (hits=%d)" % lit_under_tree_hits)
 		_assert(open_tested >= 120 and swamp_blotch_errors == 0, "R7.c Zero treeless dark canopy blotches across %d open-pasture probes (errors=%d)" % [open_tested, swamp_blotch_errors])
 
-	var fl_sea: MultiMeshInstance3D = pg.find_child("PolyHavenFlowerSeaMultiMesh", true, false) as MultiMeshInstance3D
-	var fl_cnt: int = fl_sea.multimesh.instance_count if (fl_sea != null and fl_sea.multimesh != null) else 0
-	_assert(fl_cnt >= 3000, "R7.d 3D Poly Haven Flower-Sea MultiMesh active (instances=%d >= 3000)" % fl_cnt)
+	var fl_cnt: int = 0
+	for flower: String in ["daisy", "cosmos", "lupine"]:
+		for fl_field: Node in pg.painted_landscape.find_children(flower + "_*", "MultiMeshInstance3D", true, false):
+			fl_cnt += (fl_field as MultiMeshInstance3D).multimesh.instance_count
+	_assert(fl_cnt >= 3000, "R7.d Painted daisies, cosmos and lupines grow in the valley (instances=%d >= 3000)" % fl_cnt)
 
 	var v9_dress: Node3D = pg.find_child("V9InfinityNikkiPastureDressing", true, false) as Node3D
 	var road_intrusions: int = 0
@@ -790,8 +795,29 @@ func _audit_gate_r13_seamless_alpine_horizon_and_boundary(pg: RoyalProvingGround
 	_assert(pg.world_boundary_guard != null and pg.world_boundary_guard._ribbon_mi != null, "R13.b WorldBoundaryWindGuard3D & golden perimeter wind ribbons built")
 	if ring_mi != null and ring_mi.mesh != null:
 		var aabb_r: AABB = ring_mi.mesh.get_aabb()
-		_assert(aabb_r.size.x >= 2400.0 and aabb_r.size.z >= 2400.0, "R13.c Alpine Cathedral Horizon spans >= 1,200 m radius (AABB=%.1f x %.1f)" % [aabb_r.size.x, aabb_r.size.z])
-		_assert(aabb_r.end.y >= 120.0, "R13.d Alpine Cathedral Peaks rise >= 120 m around valley horizon (peak_y=%.1f m)" % aabb_r.end.y)
+		# The wooded hills end where the painted mountains take over
+		var hills_end_m: float = minf(aabb_r.size.x, aabb_r.size.z) * 0.5
+		var near_m: float = INF
+		var far_m: float = 0.0
+		var peak_m: float = -INF
+		var foot_m: float = -INF
+		for range_node: Node in pg.painted_landscape.find_children("PaintedMountains*", "MeshInstance3D", true, false):
+			var aabb_m: AABB = (range_node as MeshInstance3D).mesh.get_aabb()
+			var away_m: float = minf(aabb_m.size.x, aabb_m.size.z) * 0.5
+			foot_m = aabb_m.position.y if away_m < near_m else foot_m
+			near_m = minf(near_m, away_m)
+			far_m = maxf(far_m, away_m)
+			peak_m = maxf(peak_m, aabb_m.end.y)
+		_assert(far_m >= 640.0 and near_m > hills_end_m, "R13.c Painted mountains stand all around behind the hills (hills to %.0f m, mountains at %.0f and %.0f m)" % [hills_end_m, near_m, far_m])
+		_assert(peak_m >= 120.0, "R13.d Painted peaks rise >= 120 m around the valley horizon (peak_y=%.1f m)" % peak_m)
+		# From the highest and outermost place a rider can reach, the look over the last hill has to meet a mountain, not the sky
+		var hills: PackedVector3Array = ring_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var gaps: int = 0
+		for hv: Vector3 in hills:
+			var hv_m: float = Vector2(hv.x, hv.z).length()
+			if hv_m > hills_end_m - 1.0 and hv.y - (99.0 - hv.y) / (hv_m - 245.0) * (near_m - hv_m) < foot_m:
+				gaps += 1
+		_assert(gaps == 0, "R13.i No gap between the last hill and the painted mountains, seen from 99 m up (gaps=%d)" % gaps)
 		# Verify upright normals & zero exposed gap across 36 azimuths
 		var mdt_r: MeshDataTool = MeshDataTool.new()
 		if mdt_r.create_from_surface(ring_mi.mesh as ArrayMesh, 0) == OK:

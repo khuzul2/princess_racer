@@ -834,12 +834,9 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 	# Gate C1: Solid Aerial World Collisions (Forest Trees/Canopies, Rocks, Ring Rims vs Open Centers)
 	# -------------------------------------------------------------------------
 	var forest_col_shapes: int = 0
-	for fh: Node3D in pg._forest_glb_holders:
-		if fh == null:
-			continue
-		var fsb: StaticBody3D = fh.get_node_or_null("ForestJoltCompoundBody") as StaticBody3D
-		if fsb != null:
-			forest_col_shapes += fsb.get_child_count()
+	var fsb: StaticBody3D = pg.painted_landscape.get_node_or_null("ForestJoltCompoundBody") as StaticBody3D
+	if fsb != null:
+		forest_col_shapes = fsb.get_child_count()
 	_assert(forest_col_shapes >= 400, "Gate C1.a Batched Jolt ForestJoltCompoundBody colliders built for MultiMesh forest trunks & canopies (shapes=%d)" % forest_col_shapes)
 
 	var space_c1: PhysicsDirectSpaceState3D = pg.get_world_3d().direct_space_state
