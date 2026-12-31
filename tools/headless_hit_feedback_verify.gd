@@ -75,6 +75,7 @@ var _hit_frames: int = 0
 var _swings: int = 0
 var _prev_clip: StringName = &""
 var _prev_time: float = 0.0
+var _least_pace: float = INF
 
 
 func _initialize() -> void:
@@ -101,12 +102,12 @@ func _run() -> void:
 	var in_the_grounds: Array[Callable] = _pick(only, [
 		_gate_fast_clicks, _gate_click_at_any_moment, _gate_hold_during_swing, _gate_dodge, _gate_glow,
 		_gate_commitment, _gate_freeze, _gate_interrupted_freeze, _gate_mount_in_swing, _gate_mounted_clicks, _gate_mounted_freeze,
-		_gate_ride_by, _gate_fly_by, _gate_camera_kick,
+		_gate_ride_by, _gate_saddle_timing, _gate_saddle_charge, _gate_fly_by, _gate_camera_kick,
 	])
 	var on_the_floor: Array[Callable] = _pick(only, [
 		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_freeze_in_the_air, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_same_weapon_key, _gate_early_release,
 		_gate_run_up_damage, _gate_out_of_reach, _gate_blocked_way, _gate_click_out_of_a_run, _gate_walking_knight, _gate_wall_in_the_way, _gate_full_turn, _gate_tilt,
-		_gate_body_height, _gate_high_frame_rate, _gate_long_frame, _gate_freed_in_freeze,
+		_gate_body_height, _gate_high_frame_rate, _gate_charge_at_high_frame_rate, _gate_arc_from_its_edge, _gate_long_frame, _gate_freed_in_freeze,
 	])
 	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
 
@@ -232,7 +233,7 @@ func _place_at_dummy(dist_m: float = 1.5) -> void:
 
 
 func _release_all() -> void:
-	for a: StringName in [PRIMARY, SECONDARY, &"action_dodge_roll", &"action_jump_drift", &"move_forward"]:
+	for a: StringName in [PRIMARY, SECONDARY, &"action_dodge_roll", &"action_jump_drift", &"move_forward", &"action_sprint_boost"]:
 		Input.action_release(a)
 
 
@@ -566,13 +567,7 @@ func _gate_ride_by() -> void:
 	_pg.whistle_and_mount_by_id(&"mount_horse")
 	await _frames(70)
 	var before: TrainingDummyTarget3D = _dummy
-	var hidden: Array[Node3D] = []
-	for d: TrainingDummyTarget3D in _pg.dummy_targets:
-		if d.name == &"CourtyardSparringDummy_01":
-			_dummy = d
-		elif d.visible:
-			d.visible = false
-			hidden.append(d)
+	var hidden: Array[Node3D] = _use_only_the_courtyard_dummy()
 	var skel: Skeleton3D = _cc.get_active_anim_controller().get_skeleton()
 	skel.skeleton_updated.connect(_read_pose)
 	for row: Array in [
@@ -601,7 +596,8 @@ func _gate_ride_by() -> void:
 		var gap_m: float = _get_weapon_gap_now_m() if not _hits.is_empty() else INF
 		var speed: float = racer.velocity.length()
 		await _frames(1)
-		gap_m = minf(gap_m, _get_weapon_gap_now_m())
+		if not _hits.is_empty():
+			gap_m = minf(gap_m, _get_weapon_gap_now_m())
 		print("  %s, pressed %.1f m before the target at %.1f m/s: weapon %.2f m from its middle" % [row[0], float(row[4]), speed, gap_m])
 		_assert(speed > 12.0 and gap_m < float(row[5]), "A %s at %.1f m/s lands when the weapon is there (%.2f m from the middle of the target)" % [row[0], speed, gap_m])
 		_release_all()
@@ -624,6 +620,125 @@ func _gate_ride_by() -> void:
 	for d: Node3D in hidden:
 		d.visible = true
 	_dummy = before
+	_pg.active_racer.request_dismount(true)
+	await _frames(30)
+
+
+func _use_only_the_courtyard_dummy() -> Array[Node3D]:
+	var hidden: Array[Node3D] = []
+	for d: TrainingDummyTarget3D in _pg.dummy_targets:
+		if d.name == &"CourtyardSparringDummy_01":
+			_dummy = d
+		elif d.visible:
+			d.visible = false
+			hidden.append(d)
+	return hidden
+
+
+## The timing of a blow in the saddle does nothing for a target behind her, waits only for a moment when a target never
+## comes nearer, and ends when she couches the lance.
+func _gate_saddle_timing() -> void:
+	_release_all()
+	_pg.whistle_and_mount_by_id(&"mount_horse")
+	await _frames(70)
+	var before: TrainingDummyTarget3D = _dummy
+	var hidden: Array[Node3D] = _use_only_the_courtyard_dummy()
+	var home: Vector3 = _dummy.global_position
+	var racer: RacerEntity = _pg.active_racer
+	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+	var counter: Callable = func(_c: StringName, _h: bool) -> void: _hit_frames += 1
+	ac.melee_hit_frame_reached.connect(counter)
+	var ahead: Vector3 = Basis(Vector3.UP, deg_to_rad(COURTYARD_YAW_DEG)) * Vector3.FORWARD
+	var side: Vector3 = ahead.cross(Vector3.UP)
+	var needed: Dictionary = {}
+	for case: String in ["alone", "target behind her", "target that stays ahead"]:
+		_cc.equip_weapon(&"wooden_sword")
+		_dummy.global_position = home
+		_place_on_mount(-1.55, 24.0)
+		_dummy.global_position = home - ahead * (27.0 if case == "target behind her" else 300.0)
+		_cc._locked_target = null if case == "alone" else _dummy
+		await _frames(30)
+		Input.action_press(&"move_forward")
+		var guard: int = 0
+		while racer.velocity.length() < 12.0 and guard < 150:
+			await _frames(1)
+			guard += 1
+		_reset_counters()
+		var frames: int = 0
+		Input.action_press(PRIMARY)
+		while _hit_frames == 0 and frames < 120:
+			if case == "target that stays ahead":
+				_dummy.global_position = racer.global_position + side * 1.55 + ahead * (1.1 + racer.velocity.length() * 0.50)
+			frames += 1
+			if frames == 3:
+				Input.action_release(PRIMARY)
+			await _frames(1)
+		needed[case] = frames
+		_cc._locked_target = null
+		_release_all()
+		await _frames(60)
+	print("  frames until a cut at a gallop lands: %s" % str(needed))
+	_assert(absi(int(needed["target behind her"]) - int(needed["alone"])) <= 1, "A target behind her doesn't change the pace of a cut (%s frames)" % str(needed))
+	var longest: int = int(needed["alone"]) + int(PrincessAnimationController.MOUNTED_LONGEST_WAIT_SEC * 60.0) + 2
+	_assert(int(needed["target that stays ahead"]) > int(needed["alone"]) + 10 and int(needed["target that stays ahead"]) <= longest, "She waits only for a moment for a target that stays ahead (%s frames)" % str(needed))
+
+	# A hurried jab, and then the couched lance
+	_cc.equip_weapon(&"wooden_lance")
+	_dummy.global_position = home
+	_place_on_mount(-0.75, 24.0)
+	await _frames(30)
+	Input.action_press(&"move_forward")
+	var guard_j: int = 0
+	while (_dummy.global_position - racer.global_position).dot(ahead) > 4.4 and guard_j < 240:
+		await _frames(1)
+		guard_j += 1
+	await _click()
+	await _frames(1)
+	var hurry: float = ac._mounted_rate
+	Input.action_press(SECONDARY)
+	await _frames(2)
+	_assert(hurry > 1.2, "A jab right in front of the target is a fast one (%.2f times)" % hurry)
+	_assert(ac._mounted_clip == &"anim_mount_lance_couched_charge" and ac._mounted_rate == 1.0 and ac._mounted_wait_sec == 0.0, "The couched lance keeps its own pace after a fast jab (%.2f times, %.2f s to wait)" % [ac._mounted_rate, ac._mounted_wait_sec])
+	_release_all()
+	await _frames(60)
+	# In a dive the mount flies steeper than it faces, and the target lies far below it.
+	racer.velocity = ahead * 16.0 + Vector3.DOWN * 12.0
+	_dummy.global_position = racer.global_position + racer.velocity * 0.5 + ahead * 1.75 - Vector3.UP * 1.18
+	var dive_sec: float = _cc._get_sec_to_pass(_dummy, 1.75)
+	_assert(absf(dive_sec - 0.5) < 0.01, "In a dive a blow is timed for a target far below (%.2f s of 0.50 s)" % dive_sec)
+	racer.velocity = Vector3.ZERO
+	_dummy.global_position = home
+	ac.melee_hit_frame_reached.disconnect(counter)
+	for d: Node3D in hidden:
+		d.visible = true
+	_dummy = before
+	_cc.equip_weapon(&"wooden_sword")
+	racer.request_dismount(true)
+	await _frames(30)
+
+
+## In the saddle the full charge of the sword is a cut of its own, with a ring of light all around her.
+func _gate_saddle_charge() -> void:
+	_release_all()
+	_cc.equip_weapon(&"wooden_sword")
+	_pg.whistle_and_mount_by_id(&"mount_horse")
+	await _frames(70)
+	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+	var ring: WeaponTrail3D = _cc.get_melee_feedback()._whirl_trail
+	for held: int in [24, 54]:
+		_reset_counters()
+		Input.action_press(PRIMARY)
+		await _frames(held)
+		Input.action_release(PRIMARY)
+		var clips: Dictionary = {}
+		var ring_frames: int = 0
+		for _i: int in range(70):
+			await _frames(1)
+			if not ac.get_active_melee_clip().is_empty():
+				clips[ac.get_active_melee_clip()] = true
+			ring_frames += int(ring.visible and ring.mesh.get_surface_count() > 0)
+		_assert(clips.size() == 1 and String(clips.keys()[0]).begins_with("anim_mount_sword_sweep"), "A charge of %d frames in the saddle is a cut (%s)" % [held, str(clips.keys())])
+		_assert(ring_frames >= 10 if held == 54 else ring_frames == 0, "Only the full charge in the saddle has a ring of light (%d frames of it after a charge of %d)" % [ring_frames, held])
 	_pg.active_racer.request_dismount(true)
 	await _frames(30)
 
@@ -931,6 +1046,67 @@ func _gate_high_frame_rate() -> void:
 	_assert(_is_target_at_rest(), "The shiver leaves the target at its place")
 
 
+## With many short frames a full charge winds up as fast as with few, and stays wound up until she lets the button go.
+func _gate_charge_at_high_frame_rate() -> void:
+	const FASTER: int = 4
+	_cc.equip_weapon(&"wooden_sword")
+	await _place_at_dummy(1.6)
+	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+	var wound_sec: float = ac.get_clip_length(LanceAttackPose.WHIRL_CLIP) * 0.22
+	Engine.time_scale = 1.0 / float(FASTER)
+	@warning_ignore("integer_division")
+	Engine.physics_ticks_per_second = 60 / FASTER
+	Input.action_press(PRIMARY)
+	var least: float = INF
+	var in_whirl: int = 0
+	for _i: int in range(100 * FASTER):
+		await _frames(1)
+		in_whirl += int(ac._state_clip == LanceAttackPose.WHIRL_CLIP)
+		if in_whirl > 14 * FASTER:
+			least = minf(least, ac._state_time_sec / wound_sec)
+	Input.action_release(PRIMARY)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = 60
+	await _frames(80)
+	_assert(in_whirl > 0 and least > 0.94 and least < 1.1, "At %d frames per second a full charge stays wound up (down to %.2f of its pose)" % [60 * FASTER, least])
+
+
+## A cut that the camera sees from its edge opens to one side, the same one at every frame rate, and stays wide enough.
+func _gate_arc_from_its_edge() -> void:
+	const NARROWEST_M: float = 0.45
+	var cam: Camera3D = _cc.camera_ref
+	var cam_at: Transform3D = cam.global_transform
+	cam.look_at_from_position(Vector3(1.5, 1.35, 5.0), Vector3(0.0, 1.2, 0.0), Vector3.UP)
+	var sides: Dictionary = {}
+	var narrowest_m: float = INF
+	for fps: int in [30, 60, 144, 240, 480]:
+		var trail: WeaponTrail3D = WeaponTrail3D.new()
+		trail.narrowest_m = NARROWEST_M
+		_dummy.get_parent().add_child(trail)
+		trail.begin_stroke(0.1, 1.1, 0.24, Color.WHITE, 1.0, 1.0, 0.2)
+		for i: int in range(int(float(fps) * 0.2)):
+			# The hand rises at first and sinks then, so the first part of the arc is bent the other way.
+			var t: float = float(i) / float(fps)
+			var ang: float = lerpf(-1.2, 1.4, smoothstep(0.0, 0.2, t))
+			var grip: Vector3 = Vector3(sin(ang) * 0.4, 1.3 + 0.10 * sin(t * 40.0), cos(ang) * 0.4)
+			trail.advance(1.0 / float(fps))
+			trail.add_sample(grip, Vector3(sin(ang), 0.05 * sin(t * 25.0) - 0.05, cos(ang)), 1.0)
+			trail.rebuild(Transform3D.IDENTITY, cam)
+		sides[fps] = trail._open_side
+		var drawn: Array = trail.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = drawn[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var uvs: PackedVector2Array = drawn[Mesh.ARRAY_TEX_UV] as PackedVector2Array
+		@warning_ignore("integer_division")
+		for r: int in range(verts.size() / 2):
+			if uvs[r * 2].x > 0.26:
+				narrowest_m = minf(narrowest_m, (verts[r * 2] - verts[r * 2 + 1]).slide(cam.global_basis.z).length())
+		trail.queue_free()
+	cam.global_transform = cam_at
+	_assert(sides.values().all(func(s: float) -> bool: return s == float(sides[60])), "The arc opens to the same side at every frame rate (%s)" % str(sides))
+	_assert(narrowest_m > NARROWEST_M * 0.9, "Seen from its edge the arc is %.2f m wide" % narrowest_m)
+	await _frames(2)
+
+
 ## A frame of half a second, as after loading, must not throw the dummy over.
 func _gate_long_frame() -> void:
 	_dummy.receive_weapon_strike(_dummy.global_position + Vector3(0.0, 1.2, 0.3), Vector3.FORWARD, 95.0, 12.0, "")
@@ -1088,7 +1264,37 @@ func _gate_out_of_reach() -> void:
 		_assert(way_m <= float(row[2]) + 0.1, "She goes %.2f m towards a target that is %s" % [way_m, row[0]])
 		_assert(_hits.size() == 1 and _read_damage() <= int(row[3]), "Only her own way makes a blow harder, not a locked target that is %s (%s)" % [row[0], ", ".join(_hits)])
 		_cc._locked_target = null
+	# Below a target high up a run goes on for its last steps, and one that flies around doesn't drag her along.
+	there.global_position = _dummy.global_position + Vector3(0.0, 6.0, -6.0)
+	await _place_at_dummy(9.0)
+	_cc._locked_target = there
+	Input.action_press(&"move_forward")
+	await _frames(30)
+	var clicked: Vector3 = _ex.global_position
+	await _click()
+	await _frames(20)
+	_release_all()
+	_assert(clicked.distance_to(_ex.global_position) > 0.38, "A cut below a target high up doesn't stop her dead (%.2f m)" % clicked.distance_to(_ex.global_position))
 	there.queue_free()
+	var flyer: DynamicPatrolDummy3D = DynamicPatrolDummy3D.new()
+	flyer.patrol_center_xz = Vector2(0.0, 5.0)
+	flyer.patrol_radius_x_m = 3.0
+	flyer.patrol_radius_z_m = 3.0
+	flyer.patrol_speed_mps = 11.5
+	flyer.height_sampler = func(_x: float, _z: float) -> float: return 7.0
+	_dummy.get_parent().add_child(flyer)
+	var dragged_m: float = 0.0
+	for wait: int in [0, 23, 41]:
+		await _place_at_dummy(8.0)
+		await _frames(wait)
+		_cc._locked_target = flyer
+		var stood: Vector3 = _ex.global_position
+		await _click()
+		await _frames(40)
+		dragged_m = maxf(dragged_m, stood.distance_to(_ex.global_position))
+	_assert(dragged_m < 0.1, "A target that flies high above her doesn't drag her along (%.2f m)" % dragged_m)
+	_cc._locked_target = null
+	flyer.queue_free()
 	await _frames(5)
 
 
@@ -1105,6 +1311,17 @@ func _gate_blocked_way() -> void:
 	Input.action_release(PRIMARY)
 	await _frames(60)
 	_assert(_hits.size() == 1 and _read_damage() >= 53 and _read_damage() <= 75, "A target that stops her on her way takes no full run-up (%s)" % ", ".join(_hits))
+	# The speed of a sprint counts all the same.
+	await _place_at_dummy(9.0)
+	_cc._locked_target = there
+	Input.action_press(&"move_forward")
+	Input.action_press(&"action_sprint_boost")
+	while _ex.global_position.z - _dummy.global_position.z > 1.3:
+		await _frames(1)
+	await _click()
+	await _frames(30)
+	_release_all()
+	_assert(_hits.size() == 1 and _read_damage() >= 33, "A cut out of a sprint keeps its damage when something stops her step (%s)" % ", ".join(_hits))
 	_cc._locked_target = null
 	there.queue_free()
 	await _frames(5)
@@ -1150,12 +1367,16 @@ func _gate_wall_in_the_way() -> void:
 	await _frames(5)
 
 
-## A click close to the target stops her there. The speed of a run or sprint must not carry her on into it.
+## A click close to the target stops her there. The speed of a run or sprint must not carry her on into it, but it still
+## makes the blow harder.
 func _gate_click_out_of_a_run() -> void:
 	for weapon: StringName in [&"wooden_sword", &"wooden_lance"]:
 		_cc.equip_weapon(weapon)
+		var distances_m: Array[float] = [1.75, 1.4]
+		if weapon == &"wooden_lance":
+			distances_m.push_front(3.4)
 		for is_sprint: bool in [false, true]:
-			for from_m: float in [1.75, 1.4]:
+			for from_m: float in distances_m:
 				await _place_at_dummy(9.0)
 				Input.action_press(&"move_forward")
 				if is_sprint:
@@ -1170,8 +1391,8 @@ func _gate_click_out_of_a_run() -> void:
 					guard += 1
 				var stands_m: float = _ex.global_position.z - _dummy.global_position.z
 				_assert(not _hits.is_empty() and stands_m > clicked_m - 0.32, "%s: a click %.2f m before the target out of a %s stops her (%.2f m at the hit)" % [weapon, clicked_m, "sprint" if is_sprint else "run", stands_m])
+				_assert(_read_damage() >= (33 if is_sprint else 29), "%s: a blow out of a %s keeps its speed as damage (%s)" % [weapon, "sprint" if is_sprint else "run", ", ".join(_hits)])
 				_release_all()
-				Input.action_release(&"action_sprint_boost")
 				await _frames(40)
 
 
@@ -1190,7 +1411,7 @@ func _gate_walking_knight() -> void:
 		stage.add_child(knight)
 		_dummy = knight
 		await _frames(3)
-		for row: Array in [["cut", &"wooden_sword", 2, 1, [2.2, 4.2]], ["cut at 240 frames a second", &"wooden_sword", 2, 4, [3.4]], ["whirl", &"wooden_sword", 54, 1, [3.4]], ["thrust", &"wooden_lance", 2, 1, [2.4, 4.2]]]:
+		for row: Array in [["cut", &"wooden_sword", 2, 1, [2.2, 4.2]], ["cut at 240 frames a second", &"wooden_sword", 2, 4, [3.4]], ["whirl", &"wooden_sword", 54, 1, [3.4, 4.7]], ["thrust", &"wooden_lance", 2, 1, [2.4, 4.2]]]:
 			_cc.equip_weapon(row[1] as StringName)
 			var gaps: PackedStringArray = PackedStringArray()
 			var largest_m: float = 0.0
@@ -1199,6 +1420,7 @@ func _gate_walking_knight() -> void:
 					var gap_m: float = await _strike_walking(knight, int(row[2]), from_m, side_deg, int(row[3]))
 					largest_m = maxf(largest_m, gap_m)
 					gaps.append("%.2f" % gap_m)
+			_assert(_least_pace > 0.4, "The knight walks before the blow (%.2f of his pace)" % _least_pace)
 			_assert(largest_m < DUMMY_RADIUS_M + 0.06, "A %s meets a knight who walks at %.1f m/s, in front of him, beside and behind him (weapon %s m from his middle)" % [row[0], speed, ", ".join(gaps)])
 		knight.queue_free()
 		await _frames(3)
@@ -1208,17 +1430,25 @@ func _gate_walking_knight() -> void:
 	await _frames(5)
 
 
-## One blow at a knight who starts to walk when she strikes. `side_deg` counts from the way he goes. Returns the distance
+## One blow at a knight who walks already when she strikes. `side_deg` counts from the way he goes. Returns the distance
 ## between the weapon and his middle when the blow lands. `frame_rate` counts the frames for each step of the physics.
 func _strike_walking(knight: DynamicPatrolDummy3D, hold_frames: int, from_m: float, side_deg: float, frame_rate: int) -> float:
 	await _stand_beside(knight, from_m, side_deg)
 	Engine.time_scale = 1.0 / float(frame_rate)
 	@warning_ignore("integer_division")
 	Engine.physics_ticks_per_second = 60 / frame_rate
-	Input.action_press(PRIMARY)
-	await _frames(hold_frames * frame_rate)
-	Input.action_release(PRIMARY)
+	# He starts to walk just before she lets the button go, so that he is still at this distance.
+	var wait: int = 4
+	if hold_frames > wait:
+		Input.action_press(PRIMARY)
+		await _frames((hold_frames - wait) * frame_rate)
 	knight.set_physics_process(true)
+	await _frames(wait * frame_rate)
+	if hold_frames <= wait:
+		Input.action_press(PRIMARY)
+		await _frames(hold_frames * frame_rate)
+	_least_pace = minf(_least_pace, knight.get_velocity_world().length() / knight.patrol_speed_mps)
+	Input.action_release(PRIMARY)
 	var guard: int = 0
 	while _impacts == 0 and guard < 60 * frame_rate:
 		await _frames(1)

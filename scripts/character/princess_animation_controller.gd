@@ -122,6 +122,7 @@ var _melee_charge_ratio: float = 0.0
 var _melee_charge_tier: int = 0
 var _melee_charge_is_secondary: bool = false
 var _melee_charge_time_acc: float = 0.0
+var _melee_charge_tremor_sec: float = 0.0
 var last_melee_charge_tier: int = 0
 var last_melee_is_secondary: bool = false
 var attack_hitstop_active: bool = false
@@ -133,6 +134,7 @@ var _lance_pose: LanceAttackPose = LanceAttackPose.new()
 var _footwork: CombatFootworkPose = CombatFootworkPose.new()
 var _melee_wait_sec: float = 0.0
 var _mounted_wait_sec: float = 0.0
+var _mounted_waited_sec: float = 0.0
 var _mounted_rate: float = 1.0
 
 # Direct deterministic clip preview override (used by headless Gate C audits & fixed-dt 60 FPS video capture)
@@ -370,20 +372,28 @@ func begin_combat_step(distance_m: float, duration_sec: float, wait_sec: float) 
 
 ## Lets the swing wait at the end of its wind-up, so that it lands when she has come into reach.
 func delay_melee_strike(wait_sec: float) -> void:
-	_melee_wait_sec = clampf(wait_sec, 0.0, 0.40)
+	_melee_wait_sec = clampf(wait_sec, 0.0, 0.50)
 
 
-## Lets a mounted swing land after `sec`, when the mount has carried her to the target. A target that is too far away
-## changes nothing.
+## Lets a mounted swing land after `sec`, when the mount has carried her to the target. With a target that is too far away
+## or gone, the swing goes on at its own pace.
 func meet_mounted_target_in(sec: float) -> void:
 	if get_active_melee_clip().is_empty() or not is_mounted_mode or _mounted_hit_emitted:
 		return
 	var contact_sec: float = get_clip_length(_mounted_clip) * get_melee_contact_fraction(_mounted_clip)
 	var left_sec: float = maxf(0.0, contact_sec - _mounted_time_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0)
 	if sec - left_sec > MOUNTED_LONGEST_WAIT_SEC:
+		_mounted_wait_sec = 0.0
+		_mounted_rate = 1.0
 		return
-	_mounted_wait_sec = maxf(0.0, sec - left_sec)
+	_mounted_wait_sec = clampf(sec - left_sec, 0.0, maxf(0.0, MOUNTED_LONGEST_WAIT_SEC - _mounted_waited_sec))
 	_mounted_rate = clampf(left_sec / maxf(sec, 0.001), 1.0, MOUNTED_FASTEST_RATE)
+
+
+func _reset_mounted_timing() -> void:
+	_mounted_wait_sec = 0.0
+	_mounted_waited_sec = 0.0
+	_mounted_rate = 1.0
 
 
 func can_start_melee_attack() -> bool:
@@ -668,13 +678,13 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 	_melee_charge_tier = 0
 	_melee_charge_is_secondary = is_secondary
 	_melee_charge_time_acc = 0.0
+	_melee_charge_tremor_sec = 0.0
 	last_melee_charge_tier = 0
 	last_melee_is_secondary = is_secondary
 	if is_mounted_mode:
 		_mounted_clip = clip_n
 		_mounted_time_sec = 0.0
-		_mounted_wait_sec = 0.0
-		_mounted_rate = 1.0
+		_reset_mounted_timing()
 		_mounted_looping = false
 		_mounted_two_handed = false
 		_mounted_hit_emitted = false
@@ -704,6 +714,7 @@ func _wind_up_whirl() -> void:
 	_trigger_inertialize(0.110)
 	_state_clip = LanceAttackPose.WHIRL_CLIP
 	_state_time_sec = 0.0
+	_melee_charge_tremor_sec = 0.0
 
 
 func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
@@ -738,6 +749,7 @@ func cancel_melee_attack() -> void:
 	last_melee_charge_tier = 0
 	last_melee_is_secondary = false
 	_footwork.stop()
+	_reset_mounted_timing()
 	if is_mounted_mode:
 		_mounted_clip = &""
 		_mounted_looping = false
@@ -815,6 +827,7 @@ func set_mounted_couched_lance(active_hold: bool) -> void:
 		if _mounted_clip != &"anim_mount_lance_couched_charge":
 			_mounted_clip = &"anim_mount_lance_couched_charge"
 			_mounted_time_sec = 0.0
+			_reset_mounted_timing()
 			_mounted_looping = true
 			_mounted_two_handed = false
 			_mounted_hit_emitted = false
@@ -873,8 +886,7 @@ func _start_mounted_action(clip_n: StringName, looping: bool, two_handed: bool, 
 		return false
 	_mounted_clip = clip_n
 	_mounted_time_sec = 0.0
-	_mounted_wait_sec = 0.0
-	_mounted_rate = 1.0
+	_reset_mounted_timing()
 	_mounted_looping = looping
 	_mounted_two_handed = two_handed
 	_mounted_hit_emitted = false
@@ -1004,6 +1016,7 @@ func _process_modification_with_delta(delta: float) -> void:
 				var m_speed: float = (1.24 if last_melee_charge_tier >= 1 else 1.0) * _mounted_rate
 				if _mounted_wait_sec > 0.0 and _mounted_time_sec >= m_len * MOUNTED_WOUND_FRACTION - 0.001:
 					_mounted_wait_sec = maxf(0.0, _mounted_wait_sec - dt)
+					_mounted_waited_sec += dt
 				else:
 					_mounted_time_sec += dt * m_speed
 				if _mounted_looping:
@@ -1136,8 +1149,9 @@ func _process_modification_with_delta(delta: float) -> void:
 				# Hold heroic coiled wind-up apex with subtle taut breathing tension until button release!
 				_melee_charge_time_acc += dt
 				var hold_apex: float = s_len * 0.22
-				_state_time_sec = minf(hold_apex, _state_time_sec) + sin(_melee_charge_time_acc * 22.0) * 0.008 * _melee_charge_ratio
-				_state_time_sec = clampf(_state_time_sec, 0.0, hold_apex + 0.015)
+				var wound_sec: float = minf(hold_apex, _state_time_sec - _melee_charge_tremor_sec)
+				_melee_charge_tremor_sec = maxf(-wound_sec, sin(_melee_charge_time_acc * 22.0) * 0.008 * _melee_charge_ratio)
+				_state_time_sec = wound_sec + _melee_charge_tremor_sec
 				_state_blend_w = move_toward(_state_blend_w, 1.0, dt * 12.0)
 			elif not hold_melee_pose:
 				if last_melee_charge_tier >= 1:

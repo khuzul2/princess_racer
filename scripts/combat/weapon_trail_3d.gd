@@ -12,6 +12,8 @@ const MAX_RINGS_PER_SAMPLE: int = 12
 ## Part of its life in which the light spreads from the end of the blade to its full length.
 const SPREAD_AGE: float = 0.30
 const MAX_SAMPLES: int = 96
+## Time after which an arc has chosen the side to which it opens towards the camera.
+const CHOOSE_SIDE_SEC: float = 0.04
 
 ## An arc that the camera sees from its edge opens to one side until it looks this wide.
 var narrowest_m: float = 0.0
@@ -200,7 +202,7 @@ func _open_towards(eye: Vector3, verts: PackedVector3Array, uvs: PackedVector2Ar
 	var sum: float = 0.0
 	for r: int in range(rings):
 		sum += (verts[r * 2] - verts[r * 2 + 1]).dot(across)
-	if _open_side == 0.0 or _sample_time.size() <= 3:
+	if _open_side == 0.0 or _clock_sec <= CHOOSE_SIDE_SEC:
 		_open_side = 1.0 if sum >= 0.0 else -1.0
 	across *= _open_side
 	for r: int in range(rings):

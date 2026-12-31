@@ -155,7 +155,7 @@ func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: f
 	_lunge_distance_m = absf(distance_m)
 	_lunge_planned_m = _lunge_distance_m
 	_lunge_speed_mps = 0.0
-	_lunge_duration = clampf(duration_sec, 0.05, 0.40)
+	_lunge_duration = clampf(duration_sec, 0.05, 0.60)
 	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec)
 
 

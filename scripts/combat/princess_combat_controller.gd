@@ -81,6 +81,8 @@ const MOUNTED_BLOW_AHEAD_M: Dictionary = {
 }
 const RIDE_BY_MIN_MPS: float = 4.0
 const RIDE_BY_LONGEST_SEC: float = 0.75
+## A target that she passed this long ago is behind her. A blow doesn't hurry for it.
+const RIDDEN_PAST_SEC: float = -0.10
 
 signal weapon_changed(weapon_id: StringName, display_name: String)
 signal bow_aim_mode_changed(is_aiming: bool, draw_ratio: float)
@@ -128,6 +130,7 @@ var _active_charge_tier_announced: int = 0
 var _pending_melee_charge_tier: int = 0
 var _pending_melee_is_secondary: bool = false
 var _melee_run_up_mps: float = 0.0
+var _melee_running_mps: float = 0.0
 var _run_up_from_ws: Vector3 = Vector3.ZERO
 var _run_up_step_m: float = 0.0
 var _couched_lance_charge_sec: float = 0.0
@@ -666,6 +669,7 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 	if is_lance and is_currently_mounted():
 		if sec_held:
 			_clear_queued_melee_attack()
+			_ride_by_target = null
 			ac.set_mounted_couched_lance(true)
 			_couched_lance_charge_sec = minf(MAX_HOLD_SEC, _couched_lance_charge_sec + delta)
 			var c_ratio: float = clampf(_couched_lance_charge_sec / TIER_2_SEC, 0.0, 1.0)
@@ -817,12 +821,13 @@ func _get_run_up_mps(distance_m: float, is_lance: bool, is_charged: bool) -> flo
 	return clampf(way_m / QUICK_RUN_UP_SEC, RUN_UP_MIN_MPS, RUN_UP_MAX_MPS) * QUICK_RUN_UP_SHARE
 
 
-## Speed of the run-up when the blow lands. It counts only as far as she got, because something can stand in her way.
+## Speed of the run-up when the blow lands. Her step counts only as far as she got, because something can stand in her way.
+## The run before it counts in any case.
 func _get_landed_run_up_mps() -> float:
 	if _run_up_step_m <= RUN_UP_MIN_M or explorer_ref == null or not is_instance_valid(explorer_ref):
-		return _melee_run_up_mps
+		return maxf(_melee_running_mps, _melee_run_up_mps)
 	var gone: Vector3 = explorer_ref.global_position - _run_up_from_ws
-	return _melee_run_up_mps * clampf((Vector2(gone.x, gone.z).length() + RUN_UP_MIN_M) / _run_up_step_m, 0.0, 1.0)
+	return maxf(_melee_running_mps, _melee_run_up_mps * clampf((Vector2(gone.x, gone.z).length() + RUN_UP_MIN_M) / _run_up_step_m, 0.0, 1.0))
 
 
 ## Distance from which the weapon reaches its target.
@@ -836,9 +841,7 @@ func _get_standoff_m(ac: PrincessAnimationController, is_lance: bool) -> float:
 
 ## Length of the step that closes the gap to the target. Below zero she steps back, because the lance needs its length
 ## or because the target comes closer by `approach_m`.
-func _get_combat_step_m(is_lance: bool, charge_tier: int, gap_m: float, height_m: float, approach_m: float) -> float:
-	if absf(height_m) > TOO_HIGH_M:
-		return 0.0
+func _get_combat_step_m(is_lance: bool, charge_tier: int, gap_m: float, approach_m: float) -> float:
 	var longest_m: float = LONGEST_STEP_M + float(charge_tier) * LONGER_STEP_PER_TIER_M + clampf(-approach_m, 0.0, GO_AFTER_M)
 	if gap_m > longest_m + RUN_UP_MIN_M:
 		return FAR_TARGET_STEP_M
@@ -862,7 +865,8 @@ func _get_way_to_target(target: Node3D, sec: float) -> Vector3:
 ## middle of the mount. Without end if she is too slow, or if the target stays out of reach.
 func _get_sec_to_pass(target: Node3D, ahead_m: float) -> float:
 	var fwd: Vector3 = get_carrier_forward_world()
-	var closing: Vector3 = fwd * get_carrier_speed_mps()
+	# In a dive or a climb the mount flies steeper than it faces.
+	var closing: Vector3 = active_racer_ref.velocity
 	if target.has_method("get_velocity_world"):
 		closing -= target.call("get_velocity_world") as Vector3
 	if closing.dot(fwd) < RIDE_BY_MIN_MPS:
@@ -889,8 +893,12 @@ func _get_mounted_target() -> Node3D:
 
 ## The mount carries her past her target, so the blow lands in the moment in which the weapon is beside it.
 func _time_ride_by_blow(ac: PrincessAnimationController) -> void:
-	if _ride_by_target != null and is_instance_valid(_ride_by_target) and is_currently_mounted():
-		ac.meet_mounted_target_in(_get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 1.0))))
+	if not is_currently_mounted():
+		return
+	var sec: float = INF
+	if _ride_by_target != null and is_instance_valid(_ride_by_target) and _ride_by_target.is_inside_tree():
+		sec = _get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 1.0)))
+	ac.meet_mounted_target_in(sec)
 
 
 ## A knight who walks on is somewhere else when the weapon lands, so she turns with him and bends the rest of her step.
@@ -906,16 +914,18 @@ func _follow_walking_target(ac: PrincessAnimationController, delta: float) -> vo
 
 func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, is_lance: bool, charge_tier: int) -> void:
 	_melee_run_up_mps = 0.0
+	_melee_running_mps = 0.0
 	_run_up_step_m = 0.0
 	if is_currently_mounted():
 		_ride_by_target = _get_mounted_target()
+		if _ride_by_target != null and _get_sec_to_pass(_ride_by_target, 1.0) < RIDDEN_PAST_SEC:
+			_ride_by_target = null
 		_time_ride_by_blow(ac)
 		return
 	if explorer_ref == null or not is_instance_valid(explorer_ref):
 		return
 	# A blow out of a run keeps the speed of the run, although she stops for it.
-	var running_mps: float = Vector2(explorer_ref.velocity.x, explorer_ref.velocity.z).length()
-	_melee_run_up_mps = running_mps
+	_melee_running_mps = Vector2(explorer_ref.velocity.x, explorer_ref.velocity.z).length()
 	var lock_mode: int = get_melee_lock_mode()
 	var target_node: Node3D = null
 	if _locked_target != null and is_instance_valid(_locked_target):
@@ -927,27 +937,31 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 	_melee_aim_target = target_node
 
 	if target_node != null:
-		var far_now_m: float = _get_way_to_target(target_node, 0.0).length()
-		if far_now_m > 0.15:
-			var height_m: float = _get_target_aim_point(target_node).y - explorer_ref.global_position.y - 1.20
+		var way_now: Vector3 = _get_way_to_target(target_node, 0.0)
+		var far_now_m: float = way_now.length()
+		var is_too_high: bool = absf(_get_target_aim_point(target_node).y - explorer_ref.global_position.y - 1.20) > TOO_HIGH_M
+		if is_too_high and far_now_m > 0.15:
+			# No step brings her to a target up there, so she only turns to it.
+			explorer_ref.face_combat_direction(way_now)
+		elif far_now_m > 0.15:
 			var standoff_m: float = _get_standoff_m(ac, is_lance)
 			# She arrives just before the weapon does. On a long way the swing waits for her, and after a slow
 			# wind-up on the spot she waits for the swing.
 			var ready_sec: float = ac.get_time_to_melee_contact() - STEP_LEAD_SEC
-			var shortest_sec: float = clampf(ready_sec, 0.08, 0.40 if running_mps > 1.0 else 0.20)
+			var shortest_sec: float = clampf(ready_sec, 0.08, 0.40 if _melee_running_mps > 1.0 else 0.20)
 			var step_sec: float = shortest_sec
 			var step_m: float = 0.0
 			var way: Vector3 = Vector3.ZERO
 			# A longer step takes longer, and a knight who walks is further on by then.
 			for _i: int in range(3):
 				way = _get_way_to_target(target_node, maxf(ready_sec, step_sec) + STEP_LEAD_SEC)
-				step_m = _get_combat_step_m(is_lance, charge_tier, way.length() - standoff_m, height_m, far_now_m - way.length())
+				step_m = _get_combat_step_m(is_lance, charge_tier, way.length() - standoff_m, far_now_m - way.length())
 				step_sec = maxf(absf(step_m) / LUNGE_SPEED_MPS, shortest_sec)
 			var far_m: float = way.length()
 			# Only a way that she really goes makes the blow harder, not the distance to a target that she can't reach.
 			var missing_m: float = far_m - standoff_m - step_m
 			var run_up_to_m: float = far_m if missing_m <= RUN_UP_MIN_M + 0.01 else far_m - missing_m
-			_melee_run_up_mps = maxf(running_mps, _get_run_up_mps(run_up_to_m, is_lance, charge_tier >= 1))
+			_melee_run_up_mps = _get_run_up_mps(run_up_to_m, is_lance, charge_tier >= 1)
 			if absf(step_m) <= 0.05:
 				# Near enough, so she stops here. The speed of a run would carry her into the target.
 				step_m = 0.0
@@ -968,7 +982,7 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 			cam_f = cam_f.normalized()
 			if charge_tier >= 1:
 				var lunge_spd: float = 10.5 if (is_lance and charge_tier >= 2) else 6.8
-				_melee_run_up_mps = maxf(running_mps, lunge_spd)
+				_melee_run_up_mps = lunge_spd
 				explorer_ref.apply_combat_lunge(cam_f, lunge_spd, 0.18)
 			else:
 				explorer_ref.global_rotation.y = atan2(-cam_f.x, -cam_f.z)
