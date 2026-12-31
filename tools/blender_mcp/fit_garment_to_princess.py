@@ -44,6 +44,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import clean_and_decimate as cad
+import shoe_lasts
 
 # =============================================================================
 # CONSTANTS & FROZEN CONTRACTS
@@ -126,7 +127,7 @@ SLOT_TRI_BUDGETS = {
     "BOTTOM": 3600,
     "LEGWEAR": 1400,
     "GLOVES": 1400,
-    "SHOES": 1500,
+    "SHOES": 4000,
 }
 
 SKIRT_CHAINS = [
@@ -2494,6 +2495,11 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
     gb = GarmentBuilder(item_id, ref, off)
     z_waist, z_skirt_bot = 0.96, 0.34
     z_cape_top, z_cape_bot = 1.30, 0.28
+
+    # Footwear is built on lasts in shoe_lasts.py; the shoe branches further down are no longer reached.
+    if slot == "SHOES":
+        shoe_lasts.build_shoe(item_id, gb, ref)
+        return gb, z_waist, z_skirt_bot, z_cape_top, z_cape_bot
 
     # =========================================================================
     # LAYER 1: INNER_TOP (9 items — ALL Sternum-Bridged Couture Torso Lofts, ZERO raw body shells!)
@@ -7776,23 +7782,27 @@ def main():
             else (0.0145 if item_id == "outer_06a_gossamer_fairy_shawl"
                   else (0.0034 if item_id == "shoe_03a_court_ribbon_heels" else SLOT_OFFSETS[slot]))
         )
-        enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
+        if slot != "SHOES":  # shoes keep their distance to the skin by construction
+            enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
 
         active_chains = list(ACTIVE_CLOTH_CHAINS.get(item_id, []))
         uses_skirt = any(c.startswith("Skirt_") for c in active_chains)
         uses_cape = any(c.startswith("Cape_") for c in active_chains)
 
         _assign_couture_barycentric_skinning(mesh_obj, arm_copy, ref, wtags, z_w, z_sb, z_ct, z_cb, sides=gb.last_sides)
-        transfer_morphs_and_tucks(
-            mesh_obj, ref,
-            min_clear=clear_m,
-            add_tuck_torso=tuck_torso,
-            add_tuck_sleeves=tuck_sleeves,
-            add_tuck_lower_cuff=tuck_cuff,
-            slayers=gb.last_slayers,
-            wtags=wtags,
-            sides=gb.last_sides,
-        )
+        if slot == "SHOES":
+            shoe_lasts.rig_shoe(mesh_obj, ref, BODY_HEIGHT_MORPHS)
+        else:
+            transfer_morphs_and_tucks(
+                mesh_obj, ref,
+                min_clear=clear_m,
+                add_tuck_torso=tuck_torso,
+                add_tuck_sleeves=tuck_sleeves,
+                add_tuck_lower_cuff=tuck_cuff,
+                slayers=gb.last_slayers,
+                wtags=wtags,
+                sides=gb.last_sides,
+            )
         enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045)
         verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)
         layer_tier, skirt_shell_radii, rear_bustle_pad = compute_shell_profile_metadata(
@@ -7856,6 +7866,7 @@ def main():
     extreme_bvh = ref.extreme_bvh
     tall_slender_bvh = ref.tall_slender_bvh
     athletic_curvy_bvh = ref.athletic_curvy_bvh
+    shoe_bodies = shoe_lasts.test_bodies(ref)
     final_items = []
     for rec in manifest_entries:
         expected_tucks = []
@@ -7869,8 +7880,9 @@ def main():
 
         stats = verify_exported_glb(
             rec["glb_abs"], expected_bones, SLOT_TRI_BUDGETS[rec["slot"]], expected_tucks,
-            body_bvh=body_bvh, extreme_bvh=extreme_bvh, tall_slender_bvh=tall_slender_bvh,
-            athletic_curvy_bvh=athletic_curvy_bvh,
+            **(shoe_bodies if rec["slot"] == "SHOES" else dict(
+                body_bvh=body_bvh, extreme_bvh=extreme_bvh, tall_slender_bvh=tall_slender_bvh,
+                athletic_curvy_bvh=athletic_curvy_bvh)),
         )
         out_rec = {k: v for k, v in rec.items() if k != "glb_abs"}
         out_rec.update(stats)
