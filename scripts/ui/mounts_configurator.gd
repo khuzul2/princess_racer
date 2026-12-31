@@ -1569,6 +1569,8 @@ func _clear_content() -> void:
 
 
 func _populate_active_content() -> void:
+	if not is_inside_tree():
+		return
 	_clear_content()
 	if _active_tab == 0:
 		match _mount_sec:
@@ -1815,7 +1817,7 @@ func _build_mount_coat_and_wings() -> void:
 		cpb.popup_closed.connect(func() -> void:
 			_populate_active_content()
 			_sync_ui_from_config()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -2242,7 +2244,7 @@ func _build_accessories_tab() -> void:
 		cpb.popup_closed.connect(func() -> void:
 			_populate_active_content()
 			_sync_ui_from_config()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
