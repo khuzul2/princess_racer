@@ -32,6 +32,7 @@ const MOOD_TINTS: Dictionary[String, Array] = {
 	"twilight_cinema": [Vector3(0.98, 0.68, 0.64), Vector3(0.48, 0.44, 0.82)],
 	"moonlit_pond": [Vector3(0.42, 0.58, 0.92), Vector3(0.21, 0.29, 0.58)],
 }
+
 const OAK_BECOMES: PackedStringArray = [
 	"tree_linden", "tree_apple", "tree_birch", "tree_linden", "tree_poplar", "tree_linden", "tree_apple", "tree_birch",
 ]
