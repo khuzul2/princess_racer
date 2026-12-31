@@ -4587,6 +4587,14 @@ func _on_return_to_menu() -> void:
 	var wm_e: Node = get_node_or_null("/root/WindManager")
 	if wm_e != null and wm_e.has_method("set_ambient_disabled"):
 		wm_e.call("set_ambient_disabled")
+	# The grounds stay alive until the menu is loaded: nothing may move on the stopped physics.
+	if explorer != null and is_instance_valid(explorer):
+		explorer.set_physics_process(false)
+	for r_ex: RacerEntity in all_racers:
+		if r_ex != null and is_instance_valid(r_ex):
+			r_ex.set_physics_process(false)
+	if camera_rig != null:
+		camera_rig.set_physics_process(false)
 	_last_exit_duration_ms = float(Time.get_ticks_usec() - t0_usec) / 1000.0
 	if get_tree() != null:
 		RoyalLoadingScreen.change_to(get_tree(), MAIN_MENU_SCENE_PATH)

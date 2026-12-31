@@ -105,6 +105,7 @@ func _ready() -> void:
 	var is_boot_loader: bool = false
 	if loader == null and DisplayServer.get_name() != "headless" and get_tree().current_scene == self:
 		# The root is still adding this scene: it takes no further child until the next frame.
+		get_viewport().disable_3d = true # no flash of the unbuilt stage
 		await get_tree().process_frame
 		loader = RoyalLoadingScreen.attach_for_boot(get_tree(), "res://scenes/ui/main_menu.tscn", self)
 		is_boot_loader = (loader != null)

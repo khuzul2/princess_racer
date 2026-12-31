@@ -10,6 +10,7 @@ const NODE_NAME: String = "RoyalLoadingScreen"
 const LAYER_INDEX: int = 120
 const YIELD_BUDGET_USEC: int = 100000 # ~100 ms per frame slice
 const SETTLE_FRAMES: int = 3
+const STALL_LIMIT_USEC: int = 30000000 # a build that stops reporting has failed
 const FADE_OUT_DURATION_SEC: float = 0.25
 
 const FONT_SERIF_PATH: String = "res://scenes/ui/fonts/Cinzel-Bold.ttf"
@@ -137,7 +138,8 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _is_fading_out or not _staging_active:
+	# Also during the fade: the player cannot see yet what a key would do.
+	if not _staging_active:
 		return
 	if event is InputEventKey or event is InputEventMouse or event is InputEventJoypadButton or event is InputEventJoypadMotion or event is InputEventAction or event is InputEventScreenTouch or event is InputEventScreenDrag:
 		var vp: Viewport = get_viewport()
@@ -299,6 +301,10 @@ func _run_transition(scene_path: String) -> void:
 
 	# If the new scene uses staged _ready(), wait until it signals completion.
 	while is_inside_tree() and _scene_building and not _scene_build_done:
+		# A script error ends a staged _ready() for good: never keep the player here.
+		if not is_instance_valid(_target_scene) or Time.get_ticks_usec() - _last_yield_usec > STALL_LIMIT_USEC:
+			push_error("[RoyalLoadingScreen] %s did not finish building." % _destination_name)
+			break
 		await tree.process_frame
 
 	await _finalize_and_fade_out()
@@ -356,6 +362,8 @@ func _finalize_and_fade_out() -> void:
 			break
 		await tree.process_frame
 
+	if not _staging_active:
+		return # already dropped for a newer screen
 	_staging_active = false
 	finished.emit()
 	if get_parent() != null:
