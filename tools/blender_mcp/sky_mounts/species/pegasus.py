@@ -121,7 +121,7 @@ LOOK = dict(wings=WING_LOOK, strands=STRANDS,
 MOVE = dict(
     pivot=(0, .10, 1.35), height=.95, fast_height=.86,
     # at rest the wings rise in an arch behind the princess, elbows out, broad sides to the front; saddle, girth and legs stay free (approved alicorn sheet)
-    fold=dict(E=ANCHOR + [.660, .071, .282], W=ANCHOR + [.604, -.209, .685], hand=(-.06, -.83, .55), arm_n=(-.774, -.467, .427), fore_n=(-.801, -.434, -.413), hand_n=(-.599, -.412, -.687), bend=-8.0,
+    fold=dict(E=ANCHOR + [.520, .120, .400], W=ANCHOR + [.630, -.110, .830], hand=(.10, -.76, .64), arm_n=(-.774, -.467, .427), fore_n=(-.801, -.434, -.413), hand_n=(-.599, -.412, -.687), bend=-8.0,
               fan=[(.315, .50, -.85, -.10), (.51, .44, -.89, -.08), (.57, .42, -.90, -.06), (.80, .39, -.91, .08), (1.05, .34, -.90, .26), (1.10, .33, -.88, .32), (1.20, .28, -.82, .50), (1.285, .22, -.74, .64)],
               feather_n=(-.801, -.434, -.413)),
     # in the dive they lie back beside the princess, elbows out, feathers closed to a point
