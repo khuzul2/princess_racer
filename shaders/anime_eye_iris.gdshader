@@ -17,6 +17,12 @@ uniform vec4 left_iris_uv = vec4(0.74972, 0.49268, 0.15365, 0.32062);
 uniform vec4 right_iris_uv = vec4(0.25028, 0.49268, 0.15365, 0.32062);
 uniform float parallax_depth : hint_range(0.0, 0.08, 0.002) = 0.010;
 uniform float iris_radius_scale : hint_range(0.55, 1.35, 0.01) = 1.0;
+// An animal's eye: an even iris that darkens towards its rim, without fibres and jewel ring (0 = the style as it is).
+uniform float clean_iris : hint_range(0.0, 1.0, 0.01) = 0.0;
+// Half width and half height of its pupil: equal = round, narrow = slit.
+uniform vec2 clean_pupil = vec2(0.34, 0.34);
+// Place (x, y) and size of the light in it: a low lid hides the usual one.
+uniform vec3 clean_light = vec3(-0.32, -0.34, 0.27);
 
 float star4_shape(vec2 p, float size) {
 	vec2 q = abs(p) / max(size, 0.001);
@@ -118,6 +124,12 @@ void fragment() {
 		pupil_mask = smoothstep(0.36, 0.31, r);
 	}
 
+	if (clean_iris > 0.0) {
+		vec3 even = mix(iris_bottom_color.rgb, iris_top_color.rgb, smoothstep(0.30, 0.82, r + 0.22 * smoothstep(0.10, -0.60, p_inner.y)));
+		col = mix(col, even, clean_iris);
+		pupil_mask = mix(pupil_mask, smoothstep(1.10, 0.92, length(p_inner / clean_pupil)), clean_iris);
+	}
+
 	// Crisp dark center pupil (with subtle tinted depth)
 	vec3 dark_pupil = mix(pupil_color.rgb, iris_top_color.rgb * 0.14, 0.25);
 	col = mix(col, dark_pupil, pupil_mask * 0.95);
@@ -141,6 +153,9 @@ void fragment() {
 	// Large glossy upper-left pure-white oval catchlight (~25% boosted) overlapping pupil/limbal edge
 	vec2 hl1_p = (p_cornea - vec2(-0.32, -0.34)) / vec2(0.30, 0.24);
 	float hl1 = smoothstep(1.08, 0.74, length(hl1_p));
+	if (clean_iris > 0.0) {
+		hl1 = mix(hl1, smoothstep(1.08, 0.74, length((p_cornea - clean_light.xy) / (clean_light.z * vec2(1.12, 0.88)))), clean_iris);
+	}
 	// Crisp lower-right counter-sparkle dot
 	vec2 hl2_p = (p_cornea - vec2(0.36, 0.36)) / vec2(0.11, 0.11);
 	float hl2 = smoothstep(1.08, 0.70, length(hl2_p));
@@ -151,7 +166,7 @@ void fragment() {
 	float hl_star_r = smoothstep(0.044, 0.022, length(p_cornea - vec2(0.15, 0.58)));
 
 	float catchlight = max(max(hl1, hl2 * 0.92), max(hl3 * 0.78, max(hl_star_l, hl_star_r) * 0.96));
-	catchlight = max(catchlight, m.a * 0.75);
+	catchlight = max(catchlight, m.a * 0.75 * (1.0 - clean_iris));
 
 	// Style-specific signature catchlight motif
 	if (iris_style == 1) {

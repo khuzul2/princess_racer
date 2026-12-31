@@ -329,6 +329,9 @@ class Saddler(gt.Harness):
         return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (detail, mask)]
 
 
+LEGS = ('Front', 'Rear', 'Scapula', 'Talon')
+
+
 def _piece(t, pick, joint, tag):
     """Some faces of the collected tack as one part: normals by area within the crease, corners split where they differ."""
     co = np.array(t.co)
@@ -369,7 +372,9 @@ def _piece(t, pick, joint, tag):
             if key not in index:
                 index[key] = len(V)
                 w = np.zeros(len(joint))
-                for name, x in (t.w[v] if all(b in joint for b in t.w[v]) else {'Spine_02': 1.0}).items():      # the leathers have no bones of their own here
+                on = t.w[v] if all(b in joint for b in t.w[v]) else {'Spine_02': 1.0}      # the leathers have no bones of their own here
+                still = {b: x for b, x in on.items() if not b.startswith(LEGS)}
+                for name, x in (still if tag == 'saddle' and sum(still.values()) > .05 else on).items():      # saddle and girth lie on the trunk, no leg pulls at them
                     w[joint[name]] += x
                 V.append(co[v]); N.append(n); U.append(u); W.append(w / w.sum())
             ids.append(index[key])

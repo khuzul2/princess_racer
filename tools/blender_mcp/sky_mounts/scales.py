@@ -22,10 +22,10 @@ def flow(P, lines, snout, head, reach, blend=.022):
     return unit(unit(f) * (1 - h) + unit(P - snout) * h)
 
 
-def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8):
+def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0):
     """Scales all over the skin. spacing(P): their distance; weights(P): colour zones; keep(P, N): where they grow;
     hint: part of them that is hardly drawn; bold(P) or a number: strength of the drawing; sharp: 1 = lozenges with straight sides,
-    2 and more = round ends; size: length and width in distances."""
+    2 and more = round ends; size: length and width in distances; facet: light on the upper half of each one."""
     # laid on the skin as it is worn, chosen by the place on the shape
     R1, N, R = scatter(half.worn, half.F, spacing, seed=seed, rest=half.V)
     ok = keep(R, N)
@@ -42,7 +42,7 @@ def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, 
     def style(j):
         k = b[j] * (.28 if r3[j] < hint[j] else 1.0)
         return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=.62 * k, dark=.34 * k, line=.0026, shadow=min(.012, .28 * s[j]),
-                    melt=(.02, .42), turn=turn, warm=.03, inkc=ink)
+                    melt=(.02, .42), turn=turn, warm=.03, inkc=ink, facet=facet * k)
     Brush(Worn(c), cell).lay(R1, N, F, size[0] * s, size[1] * s, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=seed)
     return len(R)
 
@@ -76,6 +76,19 @@ def shields(c, seeds, inside, near, weights=None, tone=.90, vary=.09, ink=DARK, 
     c.tone[i] = T * (1 - (smoothstep(soft, .25 * soft, e) * bold * (.35 + .65 * c.flat[i]))[:, None] * (1 - np.asarray(ink)))
     if weights is not None:
         c.mask[i] = weights[k[:, 0]]
+
+
+def warts(c, seeds, k, light=.11, dark=.20, ink=DARK, size=.0042):
+    """Small round warts as on the cheek of a lizard: a light on each one and a soft line around it. seeds: their places, k: strength at every texel."""
+    i = np.flatnonzero(k > .02)
+    P = c.P1[i] * [1, 1, 1]
+    P[:, 0] = np.abs(P[:, 0])
+    d, n = Nearest(seeds).query(P, 2)
+    big = size * (.75 + .5 * hash01(n[:, 0], 41))
+    e = .5 * (d[:, 1] - d[:, 0])                          # about the metres to the next wart
+    c.tone[i] *= (1 + light * k[i] * smoothstep(big, .35 * big, d[:, 0]))[:, None]
+    ring = smoothstep(1.35 * big, 1.05 * big, d[:, 0]) * smoothstep(.80 * big, big, d[:, 0]) + smoothstep(.0014, .0003, e) * smoothstep(3.2 * big, 1.6 * big, d[:, 0])
+    c.tone[i] *= 1 - (dark * k[i] * np.clip(ring, 0, 1))[:, None] * (1 - np.asarray(ink)) / .6
 
 
 def spread(half, spacing, fixed, region, seed=7, rounds=5):
@@ -171,7 +184,7 @@ def _box(res, b):
     return (x > -.06) & (x < 1.06) & (y > -.02) & (y < 1.02), np.clip(x, 0, 1), np.clip(y, 0, 1)
 
 
-def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41)):
+def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41), wave=.22, firm=.72):
     """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip. line: rings of the horns; dark: roots of plates and claws."""
     A, T = np.zeros((res, res, 4)), np.full((res, res, 3), .92)
     A[..., 1], A[..., 3] = 1, 1
@@ -179,11 +192,11 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     # horn: rings that stand closer towards the tip, a light along the upper side
     on, x, y = _box(res, horn)
     q = 1 - (1 - y) ** 1.35
-    n = q * rings + .22 * np.sin(2 * np.pi * x) + .08 * np.sin(6 * np.pi * x + 1)
+    n = q * rings + wave * (np.sin(2 * np.pi * x) + .36 * np.sin(6 * np.pi * x + 1))
     f, fade = np.mod(n, 1), smoothstep(1.0, .70, y)
     t = .90 + .10 * smoothstep(.0, .35, f) * smoothstep(1.0, .55, f) * fade
     H = t[..., None] * (np.array(root) * (1 - smoothstep(-.05, .55, y))[..., None] + np.array(tip) * smoothstep(-.05, .55, y)[..., None])
-    H = mix(H, .72 * fade * np.maximum(smoothstep(.13, .02, f), smoothstep(.93, 1.0, f)) * (.75 + .25 * np.sin(2 * np.pi * x)), line)
+    H = mix(H, firm * fade * np.maximum(smoothstep(.13, .02, f), smoothstep(.93, 1.0, f)) * (.75 + .25 * np.sin(2 * np.pi * x)), line)
     H = H * (1 - .07 * smoothstep(.6, .95, np.abs(np.mod(x * 9 + .3 * np.sin(y * 14), 1) - .5) * 2))[..., None]        # fine grain along the horn
     T = np.where(on[..., None], H, T)
     # plates and short spikes: lighter keel in the middle, dark root and rim
@@ -206,7 +219,7 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     return np.round(A * 255).astype(np.uint8), np.round(np.clip(T, 0, 1) * 255).astype(np.uint8)
 
 
-def spike_sheet(spike, fin, rays, res=1024, centre=.62, scale=1.25, root=.03, length=.94):
+def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, root=.03, length=.94):
     """Shading of dorsal spikes (box `spike`) and of the fin behind the cheek (`fin`: its left border in u; `rays`: angle and length of its spines and notches); multiplied with the two colours of the mane."""
     v, u = (np.indices((res, res)) + .5) / res
     T = np.full((res, res, 3), .92)
@@ -218,6 +231,8 @@ def spike_sheet(spike, fin, rays, res=1024, centre=.62, scale=1.25, root=.03, le
     H = mix(H, .5 * smoothstep(.10, .02, np.abs(np.mod(y * 4.2 + .5 * np.abs(np.mod(x * 2, 1) - .5), 1) - .5)) * smoothstep(.9, .5, y), [.72, .58, .54])
     H = mix(H, smoothstep(.65, 1.0, y) * .6, [1.0, .99, .95])
     T = np.where(on[..., None], H, T)
+    if fin is None:
+        return np.dstack([np.round(np.clip(T, 0, 1) * 255).astype(np.uint8), np.full((res, res, 1), 255, np.uint8)])
     # the fin in polar coordinates around its root
     p, q = (u - centre) / scale, (v - root) / length * (max(r[1] for r in rays) + .010)
     l, a = np.hypot(p, q), np.degrees(np.arctan2(p, q))

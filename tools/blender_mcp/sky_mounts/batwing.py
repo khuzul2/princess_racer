@@ -16,6 +16,16 @@ RINGS = np.array([0, .28, .52, .90, 1.0])                # rings along a finger;
 INK = np.array([.36, .24, .26])
 
 
+def fan(normal, angles):
+    """Directions in a plane whose upper side looks along `normal`, for a wing on the +X side: 0 = horizontal, outwards and back, 90 = as steep down as the plane allows."""
+    n = unit(np.asarray(normal, float))
+    h = unit(np.cross([0, 0, 1.0], n))
+    h = h if h[1] < 0 else -h
+    v = np.cross(n, h)
+    v = v if v[2] < 0 else -v
+    return [tuple(h * np.cos(np.radians(a)) + v * np.sin(np.radians(a))) for a in angles]
+
+
 class BatWing:
     def __init__(self, root, dihedral, S, E, W, digits, arm, edge, palm=(.150, .050, .019), finger=(.0205, .0190, .0205, .0125, 0),
                  ribs=3, scallop=(.20, .22, .24), thick=.0018, camber=.022, web=(.42, .40, .62), res=2048):
@@ -449,8 +459,9 @@ class BatWing:
                 if n == 0:
                     on &= (t < 1.985)
                     R, Cc, Tt, U, E, Sh = [m.reshape(on.shape) for m in shingles((t * .66 / .036).ravel(), (a / h * h / .034).ravel(), reach=1.75, point=.38, width=1.24, jitter=.20, sharp=1.35, tip=.85)]
-                    bt = L.get('arm', .93) * (1 - .30 * x ** 2.2) * (1 + .12 * (hash01(R, Cc, 5) - .5)) * (.76 + .28 * smoothstep(.30, .95, Tt))
-                    line = smoothstep(.11, .03, E) * .72
+                    root = smoothstep(.03, .22, t)               # at the shoulder the scales begin softly, so that the arm grows out of the skin
+                    bt = L.get('arm', .93) * (1 - L.get('round', .30) * x ** 2.2) * (1 + .12 * root * (hash01(R, Cc, 5) - .5)) * (.90 + (.28 * smoothstep(.30, .95, Tt) - .14) * root)
+                    line = smoothstep(.11, .03, E) * L.get('lines', .72) * root
                 else:
                     ln = self.dg[n - 1]['l']
                     knob = np.exp(-((t - RINGS[2]) * ln / .030) ** 2) + np.exp(-(t * ln / .045) ** 2)
@@ -458,7 +469,7 @@ class BatWing:
                     pl = np.mod(t * ln / .040 + .06 * a / h * a / h, 1)
                     line = smoothstep(.11, .03, pl) * .30 * (x < .9)
                     line = np.maximum(line, .6 * smoothstep(.0035, .0012, np.abs(np.abs(t - RINGS[2]) * ln - .026 + .008 * x ** 2)))
-                line = np.maximum(line, .95 * smoothstep(.0032, .0013, h - np.abs(a)))
+                line = np.maximum(line, .95 * smoothstep(.0032, .0013, h - np.abs(a)) * (root if n == 0 else 1))
                 f = on[..., None]
                 T = np.where(f, np.clip(bt, 0, 1)[..., None] * np.array([1.0, .97, .97]), T)
                 C = np.where(f, np.array(L.get('bone', (1.0, 0, 0))), C)

@@ -2152,6 +2152,10 @@ func _apply_mount_materials() -> void:
 				# Pegasus and alicorn: iris and white of the eye are one dome, whose texture coordinates are laid out for 0.9.
 				var iris_rad_sc: float = 0.9 if is_sheet_coat else (1.64 if id_l == "mount_horse" else (1.48 if (id_l == "mount_unicorn" or id_l == "mount_kirin") else 1.38))
 				im.set_shader_parameter("iris_radius_scale", iris_rad_sc)
+				if id_l == "mount_griffin" or id_l == "mount_dragon" or id_l == "mount_wyvern":
+					im.set_shader_parameter("clean_iris", 1.0)
+					im.set_shader_parameter("clean_pupil", Vector2(0.34, 0.34) if id_l == "mount_griffin" else Vector2(0.080, 0.78))
+					im.set_shader_parameter("clean_light", Vector3(0.28, 0.24, 0.20) if id_l == "mount_griffin" else Vector3(-0.24, -0.03, 0.105))
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
 				continue

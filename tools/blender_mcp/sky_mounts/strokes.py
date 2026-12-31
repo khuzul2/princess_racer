@@ -79,8 +79,8 @@ class Brush:
                     out.append(self.order[s:e])
         return np.concatenate(out) if out else np.zeros(0, int)
 
-    def stroke(self, root, normal, d, l, w, weights, seed=0, tone=1.0, tip=.05, line=.0024, ink=.40, inkc=(.50, .42, .40), shadow=.008, dark=.22, melt=(.10, .55), points=1, bend=0.0, sharp=1.5, warm=.04):
-        """One feather or tuft of fur. weights = colour zones, tone = brightness, points = number of ends."""
+    def stroke(self, root, normal, d, l, w, weights, seed=0, tone=1.0, tip=.05, line=.0024, ink=.40, inkc=(.50, .42, .40), shadow=.008, dark=.22, melt=(.10, .55), points=1, bend=0.0, sharp=1.5, warm=.04, facet=0.0, sun=(0, 0, 1.0)):
+        """One feather or tuft of fur. weights = colour zones, tone = brightness, points = number of ends; facet: light on the half that looks towards `sun`, the other half gets a third of it as shade."""
         d = unit(d - normal * (d @ normal))
         s = np.cross(normal, d)
         end = root + d * l
@@ -123,6 +123,10 @@ class Brush:
         r = hash01(seed, 1), hash01(seed, 2)
         T = tone * (1 + tip * smoothstep(.45, 1.0, t) - .5 * tip * smoothstep(.75, .3, t))
         T = T * (1 + .045 * smoothstep(.010, .004, e) * smoothstep(.45, .8, t))
+        if facet:
+            y = a / np.maximum(hw, 1e-4) * (1 if s @ np.asarray(sun, float) >= 0 else -1)          # 1 = the rim that looks to the light
+            lit = smoothstep(.02, .02 + np.maximum(.12, 1.5 * px / np.maximum(hw, 1e-4)), y) * smoothstep(1.0, .72, y) * smoothstep(.34, .50, t) * smoothstep(1.02, .86, t)
+            T = T + facet * (lit - .33 * smoothstep(.0, -.5, y) * smoothstep(.3, .6, t))
         T = T[:, None] * (1 + warm * (r[0] - .5) * np.array([.3, -.6, -1.4]))
         thick = line * (.6 + .8 * smoothstep(-1, 1, a / np.maximum(hw, 1e-4) * (1 if r[1] > .5 else -1)))
         thick = np.maximum(thick, 2.2 * px)

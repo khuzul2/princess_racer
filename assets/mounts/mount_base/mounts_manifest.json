@@ -103,7 +103,7 @@
       "id": "mount_dragon",
       "seed": "tools/blender_mcp/sky_mounts/species/dragon.py",
       "domain": "sky",
-      "tris": 8804,
+      "tris": 8716,
       "budget": 11000,
       "bones": 103,
       "sockets": 7,

@@ -67,6 +67,17 @@ def tidy(p):
     return p
 
 
+def ear_patch(sp, box, body_mask, ilm, tone, res):
+    """The painting of the ears in their own patch of the body's texture, mirrored for the other one."""
+    for I, A, r in zip((body_mask, ilm, tone), sp.paint_ear(), (res // 2, res // 2, res)):
+        (px, py), (w, h) = box
+        x0, x1, y0, y1 = int(px * r) - 2, int((px + w) * r) + 3, int(py * r) - 2, int((py + h) * r) + 3
+        v, u = [np.clip(((np.arange(a, b) + .5) / r - o) / l, 0, 1) for a, b, o, l in ((y0, y1, py, h), (x0, x1, px, w))]
+        A = A[np.round(v * (len(A) - 1)).astype(int)][:, np.round(u * (A.shape[1] - 1)).astype(int)]
+        I[y0:y1, x0:x1] = A[..., :I.shape[2]]
+        I[y0:y1, r - x1:r - x0] = A[:, ::-1, :I.shape[2]]
+
+
 def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     """All parts with weights and texture coordinates, and the painted maps (unless maps is False)."""
     Z = sp.zones()
@@ -86,8 +97,8 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
             p.W = sum(rig.one(k, len(p.V)) for k in b) / len(b)
         else:
             rigid(rig, p, b)
-        if p.tag.startswith('lid'):
-            pos, size = ex[0 if p.tag == 'lid_up' else 1]
+        if p.tag in ('lid_up', 'lid_low', 'ear'):            # skin with a patch of its own in the texture of the body
+            pos, size = ex[('lid_up', 'lid_low', 'ear').index(p.tag)]
             p.uv = pos + np.clip(p.uv, .03, .97) * size
         middle = np.abs(p.V[:, 0].min() + p.V[:, 0].max()) < 1e-4
         ps += [p] if middle else [p, p.mirrored(rig.twin)]
@@ -111,7 +122,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     sp.paint_body(c, shape, skin_)
     body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
     # the lids have patches of their own; their rim is dark
-    for k, (pos, size) in enumerate(ex):
+    for k, (pos, size) in enumerate(ex[:2]):
         for I, r in ((body_mask, res // 2), (ilm, res // 2), (tone, res)):
             x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
             for xs in (slice(r - x1, r - x0), slice(x0, x1)):
@@ -123,6 +134,8 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
                 else:
                     I[y0:y1, xs] = (*getattr(sp, 'LID_TONE', ((225, 220, 215),) * 2)[k], 255)
                     I[rim, xs] = (100, 74, 66, 255)
+    if len(ex) > 2:
+        ear_patch(sp, ex[2], body_mask, ilm, tone, res)
     maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'body_detail': tone, 'mane_detail': sp.paint_mane()}
     maps['accent_mask'], maps['accent_detail'] = sp.paint_accents()
     maps['wing_mask'], maps['wing_detail'] = sp.paint_wings()
@@ -131,7 +144,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     return groups, maps
 
 
-def finished(sp, cache=None, res=2048, maps=True, frames=12, log=None, run=map):
+def finished(sp, cache=None, res=2048, maps=True, frames=24, log=None, run=map):
     """The whole mount: rig, groups of parts, painted maps and movements, with the tack clear of the moving skin."""
     from .fit import settle
     if hasattr(sp, 'make'):                              # the winged horses bring their body along
