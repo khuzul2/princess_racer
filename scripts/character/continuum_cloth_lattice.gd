@@ -73,6 +73,11 @@ var last_active_dat_planes: int = 0
 var last_dat_truncations: int = 0
 
 # Phase 2: Godot 4.7 RenderingDevice GLSL Compute + Zero-Copy Texture2DRD Backend
+## From the space of the solver to the space of VERTEX in the cloth shaders, which is skeleton space: Godot skins a mesh
+## before vertex() runs, so VERTEX already stands in her pose. With the inverse pose of the parent bone in between,
+## the cloth is drawn as if her chest and hips never moved, and it cuts through her as soon as she runs.
+## The solver works in skeleton space, too, except while she whirls around herself (LayeredClothPhysicsModifier3D).
+var solver_to_vertex: Transform3D = Transform3D.IDENTITY
 var gpu_solver: ContinuumClothGpuSolver = null
 var gpu_active: bool = false
 var occ_env_enabled_for_outer: bool = false
@@ -88,11 +93,10 @@ const DAT_ENV_NU: int = 44
 const DAT_ENV_NV: int = 24
 var _dat_env_img: Image = null
 var dat_env_tex: ImageTexture = null
-var env_radii_bind: PackedFloat32Array = PackedFloat32Array()
 var env_radii_live: PackedFloat32Array = PackedFloat32Array()
 var _env_img: Image = null
 var env_tex: ImageTexture = null
-var env_hips_xz_bind: Vector2 = Vector2.ZERO
+var env_hips_xz: Vector2 = Vector2.ZERO
 var env_y_min: float = 0.05
 var env_y_max: float = 1.05
 
@@ -684,13 +688,12 @@ func setup_and_bind_meshes(
 	# Create GPU ImageTexture (Nu x 4*Nv, FORMAT_RGBAF) & 24x16 FORMAT_RF Outer-Surface Barrier Texture
 	_img = Image.create(nu, nv * 4, false, Image.FORMAT_RGBAF)
 	lattice_tex = ImageTexture.create_from_image(_img)
-	env_radii_bind = PackedFloat32Array(); env_radii_bind.resize(ENV_NU * ENV_NV)
 	env_radii_live = PackedFloat32Array(); env_radii_live.resize(ENV_NU * ENV_NV)
 	_env_img = Image.create(ENV_NU, ENV_NV, false, Image.FORMAT_RF)
 	env_tex = ImageTexture.create_from_image(_env_img)
 	_dat_env_img = Image.create(DAT_ENV_NU, DAT_ENV_NV, false, Image.FORMAT_RF)
 	dat_env_tex = ImageTexture.create_from_image(_dat_env_img)
-	env_hips_xz_bind = hips_xz
+	env_hips_xz = hips_xz
 	env_y_min = y_bot - 0.10
 	env_y_max = y_top + 0.08
 
@@ -848,7 +851,7 @@ func setup_and_bind_meshes(
 						sm_rebind.set_shader_parameter("cloth_lattice_tex", get_active_lattice_texture())
 		reset_to_skeleton_pose(skel)
 		if not gpu_active:
-			update_outer_env_texture(skel, 0.014, 1.0)
+			update_outer_env_texture(0.014, 1.0)
 		upload_to_gpu(skel, 0.0)
 	return is_initialized
 
@@ -889,14 +892,18 @@ func _refresh_masses(mass_density: float, hoop_memory: float = 0.0) -> void:
 		gpu_solver.update_masses_on_gpu(n_pts, p_rest, p_inv_mass)
 
 
+func _get_solver_pose(skel: Skeleton3D, bone_idx: int) -> Transform3D:
+	return solver_to_vertex.affine_inverse() * skel.get_bone_global_pose(bone_idx)
+
+
 func reset_to_skeleton_pose(skel: Skeleton3D) -> void:
 	if not is_initialized or skel == null:
 		return
 	var m_parent: Transform3D = Transform3D.IDENTITY
 	if parent_bone_idx >= 0:
-		m_parent = skel.get_bone_global_pose(parent_bone_idx) * parent_bind_inv
+		m_parent = _get_solver_pose(skel, parent_bone_idx) * parent_bind_inv
 	if hips_bone_idx >= 0:
-		var ho_r: Vector3 = skel.get_bone_global_pose(hips_bone_idx).origin
+		var ho_r: Vector3 = _get_solver_pose(skel, hips_bone_idx).origin
 		hips_xz = Vector2(ho_r.x, ho_r.z)
 	for pi: int in range(n_pts):
 		var wp: Vector3 = m_parent * p_rest[pi]
@@ -908,8 +915,16 @@ func reset_to_skeleton_pose(skel: Skeleton3D) -> void:
 	if gpu_active and gpu_solver != null and gpu_solver.is_ready:
 		_compute_lattice_frames(p_pos, lat_tu, lat_tv, lat_n)
 		gpu_solver.upload_live_state_from_cpu(n_pts, n_tris, is_cylindrical, _last_n_cols > 14, hips_xz, p_pos, p_vel, lat_n, max_outer_c0w, min_inner_c0w, tri_a, tri_b, tri_c)
-		var m_inv_r: Transform3D = m_parent.affine_inverse()
-		gpu_solver.upload_frame_to_texture_only(nu, nv, m_inv_r, m_inv_r.basis.orthonormalized(), p_pos, lat_tu, lat_tv, lat_n)
+		gpu_solver.upload_frame_to_texture_only(nu, nv, solver_to_vertex, solver_to_vertex.basis, p_pos, lat_tu, lat_tv, lat_n)
+
+
+## The shape in which it was made, fixed to its parent bone, for example while she rolls over. The radius map of a skirt below
+## is only right for a body that stands, so it is switched off.
+func hang_stiffly(skel: Skeleton3D) -> void:
+	reset_to_skeleton_pose(skel)
+	set_blend_only(0.0)
+	apply_outer_skirt_barrier(null)
+	_last_occ_state = -1
 
 
 func step_xpbd(
@@ -938,9 +953,9 @@ func step_xpbd(
 
 	var m_parent: Transform3D = Transform3D.IDENTITY
 	if parent_bone_idx >= 0:
-		m_parent = skel.get_bone_global_pose(parent_bone_idx) * parent_bind_inv
+		m_parent = _get_solver_pose(skel, parent_bone_idx) * parent_bind_inv
 	if hips_bone_idx >= 0:
-		var ho: Vector3 = skel.get_bone_global_pose(hips_bone_idx).origin
+		var ho: Vector3 = _get_solver_pose(skel, hips_bone_idx).origin
 		hips_xz = Vector2(ho.x, ho.z)
 
 	# Keep row 0 pinned cleanly to live parent bone pose!
@@ -1008,8 +1023,6 @@ func step_xpbd(
 
 	# Phase 2 GPU Compute Fast-Path: Single-workgroup shared-memory Planar-DAT + zero-copy Texture2DRD!
 	if use_planar_dat and gpu_active and gpu_solver != null and gpu_solver.is_ready:
-		var m_inv_g: Transform3D = m_parent.affine_inverse()
-		var b_inv_g: Basis = m_inv_g.basis.orthonormalized()
 		var has_sk_g: bool = (skirt_barrier != null and skirt_barrier.is_initialized and skirt_barrier != self and skirt_barrier.gpu_active and skirt_barrier.gpu_solver != null)
 		var sk_gpu: ContinuumClothGpuSolver = skirt_barrier.gpu_solver if has_sk_g else null
 		var sk_nu_g: int = skirt_barrier.nu if has_sk_g else 0
@@ -1018,10 +1031,9 @@ func step_xpbd(
 		var sk_ntris_g: int = skirt_barrier.n_tris if has_sk_g else 0
 		var sk_ytop_g: float = skirt_barrier.y_top if has_sk_g else 0.90
 		var hips_orig_g: Vector3 = skel.get_bone_global_pose(hips_bone_idx).origin if hips_bone_idx >= 0 else Vector3(0.0, 0.90, 0.0)
-		var center_bind_g: Vector3 = m_inv_g * hips_orig_g
-		var occ_cxz_g: Vector2 = Vector2(center_bind_g.x, center_bind_g.z)
-		var occ_ymin_g: float = center_bind_g.y - 0.92
-		var occ_ymax_g: float = center_bind_g.y + 0.16
+		var occ_cxz_g: Vector2 = Vector2(hips_orig_g.x, hips_orig_g.z)
+		var occ_ymin_g: float = hips_orig_g.y - 0.92
+		var occ_ymax_g: float = hips_orig_g.y + 0.16
 		var do_occ_g: bool = has_sk_g and occ_env_enabled_for_outer
 		if has_sk_g:
 			var occ_tex: Texture2D = skirt_barrier.get_active_dat_env_texture()
@@ -1047,7 +1059,7 @@ func step_xpbd(
 			hem_rip, hem_flutes, sin_max_elev, body_margin,
 			hips_xz, hoop_m, y_bot, _avg_u_rest_edge,
 			col_a, col_b, col_r,
-			m_parent, m_inv_g, b_inv_g,
+			m_parent, solver_to_vertex, solver_to_vertex.basis,
 			sk_gpu, sk_nu_g, sk_nv_g, sk_npts_g, sk_ntris_g, sk_ytop_g,
 			do_occ_g, occ_env_pad_for_outer, occ_cxz_g, occ_ymin_g, occ_ymax_g
 		):
@@ -1279,13 +1291,11 @@ func step_xpbd(
 	last_step_usec = Time.get_ticks_usec() - t0_usec
 
 
-func update_outer_env_texture(skel: Skeleton3D, pad: float = 0.014, temporal_alpha: float = 0.55) -> void:
+func update_outer_env_texture(pad: float = 0.014, temporal_alpha: float = 0.55) -> void:
 	if not is_initialized or _env_img == null or env_tex == null:
 		return
-	var m_inv: Transform3D = Transform3D.IDENTITY
-	if skel != null and parent_bone_idx >= 0:
-		m_inv = (skel.get_bone_global_pose(parent_bone_idx) * parent_bind_inv).affine_inverse()
-	var tmp_bind: PackedFloat32Array = PackedFloat32Array(); tmp_bind.resize(ENV_NU * ENV_NV)
+	# One map around her hips for the GPU shader and the CPU XPBD barrier, which work in the same space
+	env_hips_xz = hips_xz
 	var tmp_live: PackedFloat32Array = PackedFloat32Array(); tmp_live.resize(ENV_NU * ENV_NV)
 	var y_span: float = maxf(env_y_max - env_y_min, 0.1)
 
@@ -1293,14 +1303,6 @@ func update_outer_env_texture(skel: Skeleton3D, pad: float = 0.014, temporal_alp
 		for u: int in range(nu):
 			var idx: int = v * nu + u
 			var extra_r: float = max_outer_c0w[idx] + pad
-			# 1. Bind-space sample for GPU shader (matches VERTEX space across Calm, Gale & Jump!)
-			var pb: Vector3 = m_inv * p_pos[idx]
-			var rb: float = Vector2(pb.x - env_hips_xz_bind.x, pb.z - env_hips_xz_bind.y).length() + extra_r
-			var vnb: float = clampf((env_y_max - pb.y) / y_span, 0.0, 0.999)
-			var evb: int = clampi(int(roundf(vnb * float(ENV_NV - 1))), 0, ENV_NV - 1)
-			var azb: float = atan2(pb.x - env_hips_xz_bind.x, -(pb.z - env_hips_xz_bind.y))
-			var eub: int = clampi(int(roundf(fposmod(0.5 + azb / TAU, 1.0) * float(ENV_NU))) % ENV_NU, 0, ENV_NU - 1)
-			# 2. Live-space sample for CPU XPBD barrier
 			var pl: Vector3 = p_pos[idx]
 			var rl: float = Vector2(pl.x - hips_xz.x, pl.z - hips_xz.y).length() + extra_r
 			var vnl: float = clampf((env_y_max - pl.y) / y_span, 0.0, 0.999)
@@ -1308,30 +1310,22 @@ func update_outer_env_texture(skel: Skeleton3D, pad: float = 0.014, temporal_alp
 			var azl: float = atan2(pl.x - hips_xz.x, -(pl.z - hips_xz.y))
 			var eul: int = clampi(int(roundf(fposmod(0.5 + azl / TAU, 1.0) * float(ENV_NU))) % ENV_NU, 0, ENV_NU - 1)
 			for dv: int in range(-1, 2):
-				var vvb: int = clampi(evb + dv, 0, ENV_NV - 1)
 				var vvl: int = clampi(evl + dv, 0, ENV_NV - 1)
 				for du: int in range(-1, 2):
-					var uub: int = posmod(eub + du, ENV_NU)
 					var uul: int = posmod(eul + du, ENV_NU)
-					var ib: int = vvb * ENV_NU + uub
 					var il: int = vvl * ENV_NU + uul
-					tmp_bind[ib] = maxf(tmp_bind[ib], rb)
 					tmp_live[il] = maxf(tmp_live[il], rl)
 
-	# Hole-fill & temporally smooth both bind-space GPU texture and live-space CPU barrier
+	# Hole-fill & temporally smooth the radius map
 	for ev: int in range(ENV_NV):
-		var row_max_b: float = 0.14
 		var row_max_l: float = 0.14
 		for eu: int in range(ENV_NU):
-			row_max_b = maxf(row_max_b, tmp_bind[ev * ENV_NU + eu])
 			row_max_l = maxf(row_max_l, tmp_live[ev * ENV_NU + eu])
 		for eu: int in range(ENV_NU):
 			var eidx: int = ev * ENV_NU + eu
-			var tb: float = tmp_bind[eidx] if tmp_bind[eidx] > 0.05 else row_max_b * 0.92
 			var tl: float = tmp_live[eidx] if tmp_live[eidx] > 0.05 else row_max_l * 0.92
-			env_radii_bind[eidx] = lerpf(env_radii_bind[eidx], tb, temporal_alpha) if (env_radii_bind[eidx] > 0.05 and temporal_alpha < 0.99) else tb
 			env_radii_live[eidx] = lerpf(env_radii_live[eidx], tl, temporal_alpha) if (env_radii_live[eidx] > 0.05 and temporal_alpha < 0.99) else tl
-			_env_img.set_pixel(eu, ev, Color(env_radii_bind[eidx], 0.0, 0.0, 1.0))
+			_env_img.set_pixel(eu, ev, Color(env_radii_live[eidx], 0.0, 0.0, 1.0))
 	env_tex.update(_env_img)
 
 
@@ -1366,11 +1360,11 @@ func apply_outer_skirt_barrier(skirt_lat: ContinuumClothLattice) -> void:
 				sm.set_shader_parameter("use_outer_skirt_barrier", active_dat_b)
 				if active_dat_b:
 					sm.set_shader_parameter("outer_skirt_env_tex", env_t)
-					sm.set_shader_parameter("outer_skirt_env_bounds", Vector4(skirt_lat.env_hips_xz_bind.x, skirt_lat.env_hips_xz_bind.y, skirt_lat.env_y_min, skirt_lat.env_y_max))
+					sm.set_shader_parameter("outer_skirt_env_bounds", Vector4(skirt_lat.env_hips_xz.x, skirt_lat.env_hips_xz.y, skirt_lat.env_y_min, skirt_lat.env_y_max))
 		return
 	var active_b: bool = has_sk and skirt_lat.env_tex != null
 	var bounds: Vector4 = Vector4(
-		skirt_lat.env_hips_xz_bind.x, skirt_lat.env_hips_xz_bind.y, skirt_lat.env_y_min, skirt_lat.env_y_max
+		skirt_lat.env_hips_xz.x, skirt_lat.env_hips_xz.y, skirt_lat.env_y_min, skirt_lat.env_y_max
 	) if active_b else Vector4(0.0, 0.0, 0.05, 1.05)
 	for sm: ShaderMaterial in bound_materials:
 		if is_instance_valid(sm):
@@ -1400,23 +1394,16 @@ func update_occupancy_env_texture_for_outer(
 				sm_off.set_shader_parameter("use_outer_skirt_barrier", false)
 		return
 
-	# Transform live inner-skirt triangles directly into outer_lat's EXACT parent bind-space (matches VERTEX 1:1
-	# for both Hips-parented longcoats AND UpperChest-parented dorsal mantles under torso pitch/breathing!)
-	var m_outer_inv: Transform3D = Transform3D.IDENTITY
-	if outer_lat.parent_bone_idx >= 0:
-		m_outer_inv = (skel.get_bone_global_pose(outer_lat.parent_bone_idx) * outer_lat.parent_bind_inv).affine_inverse()
-	var center_bind: Vector3 = m_outer_inv * (skel.get_bone_global_pose(hips_bone_idx).origin if hips_bone_idx >= 0 else Vector3(0.0, 0.90, 0.0))
-	var cxz: Vector2 = Vector2(center_bind.x, center_bind.z)
+	# The map is read with VERTEX of the outer garment, so the live inner-skirt triangles go through solver_to_vertex
+	var center: Vector3 = skel.get_bone_global_pose(hips_bone_idx).origin if hips_bone_idx >= 0 else Vector3(0.0, 0.90, 0.0)
+	var cxz: Vector2 = Vector2(center.x, center.z)
 
 	var occ_grid: PackedFloat32Array = PackedFloat32Array()
 	occ_grid.resize(DAT_ENV_NU * DAT_ENV_NV)
 	var b_ymin: float = 999.0
 	var b_ymax: float = -999.0
-	var b_pts: PackedVector3Array = PackedVector3Array()
-	b_pts.resize(n_pts)
-	for pi: int in range(n_pts):
-		var bp: Vector3 = m_outer_inv * p_pos[pi]
-		b_pts[pi] = bp
+	var b_pts: PackedVector3Array = solver_to_vertex * p_pos
+	for bp: Vector3 in b_pts:
 		b_ymin = minf(b_ymin, bp.y)
 		b_ymax = maxf(b_ymax, bp.y)
 	b_ymin -= 0.04
@@ -1522,17 +1509,13 @@ func upload_to_gpu(skel: Skeleton3D, blend_weight: float) -> void:
 		return
 	if bw > 0.001 and skel != null:
 		_compute_lattice_frames(p_pos, lat_tu, lat_tv, lat_n)
-		var m_inv: Transform3D = Transform3D.IDENTITY
-		if parent_bone_idx >= 0:
-			m_inv = (skel.get_bone_global_pose(parent_bone_idx) * parent_bind_inv).affine_inverse()
-		var b_inv: Basis = m_inv.basis.orthonormalized()
 		for v: int in range(nv):
 			for u: int in range(nu):
 				var idx: int = v * nu + u
-				var pb: Vector3 = m_inv * p_pos[idx]
-				var tub: Vector3 = (b_inv * lat_tu[idx]).normalized()
-				var tvb: Vector3 = (b_inv * lat_tv[idx]).normalized()
-				var nb: Vector3 = (b_inv * lat_n[idx]).normalized()
+				var pb: Vector3 = solver_to_vertex * p_pos[idx]
+				var tub: Vector3 = (solver_to_vertex.basis * lat_tu[idx]).normalized()
+				var tvb: Vector3 = (solver_to_vertex.basis * lat_tv[idx]).normalized()
+				var nb: Vector3 = (solver_to_vertex.basis * lat_n[idx]).normalized()
 				_img.set_pixel(u, v, Color(pb.x, pb.y, pb.z, 1.0))
 				_img.set_pixel(u, nv + v, Color(tub.x, tub.y, tub.z, 0.0))
 				_img.set_pixel(u, nv * 2 + v, Color(tvb.x, tvb.y, tvb.z, 0.0))
@@ -1562,7 +1545,7 @@ func get_max_swing_deg(skel: Skeleton3D) -> float:
 	sync_gpu_to_cpu_if_needed()
 	var m_parent: Transform3D = Transform3D.IDENTITY
 	if parent_bone_idx >= 0:
-		m_parent = skel.get_bone_global_pose(parent_bone_idx) * parent_bind_inv
+		m_parent = _get_solver_pose(skel, parent_bone_idx) * parent_bind_inv
 	var max_deg: float = 0.0
 	var v_tip: int = nv - 1
 	for u: int in range(nu):
@@ -2243,8 +2226,7 @@ func warm_start_mounted_drape(
 	if gpu_active and gpu_solver != null and gpu_solver.is_ready:
 		_compute_lattice_frames(p_pos, lat_tu, lat_tv, lat_n)
 		gpu_solver.upload_live_state_from_cpu(n_pts, n_tris, is_cylindrical, _last_n_cols > 14, hips_xz, p_pos, p_vel, lat_n, max_outer_c0w, min_inner_c0w, tri_a, tri_b, tri_c)
-		var m_inv_ws: Transform3D = m_parent.affine_inverse()
-		gpu_solver.upload_frame_to_texture_only(nu, nv, m_inv_ws, m_inv_ws.basis.orthonormalized(), p_pos, lat_tu, lat_tv, lat_n)
+		gpu_solver.upload_frame_to_texture_only(nu, nv, solver_to_vertex, solver_to_vertex.basis, p_pos, lat_tu, lat_tv, lat_n)
 	mounted_warm_started = true
 
 

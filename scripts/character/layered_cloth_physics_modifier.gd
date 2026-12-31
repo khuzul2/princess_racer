@@ -31,6 +31,17 @@ enum ContactSolverMode {
 	PLANAR_DAT_HIGH_PLEAT = 2,
 }
 
+const ClothArmGuard = preload("res://scripts/character/cloth_arm_guard.gd")
+## Movement of a leg in one frame from which on the frame is solved in several steps, and the length of these steps
+const FAST_LEG_M: float = 0.12
+const LEG_STEP_M: float = 0.08
+const MAX_LEG_STEPS: int = 5
+## How far the cloth may hang back when she whirls around herself, as in the charged cut. In all other moves her hips stay well within it.
+const MAX_CLOTH_LAG_RAD: float = 0.7
+## After a roll skirts and coats hang stiffly from her hips until these are upright (1 = upright), and for a moment longer
+const UPRIGHT_HIPS: float = 0.85
+const SKIRT_RELEASE_SEC: float = 0.08
+
 static var _registered_modifiers: Array[LayeredClothPhysicsModifier3D] = []
 
 @export var contact_solver_mode: ContactSolverMode = ContactSolverMode.PLANAR_DAT_HIGH_PLEAT:
@@ -97,6 +108,9 @@ var _prev_limb_pos: PackedVector3Array = PackedVector3Array()
 var _skirt_lattice: ContinuumClothLattice = null
 var _outer_lattice: ContinuumClothLattice = null
 var _outer_uses_skirt_cage: bool = false
+var _arm_guard: ClothArmGuard = ClothArmGuard.new()
+var _solver_space: Transform3D = Transform3D.IDENTITY # to skeleton space
+var _upright_sec: float = 1.0 # since the last roll
 var _lattice_blend: float = 0.0
 var _bones_at_bind_rest: bool = false
 var _equil_skipped_on_gpu: bool = false
@@ -172,8 +186,10 @@ func set_wind_velocity_mps(wind_mps_world: Vector3) -> void:
 func bind_continuum_meshes(
 	skirt_meshes: Array[MeshInstance3D],
 	outer_meshes: Array[MeshInstance3D],
-	outer_uses_skirt_cage: bool = false
+	outer_uses_skirt_cage: bool = false,
+	sleeve_meshes: Array[MeshInstance3D] = []
 ) -> void:
+	_arm_guard.set_sleeve_meshes(sleeve_meshes)
 	_bound_skirt_meshes = skirt_meshes
 	_bound_outer_meshes = outer_meshes
 	_outer_uses_skirt_cage = outer_uses_skirt_cage
@@ -210,6 +226,8 @@ func set_contact_solver_mode(mode: ContactSolverMode, force_lod0: bool = false) 
 
 func _rebuild_continuum_lattices() -> void:
 	_lattice_needs_rebind = false
+	_solver_space = Transform3D.IDENTITY
+	_arm_guard.measure_again()
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null:
 		return
@@ -660,7 +678,11 @@ func _step_cloth_solver(delta_in: float) -> void:
 		dt = 1.0 / 60.0
 
 	# Rebuild the 14 morph-adaptive body colliders in skeleton-local space
+	var last_col_a: PackedVector3Array = _col_a.duplicate()
+	var last_col_b: PackedVector3Array = _col_b.duplicate()
 	_update_14_body_colliders(skel)
+	if _outer_lattice != null and _outer_lattice.is_initialized and not _outer_lattice.is_cylindrical:
+		_arm_guard.update(skel, _outer_lattice, _col_r[10])
 
 	# Transform external wind into skeleton-local space once per frame
 	var skel_inv_basis: Basis = skel.global_transform.basis.inverse()
@@ -724,11 +746,12 @@ func _step_cloth_solver(delta_in: float) -> void:
 		_bones_at_bind_rest = false
 		var was_active_lat: bool = _lattice_blend > 0.001
 		_lattice_blend = 0.0
+		_set_solver_space(Transform3D.IDENTITY)
 		if _skirt_lattice != null and _skirt_lattice.is_initialized:
 			_skirt_lattice.reset_to_skeleton_pose(skel)
 			_skirt_lattice.set_blend_only(0.0)
 			if was_active_lat:
-				_skirt_lattice.update_outer_env_texture(skel, 0.014, 1.0)
+				_skirt_lattice.update_outer_env_texture(0.014, 1.0)
 		if _outer_lattice != null and _outer_lattice.is_initialized:
 			_outer_lattice.reset_to_skeleton_pose(skel)
 			_outer_lattice.set_blend_only(0.0)
@@ -825,41 +848,68 @@ func _step_cloth_solver(delta_in: float) -> void:
 		var sk_env: PackedFloat32Array = PackedFloat32Array()
 		var eff_blend: float = clampf(_lattice_blend * _activity_blend * upright_roll_fade, 0.0, 1.0)
 		if upright_roll_fade <= 0.01:
+			_set_solver_space(Transform3D.IDENTITY)
+			_upright_sec = 0.0
 			if use_skirt_lat:
-				_skirt_lattice.reset_to_skeleton_pose(skel)
-				_skirt_lattice.set_blend_only(0.0)
+				_skirt_lattice.hang_stiffly(skel)
 			if use_outer_lat:
-				_outer_lattice.reset_to_skeleton_pose(skel)
-				_outer_lattice.set_blend_only(0.0)
+				_outer_lattice.hang_stiffly(skel)
 			return
 
-		if use_skirt_lat:
-			_skirt_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and not is_dat_mode)
-			if is_dat_mode and is_mounted_rider and not _skirt_lattice.mounted_warm_started:
-				_skirt_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, skirt_p, waist_y_l, null)
-			_skirt_lattice.step_xpbd(skel, dt, wind_mps_local, _jump_billow, skirt_p, _col_a, _col_b, _col_r, PackedFloat32Array(), 0.0, 1.0, 1, 1, waist_y_l, lod0_substeps, null)
-			var env_pad: float = clampf(float(skirt_p.get("shell_thickness_m", 0.012)) + 0.006, 0.012, 0.024)
-			if not is_dat_mode:
-				_skirt_lattice.update_outer_env_texture(skel, env_pad, 0.55)
-			elif use_outer_lat:
-				# Standing uses 44x24 triangle-rasterized occupancy-only GPU sub-quad barrier (0 phantom hoop!);
-				# Mounted disables 1D polar GPU barrier so horizontal horse-croup trains never radial-project!
-				_outer_lattice.occ_env_enabled_for_outer = not is_mounted_rider
-				_outer_lattice.occ_env_pad_for_outer = env_pad * 0.75
-				if not (_skirt_lattice.gpu_active and _outer_lattice.gpu_active):
-					_skirt_lattice.update_occupancy_env_texture_for_outer(skel, _outer_lattice, env_pad * 0.75, not is_mounted_rider)
-			_skirt_lattice.upload_to_gpu(skel, eff_blend)
+		# If skirts and coats were free as soon as she turns up from her back, they would fall around the wrong side of her legs and stay there
+		if _upright_sec > 0.0 or hips_up_y > UPRIGHT_HIPS or is_mounted_rider:
+			_upright_sec = minf(1.0, _upright_sec + dt)
+		var skirts_hang: bool = _upright_sec < SKIRT_RELEASE_SEC
+		var skirt_blend: float = eff_blend * clampf((_upright_sec - SKIRT_RELEASE_SEC) / SKIRT_RELEASE_SEC, 0.0, 1.0)
+		var is_coat: bool = use_outer_lat and _outer_lattice.is_cylindrical
 
-		if use_outer_lat:
-			var active_sk_barrier: ContinuumClothLattice = _skirt_lattice if use_skirt_lat else null
-			if active_sk_barrier == null:
-				_outer_lattice.occ_env_enabled_for_outer = false
-			# Keep GPU mounted capsule envelope ALWAYS active for open back capes/mantles so fabric glides cleanly over cantle, croup & wings!
-			_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and ((not is_dat_mode) or (not _outer_lattice.is_cylindrical)))
-			if is_dat_mode and is_mounted_rider and not _outer_lattice.mounted_warm_started:
-				_outer_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, cape_p, waist_y_l, active_sk_barrier)
-			_outer_lattice.step_xpbd(skel, dt, wind_mps_local, _jump_billow, cape_p, _col_a, _col_b, _col_r, sk_env, 0.05, waist_y_l + 0.05, 16, 24, waist_y_l, lod0_substeps, active_sk_barrier)
-			_outer_lattice.upload_to_gpu(skel, eff_blend)
+		_set_solver_space(Transform3D.IDENTITY if is_mounted_rider or not is_dat_mode else _get_turned_solver_space(skel, dt))
+		if _solver_space != Transform3D.IDENTITY:
+			var to_solver: Transform3D = _solver_space.affine_inverse()
+			_col_a = to_solver * _col_a
+			_col_b = to_solver * _col_b
+			wind_mps_local = to_solver.basis * wind_mps_local
+
+		var leg_steps: int = 1 if is_mounted_rider else _count_leg_steps(last_col_a, last_col_b)
+		var now_col_a: PackedVector3Array = _col_a.duplicate()
+		var now_col_b: PackedVector3Array = _col_b.duplicate()
+		for leg_step: int in range(1, leg_steps + 1):
+			for ci: int in range(now_col_a.size() if leg_steps > 1 else 0):
+				_col_a[ci] = last_col_a[ci].lerp(now_col_a[ci], float(leg_step) / float(leg_steps))
+				_col_b[ci] = last_col_b[ci].lerp(now_col_b[ci], float(leg_step) / float(leg_steps))
+			if use_skirt_lat and skirts_hang:
+				_skirt_lattice.hang_stiffly(skel)
+			elif use_skirt_lat:
+				_skirt_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and not is_dat_mode)
+				if is_dat_mode and is_mounted_rider and not _skirt_lattice.mounted_warm_started:
+					_skirt_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, skirt_p, waist_y_l, null)
+				_skirt_lattice.step_xpbd(skel, dt / leg_steps, wind_mps_local, _jump_billow, skirt_p, _col_a, _col_b, _col_r, PackedFloat32Array(), 0.0, 1.0, 1, 1, waist_y_l, lod0_substeps, null)
+				var env_pad: float = clampf(float(skirt_p.get("shell_thickness_m", 0.012)) + 0.006, 0.012, 0.024)
+				if not is_dat_mode:
+					_skirt_lattice.update_outer_env_texture(env_pad, 0.55)
+					if use_outer_lat:
+						_outer_lattice.apply_outer_skirt_barrier(_skirt_lattice)
+				elif use_outer_lat:
+					# Standing uses 44x24 triangle-rasterized occupancy-only GPU sub-quad barrier (0 phantom hoop!);
+					# Mounted disables 1D polar GPU barrier so horizontal horse-croup trains never radial-project!
+					_outer_lattice.occ_env_enabled_for_outer = not is_mounted_rider
+					_outer_lattice.occ_env_pad_for_outer = env_pad * 0.75
+					if not (_skirt_lattice.gpu_active and _outer_lattice.gpu_active):
+						_skirt_lattice.update_occupancy_env_texture_for_outer(skel, _outer_lattice, env_pad * 0.75, not is_mounted_rider)
+				_skirt_lattice.upload_to_gpu(skel, skirt_blend)
+
+			if is_coat and skirts_hang:
+				_outer_lattice.hang_stiffly(skel)
+			elif use_outer_lat:
+				var active_sk_barrier: ContinuumClothLattice = _skirt_lattice if use_skirt_lat else null
+				if active_sk_barrier == null:
+					_outer_lattice.occ_env_enabled_for_outer = false
+				# Keep GPU mounted capsule envelope ALWAYS active for open back capes/mantles so fabric glides cleanly over cantle, croup & wings!
+				_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and ((not is_dat_mode) or (not _outer_lattice.is_cylindrical)))
+				if is_dat_mode and is_mounted_rider and not _outer_lattice.mounted_warm_started:
+					_outer_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, cape_p, waist_y_l, active_sk_barrier)
+				_outer_lattice.step_xpbd(skel, dt / leg_steps, wind_mps_local, _jump_billow, cape_p, _col_a, _col_b, _col_r, sk_env, 0.05, waist_y_l + 0.05, 16, 24, waist_y_l, lod0_substeps, active_sk_barrier)
+				_outer_lattice.upload_to_gpu(skel, skirt_blend if is_coat else eff_blend)
 
 		if debug_draw_collision_shells:
 			_draw_debug_wireframes(skel, skirt_p, cape_p)
@@ -1318,6 +1368,41 @@ func _update_14_body_colliders(skel: Skeleton3D) -> void:
 			var p_l2: Vector3 = p_lul.lerp(p_lll, 0.78)
 			var p_r2: Vector3 = p_rul.lerp(p_rll, 0.78)
 			_set_col(14 + ext_n + 1, p_l2.lerp(p_r2, 0.22) + Vector3(0.0, 0.016, 0.0), p_l2.lerp(p_r2, 0.78) + Vector3(0.0, 0.016, 0.0), 0.078)
+
+
+func _set_solver_space(to_skeleton: Transform3D) -> void:
+	_solver_space = to_skeleton
+	for lat: ContinuumClothLattice in [_skirt_lattice, _outer_lattice]:
+		if lat != null:
+			lat.solver_to_vertex = to_skeleton
+
+
+## When she whirls around herself, the cloth hangs back, and without this she would turn through it. So from MAX_CLOTH_LAG_RAD on
+## the space of the solver turns with her, together with all the cloth in it. Afterwards it swings back to the space of the skeleton.
+func _get_turned_solver_space(skel: Skeleton3D, dt: float) -> Transform3D:
+	if _b_hips < 0:
+		return Transform3D.IDENTITY
+	var hips: Transform3D = skel.get_bone_global_pose(_b_hips)
+	var hips_turn: Basis = hips.basis * skel.get_bone_global_rest(_b_hips).basis.inverse()
+	var space_z: Vector3 = _solver_space.basis.z
+	var ahead: float = wrapf(atan2(hips_turn.z.x, hips_turn.z.z) - atan2(space_z.x, space_z.z), -PI, PI)
+	if absf(ahead) > MAX_CLOTH_LAG_RAD and hips_turn.y.y > 0.6: # not while she rolls over
+		var turn: Basis = Basis(Vector3.UP, ahead - signf(ahead) * MAX_CLOTH_LAG_RAD)
+		return Transform3D(turn, hips.origin - turn * hips.origin) * _solver_space
+	if _solver_space.is_equal_approx(Transform3D.IDENTITY):
+		return Transform3D.IDENTITY
+	return _solver_space.interpolate_with(Transform3D.IDENTITY, 1.0 - exp(-8.0 * dt))
+
+
+## The cloth solver only sees where a leg is, not how it got there. A leg that moves further in one frame than it is thick, such as
+## in a sprint at 30 frames per second, would pass through the cloth and stay outside of it. Then the frame is solved in several steps.
+func _count_leg_steps(last_a: PackedVector3Array, last_b: PackedVector3Array) -> int:
+	if last_a.size() != _col_a.size():
+		return 1
+	var furthest: float = 0.0
+	for ci: int in range(6, 10): # thighs and calves
+		furthest = maxf(furthest, maxf(last_a[ci].distance_to(_col_a[ci]), last_b[ci].distance_to(_col_b[ci])))
+	return 1 if furthest < FAST_LEG_M else mini(ceili(furthest / LEG_STEP_M), MAX_LEG_STEPS)
 
 
 func _set_col(idx: int, a: Vector3, b: Vector3, r: float) -> void:
