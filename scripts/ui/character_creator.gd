@@ -3545,7 +3545,7 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 		cpb.popup_closed.connect(func() -> void:
 			_request_live_card_bake(equipped_gdata)
 			_populate_active_content()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -3635,7 +3635,7 @@ func _populate_restyle_paintbox(active_meta: Dictionary, active_skey: String, eq
 	wheel_picker.popup_closed.connect(func() -> void:
 		_request_live_card_bake(equipped_gdata)
 		_populate_active_content()
-	)
+	, CONNECT_DEFERRED)
 	dot_flow.add_child(cust_info["wrap"] as Control)
 	_pickers["wpal_active_wheel"] = wheel_picker
 
@@ -3928,7 +3928,7 @@ func _populate_jewelry_restyle_box(
 		cpb.popup_closed.connect(func() -> void:
 			_request_live_card_bake(equipped_gdata)
 			_populate_active_content()
-		)
+		, CONNECT_DEFERRED)
 		cpb.color_changed.connect(func(c: Color) -> void:
 			if _suppress_callbacks:
 				return
@@ -4024,7 +4024,7 @@ func _populate_jewelry_restyle_box(
 	jwheel_picker.popup_closed.connect(func() -> void:
 		_request_live_card_bake(equipped_gdata)
 		_populate_active_content()
-	)
+	, CONNECT_DEFERRED)
 	dot_flow.add_child(cust_jinfo["wrap"] as Control)
 	_pickers["wpal_active_wheel"] = jwheel_picker
 
