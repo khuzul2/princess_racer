@@ -234,7 +234,7 @@ class Template(Loft):
         self.cap(inner)
         self.rows["crown_" + side], self.rows["sole_" + side] = crown, inner
         lf = Loft()
-        up = lf.put(hoof(12, 4.5, 10.6, 10.8, 10.4, 17.0, 9.6))
+        up = lf.put(hoof(12, 4.5, 9.6, 9.8, 9.4, 17.0, 9.6))  # well inside the skin, or both edges cross in a ragged line
         low = lf.put(hoof(12, 0.0, 16.6, 14.0, 13.5, 0.0, 0.0))
         lf.bridge(up, low)
         lf.cap(low)
