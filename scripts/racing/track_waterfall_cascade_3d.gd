@@ -15,6 +15,7 @@ var _mist_particles: CPUParticles3D = null
 var _mist_mat: StandardMaterial3D = null
 
 const HILL_PLACES: int = 6 # across a stream, where the hill is measured
+const FOOT_FADE_M: float = 0.5 # so far above the pool a stream that runs down a hill begins to fade out
 var _hill: Callable = Callable() # the height of the ground at (x, z), if the water runs down over a hill
 var _streams: int = 0
 
@@ -166,6 +167,7 @@ func _append_streams_on_hill(
 	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, sep: float, top_width_m: float, bottom_width_m: float
 ) -> void:
 	_waterfall_mat.set_shader_parameter("streaks_along", maxf(1.0, rel_crest.y / 11.0))
+	_waterfall_mat.set_shader_parameter("foot_fade", FOOT_FADE_M / (1.52 * rel_crest.y)) # 1.52: how fast the stream falls at the foot
 	for stream: Array in [ # beside the middle, width at the crest and at the pool, crest lower by, where it leaps over a ledge
 		[-0.96, 0.40, 0.36, 0.0, 0.40],
 		[-0.04, 0.36, 0.38, 0.15, 0.58],
@@ -331,9 +333,8 @@ func build_cascade(
 					340.0
 				)
 		if _hill.is_valid():
-			_plant_rim(rel_crest, fwd_dir, right_dir, top_width_m)
 			_build_rising_plunge_mist(fwd_dir, bottom_width_m, drop_h)
-			return
+			return # no shrubs and no ivy: there is no ledge that carries them
 		# Lush Studio Ghibli mossy cliff shrubs crowning BOTH the high gorge rim (+1.2m above water crests!) AND the stepped mid-cliff rock shelf!
 		if ResourceLoader.exists(TrackKitBuilder.KIT_OAK_TREE_GLB):
 			for shrub_spec: Array in [
@@ -388,26 +389,6 @@ func build_cascade(
 			add_child(vine_mi)
 
 	_build_rising_plunge_mist(fwd_dir, bottom_width_m, drop_h)
-
-
-## Two bushes beside the crest, as far back as the ground is level enough to stand on
-func _plant_rim(rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, top_width_m: float) -> void:
-	for side: float in [-1.0, 1.0]:
-		var at: Vector3 = rel_crest + right_dir * (side * top_width_m * 0.74)
-		for _step: int in 30:
-			at.y = _ground_at(at)
-			if at.y - _ground_at(at + fwd_dir) < 0.35:
-				break
-			at -= fwd_dir * 0.2
-		var bush: Node3D = TrackKitBuilder.instantiate_glb_prop(
-			self, TrackKitBuilder.KIT_OAK_TREE_GLB, at - Vector3(0.0, 0.12, 0.0), Vector3(0.0, 18.0 + 60.0 * side, 0.0), Vector3(0.56, 0.41, 0.56), 0.0, false, false, 320.0
-		)
-		if bush != null:
-			bush.set_meta(&"on_ground", true)
-
-
-func _ground_at(at: Vector3) -> float:
-	return float(_hill.call(global_position.x + at.x, global_position.z + at.z)) - global_position.y
 
 
 func _build_rising_plunge_mist(fwd_dir: Vector3, bottom_width_m: float, drop_h: float) -> void:

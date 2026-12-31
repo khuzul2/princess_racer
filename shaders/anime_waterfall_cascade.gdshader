@@ -15,6 +15,7 @@ uniform float cascade_speed : hint_range(0.4, 5.0, 0.05) = 2.15;
 uniform float foam_density : hint_range(0.2, 1.8, 0.05) = 1.22;
 uniform float opacity_scale : hint_range(0.3, 1.0, 0.02) = 0.98;
 uniform float streaks_along : hint_range(1.0, 4.0, 0.1) = 1.0; // more for a stream that falls farther than about 11 m
+uniform float foot_fade : hint_range(0.001, 0.3, 0.001) = 0.12; // share of the stream that fades out at its foot, less for a longer stream
 
 varying vec3 v_world_pos;
 varying vec4 v_vert_col;
@@ -123,7 +124,7 @@ void fragment() {
 		float edge_wisps = (f_froth - 0.5) * 0.20 + (f_macro - 0.5) * 0.10;
 		float side_mask = smoothstep(0.02, 0.30, UV.x + edge_wisps) * (1.0 - smoothstep(0.70, 0.98, UV.x - edge_wisps)) * mix(0.45, 1.0, edge_feather);
 		float top_feather = smoothstep(crest_notch_curve, crest_notch_curve + 0.10, UV.y);
-		float bot_feather = 1.0 - smoothstep(0.88, 1.0, UV.y);
+		float bot_feather = 1.0 - smoothstep(1.0 - foot_fade, 1.0, UV.y);
 
 		float water_core_alpha = 0.78 + 0.16 * silk_strands;
 		float raw_alpha = side_mask * top_feather * bot_feather * mix(water_core_alpha, 0.98, anime_foam);
