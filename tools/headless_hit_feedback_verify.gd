@@ -796,6 +796,7 @@ func _gate_other_side() -> void:
 		["full charge", &"anim_mount_sword_sweep_R", 2, Vector2(1.55, 1.1), Vector2(-2.45, 2.2), false, true, true],
 	]:
 		_cc.equip_weapon(&"wooden_lance" if String(row[1]).contains("lance") else &"wooden_sword")
+		_dummy.global_position = home
 		_place_on_mount(-1.55, 24.0)
 		await _frames(30)
 		var places: Array[Vector2] = [row[3], row[4]]
@@ -837,6 +838,7 @@ func _gate_other_side() -> void:
 		await _frames(30)
 		_assert(struck.size() == 1 and struck[0].distance_to(home) < 2.0, "A %s between two targets hits the one on the side of the weapon (%d hits at %.1f m/s)" % [row[0], struck.size(), racer.velocity.length()])
 	_release_all()
+	_cc.equip_weapon(&"wooden_sword")
 	_cc.combat_hit_scored.disconnect(listener)
 	second.global_position = second_home
 	for d: Node3D in hidden:
