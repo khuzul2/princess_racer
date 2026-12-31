@@ -12,7 +12,6 @@ uniform float leaf_row_b = 0.0; // second green, mixed in towards the top of the
 uniform float petal_row = 6.0;
 uniform float petal_rows = 1.0; // how many rows the instance may choose from
 uniform float bark_row = 16.0;
-uniform float heart_row = 19.0;
 uniform float tone_shift : hint_range(-0.5, 0.5) = 0.0;
 uniform float shadow_take : hint_range(0.0, 1.0) = 0.92; // how dark the shadow of other things falls on the leaves
 uniform float vary : hint_range(0.0, 1.0) = 0.0; // how much one plant differs from the next in warmth and lightness
@@ -28,6 +27,8 @@ global uniform vec4 g_world_wind_vec;
 global uniform vec4 g_world_wind_travel;
 global uniform vec4 g_world_wind_gust;
 
+const float HEART_ROW = 19.0;
+const float CAST_FADE_M = 8.0; // over the last metres the shadow shrinks away instead of vanishing at once
 const float CUT = 0.42;
 const float SWAY = 0.06;
 
@@ -54,10 +55,12 @@ void vertex() {
 	v_plant = INSTANCE_CUSTOM.rgb;
 	v_kind = UV2.x;
 	v_cutaway = to_shadow ? 0.0 : 1.0;
-	if (v_change.x >= 1.0 || v_change.y <= 0.0 || (to_shadow && cam_dist > cast_to)) {
+	float there = to_shadow ? clamp((cast_to - cam_dist) / CAST_FADE_M, 0.0, 1.0) : 1.0;
+	if (v_change.x >= 1.0 || v_change.y <= 0.0 || there <= 0.0) {
 		VERTEX = foot; // this version is not wanted here: the whole plant shrinks to a point
 	} else {
-		vec3 to_cam = to_shadow ? INV_VIEW_MATRIX[2].xyz : normalize(CAMERA_POSITION_WORLD - VERTEX);
+		vec3 to_cam = CAMERA_POSITION_WORLD - VERTEX;
+		to_cam = to_shadow ? INV_VIEW_MATRIX[2].xyz : to_cam / max(length(to_cam), 0.001);
 		if (CUSTOM0.w > 0.5) {
 			// a leaf cluster turns to the camera like one dab of a brush, so the crown has a soft outline from every side
 			vec3 to_middle = mat3(MODEL_MATRIX) * CUSTOM0.xyz;
@@ -72,9 +75,7 @@ void vertex() {
 		} else if (CUSTOM0.w < -0.5) {
 			VERTEX += to_cam * CUSTOM0.x * length(MODEL_MATRIX[0].xyz); // flowers of a bush stand in front of its leaves
 		}
-		if (shrink_away) {
-			VERTEX = foot + (VERTEX - foot) * (1.0 - v_change.x);
-		}
+		VERTEX = foot + (VERTEX - foot) * (shrink_away ? there * (1.0 - v_change.x) : there);
 		float windy = step(0.5, g_world_wind_gust.w);
 		float speed = length(g_world_wind_vec.xz);
 		vec2 dir = speed > 0.05 ? g_world_wind_vec.xz / speed : vec2(0.89, 0.45);
@@ -86,7 +87,8 @@ void vertex() {
 	}
 	v_up = NORMAL.y;
 	v_world_pos = VERTEX;
-	v_below = smoothstep(0.10, 0.55, normalize(VERTEX - CAMERA_POSITION_WORLD).y);
+	vec3 seen = VERTEX - CAMERA_POSITION_WORLD;
+	v_below = smoothstep(0.10, 0.55, seen.y / max(length(seen), 0.001));
 }
 
 void fragment() {
@@ -98,14 +100,14 @@ void fragment() {
 	ALPHA = 1.0;
 	ALPHA_SCISSOR_THRESHOLD = CUT;
 	if (v_kind < -0.5) {
-		v_paint = vec3(mix(0.5, texture(bark_tone, UV * vec2(1.0, 0.55)).r, 0.45), 0.0, 0.0);
+		v_paint = vec3(mix(0.5, texture(bark_tone, UV).r, 0.45), 0.0, 0.0);
 	} else {
 		vec4 s = texture(flora_atlas, UV);
 		v_paint = s.rgb;
 		if (v_kind > 0.5) {
 			// keep the shapes full from far away, where the mipmaps get thin
 			vec2 px = UV * vec2(textureSize(flora_atlas, 0));
-			float mip = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
+			float mip = 0.5 * log2(max(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))), 1.0));
 			float leaf = clamp(s.a * (1.0 + 0.22 * mip), 0.0, 1.0);
 #ifdef SOFT_EDGES
 			ALPHA = leaf;
@@ -133,7 +135,7 @@ void light() {
 		if (wood) {
 			c = from_row(bark_row, max(t + 0.06, 0.21) + (v_paint.r - 0.5) * 0.62); // boughs inside the crown stay brown, never black
 		} else if (v_paint.b > 0.5) {
-			c = from_row(heart_row, t + tone_shift + (v_paint.r - 0.5) * 0.50 + 0.1);
+			c = from_row(HEART_ROW, t + tone_shift + (v_paint.r - 0.5) * 0.50 + 0.1);
 		} else if (v_paint.g > 0.5) {
 			// petals let light through: never as dark as leaves, and glowing against the sky
 			float glow = 0.38 * mix(0.42, 1.0, v_below);
@@ -141,7 +143,10 @@ void light() {
 			c = from_row(row, mix(t + tone_shift, 0.62, glow) + through * 1.2 + (v_paint.r - 0.5) * 0.72 + 0.10);
 		} else {
 			float leaf_t = t + tone_shift + (v_paint.r - 0.5) * 0.62;
-			c = mix(from_row(leaf_row, leaf_t), from_row(leaf_row_b, leaf_t), smoothstep(0.35, 0.95, v_leaf.b * 0.7 + v_leaf.g * 0.5));
+			c = from_row(leaf_row, leaf_t);
+			if (leaf_row_b != leaf_row) {
+				c = mix(c, from_row(leaf_row_b, leaf_t), smoothstep(0.35, 0.95, v_leaf.b * 0.7 + v_leaf.g * 0.5));
+			}
 		}
 		vec3 own = mix(vec3(0.90, 1.0, 1.08), vec3(1.10, 1.01, 0.88), v_plant.g);
 		c *= mix(vec3(1.0), own, vary * (1.0 - 0.55 * step(0.5, v_paint.g)));

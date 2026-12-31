@@ -21,8 +21,8 @@ uniform bool painted_sky = false; // true: by day the painting keeps its own col
 
 #include "res://shaders/painted_look.gdshaderinc"
 
-void sky() {
-	vec3 dir = normalize(EYEDIR);
+// the sky in the colours of the light mood
+vec3 graded_sky(vec3 dir, float sun_dot) {
 	float y = clamp(dir.y, 0.0, 1.0);
 
 	vec3 proc_sky = mix(sky_horizon.rgb, sky_mid.rgb, smoothstep(0.0, 0.22, y));
@@ -76,16 +76,26 @@ void sky() {
 		col = mix(proc_sky, composed, top_fade * bot_fade);
 	}
 
-	vec3 s_dir = (length(sun_direction) > 0.001) ? normalize(sun_direction) : vec3(0.0, 0.7071, -0.7071);
-	float sun_dot = max(0.0001, dot(dir, s_dir));
 	vec3 sun_halo_col = mix(sky_horizon.rgb, vec3(1.0, 0.88, 0.64), 0.55);
 	col += sun_halo_col * pow(sun_dot, 8.0) * mix(0.24, 0.44, mood_grade_strength);
 	col += mix(vec3(1.0, 0.95, 0.82), cloud_lit.rgb, 0.45) * pow(sun_dot, 52.0) * 0.36;
 	col += vec3(1.0, 0.98, 0.90) * smoothstep(0.9980, 0.9995, sun_dot) * 1.25;
+	return col;
+}
+
+void sky() {
+	vec3 dir = normalize(EYEDIR);
+	vec3 s_dir = (length(sun_direction) > 0.001) ? normalize(sun_direction) : vec3(0.0, 0.7071, -0.7071);
+	float sun_dot = max(0.0001, dot(dir, s_dir));
+	bool painted = painted_sky && !AT_CUBEMAP_PASS && !is_twilight_sky;
+	vec3 col = vec3(0.0);
+	if (!painted || mood_grade_strength > 0.001) {
+		col = graded_sky(dir, sun_dot);
+	}
 
 	// The look of a painted film: by day the visible sky shows the painting as it is. The light that the sky gives
 	// to the world comes from the cubemap pass and stays as above.
-	if (painted_sky && !AT_CUBEMAP_PASS && !is_twilight_sky) {
+	if (painted) {
 		float phase = fract(atan(dir.x, dir.z) / TAU + vista_yaw_offset) * max(1.0, vista_repeat_count);
 		float across = clamp(1.0 - abs(mod(phase, 2.0) - 1.0), 0.002, 0.998);
 		float up = pow(clamp((dir.y + 0.088) / 0.80, 0.0001, 1.0), 0.82);

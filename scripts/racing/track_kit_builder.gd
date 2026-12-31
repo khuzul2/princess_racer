@@ -73,6 +73,7 @@ static var _mat_cache: Dictionary = {}
 static var _scene_cache: Dictionary = {}
 static var _collider_cache: Dictionary = {}
 static var _sightline_mats: Array[ShaderMaterial] = []
+static var _sightline_focus: Vector3 = Vector3.INF
 static var _world_pbr_mats: Array[ShaderMaterial] = []
 static var painted_landscape: PaintedLandscape = null # plants its own trees and hedges instead of those of the kit
 
@@ -82,6 +83,7 @@ static func clear_caches() -> void:
 	_scene_cache.clear()
 	_collider_cache.clear()
 	_sightline_mats.clear()
+	_sightline_focus = Vector3.INF
 	_world_pbr_mats.clear()
 	painted_landscape = null
 	PaintedLook.forget_all()
@@ -406,7 +408,7 @@ static func get_bridge_cobblestone_deck_material() -> ShaderMaterial:
 		var cached: Variant = _mat_cache[key]
 		if cached is ShaderMaterial and is_instance_valid(cached):
 			return cached as ShaderMaterial
-	var sm: ShaderMaterial = PaintedLook.make_ground("anime_track_road.gdshader", {"is_bridge_cobble_deck": true, "pom_depth_scale": 0.0})
+	var sm: ShaderMaterial = PaintedLook.make_ground("anime_track_road.gdshader", {"is_bridge_cobble_deck": true})
 	_mat_cache[key] = sm
 	return sm
 
@@ -494,6 +496,9 @@ static func get_emissive_gold_material(key: String, col: Color, energy: float = 
 
 
 static func update_sightline_focus(player_focus_ws: Vector3) -> void:
+	if player_focus_ws.is_equal_approx(_sightline_focus):
+		return
+	_sightline_focus = player_focus_ws
 	for i: int in range(_sightline_mats.size() - 1, -1, -1):
 		var sm: ShaderMaterial = _sightline_mats[i]
 		if sm == null or not is_instance_valid(sm):

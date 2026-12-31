@@ -9,29 +9,29 @@ render_mode world_vertex_coords, cull_disabled, ambient_light_disabled, specular
 
 uniform sampler2D marks : filter_linear_mipmap_anisotropic, repeat_disable; // 2 x 8 cells: r tone, g petal, b second colour, a shape
 uniform sampler2D flora_palette : source_color, filter_linear, repeat_disable;
-uniform float show_from = 24.0; // closer to the camera real plants stand there
-uniform float show_to = 240.0;
 
 global uniform vec4 g_world_wind_vec;
 global uniform vec4 g_world_wind_travel;
 global uniform vec4 g_world_wind_gust;
 
 const vec3 PETAL_SHADE = vec3(0.36, 0.45, 0.72);
+const float SHOW_FROM = 24.0; // closer to the camera real plants stand there
+const float SHOW_TO = 240.0;
 
 varying vec3 v_ground;
 varying vec2 v_card; // x height on the card, y shade of clouds and trees
 
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
-	float cam_dist = distance(foot, CAMERA_POSITION_WORLD);
-	float there = smoothstep(show_from, show_from + 9.0, cam_dist) * (1.0 - smoothstep(show_to - 50.0, show_to, cam_dist));
+	vec3 from_cam = foot - CAMERA_POSITION_WORLD;
+	float cam_dist = length(from_cam);
+	float there = smoothstep(SHOW_FROM, SHOW_FROM + 9.0, cam_dist) * (1.0 - smoothstep(SHOW_TO - 50.0, SHOW_TO, cam_dist));
 	float size = length(MODEL_MATRIX[0].xyz) * sqrt(max(cam_dist, 45.0) / 45.0) * there;
 	float cell = floor(INSTANCE_CUSTOM.r * 16.0 + 0.01);
 	vec2 at = vec2(UV.x, 1.0 - UV.y); // from the ground up
-	// a row runs across the picture and a little uphill to the right, like the sweeps of the brush
-	vec2 cam = vec2(cam_dist, CAMERA_POSITION_WORLD.y - foot.y);
-	vec2 right = normalize(INV_VIEW_MATRIX[0].xz);
-	float climb = (0.04 + 0.30 * fract(foot.x * 1.7 + foot.z * 2.3)) / max(clamp(cam.y / cam_dist, 0.0, 1.0), 0.25);
+	// a row runs across the view and a little uphill to the right, like the sweeps of the brush
+	vec2 right = across_view(from_cam);
+	float climb = (0.04 + 0.30 * fract(foot.x * 1.7 + foot.z * 2.3)) / clamp(-from_cam.y / max(cam_dist, 0.1), 0.25, 1.0);
 	vec3 row = vec3(right.x + right.y * climb, 0.0, right.y - right.x * climb);
 	vec3 up = MODEL_MATRIX[1].xyz;
 	row = normalize(row - up * dot(row, up));
@@ -44,10 +44,9 @@ void vertex() {
 	VERTEX = low + vec3(dir.x * gust * 0.02, 0.25, dir.y * gust * 0.02) * at.y * size;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	UV = (vec2(mod(cell, 2.0), floor(cell / 2.0)) + UV) / vec2(2.0, 8.0);
-	vec2 strokes = meadow_strokes(low, up, cam, right, vec3(0.0), vec3(0.0));
-	v_ground = paint_meadow(low, up, cam, strokes);
+	v_ground = paint_meadow(low, up, cam_dist, vec2(0.5), vec2(0.0), vec2(0.0));
 	float trees = smoothstep(0.30, 0.55, tree_shade(low.xz)) * smoothstep(TREE_SHADOWS_END_M - 20.0, TREE_SHADOWS_END_M, cam_dist);
-	v_card = vec2(at.y, max(cloud_shade(low.xz, strokes) * 0.86, trees));
+	v_card = vec2(at.y, max(cloud_shade(low.xz, vec2(0.5)) * 0.86, trees));
 	COLOR = INSTANCE_CUSTOM;
 }
 
@@ -58,7 +57,7 @@ vec3 petal_color(float row, float tone) {
 void fragment() {
 	vec4 s = texture(marks, UV);
 	vec2 px = UV * vec2(textureSize(marks, 0));
-	float mip = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
+	float mip = 0.5 * log2(max(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))), 1.0));
 	ALPHA = clamp(s.a * (1.0 + 0.30 * mip), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	ALPHA_ANTIALIASING_EDGE = 0.42;

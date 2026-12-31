@@ -1137,6 +1137,8 @@ func sync_from_managers() -> void:
 		var db_pct: float = roundf(float(gm.get("dof_blur_strength")) * 100.0)
 		var df_m: float = roundf(float(gm.get("dof_focus_distance_m")))
 		var dt_m: float = roundf(float(gm.get("dof_transition_span_m")))
+		var ps_pct: float = roundf(float(gm.get("paint_strokes_strength")) * 100.0)
+		var far_look: bool = db_pct > 0.5 or ps_pct > 0.5 # blur and paint strokes begin at the same distance
 		if _soft_glow_slider != null:
 			_soft_glow_slider.set_value_no_signal(sg_pct)
 		if _soft_glow_val_lbl != null:
@@ -1151,17 +1153,16 @@ func sync_from_managers() -> void:
 			_dof_blur_val_lbl.text = ("Off" if db_pct <= 0.5 else "%d%%" % int(db_pct))
 		if _dof_focus_slider != null:
 			_dof_focus_slider.set_value_no_signal(df_m)
-			_dof_focus_slider.editable = (db_pct > 0.5)
-			_dof_focus_slider.modulate = Color(1, 1, 1, 1.0 if db_pct > 0.5 else 0.42)
+			_dof_focus_slider.editable = far_look
+			_dof_focus_slider.modulate = Color(1, 1, 1, 1.0 if far_look else 0.42)
 		if _dof_focus_val_lbl != null:
 			_dof_focus_val_lbl.text = "%d m" % int(df_m)
 		if _dof_trans_slider != null:
 			_dof_trans_slider.set_value_no_signal(dt_m)
-			_dof_trans_slider.editable = (db_pct > 0.5)
-			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if db_pct > 0.5 else 0.42)
+			_dof_trans_slider.editable = far_look
+			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if far_look else 0.42)
 		if _dof_trans_val_lbl != null:
 			_dof_trans_val_lbl.text = "%d m" % int(dt_m)
-		var ps_pct: float = roundf(float(gm.get("paint_strokes_strength")) * 100.0)
 		if _paint_strokes_slider != null:
 			_paint_strokes_slider.set_value_no_signal(ps_pct)
 		if _paint_strokes_val_lbl != null:

@@ -11,9 +11,9 @@ uniform sampler2D tuft_map : filter_linear, repeat_disable, hint_default_black; 
 uniform bool has_real_canopy_mask = false;
 uniform sampler2D real_canopy_mask_tex : filter_linear, repeat_disable, hint_default_black; // tree crowns, 440 x 440 m
 uniform vec3 sun_dir_ws = vec3(-0.42, -0.56, -0.71);
-uniform vec2 cloud_start = vec2(2.22, 0.61); // where the shadows of the clouds lie at the start
 
 const float TREE_SHADOWS_END_M = 150.0; // the light tree models cast shadows up to here, see PaintedFlora.LAYERS
+const vec2 CLOUD_START = vec2(2.22, 0.61); // where the shadows of the clouds lie at the start
 
 const vec3 STONE_MEAN = vec3(0.610, 0.505, 0.360);
 const vec3 STONE_SHADE = vec3(0.225, 0.320, 0.620);
@@ -69,19 +69,27 @@ vec2 flat_layer(vec2 xz, float direction, float size_step, vec2 dx, vec2 dy) {
 	return brush_layer(turn * xz, turn * dx, turn * dy, d, size_step);
 }
 
-// On the side of a hill: along the slope and up.
+// On the side of a hill: along the slope and up, in one of 24 directions.
 vec2 hill_layer(vec3 p, float direction, float size_step, vec3 dx, vec3 dy) {
 	float a = direction * PI / 12.0;
 	mat3 side = mat3(vec3(cos(a), 0.0, 0.0), vec3(0.0, -1.15, 0.0), vec3(sin(a), 0.0, 0.0));
 	return brush_layer((side * p).xy, (side * dx).xy, (side * dy).xy, mod(direction, 24.0), size_step);
 }
 
+// The direction on the ground that runs across the view of a place. It follows from where the camera is and not from
+// where it looks, so nothing on the meadow turns when the camera only turns.
+vec2 across_view(vec3 from_cam) {
+	vec2 way = vec2(-from_cam.z, from_cam.x) + vec2(0.30, 0.12) * abs(from_cam.y); // straight below, any direction will do
+	return way / max(length(way), 0.001);
+}
+
 // Strokes of the brush on the meadow: x broad patches, y single blades, both with mean 0.5. Far strokes are larger, so
-// on the picture all are about equally long. They run across it and a little uphill to the right, in one of twelve
-// directions on the ground; between two sizes and two directions the paint changes softly.
-// p, n: place and normal of the ground; cam: distance to the camera and its height above this place;
-// right: the camera's right on the ground; dx and dy: change of p per pixel
-vec2 meadow_strokes(vec3 p, vec3 n, vec2 cam, vec2 right, vec3 dx, vec3 dy) {
+// on the picture all are about equally long. They run across the view and a little uphill to the right, in one of
+// twelve directions on the ground; between two sizes and two directions the paint changes softly. On the side of a
+// hill they follow the slope.
+// p, n: place and normal of the ground; from_cam: way from the camera to it; dx and dy: change of p per pixel
+vec2 meadow_strokes(vec3 p, vec3 n, vec3 from_cam, vec3 dx, vec3 dy) {
+	float cam_dist = length(from_cam);
 	float hill = 1.0 - smoothstep(0.80, 0.93, n.y);
 	vec2 sum = vec2(0.0);
 	float share = 0.0;
@@ -90,10 +98,11 @@ vec2 meadow_strokes(vec3 p, vec3 n, vec2 cam, vec2 right, vec3 dx, vec3 dy) {
 		if (part < 0.01) {
 			continue;
 		}
-		float size = max(cam.x, 7.0) * 0.70;
-		vec2 along = vec2(-n.z, n.x) * (dot(vec2(-n.z, n.x), right) < 0.0 ? -1.0 : 1.0);
+		float size = max(cam_dist, 7.0) * 0.70;
+		vec2 along = vec2(-n.z, n.x);
 		if (side == 0) {
-			float steep = clamp(cam.y / max(cam.x, 0.1), 0.02, 1.0); // sine of the angle at which the camera sees the ground
+			vec2 right = across_view(from_cam);
+			float steep = clamp(-from_cam.y / max(cam_dist, 0.1), 0.02, 1.0); // sine of the angle at which the camera sees the ground
 			float climb = (0.17 + (paint_noise(p.xz * 0.021 + 9.0) - 0.4) * 0.5) / max(steep, 0.22);
 			along = right + vec2(right.y, -right.x) * climb;
 			size /= clamp(steep * 2.4, 0.16, 1.0);
@@ -117,15 +126,19 @@ vec2 meadow_strokes(vec3 p, vec3 n, vec2 cam, vec2 right, vec3 dx, vec3 dy) {
 	return sum / sqrt(max(share, 0.01)) + 0.5; // mixing makes paint pale, this brings it back
 }
 
-vec3 paint_meadow(vec3 p, vec3 n, vec2 cam, vec2 strokes) {
+// strokes: from meadow_strokes(), or 0.5 for their mean; dx and dy: change of p.xz per pixel
+vec3 paint_meadow(vec3 p, vec3 n, float cam_dist, vec2 strokes, vec2 dx, vec2 dy) {
 	float hill = 1.0 - smoothstep(0.80, 0.93, n.y);
 	float big = paint_noise(p.xz * 0.021 + vec2(5.1, 2.3)) * 0.62;
 	// on hills the patches do not stretch downwards
 	big += mix(paint_noise(p.xz * 0.058 - vec2(1.4, 3.7)), paint_noise(vec2(dot(p.xz, vec2(0.71)), p.y * 1.5) * 0.058), hill) * 0.38;
-	float near_tone = dot(texture(painted_meadow, p.xz / 6.5).rgb, vec3(0.25, 0.65, 0.10)) / 0.265;
-	float far = smoothstep(9.0, 30.0, cam.x);
-	vec2 tufts = texture(tuft_map, clamp((p.xz + 220.0) / 440.0, vec2(0.002), vec2(0.998))).rg;
-	float t = 0.44 + (big - 0.5) * 2.10 + (smoothstep(25.0, 110.0, cam.x) - 0.35) * 0.20; // the foreground is painted deeper
+	float far = smoothstep(9.0, 30.0, cam_dist);
+	float near_tone = 1.0;
+	if (far < 1.0) {
+		near_tone = dot(textureGrad(painted_meadow, p.xz / 6.5, dx / 6.5, dy / 6.5).rgb, vec3(0.25, 0.65, 0.10)) / 0.265;
+	}
+	vec2 tufts = textureLod(tuft_map, clamp((p.xz + 220.0) / 440.0, vec2(0.002), vec2(0.998)), 0.0).rg;
+	float t = 0.44 + (big - 0.5) * 2.10 + (smoothstep(25.0, 110.0, cam_dist) - 0.35) * 0.20; // the foreground is painted deeper
 	t += mix((near_tone - 1.0) * 0.45, (strokes.x - 0.5) * 0.34 + (strokes.y - 0.5) * 0.62, far);
 	t += (tufts.g * 0.30 - tufts.r * 0.34) * far;
 	vec3 c = mix(MEADOW_DARK, MEADOW_MID, smoothstep(0.08, 0.44, t));
@@ -137,7 +150,7 @@ vec3 paint_meadow(vec3 p, vec3 n, vec2 cam, vec2 strokes) {
 
 // Shadows of large clouds that wander over the fields, not over the courtyard. Their edges end in strokes.
 float cloud_shade(vec2 xz, vec2 strokes) {
-	vec2 wind = cloud_start + vec2(0.0140, -0.0100) * TIME;
+	vec2 wind = CLOUD_START + vec2(0.0140, -0.0100) * TIME;
 	float n = paint_noise(xz * 0.0165 + wind) * 0.72 + paint_noise(xz * 0.040 + wind * 2.7) * 0.28;
 	n += (strokes.x - 0.5) * 0.05 + (strokes.y - 0.5) * 0.12;
 	return (1.0 - smoothstep(0.300, 0.385, n)) * smoothstep(34.0, 52.0, length(xz));
@@ -148,7 +161,7 @@ vec3 sun_way() {
 }
 
 float tree_cover(vec2 xz) {
-	return has_real_canopy_mask ? texture(real_canopy_mask_tex, clamp((xz + 220.0) / 440.0, vec2(0.002), vec2(0.998))).r : 0.0;
+	return has_real_canopy_mask ? textureLod(real_canopy_mask_tex, clamp((xz + 220.0) / 440.0, vec2(0.002), vec2(0.998)), 0.0).r : 0.0;
 }
 
 // the crowns, 6 m above the ground, that stand between this place and the sun

@@ -62,18 +62,23 @@ vec3 paint_courtyard(vec3 floor_paint, vec2 xz, float cam_dist, float calm, vec2
 	return floor_paint * mix(1.0, mix(0.90, 1.08, paint_hash(vec2(slab, course))), from_afar);
 }
 
-vec3 cliff_from_sides(vec2 warp, float zoom, vec2 shift, vec3 w) {
-	return texture(cliff_albedo_tex, (v_world_pos.zy * 0.0728 + warp) * zoom + shift).rgb * w.x
-		+ texture(cliff_albedo_tex, (v_world_pos.xz * 0.0728 + warp) * zoom + shift).rgb * w.y
-		+ texture(cliff_albedo_tex, (v_world_pos.xy * 0.0728 + warp) * zoom + shift).rgb * w.z;
+// one copy of the picture per 1 / scale metres, laid on from the three sides with the weights w
+vec3 cliff_from_sides(float scale, vec2 shift, vec3 w, vec3 dx, vec3 dy) {
+	vec3 p = v_world_pos * scale;
+	dx *= scale;
+	dy *= scale;
+	return textureGrad(cliff_albedo_tex, p.zy + shift, dx.zy, dy.zy).rgb * w.x
+		+ textureGrad(cliff_albedo_tex, p.xz + shift, dx.xz, dy.xz).rgb * w.y
+		+ textureGrad(cliff_albedo_tex, p.xy + shift, dx.xy, dy.xy).rgb * w.z;
 }
 
 void fragment() {
+	vec3 dx = dFdx(v_world_pos);
+	vec3 dy = dFdy(v_world_pos);
 	vec2 xz = v_world_pos.xz;
-	vec2 dx = dFdx(xz);
-	vec2 dy = dFdy(xz);
 	float r = length(xz);
-	float cam_dist = distance(v_world_pos, CAMERA_POSITION_WORLD);
+	vec3 from_cam = v_world_pos - CAMERA_POSITION_WORLD;
+	float cam_dist = length(from_cam);
 	float n_macro = paint_noise(xz * 0.045);
 	float n_mid = paint_noise(xz * 0.19);
 	float n_edge = (paint_noise(xz * 0.85) - 0.5) * 0.26;
@@ -91,34 +96,38 @@ void fragment() {
 	float w_cliff = clamp(max(v_splat.b, rocky) + n_edge * 0.35 * rocky, 0.0, 1.0);
 	float w_meadow = 1.0 - max(max(w_stone, w_dirt), w_cliff);
 
-	vec2 cam = vec2(cam_dist, CAMERA_POSITION_WORLD.y - v_world_pos.y);
-	vec2 strokes = meadow_strokes(v_world_pos, v_world_nrm, cam, normalize(INV_VIEW_MATRIX[0].xz), dFdx(v_world_pos), dFdy(v_world_pos));
-	vec3 meadow = paint_meadow(v_world_pos, v_world_nrm, cam, strokes);
-	meadow *= mix(vec3(1.0), vec3(0.55, 0.72, 0.80), tree_cover(xz) * 0.45);
-	float stepping = stepping_stones(xz) * (1.0 - smoothstep(40.0, 80.0, cam_dist)); // from afar only a dotted line
-	if (stepping > 0.01) {
-		meadow = mix(meadow, paint_floor(xz, 0.42, dx, dy, 0.1), stepping);
+	vec2 strokes = vec2(0.5);
+	vec3 meadow = MEADOW_MID;
+	if (max(w_meadow, w_cliff) > 0.005) {
+		strokes = meadow_strokes(v_world_pos, v_world_nrm, from_cam, dx, dy);
+		meadow = paint_meadow(v_world_pos, v_world_nrm, cam_dist, strokes, dx.xz, dy.xz);
+		meadow *= mix(vec3(1.0), vec3(0.55, 0.72, 0.80), tree_cover(xz) * 0.45);
+		float stepping = stepping_stones(xz) * (1.0 - smoothstep(40.0, 80.0, cam_dist)); // from afar only a dotted line
+		if (stepping > 0.01) {
+			meadow = mix(meadow, paint_floor(xz, 0.42, dx.xz, dy.xz, 0.1), stepping);
+		}
 	}
 
 	vec3 stone = STONE_MEAN;
 	if (w_stone > 0.005) {
 		float calm = smoothstep(16.0, 46.0, cam_dist) * 0.72;
-		stone = paint_floor(xz, 0.46, dx, dy, calm);
+		stone = paint_floor(xz, 0.46, dx.xz, dy.xz, calm);
 		if (r < 26.2) {
-			stone = paint_courtyard(stone, xz, cam_dist, calm, dx, dy);
+			stone = paint_courtyard(stone, xz, cam_dist, calm, dx.xz, dy.xz);
 		}
 		stone = moss_in_joints(stone, smoothstep(0.56, 0.80, n_mid) * 0.45 * (1.0 - calm));
 	}
 	vec3 dirt = meadow;
 	if (w_dirt > 0.005) {
-		dirt = texture(dirt_albedo_tex, xz * 0.26).rgb * mix(0.94, 1.05, n_macro) * vec3(1.22, 1.10, 0.92);
+		dirt = textureGrad(dirt_albedo_tex, xz * 0.26, dx.xz * 0.26, dy.xz * 0.26).rgb * mix(0.94, 1.05, n_macro) * vec3(1.22, 1.10, 0.92);
 	}
 	vec3 cliff = meadow;
 	if (w_cliff > 0.005) {
 		vec3 w = max(abs(v_world_nrm) - vec3(0.2), vec3(0.001));
 		w /= w.x + w.y + w.z;
 		vec2 warp = (vec2(n_mid, n_macro) - 0.5) * 0.42;
-		cliff = mix(cliff_from_sides(warp, 1.0, vec2(0.0), w), cliff_from_sides(warp, 0.37, vec2(0.41, 0.19), w), 0.55);
+		cliff = cliff_from_sides(0.0728, warp, w, dx, dy);
+		cliff = mix(cliff, cliff_from_sides(0.0728 * 0.37, warp * 0.37 + vec2(0.41, 0.19), w, dx, dy), 0.55);
 		cliff *= mix(vec3(0.94, 0.93, 0.91), vec3(1.04, 1.02, 0.98), n_macro) * vec3(1.02, 0.96, 0.90);
 		cliff = mix(cliff, meadow * 0.90, smoothstep(0.32, 0.66, v_world_nrm.y + (n_mid - 0.5) * 0.28) * 0.58);
 	}
@@ -140,22 +149,22 @@ void fragment() {
 	// cast none, the crowns in the canopy mask paint one calm shape of shade.
 	float leaves = tree_shade(xz);
 	float close = 1.0 - smoothstep(9.0, 26.0, cam_dist);
-	float dots = 0.0;
 	float rim = 0.0;
-	if (leaves > 0.02 || r < 27.0) {
-		vec2 ray = sun_ray_xz(v_world_pos);
-		dots = sun_dots(ray) * mix(0.10, 1.0, close);
-		if (r < 27.0) {
-			// the shade of the trees around the courtyard reaches in from its rim
-			float big = paint_noise(ray * 0.17 + 3.0) * 0.62 + paint_noise(ray * 0.39 + 8.0) * 0.38;
-			float leaf = paint_noise(ray * 1.9) * 0.6 + paint_noise(ray * 4.4) * 0.4;
-			float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0);
-			rim = smoothstep(0.50, 0.57, big * 0.55 + reach * 0.50 + (leaf - 0.5) * mix(0.05, 0.26, close) - 0.06) * b.z;
-			rim *= 1.0 - smoothstep(9.0, 22.0, CAMERA_POSITION_WORLD.y - v_world_pos.y);
-		}
+	vec2 ray = sun_ray_xz(v_world_pos);
+	if (r < 27.0) {
+		// the shade of the trees around the courtyard reaches in from its rim
+		float big = paint_noise(ray * 0.17 + 3.0) * 0.62 + paint_noise(ray * 0.39 + 8.0) * 0.38;
+		float leaf = paint_noise(ray * 1.9) * 0.6 + paint_noise(ray * 4.4) * 0.4;
+		float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0);
+		rim = smoothstep(0.50, 0.57, big * 0.55 + reach * 0.50 + (leaf - 0.5) * mix(0.05, 0.26, close) - 0.06) * b.z;
+		rim *= 1.0 - smoothstep(9.0, 22.0, -from_cam.y);
+	}
+	float dots = 0.0;
+	if (max(leaves - 0.02, rim) > 0.01) {
+		dots = sun_dots(ray) * mix(0.10, 1.0, close) * max(smoothstep(0.02, 0.25, leaves), step(0.01, rim));
 	}
 	float far_shade = smoothstep(0.30, 0.55, leaves + (n_edge + 0.02) * 0.5) * smoothstep(TREE_SHADOWS_END_M - 20.0, TREE_SHADOWS_END_M, cam_dist) * step(27.0, r);
-	pic_light = vec3(dots * 0.85 * max(smoothstep(0.02, 0.25, leaves), step(0.01, rim)), 1.0 - b.z, max(max(rim, far_shade), clouds * mix(0.45, 0.86, b.x)));
+	pic_light = vec3(dots * 0.85, 1.0 - b.z, max(max(rim, far_shade), clouds * mix(0.45, 0.86, b.x)));
 
 	// broad brush strokes on the slopes of the meadow
 	float stroke = (paint_noise(vec2(xz.x * 0.28 + xz.y * 0.12, xz.y * 0.68 - xz.x * 0.09)) - 0.5) * 0.66

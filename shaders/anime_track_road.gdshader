@@ -8,7 +8,7 @@ render_mode depth_draw_opaque, ambient_light_disabled, specular_disabled;
 #include "res://shaders/painted_ground.gdshaderinc"
 
 uniform sampler2D dirt_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform float pom_depth_scale : hint_range(0.0, 0.04, 0.001) = 0.0; // stays 0, gate R3
+uniform vec3 road_tint = vec3(1.0);
 uniform bool is_bridge_cobble_deck = false;
 uniform bool is_segmented_curb = false;
 
@@ -25,7 +25,8 @@ vec3 paint_kerb(vec2 uv, vec2 xz) {
 	float block = uv.y * 4.65;
 	float joint = abs(fract(block) - 0.5) * 2.0;
 	float groove = smoothstep(0.88, 0.985, joint);
-	float edge = exp(-pow((uv.x - 0.24) / 0.08, 2.0)) * 0.385 + exp(-pow((uv.x - 0.76) / 0.08, 2.0)) * 0.315;
+	vec2 d = (vec2(uv.x) - vec2(0.24, 0.76)) / 0.08;
+	float edge = exp(-d.x * d.x) * 0.385 + exp(-d.y * d.y) * 0.315;
 	vec3 c = mix(vec3(0.66, 0.545, 0.375), vec3(0.82, 0.690, 0.490), paint_hash(vec2(floor(block), floor(uv.x * 2.0))));
 	c *= mix(0.93, 1.06, paint_noise(xz * vec2(1.9, 2.3)));
 	float stroke = dot(texture(painted_meadow, xz / 2.6).rgb, vec3(0.25, 0.65, 0.10)) / 0.265;
@@ -37,7 +38,10 @@ vec3 paint_kerb(vec2 uv, vec2 xz) {
 
 void fragment() {
 	vec2 xz = v_world_pos.xz;
-	float cam_dist = distance(v_world_pos, CAMERA_POSITION_WORLD);
+	vec3 dx = dFdx(v_world_pos);
+	vec3 dy = dFdy(v_world_pos);
+	vec3 from_cam = v_world_pos - CAMERA_POSITION_WORLD;
+	float cam_dist = length(from_cam);
 	ALBEDO = vec3(1.0);
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.0;
@@ -48,7 +52,7 @@ void fragment() {
 	} else {
 		float calm = smoothstep(16.0, 46.0, cam_dist) * 0.62;
 		vec2 m = vec2(UV.y * 4.1667, UV.x * 8.80); // metres along and across the road
-		vec3 stone = paint_floor(m, is_bridge_cobble_deck ? 0.44 : 0.36, dFdx(m), dFdy(m), calm) * vec3(1.03, 0.985, 0.92);
+		vec3 stone = paint_floor(m, is_bridge_cobble_deck ? 0.44 : 0.36, dFdx(m), dFdy(m), calm) * road_tint;
 		stone = moss_in_joints(stone, smoothstep(0.62, 0.86, paint_noise(xz * 0.05)) * 0.35 * (1.0 - calm));
 		vec3 dirt = texture(dirt_albedo_tex, vec2(UV.x * 2.20, UV.y * 0.86)).rgb;
 		vec2 rut = (vec2(UV.x) - vec2(0.31, 0.69)) / 0.11;
@@ -66,9 +70,8 @@ void fragment() {
 		pic_sun = mix(dirt, stone, stone_w);
 		pic_shade = mix(dirt * DIRT_SHADE, stone * STONE_SHADE, stone_w);
 		if (!has_kerb) {
-			vec2 cam = vec2(cam_dist, CAMERA_POSITION_WORLD.y - v_world_pos.y);
-			vec2 strokes = meadow_strokes(v_world_pos, vec3(0.0, 1.0, 0.0), cam, normalize(INV_VIEW_MATRIX[0].xz), dFdx(v_world_pos), dFdy(v_world_pos));
-			vec3 meadow = paint_meadow(v_world_pos, vec3(0.0, 1.0, 0.0), cam, strokes);
+			vec2 strokes = meadow_strokes(v_world_pos, vec3(0.0, 1.0, 0.0), from_cam, dx, dy);
+			vec3 meadow = paint_meadow(v_world_pos, vec3(0.0, 1.0, 0.0), cam_dist, strokes, dx.xz, dy.xz);
 			float ragged = (paint_noise(xz * 1.25) - 0.5) * 0.32 * (1.0 - inside);
 			float road_w = smoothstep(0.28, 0.76, inside + (dot(pic_sun, LUMA) - dot(meadow, LUMA)) * 0.32 + ragged);
 			pic_sun = mix(meadow, pic_sun, road_w);

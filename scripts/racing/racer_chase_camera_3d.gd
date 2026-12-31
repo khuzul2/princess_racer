@@ -106,6 +106,7 @@ func _setup_optical_bokeh_dof() -> void:
 	camera.attributes = _cam_attrs
 	_paint_strokes = PaintStrokes3D.new()
 	camera.add_child(_paint_strokes)
+	_paint_strokes.follow(_cam_attrs, float(gm.get("paint_strokes_strength")) if gm != null else 1.0)
 
 
 func _setup_screen_crease_quad() -> void:

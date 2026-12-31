@@ -6,8 +6,8 @@ extends Node3D
 ## patch of its tone; these patches lie in the tuft map, which the ground, the road and the grass read as well.
 
 const GRASS_COUNT: int = 24000
-const GRASS_FIELD_M: float = 30.0
-const GRASS_TO_M: float = 66.0
+const GRASS_FIELD_M: float = 20.0
+const GRASS_TO_M: float = 64.0 # here the last blades have sunk into the ground, see painted_grass.gdshader
 const CELL_M: float = 9.0
 const HALF_M: float = 205.0
 const FIELD_M: float = 55.0
@@ -78,7 +78,7 @@ func _plant_grass(loader: RoyalLoadingScreen) -> void:
 	var mat: ShaderMaterial = PaintedLook.make_ground("painted_grass.gdshader", {"blades": load(TrackKitBuilder.TEX_PH_FOLIAGE_ATLAS)})
 	for field: Vector2i in fields:
 		var node: MultiMeshInstance3D = PaintedLook.many(blades, fields[field], mat)
-		node.visibility_range_end = GRASS_TO_M
+		node.visibility_range_end = GRASS_TO_M + node.get_aabb().size.length() * 0.5 # measured from the middle of the field
 		holder.add_child(node)
 
 

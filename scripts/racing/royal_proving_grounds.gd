@@ -103,6 +103,7 @@ var _build_complete: bool = false
 
 func _ready() -> void:
 	RoyalInputBindings.ensure_registered()
+	TrackKitBuilder.clear_caches() # the main menu leaves its own stone and plants in them, which are not painted
 	if is_inside_tree() and get_world_3d() != null and get_world_3d().space.is_valid():
 		PhysicsServer3D.space_set_active(get_world_3d().space, true)
 	# Gate R12: Pre-warm Main Menu PackedScene asynchronously in background for < 60 ms Option E2 ESC return!
@@ -248,6 +249,7 @@ func _ready() -> void:
 
 	_begin_8azimuth_gpu_warmup()
 	_build_complete = true
+	sync_optical_settings_from_graphics_manager() # what the player changed while the track was being built
 	if loader != null:
 		loader.finish_scene_build()
 
@@ -872,10 +874,17 @@ func sync_optical_settings_from_graphics_manager() -> void:
 func _apply_painted_look() -> void:
 	if painted_landscape == null or world_env == null or key_light == null:
 		return
-	var gm: Node = get_node_or_null("/root/GraphicsManager")
-	var preset: int = int(gm.get("current_preset")) if gm != null else 2
-	painted_landscape.apply_settings(_distant_forest_mode, preset)
+	_apply_plant_settings()
 	painted_landscape.apply_mood(_active_lighting_id, world_env.environment, sky_material, gaussian_clouds, -key_light.global_transform.basis.z)
+
+
+func _apply_plant_settings() -> void:
+	if painted_landscape == null:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	painted_landscape.apply_settings(_distant_forest_mode, int(gm.get("cloth_lod_tier")) if gm != null else 2)
+	if _real_canopy_mask_img != null and _placed_tree_xz_radii.size() != painted_landscape.tree_crowns().size():
+		_bake_and_bind_real_canopy_mask() # the trees on the hills came or went, and with them their shade
 
 
 func _build_stylized_gaussian_clouds() -> void:
@@ -919,8 +928,7 @@ func is_gaussian_clouds_enabled() -> bool:
 func set_distant_forest_mode(mode: int, sync_gm: bool = true) -> void:
 	_distant_forest_mode = clampi(mode, 0, 2)
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
-	if painted_landscape != null:
-		painted_landscape.apply_settings(_distant_forest_mode, int(gm.get("current_preset")) if gm != null else 2)
+	_apply_plant_settings()
 	if sync_gm:
 		if gm != null and gm.has_method("set_distant_forest_mode") and int(gm.get("distant_forest_mode")) != _distant_forest_mode:
 			gm.call("set_distant_forest_mode", _distant_forest_mode)
@@ -2766,14 +2774,11 @@ func _spawn_floral_fountain_with_jet(pos_ws: Vector3, sc_f: float, with_collider
 
 
 static func _sample_alpine_ring_height(ang_rad: float, r_m: float, base_ground_y: float) -> float:
-	# Option B1 — Towering 360-deg Multi-Shoulder Snow-Dusted Alpine Cathedral Massifs across ALL 4 Quadrants (N/E/S/W)!
-	# Peaks rise cleanly to +145..205 m ABOVE the y = 65..82 m Shinkai clouds so EVERY direction frames majestic snowy peaks!
+	# The wooded hills in front of the painted mountains
 	var t_in: float = smoothstep(286.0, 342.0, r_m)
 	var p1_env: float = pow(sin(clampf((r_m - 305.0) / 415.0, 0.0, 1.0) * PI), 1.08)
-	var p2_env: float = pow(sin(clampf((r_m - 580.0) / 640.0, 0.0, 1.0) * PI), 1.02)
 
 	# 4-Quadrant Hero Cathedral Massifs (North twin flanking Royal Castle, East twin, South massif, West gorge cathedral!)
-	# All 4 cardinals soar proudly ABOVE the y = 65..82 m cloud deck so every horizon view reveals crisp snowy Alpine peaks!
 	var hero_massifs: float = 0.0
 	for m_spec: Array in [
 		[-PI * 0.50 - 0.28, 92.0, 0.26],  # North-West Cathedral Peak framing left of Royal Castle
@@ -2804,13 +2809,7 @@ static func _sample_alpine_ring_height(ang_rad: float, r_m: float, base_ground_y
 
 	var fg_peaks: float = (42.0 + hero_massifs + ridge_a + ridge_b + ridge_c + ridge_d + crag_d) * north_arch_col * west_canyon_notch * p1_env
 
-	var far_ridge_a: float = pow(1.0 - absf(sin(ang_rad * 5.0 - 1.15)), 1.28) * 64.0
-	var far_ridge_b: float = pow(1.0 - absf(cos(ang_rad * 9.0 + 0.65)), 1.36) * 48.0
-	var far_ridge_c: float = pow(1.0 - absf(sin(ang_rad * 16.0 - 0.30)), 1.32) * 26.0
-	var bg_peaks: float = (64.0 + hero_massifs * 0.55 + far_ridge_a + far_ridge_b + far_ridge_c) * p2_env
-
-	var skirt_floor: float = lerpf(base_ground_y - 0.35, 30.0, t_in)
-	return skirt_floor + maxf(fg_peaks, bg_peaks * 0.98) * t_in
+	return lerpf(base_ground_y - 0.35, 30.0, t_in) + fg_peaks * t_in
 
 
 func _build_alpine_cathedral_horizon_ring(loader: RoyalLoadingScreen = null) -> void:
@@ -3974,9 +3973,6 @@ func _build_v9_infinity_nikki_pastures(loader: RoyalLoadingScreen = null) -> voi
 	v9_root.name = "V9InfinityNikkiPastureDressing"
 	_kit_container.add_child(v9_root)
 
-	var rng_v9: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng_v9.seed = 20261227
-
 	# 1. Option P1-B: Florawish Garden Walk Wisteria Pergola, Tangent-Parallel Cream Balustrades, Hilltop Oak+Rose Copses & Classical Marble Colonnade Overlook!
 	if ResourceLoader.exists(TrackKitBuilder.KIT_FLORAL_PERGOLA_GLB):
 		var pg_x: float = -21.0
@@ -4230,7 +4226,7 @@ func _build_v9_infinity_nikki_pastures(loader: RoyalLoadingScreen = null) -> voi
 
 ## 256x256 map of the ground that lies below tree crowns
 func _bake_and_bind_real_canopy_mask() -> void:
-	_placed_tree_xz_radii = painted_landscape.tree_crowns
+	_placed_tree_xz_radii = painted_landscape.tree_crowns()
 
 	const MASK_RES: int = 256
 	const HALF_SPAN_M: float = 220.0

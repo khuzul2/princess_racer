@@ -380,7 +380,7 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 		_road_mesh_inst.name = "SplineRoadMesh"
 		add_child(_road_mesh_inst)
 	_road_mesh_inst.mesh = st_road.commit()
-	_road_mesh_inst.material_override = PaintedLook.make_ground("anime_track_road.gdshader", {"pom_depth_scale": 0.0})
+	_road_mesh_inst.material_override = PaintedLook.make_ground("anime_track_road.gdshader")
 	_road_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	if _curb_mesh_inst == null:

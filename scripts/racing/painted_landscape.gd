@@ -11,7 +11,9 @@ const ROAD_CELL_M: float = 2.0
 const BUSH_CELL_M: float = 3.0
 const PROP_CELL_M: float = 8.0
 const SOLID_WITHIN_M: float = 258.0 # nobody flies farther out, see WorldBoundaryWindGuard3D
-const REACH: Array[float] = [0.65, 0.82, 1.0, 1.3, 1.0] # how far plants keep their full models, by quality preset
+const CROWN_CLEAR_M: float = 3.0 # riders on the ground pass below every crown
+const REACH: Array[float] = [0.65, 0.82, 1.0, 1.3] # how far plants keep their full models, by GraphicsManager.ClothLodTier
+const DAY_AIR: Vector3 = Vector3(0.319, 0.571, 0.888) # air in front of the mountains by day, a linear colour of the picture
 
 const OLD_OAK_TALL_M: float = 7.758
 const OLD_SAKURA_TALL_M: float = 10.519
@@ -37,7 +39,6 @@ const OAK_BECOMES: PackedStringArray = [
 	"tree_linden", "tree_apple", "tree_birch", "tree_linden", "tree_poplar", "tree_linden", "tree_apple", "tree_birch",
 ]
 
-var tree_crowns: Array[Vector3] = [] # x, z and radius of all crowns in the valley
 var grounds: RoyalProvingGrounds = null
 
 var _valley: PaintedFlora = PaintedFlora.new(41)
@@ -45,7 +46,10 @@ var _hills: PaintedFlora = PaintedFlora.new(43) # trees on the outer hills, whic
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _tree_spots: Array[Node3D] = []
 var _hedge_spots: Array[Node3D] = []
+var _valley_crowns: Array[Vector3] = [] # x, z and radius
+var _hill_crowns: Array[Vector3] = []
 var _forest_body: StaticBody3D = StaticBody3D.new()
+var _hill_body: StaticBody3D = StaticBody3D.new()
 var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
 var _crown_shape: SphereShape3D = SphereShape3D.new()
 
@@ -67,9 +71,10 @@ func _init(owner_of_track: RoyalProvingGrounds) -> void:
 	_trunk_shape.height = 1.0
 	_crown_shape.radius = 1.0
 	_forest_body.name = "ForestJoltCompoundBody"
+	_hill_body.name = "HillJoltCompoundBody"
 	_valley.name = "ValleyPlants"
 	_hills.name = "HillPlants"
-	for part: Node3D in [_valley, _hills, _forest_body]:
+	for part: Node3D in [_valley, _hills]:
 		add_child(part)
 
 
@@ -174,6 +179,8 @@ func plant_forest(oaks: Array[Transform3D], sakuras: Array[Transform3D], shrubs:
 
 ## Call it when all houses, walls and other props stand.
 func plant(loader: RoyalLoadingScreen = null) -> void:
+	for body: StaticBody3D in [_forest_body, _hill_body]:
+		add_child(body) # only now: inside the world every new shape would sort all of them again
 	_find_props()
 	_plant_single_trees()
 	_plant_hedges()
@@ -223,7 +230,7 @@ func _plant_single_trees() -> void:
 			size = clampf(tall * 1.35 / TREE_TALL_M[kind], 0.8, 1.7)
 		var foot: Vector3 = Vector3(x, height_at(x, z) - 0.05, z)
 		_valley.add(kind, foot, size)
-		_note_crown(kind, foot, size)
+		_note_crown(_valley_crowns, kind, foot, size)
 		_note_bush(x, z, 0.6 * size)
 		var body: StaticBody3D = spot.get_parent() as StaticBody3D
 		if body != null: # a tree of add_countryside_tree brings a body with the shapes of the old model
@@ -269,12 +276,13 @@ func _plant_forest_tree(was: Transform3D, is_sakura: bool, on_hills: bool) -> vo
 	elif kind == "tree_poplar" or kind == "tree_sakura":
 		size *= 0.92
 	var foot: Vector3 = p - Vector3(0.0, 0.12, 0.0)
-	(_hills if on_hills else _valley).add(kind, foot, size, 0.5, _rng.randf_range(0.92, 1.12))
-	_note_crown(kind, foot, size)
+	var squash: float = _rng.randf_range(0.92, 1.12)
+	(_hills if on_hills else _valley).add(kind, foot, size, 0.5, squash)
+	_note_crown(_hill_crowns if on_hills else _valley_crowns, kind, foot, size)
 	if not on_hills:
 		_note_bush(p.x, p.z, 0.6 * size)
-		if Vector2(p.x, p.z).length() <= SOLID_WITHIN_M:
-			_make_solid(_forest_body, kind, foot, size)
+	if Vector2(p.x, p.z).length() <= SOLID_WITHIN_M:
+		_make_solid(_hill_body if on_hills else _forest_body, kind, foot, size, squash)
 
 
 ## A group of bushes. Which ones depends on the place, so roses, hydrangeas and green bushes each have their corners.
@@ -475,26 +483,38 @@ func _in_bush(x: float, z: float, part: float, own: float) -> bool:
 	return false
 
 
-func _note_crown(kind: String, foot: Vector3, size: float) -> void:
+func _note_crown(crowns: Array[Vector3], kind: String, foot: Vector3, size: float) -> void:
 	if absf(foot.x) < VALLEY_HALF_M + 9.0 and absf(foot.z) < VALLEY_HALF_M + 9.0:
 		var radius: float = clampf(float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.15, 2.2, 8.6)
-		tree_crowns.append(Vector3(foot.x, foot.z, radius))
+		crowns.append(Vector3(foot.x, foot.z, radius))
 
 
-## Trunk and crown for collisions. Riders on the ground pass below the crown.
-func _make_solid(body: StaticBody3D, kind: String, foot: Vector3, size: float) -> void:
+## x, z and radius of all crowns that stand in the valley now.
+func tree_crowns() -> Array[Vector3]:
+	return _valley_crowns + _hill_crowns if _hills.visible else _valley_crowns
+
+
+## Trunk and crown for collisions. The crown is a ball, or a flatter drum where a ball would hang too low. squash: height
+## compared with the width.
+func _make_solid(body: StaticBody3D, kind: String, foot: Vector3, size: float, squash: float = 1.0) -> void:
 	var crown: Array = PaintedFlora.KINDS[kind]["crown"]
-	var middle: float = float(crown[0]) * size
-	var trunk: CollisionShape3D = CollisionShape3D.new()
-	trunk.shape = _trunk_shape
-	trunk.transform = Transform3D(Basis.from_scale(Vector3(size, middle, size)), foot + Vector3(0.0, middle * 0.5, 0.0))
-	body.add_child(trunk)
-	var radius: float = minf(float(crown[1]) * size, middle - 3.0)
-	if radius > 0.5:
-		var ball: CollisionShape3D = CollisionShape3D.new()
-		ball.shape = _crown_shape
-		ball.transform = Transform3D(Basis.from_scale(Vector3.ONE * radius), foot + Vector3(0.0, middle, 0.0))
-		body.add_child(ball)
+	var middle: float = float(crown[0]) * size * squash
+	var radius: float = float(crown[1]) * size
+	_add_solid(body, _trunk_shape, foot + Vector3(0.0, middle * 0.5, 0.0), Vector3(size, middle, size))
+	var ball: float = minf(radius, middle - CROWN_CLEAR_M)
+	var drum: float = middle + radius * 0.9 - CROWN_CLEAR_M
+	if ball > radius * 0.8:
+		_add_solid(body, _crown_shape, foot + Vector3(0.0, middle, 0.0), Vector3.ONE * ball)
+	elif drum > 0.8:
+		var wide: float = radius * 1.7
+		_add_solid(body, _trunk_shape, foot + Vector3(0.0, CROWN_CLEAR_M + drum * 0.5, 0.0), Vector3(wide, drum, wide))
+
+
+func _add_solid(body: StaticBody3D, shape: Shape3D, middle: Vector3, stretch: Vector3) -> void:
+	var node: CollisionShape3D = CollisionShape3D.new()
+	node.shape = shape
+	node.transform = Transform3D(Basis.from_scale(stretch), middle)
+	body.add_child(node)
 
 
 # --- mountains
@@ -541,18 +561,22 @@ func apply_mood(mood: String, env: Environment, sky: ShaderMaterial, clouds: Sty
 	env.fog_sky_affect = lerpf(env.fog_sky_affect, 0.0, by_day)
 	env.fog_density *= lerpf(1.0, 0.76, by_day)
 	env.fog_light_color = env.fog_light_color.lerp(Color(0.70, 0.86, 1.0), by_day)
+	var tints: Array = MOOD_TINTS.get(mood, MOOD_TINTS["meadowbrook_pavilion"])
 	if clouds != null and clouds._cloud_mat != null:
 		clouds._cloud_mat.set_shader_parameter("painted", by_day)
+		clouds._cloud_mat.set_shader_parameter("mood_sun", tints[0])
 	PaintedLook.share(&"sun_dir_ws", sun_dir)
-	var tints: Array = MOOD_TINTS.get(mood, MOOD_TINTS["meadowbrook_pavilion"])
 	PaintedLook.share(&"mood_sun", tints[0])
 	PaintedLook.share(&"mood_shade", tints[1])
+	var horizon: Color = (sky.get_shader_parameter("sky_horizon") as Color).srgb_to_linear()
+	PaintedLook.share(&"air_color", Vector3(horizon.r, horizon.g, horizon.b).lerp(DAY_AIR * (tints[0] as Vector3), by_day))
 
 
-## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. preset: 0 low to 3 ultra, 4 own settings
-func apply_settings(mode: int, preset: int) -> void:
+## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. detail: 0 low to 3 ultra
+func apply_settings(mode: int, detail: int) -> void:
 	_hills.visible = mode != 1
-	var reach: float = REACH[clampi(preset, 0, 4)]
+	_hill_body.collision_layer = 1 if _hills.visible else 0
+	var reach: float = REACH[clampi(detail, 0, 3)]
 	var trees_m: float = 170.0 if mode == 0 else 58.0
 	_valley.set_reach(reach, trees_m)
 	_hills.set_reach(reach, trees_m)

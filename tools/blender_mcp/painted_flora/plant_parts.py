@@ -15,6 +15,7 @@ from plant_mesh import CUT_OUT, SOLID, WOOD, Mesh, cell_uv, grid_faces, unit
 rng = np.random.default_rng(0)
 UP = np.array([0.0, 0.0, 1.0])
 TURN = 2 * math.pi
+BARK_WIDE, BARK_LONG = 0.9, 1.7  # metres that flora_bark.png covers around and along a bough
 
 
 def seed(number):
@@ -260,6 +261,53 @@ def skin(points, radii, edges, smooth, budget):
     return p, n, np.array([t.vertices[:] for t in result.loop_triangles])
 
 
+def bough_line(points, radii, steps=14):
+    """A bough as a smooth line: places, direction, a side that never twists, length, radius."""
+    q = np.array(points, float)
+    ends = np.concatenate([[2 * q[0] - q[1]], q, [2 * q[-1] - q[-2]]])
+    a, b, c, d = (ends[i : len(q) - 1 + i, None] for i in range(4))
+    t = (np.arange(steps) / steps)[None, :, None]
+    line = 2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t**2 + (3 * (b - c) + d - a) * t**3
+    line = np.concatenate([line.reshape(-1, 3) / 2, q[-1:]])
+    way = unit(np.gradient(line, axis=0))
+    side = np.zeros_like(line)
+    side[0] = unit(np.cross([0, 1, 0.0] if abs(way[0, 1]) < 0.9 else [1, 0, 0.0], way[0]))
+    for i in range(1, len(line)):
+        side[i] = unit(side[i - 1] - way[i] * (side[i - 1] @ way[i]))
+    length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    thick = np.interp(np.arange(len(line)) / steps, np.arange(len(q)), radii)
+    return line, way, side, length, thick
+
+
+def bark_uv(p, f, paths):
+    """Bark runs along each bough and once or more around it.
+
+    A face takes its bough as a whole, the one that it lies closest to in terms
+    of thickness. The bark of two boughs meets in a seam at the fork and never
+    blends from one direction into the other.
+    """
+    lines = [bough_line(*path) for path in paths]
+    middle = p[f].mean(1)
+    far = [np.linalg.norm(middle[:, None] - x[0], axis=2) / np.maximum(x[4], 0.02) for x in lines]
+    chosen = np.stack([d.min(1) for d in far]).argmin(0)
+    uv = np.zeros((*f.shape, 2))
+    for i, (line, way, side, length, thick) in enumerate(lines):
+        mine = chosen == i
+        x = p[f[mine]].reshape(-1, 3)
+        if not len(x):
+            continue
+        k = np.linalg.norm(x[:, None] - line, axis=2).argmin(1)
+        r = x - line[k]
+        angle = np.arctan2((r * np.cross(way[k], side[k])).sum(1), (r * side[k]).sum(1)) / TURN
+        angle = angle.reshape(-1, 3)
+        angle = angle - np.round(angle - angle[:, :1])
+        times = max(1, round(TURN * float(np.median(thick)) / BARK_WIDE))
+        uv[mine, :, 0] = angle * times + i * 0.37
+        along = length[k] + (r * way[k]).sum(1)
+        uv[mine, :, 1] = along.reshape(-1, 3) / BARK_LONG + i * 0.61
+    return uv.reshape(-1, 2)
+
+
 def wood(paths, smooth=1, budget=2600):
     """paths: (points, radii) each; a path that starts on another one joins it."""
     points, edges, radii = [], [], []
@@ -281,29 +329,9 @@ def wood(paths, smooth=1, budget=2600):
                 edges.append((last, i))
             last = i
     p, n, f = skin(points, radii, edges, smooth, budget)
-    # bark: the nearest piece of the skeleton gives the angle and the length
-    root = np.array(points[0])
-    start = np.array([points[a] for a, _ in edges])
-    along = np.array([points[b] for _, b in edges]) - start
-    t = ((p[:, None] - start[None]) * along[None]).sum(-1) / (along * along).sum(1)
-    near = start[None] + np.clip(t, 0, 1)[..., None] * along[None]
-    k = np.linalg.norm(p[:, None] - near, axis=-1).argmin(1)
-    axis = unit(along[k])
-    q = near[np.arange(len(p)), k]
-    side = np.where(np.abs(axis[:, 1:2]) < 0.9, [[0, 1, 0.0]], [[1, 0, 0.0]])
-    t1 = unit(np.cross(side, axis))
-    t2 = np.cross(axis, t1)
-    r = p - q
-    angle = np.arctan2((r * t2).sum(1), (r * t1).sum(1)) / TURN
-    radius = np.linalg.norm(r, axis=1)
-    away = np.linalg.norm(q[:, :2] - root[:2], axis=1) * 0.45
-    length = p[:, 2] * 0.55 + np.where(p[:, 2] < root[2] + 0.25, -away, away)
-    a = angle[f]
-    a = a - np.round(a - a[:, :1])
-    u = a * np.maximum(1, np.round(radius[f].mean(1, keepdims=True) * TURN / 0.9))
+    uv = bark_uv(p, f, paths)
     height = np.clip(p[f][..., 2] / max(1e-6, p[:, 2].max()), 0, 1).ravel()
     color = np.stack([np.ones(f.size), np.full(f.size, 0.5), height**2 * 0.5], -1)
-    uv = np.stack([u, length[f]], -1).reshape(-1, 2)
     m = Mesh()
     faces = np.arange(f.size).reshape(-1, 3)
     m.add(p[f].reshape(-1, 3), n[f].reshape(-1, 3), uv, faces, color, (WOOD, 0.5))

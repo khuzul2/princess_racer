@@ -5,7 +5,6 @@ render_mode cull_disabled, ambient_light_disabled, specular_disabled, alpha_to_c
 #include "res://shaders/painted_look.gdshaderinc"
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform vec4 part = vec4(0.5, 0.5, 0.5, 0.5); // place and size of the picture in the atlas
 
 const float CUT = 0.38;
 
@@ -16,10 +15,10 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 uv = part.xy + UV * part.zw;
+	vec2 uv = 0.5 + UV * 0.5; // its quarter of the atlas
 	vec4 s = texture(atlas, uv);
 	vec2 px = uv * vec2(textureSize(atlas, 0));
-	float mip = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
+	float mip = 0.5 * log2(max(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))), 1.0));
 	ALPHA = clamp(s.a * (1.0 + 0.22 * mip), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = CUT;
 	ALPHA_ANTIALIASING_EDGE = CUT;

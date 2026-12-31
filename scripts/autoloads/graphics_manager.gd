@@ -1119,7 +1119,9 @@ func load_settings(path: String = SETTINGS_CFG_PATH, apply_os_window: bool = tru
 	dof_blur_strength = clampf(float(cfg.get_value("optics", "dof_blur_strength", 1.00)), 0.0, 2.0)
 	dof_focus_distance_m = clampf(float(cfg.get_value("optics", "dof_focus_distance_m", 24.0)), 12.0, 160.0)
 	dof_transition_span_m = clampf(float(cfg.get_value("optics", "dof_transition_span_m", 165.0)), 80.0, 320.0)
-	paint_strokes_strength = clampf(float(cfg.get_value("optics", "paint_strokes_strength", 1.00)), 0.0, 2.0)
+	# files from before the paint strokes: as strong as their profile has them, and none where the blur is off
+	var strokes: float = [0.60, 1.00, 1.30, 1.00][optical_profile] if dof_blur_strength > 0.01 else 0.0
+	paint_strokes_strength = clampf(float(cfg.get_value("optics", "paint_strokes_strength", strokes)), 0.0, 2.0)
 
 	volumetric_clouds_enabled = bool(cfg.get_value("world_rendering", "volumetric_clouds_enabled", true))
 	distant_forest_mode = clampi(int(cfg.get_value("world_rendering", "distant_forest_mode", int(DistantForestMode.VALLEY_AND_HILLS))), 0, 2) as DistantForestMode

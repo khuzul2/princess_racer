@@ -8,6 +8,7 @@ const TEXTURES: String = "res://assets/tracks/textures/"
 const FLORA: String = "res://assets/tracks/flora/"
 const VINE_ATLAS: String = TEXTURES + "tex_canopy_foliage_atlas_rgba.png"
 const CLIFF: String = TEXTURES + "tex_chalk_limestone_cliff_albedo.png"
+const ROAD_TINT: Vector3 = Vector3(1.03, 0.985, 0.92) # roads and bridge decks are a little warmer than the courtyard
 const BRIDGE_TINT: Color = Color(0.970, 0.941, 0.916) # brings the walls of the bridge to the colour of its painted floor
 const FLOATS: int = 16 # one copy of a mesh in many(): twelve for its place, row by row, and four for its own look
 
@@ -35,6 +36,7 @@ static func make_ground(shader_file: String, values: Dictionary = {}) -> ShaderM
 	mat.set_shader_parameter("painted_meadow", load(TEXTURES + "tex_painted_meadow.jpg"))
 	mat.set_shader_parameter("meadow_brush", load(FLORA + "meadow_brush.png"))
 	mat.set_shader_parameter("dirt_albedo_tex", load(TEXTURES + "tex_golden_dirt_track_albedo.png"))
+	mat.set_shader_parameter("road_tint", ROAD_TINT)
 	return mat
 
 

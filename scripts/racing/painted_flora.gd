@@ -51,7 +51,6 @@ class Layer:
 	var nodes: Array[MultiMeshInstance3D] = []
 
 
-var count: int = 0
 var _layers: Dictionary[String, Array] = {} # kind -> its layers
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -87,7 +86,6 @@ func add(kind: String, place: Vector3, size: float, petal: float = 0.5, squash: 
 		layer.fields[field].append_array(row)
 		if share < 1.0:
 			break
-	count += 1
 
 
 ## Makes the MultiMeshes of all collected plants.
@@ -120,6 +118,8 @@ func set_reach(reach: float, trees_m: float = 58.0) -> void:
 	for kind: String in _layers:
 		var is_tree: bool = String(KINDS[kind]["sort"]) == "tree"
 		for layer: Layer in _layers[kind]:
+			if layer.material == null: # not built yet
+				continue
 			var from_m: float = (trees_m * reach) if is_tree and layer.from_m > 0.0 else layer.from_m * reach
 			var to_m: float = (trees_m * reach) if is_tree and layer.to_m > 0.0 else layer.to_m * reach
 			if from_m > 0.0:

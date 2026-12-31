@@ -7,6 +7,7 @@ extends MeshInstance3D
 const DAB_PX: float = 8.0 # radius of the largest dabs in a picture that is 900 pixels high
 
 var _mat: ShaderMaterial = ShaderMaterial.new()
+var _set: Vector3 = Vector3.ZERO # what the shader has now: dab, blur_from, blur_over
 
 
 func _init() -> void:
@@ -25,7 +26,9 @@ func _init() -> void:
 ## The dabs grow over the same distance as the blur of the lens. strength: 0 off, 1 normal
 func follow(lens: CameraAttributesPractical, strength: float) -> void:
 	visible = strength > 0.01
-	if visible:
-		_mat.set_shader_parameter("dab", DAB_PX * strength)
-		_mat.set_shader_parameter("blur_from", lens.dof_blur_far_distance)
-		_mat.set_shader_parameter("blur_over", lens.dof_blur_far_transition)
+	var now: Vector3 = Vector3(DAB_PX * strength, lens.dof_blur_far_distance, lens.dof_blur_far_transition)
+	if visible and not now.is_equal_approx(_set):
+		_set = now
+		_mat.set_shader_parameter("dab", now.x)
+		_mat.set_shader_parameter("blur_from", now.y)
+		_mat.set_shader_parameter("blur_over", now.z)
