@@ -656,16 +656,16 @@ func _gate_saddle_timing() -> void:
 	var needed: Dictionary = {}
 	var own_pace: Vector2 = Vector2.ONE
 	var fast: Vector2 = Vector2(2.0, 2.3)
-	# Case, weapon, speed at the click, place of the target then (to her right, ahead of her), whether the blow hits, and
-	# the least and the highest pace that it may reach
+	# Case, weapon, speed at the click, place of the target then (to her right, ahead of her saddle), whether the blow hits,
+	# and the least and the highest pace that it may reach
 	for row: Array in [
-		["alone", &"wooden_sword", 12.0, Vector2.INF, false, own_pace], ["behind her", &"wooden_sword", 12.0, Vector2(1.55, -12.0), false, own_pace],
-		["behind her, out of a walk", &"wooden_sword", 3.0, Vector2(1.55, -4.0), false, own_pace],
-		["stays ahead", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace], ["stays ahead, second cut", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace],
-		["gets away", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace], ["level with her", &"wooden_sword", 15.0, Vector2(1.55, 0.5), true, fast],
-		["level with her, thrust", &"wooden_lance", 15.0, Vector2(1.20, 0.5), false, own_pace],
-		["one too close and one ahead, thrust", &"wooden_lance", 15.0, Vector2(1.20, 1.7), true, Vector2(1.0, 1.8)],
-		["close ahead at a trot, thrust", &"wooden_lance", 5.0, Vector2(1.20, 1.2), true, fast],
+		["alone", &"wooden_sword", 12.0, Vector2.INF, false, own_pace], ["behind her", &"wooden_sword", 12.0, Vector2(1.55, -12.5), false, own_pace],
+		["behind her, out of a walk", &"wooden_sword", 3.0, Vector2(1.55, -4.5), false, own_pace],
+		["stays ahead", &"wooden_sword", 12.0, Vector2(1.55, 6.5), false, own_pace], ["stays ahead, second cut", &"wooden_sword", 12.0, Vector2(1.55, 6.5), false, own_pace],
+		["gets away", &"wooden_sword", 12.0, Vector2(1.55, 6.5), false, own_pace], ["level with her", &"wooden_sword", 15.0, Vector2(1.55, 0.0), true, fast],
+		["level with her, thrust", &"wooden_lance", 15.0, Vector2(1.20, 0.0), false, own_pace],
+		["one too close and one ahead, thrust", &"wooden_lance", 15.0, Vector2(1.20, 1.2), true, Vector2(1.0, 1.8)],
+		["close ahead at a trot, thrust", &"wooden_lance", 5.0, Vector2(1.20, 0.7), true, fast],
 	]:
 		var case: String = row[0]
 		var at: Vector2 = row[3]
@@ -687,17 +687,18 @@ func _gate_saddle_timing() -> void:
 		var pace: float = 1.0
 		var kept: bool = true
 		while _hit_frames == 0 and frames < 120:
+			var saddle: Vector3 = racer.global_position + ahead * (_cc.get_active_princess().global_position - racer.global_position).dot(ahead)
 			if case.begins_with("stays ahead") or (case == "gets away" and frames < 14):
-				at.y = 1.1 + racer.velocity.length() * 0.50
-				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
+				at.y = 0.55 + racer.velocity.length() * 0.50
+				_dummy.global_position = saddle + side * at.x + ahead * at.y
 			elif case == "gets away":
 				_dummy.global_position = far_away
 			elif frames == 0 and at != Vector2.INF:
-				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
+				_dummy.global_position = saddle + side * at.x + ahead * at.y
 			if frames == 0:
 				_cc._locked_target = null if at == Vector2.INF or has_second else _dummy
 				second.visible = has_second
-				second.global_position = racer.global_position + side * at.x + ahead * (3.3 + racer.velocity.length() * 0.50)
+				second.global_position = saddle + side * at.x + ahead * (2.8 + racer.velocity.length() * 0.50)
 				Input.action_press(PRIMARY)
 			elif frames == 3:
 				Input.action_release(PRIMARY)

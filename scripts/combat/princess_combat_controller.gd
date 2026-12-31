@@ -71,20 +71,20 @@ const QUICK_RUN_UP_SHARE: float = 0.35
 ## The couched lance hits when its point is this near to the target. A gallop covers twice as much in one frame.
 const JOUST_LEAD_M: float = 0.15
 const MELEE_RELEASE_GLOW_FADE_SEC: float = 0.15
-## On a mount: how far ahead of its middle each blow lands, and from which speed on the blow waits until she is there.
+## On a mount: how far ahead of her saddle each blow lands, and from which speed on the blow waits until she is there.
 const MOUNTED_BLOW_AHEAD_M: Dictionary = {
-	&"anim_mount_sword_sweep_R": 1.1,
-	&"anim_mount_sword_sweep_L": 1.2,
-	&"anim_sky_mount_sword_strike_R": 1.75,
-	&"anim_sky_mount_sword_strike_L": 1.8,
-	&"anim_mount_lance_jab": 3.3,
+	&"anim_mount_sword_sweep_R": 0.55,
+	&"anim_mount_sword_sweep_L": 0.65,
+	&"anim_sky_mount_sword_strike_R": 1.33,
+	&"anim_sky_mount_sword_strike_L": 1.38,
+	&"anim_mount_lance_jab": 2.75,
 }
 const RIDE_BY_MIN_MPS: float = 4.0
 const RIDE_BY_LONGEST_SEC: float = 0.75
-## Where a target has to be at least when the blow lands, counted ahead from the middle of the mount. A cut goes to the
-## side, so it still reaches a little behind her.
-const MOUNTED_THRUST_LEAST_AHEAD_M: float = 0.0
-const MOUNTED_CUT_LEAST_AHEAD_M: float = -2.0
+## Where a target has to be at least when the blow lands, counted ahead from her saddle. A cut goes to the side, so it
+## still reaches a little behind her.
+const MOUNTED_THRUST_LEAST_AHEAD_M: float = -0.5
+const MOUNTED_CUT_LEAST_AHEAD_M: float = -2.5
 
 signal weapon_changed(weapon_id: StringName, display_name: String)
 signal bow_aim_mode_changed(is_aiming: bool, draw_ratio: float)
@@ -863,8 +863,14 @@ func _get_way_to_target(target: Node3D, sec: float) -> Vector3:
 	return way + walked + ahead * maxf(0.0, minf(way.length(), CLOSEST_MEETING_M) - (way + walked).dot(ahead))
 
 
-## Seconds until the mount has carried her so far that a target is beside a weapon that strikes `ahead_m` in front of the
-## middle of the mount. Without end if she is too slow, or if the target stays out of reach.
+## How far ahead of the mount's middle she sits. From one mount to the next that differs by up to 0.7 m.
+func _get_saddle_ahead_m() -> float:
+	var her: PrincessCharacter = get_active_princess()
+	return (her.global_position - get_carrier_world_position()).dot(get_carrier_forward_world()) if her != null else 0.0
+
+
+## Seconds until the mount has carried her so far that a target is beside a weapon that strikes `ahead_m` in front of her
+## saddle. Without end if she is too slow, or if the target stays out of reach.
 func _get_sec_to_pass(target: Node3D, ahead_m: float) -> float:
 	var fwd: Vector3 = get_carrier_forward_world()
 	# In a dive or a climb the mount flies steeper than it faces.
@@ -874,7 +880,7 @@ func _get_sec_to_pass(target: Node3D, ahead_m: float) -> float:
 	if closing.dot(fwd) < RIDE_BY_MIN_MPS:
 		return INF
 	var way: Vector3 = _get_target_aim_point(target) - get_carrier_world_position()
-	var sec: float = (way.dot(fwd) - ahead_m) / closing.dot(fwd)
+	var sec: float = (way.dot(fwd) - _get_saddle_ahead_m() - ahead_m) / closing.dot(fwd)
 	var then: Vector3 = way - closing * sec
 	return sec if (then - fwd * then.dot(fwd)).length() < get_melee_reach_m(false, false, false, 0) else INF
 
@@ -886,7 +892,7 @@ func _get_mounted_target() -> Node3D:
 	var next: Node3D = null
 	var soonest_sec: float = RIDE_BY_LONGEST_SEC
 	for cand: Node3D in _gather_combat_targets():
-		var sec: float = _get_sec_to_pass(cand, 1.0)
+		var sec: float = _get_sec_to_pass(cand, 0.5)
 		if sec > -0.04 and sec < soonest_sec and not _is_mounted_blow_too_late(cand):
 			soonest_sec = sec
 			next = cand
@@ -907,7 +913,7 @@ func _time_ride_by_blow(ac: PrincessAnimationController) -> void:
 		return
 	var sec: float = INF
 	if _ride_by_target != null and is_instance_valid(_ride_by_target) and _ride_by_target.is_inside_tree() and not _is_mounted_blow_too_late(_ride_by_target):
-		sec = _get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 1.0)))
+		sec = _get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 0.5)))
 	ac.meet_mounted_target_in(sec)
 
 
