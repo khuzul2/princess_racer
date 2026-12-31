@@ -63,6 +63,12 @@ const TURN_LEGS_IN_AIR: float = 0.70
 ## The circle of the sword leans, high in front of her and low behind her, so that the camera looks into it.
 const WHIRL_LEAN: float = 0.20
 
+## The long lance rises at the end of its circle. On the way back to the carry pose it goes over the target and sinks late.
+const WHEEL_RISES_AFTER: float = 0.70
+const WHEEL_RISE_RAD: float = 0.62
+const WHEEL_RETURN_SEC: float = 0.42
+const WHEEL_RETURN_LIFT_RAD: float = 0.42
+
 const RETURN_SEC: float = 0.22
 const FADE_SEC: float = 0.16
 const DROP_SEC: float = 0.08
@@ -101,6 +107,7 @@ var _clip: StringName = &""
 var _fraction: float = 0.0
 var _time: Timeline = Timeline.new()
 var _leave_age: float = 0.0
+var _is_lance_up: bool = false
 
 # Palm and direction of the lance in the space of the skeleton
 var _palm: Vector3 = Vector3.ZERO
@@ -154,6 +161,7 @@ func set_attack(clip: StringName, fraction: float, contact: float, delta: float,
 		_from_palm = _palm if _weight > 0.001 else Vector3.INF
 		_from_axis = _axis
 		_leave_age = 0.0
+		_is_lance_up = ends and _clip == WHEEL_CLIP and _fraction > TURN_END - 0.10
 	_is_attacking = not clip.is_empty()
 	_is_dropped = is_dropped
 	_clip = clip
@@ -165,8 +173,12 @@ func set_attack(clip: StringName, fraction: float, contact: float, delta: float,
 		_leave_age += delta
 		if _is_dropped:
 			_weight = move_toward(_weight, 0.0, delta / DROP_SEC)
-		elif _leave_age > RETURN_SEC:
+		elif _leave_age > _get_return_sec():
 			_weight = move_toward(_weight, 0.0, delta / FADE_SEC)
+
+
+func _get_return_sec() -> float:
+	return WHEEL_RETURN_SEC if _is_lance_up else RETURN_SEC
 
 
 func _step_timeline(f: float, contact: float, wound_at: float) -> void:
@@ -261,9 +273,11 @@ func apply(skel: Skeleton3D, weapon_xf: Transform3D, palm_in_hand: Vector3, aim:
 		_from_axis = (now.basis * axis_in_hand).normalized()
 	var elbow: Vector3 = Vector3.ZERO
 	if not _is_attacking:
-		var u: float = smoothstep(0.0, RETURN_SEC, _leave_age)
+		var u: float = smoothstep(0.0, _get_return_sec(), _leave_age)
 		_palm = _from_palm.lerp(_carry_palm, u)
 		_axis = _turn_towards(_from_axis, _carry_axis, u)
+		if _is_lance_up:
+			_axis = Basis(_axis.cross(Vector3.UP).normalized(), WHEEL_RETURN_LIFT_RAD * sin(PI * pow(u, 1.6))) * _axis
 	elif is_sweep(_clip):
 		elbow = _pose_sweep(skel, aim)
 	else:
@@ -328,6 +342,8 @@ func _pose_sweep(skel: Skeleton3D, aim: Vector3) -> Vector3:
 		rise = WHIRL_LEAN * cos(_time.turn)
 		height = 0.20 + reach * rise
 		lead += 0.40 * (1.0 - _time.drive)
+	elif is_turn:
+		rise += WHEEL_RISE_RAD * smoothstep(WHEEL_RISES_AFTER, 1.0, past / (TURN_TO_RAD - SWEEP_CONTACT_RAD))
 	var at: Vector3 = Vector3(hips.x, 0.0, hips.z) + Basis(Vector3.UP, yaw + lead) * Vector3(0.0, hips.y + height, -reach)
 	var points: Vector3 = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, rise) * Vector3.FORWARD
 	_palm = at if _time.drive > 0.0 else _from_palm.lerp(at, _time.wind)
