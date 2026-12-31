@@ -83,10 +83,12 @@ def build(c, chains, mount_id):
     def outward(p):
         return unit((p[0], p[1] - axis, 0.0))
 
-    def place(a, s, lift):
+    def put(a, s, lift, t, ring):
+        """Adds a corner that moves with the skin below it: the chin hangs so close that the fur would follow the head."""
         way = np.array([math.sin(math.radians(a)), math.cos(math.radians(a)), 0.0])
         skin = c.surf._ray(np.array([0.0, axis, c.t.at(0, s)[2]]) + way * 62 * k, -way)  # from behind the chin
-        return skin + way * lift * k
+        mesh.verts.append(skin + way * lift * k)
+        mesh._attr(mesh.verts[-1], t, outward, lambda share, _: weight(share, skin), 1, ring)
 
     for half, (sheet, over) in enumerate(((d["upper"], d["over"]), (d["lower"], 0.0))):
         ends, top, (first, last), rings = sheet["ends"], sheet["top"], sheet["span"], sheet.get("rings", d["rings"])
@@ -99,13 +101,9 @@ def build(c, chains, mount_id):
             for r, (t, end, notch) in enumerate(rings):
                 b, row = way[r]
                 lift = end + (notch - end) * kind
-                p = place(side * b, row, lift * thin + over * smoothstep(0.1, 0.5, t) * thin if lift > 0 else lift)
-                mesh.verts.append(p)
-                mesh._attr(p, t, outward, weight, 1, r)
+                put(side * b, row, lift * thin + over * smoothstep(0.1, 0.5, t) * thin if lift > 0 else lift, t, r)
                 uv.append((0.5 + side * b / (2 * wide), (half + (row - first) / (last - first)) / 2))
-            p = place(side * way[-1][0], way[-1][1], 0.3 + 0.4 * over * thin)  # the hem, turned in under the edge
-            mesh.verts.append(p)
-            mesh._attr(p, 0.8, outward, weight, 1, 2)
+            put(side * way[-1][0], way[-1][1], 0.3 + 0.4 * over * thin, 0.8, 2)  # the hem, turned in under the edge
             uv.append((0.5 + side * a / (2 * wide), (half + (s + 5.0 - first) / (last - first)) / 2))
         for j in range(len(columns) - 1):
             for r in range(m - 1):
@@ -127,9 +125,7 @@ def build(c, chains, mount_id):
         for side in (-1, 1):
             base = len(mesh.verts)
             for a, s, lift, _, _, ring in points:
-                p = place(side * a, s, lift + (0.6 * d["over"] if lift > 0 else 0.0))
-                mesh.verts.append(p)
-                mesh._attr(p, ring / 2, outward, weight, 1, ring)
+                put(side * a, s, lift + (0.6 * d["over"] if lift > 0 else 0.0), ring / 2, ring)
             for f, under in (((0, 1, 4, 3), False), ((1, 2, 5, 4), False), ((3, 4, 6), False), ((4, 5, 6), False), ((0, 3, 5, 2), True), ((3, 6, 5), True)):
                 q = [mesh.verts[base + i] for i in f]
                 if (float(np.cross(q[1] - q[0], q[2] - q[0]) @ outward(sum(q) / len(q))) < 0) != under:
