@@ -320,6 +320,11 @@ func is_melee_attacking() -> bool:
 	return _base_state == BaseState.MELEE_ACTION
 
 
+## True while a swing on foot stands still because it has hit something.
+func is_swing_frozen() -> bool:
+	return attack_hitstop_active and _base_state == BaseState.MELEE_ACTION and not _melee_charge_active
+
+
 func get_melee_contact_fraction(clip_name: StringName) -> float:
 	return float(MELEE_CONTACT_FRACTIONS.get(clip_name, 0.36))
 
@@ -1040,7 +1045,7 @@ func _process_modification_with_delta(delta: float) -> void:
 
 	# 2. Step one-shot agility / melee full-body state & crossfade cleanly over base locomotion
 	if _base_state != BaseState.LOCOMOTION:
-		var hold_melee_pose: bool = (_base_state == BaseState.MELEE_ACTION and not _melee_charge_active and attack_hitstop_active)
+		var hold_melee_pose: bool = is_swing_frozen()
 		if _melee_wait_sec > 0.0 and _base_state == BaseState.MELEE_ACTION and not _melee_charge_active and not hold_melee_pose:
 			if _state_time_sec >= get_clip_length(_state_clip) * LanceAttackPose.get_wound_fraction(_state_clip) - 0.001:
 				_melee_wait_sec = maxf(0.0, _melee_wait_sec - dt)
@@ -1126,7 +1131,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	# While a blow is frozen, her feet and what is left of an earlier blend stand still as well. Otherwise the blade
 	# drifts on through the target.
 	var is_swinging: bool = _base_state == BaseState.MELEE_ACTION and not _melee_charge_active
-	var pose_dt: float = 0.0 if is_swinging and attack_hitstop_active else dt
+	var pose_dt: float = 0.0 if is_swing_frozen() else dt
 	if is_swinging and is_grounded:
 		var swing: float = _state_time_sec / maxf(0.01, get_clip_length(_state_clip))
 		base_hpos = _footwork.apply(self, skel, pose_dt, _state_clip, swing, get_melee_contact_fraction(_state_clip), last_melee_charge_tier >= 1, base_rot, base_hpos)

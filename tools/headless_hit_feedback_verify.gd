@@ -103,7 +103,7 @@ func _run() -> void:
 		_gate_fly_by, _gate_camera_kick,
 	])
 	var on_the_floor: Array[Callable] = _pick(only, [
-		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_early_release,
+		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_freeze_in_the_air, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_early_release,
 		_gate_run_up_damage, _gate_body_height, _gate_high_frame_rate, _gate_long_frame, _gate_freed_in_freeze,
 	])
 	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
@@ -747,6 +747,35 @@ func _gate_still_blade() -> void:
 			was_frozen = _cc.is_hit_frozen()
 			tip = now
 		_assert(_impacts >= 4 and drift_m < 0.01, "%s: %d blows in a row, the blade moves %.3f m during a freeze" % [weapon, _impacts, drift_m])
+
+
+## A blow out of a jump holds her in the air for the freeze. After it she falls on and lands.
+func _gate_freeze_in_the_air() -> void:
+	_cc.equip_weapon(&"wooden_sword")
+	await _place_at_dummy(1.5)
+	Input.action_press(&"action_jump_drift")
+	await _frames(2)
+	Input.action_release(&"action_jump_drift")
+	await _frames(8)
+	await _click()
+	var guard: int = 0
+	while _hits.is_empty() and guard < 60:
+		await _frames(1)
+		guard += 1
+	var is_in_the_air: bool = not _hits.is_empty() and not _ex.is_on_floor()
+	var fall_mps: float = _ex.velocity.y
+	var at: Vector3 = _ex.global_position
+	var moved_m: float = 0.0
+	var frozen: int = 0
+	while _cc.is_hit_frozen():
+		await _frames(1)
+		if _cc.is_hit_frozen():
+			frozen += 1
+			moved_m = maxf(moved_m, _ex.global_position.distance_to(at))
+	_assert(is_in_the_air and frozen >= 1 and moved_m < 0.001, "A blow in the air holds her for %d frames, she moves %.3f m" % [frozen, moved_m])
+	_assert(absf(_ex.velocity.y - fall_mps) < 1.0, "She falls on with the speed that she had (%.1f and %.1f m/s)" % [fall_mps, _ex.velocity.y])
+	await _frames(60)
+	_assert(_ex.is_on_floor() and not _cc.get_active_anim_controller().is_melee_attacking(), "After a blow in the air she lands")
 
 
 ## The number in the message of the last hit, such as "ROYAL CRESCENT! 53 DMG".

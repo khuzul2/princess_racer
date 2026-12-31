@@ -322,6 +322,10 @@ func _physics_process(delta: float) -> void:
 			global_rotation.y = r_yaw
 			_prev_yaw = r_yaw
 
+	# While her blow is frozen she stays where she is, also in the air. Afterwards she goes on as if no time had passed.
+	if anim_controller != null and anim_controller.is_swing_frozen() and not (jump_pressed and is_on_floor()):
+		return
+
 	if is_on_floor() and _roll_timer <= 0.0 and wish_mag > 0.30 and anim_controller != null:
 		anim_controller.cancel_melee_recovery()
 
