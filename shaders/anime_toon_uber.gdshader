@@ -58,6 +58,7 @@ uniform vec4 hemi_ground_color : source_color = vec4(0.42, 0.36, 0.62, 1.0);
 uniform float hemi_strength : hint_range(0.0, 1.0, 0.01) = 0.28;
 uniform float velvet_sheen : hint_range(0.0, 1.5, 0.01) = 0.26;
 uniform float terminator_glow : hint_range(0.0, 1.0, 0.01) = 1.0; // warm light that shines through cloth and coat where the shade begins; 0 for leather and metal
+uniform float shade_tint : hint_range(0.0, 1.0, 0.01) = 1.0; // how far the shade turns towards the colour of its surroundings and gains colour; browns go brick-red at 1
 uniform float gold_gleam : hint_range(0.0, 1.0, 0.01) = 1.0; // white flash on gold trim in the sun; lower where the gold has its light painted in
 uniform bool is_tack_gold_matcap = false;
 uniform bool is_accent_gold = false;
@@ -305,11 +306,11 @@ vec3 compute_anime_chromatic_shadow(vec3 alb, vec3 env_shadow_tint, bool is_skin
 	// If near-white/achromatic (like Alicorn coat), adopt luminous periwinkle-lavender shadow chroma directly
 	if (hsv.y < 0.14) {
 		hsv.x = target_cool_h;
-		hsv.y = clamp(hsv.y + sat_boost * 1.15, 0.16, 0.42);
+		hsv.y = clamp(hsv.y + sat_boost * 1.15 * shade_tint, 0.16 * shade_tint, 0.42);
 	} else {
-		float max_shift = 0.055; // ~20 deg
+		float max_shift = 0.055 * shade_tint; // ~20 deg
 		hsv.x = fract(hsv.x + clamp(dh_c, -max_shift, max_shift));
-		hsv.y = clamp(hsv.y + sat_boost, 0.0, 0.92);
+		hsv.y = clamp(hsv.y + sat_boost * shade_tint, 0.0, 0.92);
 	}
 	float v_floor = mix(0.08, min(0.08, hsv.z * 0.58), clamp(dark_dye_fold_lift, 0.0, 1.0));
 	hsv.z = clamp(hsv.z * val_scale, max(0.0025, v_floor), 0.94);

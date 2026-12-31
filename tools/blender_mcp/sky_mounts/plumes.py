@@ -33,16 +33,17 @@ def leaf(C, S, N, w, h, uvbox, mat='mane', sag=0.0, tag='plume'):
     return outward(Part(mat, V, F, uv=uv, crease=75, tag=tag))
 
 
-def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff', soft=.8):
+def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff', soft=.8, vary=1.0):
     """One ring of pointed feathers around the neck, made as a closed sheet with free points.
 
     line = the loft of the body; root(t), edge(t) = places along it where the ring starts and where its points end
     (t = angle in degrees, 0 = nape, 180 = throat); lift(t) = height of the points above the skin; strip = its part
     of the texture (u0, v0, u1, v1), u from the nape to the throat, v from the root to the points.
-    soft = how far the light follows the round neck instead of the flat faces.
+    soft = how far the light follows the round neck instead of the flat faces; vary = how much the feathers differ from
+    each other in width, length and direction (give the same value to `paint_skirt`).
     Returns the +X half and, per vertex, the angle and the place between root (0) and point (1).
     """
-    r = lambda k, *q: np.array([hash01(int(i), seed, *q) for i in np.atleast_1d(k)]) - .5
+    r = lambda k, *q: vary * (np.array([hash01(int(i), seed, *q) for i in np.atleast_1d(k)]) - .5)
     tb, tc = np.linspace(0, 180, n + 1), (np.arange(n) + .5) * 180 / n
     w = 180 / n
     tb[1:-1] += r(np.arange(1, n), 1) * .16 * w
@@ -122,7 +123,7 @@ def stamp_lock(res, seed=0, root=.34, tip=.66, strands=5, outline=((0, .95), (.3
     return np.clip(g * (1 - ink) + .15 * ink, 0, 1)
 
 
-def paint_skirt(shape, n, look, rows=2, notch=.70, seed=0, ink=.15, more=1.5):
+def paint_skirt(shape, n, look, rows=2, notch=.70, seed=0, ink=.15, more=1.5, vary=1.0):
     """Grey map of one ring: rows of pointed feathers, the last one with its points on the points of the sheet.
 
     look(x) = brightness where a feather comes out below the one before, in its middle and at its point; x runs from the
@@ -141,8 +142,8 @@ def paint_skirt(shape, n, look, rows=2, notch=.70, seed=0, ink=.15, more=1.5):
         off = 0 if (rows - 1 - row) % 2 == 0 else .5
         for j in range(-1, m + 1):
             k = 100 * row + j + 5
-            c = (j + .5 + off + (q(k, 3) * .22 if not last else (hash01(j, seed, 3) - .5) * .22)) / m
-            e = end + (.16 * (hash01(j, seed, 4) - .5) if last else .12 * q(k, 4))
+            c = (j + .5 + off + (q(k, 3) * .22 if not last else (hash01(j, seed, 3) - .5) * .22 * vary)) / m
+            e = end + (.16 * vary * (hash01(j, seed, 4) - .5) if last else .12 * q(k, 4))
             wd = (1.20 + .18 * q(k, 6)) / m * .5
             x0, x1 = max(int((c - wd * 1.3) * w), 0), min(int((c + wd * 1.3) * w) + 1, w)
             y0, y1 = max(int((e - L) / 1.09 * h), 0), min(int((e + .09) / 1.09 * h) + 1, h)

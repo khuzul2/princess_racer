@@ -204,6 +204,22 @@ def pack(parts):
     return np.vstack([p.V for p in parts]), np.vstack([p.F + o for p, o in zip(parts, n)])
 
 
+def _pieces(P, F):
+    """Number of the loose piece that every vertex belongs to (vertices at the same place count as one)."""
+    _, at = np.unique(np.round(P, 5), axis=0, return_inverse=True)
+    at = at.reshape(-1)
+    lot = np.arange(at.max() + 1)
+    G = at[F]
+    while True:
+        low = lot[G].min(1)
+        new = lot.copy()
+        for k in range(3):
+            np.minimum.at(new, G[:, k], low)
+        if (new == lot).all():
+            return np.unique(lot[at], return_inverse=True)[1].reshape(-1)
+        lot = new
+
+
 def _settle(job):
     from .motion import deform
     from .rig import limit
@@ -215,7 +231,10 @@ def _settle(job):
     stiff = np.ptp(p.W, 0).max() < 1e-6                  # moves as one piece: lift it as one piece
     skin = Skin(V, F)
     way = skin.closest(P)[2]
-    way = np.tile(unit(way.mean(0)), (len(way), 1)) if stiff else unit(way + way[other] * (M if len(both) == 1 else 1))
+    way = unit(way + way[other] * (M if len(both) == 1 else 1))
+    lot = _pieces(P, p.F) if stiff else None
+    if stiff:                                            # each loose piece (strap, ring, jewel) goes its own way
+        way = np.array([unit(way[lot == k].mean(0)) for k in range(lot.max() + 1)])[lot]
     near = np.flatnonzero(np.linalg.norm(skin.c[:, None] - P[None, ::2], axis=2).min(1) < .30)
     if len(both) == 2:
         near = np.unique(np.concatenate([near, np.flatnonzero(np.linalg.norm(skin.c[:, None] * M - P[None, ::2], axis=2).min(1) < .30)]))
@@ -262,7 +281,7 @@ def _settle(job):
             break
         todo, need = busy, np.maximum(need, need[other])
         if stiff:
-            need[:] = need.max()
+            need = np.array([need[lot == k].max() for k in range(lot.max() + 1)])[lot]
         else:                                            # a soft bump instead of a step
             need = (need[None] * np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)).max(1)
         P = P + way * need[:, None]

@@ -74,7 +74,10 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     half, left, ex, s = skin.build(shape, Z, rig, mesh, boxes, lambda V, W, g: sp.special(V, W, g, rig))
     drawn = half.V.copy(), half.N.copy()                 # the paint sees the body as it was shaped
     if hasattr(sp, 'close'):                             # a mouth that was shaped open gets closed
-        half.V, half.N = sp.close(half.V, half.N, half.W, rig)
+        half.V, half.N = sp.close(half.V, half.N, half.W, rig, half.F)
+        left = half.mirrored(rig.twin)
+    if hasattr(sp, 'outline'):                           # width of the ink line around the body, 0 where it would run across the face
+        half.ol = sp.outline(half.V)
         left = half.mirrored(rig.twin)
     ps = [half, left]
     for p in sp.solids():
@@ -102,9 +105,9 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     groups = {'Mount_Body': ps, 'Mount_Mane': mn, 'Mount_Tack': tk}
     if not maps:
         return groups, {}
-    c = paint.Canvas(half.uv, half.F, *drawn, res)
+    c = paint.Canvas(half.uv, half.F, *drawn, res, worn=(half.V, half.N))
     skin_ = copy.copy(half)
-    skin_.V, skin_.N = drawn
+    skin_.V, skin_.N, skin_.worn = *drawn, half.V
     sp.paint_body(c, shape, skin_)
     body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
     # the lids have patches of their own; their rim is dark
@@ -112,7 +115,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
         for I, r in ((body_mask, res // 2), (ilm, res // 2), (tone, res)):
             x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
             for xs in (slice(r - x1, r - x0), slice(x0, x1)):
-                rim = slice(y0, y0 + int((y1 - y0) * .38))
+                rim = slice(y0, y0 + int(round((y1 - y0) * getattr(sp, 'LID_RIM', (.38, .38))[k])))
                 if I is body_mask:
                     I[y0:y1, xs] = getattr(sp, 'LIDS', ((0, 0, 0, 0), (0, 0, 0, 0)))[k]
                 elif I is ilm:

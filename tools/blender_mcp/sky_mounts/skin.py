@@ -85,11 +85,35 @@ class Front(Zone):
         return np.stack([np.abs(q @ self.sd), -(q @ self.up)], 1), 0.0
 
 
+class Hollow(Zone):
+    """The hollow of an eye with the underside of its brow, seen from below. The patch around it would fold over there and paint both on one place."""
+    def __init__(self, name, socket, brow, centre, axis=(1, .15, -.55), reach=.064, **k):
+        super().__init__(name, [socket], **k)
+        self.brow, self.centre, self.reach, self.axis = brow, np.asarray(centre, float), reach, unit(axis)
+        self.sd = unit(np.cross(self.axis, [0, 0, 1.0]))
+        self.up = np.cross(self.sd, self.axis)
+
+    def dist(self, P):
+        return np.full(len(P), 1e3)                          # takes its triangles itself and gives no weights
+
+    def takes(self, c, n):
+        near = (np.linalg.norm(c - self.centre, axis=1) < self.reach) & (n @ self.axis > .22)
+        return near & ((np.abs(self.prims[0].dist(c)) < .0075) | ((self.brow.dist(c) < .012) & (n[:, 2] < -.28)))
+
+    def chart(self, P):
+        q = P - self.centre
+        return np.stack([q @ self.sd, -(q @ self.up)], 1), 0.0
+
+
 def labels(V, F, zones, plane=None):
     """Zone of every triangle, free of small islands."""
     c = V[F].mean(1)
     D = np.stack([z.dist(c) + z.bias for z in zones], 1)
     lab = np.argmin(D, 1)
+    n = unit(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]))
+    for i, z in enumerate(zones):
+        if hasattr(z, 'takes'):
+            lab[z.takes(c, n)] = i
     # neighbours over edges
     E = {}
     for t, f in enumerate(F):

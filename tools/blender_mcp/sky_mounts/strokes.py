@@ -8,23 +8,26 @@ from .shapes import unit
 from .uvpaint import smoothstep, hash01
 
 
-def scatter(V, F, spacing, seed=1, pool=26):
-    """Even but irregular points on a surface; spacing(P) = distance to the neighbours in metres."""
+def scatter(V, F, spacing, seed=1, pool=26, rest=None):
+    """Even but irregular points on a surface; spacing(P) = distance to the neighbours in metres. rest: the same surface in the pose
+    that `spacing` knows; then the places on it are returned too."""
+    rest = V if rest is None else rest
     rng = np.random.default_rng(seed)
     T = V[F]
     n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
     area = np.linalg.norm(n, axis=1) * .5
-    r0 = np.maximum(spacing(T.mean(1)), 1e-3)
+    r0 = np.maximum(spacing(rest[F].mean(1)), 1e-3)
     want = area / r0 ** 2 * pool
     k = np.floor(want + rng.random(len(F))).astype(int)
     f = np.repeat(np.arange(len(F)), k)
     a, b = rng.random(len(f)), rng.random(len(f))
     m = a + b > 1
     a[m], b[m] = 1 - a[m], 1 - b[m]
-    P = T[f, 0] + (T[f, 1] - T[f, 0]) * a[:, None] + (T[f, 2] - T[f, 0]) * b[:, None]
+    at = lambda T: T[f, 0] + (T[f, 1] - T[f, 0]) * a[:, None] + (T[f, 2] - T[f, 0]) * b[:, None]
+    P, P0 = at(T), at(rest[F])
     order = rng.permutation(len(P))
-    P, f = P[order], f[order]
-    r = np.maximum(spacing(P), 1e-3)
+    P, P0, f = P[order], P0[order], f[order]
+    r = np.maximum(spacing(P0), 1e-3)
     cell = r.max()
     grid, keep = {}, []
     key = np.floor(P / cell).astype(int)
@@ -48,7 +51,7 @@ def scatter(V, F, spacing, seed=1, pool=26):
         if ok:
             keep.append(i)
             grid.setdefault(tuple(c), []).append(i)
-    return P[keep], unit(n)[f[keep]]
+    return (P[keep], unit(n)[f[keep]]) if rest is V else (P[keep], unit(n)[f[keep]], P0[keep])
 
 
 class Brush:
@@ -109,9 +112,9 @@ class Brush:
         inside = (e > -.5 * px) & (t > 0)
         C = self.c
         # small shadow on what lies below, only around the free end
-        o = ~inside & (t > .35)
+        o = (e < 1.1 * px) & (t > .35)                      # also below the soft rim, or a pale seam shines through it
         if dark > 0 and o.any():
-            k = smoothstep(shadow, 0, -e[o]) * smoothstep(.35, .75, t[o]) * dark
+            k = smoothstep(shadow, 0, np.maximum(-e[o], 0)) * smoothstep(.35, .75, t[o]) * dark
             C.tone[i[o]] *= 1 - k[:, None] * np.array([.92, 1.0, 1.0])
         i, t, e, a, hw, px = i[inside], t[inside], e[inside], a[inside], hw[inside], px[inside]
         if not len(i):
@@ -122,8 +125,8 @@ class Brush:
         T = T * (1 + .045 * smoothstep(.010, .004, e) * smoothstep(.45, .8, t))
         T = T[:, None] * (1 + warm * (r[0] - .5) * np.array([.3, -.6, -1.4]))
         thick = line * (.6 + .8 * smoothstep(-1, 1, a / np.maximum(hw, 1e-4) * (1 if r[1] > .5 else -1)))
-        thick = np.maximum(thick, 1.5 * px)
-        k = (smoothstep(thick, thick * .25, e) * smoothstep(.45, .85, t) * ink)[:, None]
+        thick = np.maximum(thick, 2.2 * px)
+        k = (smoothstep(thick, thick * .15, e) * smoothstep(.45, .85, t) * ink)[:, None]
         T = T * (1 - k * (1 - np.asarray(inkc)))
         C.tone[i] = C.tone[i] * (1 - on) + T * on
         if weights is not None:

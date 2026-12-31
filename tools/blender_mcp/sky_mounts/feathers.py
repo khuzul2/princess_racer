@@ -26,13 +26,16 @@ def row(at, w, l, base, tip, hint, phase, lean=0, **st):
 
 
 class Wing:
-    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048):
+    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY)):
         """panel: columns from the body to the hand: place on the arm, front edge (s, f), direction of the coverts,
         their length behind the arm, thickness above and below the arm, and how far the column lies in front of the arm.
         The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
         `gap` is the distance of both sheets from the plane there, `stack` how far the outer feathers lie below the inner ones.
-        flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards."""
-        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop)
+        flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards.
+        nose: table (s, half thickness) of a round front edge; slim: how many of the outer primaries have a narrow tip of their own,
+        the others are as broad as the secondaries; droop: how far the inner feathers bend down towards their ends; shapes: outlines of both kinds."""
+        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose)
+        self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1])
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
@@ -53,11 +56,12 @@ class Wing:
     def larger(self, k, root, dihedral, primary=1.0):
         """The same wing `k` times as large on another root; `primary` makes the feathers of the hand longer still."""
         q = self.plan
-        plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop')}
+        plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop', 'droop')}
+        plan['nose'] = None if q['nose'] is None else [(s * k, h * k) for s, h in q['nose']]
         plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
         plan['panel'] = [tuple(x if i == 3 else x * k for i, x in enumerate(c)) for c in q['panel']]      # only the angles stay
         plan['flight'] = [(kind, s * k, a, l * k * (primary if kind == 'primary' else 1), w * k) for kind, s, a, l, w in q['flight']]
-        return Wing(root, dihedral, roll=self.roll, res=self.res, **plan)
+        return Wing(root, dihedral, roll=self.roll, res=self.res, slim=self.slim, shapes=(self.shapes['primary'], self.shapes['secondary']), **plan)
 
     # ------------------------------------------------------------ places
     def at(self, s, f, h=0.0):
@@ -170,7 +174,8 @@ class Wing:
         dn = np.maximum(dn, gl + .002 * (gl > g + 1e-6))
         n = len(A)
         lerp = lambda a, b, k: a + (b - a) * k
-        nose = np.minimum(.30 * (up + dn) * .5, .011)
+        nose = np.minimum(.30 * (up + dn) * .5, .011) if self.nose is None else np.interp(s, *self.nose)
+        F0, L = L, L if self.nose is None else L + unit(A - L) * (nose * .8)[:, None]
         rows = [(L, nose, 0, 0), (lerp(L, A, .34), lerp(nose, up, .80), 0, 0), (A, up, 0, 0), (lerp(A, V, .46), lerp(up, g, .66), 0, .42), (V, 0 * up + g, 0, .92),
                 (L, -nose * .8, 1, 0), (A, -dn, 1, 0), (lerp(A, V, .46), -lerp(dn, gl, .66), 1, .42), (V, -gl, 1, .92)]
         P, H, SD, K, S = [], [], [], [], []
@@ -181,6 +186,9 @@ class Wing:
         for sd, sg, e in ((0, 1, 0 * gl + g), (1, -1, gl)):
             for p, h, x in zip(self.scallops(), (1, .90, 1), (.24, .5, .76)):
                 P.append(p); H.append(sg * h * (e[:-1] * (1 - x) + e[1:] * x)); SD.append(np.full(n - 1, sd)); K.append(np.ones(n - 1)); S.append(sm + ds * (x - .5) * 1.15)
+        if self.nose is not None:
+            tip0 = sum(map(len, P))
+            P.append(F0); H.append(0 * s + nose * .1); SD.append(np.zeros(n)); K.append(np.zeros(n)); S.append(s)
         P2, H, SD, K, S = np.vstack(P), np.concatenate(H), np.concatenate(SD), np.concatenate(K), np.concatenate(S)
         F, want, uvside = [], [], []
         r = lambda row, j: row * n + j
@@ -195,7 +203,11 @@ class Wing:
                 quad(r(a, j), r(a, j + 1), r(b, j + 1), r(b, j), (0, 0, 1), 0)
             for a, b in ((5, 6), (6, 7), (7, 8)):
                 quad(r(a, j), r(a, j + 1), r(b, j + 1), r(b, j), (0, 0, -1), 1)
-            quad(r(0, j), r(0, j + 1), r(5, j + 1), r(5, j), -back(j), 2)
+            if self.nose is None:
+                quad(r(0, j), r(0, j + 1), r(5, j + 1), r(5, j), -back(j), 2)
+            else:                                            # over a line in front of both sheets
+                quad(r(0, j), r(0, j + 1), tip0 + j + 1, tip0 + j, -back(j), 2)
+                quad(tip0 + j, tip0 + j + 1, r(5, j + 1), r(5, j), -back(j), 2)
             for sd, row, o in ((0, 4, 9 * n), (1, 8, 9 * n + 3 * (n - 1))):
                 a, m, b = o + j, o + (n - 1) + j, o + 2 * (n - 1) + j
                 w = (0, 0, 1 - 2 * sd)
@@ -203,6 +215,8 @@ class Wing:
                     F.append(t); want.append(w); uvside.append(sd)
         for j, w in ((0, (-1, 0, 0)), (n - 1, (self.d[-1][1] * -1, self.d[-1][0], 0))):   # both ends; the outer one lies along the first feather
             quad(r(0, j), r(1, j), r(6, j), r(5, j), w, 0)
+            if self.nose is not None:
+                F.append([tip0 + j, r(0, j), r(5, j)]); want.append(w); uvside.append(0)
             quad(r(1, j), r(2, j), r(2, j), r(6, j), w, 0)
             quad(r(2, j), r(3, j), r(7, j), r(6, j), w, 0)
             quad(r(3, j), r(4, j), r(8, j), r(7, j), w, 0)
@@ -236,9 +250,13 @@ class Wing:
         n = sum(k['kind'] == 'primary' for k in self.fl)
         return self.stack * (1 - q['i'] / max(n - 1, 1))
 
+    def look(self, q):
+        """Which outline and picture a feather has: only the outer primaries have those of the primaries."""
+        return 'primary' if q['kind'] == 'primary' and q['i'] < self.slim else 'secondary'
+
     def leaf(self, rig, q, image, h0=0.0, up=0.0, bend=0.0, lead=.40):
         """One flight feather: two thin sheets, each with its own painting, that meet at the root and at the point."""
-        o = np.asarray(PRIMARY if q['kind'] == 'primary' else SECONDARY, float)
+        o = np.asarray(self.shapes[self.look(q)], float)
         t, hw = o[:, 0], o[:, 1] * q['w']
         dt = np.diff(t, prepend=0) * q['l']
         th = np.radians(q['a'] + bend * t)
@@ -285,10 +303,13 @@ class Wing:
         for q in self.fl:
             pr = q['kind'] == 'primary'
             i = q['i']
-            img = [self.box[q['kind'], sd][(i * 2 + (q['kind'] == 'tertial')) % len(self.box[q['kind'], sd])] for sd in (0, 1)]
+            own = self.look(q)
+            img = [self.box[own, sd][(i * 2 + (q['kind'] == 'tertial')) % len(self.box[own, sd])] for sd in (0, 1)]
             x = i / max(np_ - 1, 1)
-            out.append(self.leaf(rig, q, img, h0=-self.below(q), up=self.lift * min(1 - x, .75) if pr else -.010,
-                                 bend=(10 - 6 * x) if pr else 4, lead=.36 + .06 * x if pr else .44))
+            up = self.lift * min(1 - x, .75) if pr else -self.droop
+            if pr and self.droop > .011:                     # the bend of the inner feathers goes over into the lift of the outer ones
+                up = self.lift * min(1 - x, .75) * smoothstep(1, .55, x) - self.droop * smoothstep(.35, 1, x)
+            out.append(self.leaf(rig, q, img, h0=-self.below(q), up=up, bend=(10 - 6 * x) if pr else 4, lead=.36 + .06 * x if own == 'primary' else .44))
         return out
 
     def flap(self, m):
@@ -333,9 +354,9 @@ class Wing:
                 x0, y0, x1, y1 = m.lim
                 k = smoothstep(s1, s0, (np.arange(y0, y1) + .5) / r / self.k - v / self.k + self.s0)[:, None, None]
                 C.C[y0:y1, x0:x1, :3] = C.C[y0:y1, x0:x1, :3] * (1 - k) + np.asarray(col, float) * k
-        for kind, o in (('primary', PRIMARY), ('secondary', SECONDARY)):
-            w = np.mean([q['w'] for q in self.fl if q['kind'] == kind])
-            l = np.mean([q['l'] for q in self.fl if q['kind'] == kind])
+        for kind, o in self.shapes.items():
+            w = np.mean([q['w'] for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'])
+            l = np.mean([q['l'] for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'])
             for side in (0, 1):
                 for i, b in enumerate(self.box[kind, side]):
                     C.image(b, w, l, o, .39 if kind == 'primary' else .44, look['flight', kind, side], seed=i + 10 * side + (50 if kind == 'secondary' else 0))

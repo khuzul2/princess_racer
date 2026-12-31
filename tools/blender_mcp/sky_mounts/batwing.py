@@ -26,6 +26,7 @@ class BatWing:
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
+        self.thumb_d = unit(self.ey * .80 + self.ez * .34 + self.ex * .12)       # where the claw at the wrist points
         self.S, self.E, self.W = [np.asarray(p, float) for p in (S, E, W)]
         self.dg = [dict(a=a, l=l, bow=b) for a, l, b in digits]
         self.arm, self.edge = np.asarray(arm, float), np.asarray(edge, float)
@@ -291,10 +292,11 @@ class BatWing:
         for i, w in enumerate(Wt):
             for n, x in w.items():
                 W[i, J[n if n in J else n + '_R']] += x
-        # the skin has its edge painted and gets no outline, nor do the bones where it grows out of them: the hull would show through
+        # the skin has its edge painted and gets no outline, nor do the bones where it grows out of them and the palm, whose sides fold when the hand closes: the hull would show through
         skin = np.array(skin) == 1
         free = np.ones(len(V))
         free[F[skin]] = 0
+        free[[*ring[-1], *Bv, *(i for rows in fg for i in rows[0])]] = 0
         return [corner_part('wings', self.at(V[:, 0], V[:, 1], H), F, uv, W / W.sum(1, keepdims=True), 62, 'batwing', ol=np.where(skin[:, None], 0.0, free[F]))]
 
     def claws(self, look):
@@ -302,7 +304,7 @@ class BatWing:
         out = []
         tl, tr = look['thumb']
         a = self.bone_line(1.97)[0][0]
-        d = unit(self.ey * .80 + self.ez * .34 + self.ex * .12)
+        d = self.thumb_d
         out.append((self.at(*a) + d * .022 + self.ez * .004, d, tl, tr, 'WingThumbClaw_R', self.ex * .3 + self.ez * .9))
         for k, q in enumerate(self.dg):                      # over the last ring of the finger, a little longer than its end
             c, T, _ = self.finger(k, np.array([RINGS[3] - .004, 1.0]))
@@ -395,7 +397,7 @@ class BatWing:
         """Colour weights (R, G, B of the three wing colours, A light through the skin) and a tone map.
 
         look: 'top' and 'low' with warm = how much of the second and third colour the skin shows, least = how much of it even at the bones,
-        gold = share of the third colour, glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
+        gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
         r, q = self.res, 4
         S = Sheet(r)
         w = int((self.low[0] - .0013) * r)
@@ -421,6 +423,7 @@ class BatWing:
             n2 = noise(uu * 47 + col, vv * 3.2, 8)
             rel = np.clip(gap / np.maximum(ww * .5, .05), 0, 1)
             k = L['warm'] * smoothstep(.02, .62, rel + .10 * (n1 - .5)) * (.42 + .58 * smoothstep(.05, .75, vv)) + .30 * L['warm'] * (n1 - .5) * smoothstep(.0, .3, rel)
+            k = k * (1 - .85 * smoothstep(L.get('rim', 1e-4), 0, edge + .30 * L.get('rim', 0) * (n1 - .5)))
             k = L.get('least', 0) + (1 - L.get('least', 0)) * np.clip(k, 0, 1)
             gold = smoothstep(.62, 1.0, k) * L.get('gold', .7)
             C = np.stack([1 - k, k * (1 - gold), k * gold], -1)
@@ -445,9 +448,9 @@ class BatWing:
                 on = x <= 1.0
                 if n == 0:
                     on &= (t < 1.985)
-                    R, Cc, Tt, U, E, Sh = [m.reshape(on.shape) for m in shingles((t * .66 / .034).ravel(), (a / h * h / .030).ravel(), reach=1.5, point=.45, width=1.04, jitter=.15)]
-                    bt = .93 * (1 - .30 * x ** 2.2) * (1 + .10 * (hash01(R, Cc, 5) - .5)) * (1 + .07 * smoothstep(.4, 1, Tt))
-                    line = smoothstep(.085, .03, E) * .55
+                    R, Cc, Tt, U, E, Sh = [m.reshape(on.shape) for m in shingles((t * .66 / .036).ravel(), (a / h * h / .034).ravel(), reach=1.75, point=.38, width=1.24, jitter=.20, sharp=1.35, tip=.85)]
+                    bt = L.get('arm', .93) * (1 - .30 * x ** 2.2) * (1 + .12 * (hash01(R, Cc, 5) - .5)) * (.76 + .28 * smoothstep(.30, .95, Tt))
+                    line = smoothstep(.11, .03, E) * .72
                 else:
                     ln = self.dg[n - 1]['l']
                     knob = np.exp(-((t - RINGS[2]) * ln / .030) ** 2) + np.exp(-(t * ln / .045) ** 2)
@@ -536,9 +539,9 @@ class BatFlap(Flap):
             D[name] = slerp(D[w.digits[k][0] + '_01'], D[w.digits[k + 1][0] + '_01'], .5) @ about(ax(d), sag)
         return D
 
-    def folded(self, E, W, hand, digits, arm_n=(1, 0, 0), fore_n=(1, 0, 0), hand_n=(1, 0, 0), digit_n=(1, 0, 0), bend=0.0, sag=-12.0, rear=0.0, gather=(1.0, 1.0)):
+    def folded(self, E, W, hand, digits, arm_n=(1, 0, 0), fore_n=(1, 0, 0), hand_n=(1, 0, 0), digit_n=(1, 0, 0), bend=0.0, sag=-12.0, rear=0.0, gather=(1.0, 1.0), thumb=None):
         """Wing at rest, given by the places of elbow and wrist and the directions of palm and fingers (front to rear).
-        gather: how much of its width the skin behind the upper arm and behind the elbow keeps when it is drawn in."""
+        gather: how much of its width the skin behind the upper arm and behind the elbow keeps when it is drawn in; thumb: where its claw points."""
         w, n = self.w, self.n0
         S, E0, W0, H0 = w.at(*w.S), w.at(*w.E), w.at(*w.W), w.at(*w.H)
         h = unit(np.asarray(E, float) - S)
@@ -549,6 +552,9 @@ class BatFlap(Flap):
         for (name, a, b), g in zip(w.digits, digits):
             D[name + '_01'] = A['WingWrist'].T @ basis(g, digit_n) @ basis(a, n).T
             D[name + '_02'] = about(np.cross(b, n), bend)[0]
+        if thumb is not None:
+            now = A['WingWrist'] @ w.thumb_d
+            D['WingThumbClaw'] = A['WingWrist'].T @ basis(thumb, unit(np.cross(now, thumb))) @ basis(now, unit(np.cross(now, thumb))).T @ A['WingWrist']
         D = self.membrane(D, sag, rear)
         D = {k: (v[0] if np.ndim(v) == 3 else v) for k, v in D.items()}
         D['gather'] = gather

@@ -11,17 +11,23 @@ class Canvas:
     ilm:  R light in the hollows, G highlight on ridges (0.5 = none), B material, A ink line.
     tone: drawn shading that multiplies the colour (feathers, fur, soft hollows), at twice the size.
     """
-    def __init__(self, uv, F, V, N, res=2048, pad=16):
+    def __init__(self, uv, F, V, N, res=2048, pad=16, worn=None):
+        """worn: places and normals after a mouth that was shaped open has been closed; what lies over the skin that gives way is drawn there."""
         self.res = res
-        e, g = V[F[:, 1:]] - V[F[:, :1]], uv[F[:, 1:]] - uv[F[:, :1]]
+        V1, N1 = (V, N) if worn is None else worn
+        e, g = V1[F[:, 1:]] - V1[F[:, :1]], uv[F[:, 1:]] - uv[F[:, :1]]
         a3, a2 = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1), np.abs(g[:, 0, 0] * g[:, 1, 1] - g[:, 0, 1] * g[:, 1, 0])
         size = [np.bincount(F.ravel(), np.repeat(a, 3), len(V)) for a in (a3, a2)]
         size = np.sqrt(size[0] / np.maximum(size[1], 1e-12)) / res
-        at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N, 'S': size}, pad)
-        self.P = at['P']
-        n = at['N']
-        self.N = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        side = lambda X, i, j: np.linalg.norm(X[F[:, i]] - X[F[:, j]], axis=1)
+        pull = np.max([np.abs(np.log(np.maximum(side(V1, i, j), 1e-6) / np.maximum(side(V, i, j), 1e-6))) for i, j in ((0, 1), (1, 2), (2, 0))], 0)
+        give = np.zeros(len(V))
+        np.maximum.at(give, F.ravel(), np.repeat(smoothstep(.35, .70, pull), 3))
+        at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N, 'S': size, 'P1': V1, 'N1': N1, 'G': give}, pad)
+        length = lambda n: n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        self.P, self.N, self.P1, self.N1 = at['P'], length(at['N']), at['P1'], length(at['N1'])
         self.px = np.clip(at['S'][:, 0], .0004, .004)     # size of a texel on the model, in metres
+        self.flat = 1 - at['G'][:, 0]                     # 0 where skin that gives way is squeezed or pulled: no fine lines there
         k = len(self.P)
         self.mask = np.zeros((k, 4))
         self.ilm = np.tile([1.0, 0.5, 0.22, 0.0], (k, 1))

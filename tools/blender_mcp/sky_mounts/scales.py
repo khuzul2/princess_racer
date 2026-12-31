@@ -7,26 +7,29 @@ skin does not turn into a pattern.
 import numpy as np
 from .shapes import unit
 from .strokes import Brush, scatter
+from .surface import Nearest
 from .uvpaint import smoothstep, hash01
 
 DARK = (.46, .32, .34)                       # ink on red and blue skin: neutral, or it turns orange in the shader
 
 
-def flow(P, lines, snout, head, reach):
+def flow(P, lines, snout, head, reach, blend=.022):
     """Direction in which the scales lie: along the lines towards tail, toes and wing, away from the snout on the head."""
     d = np.array([k.dist(P) for k, _, _ in lines])
-    w = np.exp(-np.maximum(d, -.02) / .022)
+    w = np.exp(-np.maximum(d, -.02) / blend)
     f = sum(a[:, None] * (sg * k.T[np.round(k.local(P)[5]).astype(int)] + np.asarray(add, float)) for a, (k, sg, add) in zip(w, lines))
     h = smoothstep(reach[1], reach[0], np.linalg.norm(P - head, axis=1))[:, None]
     return unit(unit(f) * (1 - h) + unit(P - snout) * h)
 
 
-def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022):
+def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8):
     """Scales all over the skin. spacing(P): their distance; weights(P): colour zones; keep(P, N): where they grow;
-    hint: part of them that is hardly drawn; bold(P) or a number: strength of the drawing."""
-    R, N = scatter(half.V, half.F, spacing, seed=seed)
+    hint: part of them that is hardly drawn; bold(P) or a number: strength of the drawing; sharp: 1 = lozenges with straight sides,
+    2 and more = round ends; size: length and width in distances."""
+    # laid on the skin as it is worn, chosen by the place on the shape
+    R1, N, R = scatter(half.worn, half.F, spacing, seed=seed, rest=half.V)
     ok = keep(R, N)
-    R, N = R[ok], N[ok]
+    R1, N, R = R1[ok], N[ok], R[ok]
     F = direction(R)
     F = unit(F - N * (F * N).sum(1, keepdims=True))
     s = spacing(R)
@@ -34,13 +37,60 @@ def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, 
     r1, r2, r3 = (hash01(i, k) for k in (21, 22, 23))
     W = weights(R + F * (s * .5)[:, None])
     b = bold(R) if callable(bold) else np.full(len(R), float(bold))
+    hint = hint(R) if callable(hint) else np.full(len(R), float(hint))
 
     def style(j):
-        k = b[j] * (.28 if r3[j] < hint else 1.0)
-        return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=2.3 + .8 * r2[j], ink=.62 * k, dark=.34 * k, line=.0026, shadow=min(.012, .28 * s[j]),
-                    melt=(.02, .42), turn=8, warm=.03, inkc=ink)
-    Brush(c, cell).lay(R, N, F, 1.95 * s, 1.36 * s, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=seed)
+        k = b[j] * (.28 if r3[j] < hint[j] else 1.0)
+        return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=.62 * k, dark=.34 * k, line=.0026, shadow=min(.012, .28 * s[j]),
+                    melt=(.02, .42), turn=turn, warm=.03, inkc=ink)
+    Brush(Worn(c), cell).lay(R1, N, F, size[0] * s, size[1] * s, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=seed)
     return len(R)
+
+
+class Worn:
+    """A canvas whose texels lie where the skin is worn (paint.Canvas)."""
+    def __init__(self, c):
+        self.P, self.N, self.px, self.tone, self.mask = c.P1, c.N1, c.px, c.tone, c.mask
+
+
+def shields(c, seeds, inside, near, weights=None, tone=.90, vary=.09, ink=DARK, line=.0021, bold=.70, round_=.10, up=(0, 0, 1.0), rim=None):
+    """Angular plates as on the head of a lizard: a texel belongs to the nearest of the places `seeds`, and a fine line runs where two of
+    them meet. inside: which places are plates, the others only bound them; near: texels to look at; weights: colour zones of each plate;
+    vary: how different their tones are; round_: light on the upper rim of a plate, shade at the lower one; rim: metres to a border that cuts all of them."""
+    i = np.flatnonzero(near if rim is None else near & (rim > 0))
+    P = c.P[i] * [1, 1, 1]
+    P[:, 0] = np.abs(P[:, 0])
+    d, k = Nearest(seeds).query(P, 4)
+    on = inside[k[:, 0]]
+    i, d, k = i[on], d[on], k[on]
+    way = seeds[k[:, 1:]] - seeds[k[:, :1]]
+    gap = np.linalg.norm(way, axis=2)
+    e = (d[:, 1:] ** 2 - d[:, :1] ** 2) / (2 * gap)                        # metres to the plates beside it
+    r = hash01(k[:, 0], 31), hash01(k[:, 0], 32)
+    n, a = e.argmin(1), np.arange(len(i))
+    e, h = e[a, n], ((way / gap[..., None]) @ np.asarray(up, float))[a, n]
+    e = e if rim is None else np.minimum(e, rim[i])
+    T = tone * (1 + vary * (r[0] - .5)) * (1 + round_ * h * smoothstep(.0085, .0020, e)) * (1 + .035 * smoothstep(.004, .012, e))
+    T = T[:, None] * (1 + .03 * (r[1] - .5)[:, None] * np.array([.3, -.6, -1.4]))
+    soft = np.maximum(line, 2.2 * c.px[i])
+    c.tone[i] = T * (1 - (smoothstep(soft, .25 * soft, e) * bold * (.35 + .65 * c.flat[i]))[:, None] * (1 - np.asarray(ink)))
+    if weights is not None:
+        c.mask[i] = weights[k[:, 0]]
+
+
+def spread(half, spacing, fixed, region, seed=7, rounds=5):
+    """Places of plates all over a region of the skin: some are given, the others spread out evenly between them."""
+    R, _ = scatter(half.V, half.F, lambda P: np.full(len(P), .012), seed=seed, pool=6)              # samples of the skin
+    R = R[region(R)]
+    Q, _ = scatter(half.V, half.F, lambda P: np.full(len(P), spacing), seed=seed)
+    Q = Q[region(Q)]
+    Q = Q[Nearest(fixed).query(Q)[0] > .80 * spacing]
+    for _ in range(rounds):
+        k = Nearest(np.vstack([fixed, Q])).query(R)[1]
+        n = np.bincount(k, minlength=len(fixed) + len(Q))[len(fixed):]
+        m = np.stack([np.bincount(k, R[:, j], len(fixed) + len(Q)) for j in range(3)], 1)[len(fixed):]
+        Q = np.where(n[:, None] > 0, m / np.maximum(n, 1)[:, None], Q)
+    return np.vstack([fixed, Q])
 
 
 class Belly:
@@ -75,8 +125,13 @@ class Belly:
 def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=(.62, .50, .50), seed=3):
     """Draw belly plates where `on` is true. Returns how much of a texel belongs to them."""
     i = np.flatnonzero(on)
-    x, k, f, step, rim = B.place(c.P[i])
+    x, k, f, step, rim = B.place(c.P1[i])
     r = hash01(k, seed)
+    # where the skin folds, as below the jaw, the plates would be squeezed to thin lines: there it stays plain
+    T = B.line.T[B.line.locate(c.P1[i])[0]]
+    T = T - c.N1[i] * (T * c.N1[i]).sum(1, keepdims=True)
+    _, k2, f2, _, _ = B.place(c.P1[i] + .003 * T / np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-6))
+    flat = smoothstep(.40, .70, .003 / np.maximum(np.abs(k2 + f2 - k - f), 1e-6) / step) * c.flat[i]
     rim = rim - .010 * np.abs(2 * f - 1) ** 4            # the ends of a plate are rounded
     px = np.maximum(np.broadcast_to(c.px, on.shape)[i], .0012)
     w = smoothstep(-px, px, rim)
@@ -86,9 +141,9 @@ def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=
     T = T * (1 - .10 * smoothstep(.55, 1.0, x))
     T = T * (1 + .05 * smoothstep(.0085, .0045, m) * smoothstep(.0018, .0040, m))
     T = T * (1 - .035 * smoothstep(.55, .9, np.abs(np.mod(x * 7 + 3 * r, 1) - .5) * 2) * smoothstep(.1, .5, f))
-    T = T[:, None] * (1 - (smoothstep(.016, .001, step - m) * .42)[:, None] * np.array([.90, 1.0, 1.0]))      # shade of the plate before it
-    soft = lambda a, b: (np.maximum(a, 2.6 * px), np.maximum(b, .7 * px))                # a line is never thinner than the texture can show
-    line = np.maximum(smoothstep(*soft(.0030, .0010), np.minimum(m, (step - m) * 1.6)) * .85, smoothstep(*soft(.0042, .0014), rim) * .75)
+    T = T[:, None] * (1 - (smoothstep(.016, .001, step - m) * .42 * flat)[:, None] * np.array([.90, 1.0, 1.0]))      # shade of the plate before it
+    soft = lambda a, b: (np.maximum(a, 3.0 * px), np.maximum(b, 1.2 * px))               # a line is never thinner than the texture can show
+    line = np.maximum(smoothstep(*soft(.0030, .0010), np.minimum(m, (step - m) * 1.6)) * .85 * flat, smoothstep(*soft(.0042, .0014), rim) * .75)
     T = T * (1 - line[:, None] * (1 - np.asarray(ink)))
     c.tone[i] = c.tone[i] * (1 - w[:, None]) + T * w[:, None]
     c.mask[i] = c.mask[i] * (1 - w[:, None]) + np.asarray(weights, float) * w[:, None]
@@ -99,14 +154,14 @@ def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=
     return full
 
 
-def face(c, eye, r_eye, gaze, up, near, rim=(.24, .15, .17), shade=(.50, .36, .38)):
+def face(c, eye, r_eye, gaze, up, near, rim=(.24, .15, .17), shade=(.50, .36, .38), wide=(1.24, 1.06), dark=.80):
     """Dark rim around the eye and the shade below the brow."""
     e = c.P - eye
     along = e @ gaze
     r = np.sqrt(np.maximum((e * e).sum(1) - along ** 2, 0)) / r_eye
     h = e @ up / r_eye
     c.draw(np.where(near, smoothstep(1.55, 1.05, r) * smoothstep(-.2, .7, h), 0) * .45, shade)
-    c.draw(np.where(near, smoothstep(1.24, 1.06, r), 0) * .80, rim)
+    c.draw(np.where(near, smoothstep(*wide, r), 0) * dark, rim)
 
 
 # ---------------------------------------------------------------- textures of the hard parts

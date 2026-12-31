@@ -17,6 +17,10 @@ SIDE = np.array([-1.0, 1, 1])
 BACK = ((470, 478, 492, 508, 528, 548, 568, 587, 604), (336, 349.5, 362, 369.5, 373.6, 374, 371.5, 367.6, 364))  # back line of sheet 6
 HOLLOW = (540.0, 362.0)                      # deepest place of the drawn seat
 PAD_LOW = 442.5                              # lower edge of the drawn pad
+SEAT = {n: list(r) for n, r in gt.SEAT.items()}   # the drawn seat with a rounder pommel: seen from the front the drawn one shows three teeth
+SEAT['roll'][:4] = (494.3, 349.3, 0), (495.6, 349.6, 8), (499.8, 350.6, 14.5), (507.5, 352.4, 17.5)
+SEAT['top'][:4] = (496.8, 344.7, 0), (498.2, 345.1, 6.5), (501.8, 346.4, 11.5), (509, 349.2, 12)
+SEAT['middle'][:2] = (503.5, 343.6, 0), (509.5, 346.6, 0)
 
 
 class Coat(gt.Coat):
@@ -151,7 +155,7 @@ class Saddler(gt.Harness):
         self.coat = Coat(fit.halves, fit.rig)
         self.t = Place(mount_id, self.coat, hollow, low, **place)
         self.k, self.style = self.t.k, dict(style or {})
-        self.style['seat'] = {n: self.t.ring(r) for n, r in gt.SEAT.items()}
+        self.style['seat'] = {n: self.t.ring(r) for n, r in SEAT.items()}
         self.tack, self.saddle = gt.Tack(self.coat, self.k), None
         self.tack.paper = Paper()
         fit.saddler = self
@@ -259,6 +263,23 @@ class Saddler(gt.Harness):
         ends = tuple(e and not m for e, m in zip(ends, middle))
         self.pair(lambda: self.tack.ribbon(self.tack.lay(P, half, rows=rows, **more), thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale))
 
+    def keel(self, name, points, half, look='strap', thick=.0042, scale=.5, **more):
+        """A strap along the middle line of the body, from the breast down and back between the forelegs. It gets one
+        row below every corner of the skin, so that it follows the belly without a gap."""
+        self.tack.now = name
+        P = np.array(points, float)
+        P[:, 0] = 0.0
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+        t = np.linspace(0, run[-1], 400)
+        line = np.stack([np.interp(t, run, P[:, k]) for k in range(3)], 1)
+        C = np.array([q[:] for q in self.coat.co], float)
+        C = np.unique(C[np.abs(C[:, 0]) < 1e-5].round(5), axis=0)
+        d = np.linalg.norm(C[:, None] - line[None], axis=2)
+        at = t[d.argmin(1)]
+        k = np.flatnonzero((d.min(1) < .03) & (at > .035) & (at < run[-1] - .035))
+        P = np.vstack([P[:1], C[k[np.argsort(at[k])]], P[-1:]])
+        self.tack.ribbon(self.tack.lay(P, half, ts='corners', across=False, **more), thick, 'leather', look, slope=.0012, scale=scale)
+
     def disc(self, name, p, r, thick=.0075, n=8, look='rosette', lift=.0035, bone=None):
         """Round plate on the skin at the point p, on both sides."""
         self.tack.now = name
@@ -271,7 +292,13 @@ class Saddler(gt.Harness):
         self.tack.now = name
         q, n = self.coat.near(p)
         q[0] = n[0] = 0.0
-        self.tack.badge(q, unit(n), up, [(x * size, y * size) for x, y in gt.PLATES[kind]], thick, {bone: 1.0} if bone else None, lift=lift, look=look or kind)
+        t, faces, low = self.tack, len(self.tack.faces), len(self.tack.co)
+        t.badge(q, unit(n), up, [(x * size, y * size) for x, y in gt.PLATES[kind]], thick, {bone: 1.0} if bone else None, lift=lift, look=look or kind)
+        for i in range(faces, len(t.faces)):                 # where the body rises towards a corner of the plate, its upper side was laid with the face down
+            f = t.faces[i]
+            a, b, c = (np.asarray(t.co[v], float) for v in f[:3])
+            if min(f) >= low + len(gt.PLATES[kind]) and np.cross(b - a, c - a) @ n < 0:
+                t.faces[i], t.uv[i] = f[::-1], t.uv[i][::-1]
 
     def hoop(self, name, p, r, wire=.0036, off=.008, bone=None, count=8, out=None):
         """Ring that lies on the skin at the point p, on both sides."""
@@ -398,7 +425,16 @@ def stone(f, inner):
     f.light(spark)
 
 
-LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': lambda f, s: gp.plate(f, s, border=.68, core=stone), 'gem big': lambda f, s: gp.plate(f, s, border=.56, core=stone)}
+def gem(border):
+    """Cut stone in a gold frame; its narrow sides are darker gold."""
+    def look(f, style):
+        gp.plate(f, style, border=border, core=stone)
+        share = gp.reach(f, np.asarray(f.cell['outline'], float))[0]
+        f.tone = np.where(share > 1.0, .70, f.tone)
+    return look
+
+
+LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': gem(.68), 'gem big': gem(.56)}
 STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
     'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),

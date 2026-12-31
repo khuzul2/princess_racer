@@ -297,10 +297,20 @@ class Flap:
         f = unit(np.asarray(W, float) - e)
         A = {'WingShoulder': basis(h, arm_n) @ basis(E0 - S, n).T, 'WingElbow': basis(f, fore_n) @ basis(W0 - E0, n).T, 'WingWrist': basis(hand, hand_n) @ basis(H0 - W0, n).T}
         D = {'WingShoulder': A['WingShoulder'], 'WingElbow': A['WingShoulder'].T @ A['WingElbow'], 'WingWrist': A['WingElbow'].T @ A['WingWrist']}
-        fan, fn = np.asarray(fan, float), np.asarray(feather_n, float)
+        fan, fn = np.asarray(fan, float), np.asarray((0, 0, 0) if feather_n is None else feather_n, float)
+        # the arm as it lies now: without `feather_n` every feather lies flat beside its neighbours, along the line of their roots
+        knee = [0, w.E[0] * .5, .5 * (w.E[0] + w.W[0]), .5 * (w.W[0] + w.H[0]), w.H[0]]
+        ways = np.array([h, h, f, unit(np.asarray(hand, float)), unit(np.asarray(hand, float))])
+        sides = np.array([A['WingShoulder'] @ n, A['WingShoulder'] @ n, A['WingElbow'] @ n, A['WingWrist'] @ n, A['WingWrist'] @ n])
         for name, par, s, a, d in self.feathers:
             g = unit(np.array([np.interp(s, fan[:, 0], fan[:, k]) for k in (1, 2, 3)]))
             q = fn if fn.ndim == 1 else np.array([np.interp(s, fan[:, 0], fn[:, k]) for k in range(3)])
+            if feather_n is None:
+                way, q = (unit(np.array([np.interp(s, knee, X[:, k]) for k in range(3)])) for X in (ways, sides))
+                c = np.cross(way, g)
+                k = np.linalg.norm(c)                        # feathers that go on in the line of the hand have its upper side
+                t = np.clip((k - .12) / .45, 0, 1)
+                q = unit(c / max(k, 1e-6) * np.sign(c @ q) * t + q * (1 - t))
             D[name] = A[par].T @ basis(g, q) @ basis(d, n).T
             if 'Primary' in name and bend:
                 D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), bend)

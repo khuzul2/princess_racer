@@ -2189,8 +2189,9 @@ func _apply_mount_materials() -> void:
 			smat.shader = uber_shader
 			smat.set_shader_parameter("cel_threshold", 0.06)
 			smat.set_shader_parameter("cel_softness", 0.025)
-			if is_sheet_coat:
-				smat.set_shader_parameter("terminator_glow", 0.25)
+			if own_body_det != null:
+				smat.set_shader_parameter("terminator_glow", 0.25) # painted coats turn brick-red where the shade begins
+				smat.set_shader_parameter("shade_tint", 1.0 if is_sheet_coat else 0.35)
 
 			var omat: ShaderMaterial = null
 			if outline_shader != null:
@@ -2321,7 +2322,7 @@ func _apply_mount_materials() -> void:
 					smat.next_pass = omat
 				_teeth_mats.append(smat)
 			elif mat_name_l.contains("oral"):
-				smat.set_shader_parameter("base_tint", Color(0.46, 0.11, 0.16, 1.0))
+				smat.set_shader_parameter("base_tint", Color(0.78, 0.36, 0.41, 1.0) if own_body_det != null else Color(0.46, 0.11, 0.16, 1.0))
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				smat.next_pass = null
@@ -2392,8 +2393,8 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("velvet_sheen", 0.05)
 				else:
 					smat.set_shader_parameter("velvet_sheen", 0.08)
-				# Painted scales have their light painted in; the sheen would turn red and blue skin pale in the sun
-				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if own_body_det != null and not is_furry_species else body_sheen)
+				# Painted scales and feathers have their light painted in; the sheen would turn them pale in the sun
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if own_body_det != null and not is_sheet_coat else body_sheen)
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)
@@ -4198,14 +4199,14 @@ func _update_rider_seat_offset() -> void:
 		var seat_y_off: float = 0.065
 		var seat_z_off: float = -0.072
 		if mid_s == "mount_wyvern" or mid_s == "mount_dragon":
-			seat_y_off = 0.075
-			seat_z_off = -0.058
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_lion":
 			seat_y_off = 0.072
 			seat_z_off = -0.076
 		elif mid_s == "mount_griffin":
-			seat_y_off = 0.072
-			seat_z_off = -0.062
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_pegasus":
 			seat_y_off = 0.094
 			seat_z_off = 0.010
@@ -4260,19 +4261,17 @@ func _attach_rider_ik() -> void:
 	var mid_s: String = String(_mount_data.id) if _mount_data != null else ""
 	var adaptive_splay: float = clampf(lerpf(42.0, 54.0, (stirrup_span - 0.42) / 0.42), 42.0, 54.0)
 	if mid_s == "mount_wyvern":
-		_rider_seated_mod.thigh_splay_deg = 42.0
-		_rider_seated_mod.thigh_pitch_deg = 38.0
-		_rider_seated_mod.knee_bend_deg = -62.0
-		_rider_seated_mod.knee_counter_roll = 0.48
+		_rider_seated_mod.thigh_splay_deg = 36.0
+		_rider_seated_mod.thigh_pitch_deg = 32.0
+		_rider_seated_mod.knee_bend_deg = -54.0
+		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 10.0
-		_rider_seated_mod.tread_up_extra = 0.008
 	elif mid_s == "mount_dragon":
-		_rider_seated_mod.thigh_splay_deg = 46.0
-		_rider_seated_mod.thigh_pitch_deg = 50.0
-		_rider_seated_mod.knee_bend_deg = -74.0
-		_rider_seated_mod.knee_counter_roll = 0.42
+		_rider_seated_mod.thigh_splay_deg = 36.0
+		_rider_seated_mod.thigh_pitch_deg = 32.0
+		_rider_seated_mod.knee_bend_deg = -54.0
+		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 10.0
-		_rider_seated_mod.tread_up_extra = 0.007
 	elif mid_s == "mount_alicorn":
 		_rider_seated_mod.thigh_splay_deg = 36.0
 		_rider_seated_mod.thigh_pitch_deg = 32.0
@@ -4280,10 +4279,10 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 8.0
 	elif mid_s == "mount_griffin":
-		_rider_seated_mod.thigh_splay_deg = 50.0
-		_rider_seated_mod.thigh_pitch_deg = 52.0
-		_rider_seated_mod.knee_bend_deg = -74.0
-		_rider_seated_mod.knee_counter_roll = 0.36
+		_rider_seated_mod.thigh_splay_deg = 36.0
+		_rider_seated_mod.thigh_pitch_deg = 32.0
+		_rider_seated_mod.knee_bend_deg = -54.0
+		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 8.0
 	elif mid_s == "mount_pegasus":
 		_rider_seated_mod.thigh_splay_deg = 36.0
@@ -4323,22 +4322,24 @@ func _attach_rider_ik() -> void:
 	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else (maxf(0.60, stirrup_span * 1.12) if mid_s == "mount_wyvern" else maxf(0.76, stirrup_span * 1.28))
 	var knee_pole_y: float = -0.20 if is_ground_equine else -0.06
 	var knee_pole_z: float = -0.36 if is_ground_equine else -0.24
-	if mid_s in ["mount_pegasus", "mount_alicorn"]:  # as on the horse, whose saddle they share
+	if mid_s in ["mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]:  # as on the horse, whose saddle they share
 		knee_pole_x = 0.40
 		knee_pole_y = -0.20
 		knee_pole_z = -0.60
 		_rider_seated_mod.feet_stay_on_tread = true
 		_rider_seated_mod.heel_scale = 0.55
 	var min_knee_x_species: float = 0.340
-	if mid_s in ["mount_pegasus", "mount_alicorn"]:
+	if mid_s in ["mount_pegasus", "mount_alicorn", "mount_griffin", "mount_dragon"]:
 		min_knee_x_species = 0.348
 	elif mid_s == "mount_horse":
 		min_knee_x_species = 0.332
 	elif mid_s == "mount_unicorn":
 		min_knee_x_species = 0.296
-	elif mid_s in ["mount_pony", "mount_kirin", "mount_wyvern"]:
+	elif mid_s in ["mount_pony", "mount_kirin"]:
 		min_knee_x_species = 0.308
-	elif mid_s in ["mount_griffin", "mount_lion", "mount_dragon"]:
+	elif mid_s == "mount_wyvern":
+		min_knee_x_species = 0.322
+	elif mid_s == "mount_lion":
 		min_knee_x_species = 0.358
 	_rider_seated_mod.min_knee_lateral_m = min_knee_x_species
 	var knee_pole_l: Marker3D = Marker3D.new()
@@ -4376,18 +4377,10 @@ func _attach_rider_ik() -> void:
 	# Wire analytical 2-bone leg-to-stirrup & arm-to-rein IK targets directly into RiderSeatedModifier3D
 	var rig_scale_ik: float = _rider_char.get_rig_root().scale.y if (_rider_char != null and _rider_char.get_rig_root() != null) else 1.0
 	_rider_seated_mod.rig_scale = rig_scale_ik
-	if mid_s in ["mount_pegasus", "mount_alicorn"]:
+	if mid_s in ["mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]:
 		_rider_seated_mod.foot_lateral_bias = -0.003
 		_rider_seated_mod.ball_forward_bias = 0.035
 		_rider_seated_mod.tread_up_extra = -0.015
-	elif mid_s in ["mount_wyvern", "mount_dragon"]:
-		_rider_seated_mod.foot_lateral_bias = -0.002
-		_rider_seated_mod.ball_forward_bias = 0.040
-		_rider_seated_mod.tread_up_extra = 0.015
-	elif mid_s == "mount_griffin":
-		_rider_seated_mod.foot_lateral_bias = -0.002
-		_rider_seated_mod.ball_forward_bias = 0.039
-		_rider_seated_mod.tread_up_extra = 0.011
 	elif mid_s == "mount_kirin":
 		_rider_seated_mod.foot_lateral_bias = -0.002
 		_rider_seated_mod.ball_forward_bias = 0.036
