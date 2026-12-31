@@ -96,17 +96,48 @@ var _nameplate_label: Label = null
 var _nameplate_sub: Label = null
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
+var _is_ready_complete: bool = false
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
+	var is_boot_loader: bool = false
+	if loader == null and DisplayServer.get_name() != "headless" and get_tree().current_scene == self:
+		loader = RoyalLoadingScreen.attach_for_boot(get_tree(), "res://scenes/ui/main_menu.tscn", self)
+		is_boot_loader = (loader != null)
+	elif loader != null:
+		loader.begin_scene_build(self)
+	if is_boot_loader and loader != null:
+		await loader.present_first_frame()
+
+	if loader != null:
+		loader.set_stage("Preparing royal courtyard...", 0.25, 0.35)
 	_load_fonts()
 	_init_blade_styles()
 	_setup_courtyard_environment()
 	_build_inner_pedestal_rings()
+	if loader != null:
+		loader.set_stage("Setting stage atmosphere...", 0.35, 0.48)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_setup_stage_backdrop()
-	_spawn_princess()
+	if loader != null:
+		loader.set_stage("Summoning Royal Champion...", 0.48, 0.78)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _spawn_princess(loader)
+	else:
+		_spawn_princess()
+	if loader != null:
+		loader.set_stage("Building menu interface...", 0.78, 0.90)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_build_hud()
+	if loader != null:
+		loader.set_stage("Applying lighting preset...", 0.90, 0.96)
+		if loader.should_yield():
+			await loader.yield_frame()
 
 	var initial_atmo: String = "royal_rose_garden"
 	var sm: Node = get_node_or_null("/root/SaveManager")
@@ -134,13 +165,21 @@ func _ready() -> void:
 		_btn_creator.grab_focus()
 		_refresh_blade_visuals(true)
 
+	_is_ready_complete = true
+	if loader != null:
+		loader.finish_scene_build(is_boot_loader)
+
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
 	if user_args.has("--start-training"):
 		print("[main_menu] CLI --start-training -> opening Royal Proving Grounds")
+		if loader != null and is_instance_valid(loader) and RoyalLoadingScreen.is_active(get_tree()):
+			await loader.finished
 		call_deferred("_on_race_pressed")
 		return
 	if user_args.has("--start-mounts"):
 		print("[main_menu] CLI --start-mounts -> opening Royal Stables Mounts Configurator")
+		if loader != null and is_instance_valid(loader) and RoyalLoadingScreen.is_active(get_tree()):
+			await loader.finished
 		call_deferred("_on_mounts_pressed")
 		return
 
@@ -175,14 +214,20 @@ func _ready() -> void:
 			if ResourceLoader.exists(spath):
 				stages_ok += 1
 		print("[pck_smoke] WardrobeDB hair_modules=%d/42 garments_loaded=%d/107 masks_and_atlases=%d/12 ui_kit=%d/3 stages=%d/%d -> opening Character Creator" % [hair_count, garment_count, masks_ok, mini(ui_ok, 3), stages_ok, RoyalStageBackdrop.get_preset_count()])
+		if loader != null and is_instance_valid(loader) and RoyalLoadingScreen.is_active(get_tree()):
+			await loader.finished
 		call_deferred("_on_creator_pressed")
 		return
 
 	if user_args.has("--quit"):
+		if loader != null and is_instance_valid(loader) and RoyalLoadingScreen.is_active(get_tree()):
+			await loader.finished
 		call_deferred("_on_quit_pressed")
 
 
 func _process(delta: float) -> void:
+	if not _is_ready_complete:
+		return
 	_time_acc += delta
 	_princess_yaw_deg = lerpf(_princess_yaw_deg, _princess_yaw_target, minf(1.0, delta * 9.0))
 	if _princess_anchor != null:
@@ -210,6 +255,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _is_ready_complete:
+		return
 	if event is InputEventKey:
 		var ke: InputEventKey = event as InputEventKey
 		if ke.pressed and not ke.echo and ke.keycode == KEY_F8 and _stage_backdrop != null:
@@ -386,7 +433,7 @@ func _build_inner_pedestal_rings() -> void:
 		_inner_rings.append(ri)
 
 
-func _spawn_princess() -> void:
+func _spawn_princess(loader: RoyalLoadingScreen = null) -> void:
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	var has_save: bool = false
 	if sm != null and sm.has_method("has_saved_profile"):
@@ -409,6 +456,10 @@ func _spawn_princess() -> void:
 	_princess_anchor.add_child(princess)
 	_princess_anchor.rotation_degrees = Vector3(0.0, _princess_yaw_deg, 0.0)
 	princess.ensure_initialized()
+	if loader != null:
+		loader.set_stage_fraction(0.45)
+		if loader.should_yield():
+			await loader.yield_frame()
 	princess.set_pose_mode(PrincessCharacter.PoseMode.POSE_ROYAL_IDLE)
 	princess.apply_profile(profile, true)
 	_sync_sun_to_princess()
@@ -1364,14 +1415,14 @@ func _on_show_ui_pressed() -> void:
 
 func _on_creator_pressed() -> void:
 	_close_popovers()
-	var err: Error = get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), CHARACTER_CREATOR_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Persona (error %d)" % err)
 
 
 func _on_mounts_pressed() -> void:
 	_close_popovers()
-	var err: Error = get_tree().change_scene_to_file(MOUNTS_CONFIGURATOR_SCENE)
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), MOUNTS_CONFIGURATOR_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Stables (error %d)" % err)
 
@@ -1382,7 +1433,7 @@ func _on_sky_bay_pressed() -> void:
 
 func _on_race_pressed() -> void:
 	_close_popovers()
-	var err: Error = get_tree().change_scene_to_file(ROYAL_PROVING_GROUNDS_SCENE)
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Proving Grounds (error %d)" % err)
 
