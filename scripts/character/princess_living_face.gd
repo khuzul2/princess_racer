@@ -70,6 +70,9 @@ const EYES_SEC: float = 0.035
 const HEAD_SEC: float = 0.20
 const TURN_GAZE_DEG: float = 21.0
 const FULL_TURN_RAD_SEC: float = 2.4
+## Steering with keys comes in taps. Her gaze goes into a turn at once and leaves it slowly, or her eyes would jump with every tap.
+const GAZE_IN_SEC: float = 0.05
+const GAZE_OUT_SEC: float = 0.5
 ## She looks back at a camera that is near and in front of her.
 const CAMERA_NEAR_M: float = 6.0
 const CAMERA_SIDE_DEG: float = 50.0
@@ -113,6 +116,7 @@ var _glance_left_sec: float = 3.0
 var _looks_back: bool = true
 var _steer: float = 0.0
 var _steer_left_sec: float = 0.0
+var _steer_gaze: float = 0.0
 var _facing_before: float = INF
 var _turn_rad_sec: float = 0.0
 
@@ -304,9 +308,11 @@ func _turn_eyes_and_head(skel: Skeleton3D, dt: float) -> void:
 	_steer_left_sec -= dt
 	if _steer_left_sec <= 0.0:
 		_steer = 0.0
+	var gaze_in: bool = absf(_steer) > absf(_steer_gaze) or _steer * _steer_gaze < 0.0
+	_steer_gaze = lerpf(_steer_gaze, _steer, 1.0 - exp(-dt / (GAZE_IN_SEC if gaze_in else GAZE_OUT_SEC)))
 
 	var head_pose: Transform3D = skel.get_bone_global_pose(_head)
-	var turn: float = clampf(_steer + _turn_rad_sec / FULL_TURN_RAD_SEC, -1.0, 1.0)
+	var turn: float = clampf(_steer_gaze + _turn_rad_sec / FULL_TURN_RAD_SEC, -1.0, 1.0)
 	var to_camera: Vector2 = _way_to_camera(skel.global_transform * head_pose)
 	_glance_left_sec -= dt
 	if _glance_left_sec <= 0.0:

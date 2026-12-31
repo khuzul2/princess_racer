@@ -145,11 +145,28 @@ func _check_turn() -> void:
 				head_at_3 = _lf._head_deg.x * side
 		var head: float = _lf._head_deg.x * side
 		_assert(eyes_at_3 > 4.0 and head_at_3 < eyes_at_3 * 0.5 and head > 8.0, "F4 turn to her %s: after 4 frames eyes %.1f and head %.1f degrees, later head %.1f" % ["left" if side > 0.0 else "right", eyes_at_3, head_at_3, head])
+	# Taps on a steering key, as with a keyboard: 4 frames pressed, 12 frames free. Her eyes must not jump with each of them.
+	var least: float = INF
+	var most: float = 0.0
+	for i: int in 160:
+		if i % 16 < 4:
+			_lf.look_into_turn(1.0)
+		else:
+			_lf.look_into_turn(0.0)
+		await process_frame
+		if i >= 96:
+			least = minf(least, _lf._eyes_deg.x + _lf._head_deg.x)
+			most = maxf(most, _lf._eyes_deg.x + _lf._head_deg.x)
+	_assert(least > 3.0 and most - least < 8.0, "F4 taps on a steering key: her gaze stays between %.1f and %.1f degrees" % [least, most])
 
 
 func _check_place_and_stillness() -> void:
-	var ac: PrincessAnimationController = _princess.get_animation_controller()
-	_assert(ac == null or _lf.get_index() == ac.get_index() + 1, "F5 her face comes right after the animation (%d, %d)" % [ac.get_index() if ac != null else -1, _lf.get_index()])
+	var ac: PrincessAnimationController = _princess.ensure_animation_controller()
+	await _frames(3)
+	var at_first: int = _lf.get_index() - ac.get_index()
+	_lf.get_parent().move_child(_lf, 0)
+	await _frames(3)
+	_assert(ac.get_parent() == _lf.get_parent() and at_first == 1 and _lf.get_index() == ac.get_index() + 1, "F5 her face comes right after the animation, also after others have moved the nodes (%d, %d)" % [ac.get_index(), _lf.get_index()])
 	_lf.still = true
 	_lf.show_look(PrincessLivingFace.Look.LAUGH, 5.0)
 	await _frames(2)
