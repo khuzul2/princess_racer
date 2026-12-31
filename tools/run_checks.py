@@ -21,6 +21,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_m1_verify",
         "headless_m2_verify",
         "headless_uv_mask_audit",
+        "headless_quiver_verify",
     ),
     "mounts": (
         "headless_mount_audit",
@@ -58,10 +59,12 @@ CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0}
 
 # Godot arguments a check needs. A fixed frame rate makes the wind measurement of
 # m2 the same on every run; with real frame times it varies several-fold. The hit
-# check counts frames and stops without it.
+# check counts frames and stops without it, and the skirt that sways against the
+# quiver needs it too.
 CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
     "headless_m2_verify": ("--fixed-fps", "60"),
     "headless_hit_feedback_verify": ("--fixed-fps", "60"),
+    "headless_quiver_verify": ("--fixed-fps", "60"),
 }
 
 SCRIPT_ERROR_MARKERS = ("SCRIPT ERROR", "Parse Error", "SHADER ERROR")
