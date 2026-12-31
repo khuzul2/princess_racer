@@ -80,9 +80,11 @@ void fragment() {
 	bool valid_bg = (raw_d > 0.00001) && ((-view_bg.z) > (-VERTEX.z));
 	float raw_depth_y = valid_bg ? clamp(v_world_pos.y - bg_world.y, 0.0, 2.4) : max(0.0, v_water_depth_m);
 	// The drawn ground is coarser than the real bank: the brook ends at a wavy shore even where that lies a little too low,
-	// and no film of water a few centimetres deep covers flat grass
-	float bank = abs(v_stream_uv.x * 2.0 - 1.0) + (paint_noise(v_world_pos.xz * 0.45) - 0.5) * 0.16;
-	raw_depth_y = min(raw_depth_y - 0.02 - 0.10 * paint_noise(v_world_pos.xz * 1.1), (0.90 - bank) * 2.6);
+	// and no film of water a few centimetres deep covers flat grass. Piers and stones in deep water keep their waterline.
+	float wave = paint_noise(v_world_pos.xz * 0.45);
+	float bank = abs(v_stream_uv.x * 2.0 - 1.0) + (wave - 0.5) * 0.16;
+	float film = (0.05 + 0.06 * wave) * (1.0 - smoothstep(0.15, 0.40, v_water_depth_m));
+	raw_depth_y = min(raw_depth_y - film, (0.90 - bank) * 2.6);
 	float edge = clamp(fwidth(raw_depth_y) * 1.5, 0.004, 0.02); // a clear line, not a mist over the grass
 	if (raw_depth_y <= 0.004) {
 		discard;

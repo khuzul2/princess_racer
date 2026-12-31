@@ -92,9 +92,10 @@ void fragment() {
 	vec3 side = cross(dx, dy);
 	float own_level = abs(side.y) / max(length(side), 1e-9);
 	float level = v_world_nrm.y - max(v_world_nrm.y - 0.12 - own_level, 0.0) * cliffs * smoothstep(11.0, 15.0, v_world_pos.y);
-	float rocky = cliffs * (1.0 - smoothstep(0.56, 0.79, level));
 	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0);
-	w_stone *= 1.0 - cliffs * (1.0 - smoothstep(0.60, 0.78, own_level)); // no paving down a cliff
+	float falls = cliffs * (1.0 - smoothstep(0.60, 0.78, own_level)); // no paving down a cliff, but bare rock in its place
+	float rocky = max(cliffs * (1.0 - smoothstep(0.56, 0.79, level)), w_stone * falls);
+	w_stone *= 1.0 - falls;
 	// the ground shows in the gap between the bridge and the road: stone there, no strip of grass
 	vec2 off_bridge = abs(vec2(dot(xz - bridge.xy, bridge.zw), dot(xz - bridge.xy, vec2(-bridge.w, bridge.z))));
 	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
