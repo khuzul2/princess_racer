@@ -18,6 +18,8 @@ const HANG: int = 18 ## rows from the bit to `leave`, closer together toward the
 const HOOK: int = 5 ## rows from there to the middle of the loop
 const SEG: int = 4 ## corners of the strap, so that the loop has no more triangles than the two reins in the rider's hands
 
+static var _index: PackedInt32Array = PackedInt32Array() # the same for every loop
+
 
 static func fits(mount_id: String) -> bool:
 	return SPEC.has(mount_id)
@@ -39,7 +41,6 @@ static func lay(mesh: ArrayMesh, mount_id: String, bit_l: Vector3, bit_r: Vector
 	var rows: int = points.size()
 	var verts: PackedVector3Array = PackedVector3Array()
 	var norms: PackedVector3Array = PackedVector3Array()
-	var index: PackedInt32Array = PackedInt32Array()
 	verts.resize(rows * SEG)
 	norms.resize(rows * SEG)
 	for i: int in range(rows):
@@ -51,16 +52,17 @@ static func lay(mesh: ArrayMesh, mount_id: String, bit_l: Vector3, bit_r: Vector
 			var to_edge: float = 1.0 if k < 2 else -1.0
 			norms[i * SEG + k] = (out * to_out + edge * to_edge) * sqrt(0.5)
 			verts[i * SEG + k] = points[i] + out * (to_out * thick) + edge * (to_edge * broad)
-	for i: int in range(rows - 1):
-		for k: int in range(SEG):
-			var a: int = i * SEG + k
-			var b: int = i * SEG + (k + 1) % SEG
-			index.append_array(PackedInt32Array([a, b, b + SEG, a, b + SEG, a + SEG]))
+	if _index.is_empty():
+		for i: int in range(rows - 1):
+			for k: int in range(SEG):
+				var a: int = i * SEG + k
+				var b: int = i * SEG + (k + 1) % SEG
+				_index.append_array(PackedInt32Array([a, b, b + SEG, a, b + SEG, a + SEG]))
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_INDEX] = index
+	arrays[Mesh.ARRAY_INDEX] = _index
 	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
