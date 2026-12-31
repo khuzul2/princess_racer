@@ -215,7 +215,8 @@ func _plant_single_trees() -> void:
 		if stretch < 0.6:
 			# small oaks on the rims of the waterfalls: only their crowns looked out of the rock
 			var size: float = clampf(stretch * 4.0, 0.9, 1.7)
-			_valley.add("bush_round", was.origin + Vector3(0.0, stretch * 2.9 - 0.15, 0.0), size, _rng.randf())
+			var rises: float = 0.0 if spot.has_meta(&"on_ground") else stretch * 2.9 - 0.15
+			_valley.add("bush_round", was.origin + Vector3(0.0, rises, 0.0), size, _rng.randf())
 			continue
 		var is_sakura: bool = spot.has_meta(&"sakura")
 		var tall: float = stretch * (OLD_SAKURA_TALL_M if is_sakura else OLD_OAK_TALL_M)

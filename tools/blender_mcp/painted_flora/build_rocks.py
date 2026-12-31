@@ -75,7 +75,8 @@ def block(m, rng, low, high, z0, z1, lean_low, lean_high, plain):
         if area > BIG * 0.35:
             worn[ids] = 0.0
     bm.free()
-    light = rng.uniform(0.92, 1.06) * rng.uniform(0.985, 1.015, 3) * (1 + 0.16 * worn[:, None])
+    # painted_stone.gdshader multiplies this by 1.25, so that worn edges can be lighter than the picture of the stone
+    light = rng.uniform(0.92, 1.06) * rng.uniform(0.985, 1.015, 3) * (1 + 0.16 * worn[:, None]) / 1.25
     m.add(p, unit(n), np.zeros((len(p), 2)), faces, light, (0.0, 1.0))
 
 

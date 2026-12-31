@@ -45,7 +45,7 @@ void fragment() {
 	float wet = 1.0 - smoothstep(-1.4, 0.4, v_world_pos.y);
 	stone *= mix(vec3(1.0), vec3(0.66, 0.74, 0.76), wet * 0.8);
 	if (own_shade) {
-		stone *= COLOR.rgb;
+		stone *= COLOR.rgb * 1.25;
 	}
 	pic_sun = stone;
 	pic_shade = stone * CLIFF_SHADE * mix(0.88, 1.16, n.y * 0.5 + 0.5);

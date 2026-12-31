@@ -41,8 +41,7 @@ func _append_ribbon_curtain(
 	mid_shelf_v: float,
 	mid_shelf_out: float,
 	cols: int = 20,
-	rows: int = 42,
-	lift: float = 0.0
+	rows: int = 42
 ) -> void:
 	var grid_p: Array[PackedVector3Array] = []
 	var grid_n: Array[PackedVector3Array] = []
@@ -79,7 +78,7 @@ func _append_ribbon_curtain(
 		row_c.resize(cols + 1)
 
 		if on_hill:
-			hill = _hill_front(rel_crest, fwd_dir, right_dir, lat_offset_m, w_cur, y_t + lift, hill)
+			hill = _hill_front(rel_crest, fwd_dir, right_dir, lat_offset_m, w_cur, y_t, hill)
 			fwd_t = shelf_step + lerpf(-0.15, gap, smoothstep(0.0, 0.10, v))
 
 		var splash_boost: float = clampf(exp(-(dv_shelf * dv_shelf)) * 1.15, 0.0, 1.0)
@@ -162,6 +161,79 @@ func _append_plunge_ripple_disc(
 			st.set_color(col_boil); st.set_normal(Vector3.UP); st.set_uv(uv01); st.add_vertex(p01)
 
 
+## Down a hill there is no shelf: each stream runs in one go from the crest to the pool.
+func _append_streams_on_hill(
+	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, sep: float, top_width_m: float, bottom_width_m: float
+) -> void:
+	_waterfall_mat.set_shader_parameter("streaks_along", maxf(1.0, rel_crest.y / 11.0))
+	for stream: Array in [ # beside the middle, width at the crest and at the pool, crest lower by, where it leaps over a ledge
+		[-0.96, 0.40, 0.36, 0.0, 0.40],
+		[-0.04, 0.36, 0.38, 0.15, 0.58],
+		[0.93, 0.30, 0.30, 0.25, 0.33],
+	]:
+		_append_ribbon_curtain(
+			st, rel_crest, fwd_dir, right_dir, horiz_span,
+			sep * float(stream[0]), top_width_m * float(stream[1]), bottom_width_m * float(stream[2]),
+			float(stream[3]), float(stream[4]), 0.25, 20, 84
+		)
+
+
+func _append_stepped_streams(
+	st: SurfaceTool, rel_crest: Vector3, mid_origin: Vector3, fwd_dir: Vector3, right_dir: Vector3,
+	horiz_span: float, sep: float, top_width_m: float, bottom_width_m: float
+) -> void:
+	# Option W1 Two-Stage Stepped Gorge Layout (matching Option W1 painting 1:1!):
+	#   - Stage 1 (Upper Gorge -> Mid-Cliff Rock Shelf Pool, y = 100% -> 46%): 2 recessed upper streams cradled BELOW towering flanking & central cliff crags,
+	#     breaking cleanly onto the mossy mid-cliff rock shelf pool!
+	#   - Stage 2 (Mid-Cliff Shelf -> River Plunge Pool, y = 48% -> 0%): 3 rock-split lower streams spilling off the shelf around grounded lower splitter crags!
+	var shelf_y: float = rel_crest.y * 0.46
+	var shelf_fwd: float = horiz_span * 0.46
+	var upper_crest_rel: Vector3 = Vector3(rel_crest.x, rel_crest.y - shelf_y, rel_crest.z)
+	var st_upper: SurfaceTool = SurfaceTool.new()
+	st_upper.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_ribbon_curtain(
+		st_upper, upper_crest_rel, fwd_dir, right_dir, shelf_fwd,
+		-sep * 0.88, top_width_m * 0.42, top_width_m * 0.48,
+		0.0, 0.52, 0.22
+	)
+	_append_ribbon_curtain(
+		st_upper, upper_crest_rel, fwd_dir, right_dir, shelf_fwd * 1.02,
+		sep * 0.92, top_width_m * 0.32, top_width_m * 0.36,
+		0.22, 0.50, 0.20
+	)
+	# Shift Stage 1 upper streams onto the mid-cliff shelf elevation (y = shelf_y) + frothy mid-shelf pool boil!
+	var upper_arr: ArrayMesh = st_upper.commit()
+	if upper_arr.get_surface_count() > 0:
+		var mdt: MeshDataTool = MeshDataTool.new()
+		if mdt.create_from_surface(upper_arr, 0) == OK:
+			for fi_u: int in range(mdt.get_face_count()):
+				for fv_i: int in range(3):
+					var vi_u: int = mdt.get_face_vertex(fi_u, fv_i)
+					st.set_color(mdt.get_vertex_color(vi_u))
+					st.set_normal(mdt.get_vertex_normal(vi_u))
+					st.set_uv(mdt.get_vertex_uv(vi_u))
+					st.add_vertex(mdt.get_vertex(vi_u) + Vector3(0.0, shelf_y, 0.0))
+	_append_plunge_ripple_disc(st, rel_crest + fwd_dir * (shelf_fwd * 0.92) + Vector3(0.0, -rel_crest.y + shelf_y + 0.06, 0.0), fwd_dir, right_dir, top_width_m * 0.62, 1.25)
+
+	# Stage 2: 3 Lower Stepped Streams spilling off the mossy mid-cliff shelf around grounded lower splitter crags into the open river plunge pool!
+	var rem_span: float = horiz_span - shelf_fwd * 0.88
+	_append_ribbon_curtain(
+		st, mid_origin, fwd_dir, right_dir, rem_span,
+		-sep * 0.98, top_width_m * 0.36, bottom_width_m * 0.34,
+		0.0, 0.48, 0.24
+	)
+	_append_ribbon_curtain(
+		st, mid_origin, fwd_dir, right_dir, rem_span * 1.04,
+		-sep * 0.04, top_width_m * 0.38, bottom_width_m * 0.40,
+		0.08, 0.46, 0.28
+	)
+	_append_ribbon_curtain(
+		st, mid_origin, fwd_dir, right_dir, rem_span * 0.98,
+		sep * 0.94, top_width_m * 0.28, bottom_width_m * 0.30,
+		0.14, 0.45, 0.22
+	)
+
+
 func build_cascade(
 	crest_ws: Vector3,
 	plunge_ws: Vector3,
@@ -188,59 +260,12 @@ func build_cascade(
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# Option W1 Two-Stage Stepped Gorge Layout (matching Option W1 painting 1:1!):
-	#   - Stage 1 (Upper Gorge -> Mid-Cliff Rock Shelf Pool, y = 100% -> 46%): 2 recessed upper streams cradled BELOW towering flanking & central cliff crags,
-	#     breaking cleanly onto the mossy mid-cliff rock shelf pool!
-	#   - Stage 2 (Mid-Cliff Shelf -> River Plunge Pool, y = 48% -> 0%): 3 rock-split lower streams spilling off the shelf around grounded lower splitter crags!
 	var sep: float = top_width_m * 0.42
-	var shelf_y: float = rel_crest.y * 0.46
-	var shelf_fwd: float = horiz_span * 0.46
-	var upper_crest_rel: Vector3 = Vector3(rel_crest.x, rel_crest.y - shelf_y, rel_crest.z)
-	var st_upper: SurfaceTool = SurfaceTool.new()
-	st_upper.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_ribbon_curtain(
-		st_upper, upper_crest_rel, fwd_dir, right_dir, shelf_fwd,
-		-sep * 0.88, top_width_m * 0.42, top_width_m * 0.48,
-		0.0, 0.52, 0.22, 20, 42, shelf_y
-	)
-	_append_ribbon_curtain(
-		st_upper, upper_crest_rel, fwd_dir, right_dir, shelf_fwd * 1.02,
-		sep * 0.92, top_width_m * 0.32, top_width_m * 0.36,
-		0.22, 0.50, 0.20, 20, 42, shelf_y
-	)
-	# Shift Stage 1 upper streams onto the mid-cliff shelf elevation (y = shelf_y) + frothy mid-shelf pool boil!
-	var upper_arr: ArrayMesh = st_upper.commit()
-	if upper_arr.get_surface_count() > 0:
-		var mdt: MeshDataTool = MeshDataTool.new()
-		if mdt.create_from_surface(upper_arr, 0) == OK:
-			for fi_u: int in range(mdt.get_face_count()):
-				for fv_i: int in range(3):
-					var vi_u: int = mdt.get_face_vertex(fi_u, fv_i)
-					st.set_color(mdt.get_vertex_color(vi_u))
-					st.set_normal(mdt.get_vertex_normal(vi_u))
-					st.set_uv(mdt.get_vertex_uv(vi_u))
-					st.add_vertex(mdt.get_vertex(vi_u) + Vector3(0.0, shelf_y, 0.0))
-	if not _hill.is_valid(): # a hill has no shelf
-		_append_plunge_ripple_disc(st, rel_crest + fwd_dir * (shelf_fwd * 0.92) + Vector3(0.0, -rel_crest.y + shelf_y + 0.06, 0.0), fwd_dir, right_dir, top_width_m * 0.62, 1.25)
-
-	# Stage 2: 3 Lower Stepped Streams spilling off the mossy mid-cliff shelf around grounded lower splitter crags into the open river plunge pool!
-	var mid_origin: Vector3 = Vector3(rel_crest.x, shelf_y + 0.08, rel_crest.z) + fwd_dir * (shelf_fwd * 0.94)
-	var rem_span: float = horiz_span - shelf_fwd * 0.88
-	_append_ribbon_curtain(
-		st, mid_origin, fwd_dir, right_dir, rem_span,
-		-sep * 0.98, top_width_m * 0.36, bottom_width_m * 0.34,
-		0.0, 0.48, 0.24
-	)
-	_append_ribbon_curtain(
-		st, mid_origin, fwd_dir, right_dir, rem_span * 1.04,
-		-sep * 0.04, top_width_m * 0.38, bottom_width_m * 0.40,
-		0.08, 0.46, 0.28
-	)
-	_append_ribbon_curtain(
-		st, mid_origin, fwd_dir, right_dir, rem_span * 0.98,
-		sep * 0.94, top_width_m * 0.28, bottom_width_m * 0.30,
-		0.14, 0.45, 0.22
-	)
+	var mid_origin: Vector3 = Vector3(rel_crest.x, rel_crest.y * 0.46 + 0.08, rel_crest.z) + fwd_dir * (horiz_span * 0.46 * 0.94)
+	if _hill.is_valid():
+		_append_streams_on_hill(st, rel_crest, fwd_dir, right_dir, horiz_span, sep, top_width_m, bottom_width_m)
+	else:
+		_append_stepped_streams(st, rel_crest, mid_origin, fwd_dir, right_dir, horiz_span, sep, top_width_m, bottom_width_m)
 
 	# Prominent concentric white anime plunge-pool ripple rings expanding forward across the open turquoise river!
 	_append_plunge_ripple_disc(st, fwd_dir * 1.15 - right_dir * (sep * 0.36) + Vector3(0.0, 0.045, 0.0), fwd_dir, right_dir, bottom_width_m * 0.66, bottom_width_m * 0.58)
@@ -305,6 +330,10 @@ func build_cascade(
 					true,
 					340.0
 				)
+		if _hill.is_valid():
+			_plant_rim(rel_crest, fwd_dir, right_dir, top_width_m)
+			_build_rising_plunge_mist(fwd_dir, bottom_width_m, drop_h)
+			return
 		# Lush Studio Ghibli mossy cliff shrubs crowning BOTH the high gorge rim (+1.2m above water crests!) AND the stepped mid-cliff rock shelf!
 		if ResourceLoader.exists(TrackKitBuilder.KIT_OAK_TREE_GLB):
 			for shrub_spec: Array in [
@@ -359,6 +388,26 @@ func build_cascade(
 			add_child(vine_mi)
 
 	_build_rising_plunge_mist(fwd_dir, bottom_width_m, drop_h)
+
+
+## Two bushes beside the crest, as far back as the ground is level enough to stand on
+func _plant_rim(rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, top_width_m: float) -> void:
+	for side: float in [-1.0, 1.0]:
+		var at: Vector3 = rel_crest + right_dir * (side * top_width_m * 0.74)
+		for _step: int in 30:
+			at.y = _ground_at(at)
+			if at.y - _ground_at(at + fwd_dir) < 0.35:
+				break
+			at -= fwd_dir * 0.2
+		var bush: Node3D = TrackKitBuilder.instantiate_glb_prop(
+			self, TrackKitBuilder.KIT_OAK_TREE_GLB, at - Vector3(0.0, 0.12, 0.0), Vector3(0.0, 18.0 + 60.0 * side, 0.0), Vector3(0.56, 0.41, 0.56), 0.0, false, false, 320.0
+		)
+		if bush != null:
+			bush.set_meta(&"on_ground", true)
+
+
+func _ground_at(at: Vector3) -> float:
+	return float(_hill.call(global_position.x + at.x, global_position.z + at.z)) - global_position.y
 
 
 func _build_rising_plunge_mist(fwd_dir: Vector3, bottom_width_m: float, drop_h: float) -> void:
