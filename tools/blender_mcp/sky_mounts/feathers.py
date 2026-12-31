@@ -12,6 +12,9 @@ from .uvpaint import smoothstep, hash01
 # half outline of a feather: place along it, half width
 PRIMARY = ((0, .42), (.22, .80), (.50, 1.0), (.79, .72), (.94, .36), (1, 0))
 SECONDARY = ((0, .55), (.30, .95), (.68, 1.0), (.89, .77), (.97, .42), (1, 0))
+# long points that stand apart like fingers, and broad ones that end in a point
+LANCE = ((0, .50), (.36, 1.0), (.62, .92), (.80, .62), (.92, .30), (1, 0))
+LEAF = ((0, .62), (.45, 1.0), (.76, .86), (.91, .48), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
 
 
@@ -26,16 +29,18 @@ def row(at, w, l, base, tip, hint, phase, lean=0, **st):
 
 
 class Wing:
-    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY), end=None, arch=None):
+    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY), end=None, arch=None, sweep=(10, 4, 4), thumb=()):
         """panel: columns from the body to the hand: place on the arm, front edge (s, f), direction of the coverts,
         their length behind the arm, thickness above and below the arm, and how far the column lies in front of the arm.
         The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
         `gap` is the distance of both sheets from the plane there, `stack` how far the outer feathers lie below the inner ones.
         flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards.
         nose: table (s, half thickness) of a round front edge; slim: how many of the outer primaries have a narrow tip of their own,
-        the others are as broad as the secondaries; droop: how far the inner feathers bend down towards their ends; shapes: outlines of both kinds."""
-        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch)
-        self.end, self.arch = end, arch
+        the others are as broad as the secondaries; droop: how far the inner feathers bend down towards their ends; shapes: outlines of both kinds;
+        sweep: by how many degrees the feathers curve back towards their points: first and last primary, all others; thumb: small feathers that stand off the
+        front edge at the wrist: (s, direction, length, width)."""
+        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb)
+        self.end, self.arch, self.sweep, self.thumb = end, arch, sweep, thumb
         self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1])
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
@@ -59,6 +64,7 @@ class Wing:
         edge for single columns of the panel, before the change of size."""
         q = dict(self.plan, panel=[tuple((front or {}).get(j, x) if i == 2 else x for i, x in enumerate(c)) for j, c in enumerate(self.plan['panel'])])
         plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop', 'droop')}
+        plan['sweep'], plan['thumb'] = q['sweep'], [(s * k, a, l * k, w * k) for s, a, l, w in q['thumb']]
         plan['end'], plan['arch'] = q['end'] and q['end'] * k, q['arch'] and tuple(x * k for x in q['arch'])
         plan['nose'] = None if q['nose'] is None else [(s * k, h * k) for s, h in q['nose']]
         plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
@@ -277,7 +283,7 @@ class Wing:
         th = np.radians(q['a'] + bend * t)
         tm = np.radians(q['a'] + bend * (t - np.diff(t, prepend=0) * .5))
         cs = q['s'] + np.cumsum(dt * np.cos(tm))
-        cf = self.axis(q['s']) - .012 - np.cumsum(dt * np.sin(tm))
+        cf = q.get('f', self.axis(q['s']) - .012) - np.cumsum(dt * np.sin(tm))
         h = h0 + up * t * t
         ro = np.sin(np.radians(self.roll[0] + (self.roll[1] - self.roll[0]) * np.clip(t * 1.6, 0, 1)))
         n = len(t) - 1
@@ -327,7 +333,13 @@ class Wing:
                 up = self.lift * min(1 - x, .75) * smoothstep(1, .55, x) - self.droop * smoothstep(.35, 1, x)
             if self.arch:
                 up = 0.0
-            out.append(self.leaf(rig, q, img, h0=-self.below(q), up=up, bend=(10 - 6 * x) if pr else 4, lead=.36 + .06 * x if own == 'primary' else .44))
+            out.append(self.leaf(rig, q, img, h0=-self.below(q), up=up, bend=self.sweep[0] + (self.sweep[1] - self.sweep[0]) * x if pr else self.sweep[2], lead=.36 + .06 * x if own == 'primary' else .44))
+        for i, (s, a, l, w) in enumerate(self.thumb):        # they begin right in front of the front edge, without touching it
+            q = dict(kind='thumb', s=s, a=a, l=l, w=w, i=99, f=np.interp(s, self.L[:, 0], self.L[:, 1]) + w * .5 + .003 + .004 * i)
+            p = self.leaf(rig, q, [self.box['secondary', sd][i % len(self.box['secondary', sd])] for sd in (0, 1)], h0=.004 * i, bend=self.sweep[2], lead=.44)
+            p.W = np.zeros_like(p.W)
+            p.W[:, rig.jidx['WingWrist_R']] = 1.0
+            out.append(p)
         return out
 
     def flap(self, m):

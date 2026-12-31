@@ -365,5 +365,5 @@ class Head:
         t.belt('nose', np.vstack([side(nose), above([(bridge, .024), (bridge + .004, 0)])]), .0115, look='cheek', rows=7, middle=(False, True), bone='Head', lift=.0038)
         t.hoop('bit', self.bit - self.x * .006, ring, .0048, off=.0075, bone='Head')
         t.belt('band', above(band), .0140, 'metal', 'brow', rows=5, middle=(True, False), bone='Head')
-        t.plate('jewel', above(band[:1])[0], kind, stone, .008, up=-(self.u - self.f), lift=.0040, bone='Head', look='gem')
+        t.plate('jewel', above(band[:1])[0], kind, stone, .008, up=-(self.u - self.f), lift=.0040, bone='Head', look='gem top')
         return {k: 'bridle' for k in ('cheek', 'nose', 'bit', 'band', 'jewel')}

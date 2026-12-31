@@ -81,9 +81,9 @@
       "id": "mount_wyvern",
       "seed": "tools/blender_mcp/sky_mounts/species/wyvern.py",
       "domain": "sky",
-      "tris": 8010,
+      "tris": 8556,
       "budget": 11000,
-      "bones": 83,
+      "bones": 89,
       "sockets": 7,
       "animations": 4,
       "nans": 0

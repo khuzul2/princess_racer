@@ -28,7 +28,7 @@ label_accents = "Claws & Crown Horns"
 default_config = {
 "accent_primary": Color(0.84, 0.85, 0.83, 1),
 "accent_secondary": Color(0.87, 0.87, 0.84, 1),
-"body_primary": Color(0.58, 0.69, 0.82, 1),
+"body_primary": Color(0.60, 0.71, 0.84, 1),
 "body_secondary": Color(0.91, 0.90, 0.87, 1),
 "body_trim": Color(0.46, 0.57, 0.72, 1),
 "eye_bottom": Color(1.0, 0.80, 0.22, 1),
@@ -51,7 +51,7 @@ default_config = {
 "tack_trim": Color(0.87, 0.67, 0.34, 1),
 "texture_relief": 0.0,
 "wing_pattern_enabled": true,
-"wing_primary": Color(0.57, 0.68, 0.81, 1),
+"wing_primary": Color(0.60, 0.71, 0.84, 1),
 "wing_secondary": Color(0.64, 0.79, 0.85, 1),
 "wing_surface_texture": 0,
 "wing_tips": Color(0.78, 0.90, 0.93, 1)

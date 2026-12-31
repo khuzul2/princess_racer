@@ -174,6 +174,17 @@ class Saddler(gt.Harness):
             raise ValueError('the saddle pad does not lie on this back')
         self.tack.paper.cells['seat']['look'] = 'dyed seat'
 
+    def nudge(self, place, by, reach=.004):
+        """Moves the corners of the tack that lie at this place, on both sides."""
+        hit = 0
+        for i, q in enumerate(self.tack.co):
+            q = np.asarray(q, float)
+            side = 1.0 if q[0] >= -1e-6 else -1.0
+            if np.linalg.norm(q * [side, 1, 1] - place) < reach:
+                self.tack.co[i] = q + np.array(by, float) * [side, 1, 1]
+                hit += 1
+        assert hit, 'no corner of the tack at %s' % (place,)
+
     def _way(self, y0, *arcs, y1=None):
         """Points on the barrel at the distances `arcs` from the spine, from place y0 to place y1."""
         a, b = (self.t.column(y) * self.k for y in (y0, y0 if y1 is None else y1))
@@ -263,9 +274,9 @@ class Saddler(gt.Harness):
         ends = tuple(e and not m for e, m in zip(ends, middle))
         self.pair(lambda: self.tack.ribbon(self.tack.lay(P, half, rows=rows, **more), thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale))
 
-    def keel(self, name, points, half, look='strap', thick=.0042, scale=.5, **more):
+    def keel(self, name, points, half, look='strap', thick=.0042, scale=.5, ahead=0.0, **more):
         """A strap along the middle line of the body, from the breast down and back between the forelegs. It gets one
-        row below every corner of the skin, so that it follows the belly without a gap."""
+        row below every corner of the skin (or a little `ahead` of it), so that it follows the belly without a gap."""
         self.tack.now = name
         P = np.array(points, float)
         P[:, 0] = 0.0
@@ -277,7 +288,7 @@ class Saddler(gt.Harness):
         d = np.linalg.norm(C[:, None] - line[None], axis=2)
         at = t[d.argmin(1)]
         k = np.flatnonzero((d.min(1) < .03) & (at > .035) & (at < run[-1] - .035))
-        P = np.vstack([P[:1], C[k[np.argsort(at[k])]], P[-1:]])
+        P = np.vstack([P[:1], C[k[np.argsort(at[k])]] + [0, ahead, 0], P[-1:]])
         self.tack.ribbon(self.tack.lay(P, half, ts='corners', across=False, **more), thick, 'leather', look, slope=.0012, scale=scale)
 
     def disc(self, name, p, r, thick=.0075, n=8, look='rosette', lift=.0035, bone=None):
@@ -325,8 +336,23 @@ class Saddler(gt.Harness):
         gp.STYLES[self.id] = dict(dict(tones={}, dyes={}, pommel=POMMEL), **STYLES[self.id])
         for n, f in LOOKS.items():
             gp.LOOKS[n] = f
-        detail, mask = gp.paint(self.tack.paper.cells, self.id, self.k)
+        detail, mask = lines_of_gold(*gp.paint(self.tack.paper.cells, self.id, self.k))
         return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (detail, mask)]
+
+
+def lines_of_gold(detail, mask, reach=3):
+    """Dark lines on gold have a brown of their own there and no material. Seen from afar they mix with the gold, which then lacks
+    a part of its colour and looks white. Here they become dark gold instead."""
+    metal = mask[..., 2].copy()
+    for _ in range(reach):
+        metal = np.maximum.reduce([metal, np.roll(metal, 1, 0), np.roll(metal, -1, 0), np.roll(metal, 1, 1), np.roll(metal, -1, 1)])
+    own = np.clip(1 - mask[..., :3].sum(-1), 0, 1)
+    k = own * (metal > .5) * smoothstep(.55, .40, detail.max(-1))
+    detail = detail * (1 - k[..., None]) + k[..., None] * .30
+    mask = mask.copy()
+    mask[..., 2] += k
+    mask[..., 3] *= 1 - k
+    return detail, mask
 
 
 LEGS = ('Front', 'Rear', 'Scapula', 'Talon')
@@ -430,16 +456,20 @@ def stone(f, inner):
     f.light(spark)
 
 
-def gem(border):
-    """Cut stone in a gold frame; its narrow sides are darker gold."""
+def gem(border, tone=1.0):
+    """Cut stone in a gold frame; its narrow sides are darker gold. tone: darker where the piece looks up into the sun, which would wash it out."""
     def look(f, style):
         gp.plate(f, style, border=border, core=stone)
-        share = gp.reach(f, np.asarray(f.cell['outline'], float))[0]
+        ring = np.asarray(f.cell['outline'], float)
+        share = gp.reach(f, ring)[0]
         f.tone = np.where(share > 1.0, .70, f.tone)
+        w = f.cover(.0012 - f.to(np.vstack([ring, ring[:1]]) * border)[0])      # the line between gold and stone, closed all around
+        f.dye(w, 'metal')
+        f.tone = (f.tone * (1 - w) + .32 * w) * tone
     return look
 
 
-LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': gem(.68), 'gem big': gem(.56)}
+LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': gem(.68), 'gem big': gem(.56), 'gem top': gem(.68, .84)}
 STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
     'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),

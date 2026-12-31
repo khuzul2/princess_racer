@@ -36,7 +36,7 @@ HEAD = Head(
     lip=((0, .08, .16, .245, .33, .44), (.074, .072, .062, .052, .048, .036)), lips=(.30, .26, .34), rim=dict(wide=(1.16, 1.03), dark=.62, rim=(.18, .16, .22), shade=(.50, .50, .60)),
     look=dict(crown=((-.1, .05, .15, .22, .30), (.134, .143, .148, .140, .130)), crown_end=.235, diamond=.034, folds=((.300, .30), (.262, .34)),
               creases=((((.200, .088, .058), (.245, .066, .062), (.300, .056, .062), (.350, .052, .061)), .50, .0034), (((.070, .062, .102), (.120, .046, .094), (.180, .042, .082), (.235, .038, .070)), .34, .0038))))
-BROWS = [(.262, .098, .053, .088, .024, .016), (.212, .124, .073, .098, .027, .017), (.152, .145, .091, .102, .028, .017), (.086, .159, .103, .100, .027, .016)]       # angular plates along the edge of the brow, blue like the crest
+BROWS = [(.262, .098, .053, .088, .024, .016), (.212, .124, .073, .098, .027, .017), (.152, .145, .091, .102, .028, .017), (.086, .159, .102, .074, .026, .015)]       # angular plates along the edge of the brow, blue like the crest
 hp, hd, hq = HEAD.hp, HEAD.hd, HEAD.hq
 
 # ---------------------------------------------------------------- body: a deep keel that rises in one curve to breast and throat, a slim waist over the legs
@@ -261,7 +261,7 @@ def paint_mane():
 
 
 def paint_wings():
-    skin = dict(warm=1.0, least=.50, gold=.45, vein=(.56, .64, .76), arm=.98, round=.20, lines=.52)
+    skin = dict(warm=1.0, least=.50, gold=.45, vein=(.56, .64, .76), arm=.92, round=.24, lines=.50, hue=BLUE)
     return WING.paint(dict(top=dict(skin, glow=.62, rim=.05), low=dict(skin, least=.62, glow=.72, rim=.04), ink=np.array([.27, .30, .40])))
 
 
@@ -277,6 +277,7 @@ def tack(fit):
     from ..saddlery import Saddler
     t = Saddler(fit, ID, (.383, 1.041), .745, style=dict(pad=20), columns=((478, 499.5), (540, 540), (600, 600)), slant=21)
     t.seat()
+    t.nudge((0, .523, 1.061), (0, -.003, -.007))              # opens the front edge of the seat, which is folded sharply over these withers
     t.girth(GIRTH)
     t.stirrups(STIRRUP, .396)
     t.billet(.436, .376)
@@ -288,7 +289,7 @@ def tack(fit):
     a = np.radians([3, 26, 52, 78])                      # from the breast around to the belly
     below = fit.cast([0, .76, .78], np.stack([0 * a, np.cos(a), -np.sin(a)], 1))[0]
     belly = fit.cast([[0, y, .78] for y in (.70, .58, .45, GIRTH + .02)], [0, 0, -1])[0]
-    t.keel('chest', np.vstack([below, belly]), .0160, lift=.0015, scale=.40)
+    t.keel('chest', np.vstack([below, belly]), .0160, lift=.0015, scale=.40, ahead=.006)
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0047, look='gem')
     names = HEAD.bridle(t, fit, cheek=((.080, .030), (.066, .060), (.040, .082), (.004, .092), (-.030, .103), (-.060, .122)), poll=((.070, 0), (.036, 0), (0, 0)),
                         nose=((.099, .018), (.150, .028), (.204, .044), (.248, .068), (.274, .096)), bridge=.290, band=((.128, 0), (.121, .020), (.112, .040), (.104, .058)), stone=.0033)
@@ -315,8 +316,8 @@ def crown(rig):
         p.mat, p.tag = 'mane', 'brow'
         p.uv = (p.uv - PLATE_BOX[:2]) / np.subtract(PLATE_BOX[2:], PLATE_BOX[:2]) * np.subtract(SPIKE_BOX[2:], SPIKE_BOX[:2]) + SPIKE_BOX[:2]
         out.append(p)
-    for f, u, l, r in ((.022, .150, .092, .0120), (-.052, .152, .124, .0165), (-.112, .130, .126, .0240)):
-        out.append(spike(hp(f, u, 0), hd(-1, .56), l, r, HEAD.u, .05, 2.0, 4, 2, SPIKE_BOX, 'mane', 'crown'))
+    for f, u, l, r, lean in ((.040, .150, .088, .0118, .60), (-.022, .154, .116, .0150, .74), (-.126, .127, .126, .0230, .56)):      # the strap behind the horns runs below the second one
+        out.append(spike(hp(f, u, 0), hd(-1, lean), l, r, HEAD.u, .05, 2.0, 4, 2, SPIKE_BOX, 'mane', 'crown'))
     return out
 
 

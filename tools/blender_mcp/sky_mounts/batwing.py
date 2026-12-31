@@ -10,7 +10,7 @@ import numpy as np
 from .shapes import unit
 from .motion import about, basis, slerp, Flap, M, Y, Z
 from .feathers import corner_part, Sheet
-from .uvpaint import smoothstep, hash01, shingles
+from .uvpaint import smoothstep, hash01, shingles, ramp
 
 RINGS = np.array([0, .28, .52, .90, 1.0])                # rings along a finger; the knuckle lies at .52, the claw starts at .90
 INK = np.array([.36, .24, .26])
@@ -407,7 +407,7 @@ class BatWing:
         """Colour weights (R, G, B of the three wing colours, A light through the skin) and a tone map.
 
         look: 'top' and 'low' with warm = how much of the second and third colour the skin shows, least = how much of it even at the bones,
-        gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
+        hue = rows (grey, r, g, b) that turn the greys of arm and fingers into the darks of the body, gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
         r, q = self.res, 4
         S = Sheet(r)
         w = int((self.low[0] - .0013) * r)
@@ -471,7 +471,7 @@ class BatWing:
                     line = np.maximum(line, .6 * smoothstep(.0035, .0012, np.abs(np.abs(t - RINGS[2]) * ln - .026 + .008 * x ** 2)))
                 line = np.maximum(line, .95 * smoothstep(.0032, .0013, h - np.abs(a)) * (root if n == 0 else 1))
                 f = on[..., None]
-                T = np.where(f, np.clip(bt, 0, 1)[..., None] * np.array([1.0, .97, .97]), T)
+                T = np.where(f, ramp(np.clip(bt, 0, 1), L['hue']) if 'hue' in L else np.clip(bt, 0, 1)[..., None] * np.array([1.0, .97, .97]), T)
                 C = np.where(f, np.array(L.get('bone', (1.0, 0, 0))), C)
                 ink = np.where(on, line, ink)
                 glow = np.where(on, 0, glow)

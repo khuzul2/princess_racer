@@ -9,18 +9,13 @@ import numpy as np
 from .shapes import unit
 from .strokes import scatter
 from .surface import Nearest
-from .uvpaint import smoothstep, hash01
+from .uvpaint import smoothstep, hash01, ramp
 from . import scales
 from .scales import DARK
 
 #        grey, then what it leaves of the palette's red, green and blue (the shader darkens low values further, so the steps look larger in the game)
 RED = ((.25, .33, .30, .46), (.50, .52, .50, .69), (.72, .67, .65, .76), (.87, .80, .775, .81), (.95, .91, .89, .90), (1.0, 1.0, 1.0, 1.0))
 CREAM = ((.25, .42, .36, .42), (.55, .70, .66, .72), (.86, .95, .94, .94), (1.0, 1.0, 1.0, 1.0))
-
-
-def ramp(g, rows):
-    rows = np.asarray(rows, float)
-    return np.stack([np.interp(g, rows[:, 0], rows[:, k]) for k in (1, 2, 3)], -1)
 
 
 def grade(c, main, pale):
@@ -108,13 +103,15 @@ def face(c, shape, half, head, flow, skin, tone):
             d = np.minimum(d, np.linalg.norm(P - A - t[:, None] * (B - A), axis=1))
         t = np.clip((f - pts[0][0]) / (pts[-1][0] - pts[0][0]), 0, 1)
         c.draw(np.where(near, smoothstep(wide, .3 * wide, d) * np.sin(np.pi * np.clip(t, .04, .96)) ** .5, 0) * s0, DARK)
-    # short wrinkles above the lip, the lip itself catches the light
-    lip = near & (a > -1.5) & (f > .06) & (f < head.tip[0] + .01)
-    n = f / .0235
-    wr = np.abs(np.mod(n + .35 * np.sin(np.floor(n) * 2.4), 1) - .5) * .0235
+    # one row of small pale scales along the edge of the upper lip
+    lip = near & (a > -1.5) & (f > .05) & (f < head.tip[0] + .02)
+    n = f / .0205
+    t = np.mod(n, 1) - .5
     up = u - np.interp(f, [.05, .2, .3, .4], [.010, .004, .0, -.002])
-    c.draw(np.where(lip, smoothstep(.0030, .0008, wr) * smoothstep(-.004, .003, up) * smoothstep(.026 + .010 * hash01(np.floor(n), 3), .010, up), 0) * .42, DARK)
-    c.tone *= 1 + np.where(lip, .09 * np.exp(-((up - .006) / .006) ** 2) * (1 - smoothstep(.004, .001, wr)), 0)[:, None]
+    top = .0175 + .0035 * hash01(np.floor(n), 3) - .020 * np.abs(t) ** 2.2             # rounded at the top
+    row = np.where(lip, smoothstep(.05, .10, f), 0)
+    c.tone *= 1 + (row * .13 * smoothstep(.50, .30, np.abs(t)) * smoothstep(top, top - .005, up))[:, None]
+    c.draw(row * np.maximum(smoothstep(.0021, .0006, (.5 - np.abs(t)) * .0205) * smoothstep(top + .001, top - .003, up), smoothstep(.0022, .0006, np.abs(up - top))) * .34, DARK)
     # the cheekbone below the eye and the bridge of the nose catch the light; the jaw is darker below
     c.tone *= 1 + np.where(near, .07 * np.exp(-((u - .068) / .016) ** 2) * smoothstep(.03, .08, f) * smoothstep(.34, .22, f) * smoothstep(.03, .06, x), 0)[:, None]
     c.tone *= (1 - np.where(near, pale * .16 * smoothstep(-34, -52, a), 0))[:, None]
@@ -137,8 +134,8 @@ def inside(c, shape, head):
     c.mask[:] *= 1 - k
     c.tone[:] = c.tone * (1 - k) + (np.array(head.look['gums']) * (1 - back) + np.array(head.look['throat']) * back) * k
     # lips: a dark line where the halves meet
-    e = np.minimum(np.abs(up_ - .40) * (a > -9), np.abs(low_ - .40) * (a <= -9) + (a > -9)) + np.where(gap & (x < np.where(a > -9, lip + .02, lip + .004)) & (a > -25) & (a < 9), 0, 9)
-    c.draw(smoothstep(.30, .08, e) * .70 * smoothstep(head.tip[0] + .004, head.tip[0] - .016, f), head.lips)
+    e = np.minimum(np.abs(up_ - .56) * (a > -9) + (a <= -9), np.abs(low_ - .40) * (a <= -9) + (a > -9)) + np.where(gap & (x < np.where(a > -9, lip + .02, lip + .004)) & (a > -25) & (a < 9), 0, 9)
+    c.draw(smoothstep(.20, .05, e) * .70 * smoothstep(head.tip[0] + .004, head.tip[0] - .016, f), head.lips)
     # nostril: a drop that points back and up, with a pale rim
     o, n = head.nostril(shape)
     e1 = -head.f * .90 + head.u * .44

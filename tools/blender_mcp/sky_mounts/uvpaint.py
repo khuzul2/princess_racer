@@ -142,6 +142,12 @@ def shingles(row, col, reach=1.75, point=0.55, width=1.08, jitter=0.0, sharp=1.8
     return R, C, T, U, E, S
 
 
+def ramp(g, rows):
+    """Greys to colours: rows of grey, r, g, b."""
+    rows = np.asarray(rows, float)
+    return np.stack([np.interp(g, rows[:, 0], rows[:, k]) for k in (1, 2, 3)], -1)
+
+
 def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)

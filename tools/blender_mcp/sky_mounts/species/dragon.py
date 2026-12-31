@@ -258,7 +258,7 @@ def paint_mane():
 
 
 def paint_wings():
-    arm = dict(arm=.98, round=.20, lines=.52)
+    arm = dict(arm=.92, round=.24, lines=.50, hue=drakeskin.RED)
     return WING.paint(dict(top=dict(warm=.30, gold=.10, glow=.55, rim=.10, veins=.7, **arm), low=dict(warm=1.0, gold=.32, glow=.60, rim=.10, veins=.75, **arm)))
 
 

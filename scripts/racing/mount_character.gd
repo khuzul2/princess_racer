@@ -2360,7 +2360,7 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("albedo_tex", tack_art)
 					smat.set_shader_parameter("velvet_sheen", 0.0)
 					smat.set_shader_parameter("terminator_glow", 0.0)
-					smat.set_shader_parameter("gold_gleam", 0.35 if _mount_data.has_wings else 1.0)
+					smat.set_shader_parameter("gold_gleam", 0.12 if _mount_data.has_wings else 1.0)
 					smat.set_shader_parameter("shade_tint", 0.35 if _mount_data.has_wings else 1.0) # leather and gold turn brick-red with the full tint
 				smat.set_shader_parameter("use_palette_mask", tack_mask != null)
 				if tack_mask != null:
