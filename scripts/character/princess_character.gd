@@ -3494,7 +3494,10 @@ func set_quiver_mounted_posture(mounted: bool) -> void:
 		return
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
 	var skirt: GarmentData = wdb.call("get_garment", _equipped_wardrobe_ids.get("BOTTOM", &"")) as GarmentData if wdb != null else null
-	_equipped_quiver_node.transform = QuiverOnHip.place(mounted, skirt.skirt_shell_radii if skirt != null else Vector4.ZERO, current_profile)
+	var radii: Vector4 = skirt.skirt_shell_radii if skirt != null else Vector4.ZERO
+	if skirt != null and skirt.quiver_skirt_radius > 0.0:
+		radii.z = skirt.quiver_skirt_radius
+	_equipped_quiver_node.transform = QuiverOnHip.place(mounted, radii, current_profile)
 
 
 func set_bow_draw_to_world_target(draw_target_ws: Vector3, show_nocked_arrow: bool = true) -> void:

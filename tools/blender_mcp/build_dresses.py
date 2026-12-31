@@ -1970,6 +1970,8 @@ DRESSES = {
         "float_gravity_scale": 1.0,
         "cloth_from": (0.935, 0.870),
         "tuck_sleeves": False,
+        # The train widens the skirt shell, but she is slim where the quiver hangs.
+        "quiver_skirt_radius": 0.39,
         "default_palette": ["#2E3480", "#BDB6F2", "#F3DE9B"],
     },
     "dress_04a_ranger_riding_dress": {
@@ -2152,6 +2154,7 @@ def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
         "display_name": spec["display_name"],
         "slot": "BOTTOM",
         "one_piece": True,
+        "quiver_skirt_radius": spec.get("quiver_skirt_radius", 0.0),
         "fabric_class": spec["fabric_class"],
         "layer_tier": layer_tier,
         "skirt_shell_radii": radii,

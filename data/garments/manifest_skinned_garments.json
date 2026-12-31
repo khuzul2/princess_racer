@@ -5243,6 +5243,7 @@
       "display_name": "Midnight Star Gown",
       "slot": "BOTTOM",
       "one_piece": true,
+      "quiver_skirt_radius": 0.39,
       "fabric_class": 2,
       "layer_tier": 3,
       "skirt_shell_radii": [

@@ -8,6 +8,7 @@ id = &"dress_03a_midnight_star_gown"
 display_name = "Midnight Star Gown"
 slot = 3
 one_piece = true
+quiver_skirt_radius = 0.39
 sort_order = 230
 scene_path = "res://assets/characters/garments/layer4_dresses/dress_03a_midnight_star_gown.glb"
 icon_path = "res://scenes/ui/art/cards/wardrobe/dress_03a_midnight_star_gown.png"

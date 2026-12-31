@@ -95,6 +95,7 @@ func _process_manifest(manifest_path: String, out_dir: String) -> Array[GarmentD
 		gd.use_matcap = bool(d.get("use_matcap", false))
 		gd.is_sheer = bool(d.get("is_sheer", false))
 		gd.one_piece = bool(d.get("one_piece", false))
+		gd.quiver_skirt_radius = float(d.get("quiver_skirt_radius", 0.0))
 		gd.pattern_id = clampi(int(d.get("pattern_id", 0)), 0, 9)
 		gd.fabric_class = _resolve_fabric_class(d, gd)
 		gd.layer_tier = clampi(int(d.get("layer_tier", _default_layer_tier(gd.slot))), 1, 5)
