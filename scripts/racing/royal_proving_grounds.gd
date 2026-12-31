@@ -103,14 +103,27 @@ var _is_exiting_to_menu: bool = false
 var _eyrie_compass_accum: float = 0.0
 var _last_exit_duration_ms: float = 0.0
 var _mount_interact_cooldown_sec: float = 0.0
+var _build_complete: bool = false
 
 
 func _ready() -> void:
 	RoyalInputBindings.ensure_registered()
+	if is_inside_tree() and get_world_3d() != null and get_world_3d().space.is_valid():
+		PhysicsServer3D.space_set_active(get_world_3d().space, true)
 	# Gate R12: Pre-warm Main Menu PackedScene asynchronously in background for < 60 ms Option E2 ESC return!
 	ResourceLoader.load_threaded_request(MAIN_MENU_SCENE_PATH, "PackedScene")
+	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
+	if loader != null:
+		loader.begin_scene_build(self)
+		loader.set_stage("Setting sky & lighting...", 0.10, 0.11)
 	_setup_environment_and_3point_lighting()
-	_build_valley_terrain_and_brook()
+	if loader != null:
+		loader.set_stage("Sculpting Meadowbrook valley & stream...", 0.11, 0.22)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_valley_terrain_and_brook(loader)
+	else:
+		_build_valley_terrain_and_brook()
 
 	_kit_container = Node3D.new()
 	_kit_container.name = "ReusableTrackKit"
@@ -120,21 +133,87 @@ func _ready() -> void:
 	_racers_container.name = "LiveMountRoster"
 	add_child(_racers_container)
 
+	if loader != null:
+		loader.set_stage("Laying figure-8 tournament track...", 0.22, 0.23)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_build_figure8_spline_track()
-	_build_paddock_and_eyrie_stations()
-	_build_option_c_world_architecture_and_village()
-	_build_wooden_armory_and_archery_range()
-	_build_outer_alpine_mountain_and_celestial_landmarks()
-	_build_alpine_cathedral_horizon_ring()
+	if loader != null:
+		loader.set_stage("Summoning royal mounts & paddock stalls...", 0.23, 0.33)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_paddock_and_eyrie_stations(loader)
+	else:
+		_build_paddock_and_eyrie_stations()
+	if loader != null:
+		loader.set_stage("Building royal courtyard & Tudor hamlet...", 0.33, 0.60)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_option_c_world_architecture_and_village(loader)
+	else:
+		_build_option_c_world_architecture_and_village()
+	if loader != null:
+		loader.set_stage("Preparing wooden armory & combat targets...", 0.60, 0.66)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_wooden_armory_and_archery_range(loader)
+	else:
+		_build_wooden_armory_and_archery_range()
+	if loader != null:
+		loader.set_stage("Raising alpine ridges & viaducts...", 0.66, 0.71)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_outer_alpine_mountain_and_celestial_landmarks(loader)
+	else:
+		_build_outer_alpine_mountain_and_celestial_landmarks()
+	if loader != null:
+		loader.set_stage("Shaping alpine horizon...", 0.71, 0.72)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_alpine_cathedral_horizon_ring(loader)
+	else:
+		_build_alpine_cathedral_horizon_ring()
 	_build_world_boundary_wind_guard()
-	_build_cliffside_waterfalls_and_river_flora()
-	_build_sky_circuit_rings_and_thermals()
+	if loader != null:
+		loader.set_stage("Placing waterfalls & river flora...", 0.72, 0.73)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_cliffside_waterfalls_and_river_flora(loader)
+	else:
+		_build_cliffside_waterfalls_and_river_flora()
+	if loader != null:
+		loader.set_stage("Raising sky rings & wind currents...", 0.73, 0.74)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_sky_circuit_rings_and_thermals(loader)
+	else:
+		_build_sky_circuit_rings_and_thermals()
 	_build_sky_wind_road_ribbons()
+	if loader != null and loader.should_yield():
+		await loader.yield_frame()
 	_build_stylized_gaussian_clouds()
-	_build_botanical_wildflowers_and_ghibli_groves()
+	if loader != null:
+		loader.set_stage("Planting wildflower meadows & oak groves...", 0.74, 0.87)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_botanical_wildflowers_and_ghibli_groves(loader)
+	else:
+		_build_botanical_wildflowers_and_ghibli_groves()
+	if loader != null and loader.should_yield():
+		await loader.yield_frame()
 	_build_courtyard_komorebi_beams()
-	_spawn_player_and_camera()
-	_build_hud_layer()
+	if loader != null:
+		loader.set_stage("Summoning Royal Champion...", 0.87, 0.91)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _spawn_player_and_camera(loader)
+	else:
+		_spawn_player_and_camera()
+	if loader != null:
+		loader.set_stage("Preparing tournament HUD...", 0.91, 0.92)
+		if loader.should_yield():
+			await loader.yield_frame()
+	_build_hud_layer(loader)
 
 	apply_lighting_preset(_active_lighting_id)
 	var wm_init: Node = get_node_or_null("/root/WindManager")
@@ -146,7 +225,36 @@ func _ready() -> void:
 	if gm_conn != null and gm_conn.has_signal("graphics_settings_changed") and not gm_conn.is_connected("graphics_settings_changed", sync_optical_settings_from_graphics_manager):
 		gm_conn.connect("graphics_settings_changed", sync_optical_settings_from_graphics_manager)
 
+	if loader != null:
+		for r_en: RacerEntity in all_racers:
+			if r_en != null and is_instance_valid(r_en):
+				r_en.set_physics_process(true)
+				r_en.input_blocked = false
+		for pd_en: DynamicPatrolDummy3D in patrol_dummies:
+			if pd_en != null and is_instance_valid(pd_en):
+				pd_en.set_physics_process(true)
+		for dr_en: AerialSkyTargetDrone3D in aerial_sky_drones:
+			if dr_en != null and is_instance_valid(dr_en):
+				dr_en.set_physics_process(true)
+		for dm_en: TrainingDummyTarget3D in dummy_targets:
+			if dm_en != null and is_instance_valid(dm_en):
+				dm_en.set_process(true)
+		if explorer != null and is_instance_valid(explorer):
+			explorer.set_physics_process(true)
+			explorer.input_blocked = false
+		if camera_rig != null and is_instance_valid(camera_rig):
+			camera_rig.set_physics_process(true)
+			camera_rig.set_process_unhandled_input(true)
+		if combat_controller != null and is_instance_valid(combat_controller):
+			combat_controller.set_process(true)
+		if hud != null and is_instance_valid(hud):
+			hud.set_process(true)
+			hud.set_process_unhandled_input(true)
+
 	_begin_8azimuth_gpu_warmup()
+	_build_complete = true
+	if loader != null:
+		loader.finish_scene_build()
 
 
 func _begin_8azimuth_gpu_warmup() -> void:
@@ -167,12 +275,18 @@ func _begin_8azimuth_gpu_warmup() -> void:
 		charged_moves.warm_up()
 
 
+func is_gpu_warmup_complete() -> bool:
+	return _build_complete and _warmup_frames_remaining <= 0
+
+
 func _is_ui_menu_blocking_input() -> bool:
+	if not _build_complete or RoyalLoadingScreen.is_active(get_tree()):
+		return true
 	return hud != null and is_instance_valid(hud) and hud.is_game_menu_or_settings_open()
 
 
 func _should_release_cursor_for_ui() -> bool:
-	if _is_exiting_to_menu or _warmup_frames_remaining > 0:
+	if not _build_complete or _is_exiting_to_menu or _warmup_frames_remaining > 0 or RoyalLoadingScreen.is_active(get_tree()):
 		return true
 	if hud != null and is_instance_valid(hud) and hud.is_any_cursor_overlay_open():
 		return true
@@ -202,7 +316,7 @@ func _sync_option_c1_cursor_mode() -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_exiting_to_menu:
+	if not _build_complete or _is_exiting_to_menu:
 		return
 
 	# Gate R11: 8-Azimuth 360-deg GPU Pipeline & Shadow Cascade Warm-Up behind 0.25s Refined Royal Glass curtain
@@ -260,6 +374,8 @@ func _refresh_sky_eyrie_compass() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _build_complete or RoyalLoadingScreen.is_active(get_tree()):
+		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and DisplayServer.get_name() != "headless":
@@ -291,6 +407,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _build_complete:
+		return
 	if _mount_interact_cooldown_sec > 0.0:
 		_mount_interact_cooldown_sec = maxf(0.0, _mount_interact_cooldown_sec - delta)
 	var ui_blocking: bool = _is_ui_menu_blocking_input()
@@ -607,6 +725,8 @@ func _setup_environment_and_3point_lighting() -> void:
 
 
 func _exit_tree() -> void:
+	if _is_exiting_to_menu and get_world_3d() != null and get_world_3d().space.is_valid():
+		PhysicsServer3D.space_set_active(get_world_3d().space, true)
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 50.0, 300.0)
 	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 50.0, 300.0)
 	var wm_exit: Node = get_node_or_null("/root/WindManager")
@@ -751,6 +871,8 @@ func apply_lighting_preset(preset_id: String) -> void:
 
 
 func sync_optical_settings_from_graphics_manager() -> void:
+	if not _build_complete:
+		return
 	if world_env == null or world_env.environment == null:
 		return
 	var idx: int = RoyalStageBackdrop.find_preset_index(_active_lighting_id)
@@ -849,7 +971,7 @@ func get_distant_forest_mode() -> int:
 # =============================================================================
 # 2. Smooth 224x224 Height-Crevice Splat Terrain + Refracted Pebble-Bed Brook
 # =============================================================================
-func _build_valley_terrain_and_brook() -> void:
+func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -902,6 +1024,9 @@ func _build_valley_terrain_and_brook() -> void:
 		verts_grid.append(row_v)
 		nrms_grid.append(row_n)
 		cols_grid.append(row_c)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.45 * float(gz + 1) / float(TERRAIN_GRID_N + 1))
+			await loader.yield_frame()
 
 	var col_faces: PackedVector3Array = PackedVector3Array()
 	for gz2: int in range(TERRAIN_GRID_N):
@@ -931,7 +1056,13 @@ func _build_valley_terrain_and_brook() -> void:
 
 			col_faces.append(v00); col_faces.append(v10); col_faces.append(v11)
 			col_faces.append(v00); col_faces.append(v11); col_faces.append(v01)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.45 + 0.30 * float(gz2 + 1) / float(TERRAIN_GRID_N))
+			await loader.yield_frame()
 
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.76)
+		await loader.yield_frame()
 	st.generate_tangents()
 	var terrain_sh: Shader = ResourceLoader.load("res://shaders/anime_terrain_splat.gdshader") as Shader
 	terrain_material = ShaderMaterial.new()
@@ -952,6 +1083,9 @@ func _build_valley_terrain_and_brook() -> void:
 			terrain_material.set_shader_parameter(u_prefix + "_albedo_tex", ResourceLoader.load(f_prefix + "_albedo.png"))
 			terrain_material.set_shader_parameter(u_prefix + "_normal_tex", ResourceLoader.load(f_prefix + "_normal.png"))
 			terrain_material.set_shader_parameter(u_prefix + "_hao_tex", ResourceLoader.load(f_prefix + "_height_ao.png"))
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.82)
+			await loader.yield_frame()
 	if ResourceLoader.exists(TEX_DIR.path_join("tex_detail_stone_plaster_normal.png")):
 		terrain_material.set_shader_parameter("detail_stone_normal_tex", ResourceLoader.load(TEX_DIR.path_join("tex_detail_stone_plaster_normal.png")))
 	if ResourceLoader.exists(TEX_DIR.path_join("tex_komorebi_canopy_gobo.png")):
@@ -965,6 +1099,9 @@ func _build_valley_terrain_and_brook() -> void:
 	terrain_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(terrain_mi)
 
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.84)
+		await loader.yield_frame()
 	var terrain_sb: StaticBody3D = StaticBody3D.new()
 	terrain_sb.name = "ValleyTerrainStaticBody"
 	add_child(terrain_sb)
@@ -1022,6 +1159,9 @@ func _build_valley_terrain_and_brook() -> void:
 			wst.set_normal(Vector3.UP); wst.set_color(ca0); wst.set_uv(Vector2(u0, arc0)); wst.add_vertex(qa)
 			wst.set_normal(Vector3.UP); wst.set_color(cb1); wst.set_uv(Vector2(u1, arc1)); wst.add_vertex(qc)
 			wst.set_normal(Vector3.UP); wst.set_color(ca1); wst.set_uv(Vector2(u0, arc1)); wst.add_vertex(qd)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.85 + 0.15 * float(wi + 1) / float(w_segs))
+			await loader.yield_frame()
 
 	wst.generate_tangents()
 	var brook_mi: MeshInstance3D = MeshInstance3D.new()
@@ -1097,7 +1237,7 @@ func _build_figure8_spline_track() -> void:
 # =============================================================================
 # 4. Zone 1 & Zone 3b: 5 Royal Pavilion Stalls + 5 Celestial Eyrie Perches
 # =============================================================================
-func _build_paddock_and_eyrie_stations() -> void:
+func _build_paddock_and_eyrie_stations(loader: RoyalLoadingScreen = null) -> void:
 	var st_packed: PackedScene = ResourceLoader.load(STATION_SCENE_PATH) as PackedScene
 	if st_packed == null:
 		return
@@ -1140,8 +1280,15 @@ func _build_paddock_and_eyrie_stations() -> void:
 		stations.append(st)
 		var r: RacerEntity = st.spawn_assigned_racer(_racers_container)
 		if r != null:
+			if loader != null:
+				r.set_physics_process(false)
+				r.input_blocked = true
 			_wire_racer_signals(r)
 			all_racers.append(r)
+		if loader != null:
+			loader.set_stage_fraction(float(i + 1) / 10.0)
+			if loader.should_yield():
+				await loader.yield_frame()
 
 	# 5 Sky-Wing Perches:
 	#   - index 0 (Celestial Pegasus with approved Option W-A Swan-Plumage wings!) sits on the NE Courtyard Sky-Wing Ambassador Perch
@@ -1173,15 +1320,22 @@ func _build_paddock_and_eyrie_stations() -> void:
 		stations.append(pst)
 		var sr: RacerEntity = pst.spawn_assigned_racer(_racers_container)
 		if sr != null:
+			if loader != null:
+				sr.set_physics_process(false)
+				sr.input_blocked = true
 			_wire_racer_signals(sr)
 			all_racers.append(sr)
+		if loader != null:
+			loader.set_stage_fraction(float(5 + j + 1) / 10.0)
+			if loader.should_yield():
+				await loader.yield_frame()
 
 
 # =============================================================================
 # 5. Option C World Architecture: Terrace Balustrades, Stone Arch Bridge,
 #    Watermill, Storybook Tudor Hamlet, Overhead Bunting, Ramps, Arches & Dummies
 # =============================================================================
-func _build_option_c_world_architecture_and_village() -> void:
+func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen = null) -> void:
 	# 5A. Zone 1 — Continuous Curved Cream-Limestone Balustrade & Rose Hedgerow Terrace Perimeter (matching bg_meadowbrook_pavilion.jpg!)
 	# Leaves clean grand portals ONLY for the Climbing-Rose Start Arch (-102..-78 deg), Eyrie Causeway (-48..-28 deg), and Tudor Hamlet Road (+18..+42 deg)!
 	var terrace_arcs: Array[Vector2] = [
@@ -1211,6 +1365,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 				if rh != null:
 					rh.global_position = Vector3(rx, ry - 0.24, rz)
 					rh.look_at(Vector3(0.0, ry - 0.24, 0.0), Vector3.UP)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.10)
+				await loader.yield_frame()
 
 	# Courtyard Classical Pedestal Hydrangea Urns, Floral Streetlamps & Overarching Sakura/Oak Canopies (zero blobby hedge clusters on flagstones!)
 	for cl_spec: Array in [
@@ -1237,6 +1394,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			Vector3(ux, sample_terrain_height(ux, uz) - 0.04, uz),
 			Vector3(0.0, -urn_deg + 90.0, 0.0), Vector3.ONE * 0.92
 		)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.14)
+			await loader.yield_frame()
 
 	# Wrought-Iron Double-Lantern Floral Streetlamps with Hanging Petunia Baskets + Live Warm Sunset/Twilight Glow!
 	for lamp_deg: float in [-105.0, -75.0, -49.0, 16.0, 44.0, 162.0, 198.0]:
@@ -1250,9 +1410,15 @@ func _build_option_c_world_architecture_and_village() -> void:
 			Vector3(0.0, -lamp_deg, 0.0), Vector3.ONE * 0.96
 		)
 		_add_streetlamp_omni_light(Vector3(lx_c, ly_c + 3.65, lz_c))
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.18)
+			await loader.yield_frame()
 
 	# V4 Carved Marble Courtyard Floral Fountain staged cleanly in the sunny NW honey-flagstone alcove (100% visible in Shot 1 right-midground & clear of stalls/Start Arch!)
 	_spawn_floral_fountain_with_jet(Vector3(-19.2, sample_terrain_height(-19.2, -5.8) - 0.03, -5.8), 0.80, true)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.20)
+		await loader.yield_frame()
 
 	# Overarching Blooming Pink Sakura & Airy Broadleaf Oak Canopy Trees leaning INWARD over the Courtyard Balustrade (casts real dappled Komorebi leaf shadows across Shot 1 & Shot 2 while keeping the Start Arch -> Castle corridor wide open!)
 	for can_spec: Array in [
@@ -1283,6 +1449,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 		if tr_node != null:
 			tr_node.look_at(Vector3(0.0, ty_c, 0.0), Vector3.UP)
 			tr_node.rotate_object_local(Vector3.RIGHT, deg_to_rad(-8.0))
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.26)
+			await loader.yield_frame()
 
 	# 5B. Zone 3b — Ascending Causeway Balustrades + High Eyrie Marble Colonnade Rotunda & Triumphal Gate
 	var ramp_a: Vector2 = Vector2(18.5, -14.5)
@@ -1300,6 +1469,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 				rbal.global_position = Vector3(rp.x, ry2 - 0.08, rp.y)
 				var ahead_p: Vector2 = rp + ramp_dir * 2.0
 				rbal.look_at(Vector3(ahead_p.x, sample_terrain_height(ahead_p.x, ahead_p.y) - 0.08, ahead_p.y), Vector3.UP)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.32)
+			await loader.yield_frame()
 
 	var gx: float = 48.5
 	var gz: float = -43.5
@@ -1361,6 +1533,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			0.28,
 			0.44
 		)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.38)
+		await loader.yield_frame()
 
 	# Continuous cliff-edge Cream-Limestone Balustrades + Rose Planters all around the Eyrie rim (0 topless decapitated columns!)
 	var eyrie_rim_arcs: Array[Vector2] = [
@@ -1398,6 +1573,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 					_kit_container, TrackKitBuilder.KIT_FLOWER_URN_GLB,
 					Vector3(ex, ey - 0.03, ez), Vector3(0.0, -ea_deg, 0.0), Vector3.ONE * 0.90
 				)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.46)
+				await loader.yield_frame()
 
 	# 5C. Zone 2 — Sculpted Dressed-Stone Voussoir Arch Bridge Spanning Perpendicular Bank-to-Bank Across the Sunken River!
 	# Note: kit_stone_arch_bridge.glb roadway runs along local Z [-6.60, +6.60] with stone parapets on X [-5.39, +5.39], so rotation = ZERO aligns roadway bank-to-bank!
@@ -1412,6 +1590,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 	bridge.look_at(bridge.global_position + bridge_tang, Vector3.UP)
 	# X scale 1.34 -> inner parapet half-width = 2.831 * 1.34 = 3.79m (matches spline_track.bridge_inner_half_width_m = 3.74m flush wall-to-wall!)
 	TrackKitBuilder.instantiate_glb_prop(bridge, TrackKitBuilder.KIT_BRIDGE_GLB, Vector3.ZERO, Vector3.ZERO, Vector3(1.34, 0.94, 1.42), 0.0020, false, true, 420.0)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.50)
+		await loader.yield_frame()
 
 	# Lush riverbank rose bushes (kept strictly west of the bridge so 0 wooden trellis backsides ever block BridgeMillGorgeWaterfall in Shot 3!)
 	for rb_spec: Array in [
@@ -1439,6 +1620,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 				Vector3(0.0, bld_x * 19.0 + side_b * 45.0, 0.0),
 				Vector3.ONE * (0.88 + absf(sin(bld_x)) * 0.36)
 			)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.56)
+			await loader.yield_frame()
 
 	# Bridge approach Floral Streetlamps, Pedestal Hydrangea Urns & Overhanging Sakura Tree!
 	for br_side: float in [-1.0, 1.0]:
@@ -1484,6 +1668,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			0.28,
 			0.15
 		)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.61)
+		await loader.yield_frame()
 
 	# 2) East Royal Castle Keep crowning the forested hilltop straight down the Tudor Hamlet Jousting Street (Shot 4 — soft Ghibli aerial mist!)
 	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 0.8
@@ -1506,6 +1693,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			0.28,
 			0.58
 		)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.64)
+		await loader.yield_frame()
 
 	# 3) Three 3D Storybook Countryside Windmills dotting the pastoral valley ridges (Shots 1, 3, 5, 6!)
 	for wm_spec: Array in [
@@ -1521,6 +1711,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			Vector3.ONE * float(wm_spec[2]),
 			0.0016, false, true, 520.0
 		)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.67)
+			await loader.yield_frame()
 
 	# Storybook Tudor Watermill House nestled right into the sunken stream bank beside the Stone Arch Bridge!
 	var mill_x: float = -45.5
@@ -1531,6 +1724,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 		mill.name = "MeadowbrookWatermillHouse"
 		mill.global_position = Vector3(mill_x, mill_y, mill_z)
 		mill.rotation_degrees = Vector3(0.0, -76.0, 0.0)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.69)
+		await loader.yield_frame()
 
 	# Two Sculpted 15-Deg Royal Tournament Jump Ramps snapped directly onto the actual TrackSplineRibbon3D lanes (0 disconnected grass wedges!)
 	var ramp_packed: PackedScene = ResourceLoader.load(RAMP_SCENE_PATH) as PackedScene
@@ -1581,6 +1777,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			if flat_t.length_squared() > 0.001:
 				ar.look_at(ar.global_position + flat_t.normalized(), Vector3.UP)
 			ar.racer_crossed_arch.connect(_on_racer_crossed_arch)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.72)
+				await loader.yield_frame()
 
 	# 5D. Zone 3a — Storybook Half-Timbered Tudor Hamlet Jousting Street, Overhead Bunting & 6 Scarecrow Knight Dummies!
 	var hamlet_cottages: Array[Dictionary] = [
@@ -1623,6 +1822,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			Vector3(0.0, float(ci * 53 % 360), 0.0),
 			Vector3.ONE * 0.90
 		)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.72 + 0.10 * float(ci + 1) / float(hamlet_cottages.size()))
+			await loader.yield_frame()
 
 	# Overhead Festive Tournament Pennant Bunting (starts east of the foreground Floral Pergola Portal so 0 flags clip the pergola columns!)
 	_build_overhead_village_bunting([
@@ -1677,6 +1879,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 				if av_tree != null:
 					av_tree.look_at(Vector3(c_ws.x, ty_h - 0.18, c_ws.z), Vector3.UP)
 					av_tree.rotate_object_local(Vector3.RIGHT, deg_to_rad(-9.0))
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.83 + 0.08 * float(hw_idx + 1) / 6.0)
+			await loader.yield_frame()
 
 	# V4 Grand Foreground Classical Fluted-Limestone & Wrought-Iron Wisteria/Rose Pergola Portal (wide 11.9m span leaves upper street sightline 100% open to blue-spired Hilltop Royal Castle!)
 	if ResourceLoader.exists(TrackKitBuilder.KIT_FLORAL_PERGOLA_GLB) and spline_track != null:
@@ -1699,6 +1904,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 			perg.look_at(perg.global_position + Vector3(t_pg.x, 0.0, t_pg.z), Vector3.UP)
 			perg.rotate_y(PI * 0.5)
 	_spawn_floral_fountain_with_jet(Vector3(-18.5, sample_terrain_height(-18.5, 36.6) - 0.03, 36.6), 0.86, true)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.92)
+		await loader.yield_frame()
 
 	# Six Spring-Mounted Scarecrow Knight Dummies + Bullseye Timber Barricades along the Jousting Lane
 	var dummy_packed: PackedScene = ResourceLoader.load(DUMMY_SCENE_PATH) as PackedScene
@@ -1719,6 +1927,8 @@ func _build_option_c_world_architecture_and_village() -> void:
 			_kit_container.add_child(dm)
 			dm.global_position = Vector3(dc.x, dy, dc.y)
 			dm.rotation_degrees = Vector3(0.0, -82.0 + float(di % 2) * 24.0, 0.0)
+			if loader != null:
+				dm.set_process(false)
 			dm.dummy_struck.connect(_on_dummy_struck)
 			dummy_targets.append(dm)
 
@@ -1733,6 +1943,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 				Vector3(0.0, 8.0 + float(di % 2) * 22.0, 0.0),
 				Vector3.ONE * 0.95
 			)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.95)
+				await loader.yield_frame()
 
 	# Countryside Split-Rail Pasture Fences framing outer verges (strictly clear of ramps, roads & riverbanks!)
 	var fence_runs: Array[Array] = [
@@ -1758,6 +1971,9 @@ func _build_option_c_world_architecture_and_village() -> void:
 				fn_inst.global_position = Vector3(fp.x, fy_f - 0.05, fp.y)
 				var f_next: Vector2 = fp + (fb_p - fa_p).normalized() * 2.0
 				fn_inst.look_at(Vector3(f_next.x, sample_terrain_height(f_next.x, f_next.y) - 0.05, f_next.y), Vector3.UP)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.99)
+				await loader.yield_frame()
 
 
 func _build_overhead_village_bunting(spans: Array[Array]) -> void:
@@ -1811,7 +2027,7 @@ func _build_overhead_village_bunting(spans: Array[Array]) -> void:
 # =============================================================================
 # 6. Sky S3 Golden Astrolabe Wind-Bell Circuit (8 Hoops) + 2 Thermal Updrafts
 # =============================================================================
-func _build_sky_circuit_rings_and_thermals() -> void:
+func _build_sky_circuit_rings_and_thermals(loader: RoyalLoadingScreen = null) -> void:
 	var ring_packed: PackedScene = ResourceLoader.load(RING_SCENE_PATH) as PackedScene
 	if ring_packed != null:
 		var ring_pts: Array[Vector3] = [
@@ -1836,6 +2052,9 @@ func _build_sky_circuit_rings_and_thermals() -> void:
 			rng.look_at(next_pt, Vector3.UP)
 			rng.wind_bell_rung.connect(_on_wind_bell_rung)
 			wind_bell_rings.append(rng)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.70 * float(ri + 1) / float(ring_pts.size()))
+				await loader.yield_frame()
 
 	var thermal_packed: PackedScene = ResourceLoader.load(THERMAL_SCENE_PATH) as PackedScene
 	if thermal_packed != null:
@@ -1894,7 +2113,7 @@ static func _apply_royal_wooden_armory_rack_palette(root_n: Node3D) -> void:
 # =============================================================================
 # 5E. V10 Phase 3 — Royal Wooden Armory Racks, Courtyard Sparring Dummies & 3 Archery Bullseye Stands
 # =============================================================================
-func _build_wooden_armory_and_archery_range() -> void:
+func _build_wooden_armory_and_archery_range(loader: RoyalLoadingScreen = null) -> void:
 	_armory_rack_positions.clear()
 	archery_targets.clear()
 
@@ -1919,6 +2138,9 @@ func _build_wooden_armory_and_archery_range() -> void:
 					TrackKitBuilder._attach_cached_glb_collider(rack, TrackKitBuilder.KIT_ARMORY_RACK_GLB, "kit_royal_wooden_armory_rack")
 					_kit_container.add_child(rack)
 			_armory_rack_positions.append(r_pos)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.15)
+				await loader.yield_frame()
 
 	# 2. Three Royal Tournament Archery Bullseye Stands (Watertight zero-flicker beveled crimson/ivory/gold target stands!)
 	var bull_specs: Array[Array] = [
@@ -1938,6 +2160,9 @@ func _build_wooden_armory_and_archery_range() -> void:
 		bull.look_at(Vector3(look_xz.x, by, look_xz.y), Vector3.UP)
 		bull.rotate_y(PI)
 		archery_targets.append(bull)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.30)
+			await loader.yield_frame()
 
 	# 3. Two Courtyard Dismounted Melee Sparring Scarecrow Dummies right beside the Armory Rack!
 	var dummy_packed: PackedScene = ResourceLoader.load(DUMMY_SCENE_PATH) as PackedScene
@@ -1954,8 +2179,13 @@ func _build_wooden_armory_and_archery_range() -> void:
 			_kit_container.add_child(dm_c)
 			dm_c.global_position = Vector3(cxz.x, cy, cxz.y)
 			dm_c.rotation_degrees = Vector3(0.0, float(cd[2]), 0.0)
+			if loader != null:
+				dm_c.set_process(false)
 			dm_c.dummy_struck.connect(_on_dummy_struck)
 			dummy_targets.append(dm_c)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.42)
+				await loader.yield_frame()
 
 	# 4. V12 Six Dynamic Clockwork Ground Patrol Knight Dummies (3 Courtyard Duel Arena + 3 Tudor Hamlet Jousting Lane!)
 	patrol_dummies.clear()
@@ -1979,9 +2209,15 @@ func _build_wooden_armory_and_archery_range() -> void:
 		pd.patrol_yaw_rad = float(psp["yaw"])
 		pd.height_sampler = Callable(RoyalProvingGrounds, "sample_terrain_height")
 		_kit_container.add_child(pd)
+		if loader != null:
+			pd.set_physics_process(false)
+			pd.set_process(false)
 		pd.dummy_struck.connect(_on_dummy_struck)
 		patrol_dummies.append(pd)
 		dummy_targets.append(pd)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.42 + 0.26 * float(patrol_dummies.size()) / float(patrol_specs.size()))
+			await loader.yield_frame()
 
 	# 5. V12 Eight Winged Royal Aerial Sky-Target Drones soaring & weaving dynamically across Meadowbrook Skies & High Eyrie!
 	aerial_sky_drones.clear()
@@ -2007,8 +2243,13 @@ func _build_wooden_armory_and_archery_range() -> void:
 		dr.orbit_yaw_rad = float(ssp["yaw"])
 		dr.drone_scale = float(ssp["sc"])
 		_kit_container.add_child(dr)
+		if loader != null:
+			dr.set_physics_process(false)
 		dr.sky_drone_struck.connect(_on_sky_drone_struck)
 		aerial_sky_drones.append(dr)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.68 + 0.32 * float(aerial_sky_drones.size()) / float(sky_specs.size()))
+			await loader.yield_frame()
 
 
 # =============================================================================
@@ -2078,7 +2319,7 @@ static func _create_tapered_ghibli_grass_clump_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-func _build_botanical_wildflowers_and_ghibli_groves() -> void:
+func _build_botanical_wildflowers_and_ghibli_groves(loader: RoyalLoadingScreen = null) -> void:
 	var tuft_mesh: ArrayMesh = _create_crossed_botanical_tuft_mesh(1.12, 0.76)
 	var bot_sh: Shader = ResourceLoader.load("res://shaders/anime_foliage_wind.gdshader") as Shader
 	var bot_mat: ShaderMaterial = ShaderMaterial.new()
@@ -2107,6 +2348,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 	var tries: int = 0
 	while placed < target_count and tries < target_count * 4:
 		tries += 1
+		if loader != null and (tries & 255) == 0 and loader.should_yield():
+			loader.set_stage_fraction(0.18 * float(placed) / float(target_count))
+			await loader.yield_frame()
 		var core_bias: bool = (rng.randf() < 0.74)
 		var span: float = 82.0 if core_bias else 128.0
 		var gx: float = rng.randf_range(-span, span)
@@ -2233,6 +2477,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 	var sp_pts_cnt: int = spline_track._sampled_points.size() if (spline_track != null) else 0
 	while g_placed < g_target and g_tries < g_target * 3:
 		g_tries += 1
+		if loader != null and (g_tries & 255) == 0 and loader.should_yield():
+			loader.set_stage_fraction(0.18 + 0.26 * float(g_placed) / float(g_target))
+			await loader.yield_frame()
 		var x_g: float = 0.0
 		var z_g: float = 0.0
 		var roll_band: float = rng.randf()
@@ -2323,6 +2570,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 		g_mmi.visibility_range_end_margin = 10.0
 		g_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		grass_holder.add_child(g_mmi)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.45)
+			await loader.yield_frame()
 	_foliage_canopy_mats.append(grass_mat)
 
 	# Option G1 Aerial Pasture Enrichment: 480 Rounded 3D Poly Haven CC0 `shrub_sorrel_01` + `celandine_01` Cushions edging hillsides, riverbanks & groves!
@@ -2352,6 +2602,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 				var sh_tries: int = 0
 				while sh_xfs.size() < 460 and sh_tries < 2200:
 					sh_tries += 1
+					if loader != null and (sh_tries & 255) == 0 and loader.should_yield():
+						loader.set_stage_fraction(0.48)
+						await loader.yield_frame()
 					var sx_c: float = rng.randf_range(-168.0, 148.0)
 					var sz_c: float = rng.randf_range(-168.0, 148.0)
 					var sp2: Vector2 = Vector2(sx_c, sz_c)
@@ -2443,6 +2696,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 					Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sh_sc, sh_sc * rng.randf_range(0.82, 1.08), sh_sc)),
 					Vector3(shx, shy - 0.08, shz)
 				))
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.50 + 0.08 * float(ti + 1) / float(tree_spots.size()))
+			await loader.yield_frame()
 
 	# 3-Tier Studio Ghibli Clustered Woodland Groves synchronized 1:1 with anime_terrain_splat.gdshader's eval_ghibli_grove_field(xz)!
 	# Concentrates 100% of ridge/hillside trees into dense 4-to-5-crown interlocking forest masses over shaded emerald-moss floors (0 lone polka-dot trees on open meadows!)
@@ -2461,6 +2717,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 		var tries_c: int = 0
 		while placed_copses < cnt_r and tries_c < cnt_r * 9:
 			tries_c += 1
+			if loader != null and (tries_c & 63) == 0 and loader.should_yield():
+				loader.set_stage_fraction(0.62)
+				await loader.yield_frame()
 			var fa: float = rng.randf_range(0.0, TAU)
 			var fr: float = rng.randf_range(r_lo, r_hi)
 			var fx_anchor: float = cos(fa) * fr
@@ -2554,25 +2813,42 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 				Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(1.45, 2.05)),
 				Vector3(us_x, us_y - 0.18, us_z)
 			))
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.66)
+			await loader.yield_frame()
 
 	_forest_glb_holders.clear()
 	_forest_imp_parity_holders.clear()
 	_forest_imp_lush_holders.clear()
 
 	var glb_oak_h: Node3D = TrackKitBuilder.build_multimesh_glb_forest(_kit_container, TrackKitBuilder.KIT_OAK_TREE_GLB, forest_oak_xfs, 0.0, 620.0)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.68)
+		await loader.yield_frame()
 	var glb_sak_h: Node3D = TrackKitBuilder.build_multimesh_glb_forest(_kit_container, TrackKitBuilder.KIT_SAKURA_TREE_GLB, forest_sak_xfs, 0.0, 480.0)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.69)
+		await loader.yield_frame()
 	var glb_shr_h: Node3D = TrackKitBuilder.build_multimesh_glb_understory_shrubs(_kit_container, forest_shrub_xfs, 520.0)
 	for gh: Node3D in [glb_oak_h, glb_sak_h, glb_shr_h]:
 		if gh != null:
 			_forest_glb_holders.append(gh)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.71)
+		await loader.yield_frame()
 
 	# Workstream 2 Mode P (1x Parity): Exact matching octahedral impostor MultiMeshes reaching 100% solid across 114..124m (overlap-locked with 122..130m .glb fade -> 0 stipple!)
 	var imp_oak_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "ghibli_oak", forest_oak_xfs, 114.0, 124.0, 720.0, false, 0.0)
+	if loader != null and loader.should_yield():
+		await loader.yield_frame()
 	var imp_sak_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "sakura_tree", forest_sak_xfs, 114.0, 124.0, 660.0, false, 0.0)
 	var imp_shr_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "ghibli_shrub", forest_shrub_xfs, 114.0, 124.0, 660.0, false, 0.0)
 	for ih: Node3D in [imp_oak_h, imp_sak_h, imp_shr_h]:
 		if ih != null:
 			_forest_imp_parity_holders.append(ih)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.73)
+		await loader.yield_frame()
 
 	# Workstream 2 Mode Q (2x Lush Ghibli Outer Ridges + V11 Alpine Foothill Belt): ~1,480 2-tri impostor trees blanketing ALL outer valley slopes out to r = 375 m (0 bare green shelf!)
 	var lush_oak_xfs: Array[Transform3D] = []
@@ -2584,6 +2860,9 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 	var lush_tries: int = 0
 	while lush_placed < 1420 and lush_tries < 11000:
 		lush_tries += 1
+		if loader != null and (lush_tries & 255) == 0 and loader.should_yield():
+			loader.set_stage_fraction(0.73 + 0.06 * float(lush_placed) / 1420.0)
+			await loader.yield_frame()
 		var la: float = rng_lush.randf_range(0.0, TAU)
 		var lr: float = rng_lush.randf_range(168.0, 378.0)
 		var lx: float = cos(la) * lr
@@ -2650,13 +2929,26 @@ func _build_botanical_wildflowers_and_ghibli_groves() -> void:
 	set_distant_forest_mode(_distant_forest_mode, false)
 
 	# Infinity Nikki Cascading English Ivy & Pastel Wisteria Wall Garlands + Airy Overhanging Blossom Bough Cards + 140 3D Fluttering Iridescent Butterflies!
-	_build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh, rng)
-	_build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh, rng)
-	if has_method("_build_v9_infinity_nikki_pastures_and_canopy_mask"):
-		call("_build_v9_infinity_nikki_pastures_and_canopy_mask", bot_sh)
+	if loader != null:
+		loader.set_stage_fraction(0.81)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh, rng, loader)
+		loader.set_stage_fraction(0.85)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh, rng, loader)
+		loader.set_stage_fraction(0.90)
+		if loader.should_yield():
+			await loader.yield_frame()
+		await _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh, loader)
+	else:
+		_build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh, rng)
+		_build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh, rng)
+		_build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh)
 
 
-func _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh: Shader, rng: RandomNumberGenerator) -> void:
+func _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh: Shader, rng: RandomNumberGenerator, loader: RoyalLoadingScreen = null) -> void:
 	var can_atlas_path: String = TEX_DIR.path_join("tex_canopy_foliage_atlas_rgba.png")
 	var can_nrm_path: String = TEX_DIR.path_join("tex_canopy_foliage_normal.png")
 	if ResourceLoader.exists(can_atlas_path):
@@ -2725,6 +3017,8 @@ func _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh: Shader, rng: Ran
 		v_mmi.visibility_range_end_margin = 18.0
 		v_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		add_child(v_mmi)
+		if loader != null and loader.should_yield():
+			await loader.yield_frame()
 
 		# 2. Airy Overhanging Sakura, Broadleaf Oak & Golden Ginkgo Bough Clouds (casts real lacy dappled leaf shadows onto cobblestones & characters!)
 		var bough_mesh: ArrayMesh = _create_crossed_botanical_tuft_mesh(3.1, 2.2)
@@ -2799,6 +3093,8 @@ func _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh: Shader, rng: Ran
 		b_mmi.visibility_range_end_margin = 22.0
 		b_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		add_child(b_mmi)
+		if loader != null and loader.should_yield():
+			await loader.yield_frame()
 
 	# 3. 140 3D GPU-Flapping Iridescent Blue Morpho & Rose-Gold Swallowtail Butterflies (Infinity Nikki Ref 1 living ecosystem!)
 	var bf_tex_path: String = TEX_DIR.path_join("tex_butterfly_wing_rgba.png")
@@ -3070,7 +3366,7 @@ static func _sample_alpine_ring_height(ang_rad: float, r_m: float, base_ground_y
 	return skirt_floor + maxf(fg_peaks, bg_peaks * 0.98) * t_in
 
 
-func _build_alpine_cathedral_horizon_ring() -> void:
+func _build_alpine_cathedral_horizon_ring(loader: RoyalLoadingScreen = null) -> void:
 	# Seamless 360-deg Polar Alpine Cathedral Ring spanning r = 286 m -> 1,240 m (zero square cutoff, zero sky void!)
 	var sh_path: String = "res://shaders/anime_alpine_horizon.gdshader"
 	if not ResourceLoader.exists(sh_path):
@@ -3107,6 +3403,9 @@ func _build_alpine_cathedral_horizon_ring() -> void:
 		verts.append(row_v)
 		nrms.append(row_n)
 		cols.append(row_c)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.45 * float(ri + 1) / float(r_steps + 1))
+			await loader.yield_frame()
 
 	# Compute smooth analytical surface normals across polar grid
 	for ri2: int in range(r_steps + 1):
@@ -3149,6 +3448,9 @@ func _build_alpine_cathedral_horizon_ring() -> void:
 			st.set_normal(n00); st.set_color(c00); st.set_uv(Vector2(v00.x, v00.z) * 0.02); st.add_vertex(v00)
 			st.set_normal(n11); st.set_color(c11); st.set_uv(Vector2(v11.x, v11.z) * 0.02); st.add_vertex(v11)
 			st.set_normal(n01); st.set_color(c01); st.set_uv(Vector2(v01.x, v01.z) * 0.02); st.add_vertex(v01)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.50 + 0.45 * float(ri3 + 1) / float(r_steps))
+			await loader.yield_frame()
 
 	st.generate_tangents()
 	_alpine_mountain_mat = ShaderMaterial.new()
@@ -3189,7 +3491,7 @@ func _build_world_boundary_wind_guard() -> void:
 	)
 
 
-func _build_outer_alpine_mountain_and_celestial_landmarks() -> void:
+func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingScreen = null) -> void:
 	# 1. Clean Poly Haven Mossy Cream-Limestone Outcrops Solidly Embedded Into the Valley Rim Terrain (0 dark crack-scribble pillars!)
 	var rim_rock_glb: String = TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB if ResourceLoader.exists(TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB) else TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB
 	if ResourceLoader.exists(rim_rock_glb):
@@ -3217,6 +3519,9 @@ func _build_outer_alpine_mountain_and_celestial_landmarks() -> void:
 			)
 			if crag_node != null:
 				TrackKitBuilder.apply_aerial_perspective_to_hierarchy(crag_node, float(crag_spec[3]))
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.25)
+				await loader.yield_frame()
 
 	# 2. Option B Monumental Romanesque Royal Viaduct Colonnades Solidly Anchored Into the Valley Ridges!
 	if ResourceLoader.exists(TrackKitBuilder.KIT_ROYAL_VIADUCT_GLB):
@@ -3247,6 +3552,9 @@ func _build_outer_alpine_mountain_and_celestial_landmarks() -> void:
 			if viad != null:
 				viad.look_at(Vector3(vb.x, base_vy, vb.y), Vector3.UP)
 				TrackKitBuilder.apply_aerial_perspective_to_hierarchy(viad, 0.34)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.50)
+				await loader.yield_frame()
 
 	# 3. Watertight Ivory-and-Azure Hilltop Sanctuary Castles Solidly Anchored on Forested Valley Ridges (replaces porous dark-window Tripo spires!)
 	var sanctuary_glb: String = TrackKitBuilder.KIT_ROYAL_CASTLE_GLB if ResourceLoader.exists(TrackKitBuilder.KIT_ROYAL_CASTLE_GLB) else TrackKitBuilder.KIT_CELESTIAL_SPIRE_GLB
@@ -3288,6 +3596,9 @@ func _build_outer_alpine_mountain_and_celestial_landmarks() -> void:
 				)
 				if ped != null:
 					TrackKitBuilder.apply_aerial_perspective_to_hierarchy(ped, float(sp_spec[3]))
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.75)
+				await loader.yield_frame()
 
 	# 4. Sculpted Limestone Cliff Buttresses Armoring the +22m High Eyrie Escarpment (strictly below plateau rim y = 21.1m!)
 	if ResourceLoader.exists(TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB):
@@ -3308,9 +3619,12 @@ func _build_outer_alpine_mountain_and_celestial_landmarks() -> void:
 			)
 			if cliff_b != null:
 				cliff_b.name = "HighEyrieCliffButtress"
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.95)
+				await loader.yield_frame()
 
 
-func _build_cliffside_waterfalls_and_river_flora() -> void:
+func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = null) -> void:
 	# 1. Twin +22m High Eyrie Cliffside Waterfalls + Upper Mill-Gorge Waterfall (visible directly from Stone Bridge & Sky Ring!)
 	var wf_specs: Array[Dictionary] = [
 		{
@@ -3371,6 +3685,9 @@ func _build_cliffside_waterfalls_and_river_flora() -> void:
 				true,
 				420.0
 			)
+			if loader != null and loader.should_yield():
+				loader.set_stage_fraction(0.25)
+				await loader.yield_frame()
 	for wfs: Dictionary in wf_specs:
 		var wf: TrackWaterfallCascade3D = TrackWaterfallCascade3D.new()
 		wf.name = String(wfs["name"])
@@ -3384,6 +3701,9 @@ func _build_cliffside_waterfalls_and_river_flora() -> void:
 			true
 		)
 		_waterfalls.append(wf)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.25 + 0.45 * float(_waterfalls.size()) / float(wf_specs.size()))
+			await loader.yield_frame()
 
 	# 2. GPU-Instanced Floating Water-Lilies & Drifting Sakura Petal Rafts along Calm River Eddies!
 	var wow_atlas_path: String = TEX_DIR.path_join("tex_water_meadow_wow_atlas_rgba.png")
@@ -3519,7 +3839,7 @@ func _build_cliffside_waterfalls_and_river_flora() -> void:
 		add_child(l_mmi)
 
 
-func _build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh: Shader, rng: RandomNumberGenerator) -> void:
+func _build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh: Shader, rng: RandomNumberGenerator, loader: RoyalLoadingScreen = null) -> void:
 	var wow_atlas_path: String = TEX_DIR.path_join("tex_water_meadow_wow_atlas_rgba.png")
 	if not ResourceLoader.exists(wow_atlas_path) or bot_sh == null:
 		return
@@ -3598,6 +3918,8 @@ func _build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh: Shader, rng:
 	var verge_added: int = 0
 	while verge_added < 3200 and verge_tries < 11000:
 		verge_tries += 1
+		if loader != null and (verge_tries & 255) == 0 and loader.should_yield():
+			await loader.yield_frame()
 		var vx: float = rng.randf_range(-96.0, 96.0)
 		var vz: float = rng.randf_range(-96.0, 96.0)
 		var vp2: Vector2 = Vector2(vx, vz)
@@ -3784,16 +4106,25 @@ static func _catmull_rom_pt(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, 
 # =============================================================================
 # 8. Player Explorer, Camera Rig & Mount/Dismount Orchestration
 # =============================================================================
-func _spawn_player_and_camera() -> void:
+func _spawn_player_and_camera(loader: RoyalLoadingScreen = null) -> void:
 	var ex_packed: PackedScene = ResourceLoader.load(EXPLORER_SCENE_PATH) as PackedScene
 	explorer = ex_packed.instantiate() as OnFootExplorerController
 	explorer.name = "PlayerExplorer"
 	add_child(explorer)
+	if loader != null:
+		explorer.set_physics_process(false)
+		explorer.input_blocked = true
 	explorer.global_position = Vector3(0.0, sample_terrain_height(0.0, 6.2) + 0.08, 6.2)
 	# Frame Courtyard Armory Rack, Celestial Pegasus Ambassador Perch, Golden Sky-Lift & Ground Pavilion Stalls cleanly on entry!
 	explorer.rotation_degrees = Vector3(0.0, -24.0, 0.0)
 	explorer.set_water_ford_level(WATER_SURFACE_Y)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.15)
+		await loader.yield_frame()
 	explorer.setup_princess_from_save()
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.75)
+		await loader.yield_frame()
 
 	var mount_nodes: Array[Node3D] = []
 	var ex_pivot: Node3D = explorer.get_visual_pivot()
@@ -3809,7 +4140,14 @@ func _spawn_player_and_camera() -> void:
 	camera_rig = RacerChaseCamera3D.new()
 	camera_rig.name = "RacerChaseCameraRig"
 	add_child(camera_rig)
+	if loader != null:
+		camera_rig.set_physics_process(false)
+		camera_rig.set_process_unhandled_input(false)
+		camera_rig.mouse_look_blocked = true
 	camera_rig.bind_explorer(explorer, true)
+	if loader != null and loader.should_yield():
+		loader.set_stage_fraction(0.85)
+		await loader.yield_frame()
 
 	# Wire Live Polymorphic Dismounted & Mounted Royal Wooden Armory Combat Controller!
 	combat_controller = PrincessCombatController.new()
@@ -3819,6 +4157,9 @@ func _spawn_player_and_camera() -> void:
 	combat_controller.camera_ref = camera_rig.camera
 	combat_controller.projectile_parent = _kit_container
 	add_child(combat_controller)
+	if loader != null:
+		combat_controller.set_process(false)
+		combat_controller.input_blocked = true
 	for rp: Vector3 in _armory_rack_positions:
 		combat_controller.register_armory_rack_position(rp)
 	combat_controller.weapon_changed.connect(_on_combat_weapon_changed)
@@ -3853,7 +4194,7 @@ func _spawn_player_and_camera() -> void:
 	charged_moves.setup(combat_controller, camera_rig, dummy_targets, Callable(RoyalProvingGrounds, "sample_terrain_height"))
 
 
-func _build_hud_layer() -> void:
+func _build_hud_layer(loader: RoyalLoadingScreen = null) -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
 	layer.name = "ProvingGroundsHudLayer"
 	add_child(layer)
@@ -3861,6 +4202,9 @@ func _build_hud_layer() -> void:
 	hud = TrainingGroundHud.new()
 	hud.name = "TrainingGroundHud"
 	layer.add_child(hud)
+	if loader != null:
+		hud.set_process(false)
+		hud.set_process_unhandled_input(false)
 	hud.bind_camera_and_racer(camera_rig, null)
 
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
@@ -4133,6 +4477,8 @@ func teleport_player_to_zone(zone_id: StringName) -> void:
 
 
 func _on_racer_crossed_arch(racer: RacerEntity, cp_idx: int) -> void:
+	if not _build_complete:
+		return
 	if racer != active_racer:
 		return
 	var rd: Node = get_node_or_null("/root/RaceDirector")
@@ -4160,6 +4506,8 @@ func _on_racer_crossed_arch(racer: RacerEntity, cp_idx: int) -> void:
 
 
 func _on_wind_bell_rung(racer: RacerEntity, ring_idx: int) -> void:
+	if not _build_complete:
+		return
 	if racer != active_racer:
 		return
 	_rings_chained = mini(8, _rings_chained + 1)
@@ -4173,6 +4521,8 @@ func _on_wind_bell_rung(racer: RacerEntity, ring_idx: int) -> void:
 
 
 func _on_dummy_struck(_dummy: TrainingDummyTarget3D, impact_speed_mps: float) -> void:
+	if not _build_complete:
+		return
 	if camera_rig != null:
 		camera_rig.trigger_boost_shake(0.24)
 	if hud != null:
@@ -4180,6 +4530,8 @@ func _on_dummy_struck(_dummy: TrainingDummyTarget3D, impact_speed_mps: float) ->
 
 
 func _on_sky_drone_struck(_drone: AerialSkyTargetDrone3D, damage: float, _impact_speed_mps: float, weapon_label: String) -> void:
+	if not _build_complete:
+		return
 	if weapon_label != "Aerial Fly-By":
 		return
 	if camera_rig != null:
@@ -4189,6 +4541,8 @@ func _on_sky_drone_struck(_drone: AerialSkyTargetDrone3D, damage: float, _impact
 
 
 func _on_world_wind_preset_changed(preset_idx: int) -> void:
+	if not _build_complete:
+		return
 	var wm: Node = get_node_or_null("/root/WindManager")
 	if wm == null:
 		return
@@ -4200,6 +4554,8 @@ func _on_world_wind_preset_changed(preset_idx: int) -> void:
 
 
 func _on_world_wind_dir_changed(yaw_deg: float) -> void:
+	if not _build_complete:
+		return
 	var wm: Node = get_node_or_null("/root/WindManager")
 	if wm == null:
 		return
@@ -4207,6 +4563,8 @@ func _on_world_wind_dir_changed(yaw_deg: float) -> void:
 
 
 func _on_world_wind_gust_requested() -> void:
+	if not _build_complete:
+		return
 	var wm: Node = get_node_or_null("/root/WindManager")
 	if wm == null:
 		return
@@ -4238,17 +4596,17 @@ func _on_return_to_menu() -> void:
 	var wm_e: Node = get_node_or_null("/root/WindManager")
 	if wm_e != null and wm_e.has_method("set_ambient_disabled"):
 		wm_e.call("set_ambient_disabled")
-	var menu_ps: PackedScene = null
-	var st_load: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(MAIN_MENU_SCENE_PATH)
-	if st_load == ResourceLoader.THREAD_LOAD_LOADED or st_load == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-		menu_ps = ResourceLoader.load_threaded_get(MAIN_MENU_SCENE_PATH) as PackedScene
-	if menu_ps == null:
-		menu_ps = ResourceLoader.load(MAIN_MENU_SCENE_PATH) as PackedScene
+	# The grounds stay alive until the menu is loaded: nothing may move on the stopped physics.
+	if explorer != null and is_instance_valid(explorer):
+		explorer.set_physics_process(false)
+	for r_ex: RacerEntity in all_racers:
+		if r_ex != null and is_instance_valid(r_ex):
+			r_ex.set_physics_process(false)
+	if camera_rig != null:
+		camera_rig.set_physics_process(false)
 	_last_exit_duration_ms = float(Time.get_ticks_usec() - t0_usec) / 1000.0
-	if menu_ps != null and get_tree() != null:
-		get_tree().change_scene_to_packed(menu_ps)
-	elif get_tree() != null:
-		get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
+	if get_tree() != null:
+		RoyalLoadingScreen.change_to(get_tree(), MAIN_MENU_SCENE_PATH)
 
 
 # =============================================================================
@@ -4299,7 +4657,7 @@ func _is_pasture_prop_spot_clear(
 	return true
 
 
-func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
+func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader, loader: RoyalLoadingScreen = null) -> void:
 	if _kit_container == null:
 		return
 	var v9_root: Node3D = Node3D.new()
@@ -4390,6 +4748,8 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
 							var ry_g: float = sample_terrain_height(rx_g, rz_g)
 							rh_g.global_position = Vector3(rx_g, ry_g - 0.10, rz_g)
 							rh_g.look_at(Vector3(gx1 + south_nrm2.x * 1.15, ry_g - 0.10, gz1 + south_nrm2.y * 1.15), Vector3.UP)
+				if loader != null and loader.should_yield():
+					await loader.yield_frame()
 
 	# Hilltop Ghibli Oak + Sakura + Rose Copses crowning the North-Gorge escarpment shoulders (eliminating bare hill dome while preserving Shot 6 Astrolabe Ring sightline!)
 	var pasture_copses: Array[Array] = [
@@ -4420,6 +4780,8 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
 						Vector3(0.0, rad_to_deg(ra_c) + 90.0, 0.0),
 						Vector3.ONE * 0.88
 					)
+		if loader != null and loader.should_yield():
+			await loader.yield_frame()
 
 	# Western Classical Marble Colonnade Overlook framing the South-West river pasture hill!
 	if ResourceLoader.exists(TrackKitBuilder.KIT_COLONNADE_GLB):
@@ -4501,6 +4863,8 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
 						if h_node != null:
 							h_node.global_position = Vector3(hx_q, hy_q - 0.10, hz_q)
 							h_node.look_at(Vector3(hx_q + dir_q.x * 2.0, hy_q - 0.10, hz_q + dir_q.y * 2.0), Vector3.UP)
+				if loader != null and loader.should_yield():
+					await loader.yield_frame()
 
 	# 3. Watertight Poly Haven CC0 Mossy Cream-Limestone Boulders framing Option W2 Riverbanks & Breezy Meadow Outcrops!
 	var has_boulder_a: bool = ResourceLoader.exists(TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB)
@@ -4550,6 +4914,8 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
 					Vector3(0.0, rx_b * 23.0 + side_rb * 64.0, 0.0),
 					Vector3(sc_rb * 1.08, sc_rb * 0.86, sc_rb * 1.04)
 				)
+			if loader != null and loader.should_yield():
+				await loader.yield_frame()
 
 	# 4. 5,600 Real 3D Solid-Petal Poly Haven CC0 `flower_gazania` Multi-Species Flower-Sea Clusters!
 	var gaz_ps: PackedScene = TrackKitBuilder.load_cached_glb(TrackKitBuilder.KIT_PH_GAZANIA_CLUSTER_GLB)
@@ -4584,6 +4950,9 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
 				var gz_tries: int = 0
 				while gz_xfs.size() < gz_target and gz_tries < gz_target * 6:
 					gz_tries += 1
+					if loader != null and (gz_tries & 255) == 0 and loader.should_yield():
+						loader.set_stage_fraction(0.92 + 0.05 * float(gz_xfs.size()) / float(gz_target))
+						await loader.yield_frame()
 					var fx: float = 0.0
 					var fz: float = 0.0
 					var zone_roll: float = rng_v9.randf()
@@ -4655,7 +5024,10 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader) -> void:
 			tmp_gz.free()
 
 	# 5. Bake & bind exact 256x256 world-space Placed-Tree Canopy Mask (eliminates 100% of treeless dark pasture swamp blotches!)
-	_bake_and_bind_real_canopy_mask()
+	if loader != null:
+		await _bake_and_bind_real_canopy_mask(loader)
+	else:
+		_bake_and_bind_real_canopy_mask()
 
 
 func _collect_placed_trees_recursive(node: Node) -> void:
@@ -4691,7 +5063,7 @@ func _collect_placed_trees_recursive(node: Node) -> void:
 		_collect_placed_trees_recursive(ch)
 
 
-func _bake_and_bind_real_canopy_mask() -> void:
+func _bake_and_bind_real_canopy_mask(loader: RoyalLoadingScreen = null) -> void:
 	_placed_tree_xz_radii.clear()
 	_collect_placed_trees_recursive(_kit_container)
 
@@ -4704,7 +5076,12 @@ func _bake_and_bind_real_canopy_mask() -> void:
 	grid.resize(MASK_RES * MASK_RES)
 	grid.fill(0.0)
 
+	var tree_i: int = 0
 	for tr_v: Vector3 in _placed_tree_xz_radii:
+		tree_i += 1
+		if loader != null and (tree_i & 127) == 0 and loader.should_yield():
+			loader.set_stage_fraction(0.98)
+			await loader.yield_frame()
 		var tx: float = tr_v.x
 		var tz: float = tr_v.y
 		var rad: float = minf(tr_v.z, 8.6)

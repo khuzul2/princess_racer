@@ -571,6 +571,10 @@ var _paperdoll_tile_tex_rects: Dictionary = {}
 
 
 func _ready() -> void:
+	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
+	if loader != null:
+		loader.begin_scene_build(self)
+		loader.set_stage("Preparing studio lighting...", 0.25, 0.35)
 	_load_fonts()
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_method("apply_anime_environment"):
@@ -601,10 +605,30 @@ func _ready() -> void:
 	else:
 		profile = PrincessProfile.new()
 
+	if loader != null:
+		loader.set_stage("Summoning Royal Princess...", 0.35, 0.55)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_spawn_princess()
+	if loader != null:
+		loader.set_stage("Setting atmosphere stage...", 0.55, 0.65)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_setup_atmosphere_stage()
+	if loader != null:
+		loader.set_stage("Building atelier interface...", 0.65, 0.78)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_build_shell_ui()
+	if loader != null:
+		loader.set_stage("Applying wardrobe & persona...", 0.78, 0.90)
+		if loader.should_yield():
+			await loader.yield_frame()
 	_apply_profile_to_princess(true)
+	if loader != null:
+		loader.set_stage("Framing studio camera...", 0.90, 0.96)
+		if loader.should_yield():
+			await loader.yield_frame()
 
 	var initial_atmo: String = "royal_rose_garden"
 	if sm != null:
@@ -620,6 +644,8 @@ func _ready() -> void:
 	_undo_stack.clear()
 	_mark_dirty(false)
 	_ui_ready = true
+	if loader != null:
+		loader.finish_scene_build()
 	if OS.get_cmdline_user_args().has("--quit"):
 		call_deferred("_on_quit_cli")
 
@@ -785,6 +811,8 @@ static func _colors_close(a: Color, b: Color, eps: float = 0.032) -> bool:
 
 
 func _process(delta: float) -> void:
+	if not _ui_ready:
+		return
 	if delta > 0.0005:
 		_smoothed_fps = lerpf(_smoothed_fps, clampf(1.0 / delta, 1.0, 240.0), 0.18)
 	if _fps_label != null and _show_fps_badge:
@@ -874,6 +902,8 @@ func _close_popovers() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _ui_ready:
+		return
 	if _unsaved_modal != null and _unsaved_modal.visible:
 		if event.is_action_pressed("ui_cancel"):
 			_unsaved_modal.visible = false
@@ -1148,7 +1178,7 @@ func _request_leave_to(scene_path: String) -> void:
 		_pending_leave_scene = scene_path
 		_unsaved_modal.visible = true
 		return
-	get_tree().change_scene_to_file(scene_path)
+	RoyalLoadingScreen.change_to(get_tree(), scene_path)
 
 
 func _on_back_requested() -> void:
@@ -1574,11 +1604,11 @@ func _build_shell_ui() -> void:
 	var on_confirm_save: Callable = func() -> void:
 		_on_save_pressed()
 		if not _pending_leave_scene.is_empty():
-			get_tree().change_scene_to_file(_pending_leave_scene)
+			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
 		if not _pending_leave_scene.is_empty():
-			get_tree().change_scene_to_file(_pending_leave_scene)
+			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
 		_root_control,
 		_font_serif,
