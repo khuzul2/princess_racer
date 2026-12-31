@@ -3136,8 +3136,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			var worst_gp: Vector3 = Vector3.ZERO
 			var seat_top_y: float = -999.0
 			for p: Vector3 in tack_rest_tris:
-				# The breastplate's strap runs between the forelegs to the girth, as drawn on the approved sheets 6 to 8.
-				var is_chest_strap: bool = absf(p.x) <= 0.05 and p.z < sad_p.z - 0.24
+				# On the approved sheets of the ground mounts the breastplate's strap runs between the forelegs to the girth.
+				var is_chest_strap: bool = id_str in MountCharacter.SHEET_MOUNTS and absf(p.x) <= 0.05 and (p.z - sad_p.z) * signf(pc_dz) > 0.24
 				if p.y < g28_belly_y + 0.10 and not is_chest_strap:
 					var g_dz: float = absf(p.z - sad_p.z)
 					if g_dz > 0.24 and g_dz > worst_g_dz:

@@ -1,8 +1,9 @@
 """Paints saddle, straps and metal of one mount into the fields that `ground_tack.Paper` reserved for them.
 
 Two textures come out. In `<mount>_tack_mask.png` red places take the leather colour of the stable, green ones the cloth and
-blue ones the metal; black places keep a colour of their own. `<mount>_tack_detail.png` is multiplied with that colour, and
-is the colour itself where the mask is black: ink lines, seams, quilting, worked metal and soft shade.
+blue ones the metal. Black places are plain leather, which the game tints to go with the metal, or, by a quarter of alpha,
+keep a colour of their own. `<mount>_tack_detail.png` is multiplied with these colours, and is the colour itself in the last
+case: ink lines, seams, quilting, worked metal and soft shade.
 
 Everything is drawn from distances in metres, so that a line has the same width in every part. Tones are painted like on a
 layer that multiplies in a paint program: 1 leaves the colour as it is.
@@ -15,7 +16,7 @@ import zlib
 import numpy as np
 
 SIZE = 2048
-SLOT = {"leather": 0, "cloth": 1, "metal": 2}
+SLOT = {"leather": 0, "cloth": 1, "metal": 2, "plain": 3}
 INK, LINE, SEAM = 0.30, 0.44, 0.60  # tones of outlines, of drawn lines and of seams
 
 
@@ -59,7 +60,7 @@ class Field:
         self.a, self.b = np.meshgrid(a, b)
         self.texel = 1.0 / per
         self.tone = np.full(self.a.shape, 0.90)
-        self.kind = np.zeros(self.a.shape + (3,))
+        self.kind = np.zeros(self.a.shape + (len(SLOT),))
         self.own = np.zeros(self.a.shape + (3,))
         self.dye(1.0, cell["band"])
 
@@ -72,7 +73,7 @@ class Field:
     def dye(self, share, material):
         """Give places a material of the palette, or a colour of their own such as "#8a6c50"."""
         w = np.broadcast_to(np.asarray(share, float), self.a.shape)[..., None]
-        kind, own = np.zeros(3), np.zeros(3)
+        kind, own = np.zeros(len(SLOT)), np.zeros(3)
         if material in SLOT:
             kind[SLOT[material]] = 1.0
         else:
@@ -505,7 +506,7 @@ LOOKS = {
 }
 
 HORNED_POMMEL = ((520.0, 343.0), (515.6, 348.6), (510.8, 356.4), (506.1, 363.4), (499.9, 369.7), (494.0, 374.0))
-SILVER, TAN = "#d3d6e2", "#b09c85"
+SILVER = "#d3d6e2"
 SCROLL = (  # stem before (or none), its share or the place beside the corner, angle, length, bend, turns, half width
     (None, (-0.008, -0.044), 90.0, 0.047, 34.0, 0.0, 0.0025),
     (None, (-0.008, -0.044), -92.0, 0.250, -1.0, -1.30, 0.0029), (None, (-0.038, -0.009), 176.5, 0.235, 0.8, 1.30, 0.0029),
@@ -523,10 +524,10 @@ STYLES = {
         dyes={"bit": SILVER, "stud": SILVER}, tones={n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}),
     "mount_unicorn": dict(
         diamond=0.074, thread=0.56, pommel=HORNED_POMMEL,
-        dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER, "crown": TAN, "throat": TAN, "cheek": TAN}, tones={}),
+        dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER, "crown": "plain", "throat": "plain", "cheek": "plain"}, tones={}),
     "mount_kirin": dict(
-        scroll=SCROLL, pommel=HORNED_POMMEL, cushion=TAN, **{"pommel dye": TAN},
-        dyes={"stirrup": SILVER, "bit": SILVER, "horn": TAN, "cushion wall": TAN, "girth top": TAN, "girth": TAN, "leathers": TAN, "chest": TAN, "throat": TAN, "cheek": TAN},
+        scroll=SCROLL, pommel=HORNED_POMMEL, cushion="plain", **{"pommel dye": "plain"},
+        dyes={"stirrup": SILVER, "bit": SILVER, **{n: "plain" for n in ("horn", "cushion wall", "girth top", "girth", "leathers", "chest", "throat", "cheek")}},
         tones={}),
 }
 
@@ -549,20 +550,24 @@ def paint(cells, mount_id, k):
     detail, mask = np.full((SIZE, SIZE, 3), 0.55), np.zeros((SIZE, SIZE, 4))
     for band_, (lo, hi) in {"leather": (0.0, 0.335), "cloth": (0.335, 0.685), "metal": (0.685, 1.0)}.items():
         mask[:, int(lo * SIZE):int(hi * SIZE), SLOT[band_]] = 1.0
-    mask[..., 3] = 0.25  # below 0.5: the shader lays no woven relief of its own over the drawing
     for cell in cells.values():
         f = Field(cell)
         LOOKS[cell["look"]](f, style)
         f.shade(style["tones"].get(cell["look"], 1.0))
         dye = style["dyes"].get(cell["look"])
         if dye:
-            w = f.kind[..., SLOT["leather"]:1] if cell["band"] == "leather" else f.kind[..., SLOT["metal"]:3]
-            f.own, f.kind = f.own + colour(dye) * w, f.kind * (1.0 - w)
+            slot = SLOT["leather" if cell["band"] == "leather" else "metal"]
+            w = f.kind[..., slot].copy()
+            f.kind[..., slot] = 0.0
+            if dye in SLOT:
+                f.kind[..., SLOT[dye]] += w
+            else:
+                f.own += colour(dye) * w[..., None]
         own = 1.0 - f.kind.sum(-1, keepdims=True)
         out = np.clip(f.tone, 0.0, 1.0)[..., None] * (f.own + (1.0 - own))
         y, x = slice(max(0, f.y), min(SIZE, f.y + f.a.shape[0])), slice(max(0, f.x), min(SIZE, f.x + f.a.shape[1]))
         part = np.s_[y.start - f.y:y.stop - f.y, x.start - f.x:x.stop - f.x]
-        detail[y, x], mask[y, x, :3] = out[part], f.kind[part]
+        detail[y, x], mask[y, x, :3], mask[y, x, 3] = out[part], f.kind[part][..., :3], 0.25 * own[part][..., 0]
     return detail, mask
 
 

@@ -72,11 +72,12 @@ How they were built, their checks and which later milestone reuses each part of 
 #### `[~]` Sprints 3.5–3.7 — Mount, Mane & Hair Rework (Gates A, B & C)
 
 ##### Status: ground mounts (pony, horse, unicorn, kirin; lion is approved and locked)
-* 2026-12-31: built by Claude on the branch `claude/ground-mounts`, not on `main` yet. Horse, unicorn and kirin have new bodies, hair and tack after their approved sheets. All four have new joints, weights and gaits, and the rider sits in the saddle, with her boots in the stirrups. When nobody rides, the reins lie on the saddle as on the sheets (`mount_resting_reins.gd`). The pony keeps its approved model.
-* Rider's clothes, on all ten mounts: the envelope around the saddle (`anime_toon_uber.gdshader`, `anime_toon_outline.gdshader`) no longer pushes trousers, a tucked blouse and a fitted vest, which opened them in the gallop.
+* 2026-12-31: built by Claude on the branch `claude/ground-mounts`, not on `main` yet. All four have new bodies, hair and tack after their approved sheets, and new joints, weights and gaits. The rider sits in the saddle, with her boots in the stirrups. When nobody rides, the reins lie on the saddle as on the sheets (`mount_resting_reins.gd`). The pony was rebuilt too, because the owner asked for a new model; its new look was liked on a picture and a short film, its Gate B videos are still open.
+* Rider's clothes, on all ten mounts: the envelope around the saddle (`anime_toon_uber.gdshader`, `anime_toon_outline.gdshader`) no longer pushes trousers, a tucked blouse and a fitted vest, which opened them in the gallop. It holds skirts and coats above the saddle.
 * Checks: `headless_mount_audit.gd --v6-strict` exits `0` with `0` errors on all ten mounts. `headless_fit_test.gd` still fails on Pegasus alone (`P6d`, `P6f`).
+* Code review by Neon X-high on 2026-12-31: 11 findings, all fixed.
 * How they are built: `tools/blender_mcp/build_ground_mounts.py -- --mount=<id>` with its `ground_*.py` helpers, also over an already built model. `bootstrap_canonical_mounts.py` leaves these four alone unless `--only` names them. `mount_base.glb` is a copy of the horse.
-* Next: Neon review, Opus audit, then the owner's Gate B for horse, unicorn and kirin and Gate C for all four.
+* Next: official videos, Neon's review of the look, Opus audit, then the owner's Gates B and C for all four.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
 * 2026-12-30: taken over by Claude. Next: the 7 mm on Pegasus and the rejected griffin, wyvern and dragon (Priority 2 in the notes), then Gate B. After that the manes and fur with their own Gates A and B (alicorn: A is approved), then Gate C.

@@ -120,10 +120,8 @@ class Shape:
         obj.vertex_groups.clear()
         groups = {b_.name: obj.vertex_groups.new(name=b_.name) for b_ in arm.data.bones if b_.name != "Root"}
         for v in used:
-            top = sorted(((k, x) for k, x in self.w[v].items() if x > 1e-3 and k in groups), key=lambda t: -t[1])[:4]
-            s = sum(x for _, x in top)
-            for k, x in top:
-                groups[k].add([new[v]], x / s, "REPLACE")
+            for k, x in ground_rig.strongest(self.w[v], groups):
+                groups[k].add([new[v]], x, "REPLACE")
         me.normals_split_custom_set(normals)
         me.update()
         a.active = True

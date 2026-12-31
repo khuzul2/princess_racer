@@ -579,17 +579,19 @@ void vertex() {
 		}
 	}
 	if (mounted_envelope_active) {
+		// What fits the body stays on it: trousers and a tucked blouse ignore the saddle, and only hanging cloth is held off the
+		// rider's own back (the fourth capsule). Pushed, they would open and show the skin. Cloth hangs where it is bound to
+		// the lattice, also while that rests, as under short skirts and at a distance
+		float hangs = clamp(abs(CUSTOM0.z), 0.0, 1.0);
 		vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float toff = mounted_tier_offset;
 		for (int iter_m = 0; iter_m < 2; iter_m++) {
 			wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a2, mount_env_b2, mount_env_r2 + toff);
-			wp_m = mix(_push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), wp_m, lat_gate);
+			wp_m = mix(wp_m, _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), hangs);
 		}
-		// What fits the body stays on it: trousers and a tucked blouse ignore the saddle, and only hanging cloth
-		// is held off the rider's own back (the fourth capsule). Pushed, they would open and show the skin
-		VERTEX = mix((inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, VERTEX, (garment_layer_tier <= 3) ? lat_gate : 0.0);
+		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, (garment_layer_tier <= 3) ? hangs : 1.0);
 	}
 	if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 		float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
@@ -825,6 +827,11 @@ void fragment() {
 		}
 	} else {
 		vec3 effective_tint = use_skin_mask ? mix(vec3(1.0), base_tint.rgb, texture(skin_mask_tex, UV).r) : base_tint.rgb;
+		if (is_tack_gold_matcap && use_palette_mask) { // only plain leather: what the palette and, by a quarter of alpha, the tack's own colours leave over
+			vec4 share = texture(palette_mask_tex, UV);
+			float black = 1.0 - clamp(share.r + share.g + share.b, 0.0, 1.0);
+			effective_tint = mix(vec3(1.0), base_tint.rgb, clamp((black - 4.0 * share.a) / max(black, 0.01), 0.0, 1.0));
+		}
 		col = tex_albedo.rgb * effective_tint;
 	}
 

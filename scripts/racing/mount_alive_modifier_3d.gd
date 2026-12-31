@@ -17,6 +17,7 @@ extends SkeletonModifier3D
 @export var max_look_pitch_deg: float = 9.0
 @export var look_smooth_speed: float = 4.2
 
+var lift_overlay: Callable # takes off what MountCharacter has put on ahead of the skeleton's update, so that nothing turns twice
 var has_wings: bool = false
 var has_seated_rider: bool = false
 var wind_gust_energy: float = 0.0
@@ -96,6 +97,8 @@ func _process_modification_with_delta(delta: float) -> void:
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null:
 		return
+	if lift_overlay.is_valid():
+		lift_overlay.call()
 	var dt: float = clampf(delta, 0.0, 0.05)
 	_time += dt
 	wind_gust_energy = maxf(0.0, wind_gust_energy - dt * 1.8)

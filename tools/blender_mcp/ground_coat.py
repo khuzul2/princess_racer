@@ -154,6 +154,7 @@ def islands(t, uv, part):
         pts = q * math.sqrt(a3 / max(a2, 1e-12)) * DENSITY[part[ids[0]]]
         flat = pts.reshape(-1, 2) - pts.reshape(-1, 2).mean(0)
         axis = np.linalg.svd(flat, full_matrices=False)[2][0]
+        axis = axis * np.sign(axis[np.abs(axis).argmax()])  # numpy leaves the direction open
         c, s = axis[1], axis[0]  # long side along v
         pts = pts @ np.array([[c, s], [-s, c]])
         res.append((ids, pts - pts.reshape(-1, 2).min(0)))

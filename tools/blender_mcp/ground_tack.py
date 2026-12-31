@@ -19,6 +19,7 @@ from mathutils.geometry import delaunay_2d_cdt
 
 import clean_and_decimate as cad
 from ground_hair import curve, rows_along, smoothstep, unit
+from ground_rig import strongest
 
 
 class Paper:
@@ -408,10 +409,8 @@ class Tack:
             w = self.w[v]
             if any(n not in groups for n in w):  # a rig without bones for the stirrups
                 w = {"Spine_02": 1.0}
-            top = sorted(((n, x) for n, x in w.items() if x > 1e-3), key=lambda t: -t[1])[:4]
-            s = sum(x for _, x in top)
-            for n, x in top:
-                groups[n].add([new[v]], x / s, "REPLACE")
+            for n, x in strongest(w, groups):
+                groups[n].add([new[v]], x, "REPLACE")
         obj.parent = arm
         obj.modifiers.new(name="Armature", type="ARMATURE").object = arm
         return obj

@@ -834,7 +834,7 @@ func _step_cloth_solver(delta_in: float) -> void:
 			return
 
 		if use_skirt_lat:
-			_skirt_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and not is_dat_mode)
+			_skirt_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider)
 			if is_dat_mode and is_mounted_rider and not _skirt_lattice.mounted_warm_started:
 				_skirt_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, skirt_p, waist_y_l, null)
 			_skirt_lattice.step_xpbd(skel, dt, wind_mps_local, _jump_billow, skirt_p, _col_a, _col_b, _col_r, PackedFloat32Array(), 0.0, 1.0, 1, 1, waist_y_l, lod0_substeps, null)
@@ -854,8 +854,8 @@ func _step_cloth_solver(delta_in: float) -> void:
 			var active_sk_barrier: ContinuumClothLattice = _skirt_lattice if use_skirt_lat else null
 			if active_sk_barrier == null:
 				_outer_lattice.occ_env_enabled_for_outer = false
-			# Keep GPU mounted capsule envelope ALWAYS active for open back capes/mantles so fabric glides cleanly over cantle, croup & wings!
-			_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and ((not is_dat_mode) or (not _outer_lattice.is_cylindrical)))
+			# Keep GPU mounted capsule envelope ALWAYS active for coats, capes & mantles so fabric glides cleanly over cantle, croup & wings!
+			_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider)
 			if is_dat_mode and is_mounted_rider and not _outer_lattice.mounted_warm_started:
 				_outer_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, cape_p, waist_y_l, active_sk_barrier)
 			_outer_lattice.step_xpbd(skel, dt, wind_mps_local, _jump_billow, cape_p, _col_a, _col_b, _col_r, sk_env, 0.05, waist_y_l + 0.05, 16, 24, waist_y_l, lod0_substeps, active_sk_barrier)

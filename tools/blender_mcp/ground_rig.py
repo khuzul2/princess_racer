@@ -23,6 +23,17 @@ def smooth(a, b, x):
     return t * t * (3.0 - 2.0 * t)
 
 
+def strongest(weights, bones):
+    """The four strongest joints of a point with shares that add up to 1. On the middle line right and left pull equally:
+    where the fourth place would go to one of such a pair, both stay out."""
+    top = sorted(((n, x) for n, x in weights.items() if x > 1e-3 and n in bones), key=lambda t: -t[1])
+    end = 4
+    if len(top) > 4 and top[3][0][:-2] == top[4][0][:-2] and top[4][1] > 0.98 * top[3][1]:
+        end = 3
+    s = sum(x for _, x in top[:end])
+    return [(n, x / s) for n, x in top[:end]]
+
+
 class Rig:
     """Joint positions of one mount and the weight functions that belong to them."""
 
