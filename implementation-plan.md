@@ -55,6 +55,8 @@ Claude directs the whole project (see `CLAUDE.md`). Each step is built on its ow
 
 Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part of the ground mounts under Milestone 3; the others wait until the owner asks for them. Steps 19, 20, 22 and 23 are not assigned yet.
 
+Fixed between the steps: the quiver lies on her right hip, on foot and in the saddle, and no longer floats behind her back (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`).
+
 ---
 
 ## Finished: Milestones 0–2, Sprints 3.1–3.4 and the Royal Proving Grounds
