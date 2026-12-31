@@ -294,7 +294,7 @@ def unicorn(c):
     c.cap(mane, 460, 349, ((349, 5), (356, 8), (372, 9), (384, 20), (405, 34), (436, 28), (451, 11), (460, 4)), count=11)
     c.mane(mane, LEFT, UNICORN_MANE)
     c.mane(mane, RIGHT, c.other(UNICORN_MANE, (2, 11), 440))
-    c.ridge(mane, ((436, 304, 1), (449, 319, 2), (459, 335, 1), (468, 351, 0), (474, 360, 0)), 6.4)
+    c.ridge(mane, ((436, 304, 1), (447, 317, 2), (456, 331, 1), (463.5, 344, 0), (468, 351, 0)), 6.4)
 
     # Twin ribbons, parted by the horn
     chains.append(("ManeDynCrown", "Head", [tuple(p) for p in c.free(((349, 264, 0), (330, 278, 0), (318, 298, 0)))]))

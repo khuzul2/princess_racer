@@ -30,6 +30,8 @@ TURNED = (  # edges beside the right knee; turned the other way they form a row 
 class PonyRig(gr.Rig):
     """The rig of the shared body with the pony's numbers."""
 
+    ELBOW = (0.46, -0.27, -0.10, 0.55)
+
     def __init__(self):
         a = lambda q: np.array(q, float)
         self.id, self.t, self.tail = "mount_pony", None, []

@@ -194,7 +194,7 @@ def rebuild(arm, obj, mount_id, masks=None):
     if mount_id == "mount_kirin":
         new_antlers(shape, t)
     if mount_id == "mount_unicorn":
-        move_horn(shape, t.head)
+        move_horn(shape, t)
     new_eyes(shape, arm, t)
     rig = ground_rig.Rig(arm, t)
     rig.place_bones(arm)
@@ -339,8 +339,8 @@ def new_eyes(shape, arm, t):
 # --------------------------------------------------------------------------------------------------
 
 ANTLER = (  # beam and tines of one antler: pixels of the kirin's sheet (side view) with the distance from the middle, then the radius
-    (((356.5, 302, 13.5), (358.5, 286, 18.2), (362.5, 272, 21.5), (371, 264.5, 27), (381, 259, 34), (391, 254.5, 39.5), (401, 249.5, 43.5), (409, 242.5, 46), (414.8, 232.5, 47), (417.6, 220, 47.2),
-      (417.5, 210.5, 45), (416.2, 203, 42.4)), (6.8, 6.2, 5.8, 5.2, 4.8, 4.9, 4.9, 4.5, 3.8, 2.9, 2.0, 0.0), 6),
+    (((357.0, 301, 11.5), (358.7, 285, 18.2), (362.5, 272, 21.5), (371, 264.5, 27), (391, 254.5, 39.5), (401, 249.5, 43.5), (409, 242.5, 46), (414.8, 232.5, 47), (417.6, 220, 47.2),
+      (416.2, 203, 42.4)), (6.8, 6.2, 5.8, 5.2, 4.9, 4.9, 4.5, 3.8, 2.9, 0.0), 6),
     (((363.5, 273, 21), (360.8, 260, 22.6), (361.6, 251, 22.2), (364.6, 244, 21.3), (365.9, 241.8, 21)), (5.4, 4.2, 2.9, 1.5, 0.0), 5),
     (((393.5, 254, 41), (395.3, 242, 37.8), (396, 232, 35.6), (394.8, 224.6, 33.9), (394.3, 222.4, 33.4)), (4.5, 3.8, 2.8, 1.5, 0.0), 5),
 )
@@ -362,14 +362,16 @@ def new_antlers(shape, t):
             shape.uv[i] = [(0.55, 0.5)] * 3
 
 
-def move_horn(shape, head):
-    """Set the unicorn's horn on the new forehead."""
-    ids = {v for i in shape.of("mat_mount_accents") for v in shape.faces[i] if shape.co[v][2] > 0.5}
+def move_horn(shape, t):
+    """Set the unicorn's horn on the new forehead: turned and scaled in the side view so that tip and foot lie as drawn."""
+    ids = sorted({v for i in shape.of("mat_mount_accents") for v in shape.faces[i] if shape.co[v][2] > 0.5})
     q = np.array([shape.co[v] for v in ids])
-    foot = q[q[:, 2] < q[:, 2].min() + 0.05].mean(0)
-    to = head.p(345.5, 274.0) - foot
-    for v in ids:
-        shape.co[v] = shape.co[v] + to
+    old = [complex(*q[i][1:]) for i in (q[:, 2].argmax(), q[:, 2].argmin())]
+    new = [complex(*t.at(*p)[1:]) for p in ((279.0, 226.0), (332.8, 291.0))]
+    turn = (new[1] - new[0]) / (old[1] - old[0])
+    for v, p in zip(ids, q):
+        z = new[0] + (complex(p[1], p[2]) - old[0]) * turn
+        shape.co[v] = np.array([p[0] * abs(turn), z.real, z.imag])
 
 
 def pattern_uv(shape):
