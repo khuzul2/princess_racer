@@ -8,6 +8,8 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 **Loading screens (2026-12-31):** every screen change and the start show one loading screen with a progress bar (`scripts/ui/royal_loading_screen.gd`). The Proving Grounds build runs over many frames behind it. Time it with `tools/perf_loading_transitions.gd`, windowed.
 
+**Mounting lag (2026-12-31):** pressing E froze the game twice for about 1.4 s. The mounted cloth now settles on the GPU (`warm_start_mounted_drape`); worst frame 30-41 ms. The headless checks still run the CPU path, so judge the mounted drape in a windowed run.
+
 **Charged power moves (2026-12-31, approved by the owner):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it.
 
 **Wardrobe fixes (2026-12-31):** custom colour pickers no longer crash the wardrobe or Royal Stables, makeup pickers stay open, 13 blank outfit cards are redrawn, and the gloves and wrists view shows the hands. Checked by `tools/headless_wardrobe_ui_verify.gd`. Open: dresses that replace top and skirt (another conversation).
