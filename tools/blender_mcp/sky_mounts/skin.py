@@ -68,6 +68,23 @@ class Dome(Zone):
         return np.stack([s / n * t, u / n * t], 1) * self.radius, 0.0
 
 
+class Front(Zone):
+    """The blunt end of a loft (snout, chin), seen from ahead: everything beyond `origin` along `axis`."""
+    def __init__(self, *a, origin=(0, 0, 0), axis=(0, 1, 0), up=(0, 0, 1), **k):
+        super().__init__(*a, **k)
+        self.origin, self.axis = np.asarray(origin, float), unit(axis)
+        self.up = unit(np.asarray(up, float) - (np.asarray(up, float) @ self.axis) * self.axis)
+        self.sd = np.cross(self.axis, self.up)
+
+    def dist(self, P):
+        d, a = super().dist(P), (P - self.origin) @ self.axis
+        return np.where(a > 0, d - 1e-3, d + 1e-3 + np.maximum(-a, 0))
+
+    def chart(self, P):
+        q = P - self.origin
+        return np.stack([np.abs(q @ self.sd), -(q @ self.up)], 1), 0.0
+
+
 def labels(V, F, zones, plane=None):
     """Zone of every triangle, free of small islands."""
     c = V[F].mean(1)

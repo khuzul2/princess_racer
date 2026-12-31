@@ -71,6 +71,10 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     Z = sp.zones()
     boxes = getattr(sp, 'LID_BOXES', [(.055, .022), (.055, .018)])
     half, left, ex, s = skin.build(shape, Z, rig, mesh, boxes, lambda V, W, g: sp.special(V, W, g, rig))
+    drawn = half.V.copy(), half.N.copy()                 # the paint sees the body as it was shaped
+    if hasattr(sp, 'close'):                             # a mouth that was shaped open gets closed
+        half.V, half.N = sp.close(half.V, half.N, half.W, rig)
+        left = half.mirrored(rig.twin)
     ps = [half, left]
     for p in sp.solids():
         b = sp.bone_of(p)
@@ -97,7 +101,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     groups = {'Mount_Body': ps, 'Mount_Mane': mn, 'Mount_Tack': tk}
     if not maps:
         return groups, {}
-    c = paint.Canvas(half.uv, half.F, half.V, half.N, res)
+    c = paint.Canvas(half.uv, half.F, *drawn, res)
     sp.paint_body(c, shape, half)
     body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
     # the lids have patches of their own; their rim is dark
