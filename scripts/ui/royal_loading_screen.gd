@@ -89,7 +89,14 @@ static func change_to(tree: SceneTree, scene_path: String) -> Error:
 
 	# Ignore duplicate transition requests (e.g. double clicks) while a loading screen is active.
 	if is_active(tree):
-		return OK
+		var old: RoyalLoadingScreen = tree.root.get_node(NODE_NAME) as RoyalLoadingScreen
+		if not old._is_fading_out:
+			return OK
+		# The last screen is only fading away: drop it, so that this change is not lost.
+		old._staging_active = false
+		old.finished.emit()
+		tree.root.remove_child(old)
+		old.queue_free()
 
 	var screen: RoyalLoadingScreen = RoyalLoadingScreen.new()
 	screen.name = NODE_NAME
