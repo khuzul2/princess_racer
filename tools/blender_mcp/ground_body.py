@@ -221,6 +221,7 @@ def rebuild(arm, obj, mount_id, masks=None):
             ground_coat.paint_horn(os.path.join(masks, f"{mount_id}_accent_detail.png"))
     shape.smooth("mat_mount_body")
     shape.smooth("mat_mount_accents")
+    calm_jaw(shape, t)
     out = t.head.gaze()[0]
     for f, normals in zip(shape.faces, shape.nrm):  # the lid is lit as when it is closed
         parts = [shape.part.get(v) for v in f]
@@ -235,6 +236,25 @@ def rebuild(arm, obj, mount_id, masks=None):
     for name, q in places.items():
         place_socket(name, q)
     return t, rig, shape
+
+
+def calm_jaw(shape, t):
+    """The cheek ends in the skin of the neck. Its last visible faces are lit as they lie, without the hidden ones behind
+    them, or the rim light covers them as a broad pale strip."""
+    ids, own = shape.of("mat_mount_body"), {}
+    for i in ids:
+        a, b, c = (shape.co[v] for v in shape.faces[i][:3])
+        n = np.cross(b - a, c - a)
+        n = n / max(1e-12, np.linalg.norm(n))
+        for v in shape.faces[i]:
+            if shape.part.get(v) == "head" and n[0] * np.sign(shape.co[v][0]) > 0.5:
+                own.setdefault(v, []).append(n)
+    for i in ids:
+        for k, v in enumerate(shape.faces[i]):
+            sx, sy = np.asarray(t.pixel(shape.co[v])).reshape(-1)[:2]
+            if v in own and shape.nrm[i][k][1] < -0.5 and sx > 370.0 and 270.0 < sy < 345.0:
+                n = np.mean(own[v], axis=0)
+                shape.nrm[i][k] = n / np.linalg.norm(n)
 
 
 def place_socket(name, q):

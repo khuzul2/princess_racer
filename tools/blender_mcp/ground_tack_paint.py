@@ -244,7 +244,7 @@ def seat(f, style):
     rings = f.cell["rings"]
     edge, seam, roll, top, middle = (r[0] for r in rings)
     share = np.clip(f.b[:, 0] / f.cell["b"][1], 0.0, 1.0)
-    drawn = [np.stack([np.interp(share, s, q[:, c]) for c in (0, 1)], 1) for _, s, q in rings]
+    drawn = [np.stack([np.interp(share, s, q[:, c]) for c in (0, 1, 2)], 1) for _, s, q in rings]
     at = np.interp(f.a[0], [r[0] for r in rings], np.arange(len(rings)))
     i = np.minimum(at.astype(int), len(rings) - 2)
     px = np.stack([drawn[j] + (drawn[j + 1] - drawn[j]) * (x - j) for j, x in zip(i, at)], 1)  # places on the drawing
@@ -259,6 +259,10 @@ def seat(f, style):
     f.light(side * (0.35 + 0.55 * cantle) * (1.0 - 0.5 * front) * bump(up - 0.10, 0.45))
     f.light(side * 0.85 * (1.0 - 0.4 * front) * bump(up - 0.02, 0.10))
     f.shade(1.0 - side * 0.18 * bump((a - seam) / (roll - seam), 0.60))
+    rise = sx - 567.0 + 14.0 * (px[..., 2] / 20.0) ** 2  # pixels behind the bend where the seat turns up into the cantle
+    dish = side * smooth(roll, top, a)
+    f.shade(1.0 - 0.24 * dish * np.where(rise < 0.0, bump(rise, 11.0), bump(rise, 3.5)))
+    f.light(0.40 * dish * bump(rise - 9.0, 6.0))
     f.groove(roll - 0.0060 - a, 0.0008, 0.62)
     f.stroke(np.where(a < seam, (seam - a) * 0.9, a - seam), 0.0019, INK, 0.006)
     line = np.asarray(style["pommel"])

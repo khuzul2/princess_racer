@@ -4444,10 +4444,11 @@ func _attach_rider_ik() -> void:
 	elif mid_s == "mount_kirin":
 		_rider_seated_mod.foot_lateral_bias = -0.002
 		_rider_seated_mod.ball_forward_bias = 0.036
+		_rider_seated_mod.tread_up_extra = -0.015
 	elif mid_s == "mount_pony":
 		_rider_seated_mod.foot_lateral_bias = -0.003
 		_rider_seated_mod.ball_forward_bias = 0.024
-		_rider_seated_mod.tread_up_extra = -0.016
+		_rider_seated_mod.tread_up_extra = -0.006
 	elif mid_s == "mount_horse" or mid_s == "mount_unicorn":
 		_rider_seated_mod.foot_lateral_bias = -0.003
 		_rider_seated_mod.ball_forward_bias = 0.035
@@ -4638,9 +4639,11 @@ func _sync_rider_collision_envelope() -> void:
 			var r_sc: float = _rider_char.get_rig_root().scale.y if _rider_char.get_rig_root() != null else 1.0
 			var p_rh: Vector3 = r_xf * r_skel_env.get_bone_global_pose(rh_i).origin
 			var p_rs: Vector3 = r_xf * r_skel_env.get_bone_global_pose(rs_i).origin
-			# Concentric dorsal lumbar core capsule: GPU tier offsets keep MID_TOP (+17.0mm) cleanly +4.5mm outside BOTTOM (+12.5mm) across seated hip flexion!
-			cap_lum_a = p_rh - fwd_ws * (0.024 * r_sc)
-			cap_lum_b = p_rs - fwd_ws * (0.020 * r_sc)
+			# Her own lower back keeps hanging coats and capes off her trousers; what fits the body ignores it (anime_toon_uber.gdshader).
+			# It lies behind her back, not towards the croup, also when she leans forward
+			var r_back: Vector3 = (p_rs - p_rh).cross(right_ws).normalized()
+			cap_lum_a = p_rh + r_back * (0.024 * r_sc)
+			cap_lum_b = p_rs + r_back * (0.020 * r_sc)
 			r_lum = 0.092 * r_sc
 	var caps_a: PackedVector3Array = PackedVector3Array([
 		cap0_a,
