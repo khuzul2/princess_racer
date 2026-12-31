@@ -212,6 +212,7 @@ uniform float mount_pattern_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float mount_pattern_scale : hint_range(0.5, 2.0, 0.02) = 1.0;
 uniform float scale_sheen_intensity : hint_range(0.0, 2.0, 0.01) = 0.0;
 uniform float wing_translucency_strength : hint_range(0.0, 2.0, 0.01) = 0.0;
+uniform float wing_shadow_through : hint_range(0.0, 1.0, 0.01) = 0.0; // how much light passes thin wing skin where arm and fingers cast a shadow on it (palette_mask_tex.a)
 uniform bool disable_fur_pearl_ring = false;
 
 // V5 Mounted Concentric Garment Collision Envelope (4 World-Space Mount+Saddle Capsules)
@@ -1915,6 +1916,9 @@ void light() {
 		atten_band = is_skin_px ? smoothstep(0.06, 0.94, ATTENUATION) : smoothstep(0.12, 0.88, ATTENUATION);
 		if (use_mount_body_zones || wing_translucency_strength > 0.01) { // where light only grazes coat or wing, the shadow map shows as a hatch pattern
 			atten_band = mix(1.0, atten_band, smoothstep(cel_threshold + 0.08, cel_threshold + 0.38, ndotl));
+			if (wing_shadow_through > 0.001 && use_palette_mask) {
+				atten_band = mix(atten_band, 1.0, wing_shadow_through * smoothstep(0.02, 0.30, texture(palette_mask_tex, v_uv).a));
+			}
 		}
 		// Soft anatomical & couture shadow wrap (eliminates razor-hard 2-tone plastic steps on creature barrels & silk folds!)
 		float nikki_soft = is_skin_px
@@ -2019,7 +2023,7 @@ void light() {
 				vec3 gold_c = mix(metal_base, vec3(1.0, 0.98, 0.93), clamp(g2, 0.0, 1.0));
 				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78 * (is_trim_gold ? gold_gleam : 1.0);
 				SPECULAR_LIGHT += gold_c * LIGHT_COLOR * ((g1 * 0.38 + g2 * 0.78) * metal_str * (0.38 + 0.62 * atten_band) * back_spec_scale);
-			} else if ((!disable_fur_pearl_ring && is_mount_coat) || wing_translucency_strength > 0.01) {
+			} else if (!disable_fur_pearl_ring && is_mount_coat) {
 				// V4 Velvety Brushed Equine/Feline Groom Sheen: Anisotropic satin muscle gleam + warm peach-gold grazing peach-fuzz (white_damp prevents RGB 255 blowout on snow-white Unicorn/Pegasus/Alicorn!)
 				vec3 h_fur = normalize(LIGHT + VIEW);
 				float ndh_f = clamp(dot(NORMAL, h_fur), 0.0, 1.0);

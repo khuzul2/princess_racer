@@ -141,6 +141,7 @@ class Paper(gt.Paper):
 
     def cell(self, name, band, a, b, look, scale=.5, **more):
         edge = look == 'rim'
+        scale = 1.6 if look.startswith('gem') else scale      # small pieces that the eye goes to
         super().cell(name, 'edge' if edge else band, a, b, look, scale, **more)
         if edge:
             self.cells[name]['band'] = band
@@ -263,8 +264,9 @@ class Saddler(gt.Harness):
         self.pair(make)
 
     # ---------------------------------------------------------- straps along points on the skin
-    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, **more):
-        """A strap through `points` of the right side; `middle` says which ends go on in the mirrored half. half in metres."""
+    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, cut=None, **more):
+        """A strap through `points` of the right side; `middle` says which ends go on in the mirrored half. half in metres.
+        cut: two places; the last end follows the line between them instead of being square."""
         self.tack.now = name
         P = np.array(points, float)
         for i, m in zip((0, -1), middle):
@@ -272,7 +274,17 @@ class Saddler(gt.Harness):
                 P[i][0] = 0.0
         w = (lambda r: {bone: 1.0}) if bone else None
         ends = tuple(e and not m for e, m in zip(ends, middle))
-        self.pair(lambda: self.tack.ribbon(self.tack.lay(P, half, rows=rows, **more), thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale))
+
+        def strap():
+            way = self.tack.lay(P, half, rows=rows, **more)
+            if cut is not None:
+                r, (a, b) = way[-1], np.array(cut, float)
+                m, s = (a + b) / 2, (b - a) - r['out'] * ((b - a) @ r['out'])
+                r['mid'] = m + r['out'] * ((r['mid'] - m) @ r['out'])
+                r['half'] = .5 * float(np.linalg.norm(s))
+                r['side'] = s / np.linalg.norm(s) * np.sign(s @ r['side'])
+            self.tack.ribbon(way, thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale)
+        self.pair(strap)
 
     def keel(self, name, points, half, look='strap', thick=.0042, scale=.5, ahead=0.0, **more):
         """A strap along the middle line of the body, from the breast down and back between the forelegs. It gets one

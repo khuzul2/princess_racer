@@ -591,9 +591,11 @@ class Field:
         S.put(ys, xs, inside, col, np.clip(T, 0, 1), i, np.full(t.shape, glow), ink)
 
 
-def lay_sleeve(wing, C, T, Ws, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135):
+def lay_sleeve(wing, C, T, Ws, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135, fillet=()):
     """Lays the round root of a wing on the skin of the shoulder (points C, triangles T, weights Ws): `edge` above it at its rim, `gap` elsewhere. It
-    moves with the skin under it. Returns the places and weights of the points P of the arm, whose triangles are F."""
+    moves with the skin under it. fillet: points of a second ring, which bends the sleeve out of the skin. Returns the places and weights of the points P of the
+    arm, whose triangles are F."""
+    import bpy  # noqa: F401 (brings mathutils along)
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromPolygons([tuple(c) for c in C], T.tolist())
@@ -617,6 +619,12 @@ def lay_sleeve(wing, C, T, Ws, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), 
     for i in rim:                                               # the rim goes on along the arm until it lies on the body; below it leaves room for the strap
         while a[i, 0] > -.19 + low * smoothstep(.02, -.06, a[i, 2]) and clear(at(a[i] - (.002, 0, 0)))[0] > edge:
             a[i, 0] -= .002
+    for i in rim if fillet else ():                             # where the body curves away from it, the rim comes to the skin
+        _, _, q, n = clear(at(a[i]))
+        a[i] = E.T @ (q + n * edge - wing.o)
+    for i, j in zip(fillet, rim):                               # a second ring close over the skin: from there the sleeve rises in a hollow curve
+        while a[i, 0] > a[j, 0] + .012 and clear(at(a[i] - (.002, 0, 0)))[0] > .015:
+            a[i, 0] -= .002
     near = [f for f in F if (a[f, 0] < reach[1]).any() and np.isin(f, root).any()]
     for _ in range(8):                                          # nor may the skin come through between the points
         worst = 0
@@ -635,4 +643,5 @@ def lay_sleeve(wing, C, T, Ws, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), 
         b = np.clip(np.linalg.lstsq(A, np.array([*q, 1.0]), rcond=None)[0], 0, 1)
         k = float(smoothstep(reach[1], reach[0], a[i, 0]))
         W[i] = W[i] * (1 - k) + (b / b.sum()) @ Ws[T[j]] * k
+    wing.seam = P[rim], np.array([clear(P[i])[3] for i in rim])         # where it ends on the skin, and the way out of the skin there
     return P, W

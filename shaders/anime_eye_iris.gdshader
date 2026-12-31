@@ -129,12 +129,14 @@ void fragment() {
 	if (clean_iris > 0.0) {
 		vec3 even = mix(iris_bottom_color.rgb, iris_top_color.rgb, smoothstep(0.30, 0.82, r + 0.22 * smoothstep(0.10, -0.60, p_inner.y)));
 		col = mix(col, even, clean_iris);
-		pupil_mask = mix(pupil_mask, smoothstep(1.10, 0.92, length(p_inner / clean_pupil)), clean_iris);
+		vec2 p_at = p_inner / clean_pupil;
+		float slit = smoothstep(1.12, 0.84, abs(p_at.x) / max(1.0 - p_at.y * p_at.y, 0.02)); // runs out into a point above and below
+		pupil_mask = mix(pupil_mask, clean_pupil.x < 0.5 * clean_pupil.y ? slit : smoothstep(1.10, 0.92, length(p_at)), clean_iris);
 	}
 
 	// Crisp dark center pupil (with subtle tinted depth)
-	vec3 dark_pupil = mix(pupil_color.rgb, iris_top_color.rgb * 0.14, 0.25);
-	col = mix(col, dark_pupil, pupil_mask * 0.95);
+	vec3 dark_pupil = mix(pupil_color.rgb, iris_top_color.rgb * 0.14, 0.25 * (1.0 - clean_iris));
+	col = mix(col, dark_pupil, pupil_mask * mix(0.95, 1.0, clean_iris));
 
 	// Layer 1: Thick crisp dark outer Limbal Ring (thickened toward top hood)
 	float limbal_inner = mix(0.81, 0.72, smoothstep(0.15, -0.55, p_inner.y));

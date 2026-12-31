@@ -233,8 +233,9 @@ def _settle(job):
     way = skin.closest(P)[2]
     way = unit(way + way[other] * (M if len(both) == 1 else 1))
     lot = _pieces(P, p.F) if stiff else None
-    if stiff:                                            # each loose piece (strap, ring, jewel) goes its own way
-        way = np.array([unit(way[lot == k].mean(0)) for k in range(lot.max() + 1)])[lot]
+    if stiff:                                            # each loose piece goes its own way: rings and jewels keep their shape, a strap gives way only where it has to
+        rigid = np.array([np.linalg.norm(np.ptp(P[lot == k], 0)) < .16 for k in range(lot.max() + 1)])[lot]
+        way = np.where(rigid[:, None], np.array([unit(way[lot == k].mean(0)) for k in range(lot.max() + 1)])[lot], way)
     near = np.flatnonzero(np.linalg.norm(skin.c[:, None] - P[None, ::2], axis=2).min(1) < .30)
     if len(both) == 2:
         near = np.unique(np.concatenate([near, np.flatnonzero(np.linalg.norm(skin.c[:, None] * M - P[None, ::2], axis=2).min(1) < .30)]))
@@ -280,10 +281,11 @@ def _settle(job):
         if not busy:
             break
         todo, need = busy, np.maximum(need, need[other])
+        soft = np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)       # a soft bump instead of a step
         if stiff:
-            need = np.array([need[lot == k].max() for k in range(lot.max() + 1)])[lot]
-        else:                                            # a soft bump instead of a step
-            need = (need[None] * np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)).max(1)
+            need = np.where(rigid, np.array([need[lot == k].max() for k in range(lot.max() + 1)])[lot], (need[None] * soft * (lot[:, None] == lot[None])).max(1))
+        else:
+            need = (need[None] * soft).max(1)
         P = P + way * need[:, None]
         far = np.linalg.norm(P - start, axis=1)
         P = np.where((far > most)[:, None], start + way * most, P)

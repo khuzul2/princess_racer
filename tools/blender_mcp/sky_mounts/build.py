@@ -104,7 +104,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
         ps += [p] if middle else [p, p.mirrored(rig.twin)]
     fit = tack.Fitter(shape, rig, [half, left], sp.ANCHOR)
     if getattr(sp.WING, 'cuff', None):                   # the round root of a feathered wing lies on the shoulder
-        sp.WING.seat = lambda rig, wing, P, F, W: feathers.lay_sleeve(wing, half.V, half.F, half.W, P, F, W)
+        sp.WING.seat = lambda rig, wing, P, F, W: feathers.lay_sleeve(wing, half.V, half.F, half.W, P, F, W, **getattr(wing, 'lay', {}))
     for p in sp.WING.build(rig):
         q = p.mirrored(rig.twin)
         q.uv = p.uv.copy()                   # both wings share one painting
@@ -122,6 +122,8 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     skin_ = copy.copy(half)
     skin_.V, skin_.N, skin_.worn = *drawn, half.V
     sp.paint_body(c, shape, skin_)
+    if hasattr(sp.WING, 'skin'):                             # the arm of a bat wing carries the skin of the shoulder on
+        sp.WING.skin = c.P1, c.tone
     body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
     # the lids have patches of their own; their rim is dark
     for k, (pos, size) in enumerate(ex[:2]):

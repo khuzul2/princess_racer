@@ -22,8 +22,8 @@ const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/
 ## Winged mounts with a plain animal's eye: half width and height of the pupil, place and size of the light in it.
 const CLEAN_EYES: Dictionary = {
 	"mount_griffin": [Vector2(0.28, 0.28), Vector3(0.12, -0.20, 0.17)],
-	"mount_dragon": [Vector2(0.080, 0.78), Vector3(-0.24, -0.03, 0.105)],
-	"mount_wyvern": [Vector2(0.080, 0.78), Vector3(-0.24, -0.03, 0.105)],
+	"mount_dragon": [Vector2(0.090, 0.34), Vector3(-0.24, -0.03, 0.105)],
+	"mount_wyvern": [Vector2(0.090, 0.34), Vector3(-0.24, -0.03, 0.105)],
 	"mount_pegasus": [Vector2(0.50, 0.50), Vector3(-0.27, -0.22, 0.24)],
 }
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
@@ -2164,6 +2164,8 @@ func _apply_mount_materials() -> void:
 					im.set_shader_parameter("clean_pupil", CLEAN_EYES[id_l][0])
 					im.set_shader_parameter("clean_light", CLEAN_EYES[id_l][1])
 					im.set_shader_parameter("small_lights", 1.0 if id_l == "mount_pegasus" else 0.0)
+					if id_l == "mount_dragon" or id_l == "mount_wyvern":
+						im.set_shader_parameter("pupil_color", Color(0.05, 0.02, 0.03)) # a thin slit looks brown in the default colour
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
 				continue
@@ -2310,11 +2312,15 @@ func _apply_mount_materials() -> void:
 				if surf_tex != null:
 					smat.set_shader_parameter("mount_surface_tex", surf_tex)
 				smat.set_shader_parameter("mount_surface_uv_scale", 2.8 if is_feathered_wing else 12.0)
-				smat.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_wing else 0.55)
+				smat.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_wing or own_wing_det != null else 0.55)
+				if own_wing_det != null and not is_feathered_wing: # painted scales shine like those of the body, without the velvet of fur
+					smat.set_shader_parameter("disable_fur_pearl_ring", true)
+					smat.set_shader_parameter("velvet_sheen", 0.08)
 				smat.set_shader_parameter("use_mount_pattern_atlas", pat_atlas_tex != null)
 				if pat_atlas_tex != null:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)
 				smat.set_shader_parameter("wing_translucency_strength", 0.85)
+				smat.set_shader_parameter("wing_shadow_through", 0.0 if is_feathered_wing else 0.85) # the shadow map draws a saw edge across thin skin
 				# A strong sheen turns dark feathers white in full light
 				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else (0.0 if own_wing_det != null else 0.35))
 				if own_wing_det != null:
@@ -2328,7 +2334,8 @@ func _apply_mount_materials() -> void:
 					_wing_outline_mats.append(omat)
 				_wing_mats.append(smat)
 			elif mat_name_l.contains("teeth") or mat_name_l.contains("fang"):
-				smat.set_shader_parameter("base_tint", Color(0.98, 0.95, 0.88, 1.0))
+				var warm_teeth: bool = own_body_det != null and String(_mount_data.id) != "mount_wyvern"
+				smat.set_shader_parameter("base_tint", Color(0.93, 0.86, 0.72, 1.0) if warm_teeth else (Color(0.95, 0.92, 0.84, 1.0) if own_body_det != null else Color(0.98, 0.95, 0.88, 1.0)))
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				if omat != null:
@@ -5020,6 +5027,8 @@ func _sync_atmosphere_to_materials() -> void:
 		var eff_rim: float = minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity
 		if group == _tack_mats and is_drawn_tack:
 			eff_rim = 0.0 # a rim light would lie as a white bar on the side of every strap
+		if is_mane_group and mid_tack in ["mount_wyvern", "mount_dragon"]:
+			eff_rim = 0.0 # their mane is plates and spikes: on such flat faces it looks like glass
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:

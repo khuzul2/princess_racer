@@ -1,6 +1,7 @@
 """Painting the body: colour zones and shading maps, texel by texel from the place on the model."""
 import numpy as np
 from .shapes import unit
+from .strokes import even
 from .uvpaint import shingles, smoothstep, hash01, raster
 
 
@@ -36,10 +37,18 @@ class Canvas:
         i = np.flatnonzero(self.has.ravel())
         _, self.sub, self.rep = np.unique(i // res // 2 * res + i % res // 2, return_index=True, return_inverse=True)
         self.rep = self.rep.ravel()
+        # between two such texels the measured values run evenly; across the edge of a patch they do not
+        at = np.full((res // 2 + 1, res // 2 + 1), -1)
+        r, q = i // res, i % res
+        at[r[self.sub] // 2, q[self.sub] // 2] = np.arange(len(self.sub))
+        self.near = np.stack([at[(r + a) // 2, (q + b) // 2] for a in (0, 1) for b in (0, 1)], 1)
+        far = np.linalg.norm(self.P[self.sub[self.near]] - self.P[self.sub[self.rep]][:, None], axis=2) > 6 * self.px[:, None]
+        self.near = np.where((self.near < 0) | far, self.rep[:, None], self.near)
 
     def coarse(self, fn):
         """fn(places, normals) for every texel, measured at half the size."""
-        return fn(self.P[self.sub], self.N[self.sub])[self.rep]
+        A = np.asarray(fn(self.P[self.sub], self.N[self.sub]), float)
+        return sum(A[self.near[:, k]] for k in range(4)) / 4
 
     def occlusion(self, shape, steps=((.02, .25), (.06, .35), (.15, .40)), lo=.55):
         """Light in the hollows, 1 = open."""
@@ -48,8 +57,8 @@ class Canvas:
         return a
 
     def ridges(self, shape, h=.05):
-        """How much the body bulges here: 0 flat or hollow, 1 a thin ridge."""
-        return self.coarse(lambda P, N: np.clip(1 + shape(P - N * h) / h, 0, 1))
+        """How much the body bulges here: 0 flat or hollow, 1 a thin ridge. In a crease between two shapes the distance inside is wrong, so the outside decides there."""
+        return self.coarse(lambda P, N: np.clip(1 + shape(P - N * h) / h, 0, 1) * smoothstep(.84, .96, shape(P + N * h) / h))
 
     def draw(self, k, colour):
         """Multiply the tone by a colour where k is 1."""
@@ -87,6 +96,8 @@ class Canvas:
             if half:
                 I = I.reshape(r // 2, 2, r // 2, 2, -1).mean((1, 3))
             w = I.shape[1]
+            if not half:
+                I[:, w // 2:] = even(I[:, w // 2:])
             I[:, :w // 2] = I[:, w // 2:][:, ::-1]
             out.append(np.clip(np.round(I * 255), 0, 255).astype(np.uint8))
         out[2] = np.dstack([out[2], np.full((r, r, 1), 255, np.uint8)])

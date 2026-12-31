@@ -15,7 +15,7 @@ from . import scales
 
 UP = np.array([0, 0, 1.0])
 #           texture of the hard parts: columns for horns, plates and claws; along the piece from the root (top) to the tip (bottom)
-HORN_BOX, PLATE_BOX, CLAW_BOX, FIN_BOX, SPIKE_BOX = (.52, .02, .74, .98), (.76, .02, .86, .98), (.88, .02, .98, .98), .24, (.02, .02, .22, .98)
+HORN_BOX, PLATE_BOX, CLAW_BOX, BAND_BOX, FIN_BOX, SPIKE_BOX, TILE_BOX = (.52, .02, .74, .98), (.76, .02, .86, .98), (.88, .02, .98, .48), (.88, .52, .98, .98), .24, (.02, .02, .22, .98), (.30, .02, .62, .50)
 
 
 def open_base(p, c):
@@ -27,25 +27,46 @@ def open_base(p, c):
 
 
 def spike(root, d, length, r, back=(0, 0, 1), curve=.25, flat=1.0, segs=4, rings=2, box=PLATE_BOX, mat='accents', tag='spike'):
-    """A pointed cone, bent towards `back`, that starts inside the skin."""
-    return open_base(claw(mat, root, d, length, r, curve, back, segs, rings, box, flat, tag), root)
+    """A pointed cone, bent towards `back`, that starts inside the skin. On horn plates the texture goes by height: 1 on the side of `back`, 0 on the
+    other one, so that both halves have shades of their own and meet in a ridge."""
+    p = open_base(claw(mat, root, d, length, r, curve, back, segs, rings, box, flat, tag), root)
+    if box is PLATE_BOX:
+        d = unit(d)
+        n = unit(np.asarray(back, float) - (np.asarray(back, float) @ d) * d)
+        q = p.V - np.asarray(root, float)
+        t = np.clip(q @ d / length, 0, 1)
+        h = (q @ n - curve * length * t ** 2) / np.maximum(r * (1 - t ** 1.6), 1e-4)
+        p.uv = np.stack([.5 + .5 * np.clip(h, -1, 1), t], 1) * np.subtract(box[2:], box[:2]) + box[:2]
+    return p
 
 
-def scute(root, d, n, length, w, h, lift=.10, tag='plate'):
-    """Armour plate that lies on the skin: narrow in front, widest in its first third, with a keel and a free point. d: its direction, n: way out of the skin, w: half width, h: height of the keel."""
-    d, n = unit(d), unit(n)
-    s, V, uv = np.cross(d, n), [np.asarray(root, float)], [[.5, 0]]
-    at = lambda q, x, z: root + d * length * q + s * w * x + n * (h * z + lift * length * q * q)
-    for q, x, z in ((.30, 1.0, 1.0), (.66, .72, .90)):
-        for a, b, u in ((-1, 0, 0), (0, 1, .5), (1, 0, 1), (0, -.6, .5)):
-            V.append(at(q, a * x, b * z)); uv.append([u, q])
-    V.append(at(1.0, 0, .35)); uv.append([.5, 1.0])
-    F = [[0, 2, 1], [0, 3, 2]]
-    for k in range(4):
-        a, b = 1 + k, 1 + (k + 1) % 4
-        F += [[a, b, b + 4], [a, b + 4, a + 4], [a + 4, b + 4, 9]]
-    uv = np.array(uv) * [PLATE_BOX[2] - PLATE_BOX[0], PLATE_BOX[3] - PLATE_BOX[1]] + [PLATE_BOX[0], PLATE_BOX[1]]
-    return outward(Part('accents', np.array(V), np.array(F), uv=uv, crease=30, tag=tag))
+def tile(at, h, ends=((-1, .72, -.02), (-.62, .80, .26), (0, 1.0, 1.0), (.62, .80, .26), (1, .72, -.02)), first=False, mat='mane', tag='crest'):
+    """Broad plate over the back that lies over the next one like a tile: its front and its sides go into the skin, its rear edge is a wide point that stands off by h.
+    at(x, q): place on the skin and the way out of it, x across from -1 to 1, q along the plate; ends: for every column its place across, where it ends and how far it is lifted there;
+    first: no plate lies before it, so its front edge goes into the skin."""
+    V, uv, ways = [], [], []
+    for x, q, k in ends:
+        p, n = at(x, 0.0)
+        V.append(p + n * (-.004 if first else 0 if abs(x) == 1 else (.20 + .12 * (x == 0)) * h)); uv.append((.5 + .5 * x, .20 * first)); ways.append(n)
+    for x, q, k in ends:
+        p, n = at(x, q)
+        V.append(p + n * (h * k + (0 if abs(x) == 1 else .003))); uv.append((.5 + .5 * x, 1))
+    p, n = at(0.0, .62)                                   # below the point, where the hollow side meets the skin
+    V.append(p - n * .003); uv.append((.5, .30))
+    F = []
+    for j in range(4):
+        a, b, c, d = j, j + 1, 6 + j, 5 + j
+        F += [[a, b, c], [a, c, d]] if j < 2 else [[a, b, d], [b, c, d]]
+    V, F = np.array(V), np.array(F)
+    if np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]).sum(0) @ np.sum(ways, 0) < 0:
+        F = F[:, ::-1]
+        under = [[5 + j, 6 + j, 10] for j in range(4)]
+    else:
+        under = [[6 + j, 5 + j, 10] for j in range(4)]
+    F = np.vstack([F, under])
+    # the hollow side has corners of its own, so that the edge stays sharp
+    uv = np.array(uv) * np.subtract(TILE_BOX[2:], TILE_BOX[:2]) + TILE_BOX[:2]
+    return Part(mat, V, F, uv=uv, crease=38, tag=tag)
 
 
 # ---------------------------------------------------------------- body

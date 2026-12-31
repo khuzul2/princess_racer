@@ -22,10 +22,11 @@ def flow(P, lines, snout, head, reach, blend=.022):
     return unit(unit(f) * (1 - h) + unit(P - snout) * h)
 
 
-def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0):
+def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0, firm=.62, dark=.34, shadow=.012):
     """Scales all over the skin. spacing(P): their distance; weights(P): colour zones; keep(P, N): where they grow;
     hint: part of them that is hardly drawn; bold(P) or a number: strength of the drawing; sharp: 1 = lozenges with straight sides,
-    2 and more = round ends; size: length and width in distances; facet: light on the upper half of each one."""
+    2 and more = round ends; size: length and width in distances; facet: light on the upper half of each one; firm: strength of its
+    outline; dark, shadow: how dark and how wide its shadow on the next ones is."""
     # laid on the skin as it is worn, chosen by the place on the shape
     R1, N, R = scatter(half.worn, half.F, spacing, seed=seed, rest=half.V)
     ok = keep(R, N)
@@ -41,7 +42,7 @@ def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, 
 
     def style(j):
         k = b[j] * (.28 if r3[j] < hint[j] else 1.0)
-        return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=.62 * k, dark=.34 * k, line=.0026, shadow=min(.012, .28 * s[j]),
+        return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=firm * k, dark=dark * k, line=.0026, shadow=min(shadow, .28 * s[j]),
                     melt=(.02, .42), turn=turn, warm=.03, inkc=ink, facet=facet * k)
     Brush(Worn(c), cell).lay(R1, N, F, size[0] * s, size[1] * s, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=seed)
     return len(R)
@@ -135,18 +136,34 @@ class Belly:
         return x, k, n - k, np.interp(arc, *self.step), (1 - x) * np.radians(w) * R[:, 0]
 
 
-def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=(.62, .50, .50), seed=3):
-    """Draw belly plates where `on` is true. Returns how much of a texel belongs to them."""
+def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=(.62, .50, .50), seed=3, fade=None):
+    """Draw belly plates where `on` is true; `fade` lets them run out softly. Returns how much of a texel belongs to them."""
     i = np.flatnonzero(on)
-    x, k, f, step, rim = B.place(c.P1[i])
+    along = B.line.T[B.line.locate(c.P1[i])[0]]
+    along = along - c.N1[i] * (along * c.N1[i]).sum(1, keepdims=True)
+    along = along / np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-6) * c.px[i][:, None]
+    parts = [_belly(c, B, i, c.P1[i] + along * q, along, weights, tone, ink, seed) for q in (-.60, -.20, .20, .60)]      # the mean of four places in every texel: smooth edges
+    T, w, near = (np.mean([p[k] for p in parts], 0) for k in range(3))
+    if fade is not None:
+        w, near = w * fade[i], near * fade[i]
+    c.tone[i] = c.tone[i] * (1 - w[:, None]) + T * w[:, None]
+    c.mask[i] = c.mask[i] * (1 - w[:, None]) + np.asarray(weights, float) * w[:, None]
+    full = np.zeros(len(on))
+    full[i] = near * (1 - w) * .35                       # shade on the scales beside the plates
+    c.draw(full, side)
+    full[i] = w
+    return full
+
+
+def _belly(c, B, i, P, along, weights, tone, ink, seed):
+    """Shades of the plates at the places P of the texels i, how much of a texel is plate, and how near the plates are."""
+    x, k, f, step, rim = B.place(P)
     r = hash01(k, seed)
     # where the skin folds, as below the jaw, the plates would be squeezed to thin lines: there it stays plain
-    T = B.line.T[B.line.locate(c.P1[i])[0]]
-    T = T - c.N1[i] * (T * c.N1[i]).sum(1, keepdims=True)
-    _, k2, f2, _, _ = B.place(c.P1[i] + .003 * T / np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-6))
+    _, k2, f2, _, _ = B.place(P + .003 * along / np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-6))
     flat = smoothstep(.40, .70, .003 / np.maximum(np.abs(k2 + f2 - k - f), 1e-6) / step) * c.flat[i]
     rim = rim - .010 * np.abs(2 * f - 1) ** 4            # the ends of a plate are rounded
-    px = np.maximum(np.broadcast_to(c.px, on.shape)[i], .0012)
+    px = np.maximum(c.px[i], .0012)
     w = smoothstep(-px, px, rim)
     m = f * step                                         # metres from the free edge
     T = tone * (1 + .035 * (r - .5))
@@ -157,14 +174,7 @@ def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=
     T = T[:, None] * (1 - (smoothstep(.016, .001, step - m) * .42 * flat)[:, None] * np.array([.90, 1.0, 1.0]))      # shade of the plate before it
     soft = lambda a, b: (np.maximum(a, 3.0 * px), np.maximum(b, 1.2 * px))               # a line is never thinner than the texture can show
     line = np.maximum(smoothstep(*soft(.0030, .0010), np.minimum(m, (step - m) * 1.6)) * .85 * flat, smoothstep(*soft(.0042, .0014), rim) * .75)
-    T = T * (1 - line[:, None] * (1 - np.asarray(ink)))
-    c.tone[i] = c.tone[i] * (1 - w[:, None]) + T * w[:, None]
-    c.mask[i] = c.mask[i] * (1 - w[:, None]) + np.asarray(weights, float) * w[:, None]
-    full = np.zeros(len(on))
-    full[i] = smoothstep(-.012, -.001, rim) * (1 - w) * .35       # shade on the scales beside the plates
-    c.draw(full, side)
-    full[i] = w
-    return full
+    return T * (1 - line[:, None] * (1 - np.asarray(ink))), w, smoothstep(-.012, -.001, rim)
 
 
 def face(c, eye, r_eye, gaze, up, near, rim=(.24, .15, .17), shade=(.50, .36, .38), wide=(1.24, 1.06), dark=.80):
@@ -184,43 +194,59 @@ def _box(res, b):
     return (x > -.06) & (x < 1.06) & (y > -.02) & (y < 1.02), np.clip(x, 0, 1), np.clip(y, 0, 1)
 
 
-def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41), wave=.22, firm=.72):
-    """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip. line: rings of the horns; dark: roots of plates and claws."""
+def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41), wave=.22, firm=.72, band=None, low=(.66, .55, .50), brow=None):
+    """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip. On horns and
+    plates x is the height: the lit half above the ridge at x = .5, the shaded one (`low`) below it. band: plates of the brow, whose upper edge has x = 0.
+    line: rings of the horns; dark: roots of plates and claws. brow: its shade and its roots, where the brow has the second colour of the sheet for itself."""
     A, T = np.zeros((res, res, 4)), np.full((res, res, 3), .92)
     A[..., 1], A[..., 3] = 1, 1
     mix = lambda T, k, c: T * (1 - k[..., None]) + np.asarray(c, float) * k[..., None]
-    # horn: rings that stand closer towards the tip, a light along the upper side
+    low, root_ = np.asarray(low, float), dark
+    # horn: a few rings that bulge towards the tip and stand closer there, long streaks, light above the ridge and shade below it
     on, x, y = _box(res, horn)
     q = 1 - (1 - y) ** 1.35
-    n = q * rings + wave * (np.sin(2 * np.pi * x) + .36 * np.sin(6 * np.pi * x + 1))
-    f, fade = np.mod(n, 1), smoothstep(1.0, .70, y)
-    t = .90 + .10 * smoothstep(.0, .35, f) * smoothstep(1.0, .55, f) * fade
-    H = t[..., None] * (np.array(root) * (1 - smoothstep(-.05, .55, y))[..., None] + np.array(tip) * smoothstep(-.05, .55, y)[..., None])
-    H = mix(H, firm * fade * np.maximum(smoothstep(.13, .02, f), smoothstep(.93, 1.0, f)) * (.75 + .25 * np.sin(2 * np.pi * x)), line)
-    H = H * (1 - .07 * smoothstep(.6, .95, np.abs(np.mod(x * 9 + .3 * np.sin(y * 14), 1) - .5) * 2))[..., None]        # fine grain along the horn
+    bow = .34 * (2 * x - 1) ** 2
+    n = q * rings - bow + wave * .4 * np.sin(5 * x + 1)
+    f, k, fade = np.mod(n, 1), np.floor(n), smoothstep(1.0, .72, y)
+    up = smoothstep(.485, .515, x)[..., None]
+    H = np.array(root) * (1 - smoothstep(-.05, .50, y))[..., None] + np.array(tip) * smoothstep(-.05, .50, y)[..., None]
+    streak = .5 + .5 * np.sin(x * 46 + 3 * np.sin(y * 7) + 1.9 * k) * np.sin(x * 23 + 5 * y + 2.7 * k)
+    H = H * (up + low * (1 - up)) * (1 - .040 * smoothstep(.45, .95, streak) * smoothstep(1.0, .7, y))[..., None]
+    H = H * (1 + (.05 * smoothstep(.02, .30, f) * smoothstep(.75, .30, f) - .13 * smoothstep(.62, 1.0, f)) * fade)[..., None]          # every ring overhangs the next one
+    H = H * (1 + .10 * np.exp(-((x - .555) / .030) ** 2) * fade)[..., None]                                   # light along the ridge
+    H = mix(H, firm * fade * smoothstep(.0, .02, y) * np.maximum(smoothstep(.070, .015, f), smoothstep(.965, 1.0, f)), line)
     T = np.where(on[..., None], H, T)
-    # plates and short spikes: lighter keel in the middle, dark root and rim
+    # plates and short spikes: the two halves of a ridge, a dark root, a light point
     on, x, y = _box(res, plate)
-    keel = np.exp(-((np.mod(x * 2, 1) - .5) / .16) ** 2)
-    H = (.88 + .10 * keel * smoothstep(.05, .4, y) - .06 * smoothstep(.35, .0, y))[..., None] * np.ones(3)
-    H = mix(H, smoothstep(.42, .0, y) * .62, dark)
-    H = H * (1 - .08 * smoothstep(.5, .95, np.abs(np.mod(y * 5 + .25 * np.sin(np.pi * 2 * x), 1) - .5) * 2) * smoothstep(1, .6, y))[..., None]
-    H = mix(H, smoothstep(.62, 1.0, y) * .55, [1.0, .99, .94])
+    up = smoothstep(.48, .52, x)[..., None]
+    H = (.97 * up + low * (1 - up)) * (1 - .018 * smoothstep(.5, .95, .5 + .5 * np.sin(x * 25 + 1.6 * np.sin(y * 5))) * smoothstep(1, .5, y))[..., None]
+    H = H * (1 + .06 * np.exp(-((x - .56) / .035) ** 2))[..., None]
+    H = mix(H, smoothstep(.36, .0, y) * .55, dark)
+    H = mix(H, smoothstep(.62, 1.0, y) * .45, [1.0, .99, .94])
     T = np.where(on[..., None], H, T)
+    if band is not None:                                 # brow: upper half in the light, lower half in the shade, darkest under the plate before
+        on, x, y = _box(res, band)
+        up = smoothstep(.53, .47, x)[..., None]
+        low, dark = (low, dark) if brow is None else (np.asarray(k, float) for k in brow)
+        H = (up + low * (1 - up)) * (1 - .022 * smoothstep(.45, .95, .5 + .5 * np.sin(x * 25 + 2.2 * np.sin(y * 4 + 1))) * smoothstep(.0, .3, y))[..., None]
+        H = H * (1 + .07 * np.exp(-((x - .44) / .040) ** 2) - .10 * smoothstep(.30, .0, x) * smoothstep(.9, .5, y))[..., None]
+        H = mix(H, smoothstep(.30, .02, y) * .50, dark)
+        H = mix(H, smoothstep(.88, 1.0, x) * .45, dark)
+        T = np.where(on[..., None], H, T)
     # claws: pale at the root, darker towards the point, a soft light along the back
     on, x, y = _box(res, claw_)
     H = (.90 + .10 * np.exp(-((x - .5) / .22) ** 2))[..., None] * (np.array([1, .98, .95]) * (1 - smoothstep(.30, 1.0, y))[..., None] + np.array(claw_tip) * smoothstep(.30, 1.0, y)[..., None])
-    H = mix(H, smoothstep(.16, .0, y) * .70, dark)
+    H = mix(H, smoothstep(.16, .0, y) * .70, root_)
     H = H * (1 - .06 * smoothstep(.55, .95, np.abs(np.mod(y * 6, 1) - .5) * 2) * smoothstep(.7, .3, y))[..., None]
     T = np.where(on[..., None], H, T)
-    A[on] = [1, 0, 0, 1]
+    A[on if brow is None else ~_box(res, band)[0]] = [1, 0, 0, 1]
     for M in (A, T):                                     # the pieces of the -X side use the other half of the sheet
         M[:, :res // 2] = M[:, ::-1][:, :res // 2]
     return np.round(A * 255).astype(np.uint8), np.round(np.clip(T, 0, 1) * 255).astype(np.uint8)
 
 
-def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, root=.03, length=.94):
-    """Shading of dorsal spikes (box `spike`) and of the fin behind the cheek (`fin`: its left border in u; `rays`: angle and length of its spines and notches); multiplied with the two colours of the mane."""
+def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, root=.03, length=.94, tile=None):
+    """Shading of dorsal spikes (box `spike`), of broad back plates (`tile`) and of the fin behind the cheek (`fin`: its left border in u; `rays`: angle and length of its spines and notches); multiplied with the two colours of the mane."""
     v, u = (np.indices((res, res)) + .5) / res
     T = np.full((res, res, 3), .92)
     mix = lambda T, k, c: T * (1 - k[..., None]) + np.asarray(c, float) * k[..., None]
@@ -228,9 +254,17 @@ def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, ro
     keel = np.exp(-((np.mod(x * 2, 1) - .5) / .15) ** 2)
     H = (.86 + .12 * keel)[..., None] * np.ones(3)
     H = mix(H, smoothstep(.34, .02, y) * .60, [.60, .44, .42])
-    H = mix(H, .5 * smoothstep(.10, .02, np.abs(np.mod(y * 4.2 + .5 * np.abs(np.mod(x * 2, 1) - .5), 1) - .5)) * smoothstep(.9, .5, y), [.72, .58, .54])
     H = mix(H, smoothstep(.65, 1.0, y) * .6, [1.0, .99, .95])
     T = np.where(on[..., None], H, T)
+    if tile is not None:                                 # back plate: in the shade of the plate before it, a soft light on its ridge, a light edge behind
+        on, x, y = _box(res, tile)
+        a = np.abs(2 * x - 1)
+        H = (.91 - .13 * smoothstep(.25, 1.0, a) + .055 * np.exp(-(a / .11) ** 2))[..., None] * np.ones(3)
+        H = mix(H, smoothstep(.62, .06, y) * .62, [.52, .52, .56])
+        H = mix(H, smoothstep(.040, .012, np.abs(a - .62)) * smoothstep(1.0, .6, y) * .16, [.52, .50, .54])
+        H = mix(H, smoothstep(.70, .93, y) * smoothstep(1.02, .5, a) * .50, [1.0, 1.0, 1.0])
+        H = mix(H, smoothstep(.955, .99, y) * .50, [.55, .52, .56])
+        T = np.where(on[..., None], H, T)
     if fin is None:
         return np.dstack([np.round(np.clip(T, 0, 1) * 255).astype(np.uint8), np.full((res, res, 1), 255, np.uint8)])
     # the fin in polar coordinates around its root

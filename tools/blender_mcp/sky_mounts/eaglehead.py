@@ -6,6 +6,7 @@ Rows of numbers are places in the drawing (pixels of its left and its right view
 import numpy as np
 from .shapes import Loft, Ellipsoid, rot, unit
 from .parts import Part, tube, disc_cap, sphere_patch, lid, outward
+from .strokes import to_line, pen, inside
 from .uvpaint import smoothstep, hash01
 
 S = .00093
@@ -189,27 +190,6 @@ def ears(boxes):
 
 
 # ---------------------------------------------------------------- painting
-def _to(line, X, Y, wide=1.0):
-    """Distance to a drawn line and how far along it, in pixels of the drawing."""
-    L = np.asarray(line, float)
-    best, at = np.full(np.shape(X), 1e9), np.zeros(np.shape(X))
-    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))])
-    for k in range(len(L) - 1):
-        e = L[k + 1] - L[k]
-        t = np.clip(((X - L[k, 0]) * e[0] + (Y - L[k, 1]) * e[1]) / (e @ e), 0, 1)
-        d = np.hypot(X - L[k, 0] - t * e[0], Y - L[k, 1] - t * e[1])
-        m = d < best
-        best, at = np.where(m, d, best), np.where(m, (s[k] + t * (s[k + 1] - s[k])) / s[-1], at)
-    return best, at
-
-
-def _pen(line, X, Y, wide, soft=1.2):
-    """A stroke that swells in the middle and runs out thin at both ends."""
-    d, t = _to(line, X, Y)
-    w = wide * np.sin(np.pi * np.clip(.12 + .80 * t, 0, 1)) ** .7
-    return smoothstep(w + soft, w - soft, d)
-
-
 def _rim(P):
     """Distance to the sharp rim of the brow, the place along it (0 at the beak, 1 behind the eye) and how far a place lies above it."""
     best, at, up = np.full(len(P), 1e9), np.zeros(len(P)), np.zeros(len(P))
@@ -239,15 +219,6 @@ def lid_look(k, v):
 CHEEK_EDGE = ((330, 533), (345, 544), (358, 550), (356, 541), (390, 545), (422, 546), (416, 532), (405, 517), (440, 519), (474, 517), (465, 502), (455, 488), (490, 478), (518, 465), (500, 446), (480, 428), (511, 413),
               (480, 398), (456, 387), (478, 376), (455, 370), (426, 367))
 CHEEK_LINES = (((440, 481), (455, 488)), ((449, 420), (480, 416), (509, 416)), ((354, 540), (330, 533)))
-
-
-def _inside(poly, X, Y):
-    """Whether places lie inside a drawn outline."""
-    L, on = np.asarray(poly, float), np.zeros(np.shape(X), bool)
-    for (x0, y0), (x1, y1) in zip(L, np.roll(L, -1, 0)):
-        if y0 != y1:
-            on ^= ((y0 > Y) != (y1 > Y)) & (X < x0 + (Y - y0) * (x1 - x0) / (y1 - y0))
-    return on
 
 
 def paint_face(c, wet=(.40, .16, .16)):
@@ -280,10 +251,10 @@ def paint_face(c, wet=(.40, .16, .16)):
     # the groove between brow and forehead, folds behind the eye
     for line, w, a in ((((183, 350), (185, 331), (200, 313), (226, 300)), 2.2, .62), (((341, 350), (362, 360), (380, 378)), 1.5, .34), (((344, 366), (358, 378), (366, 394)), 1.3, .28),
                        (((262, 430), (290, 440), (322, 441)), 1.4, .22), (((232, 322), (262, 312), (300, 312)), 1.4, .20)):
-        tint(np.where(side_, _pen(line, X, Y, w), 0) * a, (.50, .40, .37))
+        tint(np.where(side_, pen(line, X, Y, w), 0) * a, (.50, .40, .37))
     # white cheek with a jagged edge that throws its shade on the neck; the throat lies in shade down to the first points of the neck
-    far, _ = _to(CHEEK_EDGE, X, Y)
-    cheek = side_ & _inside(CHEEK_EDGE + ((300, 367), (300, 533)), X, Y)
+    far, _ = to_line(CHEEK_EDGE, X, Y)
+    cheek = side_ & inside(CHEEK_EDGE + ((300, 367), (300, 533)), X, Y)
     out = side_ & ~cheek & (X > 318)
     tint(np.where(out, smoothstep(34, 0, far), 0) * .42, (.72, .64, .60))
     tint(np.where(cheek, smoothstep(26, 6, far) * smoothstep(330, 420, X), 0) * .16, (.82, .74, .68))
@@ -296,7 +267,7 @@ def paint_face(c, wet=(.40, .16, .16)):
     tint(front * smoothstep(.0028, .0008, np.abs(z - hem)) * .16, (.55, .45, .41))
     tint(np.where(side_, smoothstep(2.1, .9, far) * smoothstep(322, 345, X), 0) * (.50 + .30 * smoothstep(400, 500, X)), (.40, .31, .28))
     for line in CHEEK_LINES:
-        tint(np.where(side_, _pen(line, X, Y, 1.5), 0) * .45, (.45, .35, .32))
+        tint(np.where(side_, pen(line, X, Y, 1.5), 0) * .45, (.45, .35, .32))
     # what lies behind the lips: dark red, seen only when the mouth opens
     line = mouth_line(y)
     m = np.where(side_ & (y > 1.232) & (y < 1.375) & (x > .035), smoothstep(.0115, .0085, np.abs(z - line)), 0)
@@ -325,8 +296,8 @@ def paint_beak(A, T, u, v):
         T[:] = T * (1 - np.clip(k, 0, 1)[..., None] * (1 - np.asarray(colour, float)))
     A[on, :3] = (0, 1, 0)
     T[on] = (.98, .965, .94)
-    top, along = _to(TOP, X, Y)
-    edge, _ = _to(MOUTH_EDGE, X, Y)
+    top, along = to_line(TOP, X, Y)
+    edge, _ = to_line(MOUTH_EDGE, X, Y)
     # round: light along the ridge, deeper orange towards the cutting edge and the hook
     tint(up * smoothstep(34, 100, top) * .80, (.95, .80, .64))
     tint(up * smoothstep(34, 4, edge) * .45, (.90, .72, .55))
@@ -337,8 +308,8 @@ def paint_beak(A, T, u, v):
     A[..., 2] += .85 * k
     T[:] = T * (1 - k[..., None]) + np.array([1, 1, 1.0]) * k[..., None]
     # the cere: a thin line, a little lighter behind it
-    d, _ = _to(CERE, X, Y)
-    tint(up * _pen(CERE, X, Y, 1.9) * .62, (.50, .30, .17))
+    d, _ = to_line(CERE, X, Y)
+    tint(up * pen(CERE, X, Y, 1.9) * .62, (.50, .30, .17))
     # nostril: a pointed drop that falls to the back
     a, b = np.array([137.0, 399]), np.array([168.0, 422])
     q, l = (b - a) / np.linalg.norm(b - a), np.linalg.norm(b - a)
@@ -347,7 +318,7 @@ def paint_beak(A, T, u, v):
     tint(up * smoothstep(hw + 5.0, hw + 1.0, np.abs(w)) * (t > -.1) * (t < 1.1) * .35, (.70, .48, .30))
     tint(up * smoothstep(hw + .9, hw - .9, np.abs(w)) * (t > 0) * (t < 1), (.24, .13, .10))
     # lower half: in the shade of the upper one
-    f, _ = _to(FLOOR, X, Y)
+    f, _ = to_line(FLOOR, X, Y)
     tint(lower * 1.0, (.93, .79, .63))
     tint(lower * smoothstep(20, 3, edge) * .55, (.74, .52, .36))
     tint(lower * smoothstep(9, 1, f) * .40, (.76, .56, .42))

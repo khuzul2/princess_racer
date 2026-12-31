@@ -152,3 +152,75 @@ class Brush:
             if P[j, 0] < w * 1.2 + max(-d[0], 0) * l:
                 m = np.array([-1.0, 1, 1])
                 self.stroke(P[j] * m, N[j] * m, d * m, l, w, None if colours is None else colours[j], seed=k, bend=0.0, **st)
+
+
+# ---------------------------------------------------------------- painting after a drawing, in its own pixels
+def to_line(line, X, Y, wide=1.0):
+    """Distance to a drawn line and how far along it, in pixels of the drawing."""
+    L = np.asarray(line, float)
+    best, at = np.full(np.shape(X), 1e9), np.zeros(np.shape(X))
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))])
+    for k in range(len(L) - 1):
+        e = L[k + 1] - L[k]
+        t = np.clip(((X - L[k, 0]) * e[0] + (Y - L[k, 1]) * e[1]) / (e @ e), 0, 1)
+        d = np.hypot(X - L[k, 0] - t * e[0], Y - L[k, 1] - t * e[1])
+        m = d < best
+        best, at = np.where(m, d, best), np.where(m, (s[k] + t * (s[k + 1] - s[k])) / s[-1], at)
+    return best, at
+
+
+def pen(line, X, Y, wide, soft=1.2):
+    """A stroke that swells in the middle and runs out thin at both ends."""
+    d, t = to_line(line, X, Y)
+    w = wide * np.sin(np.pi * np.clip(.12 + .80 * t, 0, 1)) ** .7
+    return smoothstep(w + soft, w - soft, d)
+
+
+def inside(poly, X, Y):
+    """Whether places lie inside a drawn outline."""
+    L, on = np.asarray(poly, float), np.zeros(np.shape(X), bool)
+    for (x0, y0), (x1, y1) in zip(L, np.roll(L, -1, 0)):
+        if y0 != y1:
+            on ^= ((y0 > Y) != (y1 > Y)) & (X < x0 + (Y - y0) * (x1 - x0) / (y1 - y0))
+    return on
+
+
+def patch(poly, X, Y, soft=2.0):
+    """1 inside a drawn outline, 0 outside; its edge is `soft` pixels wide."""
+    d, _ = to_line(np.vstack([poly, poly[:1]]), X, Y)
+    return smoothstep(-soft, soft, np.where(inside(poly, X, Y), d, -d))
+
+
+def soften(A, wide):
+    """A picture blurred over some texels."""
+    n = int(np.ceil(2.5 * wide))
+    k = np.exp(-.5 * (np.arange(-n, n + 1) / wide) ** 2)
+    for ax in (0, 1):
+        m = A.shape[ax]
+        B = np.take(A, np.clip(np.arange(-n, m + n), 0, m - 1), ax)
+        A = sum(w * (B[i:i + m] if ax == 0 else B[:, i:i + m]) for i, w in enumerate(k / k.sum()))
+    return A
+
+
+def even(T, reach=2.0):
+    """Evens out the steps that the grid of the texture leaves in slanting lines and edges: every texel becomes the mean of the places beside it
+    along the stroke. Across the stroke nothing gets softer."""
+    T = np.asarray(T, np.float32)
+    gy, gx = np.gradient(T.mean(2))
+    xx, yy, xy = (soften(a, 1.3) for a in (gx * gx, gy * gy, gx * gy))
+    clear = (np.sqrt((xx - yy) ** 2 + 4 * xy ** 2) / (xx + yy + 1e-9)) ** 2 * smoothstep(1e-5, 2e-4, xx + yy)
+    a = .5 * np.arctan2(2 * xy, xx - yy) + np.pi / 2       # along the stroke
+    dx, dy = np.cos(a), np.sin(a)
+    h, w = a.shape
+    Y, X = np.mgrid[0:h, 0:w]
+    out, total = T.copy(), 1.0
+    for t in (.8, 1.6, 2.4, 3.2):
+        g = float(np.exp(-.5 * (t / reach) ** 2))
+        for s in (t, -t):
+            x, y = np.clip(X + s * dx, 0, w - 1.001), np.clip(Y + s * dy, 0, h - 1.001)
+            i, j = y.astype(int), x.astype(int)
+            f, e = (y - i)[..., None], (x - j)[..., None]
+            out += g * ((T[i, j] * (1 - e) + T[i, j + 1] * e) * (1 - f) + (T[i + 1, j] * (1 - e) + T[i + 1, j + 1] * e) * f)
+        total += 2 * g
+    k = clear[..., None]
+    return T * (1 - k) + out / total * k
