@@ -275,7 +275,7 @@ def paint_oral():
 
 
 def paint_mane():
-    return scales.spike_sheet(SPIKE_BOX, tile=TILE_BOX)
+    return scales.spike_sheet(SPIKE_BOX, tile=TILE_BOX, arrow=True)
 
 
 def paint_wings():

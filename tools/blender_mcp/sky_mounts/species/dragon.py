@@ -161,7 +161,7 @@ def spurs():
     for bones, rows in (('FrontShin_R+FrontFetlock_R', ELBOW_SPIKES), ('RearShin_R+RearHock_R', HEEL_SPIKES)):
         for q, d, l, r in rows:
             p, n = on_skin(np.array(q))
-            out.append(spike(p - n * .010, unit(d), l + .010, r, (0, 0, 1), .26, .55, 4, 2, PLATE_BOX, tag='w:' + bones))
+            out.append(spike(p - n * .014, unit(d), l + .014, r, (0, 0, 1), .26, .55, 4, 2, PLATE_BOX, tag='w:' + bones))
     return out
 
 

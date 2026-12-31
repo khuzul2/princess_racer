@@ -217,7 +217,7 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     return np.round(A * 255).astype(np.uint8), np.round(np.clip(T, 0, 1) * 255).astype(np.uint8)
 
 
-def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, root=.03, length=.94, tile=None):
+def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, root=.03, length=.94, tile=None, arrow=False):
     """Shading of dorsal spikes (box `spike`), of broad back plates (`tile`) and of the fin behind the cheek (`fin`: its left border in u; `rays`: angle and length of its spines and notches); multiplied with the two colours of the mane."""
     v, u = (np.indices((res, res)) + .5) / res
     T = np.full((res, res, 3), .92)
@@ -227,6 +227,14 @@ def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, ro
     H = (.86 + .12 * keel)[..., None] * np.ones(3)
     H = mix(H, smoothstep(.34, .02, y) * .60, [.60, .44, .42])
     H = mix(H, smoothstep(.65, 1.0, y) * .6, [1.0, .99, .95])
+    if arrow:                                            # the arrow at the end of a tail lies there instead: ridges at .05 and .5, a valley at .25, all of which meet at the point
+        t = np.clip((y - .552) / .448, 0, .999)
+        a, w = (x - .5 * t) / (1 - t), .034 * (1 - .45 * y) / (1 - .8 * t)
+        way = lambda c, y0, y1: smoothstep(w, .35 * w, np.abs(a - c)) * smoothstep(y0 - .05, y0 + .03, y) * smoothstep(y1, y1 - .16, y)
+        H = (.80 + .16 * smoothstep(.10, .02, np.minimum(np.abs(a - .05), np.abs(a - .5))))[..., None] * np.ones(3)
+        H = mix(H, smoothstep(.26, .06, y) * .50, [.46, .46, .54])
+        H = mix(H, np.maximum(way(.25, .10, 1.02), .8 * np.maximum(way(.145, .16, .60), way(.375, .12, .50))) * .72, [.24, .24, .34])
+        H = mix(H, smoothstep(.70, 1.0, y) * .30, [1.0, 1.0, 1.0])
     T = np.where(on[..., None], H, T)
     if tile is not None:                                 # back plate: in the shade of the plate before it, a soft light on its ridge, a light edge behind
         on, x, y = _box(res, tile)

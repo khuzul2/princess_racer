@@ -3,7 +3,7 @@
 ink: points of a stroke, half its width, how dark. shadow: the same for a broad soft stroke, with the width of its edge. shade: outline, how dark, width of
 its edge. light: outline, how light, how much of the pale colour of the belly shines through. dots: small light scales (x, y, radius). warts: round bumps.
 jaw: strokes on the pale lower jaw; cells: a cluster of small round scales on it (x, y, half width, half height, strength). rear: outline of the jaw, true from the
-corner of the mouth (its x) backwards; low: its lower edge; edge: strokes along it. nostril: outline of the hole. A light may name the width of its edge as well.
+corner of the mouth (its x) backwards; low: its lower edge; edge: strokes along it; tint: how brown (+) or blue (-) its lines are. nostril: outline of the hole. A light may name the width of its edge as well.
 """
 
 DRAGON = dict(
@@ -41,7 +41,7 @@ DRAGON = dict(
     jaw=[([(600, 652), (650, 653), (705, 669), (760, 690), (792, 712)], 4.5, .20)],
     cells=[(479, 554, 17, 10, 1), (509, 577, 15, 12, 1), (476, 575, 15, 10, .85), (494, 597, 17, 11, .75), (531, 593, 13, 12, .9), (549, 607, 9, 8, .7), (531, 613, 10, 7, .55), (471, 533, 14, 11, .75), (503, 552, 11, 10, .6),
            (529, 560, 13, 10, .5), (556, 588, 9, 8, .4), (512, 613, 12, 8, .5), (549, 573, 10, 8, .35), (498, 531, 14, 10, .4)],
-    corner=600, low=664,
+    corner=600, low=664, tint=.38,
     rear=[(690, 586), (650, 588), (630, 584), (612, 568), (599, 554), (585, 542), (566, 534), (540, 529), (513, 532), (507, 526), (512, 513), (505, 509), (480, 507), (460, 511), (446, 518), (439, 525), (452, 540), (455, 556), (462, 572),
           (474, 590), (477, 612), (478, 634), (497, 652), (520, 656), (545, 658), (570, 664), (640, 664), (690, 668)],
     edge=[([(603, 556), (588, 541), (568, 531), (542, 526), (513, 529)], 3.6, .95), ([(513, 530), (508, 522), (513, 511)], 2.4, .8), ([(508, 509), (482, 506), (462, 510), (446, 518)], 2.0, .7)],
@@ -79,7 +79,7 @@ WYVERN = dict(
          ([(580, 573), (640, 578), (700, 590), (750, 605), (786, 617)], 4.2, .20), ([(790, 628), (798, 620), (808, 620), (815, 630)], 1.5, .5), ([(822, 632), (845, 637), (862, 630), (876, 618)], 2.4, .34)],
     cells=[(455, 463, 13, 13, 1), (435, 474, 12, 10, .6), (491, 489, 18, 15, 1), (461, 501, 22, 15, .9), (509, 516, 18, 15, 1), (529, 500, 15, 14, .85), (541, 525, 16, 14, .9), (482, 531, 16, 10, .6), (457, 524, 13, 10, .5),
            (518, 545, 14, 10, .45), (546, 547, 13, 9, .4), (557, 506, 11, 11, .35), (477, 468, 11, 10, .4)],
-    corner=590, low=584,
+    corner=590, low=584, tint=-.12,
     rear=[(670, 514), (625, 513), (605, 507), (590, 495), (572, 479), (555, 466), (538, 456), (520, 448), (500, 443), (470, 441), (440, 441), (419, 442), (422, 455), (421, 472), (425, 486), (440, 503), (447, 520), (448, 540), (470, 548),
           (497, 560), (502, 572), (520, 578), (550, 582), (670, 586)],
     edge=[([(567, 470), (553, 461), (538, 452), (520, 444), (500, 439), (470, 437), (435, 437), (413, 438)], 3.4, .95)],

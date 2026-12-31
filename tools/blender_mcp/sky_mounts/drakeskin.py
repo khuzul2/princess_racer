@@ -53,7 +53,7 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
     jaw(c, head, throat)
     face(c, head)
     # --- shade at the foot of horns and spikes, soft hollows, light on the ridges
-    c.draw(head.contact(c.P1) ** 1.5 * .60, (.52, .52, .52))
+    c.draw(head.contact(c.P1) ** 1.5 * .60, .52 ** (1 + hue(head)))
     c.draw(smoothstep(.95, .25, open_) * .52, (.60, .60, .60))
     c.tone *= 1 + ((.085 * smoothstep(.25, .75, c.ridges(shape)) - .02) * (1 - seam))[:, None]
     # --- feet: plates across the toes, dark between them
@@ -106,6 +106,11 @@ def seen(c, head):
     f, u, x = head.hq(c.P1)
     k = smoothstep(.02, .20, c.N1 @ look) * smoothstep(-.10, -.05, f) * (np.linalg.norm(c.P1 - head.hp(.17, .02), axis=1) < .46)
     return k, *head.drawn(c.P1)
+
+
+def hue(head):
+    """Powers that turn lines and shades on the pale jaw brown or blue the darker they are."""
+    return head.look['lines'].get('tint', 0) * np.array([-1, 0, 1])
 
 
 def cells(S, X, Y):
@@ -163,7 +168,7 @@ def face(c, head):
     T *= 1 - .62 * k * pale * ink * (1 - np.mean(DARK))
     for (line, wide, a), w in [(q, red) for q in S['ink']] + [(q, k * pale * .85) for q in S['jaw']] + [(q, k) for q in S['edge']]:
         T *= 1 - a * w * pen(line, X, Y, wide, 1.3) * (1 - np.mean(DARK))
-    c.tone[i], c.mask[i] = T[:, None], M
+    c.tone[i], c.mask[i] = T[:, None] ** (1 + pale[:, None] * hue(head)), M
     # the end of the snout, which the drawing does not show: seen from the front, in millimetres
     f, u, x = head.hq(c.P1)
     k = smoothstep(.40, .75, c.N1 @ head.f) * smoothstep(head.tip[0] - .075, head.tip[0] - .055, f)
@@ -177,7 +182,7 @@ def face(c, head):
     for w, lines in ((1 - pale, S['ink']), (pale, S['chin'])):
         for line, wide, a in lines:
             T *= 1 - a * k * w * pen(line, X, Y, wide, 1.0) * (1 - np.mean(DARK))
-    c.tone[i] = T[:, None]
+    c.tone[i] = T[:, None] ** (1 + pale[:, None] * hue(head))
 
 
 def inside(c, shape, head):
