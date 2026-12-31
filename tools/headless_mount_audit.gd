@@ -104,10 +104,18 @@ func _run_audit() -> void:
 
 	var summary_lines: Array[String] = []
 	var species_signatures: Dictionary = {}
-	var filter_ids: PackedStringArray = mount_filter.split(",", false) if not mount_filter.is_empty() else PackedStringArray()
+	var filter_ids: PackedStringArray = PackedStringArray()
+	for want: String in mount_filter.split(",", false):
+		var full_id: String = want.strip_edges() if want.strip_edges().begins_with("mount_") else "mount_" + want.strip_edges()
+		if all_ids.has(full_id):
+			filter_ids.append(full_id)
+		else:
+			errors.append("--mount names no mount: '%s'." % want)
+	var audited_count: int = 0
 	for id_str: String in all_ids:
-		if not filter_ids.is_empty() and not filter_ids.has(id_str):
+		if not mount_filter.is_empty() and not filter_ids.has(id_str):
 			continue
+		audited_count += 1
 		var tres_path: String = "res://data/mounts/%s.tres" % id_str
 		var md: MountData = ResourceLoader.load(tres_path) as MountData
 		if md == null or not md.is_valid():
@@ -181,6 +189,8 @@ func _run_audit() -> void:
 	_audit_species_distinctness(species_signatures, errors)
 
 	# 4. 8-Mount Concurrent Instantiation + Multi-Height Princess Riders (1.48m & 1.78m) Skin Isolation Check
+	if mount_scene != null and not errors.is_empty():
+		print("[headless_mount_audit] SKIPPED: 8-mount test, because of the errors above.")
 	if mount_scene != null and errors.is_empty():
 		var concurrent_mounts: Array[MountCharacter] = []
 		var mount_skin_ids: Dictionary = {}
@@ -294,28 +304,30 @@ func _run_audit() -> void:
 	root_node.free()
 
 	if g23_g26_findings.is_empty():
-		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G28): ALL PASSED (0 findings).")
+		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G38): ALL PASSED (0 findings).")
 	else:
-		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G28): %d finding(s):" % g23_g26_findings.size())
-		for g_msg: String in g23_g26_findings:
-			print("  [G23-G28] %s" % g_msg)
-		if not v6_report_only:
+		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G38): %d finding(s):" % g23_g26_findings.size())
+		if v6_report_only:
 			for g_msg: String in g23_g26_findings:
-				errors.append(g_msg)
+				print("  [G23-G38] %s" % g_msg)
+		else:
+			errors.append_array(g23_g26_findings)
 
 	if v6_strict:
 		if v6_findings.is_empty():
 			print("[headless_mount_audit] V6 STRICT PROBES (G18-G22): ALL PASSED (0 findings).")
 		else:
 			print("[headless_mount_audit] V6 STRICT PROBES (G18-G22): %d finding(s):" % v6_findings.size())
-			for f_msg: String in v6_findings:
-				print("  [V6] %s" % f_msg)
-			if not v6_report_only:
+			if v6_report_only:
 				for f_msg: String in v6_findings:
-					errors.append(f_msg)
+					print("  [V6] %s" % f_msg)
+			else:
+				errors.append_array(v6_findings)
+	else:
+		print("[headless_mount_audit] SKIPPED: G18-G22 (they run only with --v6-strict).")
 
 	if errors.is_empty():
-		print("[headless_mount_audit] ALL CHECKS PASSED (10/10 mounts, 0 errors).")
+		print("[headless_mount_audit] ALL CHECKS PASSED (%d/%d mounts, 0 errors)." % [audited_count, all_ids.size()])
 		quit(0)
 	else:
 		for e: String in errors:
@@ -3070,7 +3082,9 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			var worst_gp: Vector3 = Vector3.ZERO
 			var seat_top_y: float = -999.0
 			for p: Vector3 in tack_rest_tris:
-				if p.y < g28_belly_y + 0.10:
+				# The breastplate's strap runs between the forelegs to the girth, as drawn on the approved sheets 6 to 8.
+				var is_chest_strap: bool = absf(p.x) <= 0.05 and p.z < sad_p.z - 0.24
+				if p.y < g28_belly_y + 0.10 and not is_chest_strap:
 					var g_dz: float = absf(p.z - sad_p.z)
 					if g_dz > 0.24 and g_dz > worst_g_dz:
 						worst_g_dz = g_dz

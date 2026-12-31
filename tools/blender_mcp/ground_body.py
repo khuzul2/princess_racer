@@ -9,7 +9,7 @@ import os
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import clean_and_decimate as cad
@@ -229,10 +229,9 @@ def rebuild(arm, obj, mount_id, masks=None):
 
 
 def place_socket(name, q):
+    """Put a socket at q. It stays level however its bone lies, since the rider sits upright on the saddle's axes."""
     o = next(o for o in bpy.data.objects if o.type == "EMPTY" and o.name.startswith(name))
-    m = o.matrix_world.copy()
-    m.translation = Vector(q)
-    o.matrix_world = m
+    o.matrix_world = Matrix.Translation(Vector(q))
 
 
 def new_eyes(shape, arm, t):

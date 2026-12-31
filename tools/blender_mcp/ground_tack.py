@@ -954,17 +954,45 @@ class Harness:
         for sx, sy, r in style.get("studs", ()):
             q, n = self.coat.near(self.spot("flank", sx, sy))
             self.pair(lambda: tack.badge(q, n, (0, 0, 1), circle(r * k, 8), 0.0075, self.coat.weights(q), lift=0.0045, bevel=False, look="rosette"))
-        tack.now = "chest strap"  # one row on every corner of the coat in the middle plane: so it folds where the skin does
+        tack.now = "chest strap"
         material, sy = style["chest"]
-        corners = [self.coat.near(t.co[t.rows[r][-1]])[0] for r in ("S7", "S6", "S5", "S4", "S3", "S2", "S1", "S0")]
-        line = [self.spot("front", 0, sy)] + [p for p in corners if t.pixel(p)[0][1] > sy + 5.0] + [self.spot("low", 503 + self.saddle.shift, 640)]
-        rows = tack.lay(line, 4.2 * k, ts="corners", lift=0.0068, across=False)
-        tack.ribbon(rows, 0.004, material, "chest", slope=0.0012)
+        self.pair(lambda: self.chest_strap(sy, 503 + self.saddle.shift, 4.2 * k, material))
         tack.now = "medal"
         sy, kind = style["medal"]
         q = self.spot("front", 0, sy)
         n = self.coat.near(q)[1]
         tack.badge(q, (0.0, n[1], n[2]), (0, 0, 1), [(x * k, y * k) for x, y in PLATES[kind]], 0.0085, None, lift=0.0045, look=kind)  # it bends with the breast
+
+    def chest_strap(self, top, low, half, band, lift=0.0052, thick=0.0042):
+        """Right half of the strap between the forelegs, from the height `top` of the front view to the place `low` of the
+        side view. Its rows lie on the skin's own edges, so it folds exactly as the breast does and can lie close."""
+        t, tack = self.t, self.tack
+        middle, beside = (np.array([t.co[t.rows[r][j]] for r in ("S7", "S6", "S5", "S4", "S3", "S2", "S1", "S0", "B4")], float) for j in (-1, -2))
+        middle[:, 0] = 0.0
+        px = t.pixel(middle)
+        at = lambda line, value: float(np.interp(value, line, np.arange(len(line))))
+        first, last = at(px[:4, 1], top), at(px[:, 0], low)
+        run, rows = 0.0, []
+        for x in [first] + [i for i in range(len(px)) if first + 0.2 < i < last - 0.2] + [last]:
+            i = min(int(x), len(px) - 2)
+            a, b = (line[i] + (line[i + 1] - line[i]) * (x - i) for line in (middle, beside))
+            rows.append((a, a + (b - a) * min(1.0, half / b[0])))
+        cell = tack.paper.cell(tack.now, band, (-half - thick, half + thick), (0.0, sum(np.linalg.norm(b[0] - a[0]) for a, b in zip(rows[:-1], rows[1:]))), "chest", half=half)
+        old = None
+        for a, e in rows:
+            (_, n), (_, m) = self.coat.near(a), self.coat.near(e)
+            n = unit((0.0, n[1], n[2]))
+            m = unit(n + m)
+            wa, we = self.coat.weights(a), self.coat.weights(e)
+            new = [tack.put(a + n * (lift + thick), wa), tack.put(e + m * (lift + thick) - np.array([0.0012, 0, 0]), we), tack.put(e + m * lift, we)]
+            if old:
+                run += float(np.linalg.norm(a - before))
+                uv = tack.paper.uv(cell, (0, last_run), (half, last_run), (half, run), (0, run), (half + thick, last_run), (half + thick, run))
+                tack.face((old[0], old[1], new[1], new[0]), uv[:4], n, 75.0)
+                tack.face((old[1], old[2], new[2], new[1]), [uv[1], uv[4], uv[5], uv[2]], (1.0, 0.0, 0.0), 75.0)
+            if old is None or a is rows[-1][0]:
+                tack.face(new, [tack.paper.uv(cell, (half, run))[0]] * 3, (0.0, 0.0, 1.0) if old is None else (0.0, -1.0, 0.0), 38.0)
+            old, before, last_run = new, a, run
 
     # ---- bridle --------------------------------------------------------------------------------------
 

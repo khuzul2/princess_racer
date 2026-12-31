@@ -689,6 +689,7 @@ var _rein_verts_buf: PackedVector3Array = PackedVector3Array()
 var _rein_norms_buf: PackedVector3Array = PackedVector3Array()
 var _rein_indices_buf: PackedInt32Array = PackedInt32Array()
 var _rein_mat: ShaderMaterial = null
+var _alive_overlay: Dictionary[int, Array] = {}
 var _rein_outline_mat: ShaderMaterial = null
 
 var _mesh_instances: Array[MeshInstance3D] = []
@@ -789,6 +790,8 @@ func _process(delta: float) -> void:
 	if _rig_root == null:
 		return
 
+	if not _alive_overlay.is_empty():
+		_release_alive_overlay()
 	_step_mount_aerodynamics(delta, false)
 	_sync_mount_spring_guards()
 	_sync_rider_equestrian_suspension()
@@ -1428,7 +1431,7 @@ func refresh_mounted_rider_and_reins() -> void:
 		_skeleton.force_update_all_bone_transforms()
 	_sync_rider_equestrian_suspension()
 	if _alive_modifier != null and is_instance_valid(_alive_modifier) and _alive_modifier.active and _skeleton != null and _skeleton.is_inside_tree():
-		_alive_modifier._process_modification_with_delta(0.0)
+		_apply_alive_overlay()
 		_skeleton.force_update_all_bone_transforms()
 	_update_rider_rein_grips()
 	if _rider_char != null and _rider_char.appearance != null:
@@ -1447,6 +1450,29 @@ func refresh_mounted_rider_and_reins() -> void:
 	_update_catenary_reins()
 	if _rider_char != null and is_instance_valid(_rider_char) and _compute_gait_slipstream_local(_wind_time_acc).length() < 0.05 and _wind_gust_mps_world.length() < 0.05:
 		_rider_char.set_wind_vector(_steady_wind_mps, _steady_wind_horiz_deg, _steady_wind_vert_deg)
+
+
+## Runs the alive layer once outside the skeleton's own update and remembers what it changed.
+func _apply_alive_overlay() -> void:
+	_release_alive_overlay()
+	var before: Array[Quaternion] = []
+	for bi: int in range(_skeleton.get_bone_count()):
+		before.append(_skeleton.get_bone_pose_rotation(bi))
+	_alive_modifier._process_modification_with_delta(0.0)
+	for bi: int in range(before.size()):
+		var after: Quaternion = _skeleton.get_bone_pose_rotation(bi)
+		if after != before[bi]:
+			_alive_overlay[bi] = [before[bi], after]
+
+
+## Takes the overlay off again, except where a clip has moved the bone since. Otherwise bones without a track, such as the
+## jaw and the end of the tail, would turn further with every call.
+func _release_alive_overlay() -> void:
+	if _skeleton != null and is_instance_valid(_skeleton):
+		for bi: int in _alive_overlay:
+			if _skeleton.get_bone_pose_rotation(bi) == _alive_overlay[bi][1]:
+				_skeleton.set_bone_pose_rotation(bi, _alive_overlay[bi][0])
+	_alive_overlay.clear()
 
 
 func is_rider_visible() -> bool:
@@ -1991,6 +2017,7 @@ func _clear_current_mount() -> void:
 	_rein_array_mesh = null
 	_rein_mat = null
 	_rein_outline_mat = null
+	_alive_overlay.clear()
 	_skeleton = null
 	_anim_player = null
 	_saddle_anchor = null
@@ -4169,15 +4196,15 @@ func _update_rider_seat_offset() -> void:
 		elif mid_s == "mount_pony":
 			seat_y_off = 0.098
 			seat_z_off = -0.062
-		elif mid_s == "mount_horse":
-			seat_y_off = 0.082
-			seat_z_off = -0.068
+		elif mid_s == "mount_horse":  # in the hollow between pommel and cantle, whose lowest point lies just behind the anchor
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_unicorn":
-			seat_y_off = 0.076
-			seat_z_off = -0.068
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_kirin":
-			seat_y_off = 0.076
-			seat_z_off = -0.066
+			seat_y_off = 0.098
+			seat_z_off = 0.008
 		var is_winged_mount: bool = _mount_data != null and _mount_data.has_wings
 		if _gait_mode == GaitMode.MOVE_FAST:
 			seat_y_off += 0.030
@@ -4277,12 +4304,17 @@ func _attach_rider_ik() -> void:
 	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else (maxf(0.60, stirrup_span * 1.12) if mid_s == "mount_wyvern" else maxf(0.76, stirrup_span * 1.28))
 	var knee_pole_y: float = -0.20 if is_ground_equine else -0.06
 	var knee_pole_z: float = -0.36 if is_ground_equine else -0.24
+	if mid_s in ["mount_horse", "mount_unicorn", "mount_kirin"]:  # the thigh points forward along the flap; min_knee_lateral_m sets how far out it lies
+		knee_pole_x = 0.40
+		knee_pole_z = -0.60
 	var min_knee_x_species: float = 0.340
 	if mid_s == "mount_horse":
-		min_knee_x_species = 0.332
+		min_knee_x_species = 0.352
 	elif mid_s == "mount_unicorn":
-		min_knee_x_species = 0.296
-	elif mid_s in ["mount_pony", "mount_kirin", "mount_wyvern"]:
+		min_knee_x_species = 0.346
+	elif mid_s == "mount_kirin":
+		min_knee_x_species = 0.322
+	elif mid_s in ["mount_pony", "mount_wyvern"]:
 		min_knee_x_species = 0.308
 	elif mid_s in ["mount_griffin", "mount_lion", "mount_dragon"]:
 		min_knee_x_species = 0.358
