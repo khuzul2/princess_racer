@@ -626,17 +626,17 @@ func _gate_ride_by() -> void:
 
 func _use_only_the_courtyard_dummy() -> Array[Node3D]:
 	var hidden: Array[Node3D] = []
-	for d: TrainingDummyTarget3D in _pg.dummy_targets:
+	for d: Node3D in _cc._gather_combat_targets():
 		if d.name == &"CourtyardSparringDummy_01":
-			_dummy = d
-		elif d.visible:
+			_dummy = d as TrainingDummyTarget3D
+		else:
 			d.visible = false
 			hidden.append(d)
 	return hidden
 
 
-## The timing of a blow in the saddle does nothing for a target behind her, waits only for a moment when a target never
-## comes nearer, and ends when she couches the lance.
+## The timing of a blow in the saddle does nothing for a target that she can't reach any more, waits only for a moment when
+## a target never comes nearer, and ends when the target is gone or when she couches the lance.
 func _gate_saddle_timing() -> void:
 	_release_all()
 	_pg.whistle_and_mount_by_id(&"mount_horse")
@@ -650,39 +650,83 @@ func _gate_saddle_timing() -> void:
 	ac.melee_hit_frame_reached.connect(counter)
 	var ahead: Vector3 = Basis(Vector3.UP, deg_to_rad(COURTYARD_YAW_DEG)) * Vector3.FORWARD
 	var side: Vector3 = ahead.cross(Vector3.UP)
+	var far_away: Vector3 = home - ahead * 300.0
+	var second: Node3D = hidden.filter(func(d: Node3D) -> bool: return d is TrainingDummyTarget3D and not d is DynamicPatrolDummy3D)[0]
+	var second_home: Vector3 = second.global_position
 	var needed: Dictionary = {}
-	for case: String in ["alone", "target behind her", "target that stays ahead"]:
-		_cc.equip_weapon(&"wooden_sword")
-		_dummy.global_position = home
-		_place_on_mount(-1.55, 24.0)
-		_dummy.global_position = home - ahead * (27.0 if case == "target behind her" else 300.0)
-		_cc._locked_target = null if case == "alone" else _dummy
-		await _frames(30)
-		Input.action_press(&"move_forward")
-		var guard: int = 0
-		while racer.velocity.length() < 12.0 and guard < 150:
-			await _frames(1)
-			guard += 1
+	var own_pace: Vector2 = Vector2.ONE
+	var fast: Vector2 = Vector2(2.0, 2.3)
+	# Case, weapon, speed at the click, place of the target then (to her right, ahead of her), whether the blow hits, and
+	# the least and the highest pace that it may reach
+	for row: Array in [
+		["alone", &"wooden_sword", 12.0, Vector2.INF, false, own_pace], ["behind her", &"wooden_sword", 12.0, Vector2(1.55, -12.0), false, own_pace],
+		["behind her, out of a walk", &"wooden_sword", 3.0, Vector2(1.55, -4.0), false, own_pace],
+		["stays ahead", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace], ["stays ahead, second cut", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace],
+		["gets away", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace], ["level with her", &"wooden_sword", 15.0, Vector2(1.55, 0.5), true, fast],
+		["level with her, thrust", &"wooden_lance", 15.0, Vector2(1.20, 0.5), false, own_pace],
+		["one too close and one ahead, thrust", &"wooden_lance", 15.0, Vector2(1.20, 1.7), true, Vector2(1.0, 1.8)],
+		["close ahead at a trot, thrust", &"wooden_lance", 5.0, Vector2(1.20, 1.2), true, fast],
+	]:
+		var case: String = row[0]
+		var at: Vector2 = row[3]
+		var has_second: bool = case.begins_with("one too close")
+		if not case.ends_with("second cut"):
+			_release_all()
+			_cc.equip_weapon(row[1] as StringName)
+			_dummy.global_position = home
+			_place_on_mount(-1.55, 24.0)
+			_dummy.global_position = far_away
+			await _frames(60)
+			Input.action_press(&"move_forward")
+			var guard: int = 0
+			while racer.velocity.length() < float(row[2]) and guard < 200:
+				await _frames(1)
+				guard += 1
 		_reset_counters()
 		var frames: int = 0
-		Input.action_press(PRIMARY)
+		var pace: float = 1.0
+		var kept: bool = true
 		while _hit_frames == 0 and frames < 120:
-			if case == "target that stays ahead":
-				_dummy.global_position = racer.global_position + side * 1.55 + ahead * (1.1 + racer.velocity.length() * 0.50)
-			frames += 1
-			if frames == 3:
+			if case.begins_with("stays ahead") or (case == "gets away" and frames < 14):
+				at.y = 1.1 + racer.velocity.length() * 0.50
+				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
+			elif case == "gets away":
+				_dummy.global_position = far_away
+			elif frames == 0 and at != Vector2.INF:
+				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
+			if frames == 0:
+				_cc._locked_target = null if at == Vector2.INF or has_second else _dummy
+				second.visible = has_second
+				second.global_position = racer.global_position + side * at.x + ahead * (3.3 + racer.velocity.length() * 0.50)
+				Input.action_press(PRIMARY)
+			elif frames == 3:
 				Input.action_release(PRIMARY)
 			await _frames(1)
+			frames += 1
+			pace = maxf(pace, ac._mounted_rate)
+			kept = kept and (_cc._locked_target == _dummy or not case.begins_with("stays ahead"))
 		needed[case] = frames
+		_assert(kept, "She keeps her eye on the target (%s)" % case)
+		var paces: Vector2 = row[5]
+		_assert(_hits.is_empty() != bool(row[4]) and pace >= paces.x and pace <= paces.y, "A blow in the saddle hurries only for a target that it still reaches (%s: %.2f times as fast, %d hits, %.1f m/s)" % [case, pace, _hits.size(), racer.velocity.length()])
+		var rest: int = 0
+		while not ac.get_active_melee_clip().is_empty() and rest < 60:
+			await _frames(1)
+			rest += 1
 		_cc._locked_target = null
-		_release_all()
-		await _frames(60)
-	print("  frames until a cut at a gallop lands: %s" % str(needed))
-	_assert(absi(int(needed["target behind her"]) - int(needed["alone"])) <= 1, "A target behind her doesn't change the pace of a cut (%s frames)" % str(needed))
-	var longest: int = int(needed["alone"]) + int(PrincessAnimationController.MOUNTED_LONGEST_WAIT_SEC * 60.0) + 2
-	_assert(int(needed["target that stays ahead"]) > int(needed["alone"]) + 10 and int(needed["target that stays ahead"]) <= longest, "She waits only for a moment for a target that stays ahead (%s frames)" % str(needed))
+		second.visible = false
+	second.global_position = second_home
+	print("  frames until a blow in the saddle lands: %s" % str(needed))
+	var alone: int = needed["alone"]
+	var longest: int = alone + int(PrincessAnimationController.MOUNTED_LONGEST_WAIT_SEC * 60.0) + 2
+	for case: String in ["behind her", "behind her, out of a walk"]:
+		_assert(absi(int(needed[case]) - alone) <= 1, "A target behind her doesn't change the pace of a cut (%s: %d frames, %d without a target)" % [case, int(needed[case]), alone])
+	for case: String in ["stays ahead", "stays ahead, second cut"]:
+		_assert(int(needed[case]) > alone + 20 and int(needed[case]) <= longest, "She waits only for a moment for a target that stays ahead (%s: %d frames, %d without a target)" % [case, int(needed[case]), alone])
+	_assert(int(needed["gets away"]) > alone + 2 and int(needed["gets away"]) < alone + 10, "She stops waiting when the target is gone (%d frames, %d without a target)" % [int(needed["gets away"]), alone])
 
 	# A hurried jab, and then the couched lance
+	_release_all()
 	_cc.equip_weapon(&"wooden_lance")
 	_dummy.global_position = home
 	_place_on_mount(-0.75, 24.0)
@@ -699,6 +743,9 @@ func _gate_saddle_timing() -> void:
 	await _frames(2)
 	_assert(hurry > 1.2, "A jab right in front of the target is a fast one (%.2f times)" % hurry)
 	_assert(ac._mounted_clip == &"anim_mount_lance_couched_charge" and ac._mounted_rate == 1.0 and ac._mounted_wait_sec == 0.0, "The couched lance keeps its own pace after a fast jab (%.2f times, %.2f s to wait)" % [ac._mounted_rate, ac._mounted_wait_sec])
+	Input.action_release(SECONDARY)
+	await _frames(2)
+	_assert(_cc._ride_by_target == null and ac._mounted_rate == 1.0 and ac._mounted_wait_sec == 0.0, "Let go, it waits for nothing either (%.2f times, %.2f s to wait)" % [ac._mounted_rate, ac._mounted_wait_sec])
 	_release_all()
 	await _frames(60)
 	# In a dive the mount flies steeper than it faces, and the target lies far below it.
@@ -1085,11 +1132,12 @@ func _gate_arc_from_its_edge() -> void:
 		_dummy.get_parent().add_child(trail)
 		trail.begin_stroke(0.1, 1.1, 0.24, Color.WHITE, 1.0, 1.0, 0.2)
 		for i: int in range(int(float(fps) * 0.2)):
-			# The hand rises at first and sinks then, so the first part of the arc is bent the other way.
+			# The hand rises only for a moment and then sinks, so the very first part of the arc is bent the other way.
 			var t: float = float(i) / float(fps)
 			var ang: float = lerpf(-1.2, 1.4, smoothstep(0.0, 0.2, t))
-			var grip: Vector3 = Vector3(sin(ang) * 0.4, 1.3 + 0.10 * sin(t * 40.0), cos(ang) * 0.4)
-			trail.advance(1.0 / float(fps))
+			var grip: Vector3 = Vector3(sin(ang) * 0.4, 1.3 + 0.10 * sin(t * 120.0), cos(ang) * 0.4)
+			if i > 0:
+				trail.advance(1.0 / float(fps))
 			trail.add_sample(grip, Vector3(sin(ang), 0.05 * sin(t * 25.0) - 0.05, cos(ang)), 1.0)
 			trail.rebuild(Transform3D.IDENTITY, cam)
 		sides[fps] = trail._open_side

@@ -375,19 +375,30 @@ func delay_melee_strike(wait_sec: float) -> void:
 	_melee_wait_sec = clampf(wait_sec, 0.0, 0.50)
 
 
-## Lets a mounted swing land after `sec`, when the mount has carried her to the target. With a target that is too far away
-## or gone, the swing goes on at its own pace.
+## Lets a mounted swing land after `sec`, when the mount has carried her to the target. With a target that is too far away,
+## gone or out of reach, the swing goes on at its own pace.
 func meet_mounted_target_in(sec: float) -> void:
 	if get_active_melee_clip().is_empty() or not is_mounted_mode or _mounted_hit_emitted:
 		return
-	var contact_sec: float = get_clip_length(_mounted_clip) * get_melee_contact_fraction(_mounted_clip)
-	var left_sec: float = maxf(0.0, contact_sec - _mounted_time_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0)
+	var left_sec: float = _get_mounted_contact_left_sec()
 	if sec - left_sec > MOUNTED_LONGEST_WAIT_SEC:
 		_mounted_wait_sec = 0.0
 		_mounted_rate = 1.0
 		return
 	_mounted_wait_sec = clampf(sec - left_sec, 0.0, maxf(0.0, MOUNTED_LONGEST_WAIT_SEC - _mounted_waited_sec))
 	_mounted_rate = clampf(left_sec / maxf(sec, 0.001), 1.0, MOUNTED_FASTEST_RATE)
+
+
+## Seconds until the running mounted swing meets its target, if it hurries as much as it can.
+func get_shortest_mounted_contact_sec() -> float:
+	if get_active_melee_clip().is_empty() or not is_mounted_mode or _mounted_hit_emitted:
+		return 0.0
+	return _get_mounted_contact_left_sec() / MOUNTED_FASTEST_RATE
+
+
+func _get_mounted_contact_left_sec() -> float:
+	var contact_sec: float = get_clip_length(_mounted_clip) * get_melee_contact_fraction(_mounted_clip)
+	return maxf(0.0, contact_sec - _mounted_time_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0)
 
 
 func _reset_mounted_timing() -> void:

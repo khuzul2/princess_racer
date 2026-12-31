@@ -81,8 +81,10 @@ const MOUNTED_BLOW_AHEAD_M: Dictionary = {
 }
 const RIDE_BY_MIN_MPS: float = 4.0
 const RIDE_BY_LONGEST_SEC: float = 0.75
-## A target that she passed this long ago is behind her. A blow doesn't hurry for it.
-const RIDDEN_PAST_SEC: float = -0.10
+## Where a target has to be at least when the blow lands, counted ahead from the middle of the mount. A cut goes to the
+## side, so it still reaches a little behind her.
+const MOUNTED_THRUST_LEAST_AHEAD_M: float = 0.0
+const MOUNTED_CUT_LEAST_AHEAD_M: float = -2.0
 
 signal weapon_changed(weapon_id: StringName, display_name: String)
 signal bow_aim_mode_changed(is_aiming: bool, draw_ratio: float)
@@ -885,10 +887,18 @@ func _get_mounted_target() -> Node3D:
 	var soonest_sec: float = RIDE_BY_LONGEST_SEC
 	for cand: Node3D in _gather_combat_targets():
 		var sec: float = _get_sec_to_pass(cand, 1.0)
-		if sec > -0.04 and sec < soonest_sec:
+		if sec > -0.04 and sec < soonest_sec and not _is_mounted_blow_too_late(cand):
 			soonest_sec = sec
 			next = cand
 	return next if next != null else _find_best_combat_target(11.5, false)
+
+
+## True if she is past a target before the running blow can land, however much it hurries.
+func _is_mounted_blow_too_late(target: Node3D) -> bool:
+	var ac: PrincessAnimationController = get_active_anim_controller()
+	var is_thrust: bool = String(ac.get_active_melee_clip()).contains("lance")
+	var least_ahead_m: float = MOUNTED_THRUST_LEAST_AHEAD_M if is_thrust else MOUNTED_CUT_LEAST_AHEAD_M
+	return _get_sec_to_pass(target, least_ahead_m) < ac.get_shortest_mounted_contact_sec()
 
 
 ## The mount carries her past her target, so the blow lands in the moment in which the weapon is beside it.
@@ -896,7 +906,7 @@ func _time_ride_by_blow(ac: PrincessAnimationController) -> void:
 	if not is_currently_mounted():
 		return
 	var sec: float = INF
-	if _ride_by_target != null and is_instance_valid(_ride_by_target) and _ride_by_target.is_inside_tree():
+	if _ride_by_target != null and is_instance_valid(_ride_by_target) and _ride_by_target.is_inside_tree() and not _is_mounted_blow_too_late(_ride_by_target):
 		sec = _get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 1.0)))
 	ac.meet_mounted_target_in(sec)
 
@@ -918,8 +928,6 @@ func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, 
 	_run_up_step_m = 0.0
 	if is_currently_mounted():
 		_ride_by_target = _get_mounted_target()
-		if _ride_by_target != null and _get_sec_to_pass(_ride_by_target, 1.0) < RIDDEN_PAST_SEC:
-			_ride_by_target = null
 		_time_ride_by_blow(ac)
 		return
 	if explorer_ref == null or not is_instance_valid(explorer_ref):
