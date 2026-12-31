@@ -57,8 +57,12 @@ CHECK_USER_ARGS: dict[str, tuple[str, ...]] = {"headless_mount_audit": ("--v6-st
 CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0}
 
 # Godot arguments a check needs. A fixed frame rate makes the wind measurement of
-# m2 the same on every run; with real frame times it varies several-fold.
-CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {"headless_m2_verify": ("--fixed-fps", "60")}
+# m2 the same on every run; with real frame times it varies several-fold. The skirt
+# that sways against the quiver needs it too.
+CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
+    "headless_quiver_verify": ("--fixed-fps", "60"),
+    "headless_m2_verify": ("--fixed-fps", "60"),
+}
 
 SCRIPT_ERROR_MARKERS = ("SCRIPT ERROR", "Parse Error", "SHADER ERROR")
 # Findings that do not fail a check, but must not go unseen.

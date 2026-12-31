@@ -2,8 +2,8 @@ extends SceneTree
 
 # The quiver has to lie on her right hip with its strap to her belt. It must not float behind her, and it must not sink
 # into her or her clothes. Measured on the finished pose with different clothes and bodies, on foot and in the saddle,
-# while she draws the bow. The clothes are measured without wind and cloth simulation. Wide skirts billow up in the
-# saddle, so they are only measured on foot.
+# while she draws the bow. In the saddle her skirt sways, so the gap is the mean of several looks, and the check needs
+# --fixed-fps 60 to give the same numbers on every run. Wide skirts billow up there, so they are only measured on foot.
 # The last part is about the time in which she doesn't aim: the place has to follow her clothes and the mount by itself.
 
 ## Between the strap and her clothes. The strap itself is 1 cm thick.
@@ -68,11 +68,15 @@ func _run() -> void:
 		for row: Array in CASES if anim.is_mounted_mode else CASES + WIDE_SKIRTS:
 			var label: String = "%s, %s" % [row[0], "on foot" if mount_id.is_empty() else "in the saddle"]
 			pc.apply_profile(_profile(row[1] as Dictionary, row[2] as Dictionary))
-			for _i: int in range(12):
-				await process_frame
-			var found: Array = await _look_at_quiver(pc)
-			var gap: float = found[0]
-			var fault: String = found[1]
+			var gap: float = 0.0
+			var fault: String = ""
+			var looks: int = 6 if anim.is_mounted_mode else 1
+			for _look: int in range(looks):
+				for _i: int in range(15):
+					await process_frame
+				var found: Array = await _look_at_quiver(pc)
+				gap += float(found[0]) / float(looks)
+				fault = String(found[1]) if fault.is_empty() else fault
 			if fault.is_empty() and (gap > MAX_GAP_M or gap < -MAX_SINK_M):
 				fault = "it floats" if gap > 0.0 else "it sinks in"
 			print("[headless_quiver_verify] %s: %s, %.1f cm %s%s" % [
