@@ -68,10 +68,14 @@ Work happens on the owner's PC, so that he can try every change at once. There a
 | Folder | Use |
 | :--- | :--- |
 | `C:\dev\princess_racer` | The real game, on `main`. It always starts and can be played. Finished work arrives here. |
-| `C:\dev\princess_racer_claude` | Workshop for graphics and animation steps. |
-| `C:\dev\princess_racer_ground` | Workshop for the ground mounts. |
-| `C:\dev\princess_racer_sky` | Workshop for the flying mounts. |
-| `C:\dev\princess_racer_setup` | Workshop for the project setup: rules, plan and checks. |
+| `C:\dev\princess_racer_work\workshops\graphics_animation` | Workshop for graphics and animation steps. |
+| `C:\dev\princess_racer_work\workshops\ground_mounts` | Workshop for the ground mounts. |
+| `C:\dev\princess_racer_work\workshops\flying_mounts` | Workshop for the flying mounts. |
+| `C:\dev\princess_racer_work\workshops\setup` | Workshop for the project setup: rules, plan and checks. |
+| `C:\dev\princess_racer_work\output` | Films, pictures and other output of the workshops, one folder per workshop. Never committed. |
+| `C:\dev\princess_racer_work\archive` | Older files that are kept. |
+
+Everything for this game that is not the game itself goes inside `C:\dev\princess_racer_work`. Do not create further `princess_racer_*` folders in `C:\dev`.
 
 Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished work and experiments stay there. Each workshop is a clone of its own and belongs to one conversation at a time.
 
