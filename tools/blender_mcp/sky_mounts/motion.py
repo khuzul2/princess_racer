@@ -268,7 +268,7 @@ class Flap:
         D['WingElbow'] = about(n, elbow) @ about(ey, -bend)
         D['WingWrist'] = about(n, -wrist) @ about(ey, -hand)
         for name, par, s, a, d in self.feathers:
-            rho = elbow if par == 'WingElbow' else elbow - wrist
+            rho = {'WingShoulder': 0 * elbow, 'WingElbow': elbow}.get(par, elbow - wrist)
             goal = (1 - close) * (a + back * .35) + close * straight
             g = a + back - rho - goal
             pr = 'Primary' in name
@@ -278,12 +278,12 @@ class Flap:
             D[name] = Q
             if pr:
                 D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), flex * (.55 + .12 * k))
-        D['WingCovert1'] = D['WingCovert2'] = about(n, -.5 * elbow) @ about(np.cross(-ey, n), wash * .3)
         return D
 
-    def folded(self, E, W, hand, arm_n=(.8, 0, .6), fore_n=(.96, 0, .28), hand_n=(.985, 0, .17), inner=(0, -.93, -.36), outer=(0, -.985, -.17), tips=(-.05, -.99, -.14), feather_n=(.98, 0, .2)):
-        """Wing at rest against the body, given by the places of elbow and wrist. Same keys as `pose`, without frames."""
-        w, r = self.w, self.m.rig
+    def folded(self, E, W, hand, fan, arm_n=(.8, 0, .6), fore_n=(.96, 0, .28), hand_n=(.985, 0, .17), feather_n=(.98, 0, .2), bend=0.0):
+        """Wing at rest, given by the places of elbow and wrist. fan: rows (s, direction x, y, z) of the feathers
+        along the wing; *_n: where the upper side of each part looks. Same keys as `pose`, without frames."""
+        w = self.w
         S, E0, W0, H0 = w.at(*w.S), w.at(*w.E), w.at(*w.W), w.at(*w.H)
         n = self.n0
         h = unit(np.asarray(E, float) - S)
@@ -291,17 +291,13 @@ class Flap:
         f = unit(np.asarray(W, float) - e)
         A = {'WingShoulder': basis(h, arm_n) @ basis(E0 - S, n).T, 'WingElbow': basis(f, fore_n) @ basis(W0 - E0, n).T, 'WingWrist': basis(hand, hand_n) @ basis(H0 - W0, n).T}
         D = {'WingShoulder': A['WingShoulder'], 'WingElbow': A['WingShoulder'].T @ A['WingElbow'], 'WingWrist': A['WingElbow'].T @ A['WingWrist']}
-        ns = sum('Secondary' in k[0] for k in self.feathers)
+        fan, fn = np.asarray(fan, float), np.asarray(feather_n, float)
         for name, par, s, a, d in self.feathers:
-            k = int(name[-1])
-            if 'Secondary' in name:
-                u = (k - 1) / (ns - 1)
-                g = unit((1 - u) * np.asarray(inner, float) + u * np.asarray(outer, float))
-            else:
-                u = (k - 1) / max(len(self.feathers) - ns - 1, 1)
-                g = unit((1 - u) * np.asarray(outer, float) + u * np.asarray(tips, float))
-            D[name] = A[par].T @ basis(g, feather_n) @ basis(d, n).T
-        D['WingCovert1'] = D['WingCovert2'] = A['WingElbow'].T @ basis(unit(np.asarray(inner, float) + np.asarray(outer, float)), feather_n) @ basis(-w.ey, n).T
+            g = unit(np.array([np.interp(s, fan[:, 0], fan[:, k]) for k in (1, 2, 3)]))
+            q = fn if fn.ndim == 1 else np.array([np.interp(s, fan[:, 0], fn[:, k]) for k in range(3)])
+            D[name] = A[par].T @ basis(g, q) @ basis(d, n).T
+            if 'Primary' in name and bend:
+                D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), bend)
         return D
 
     def apply(self, D, fold=None, k=0.0, chest='Chest'):

@@ -2028,6 +2028,8 @@ func _apply_mount_materials() -> void:
 	var equine_mane_detail_tex: Texture2D = _get_cached_tex(EQUINE_MANE_DETAIL_TEX_PATH)
 	# Flying mounts bring their own painted locks and neck feathers
 	var own_mane_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_mane_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_body_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_body_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_wing_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
 	var iris_mask_tex: Texture2D = _get_cached_tex(IRIS_MASK_TEX_PATH)
 	var hair_flow_tex: Texture2D = _get_cached_tex(HAIR_FLOW_TEX_PATH)
@@ -2218,7 +2220,10 @@ func _apply_mount_materials() -> void:
 				if pat_atlas_tex != null:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)
 				smat.set_shader_parameter("wing_translucency_strength", 0.85)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.35)
+				# A strong sheen turns dark feathers white in full light
+				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else 0.35)
+				if own_wing_det != null:
+					smat.set_shader_parameter("albedo_tex", own_wing_det)
 				# Thin multi-layered 3D feather cards expose opposite-side `cull_front` hulls through concave inner wing bends;
 				# attach inverted-hull outline pass strictly to thick closed draconic wing limbs (feathered wings use screen-space crease calligraphy).
 				if omat != null and (not is_feathered_wing):
@@ -2249,7 +2254,7 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("is_accent_gold", true)
 				smat.set_shader_parameter("use_mount_surface_tex", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.45)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.10 if _mount_data.has_wings else 0.45)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0020)
 					smat.next_pass = omat
@@ -2265,7 +2270,7 @@ func _apply_mount_materials() -> void:
 				if tack_mask != null:
 					smat.set_shader_parameter("palette_mask_tex", tack_mask)
 				smat.set_shader_parameter("is_tack_gold_matcap", true)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.32)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.08 if _mount_data.has_wings else 0.32)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0018)
 					smat.next_pass = omat
@@ -2274,6 +2279,8 @@ func _apply_mount_materials() -> void:
 			else:
 				# Primary body surface (mat_mount_body)
 				var bm_tex: Texture2D = body_mask_tex if body_mask_tex != null else imported_tex
+				if own_body_det != null:
+					smat.set_shader_parameter("albedo_tex", own_body_det)
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_body_zones", bm_tex != null)
 				if bm_tex != null:
@@ -4868,7 +4875,9 @@ func _sync_atmosphere_to_materials() -> void:
 	for g_idx: int in range(all_groups.size()):
 		var group: Array = all_groups[g_idx]
 		var is_mane_group: bool = (g_idx == 1 or g_idx == 2 or g_idx == 3)
-		var eff_rim: float = minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity
+		# A full rim light draws white stripes over the quilted cloth
+		var is_calm_tack: bool = g_idx == 6 and _mount_data != null and _mount_data.has_wings
+		var eff_rim: float = 0.0 if is_calm_tack else (minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity)
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:

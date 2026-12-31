@@ -140,7 +140,7 @@ def lift(V, F, N, skins, gap, it=6):
     return V
 
 
-def settle(parts, V, F, W, poses, gap=.0010, reach=.06, it=6, most=.022, run=map):
+def settle(parts, V, F, W, poses, gap=.0016, reach=.06, it=6, most=.022, run=map, over=('flap', 'seat', 'leather')):
     """Lift tack until the moving skin stays below it in every pose. Returns the largest lift per part in mm.
 
     poses: joint matrices (frames, joints, 3, 4) of the clips; V, F, W: the skin at rest. Both sides get the same
@@ -155,12 +155,38 @@ def settle(parts, V, F, W, poses, gap=.0010, reach=.06, it=6, most=.022, run=map
         jobs.append(parts[i:i + 2] if pair else [p])
         i += 1 + pair
     log = {}
+    cloth = next((p.copy() for p in parts if p.tag == 'cloth'), None)
     for both, P in zip(jobs, run(_settle, [(j, V, F, W, poses, gap, reach, it, most) for j in jobs])):
         far = np.linalg.norm(P - both[0].V, axis=1).max() * 1000
         for q, m in zip(both, (1, M)):
             q.V = P * m
         if far > .05:
             log[both[0].tag] = max(log.get(both[0].tag, 0), round(float(far), 1))
+    # what lies on the cloth rises with it
+    if cloth is not None:
+        top = next(p for p in parts if p.tag == 'cloth')
+        top = Skin(top.V, top.F)
+        for both in jobs:
+            p = both[0]
+            if p.tag not in over:
+                continue
+            P, start = p.V.copy(), p.V.copy()
+            _, _, way, _, _ = top.closest(P)
+            for _ in range(8):
+                h = top.height(np.einsum('sk,fkd->fsd', SAMPLES, P[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
+                n = np.where(h > -.03, np.maximum(.0008 - h, 0), 0)
+                if n.max() < 5e-5:
+                    break
+                need = np.zeros(len(P))
+                for k in range(3):
+                    np.maximum.at(need, p.F[:, k], n)
+                need = (need[None] * np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)).max(1)
+                P = P + way * need[:, None]
+            for q, m in zip(both, (1, M)):
+                q.V = P * m
+            far = np.linalg.norm(P - start, axis=1).max() * 1000
+            if far > .05:
+                log[p.tag + ' on cloth'] = round(float(far), 1)
     return log
 
 
@@ -193,7 +219,7 @@ def _settle(job):
             sel = sel[((c[sel][:, None] - q[None, ::2]) ** 2).sum(-1).min(1) < .0121]
         need = np.zeros(len(q))
         if len(sel) > 3:
-            h = gap - Skin(body[k], G[sel]).height(np.einsum('sk,fkd->fsd', SAMPLES[::2], q[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
+            h = gap - Skin(body[k], G[sel]).height(np.einsum('sk,fkd->fsd', SAMPLES, q[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
             for j in range(3):
                 np.maximum.at(need, p.F[:, j], h)
         return need

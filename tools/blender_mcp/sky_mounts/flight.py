@@ -217,7 +217,7 @@ class Flyer:
         return m
 
     def signature(self):
-        """Wings high, a dive with folded wings, then up with spread wings, claws first and a call."""
+        """Wings high, a dive with wings swept back (`stoop`), then up with spread wings, claws first and a call."""
         o, m = self.o, self.start(2.0)
         K = lambda t, v, soft=2.5: m.keys(t, v, soft=soft)
         dive, up = o['dive'], o['rear_up']
@@ -231,7 +231,7 @@ class Flyer:
                        g(1.02, up=38, hand=16, flex=4, back=6, elbow=6, wrist=6, close=0, twist=6), g(1.16, up=38, hand=20, flex=-6, back=0, elbow=0, wrist=0, close=-.05, twist=0),
                        g(1.34, up=6, hand=10, flex=24, back=-6, elbow=0, wrist=0, close=-.05, twist=-14, wash=8), g(1.50, up=-22, hand=-6, flex=10, back=-10, elbow=6, wrist=8, close=.05, twist=-4),
                        g(1.66, up=-8, hand=-22, flex=-12, back=10, elbow=32, wrist=42, close=.4, twist=12, slot=26), g(1.83, up=10, hand=-6, flex=-4, back=14, elbow=22, wrist=26, close=.25, twist=8, slot=16)],
-                   fold=self.folded(m), k=fold * .96)
+                   fold=m.flap.folded(**o.get('stoop', o['fold'])), k=fold)
         # head: looks into the dive, then calls with the neck stretched
         call = K([0, .98, 1.10, 1.48, 1.62], [0, 0, 1, .9, 0], 1.6)
         neck = np.stack([K([0, .2, .5, .85, 1.12, 1.5], [a, a + 4, b, b, c, c]) for a, b, c in zip(o['neck_slow'], o['neck_fast'], o.get('neck_call', (2, 3, 2)))], 1)

@@ -207,7 +207,7 @@ class Fitter:
         c.W = self.skin.weights(c.V)
         return [c]
 
-    def flaps(self, yc, half, z0, height, slant=0.0, off=.0075, thick=.0065, nu=4, nv=4, bone='Spine_02'):
+    def flaps(self, yc, half, z0, height, slant=0.0, off=.0075, thick=.0065, nu=5, nv=5, bone='Spine_02'):
         u, v = np.meshgrid(np.linspace(-1, 1, nu), np.linspace(0, 1, nv))
         r = np.sqrt(np.clip(1 - (np.maximum(v - .62, 0) / .40) ** 2 * .75, 0, 1))
         y = yc + slant * v + u * half * (1 - .10 * v) * r
@@ -231,7 +231,8 @@ class Fitter:
         F = np.vstack([F, G])
         uv = np.stack([.06 + .24 * (V[:, 1] - V[:, 1].min()) / np.ptp(V[:, 1]), (V[:, 2] - V[:, 2].min()) / np.ptp(V[:, 1]) * .24], 1)
         p = self.rigid(Part('tack', V, F, uv=uv, crease=48, tag='flap'), bone)
-        self.flap = Skin(P, F[:len(F) - len(G)])
+        top = F[:len(F) - len(G)]
+        self.flap = Skin(np.vstack([P, P * SIDE]), np.vstack([top, top[:, ::-1] + o]))       # both sides
         q = p.mirrored(self.rig.twin)
         q.uv = p.uv.copy()
         return [p, q]
@@ -267,13 +268,14 @@ class Fitter:
         nr, nc = G.shape[:2]
         V, W = G.reshape(-1, 3), W.reshape(-1, 3)
         F = grid(nr, nc, V, np.tile([0.0, 0, 1], (len(V), 1)) + V * [2, 0, 0])
-        V = lift(V, F, W, [self.top], .003, 12)
+        V = lift(V, F, W, [self.top, self.flap], [.003, .0110], 12)     # the skirt covers the upper end of flap and leather
+        G = V.reshape(G.shape)
         uv = np.stack([np.tile(np.interp(np.abs(np.arange(nc) - nc // 2), [0, nc // 2], [.06, .30]), nr), np.repeat(np.linspace(.1, .34, nr), nc)], 1)
         out = [self.rigid(Part('tack', V, F, uv=uv, crease=55, tag='seat'), bone)]
         for e, r, t in ((rim[0] + 1, .0105, -.004), (nr - 1 + rim[1], .0100, .004)):
-            C = G[e, nc // 2 - 3:nc // 2 + 4] + [0, t, .004]
-            q = np.full(len(C), r)
-            q[[0, -1]] = r * .55
+            C = G[e, nc // 2 - 4:nc // 2 + 5] + [0, t, .004]
+            C[[0, -1]] = C[[1, -2]] + (C[[0, -1]] - C[[1, -2]]) * .75
+            q = r * np.array([.25, .72, .94, 1, 1, 1, .94, .72, .25])
             out.append(self.rigid(tube('tack', np.column_stack([C, q]), 4, side=(0, 1, 0), uvbox=(GOLD, .1, GOLD + .06, .9), crease=60, tag='rim'), bone))
         return out
 

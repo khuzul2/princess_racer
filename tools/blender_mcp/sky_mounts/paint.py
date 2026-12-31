@@ -5,12 +5,13 @@ from .uvpaint import shingles, smoothstep, hash01, raster
 
 
 class Canvas:
-    """All texels of the +X half with their place on the body, plus the two maps to fill.
+    """All texels of the +X half with their place on the body, plus the maps to fill.
 
     mask: R belly, G muzzle, B stocking height, A trim.
     ilm:  R light in the hollows, G highlight on ridges (0.5 = none), B material, A ink line.
+    tone: drawn shading that multiplies the colour (feathers, fur, soft hollows), at twice the size.
     """
-    def __init__(self, uv, F, V, N, res=1024, pad=12):
+    def __init__(self, uv, F, V, N, res=2048, pad=16):
         self.res = res
         at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N}, pad)
         self.P = at['P']
@@ -19,12 +20,29 @@ class Canvas:
         k = len(self.P)
         self.mask = np.zeros((k, 4))
         self.ilm = np.tile([1.0, 0.5, 0.22, 0.0], (k, 1))
+        self.tone = np.full((k, 3), .90)
+        # one texel of every 2 x 2 block stands for the slow measurements
+        i = np.flatnonzero(self.has.ravel())
+        _, self.sub, self.rep = np.unique(i // res // 2 * res + i % res // 2, return_index=True, return_inverse=True)
+        self.rep = self.rep.ravel()
+
+    def coarse(self, fn):
+        """fn(places, normals) for every texel, measured at half the size."""
+        return fn(self.P[self.sub], self.N[self.sub])[self.rep]
 
     def occlusion(self, shape, steps=((.02, .25), (.06, .35), (.15, .40)), lo=.55):
-        a = np.zeros(len(self.P))
-        for h, w in steps:
-            a += w * np.clip(shape(self.P + self.N * h) / h, 0, 1)
+        """Light in the hollows, 1 = open."""
+        a = self.coarse(lambda P, N: sum(w * np.clip(shape(P + N * h) / h, 0, 1) for h, w in steps))
         self.ilm[:, 0] *= lo + (1 - lo) * a
+        return a
+
+    def ridges(self, shape, h=.05):
+        """How much the body bulges here: 0 flat or hollow, 1 a thin ridge."""
+        return self.coarse(lambda P, N: np.clip(1 + shape(P - N * h) / h, 0, 1))
+
+    def draw(self, k, colour):
+        """Multiply the tone by a colour where k is 1."""
+        self.tone *= 1 - np.clip(k, 0, 1)[:, None] * (1 - np.asarray(colour, float))
 
     def line(self, k, strength=0.8, dark=0.62):
         """Draw an ink line where k is 1."""
@@ -50,14 +68,17 @@ class Canvas:
         self.light(k * smoothstep(0.35, 0.8, f.t) * smoothstep(0.55, 0.15, np.abs(f.u)) * smoothstep(0, line * 2, f.rim), 0.5 + shaft * 0.5)
 
     def images(self, base_mask=(0, 0, 0, 0), base_ilm=(1, .5, .22, 0)):
-        """Both maps for both sides (the left side is the mirror image)."""
-        out = []
-        for A, b in ((self.mask, base_mask), (self.ilm, base_ilm)):
-            I = np.tile(np.asarray(b, float), (self.res, self.res, 1))
+        """Mask and light map at half the size, tone at full size; the left side is the mirror image."""
+        out, r = [], self.res
+        for A, b, half in ((self.mask, base_mask, True), (self.ilm, base_ilm, True), (self.tone, (.9, .9, .9), False)):
+            I = np.tile(np.asarray(b, np.float32), (r, r, 1))
             I[self.has] = A
-            r = self.res
-            I[:, :r // 2] = I[:, r // 2:][:, ::-1]
+            if half:
+                I = I.reshape(r // 2, 2, r // 2, 2, -1).mean((1, 3))
+            w = I.shape[1]
+            I[:, :w // 2] = I[:, w // 2:][:, ::-1]
             out.append(np.clip(np.round(I * 255), 0, 255).astype(np.uint8))
+        out[2] = np.dstack([out[2], np.full((r, r, 1), 255, np.uint8)])
         return out
 
 

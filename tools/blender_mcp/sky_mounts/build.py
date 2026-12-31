@@ -66,7 +66,7 @@ def tidy(p):
     return p
 
 
-def assemble(sp, mesh, shape, rig, res=1024, maps=True):
+def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     """All parts with weights and texture coordinates, and the painted maps (unless maps is False)."""
     Z = sp.zones()
     boxes = getattr(sp, 'LID_BOXES', [(.055, .022), (.055, .018)])
@@ -83,9 +83,11 @@ def assemble(sp, mesh, shape, rig, res=1024, maps=True):
             p.uv = pos + np.clip(p.uv, .03, .97) * size
         middle = np.abs(p.V[:, 0].min() + p.V[:, 0].max()) < 1e-4
         ps += [p] if middle else [p, p.mirrored(rig.twin)]
-    for p in sp.WING.build(rig, sp.ATLAS):
-        ps += [p, p.mirrored(rig.twin)]
     fit = tack.Fitter(shape, rig, [half, left], sp.ANCHOR)
+    for p in sp.WING.build(rig) + ([sp.WING.cuff(rig, fit.skin, **sp.CUFF)] if hasattr(sp, 'CUFF') else []):
+        q = p.mirrored(rig.twin)
+        q.uv = p.uv.copy()                   # both wings share one painting
+        ps += [p, q]
     tk = sp.tack(fit)
     B = [p for p in ps if p.mat == 'body']
     lo, hi = np.min([p.V.min(0) for p in B], 0), np.max([p.V.max(0) for p in B], 0)
@@ -96,22 +98,27 @@ def assemble(sp, mesh, shape, rig, res=1024, maps=True):
     if not maps:
         return groups, {}
     c = paint.Canvas(half.uv, half.F, half.V, half.N, res)
-    sp.paint_body(c, shape)
-    body_mask, ilm = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
-    # rim of the lids is dark
-    r = res
+    sp.paint_body(c, shape, half)
+    body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
+    # the lids have patches of their own; their rim is dark
     for k, (pos, size) in enumerate(ex):
-        x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
-        for flip in (False, True):
-            xs = slice(r - x1, r - x0) if flip else slice(x0, x1)
-            body_mask[y0:y1, xs] = getattr(sp, 'LIDS', ((0, 0, 0, 0), (0, 0, 0, 0)))[k]
-            ilm[y0:y1, xs] = (232, 128, 56, 0)
-            ilm[y0:y0 + int((y1 - y0) * .38), xs] = (130, 128, 56, 200)
-    maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'accent_mask': sp.paint_accents(), 'wing_mask': sp.paint_wings(), 'mane_detail': sp.paint_mane()}
+        for I, r in ((body_mask, res // 2), (ilm, res // 2), (tone, res)):
+            x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
+            for xs in (slice(r - x1, r - x0), slice(x0, x1)):
+                rim = slice(y0, y0 + int((y1 - y0) * .38))
+                if I is body_mask:
+                    I[y0:y1, xs] = getattr(sp, 'LIDS', ((0, 0, 0, 0), (0, 0, 0, 0)))[k]
+                elif I is ilm:
+                    I[y0:y1, xs] = (232, 128, 56, 0)
+                else:
+                    I[y0:y1, xs] = (*getattr(sp, 'LID_TONE', ((225, 220, 215),) * 2)[k], 255)
+                    I[rim, xs] = (100, 74, 66, 255)
+    maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'body_detail': tone, 'accent_mask': sp.paint_accents(), 'mane_detail': sp.paint_mane()}
+    maps['wing_mask'], maps['wing_detail'] = sp.paint_wings()
     return groups, maps
 
 
-def finished(sp, cache=None, res=1024, maps=True, frames=12, log=None, run=map):
+def finished(sp, cache=None, res=2048, maps=True, frames=12, log=None, run=map):
     """The whole mount: rig, groups of parts, painted maps and movements, with the tack clear of the moving skin."""
     from .fit import settle
     shape, mesh = body_mesh(sp, cache)
@@ -127,7 +134,7 @@ def finished(sp, cache=None, res=1024, maps=True, frames=12, log=None, run=map):
     return rig, groups, maps, moves
 
 
-def export(sp, out_dir, mask_dir, cache=None, res=1024, maps=True, log=print, run=map):
+def export(sp, out_dir, mask_dir, cache=None, res=2048, maps=True, log=print, run=map):
     rig, groups, maps, moves = finished(sp, cache, res, maps, log=log, run=run)
     objects = [(k, k, [tidy(p) for p in by_material(v)]) for k, v in groups.items()]
     glb.write(os.path.join(out_dir, sp.ID + '.glb'), rig, objects, {k: m.clip() for k, m in moves.items()})

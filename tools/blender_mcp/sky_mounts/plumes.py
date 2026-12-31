@@ -1,6 +1,7 @@
 """Neck ruffs, crests and tail tufts: closed feathers and locks with a painted grey map.
 
 The game colours them from root to tip by the red channel: .14 ink, .18 root, .62 tip, brighter = light.
+All values here are these linear ones; `atlas` encodes them for the file.
 """
 import numpy as np
 from .shapes import unit, spline
@@ -32,60 +33,94 @@ def leaf(C, S, N, w, h, uvbox, mat='mane', sag=0.0, tag='plume'):
     return outward(Part(mat, V, F, uv=uv, crease=75, tag=tag))
 
 
-def collar(skin, centre, up, side, back, count, length, boxes, lift, phase=0.0, notch=.62, width=1.12, mat='mane', tag='ruff', seed=0, body=None):
-    """Closed ring of overlapping feathers around the neck.
+def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff'):
+    """One ring of pointed feathers around the neck, made as a closed sheet with free points.
 
-    centre(t), up(t), side(t): cross-section at the angle t (0 = nape, 180 = throat); back(t): direction of growth.
-    length(t) in metres; lift(t) = height of the point above the skin.
+    line = the loft of the body; root(t), edge(t) = places along it where the ring starts and where its points end
+    (t = angle in degrees, 0 = nape, 180 = throat); lift(t) = height of the points above the skin; strip = its part
+    of the texture (u0, v0, u1, v1), u from the nape to the throat, v from the root to the points.
+    Returns the +X half and, per vertex, the angle and the place between root (0) and point (1).
     """
-    parts = []
-    for i in range(count):
-        t = 360 * (i + .5 + phase) / count
-        t = (t + 180) % 360 - 180
-        if t < -1e-6 and abs(abs(t) - 180) > 1e-6:
-            continue                       # left side is mirrored
-        L = length(abs(t)) * (1 + .10 * (hash01(i, seed) - .5))
-        half = 180 / count * width
-        q = np.radians([t - half, t, t + half])
-        d = [unit(side(t) * np.sin(a) + up(t) * np.cos(a)) for a in q]
-        c, g = centre(abs(t)), unit(back(abs(t)))
-        s = np.array([0, notch * .55, notch, .90, 1.0]) * L
-        O = c + g * s[:, None]
-        rows = [skin.cast(O, np.tile(k, (5, 1))) for k in d]
-        yield t, L, rows, i
+    r = lambda k, *q: np.array([hash01(int(i), seed, *q) for i in np.atleast_1d(k)]) - .5
+    tb, tc = np.linspace(0, 180, n + 1), (np.arange(n) + .5) * 180 / n
+    w = 180 / n
+    tb[1:-1] += r(np.arange(1, n), 1) * .16 * w
+    rows = [(tb, 0 * tb, -.004 + 0 * tb), (tb, .46 + 0 * tb, .62 * lift(tb)), (tb, notch * (1 + .10 * r(np.arange(n + 1), 2)), .86 * lift(tb)),
+            (tb, notch * (1 + .10 * r(np.arange(n + 1), 2)), .86 * lift(tb) - .007), (tc + r(np.arange(n), 3) * .22 * w, 1 + .16 * r(np.arange(n), 4), lift(tc) * (1 + .3 * r(np.arange(n), 5)))]
+    T, K, H = (np.concatenate(x) for x in zip(*rows))
+    s = root(T) + (edge(T) - root(T)) * K
+    i = np.clip(np.interp(s, line.arc, np.arange(len(line.arc))), 0, len(line.arc) - 1)
+    at = lambda A: np.stack([np.interp(i, np.arange(len(A)), A[:, k]) for k in range(3)], 1)
+    q = np.radians(T)
+    P, N = skin.cast(at(line.C), np.sin(q)[:, None] * [1.0, 0, 0] + np.cos(q)[:, None] * unit(at(line.U)))
+    mid = (T < 1e-9) | (T > 180 - 1e-9)
+    N[mid, 0] = 0
+    P[mid, 0] = 0
+    V = P + unit(N) * H[:, None]
+    u0, v0, u1, v1 = strip
+    uv = np.stack([u0 + (u1 - u0) * T / 180, v0 + (v1 - v0) * np.clip(K / 1.09, 0, 1)], 1)
+    F, m = [], n + 1
+    for j in range(n):
+        c = 4 * m + j
+        for a, b in ((0, m), (m, 2 * m)):
+            F += [[a + j, a + j + 1, b + j + 1], [a + j, b + j + 1, b + j]]
+        F += [[2 * m + j, 2 * m + j + 1, c]]
+        F += [[3 * m + j, c, 3 * m + j + 1], [j, 3 * m + j, 3 * m + j + 1], [j, 3 * m + j + 1, j + 1]]
+    F = np.array(F)
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    top = np.tile([1, 1, 1, 1, 1, 0, 0, 0], n).astype(bool)
+    if (fn[top] * N[F[top]].mean(1)).sum() < 0:
+        F = F[:, ::-1]
+    p = Part('mane', V, F, uv=uv, crease=62, tag=tag)
+    src = np.argmin(((p.V[:, None] - V[None]) ** 2).sum(-1), 1)
+    return p, T[src], np.clip(K[src], 0, 1), P[src]
 
 
-def ring_feather(rows, L, lift, box, h=.006, roll=0.0, mat='mane', tag='ruff'):
-    """Closed feather from three lines on the skin (left, shaft, right), five stations each."""
-    (A, NA), (M, NM), (B, NB) = rows
-    up = lift * np.array([-.10, .30, .55, .92, 1.0])
-    f = lambda P, N, k: P + N * k[:, None]
-    m = f(M, NM, up + h * np.array([.5, 1, 1, .7, 0]))
-    e = up - h * np.array([1.2, 1, 1, .6, 0]) + 0 * L
-    a, b = f(A, NA, e), f(B, NB, e)
-    a[3], b[3] = m[3] + (a[3] - m[3]) * .58, m[3] + (b[3] - m[3]) * .58
-    V = [a[0], m[0], b[0], a[2], m[1], b[2], a[3], b[3], m[4]]
-    u0, v0, u1, v1 = box
-    um, v = .5 * (u0 + u1), lambda k: v0 + (v1 - v0) * k
-    uv = [[u0, v(0)], [um, v(0)], [u1, v(0)], [u0, v(.62)], [um, v(.42)], [u1, v(.62)], [um + (u0 - um) * .58, v(.90)], [um + (u1 - um) * .58, v(.90)], [um, v(1)]]
-    top = [[0, 1, 4], [0, 4, 3], [1, 2, 4], [2, 5, 4], [3, 4, 6], [4, 5, 7], [4, 7, 8], [4, 8, 6]]
-    low = [[0, 3, 5], [0, 5, 2], [3, 6, 7], [3, 7, 5], [6, 8, 7], [0, 2, 1]]
-    F = np.array([[x, z, y] for x, y, z in top] + [[x, z, y] for x, y, z in low])
-    return outward(Part(mat, np.array(V), F, uv=np.array(uv), crease=75, tag=tag))
+def fringe(root, edge, normal, n, lift, strip=(0, 0, 1, 1), notch=.70, seed=0, mat='mane', tag='fringe'):
+    """A row of pointed feathers on any surface: a closed sheet with free points, open at both ends of the row.
+
+    root(t), edge(t), normal(t) give places for t = 0..1 along the row; lift(t) is the height of the points.
+    Returns the part and, per vertex, the place along the row, between root (0) and point (about 1), and the root itself.
+    """
+    r = lambda k, *q: np.array([hash01(int(i), seed, *q) for i in np.atleast_1d(k)]) - .5
+    tb, tc = np.linspace(0, 1, n + 1), (np.arange(n) + .5) / n
+    nb = notch * (1 + .10 * r(np.arange(n + 1), 2))
+    rows = [(tb, 0 * tb, 0 * tb), (tb, .42 + 0 * tb, .75 * lift(tb)), (tb, nb, .92 * lift(tb)), (tb, nb, .92 * lift(tb) - .005),
+            (tc + r(np.arange(n), 3) * .20 / n, 1 + .16 * r(np.arange(n), 4), lift(tc))]
+    T, K, H = (np.concatenate(x) for x in zip(*rows))
+    R, E, N = root(T), edge(T), unit(normal(T))
+    V = R + (E - R) * K[:, None] + N * H[:, None]
+    u0, v0, u1, v1 = strip
+    uv = np.stack([u0 + (u1 - u0) * T, v0 + (v1 - v0) * np.clip(K / 1.09, 0, 1)], 1)
+    F, m = [], n + 1
+    for j in range(n):
+        c = 4 * m + j
+        for a, b in ((0, m), (m, 2 * m)):
+            F += [[a + j, a + j + 1, b + j + 1], [a + j, b + j + 1, b + j]]
+        F += [[2 * m + j, 2 * m + j + 1, c], [3 * m + j, c, 3 * m + j + 1], [j, 3 * m + j, 3 * m + j + 1], [j, 3 * m + j + 1, j + 1]]
+    F = np.array(F)
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    top = np.tile([1, 1, 1, 1, 1, 0, 0, 0], n).astype(bool)
+    if (fn[top] * N[F[top]].mean(1)).sum() < 0:
+        F = F[:, ::-1]
+    p = Part(mat, V, F, uv=uv, crease=62, tag=tag)
+    src = np.argmin(((p.V[:, None] - V[None]) ** 2).sum(-1), 1)
+    return p, T[src], K[src], R[src]
 
 
 # ---------------------------------------------------------------- grey map
-def stamp_feather(res, seed=0, root=.40, tip=.65, dark_tip=0.0, splits=3):
+def stamp_feather(res, seed=0, root=.40, tip=.65, dark_tip=0.0, splits=3, outline=((0, .93), (.25, .97), (.62, .97), (.82, .76), (.92, .54), (1, .02))):
     """One feather, root at the top of the image, point at the bottom."""
     h, w = res
     t, x = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
     a = x * 2 - 1
-    lim = np.interp(t, [0, .25, .62, .82, .92, 1.0], [.93, .97, .97, .76, .54, .02])
+    lim = np.interp(t, *np.array(outline).T)
     d = lim - np.abs(a)
     g = root + (tip - root) * smoothstep(.12, .92, t + .06 * np.abs(a))
     g = g - dark_tip * smoothstep(.70, .98, t)
-    g += .035 * np.sin((t * 1.0 - np.abs(a) * .42) * 2 * np.pi * 26 + seed)
-    g += .06 * smoothstep(.55, .05, np.abs(a)) * smoothstep(.1, .5, t) + .10 * smoothstep(.05, .015, np.abs(a)) * smoothstep(1, .85, t)
+    f = t - np.abs(a) * .30
+    g += .012 * np.sin(f * 131 + 3 * np.sin(f * 23 + seed)) + .012 * np.sin(f * 71 + 2.5 * np.sin(f * 13 + 2 * seed)) + .016 * np.sin(a * 9 + 3 * t + seed)
+    g += .05 * smoothstep(.30, .08, d) * smoothstep(.2, .6, t) + .05 * smoothstep(.07, .02, np.abs(a)) * smoothstep(1, .7, t)
     ink = smoothstep(.085, .02, d)
     rng = np.random.default_rng(seed + 3)
     for _ in range(splits):
@@ -95,12 +130,12 @@ def stamp_feather(res, seed=0, root=.40, tip=.65, dark_tip=0.0, splits=3):
     return np.clip(g * (1 - ink) + .13 * ink, 0, 1)
 
 
-def stamp_lock(res, seed=0, root=.34, tip=.66, strands=5):
+def stamp_lock(res, seed=0, root=.34, tip=.66, strands=5, outline=((0, .95), (.3, .97), (.6, .82), (.85, .46), (1, .03))):
     """One lock of hair: long strands that run together at the point."""
     h, w = res
     t, x = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
     a = x * 2 - 1
-    lim = np.interp(t, [0, .3, .6, .85, 1.0], [.95, .97, .82, .46, .03])
+    lim = np.interp(t, *np.array(outline).T)
     q = a / np.maximum(lim, .03)
     rng = np.random.default_rng(seed + 11)
     g = root + (tip - root) * smoothstep(.10, .95, t)
@@ -115,20 +150,67 @@ def stamp_lock(res, seed=0, root=.34, tip=.66, strands=5):
     return np.clip(g * (1 - ink) + .15 * ink, 0, 1)
 
 
-def atlas(stamps, cols=4, rows=2, res=(1024, 1024)):
-    """Grey map from drawn stamps; returns the image and one texture box per stamp."""
-    H, W = res
-    A = np.full((H, W), .4)
-    ch, cw = H // rows, W // cols
-    boxes = []
-    for i, fn in enumerate(stamps):
-        r, c = divmod(i, cols)
-        A[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw] = fn((ch, cw))
-        boxes.append(box(i, cols, rows))
-    g = np.round(np.clip(A, 0, 1) * 255).astype(np.uint8)
+def paint_skirt(shape, n, base, tip, rows=2, notch=.70, seed=0, ink=.15):
+    """Grey map of one ring: rows of pointed feathers, the last one with its points on the points of the sheet.
+
+    base(x), tip(x) = brightness at the root and at the point; x runs from the nape (0) to the throat (1).
+    """
+    h, w = shape
+    Y, X = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
+    K = Y * 1.09
+    G = base(X) * .72
+    q = lambda k, *z: hash01(k, seed, *z) - .5
+    for row in reversed(range(rows)):                    # the rows near the head lie over the ones behind
+        last = row == rows - 1
+        end = 1.0 if last else (row + 1) / rows - .02
+        L = 1.35 / rows + .10
+        off = 0 if (rows - 1 - row) % 2 == 0 else .5
+        for j in range(-1, n + 1):
+            k = 100 * row + j + 5
+            c = (j + .5 + off + (q(k, 3) * .22 if not last else (hash01(j, seed, 3) - .5) * .22)) / n
+            e = end + (.16 * (hash01(j, seed, 4) - .5) if last else .10 * q(k, 4))
+            wd = (1.16 + .16 * q(k, 6)) / n * .5
+            x0, x1 = max(int((c - wd * 1.3) * w), 0), min(int((c + wd * 1.3) * w) + 1, w)
+            y0, y1 = max(int((e - L) / 1.09 * h), 0), min(int((e + .07) / 1.09 * h) + 1, h)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            s = (slice(y0, y1), slice(x0, x1))
+            t, a = (K[s] - (e - L)) / L, (X[s] - c) / wd
+            a = a - q(k, 7) * .35 * np.clip(t, 0, 1) ** 2
+            lim = np.interp(t, [0, .35, .60, .76, .90, 1.0], [.86, 1.0, .92, .66, .32, 0])
+            d = lim - np.abs(a)
+            sh = smoothstep(.26, 0, -d) * smoothstep(.35, .7, t) * smoothstep(1.10, 1.0, t)
+            on = (d > 0) & (t < 1) & (t > (0 if row else -9))
+            G[s] = np.where(on, G[s], G[s] * (1 - .34 * sh))
+            b, z = base(X[s]), tip(X[s])
+            g = b + (z - b) * smoothstep(.30, .98, t + .05 * a * a) + .035 * q(k, 8)
+            g = g - .10 * smoothstep(.55, .15, t)
+            f = t * 1.0 - np.abs(a) * .30
+            g = g + .006 * np.sin(f * 83 + 3 * np.sin(f * 17 + k)) + .005 * np.sin(f * 47 + 2.5 * np.sin(f * 11 + 2 * k)) + .013 * np.sin(a * 7.5 + 2 * t + k)      # soft, uneven strokes
+            g = g + .050 * smoothstep(.30, .08, d) * smoothstep(.45, .85, t)                      # light rim
+            g = g - .022 * smoothstep(.035, .010, np.abs(a)) * smoothstep(.35, .5, t) * smoothstep(.85, .6, t)
+            line = smoothstep(.10, .035, d * smoothstep(1.02, .90, t) + .03 * smoothstep(.90, 1.02, t)) * smoothstep(.38, .70, t)
+            for m_ in range(2):
+                t0, sg = .55 + .35 * hash01(k, m_, 11), np.sign(hash01(k, m_, 12) - .5)
+                line = np.maximum(line, .7 * smoothstep(.018, .005, np.abs(f - t0 + .10)) * (np.sign(a) == sg) * smoothstep(.35, .9, np.abs(a) / np.maximum(lim, .05)) * (hash01(k, m_, 13) > .4))
+            g = g * (1 - line) + ink * line
+            G[s] = np.where(on, g, G[s])
+    return np.clip(G, 0, 1)
+
+
+def atlas(items, res=1024):
+    """Grey map from drawn pieces: (u0, v0, u1, v1) and a function that draws one piece of the given size."""
+    A = np.full((res, res), .4)
+    for (u0, v0, u1, v1), fn in items:
+        x0, x1, y0, y1 = (int(round(k * res)) for k in (u0, u1, v0, v1))
+        A[y0:y1, x0:x1] = fn((y1 - y0, x1 - x0))
+    A = np.clip(A, 0, 1)
+    A = np.where(A <= .0031308, A * 12.92, 1.055 * np.maximum(A, 1e-9) ** (1 / 2.4) - .055)      # the game reads the file as sRGB
+    g = np.round(A * 255).astype(np.uint8)
     return np.dstack([g, g, g, np.full_like(g, 255)])
 
 
-def box(i, cols=4, rows=2, pad=.012):
-    r, c = divmod(i, cols)
-    return ((c + pad) / cols, (r + pad * .5) / rows, (c + 1 - pad) / cols, (r + 1 - pad * .5) / rows)
+def inner(box, pad=.003):
+    """The box without a small margin, so that neighbours in the texture do not bleed in."""
+    u0, v0, u1, v1 = box
+    return u0 + pad, v0 + pad, u1 - pad, v1 - pad

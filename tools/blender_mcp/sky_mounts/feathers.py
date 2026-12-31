@@ -1,95 +1,91 @@
-"""Bird wings: a closed arm, single flight feathers and rows of coverts that can fan and fold.
+"""Bird wings: one smooth feathered arm and single flight feathers that fan and fold.
 
 Everything is laid out in the plane of the spread wing: s runs from the shoulder outwards,
 f runs forward, h is the height above the plane. The +X wing is described, the other one mirrored.
+Both sides are painted feather by feather in the same plane, so that every feather keeps its shape.
 """
 import numpy as np
-from .shapes import unit, spline
-from .parts import Part, tube
-from .uvpaint import smoothstep, shingles, hash01
+from .shapes import unit
+from .parts import Part, split_by_crease
+from .uvpaint import smoothstep, hash01
 
-PRIMARY = ((0, .36), (.14, .80), (.38, 1.0), (.66, .78), (.90, .47), (1, 0))
-SECONDARY = ((0, .52), (.34, .98), (.72, .96), (.93, .52), (1, 0))
-COVERT = ((0, .66), (.46, 1.0), (.86, .66), (1, 0))
+# half outline of a feather: place along it, half width
+PRIMARY = ((0, .42), (.22, .80), (.50, 1.0), (.79, .72), (.94, .36), (1, 0))
+SECONDARY = ((0, .55), (.30, .95), (.68, 1.0), (.89, .77), (.97, .42), (1, 0))
+ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
 
 
 class Wing:
-    def __init__(self, root, dihedral, S, E, W, H, arm, primaries, secondaries, coverts, roll=6.0, fold=.003, lift=.035, arch=0.0):
-        """arm: rows (s, front, rear, thickness above the plane, thickness below it)."""
+    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048):
+        """panel: columns from the body to the hand: place on the arm, front edge (s, f), direction of the coverts,
+        their length behind the arm, thickness above and below the arm, and how far the column lies in front of the arm.
+        The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
+        `gap` is the distance of both sheets from the plane there, `stack` how far the outer feathers lie below the inner ones.
+        flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards."""
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
         self.S, self.E, self.W, self.H = [np.asarray(p, float) for p in (S, E, W, H)]
-        self.arm = np.array([r if len(r) == 5 else (*r, r[3] * .85) for r in arm], float)
-        self.pr, self.se, self.cov = primaries, secondaries, coverts
-        self.roll, self.crease, self.lift, self.arch = np.radians(roll), fold, lift, arch
+        self.col = np.array([tuple(p) + (0.0,) * (8 - len(p)) for p in panel])
+        self.fl = [dict(kind=k, s=s, a=a, l=l, w=w) for k, s, a, l, w in flight]
+        for k in ('primary', 'secondary', 'tertial'):
+            for i, q in enumerate([q for q in self.fl if q['kind'] == k]):
+                q['i'] = i
+        self.roll, self.thick, self.gap, self.stack, self.lift, self.scallop, self.res = roll, thick, gap, stack, lift, scallop, res
+        c = self.col
+        self.A = np.stack([c[:, 0], self.axis(c[:, 0]) + c[:, 7]], 1)
+        self.L = c[:, 1:3]
+        self.d = self.dir2(c[:, 3])
+        self.V = self.A + self.d * c[:, 4:5]
+        self.layout()
 
+    # ------------------------------------------------------------ places
     def at(self, s, f, h=0.0):
         s, f, h = np.broadcast_arrays(np.asarray(s, float), np.asarray(f, float), np.asarray(h, float))
-        h = h - self.arch * s * s
         return self.o + s[..., None] * self.ex + f[..., None] * self.ey + h[..., None] * self.ez
 
-    def rear(self, s):
-        return np.interp(s, self.arm[:, 0], self.arm[:, 2])
+    def axis(self, s):
+        """Line of the bones in the plane of the wing."""
+        J = np.array([self.S, self.E, self.W, self.H])
+        return np.interp(s, J[:, 0], J[:, 1])
 
-    def root(self, s, half, a):
-        """Where a flight feather can start without cutting into the rear edge of the arm."""
-        x = s + np.linspace(-1, 1, 9) * half * np.sin(np.radians(a))
-        y = np.linspace(-1, 1, 9) * half * np.cos(np.radians(a))
-        return (self.rear(x) - y).min() - .003
-
-    def front(self, s):
-        return np.interp(s, self.arm[:, 0], self.arm[:, 1])
+    @staticmethod
+    def dir2(a):
+        a = np.radians(np.asarray(a, float))
+        return np.stack([np.cos(a), -np.sin(a)], -1)
 
     def direction(self, s):
         """Angle of the flight feathers (0 = outwards, 90 = backwards) and their length at s."""
-        k = np.array([(q['s'], q['a'], q['l']) for q in self.flight()])
+        k = np.array([(q['s'], q['a'], q['l']) for q in self.fl])
         k = k[np.argsort(k[:, 0])]
         return np.interp(s, k[:, 0], k[:, 1]), np.interp(s, k[:, 0], k[:, 2])
 
-    def flight(self):
-        """All flight feathers from the tip to the body."""
-        out = []
-        for kind, rows in (('primary', self.pr), ('secondary', self.se)):
-            for i, (s, a, l, w) in enumerate(rows):
-                out.append(dict(kind=kind, i=i, s=s, a=a, l=l, w=w))
-        return out
-
     # ------------------------------------------------------------ bones
-    def pivots(self):
-        """Where the bones of the feather fan sit along the arm."""
-        n = self.fan
-        return n
-
-    def add_bones(self, r, chest='Chest', n_primary=5, n_secondary=4):
+    def add_bones(self, r, chest='Chest', count=dict(tertial=2, secondary=4, primary=5)):
         z = (0, -1, 0)
         P = [self.at(*p) for p in (self.S, self.E, self.W, self.H)]
         r.pair('WingShoulder', chest, P[0], P[1] - P[0], z=z)
         r.pair('WingElbow', 'WingShoulder', P[1], P[2] - P[1], z=z)
         r.pair('WingWrist', 'WingElbow', P[2], P[3] - P[2], z=z)
         self.fan = []
-        s1 = [q[0] for q in self.pr]
-        s2 = [q[0] for q in self.se]
-        for k, s in enumerate(np.linspace(min(s2), max(s2), n_secondary)):
-            self.fan.append(('WingSecondary%d' % (k + 1), 'WingElbow', s))
-        for k, s in enumerate(np.linspace(min(s1), max(s1), n_primary)):
-            self.fan.append(('WingPrimary%d' % (k + 1), 'WingWrist', s))
+        for kind, par in (('tertial', 'WingShoulder'), ('secondary', 'WingElbow'), ('primary', 'WingWrist')):
+            s = [q['s'] for q in self.fl if q['kind'] == kind]
+            for k, x in enumerate(np.linspace(min(s), max(s), count[kind])):
+                self.fan.append(('Wing%s%d' % (kind.capitalize(), k + 1), par, x))
         for n, par, s in self.fan:
             a, l = self.direction(s)
-            a = np.radians(a)
-            p = self.at(s, self.rear(s) + .02)
-            d = np.cos(a) * self.ex - np.sin(a) * self.ey
+            e = self.dir2(a)
+            p = self.at(s, self.axis(s) - .015)
+            d = e[0] * self.ex + e[1] * self.ey
             r.pair(n, par, p, d, z=self.ez)
             if 'Primary' in n:
                 r.pair(n.replace('Primary', 'PrimaryTip'), n, p + d * l * .5, d, z=self.ez)
-        for k, s in enumerate((.25 * self.E[0] + .75 * self.W[0], .75 * self.E[0] + .25 * self.W[0])):
-            r.pair('WingCovert%d' % (2 - k), 'WingElbow', self.at(s, self.rear(s) + .05, .02), -self.ey, z=self.ez)
         # the visible tip of the wing, for wind trails and the camera
-        q = max(self.flight(), key=lambda q: q['s'] + q['l'] * np.cos(np.radians(q['a'])))
-        a = np.radians(q['a'])
-        d = np.cos(a) * self.ex - np.sin(a) * self.ey
+        q = max(self.fl, key=lambda q: q['s'] + q['l'] * np.cos(np.radians(q['a'])))
+        e = self.dir2(q['a'])
+        d = e[0] * self.ex + e[1] * self.ey
         k = min((abs(s - q['s']), n) for n, _, s in self.fan if 'Primary' in n)[1]
-        r.pair('WingTip', k.replace('Primary', 'PrimaryTip'), self.at(q['s'], self.rear(q['s']) + .02) + d * q['l'] * .97, d, z=self.ez)
+        r.pair('WingTip', k.replace('Primary', 'PrimaryTip'), self.at(q['s'], self.axis(q['s'])) + d * q['l'] * .97, d, z=self.ez)
 
     def fan_weights(self, rig, s, t=None):
         """Weights of points that belong to a feather rooted at s; t = place along a flight feather."""
@@ -111,191 +107,439 @@ class Wing:
         return W
 
     # ------------------------------------------------------------ geometry
-    def feather(self, rig, s, a, l, w, outline, h0=0.0, h1=0.0, bend=0.0, up=0.0, lead=.42, f=None, box=(0, 0, 1, 1), roll=None, stiff=False, tag=''):
-        """One feather. a = direction, bend = extra turn towards the tip, h0/h1 = height of root and tip."""
-        o = np.asarray(outline, float)
-        t, hw = o[:, 0], o[:, 1] * w
-        th = np.radians(a + bend * t)
-        dt = np.diff(t, prepend=0) * l
-        th_m = np.radians(a + bend * (t - np.diff(t, prepend=0) * .5))
-        cs = s + np.cumsum(dt * np.cos(th_m))
-        cf = (self.root(s, o[0, 1] * w, a) if f is None else f) - np.cumsum(dt * np.sin(th_m))
-        h = h0 + (h1 - h0) * t + up * t * t
-        # across: + towards the leading edge
-        ns, nf = np.sin(th), np.cos(th)
-        rl = self.roll if roll is None else np.radians(roll)
-        V, uv, T = [], [], []
-        u0, v0, u1, v1 = box
-        for k in range(len(t) - 1):
-            for x in (-(1 - lead) * hw[k], 0.0, lead * hw[k]):
-                c = self.crease * (1 if x == 0 else 0)
-                V.append(self.at(cs[k] + ns[k] * x, cf[k] + nf[k] * x, h[k] - np.sin(rl) * x + c))
-                uv.append([u0 + (u1 - u0) * (x / w + (1 - lead)), v0 + (v1 - v0) * t[k]])
-                T.append(t[k])
-        V.append(self.at(cs[-1], cf[-1], h[-1]))
-        uv.append([u0 + (u1 - u0) * (1 - lead), v1])
-        T.append(1.0)
+    def layout(self):
+        """Places in the texture: both sides of the arm as flat maps, beside them the images of the flight feathers."""
+        P = np.vstack([self.L, self.V + self.d * self.scallop * 1.4])
+        m = .012
+        self.s0, self.f1 = P[:, 0].min() - m, P[:, 1].max() + m
+        ds, df = P[:, 0].max() + m - self.s0, self.f1 - P[:, 1].min() + m
+        self.k = min(.99 / ds, .335 / df)                    # texture units per metre
+        self.top, self.low = (.005, .005), (.010 + df * self.k, .005)
+        x0 = self.low[0] + df * self.k + .006
+        n = 5
+        w = (.995 - x0) / n - .004
+        box = lambda i, y0, h: (x0 + i * (w + .004), y0, x0 + i * (w + .004) + w, y0 + h)
+        self.box = {}
+        for kind, y0, h, a in (('primary', .005, .585, 3), ('secondary', .596, .396, 3)):
+            self.box[kind, 0] = [box(i, y0, h) for i in range(a)]
+            self.box[kind, 1] = [box(i, y0, h) for i in range(a, n)]
+        self.box['tertial', 0], self.box['tertial', 1] = self.box['secondary', 0], self.box['secondary', 1]
+
+    def flat_uv(self, p, side):
+        """Texture place of points of the arm (s, f); side 0 = top, 1 = underside."""
+        u, v = (self.top, self.low)[side]
+        p = np.asarray(p, float)
+        return np.stack([u + (self.f1 - p[..., 1]) * self.k, v + (p[..., 0] - self.s0) * self.k], -1)
+
+    def scallops(self):
+        """Rounded ends of the great coverts between the columns: two shoulders and a tip."""
+        a, b = self.V[:-1], self.V[1:]
+        w = np.linalg.norm(b - a, axis=1)
+        e = unit(self.d[:-1] + self.d[1:]) * (self.scallop * np.clip(w / .10, .45, 1.25))[:, None]
+        tip = .5 * (a + b) + e
+        return a * .76 + b * .24 + e * .60, tip, a * .24 + b * .76 + e * .60
+
+    def arm_part(self, rig, chest='Chest'):
+        """Smooth body of the wing: bones, front edge and coverts as a shell with a scalloped rear edge, open for the feathers."""
+        A, L, V, g = self.A, self.L, self.V, self.gap
+        up, dn, s = self.col[:, 5], self.col[:, 6], self.col[:, 0]
+        k = np.array([(q['s'], self.below(q)) for q in self.fl])
+        k = k[np.argsort(k[:, 0])]
+        gl = g + np.interp(s, k[:, 0], k[:, 1])                      # room for the feathers that lie lower
+        dn = np.maximum(dn, gl + .002 * (gl > g + 1e-6))
+        n = len(A)
+        lerp = lambda a, b, k: a + (b - a) * k
+        nose = np.minimum(.30 * (up + dn) * .5, .011)
+        rows = [(L, nose, 0, 0), (lerp(L, A, .34), lerp(nose, up, .80), 0, 0), (A, up, 0, 0), (lerp(A, V, .46), lerp(up, g, .66), 0, .42), (V, 0 * up + g, 0, .92),
+                (L, -nose * .8, 1, 0), (A, -dn, 1, 0), (lerp(A, V, .46), -lerp(dn, gl, .66), 1, .42), (V, -gl, 1, .92)]
+        P, H, SD, K, S = [], [], [], [], []
+        for p, h, sd, k in rows:
+            P.append(p); H.append(h); SD.append(np.full(n, sd)); K.append(np.full(n, float(k))); S.append(s)
+        sm = .5 * (s[1:] + s[:-1])
+        ds = np.diff(s)
+        for sd, sg, e in ((0, 1, 0 * gl + g), (1, -1, gl)):
+            for p, h, x in zip(self.scallops(), (1, .90, 1), (.24, .5, .76)):
+                P.append(p); H.append(sg * h * (e[:-1] * (1 - x) + e[1:] * x)); SD.append(np.full(n - 1, sd)); K.append(np.ones(n - 1)); S.append(sm + ds * (x - .5) * 1.15)
+        P2, H, SD, K, S = np.vstack(P), np.concatenate(H), np.concatenate(SD), np.concatenate(K), np.concatenate(S)
+        F, want, uvside = [], [], []
+        r = lambda row, j: row * n + j
+        back = lambda j: unit(np.append(V[j] - A[j], 0)) if np.linalg.norm(V[j] - A[j]) > 0 else np.array([0, -1.0, 0])
+
+        def quad(a, b, c, d, w, side):
+            F.extend([[a, b, c], [a, c, d]])
+            want.extend([w, w])
+            uvside.extend([side, side])
+        for j in range(n - 1):
+            for a, b in ((0, 1), (1, 2), (2, 3), (3, 4)):
+                quad(r(a, j), r(a, j + 1), r(b, j + 1), r(b, j), (0, 0, 1), 0)
+            for a, b in ((5, 6), (6, 7), (7, 8)):
+                quad(r(a, j), r(a, j + 1), r(b, j + 1), r(b, j), (0, 0, -1), 1)
+            quad(r(0, j), r(0, j + 1), r(5, j + 1), r(5, j), -back(j), 2)
+            for sd, row, o in ((0, 4, 9 * n), (1, 8, 9 * n + 3 * (n - 1))):
+                a, m, b = o + j, o + (n - 1) + j, o + 2 * (n - 1) + j
+                w = (0, 0, 1 - 2 * sd)
+                for t in ([r(row, j), a, b], [r(row, j), b, r(row, j + 1)], [a, m, b]):
+                    F.append(t); want.append(w); uvside.append(sd)
+        for j, w in ((0, (-1, 0, 0)), (n - 1, (self.d[-1][1] * -1, self.d[-1][0], 0))):   # both ends; the outer one lies along the first feather
+            quad(r(0, j), r(1, j), r(6, j), r(5, j), w, 0)
+            quad(r(1, j), r(2, j), r(2, j), r(6, j), w, 0)
+            quad(r(2, j), r(3, j), r(7, j), r(6, j), w, 0)
+            quad(r(3, j), r(4, j), r(8, j), r(7, j), w, 0)
+        F, want, uvside = np.array(F), np.array(want, float), np.array(uvside)
+        ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])
+        F, want, uvside = F[ok], want[ok], uvside[ok]
+        X = np.column_stack([P2, H])
+        fn = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+        flip = (fn * want).sum(1) < 0
+        F[flip] = F[flip][:, ::-1]
+        Q = self.at(P2[:, 0], P2[:, 1], H)
+        uv = np.stack([self.flat_uv(P2[F], 0), self.flat_uv(P2[F], 1)])[np.minimum(uvside, 1) * (uvside == 1), np.arange(len(F))]
+        # the rounded front takes a narrow strip in front of the upper side
+        front = uvside == 2
+        off = np.where(H[F] > 0, .001, .009)
+        uv[front] = self.flat_uv(P2[F] + np.stack([0 * off, off], -1), 0)[front]
+        # weights: every column follows the arm at its place, the rear half follows the feathers under it
+        arm = rig.along(self.at(S, self.axis(np.maximum(S, 0))), ['WingShoulder_R', 'WingElbow_R', 'WingWrist_R'], .26)
+        k = smoothstep(.10, -.05, S)[:, None]
+        arm = arm * (1 - k)
+        arm[:, rig.jidx[chest]] += k[:, 0]
+        f0 = self.fan[0][2]
+        q = (K * smoothstep(f0 - .15, f0 + .03, S))[:, None]
+        W = arm * (1 - q) + self.fan_weights(rig, S) * q
+        return corner_part('wings', Q, F, uv, W, 78, 'arm')
+
+    # ------------------------------------------------------------ joint with the body
+    def cuff(self, rig, skin, n=7, turn=(-30, 205), s=(-.050, .118), spread=(.040, .0075), seed=5):
+        """Shoulder feathers: they grow on the body around the wing root and lie over the arm, so that no joint shows.
+
+        turn: from the upper side (0) over the front edge (90) to the underside (180); s: roots and points along the wing.
+        They are part of the wing and painted with it, in the empty corner of its flat map (`cuff_place`).
+        """
+        from .plumes import fringe
+        c = self.col
+        at_ = lambda x, k: np.interp(x, c[:, 0], k)
+
+        def ring(t, x, grow):
+            a = np.radians(turn[0] + (turn[1] - turn[0]) * np.asarray(t, float))
+            up, dn = at_(x, c[:, 5]) + grow, at_(x, c[:, 6]) + grow
+            fr, re = at_(x, c[:, 2]) - self.axis(x) + grow, .6 * at_(x, c[:, 4]) + grow
+            h, f = np.cos(a), np.sin(a)
+            return self.at(np.full(len(a), x), self.axis(x) + np.where(f > 0, fr, re) * f, np.where(h > 0, up, dn) * h), h[:, None] * self.ez + f[:, None] * self.ey
+        x = np.linspace(0, 1, 41)
+        _, P, N, _, _ = skin.closest(ring(x, s[0], spread[0])[0])
+        P = P - N * .003
+        root = lambda t: np.stack([np.interp(t, x, P[:, k]) for k in range(3)], 1)
+        p, t, k, foot = fringe(root, lambda t: ring(t, s[1], spread[1])[0], lambda t: ring(t, .03, 0)[1], n, lambda t: .005 + 0 * t, seed=seed, mat='wings', tag='cuff')
+        self.cuffs = dict(n=n, seed=seed)
+        p.uv = self.flat_uv(self.cuff_place(t, k), 0)
+        w = smoothstep(.05, .80, k)[:, None]
+        p.W = skin.weights(foot) * (1 - w)
+        p.W[:, rig.jidx['WingShoulder_R']] += w[:, 0]
+        return p
+
+    def cuff_place(self, t, k):
+        """Place of the shoulder feathers in the flat map (metres): behind the arm, close to the body, where the wing has no feathers."""
+        S = self.scallops()
+        x0 = self.s0 + .010
+        x1 = x0 + .300
+        near = np.vstack([self.V, *S])
+        f0 = near[(near[:, 0] < x1 + .02), 1].min() - .012
+        f0 = max(f0, self.f1 - .335 / self.k + .180)
+        return np.stack([x0 + (x1 - x0) * np.asarray(t, float), f0 - .160 * np.asarray(k, float)], -1)
+
+    def paint_cuff(self, m, look):
+        """Two rows of feathers; the points of the last one lie on the points of the sheet."""
+        n, seed = self.cuffs['n'], self.cuffs['seed']
+        r = lambda i, q: hash01(int(i), seed, q) - .5
+        a, b = self.cuff_place(0, -.05), self.cuff_place(1, 1.12)
+        x0, x1 = (int((self.top[0] + (self.f1 - f) * self.k) * self.res) for f in (a[1], b[1]))
+        y0, y1 = (int((self.top[1] + (s - self.s0) * self.k) * self.res) for s in (a[0], b[0]))
+        m.S.C[y0:y1, x0:x1, :3], m.S.T[y0:y1, x0:x1] = look['ground'], look.get('ground_tone', .6)
+        keep, m.lim = m.lim, [x0, y0, x1, y1]
+        e, w = np.array([0, -1.0]), np.linalg.norm(self.cuff_place(1, 0) - a) / n
+        for row, (end, ln) in reversed(list(enumerate(((.40, .62), (.72, .66), (1.0, .72))))):
+            last = row == 2
+            for j in range(-1, n + 1):
+                c = (j + .5 + (.5 if row == 1 else 0) + r(j if last else j + 50 * (row + 1), 3) * .20) / n
+                k = end + r(j if last else j + 50 * (row + 1), 4) * (.16 if last else .08)
+                tip = self.cuff_place(c, k)
+                m.feather(tip - e * ln * .160, e, ln * .160, w * 1.12, ROUND, look['base'], look['tip'], seed=9000 + 40 * row + j, **look.get('style', {}))
+        m.lim = keep
+
+    def below(self, q):
+        """How far a feather lies below the plane at its root: the outer primaries lie under the inner ones."""
+        if q['kind'] != 'primary':
+            return 0.0
+        n = sum(k['kind'] == 'primary' for k in self.fl)
+        return self.stack * (1 - q['i'] / max(n - 1, 1))
+
+    def leaf(self, rig, q, image, h0=0.0, up=0.0, bend=0.0, lead=.40):
+        """One flight feather: two thin sheets, each with its own painting, that meet at the root and at the point."""
+        o = np.asarray(PRIMARY if q['kind'] == 'primary' else SECONDARY, float)
+        t, hw = o[:, 0], o[:, 1] * q['w']
+        dt = np.diff(t, prepend=0) * q['l']
+        th = np.radians(q['a'] + bend * t)
+        tm = np.radians(q['a'] + bend * (t - np.diff(t, prepend=0) * .5))
+        cs = q['s'] + np.cumsum(dt * np.cos(tm))
+        cf = self.axis(q['s']) - .012 - np.cumsum(dt * np.sin(tm))
+        h = h0 + up * t * t
+        ro = np.sin(np.radians(self.roll[0] + (self.roll[1] - self.roll[0]) * np.clip(t * 1.6, 0, 1)))
+        n = len(t) - 1
+        P, uv, T, side, xs = [], [], [], [], []
+        for sd, sg in ((0, 1), (1, -1)):
+            u0, v0, u1, v1 = image[sd]
+            for k in range(n):
+                for x in (-(1 - lead) * hw[k], lead * hw[k]):
+                    e = 0 if k == 0 else sg * self.thick * .5
+                    P.append([cs[k] + np.sin(th[k]) * x, cf[k] + np.cos(th[k]) * x, h[k] + ro[k] * x + e])
+                    uv.append([u0 + (u1 - u0) * (x / q['w'] + (1 - lead)), v0 + (v1 - v0) * t[k]])
+                    T.append(t[k]); side.append(sg); xs.append(np.sign(x))
+            P.append([cs[-1], cf[-1], h[-1]])
+            uv.append([u0 + (u1 - u0) * (1 - lead), v1])
+            T.append(1.0); side.append(sg); xs.append(0)
         F = []
-        for k in range(len(t) - 2):
-            i = 3 * k
-            F += [[i, i + 3, i + 4], [i, i + 4, i + 1], [i + 1, i + 4, i + 5], [i + 1, i + 5, i + 2]]
-        i, e = 3 * (len(t) - 2), len(V) - 1
-        F += [[i, e, i + 1], [i + 1, e, i + 2]]
-        V, F, T = np.array(V), np.array(F), np.array(T)
-        fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-        if (fn @ self.ez).sum() < 0:
-            F = F[:, ::-1]
-        # calm shading: mostly the plane of the wing, a little of the feather itself
-        up_ = self.ez
-        N = np.tile(up_, (len(V), 1))
-        for k in range(len(V) - 1):
-            x = (-1, 0, 1)[k % 3]
-            j = k // 3
-            side = np.sin(th[j]) * self.ex + np.cos(th[j]) * self.ey
-            N[k] = unit(up_ + side * (x * .16 + np.sin(rl) * .8))
-        W = self.fan_weights(rig, np.full(len(V), s), None if stiff else T)
-        p = Part('wings', V, F, N, np.array(uv), W, tag=tag)
-        return p
+        for sd in (0, 1):
+            b = sd * (2 * n + 1)
+            for k in range(n - 1):
+                i = b + 2 * k
+                F += [[i, i + 1, i + 3], [i, i + 3, i + 2]]
+            F += [[b + 2 * n - 2, b + 2 * n - 1, b + 2 * n]]
+        P, F, T, side, xs = np.array(P), np.array(F), np.array(T), np.array(side), np.array(xs)
+        fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        flip = fn[:, 2] * side[F[:, 0]] < 0
+        F[flip] = F[flip][:, ::-1]
+        # calm shading: the plane of the wing, a little rounded across the feather
+        a = np.interp(T, t, th)
+        across = np.sin(a)[:, None] * self.ex + np.cos(a)[:, None] * self.ey
+        N = unit(self.ez * side[:, None] + across * (xs * .20 - side * np.interp(T, t, ro) * .8)[:, None])
+        W = self.fan_weights(rig, np.full(len(P), q['s']), T)
+        return Part('wings', self.at(P[:, 0], P[:, 1], P[:, 2]), F, N, np.array(uv), W, tag=q['kind'])
 
-    def arm_part(self, rig, box, segs=10, chest='Chest'):
-        """Closed arm with a round leading edge that runs out thin towards the feathers."""
-        A = self.arm
-        rows = []
-        for s, fr, re, b, c in A:
-            rows.append([*self.at(s, .5 * (fr + re)), .5 * (fr - re), b, c])
-        e = A[-1]
-        rows.append([*self.at(e[0] + .05, .5 * (e[1] + e[2]) - .02), 0, 0, 0])
-        a = 2 * np.pi * np.arange(segs) / segs
-        c, z = np.cos(a), np.sin(a)
-        sec = np.stack([c, z * np.interp(c, [-1, -.5, .4, 1], [.35, .62, 1.0, .9])], 1)
-        p = tube('wings', np.array(rows), section=sec, side=(0, 1, 0), crease=80, tag='arm')
-        # place around the arm (0 front .. 1 rear, + on top) and along it
-        q = p.V - self.o
-        s, f, h = q @ self.ex, q @ self.ey, q @ self.ez
-        x = np.clip((self.front(s) - f) / np.maximum(self.front(s) - self.rear(s), .03), 0, 1)
-        top = (p.N @ self.ez) >= -.05
-        u0, v0, u1, v1 = box
-        # leading edge in the middle of the patch, top to the right, underside to the left
-        p.uv = np.stack([u0 + (u1 - u0) * (.5 + .5 * np.where(top, x, -x)), v0 + (v1 - v0) * np.clip((s - A[0, 0]) / (e[0] + .05 - A[0, 0]), 0, 1)], 1)
-        W = rig.along(p.V, ['WingShoulder_R', 'WingElbow_R', 'WingWrist_R'], .30)
-        k = smoothstep(.10, -.05, s)
-        W *= (1 - k)[:, None]
-        W[:, rig.jidx[chest]] += k
-        # the rear edge follows the feathers that grow out of it
-        r = smoothstep(.55, 1.0, x) * smoothstep(self.fan[0][2] - .05, self.fan[0][2] + .10, s) * .5
-        p.W = W * (1 - r)[:, None] + self.fan_weights(rig, s) * r[:, None]
-        return p
-
-    def build(self, rig, atlas):
+    def build(self, rig):
         """All parts of the +X wing."""
-        out = [self.arm_part(rig, atlas['arm'])]
-        for q in self.flight():
+        out = [self.arm_part(rig)]
+        np_ = sum(q['kind'] == 'primary' for q in self.fl)
+        for q in self.fl:
             pr = q['kind'] == 'primary'
-            n = len(self.pr) if pr else len(self.se)
-            box = atlas[q['kind']][(q['i'] * 2 + (0 if pr else 1)) % len(atlas[q['kind']])]
-            x = q['i'] / max(n - 1, 1)
-            out.append(self.feather(rig, q['s'], q['a'], q['l'], q['w'], PRIMARY if pr else SECONDARY, box=box, bend=(9 - 5 * x) if pr else 4, h0=.010 - .0034 * min(q['i'], 4) - .0018 * max(q['i'] - 4, 0) if pr else -.013,
-                                    up=self.lift * (1 - x) if pr else -.012, lead=.36 + .08 * x if pr else .45, tag=q['kind']))
-        for c in self.cov:
-            for i, s in enumerate(np.linspace(c['s1'], c['s0'], c['n'])):
-                a, l = self.direction(s)
-                boxes = atlas[c['paint']]
-                dh = c.get('step', 0) * i + (c.get('first', 0) if i == 0 else 0)   # keeps the layers apart
-                if c.get('still'):
-                    a, l = 88.0, .56
-                ln = c['l'] * l * (1 + .10 * (hash01(i, len(out)) - .5))
-                out.append(self.feather(rig, s, a, ln, c['w'], COVERT, h0=c['h0'] + dh, h1=c['h1'] + dh, f=self.rear(s) + c['f'], bend=4, box=boxes[(i * 2 + 1) % len(boxes)], stiff=True, tag=c['paint']))
-                if c.get('still'):  # close to the body: moves with the upper arm
-                    q = out[-1]
-                    q.W = rig.along(q.V, ['WingShoulder_R', 'WingElbow_R'], .30)
-                    k = smoothstep(.10, -.05, (q.V - self.o) @ self.ex)[:, None]
-                    q.W *= 1 - k
-                    q.W[:, rig.jidx['Chest']] += k[:, 0]
+            i = q['i']
+            img = [self.box[q['kind'], sd][(i * 2 + (q['kind'] == 'tertial')) % len(self.box[q['kind'], sd])] for sd in (0, 1)]
+            x = i / max(np_ - 1, 1)
+            out.append(self.leaf(rig, q, img, h0=-self.below(q), up=self.lift * min(1 - x, .75) if pr else -.010,
+                                 bend=(10 - 6 * x) if pr else 4, lead=.36 + .06 * x if pr else .44))
         return out
 
+    # ------------------------------------------------------------ painting
+    def rows(self, dense=8):
+        """Smooth columns between front edge, arm and rear edge, for placing painted feathers."""
+        from .shapes import spline
+        n = len(self.A)
+        q = np.linspace(0, n - 1, (n - 1) * dense + 1)
+        f = lambda X: np.stack([np.interp(q, np.arange(n), X[:, k]) for k in range(2)], 1)
+        s = lambda X: spline(X, dense) if len(X) > 2 else f(X)
+        L, A, V = s(self.L), s(self.A), s(self.V)
+        return L, A, V
 
-# ---------------------------------------------------------------- texture
-def grid_boxes(x0, y0, w, h, n, gap=.006):
-    """n patches side by side."""
-    k = (w + gap) / n
-    return [(x0 + i * k, y0, x0 + i * k + k - gap, y0 + h) for i in range(n)]
+    def paint(self, look):
+        """Colour weights (R, G, B of the three wing colours, A light through the feather) and a tone map."""
+        r = self.res
+        C = Sheet(r)
+        L, A, V = self.rows()
+        for side, key in ((0, 'top'), (1, 'low')):
+            sp = look[key]
+            u, v = (self.top, self.low)[side]
+            m = C.field(u, v, self.k, self.s0, self.f1, (u - .003, 0, (self.low[0] - .003, self.low[0] + self.low[0] - self.top[0])[side], 1))
+            m.fill(sp['ground'], sp.get('ground_tone', .60))
+            # great coverts end exactly at the scallops
+            a, tip, b = self.scallops()
+            g = sp['great']
+            for j in reversed(range(len(tip))):              # inner feathers lie over the outer ones
+                w = np.linalg.norm(self.V[j + 1] - self.V[j])
+                e = unit(self.d[j] + self.d[j + 1])
+                ln = min(np.linalg.norm(tip[j] - .5 * (self.A[j] + self.A[j + 1])) * .92, .34)
+                x = np.linalg.norm(tip[j] - .5 * (self.V[j] + self.V[j + 1])) / ln
+                o = [(0, .72), (.5 * (1 - x), .95), (1 - x, 1.0), (1 - .72 * x, .82), (1 - .40 * x, .53), (1 - .13 * x, .24), (1, 0)]
+                m.feather(tip[j] - e * ln, e, ln, w * 1.02, o, g['base'], g['tip'], seed=100 * side + j, **g.get('style', {}))
+            for i, row in enumerate(sp['rows']):
+                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * i)
+            if side == 0 and hasattr(self, 'cuffs'):
+                self.paint_cuff(m, look['cuff'])
+        for kind, o in (('primary', PRIMARY), ('secondary', SECONDARY)):
+            w = np.mean([q['w'] for q in self.fl if q['kind'] == kind])
+            l = np.mean([q['l'] for q in self.fl if q['kind'] == kind])
+            for side in (0, 1):
+                for i, b in enumerate(self.box[kind, side]):
+                    C.image(b, w, l, o, .39 if kind == 'primary' else .44, look['flight', kind, side], seed=i + 10 * side + (50 if kind == 'secondary' else 0))
+        return C.maps()
+
+    def paint_row(self, m, L, A, V, row, seed):
+        """One row of coverts. at = place of the points between front edge (0) and rear edge (1)."""
+        at, wide = row['at'], row['width']
+        d1, d2 = np.linalg.norm(A - L, axis=1), np.linalg.norm(V - A, axis=1)
+        c = at * (d1 + d2)
+        k1, k2 = np.clip(c / d1, 0, 1)[:, None], np.clip((c - d1) / np.maximum(d2, 1e-6), 0, 1)[:, None]
+        P = L + (A - L) * k1 + (V - A) * k2
+        full = np.max(d1 + d2)
+        size = np.clip((d1 + d2) / full, .42, 1.0) ** .8
+        # places along the row, closer where the feathers are smaller
+        step = np.linalg.norm(np.diff(P, axis=0), axis=1)
+        dens = np.concatenate([[0], np.cumsum(step / (wide * .72 * .5 * (size[1:] + size[:-1])))])
+        n = int(np.floor(dens[-1]))
+        stray = row.get('stray', .1)                          # how far a feather may leave its place in the row
+        seat = (np.arange(n + 1) + row.get('phase', .5) + (hash01(np.arange(n + 1), seed, 8) - .5) * 1.2 * stray) * dens[-1] / (n + .5)
+        idx = np.interp(seat, dens, np.arange(len(P)))
+        g = lambda X: np.stack([np.interp(idx, np.arange(len(P)), X[:, k]) for k in range(X.shape[1])], 1)
+        e = g(unit(V - A))
+        ang = np.degrees(np.arctan2(-e[:, 1], e[:, 0])) - row.get('lean', 0)
+        Q, z = g(P), g(size[:, None])[:, 0]
+        for i in reversed(range(len(Q))):
+            r1, r2, r3 = hash01(i, seed, 1), hash01(i, seed, 2), hash01(i, seed, 3)
+            a = ang[i] + (r1 - .5) * row.get('turn', 12)
+            ln = row['length'] * z[i] * (1 + (r2 - .5) * (.15 + stray))
+            w = wide * z[i] * (1 + (r3 - .5) * (.08 + .6 * stray))
+            e2 = self.dir2(a)
+            tip = Q[i] + e2 * (hash01(i, seed, 4) - .5) * 1.1 * stray * ln
+            st = dict(row.get('style', {}))
+            if hash01(i, seed, 6) < row.get('hint', .3):          # some feathers are only hinted at
+                st.update(fade=.65, dark=st.get('dark', .45) * .45)
+            m.feather(tip - e2 * ln, e2, ln, w, ROUND, row['base'], row['tip'], seed=seed * 7 + i, **st)
 
 
-def draw(img, box, fn, bleed=3):
-    """Fill a patch with fn(x -1..1, t 0..1) -> RGBA."""
-    r = img.shape[0]
-    x0, y0, x1, y1 = box
-    c0, c1, r0, r1 = int(x0 * r) - bleed, int(np.ceil(x1 * r)) + bleed, int(y0 * r) - bleed, int(np.ceil(y1 * r)) + bleed
-    c0, r0, c1, r1 = max(c0, r // 2), max(r0, 0), min(c1, r), min(r1, r)
-    Y, X = np.mgrid[r0:r1, c0:c1] + .5
-    x = np.clip((X / r - x0) / (x1 - x0), 0, 1) * 2 - 1
-    t = np.clip((Y / r - y0) / (y1 - y0), 0, 1)
-    img[r0:r1, c0:c1] = fn(x, t)
+def corner_part(mat, V, F, uv, W, crease, tag):
+    """Part from a welded mesh with texture places per corner; vertices are doubled only where light or texture break."""
+    V2, F2, N2, src = split_by_crease(V, F, crease)
+    key = np.column_stack([F2.ravel(), np.round(uv.reshape(-1, 2) * 1e5)]).astype(np.int64)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    v = F2.ravel()[first]
+    return Part(mat, V2[v], inv.ravel().reshape(-1, 3), N2[v], uv.reshape(-1, 2)[first], W[src[v]], crease=crease, tag=tag)
 
 
-def feather_paint(outline, lead, base, tip, dark=1.0, tip_at=(.45, .8), seed=0, size=(.1, .6), splits=2, edge=.004, light=.25, glow=.35):
-    """Colours of one feather: base and tip are (R, G, B) weights of the three wing colours.
+# ---------------------------------------------------------------- painting
+INK = np.array([.36, .27, .25])          # tone of a drawn line on a feather
+SHADE = np.array([.66, .56, .56])        # tone of a cast shadow
 
-    size = (width, length) in metres, so that lines keep their thickness.
-    """
-    o = np.asarray(outline, float)
 
-    def fn(x, t):
-        a = (x + 1) * .5 - (1 - lead)      # -(1-lead) .. lead, 0 = shaft
+class Sheet:
+    """Painted wing: weights of the three colours, light through the feather, and a tone that multiplies the colour."""
+    def __init__(self, res):
+        self.res = res
+        self.C = np.zeros((res, res, 4), np.float32)
+        self.T = np.ones((res, res, 3), np.float32)
+        self.C[..., 0] = 1
+
+    def field(self, u, v, k, s0, f1, box):
+        return Field(self, u, v, k, s0, f1, box)
+
+    def image(self, box, w, l, outline, lead, look, seed):
+        """One flight feather, seen from above or below, root at the top of the image."""
+        r = self.res
+        x0, y0, x1, y1 = box
+        c0, c1, r0, r1 = max(int(x0 * r) - 3, 0), min(int(np.ceil(x1 * r)) + 3, r), max(int(y0 * r) - 3, 0), min(int(np.ceil(y1 * r)) + 3, r)
+        Y, X = np.mgrid[r0:r1, c0:c1] + .5
+        t = (Y / r - y0) / (y1 - y0)
+        a = (X / r - x0) / (x1 - x0) - (1 - lead)        # -(1-lead) .. lead, 0 = shaft
+        o = np.asarray(outline, float)
         hw = np.interp(t, o[:, 0], o[:, 1])
-        lim = np.where(a >= 0, lead, 1 - lead) * hw
-        d = (lim - np.abs(a)) * size[0]    # metres to the rim
-        d = np.minimum(d, (1 - t) * size[1] * .5)
-        k = smoothstep(*tip_at, t + .05 * np.abs(a) / np.maximum(lim, .05))[..., None]
-        c = np.asarray(base, float) * (1 - k) + np.asarray(tip, float) * k
-        # fine barbs that run from the shaft to the rim
-        b = np.sin((t * size[1] - np.abs(a) * size[0] * .9) * 2 * np.pi / .017 + seed)
-        c = c * (1 + .035 * b)[..., None]
-        ink = np.zeros_like(t)
-        ink = np.maximum(ink, smoothstep(edge, edge * .3, d) * dark)
-        rng = np.random.default_rng(seed + 7)
-        for _ in range(splits):            # small gaps where the vane has come apart
-            t0, sg, ln = rng.uniform(.35, .9), rng.choice([-1, 1]), rng.uniform(.5, .9)
-            v = (t - t0) * size[1] - np.abs(a) * size[0] * .9 + .0
-            q = np.abs(a) / np.maximum(lim, .02)
-            ink = np.maximum(ink, smoothstep(.0045, .001, np.abs(v)) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * .8)
-        shaft = smoothstep(.0035, .0012, np.abs(a) * size[0]) * smoothstep(1, .85, t)
-        lit = shaft * light + .10 * smoothstep(.02, .006, np.abs(np.abs(a) * size[0] - .008))
-        out = np.zeros(t.shape + (4,))
-        out[..., :3] = c
-        out[..., 1] += lit
-        out[..., :3] /= np.maximum(out[..., :3].sum(-1, keepdims=True), 1e-6)
+        lim = np.maximum(np.where(a >= 0, lead, 1 - lead) * hw, 1e-3)
+        q = np.abs(a) / lim
+        d = np.minimum((lim - np.abs(a)) * w, (1 - t) * l * .45)       # metres to the rim
+        rng = np.random.default_rng(seed + 5)
+        # colour along the feather, a little ragged across
+        keys = np.asarray(look['colours'], float)
+        tt = t + .035 * q * q + .012 * np.sin(q * 9 + seed)
+        col = np.stack([np.interp(tt, keys[:, 0], keys[:, j]) for j in (1, 2, 3)], -1)
+        body = look.get('tone', .86)
+        T = np.full(t.shape, body)
+        T *= 1 - .10 * smoothstep(0, .8, q) * (a < 0)                   # the covered half is darker
+        T *= 1 - look.get('root', .36) * smoothstep(look.get('covered', .46), .10, t)
+        # barbs run from the shaft to the rim
+        g = t * l - np.abs(a) * w * 1.15
+        T *= 1 + .011 * np.sin(g * 2 * np.pi / .0125 + 2.2 * np.sin(g * 41 + seed)) + .012 * np.sin(g * 2 * np.pi / .031 + seed)
+        # light along the free edge and beside the shaft
+        T += .11 * smoothstep(.020, .005, d) * smoothstep(.15, .5, t) * (.55 + .45 * (a > 0))
+        T += .09 * smoothstep(.012, .004, np.abs(a * w - .007)) * smoothstep(1, .7, t)
+        T = np.clip(T, 0, 1)[..., None] * np.ones(3)
+        ink = smoothstep(.0030, .0012, d)
+        ink = np.maximum(ink, .75 * smoothstep(.0022, .0009, np.abs(a) * w) * smoothstep(1.0, .80, t))
+        for _ in range(look.get('splits', 3)):                          # small gaps where the vane has come apart
+            t0, sg, ln = rng.uniform(.45, .93), rng.choice([-1, 1]), rng.uniform(.35, .75)
+            cut = (g - (t0 * l - w * .5))
+            ink = np.maximum(ink, .9 * smoothstep(.0030, .0008, np.abs(cut)) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q))
+        self.put(slice(r0, r1), slice(c0, c1), np.ones(t.shape, bool), col, T, ink, look.get('glow', .35) * smoothstep(0, .02, d), look.get('ink', INK))
+
+    def put(self, ys, xs, on, col, T, ink, glow, inkc=INK):
         ink = np.clip(ink, 0, 1)[..., None]
-        out[..., :3] = out[..., :3] * (1 - ink) + np.array([0, 0, 1.0]) * ink
-        out[..., 3] = glow * smoothstep(0, .02, d)
-        return out
-    return fn
+        T = T * (1 - ink) + np.asarray(inkc) * ink
+        self.C[ys, xs, :3] = np.where(on[..., None], col, self.C[ys, xs, :3])
+        self.C[ys, xs, 3] = np.where(on, glow, self.C[ys, xs, 3])
+        self.T[ys, xs] = np.where(on[..., None], T, self.T[ys, xs])
+
+    def maps(self):
+        """Weights at half the size, tone at full size."""
+        r = self.res
+        C = self.C.reshape(r // 2, 2, r // 2, 2, 4).mean((1, 3))
+        C[..., :3] /= np.maximum(C[..., :3].sum(-1, keepdims=True), 1e-6)
+        b = lambda A: np.round(np.clip(A, 0, 1) * 255).astype(np.uint8)
+        return b(C), np.dstack([b(self.T), np.full((r, r, 1), 255, np.uint8)])
 
 
-def arm_paint(rows_top, rows_low, length, chord, n_top=5, n_low=5, dark=.75, edge=.12):
-    """Small coverts on the arm. x < 0 is the underside, 0 the leading edge, x > 0 the top."""
-    def fn(x, t):
-        q = np.abs(x)
-        out = np.zeros(x.shape + (4,))
-        for top in (True, False):
-            m = (x >= 0) == top
-            rows, n = (rows_top, n_top) if top else (rows_low, n_low)
-            R, C, T, U, E, S = shingles((q * n).ravel(), (t * length / (chord / n) * .92).ravel(), 1.9, .35, 1.14, .35, 1.7, .62)
-            R, C, T, U, E, S = [k.reshape(x.shape) for k in (R, C, T, U, E, S)]
-            cell = chord / n
-            col = np.asarray(rows, float)[np.clip(R + 1, 0, len(rows) - 1).astype(int)]
-            col = col * (1 + .10 * (hash01(R, C, 3) - .5))[..., None]
-            col[..., 1] += .16 * smoothstep(.35, .85, T) * smoothstep(.7, .2, np.abs(U))
-            col /= col.sum(-1, keepdims=True)
-            ink = np.maximum(smoothstep(.0045, .0015, E * cell) * dark, smoothstep(.012, 0, S * cell) * .30)
-            if edge > 0:                   # small scales along the leading edge, also where the folded wing stretches it
-                k = np.mod(t * length / .026 + (q / edge) ** 2 * .55, 1)
-                small = q < edge
-                line = np.maximum(smoothstep(.10, .03, np.minimum(k, 1 - k)), smoothstep(.12, .04, np.abs(q / edge - 1)) * .7) * dark * .8
-                ink = np.where(small, line, ink)
-                col = np.where(small[..., None], np.asarray(rows, float)[0] * (1 - .16 * smoothstep(.9, .3, k))[..., None], col)
-            ink = ink[..., None]
-            col = col * (1 - ink) + np.array([0, 0, 1.0]) * ink
-            out[m, :3] = col[m]
-        return out
-    return fn
+class Field:
+    """Flat part of the sheet where feathers are placed in metres (s, f)."""
+    def __init__(self, sheet, u, v, k, s0, f1, box):
+        self.S, self.u, self.v, self.k, self.s0, self.f1 = sheet, u, v, k, s0, f1
+        r = sheet.res
+        self.lim = [int(np.clip(b, 0, 1) * r) for b in box]          # x0, y0, x1, y1 in texels
+
+    def fill(self, weights, tone):
+        x0, y0, x1, y1 = self.lim
+        self.S.C[y0:y1, x0:x1, :3] = weights
+        self.S.T[y0:y1, x0:x1] = np.asarray(tone) * np.ones(3)
+
+    def feather(self, root, e, l, w, outline, base, tip, seed=0, line=.0021, ink=INK, shadow=.011, dark=.45, tone=.84, rim=.13, root_dark=.34, vary=.10, barbs=.028, shaft=.26,
+                splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05):
+        """Paint one feather over what is there: soft shadow around it, gradient, light rim, drawn line."""
+        r = self.S.res
+        root, e = np.asarray(root, float), np.asarray(e, float)
+        n = np.array([-e[1], e[0]])                       # towards the front edge
+        c = np.array([root + n * w, root - n * w, root + e * l + n * w, root + e * l - n * w])
+        c = np.vstack([c, c + e * shadow * 1.5])
+        x = (self.u + (self.f1 - c[:, 1]) * self.k) * r
+        y = (self.v + (c[:, 0] - self.s0) * self.k) * r
+        x0, x1 = max(int(x.min()) - 2, self.lim[0]), min(int(x.max()) + 3, self.lim[2])
+        y0, y1 = max(int(y.min()) - 2, self.lim[1]), min(int(y.max()) + 3, self.lim[3])
+        if x1 <= x0 or y1 <= y0:
+            return
+        Y, X = np.mgrid[y0:y1, x0:x1] + .5
+        s, f = (Y / r - self.v) / self.k + self.s0, self.f1 - (X / r - self.u) / self.k
+        ds, df = s - root[0], f - root[1]
+        t, a = (ds * e[0] + df * e[1]) / l, ds * n[0] + df * n[1]
+        rnd = [hash01(seed, 3, j) for j in range(8)]
+        a = a + (rnd[0] - .5) * .10 * w * np.clip(t, 0, 1.2) ** 2          # slightly bent
+        o = np.asarray(outline, float)
+        hw = np.interp(t, o[:, 0], o[:, 1]) * w * .5
+        # distance to the rim: sideways, shortened where the outline runs towards the point
+        slope = np.interp(t, .5 * (o[1:, 0] + o[:-1, 0]), np.diff(o[:, 1]) * w * .5 / np.maximum(np.diff(o[:, 0]) * l, 1e-6))
+        d = (hw - np.abs(a)) / np.sqrt(1 + slope ** 2)
+        inside = (t >= 0) & (t <= 1) & (d >= 0)
+        out = np.where(t > 1, np.hypot(np.maximum(np.abs(a) - 0, 0), (t - 1) * l), -d)
+        S = self.S
+        ys, xs = slice(y0, y1), slice(x0, x1)
+        # shadow on the feathers below
+        k = (smoothstep(shadow, 0, out) * smoothstep(.25, .6, t) * ~inside * dark)[..., None]
+        S.T[ys, xs] *= 1 - k * (1 - SHADE)
+        q = np.abs(a) / np.maximum(hw, 1e-4)
+        tt = smoothstep(blend[0], blend[1], t + .06 * q * q + .05 * (rnd[1] - .5))[..., None]
+        col = np.asarray(base, float) * (1 - tt) + np.asarray(tip, float) * tt
+        T = tone * (1 + vary * (rnd[2] - .5) * 2)
+        T = T * (1 - root_dark * smoothstep(.72, .22, t))
+        T = T + rim * smoothstep(.55, 1.0, t) + .5 * rim * smoothstep(.0085, .0032, d) * smoothstep(.4, .8, t)
+        T = T * (1 - .07 * smoothstep(.1, .9, q) * (a < 0))
+        g = t * l - np.abs(a) * .8
+        b_ = t * l - np.abs(a) * 1.3                     # fine, uneven barbs instead of a few regular ones, which look like the veins of a leaf
+        T = T * (1 + barbs * (.45 * np.sin(b_ * 1130 + 2.6 * np.sin(b_ * 71 + seed)) + .35 * np.sin(b_ * 613 + 3 * np.sin(b_ * 47 + 2 * seed)) + .30 * np.sin(np.abs(a) / w * 21 + 4 * t + seed)))
+        T = np.clip(T, 0, 1)[..., None] * (1 + warm * (rnd[3] - .5) * np.array([.3, -.5, -1.3]))      # a little warmer or cooler
+        i = smoothstep(line, line * .35, d) * (smoothstep(.10, .60, t) * (1 - fade))
+        i = np.maximum(i, shaft * smoothstep(line * .7, line * .2, np.abs(a)) * smoothstep(.25, .5, t) * smoothstep(.90, .62, t))
+        for j in range(splits):
+            t0, sg, ln = .55 + .4 * hash01(seed, j, 11), np.sign(hash01(seed, j, 12) - .5), .35 + .4 * hash01(seed, j, 13)
+            i = np.maximum(i, .85 * smoothstep(line, line * .3, np.abs(g - (t0 * l - w * .3))) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * (hash01(seed, j, 14) > .35))
+        S.put(ys, xs, inside, col, np.clip(T, 0, 1), i, np.full(t.shape, glow), ink)

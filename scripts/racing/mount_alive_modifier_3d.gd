@@ -408,7 +408,9 @@ func _clamp_wing_side_outward(skel: Skeleton3D, sh_idx: int, el_idx: int, wr_idx
 		if dy_up > 0.06:
 			var dx_out: float = maxf(0.0, (tip_o.x - sh_o.x) * side_sign)
 			var ang_from_vert: float = atan2(dx_out, dy_up)
-			var min_v_half_ang: float = deg_to_rad(lerpf(48.0, 72.0, bank_env))
+			# Wings raised at rest stand behind the rider (approved alicorn sheet 2) and may stay steep there.
+			var stands_behind: float = smoothstep(0.45, 0.70, (sh_o.z - tip_o.z) * _mount_forward_sign)
+			var min_v_half_ang: float = deg_to_rad(lerpf(lerpf(48.0, 14.0, stands_behind), 72.0, bank_env))
 			var need_roll: float = maxf(0.0, min_v_half_ang - ang_from_vert) * smoothstep(0.06, 0.20, dy_up)
 			var aft_yaw: float = side_sign * _mount_forward_sign * (need_roll * 0.16 + deg_to_rad(24.0) * bank_env)
 			var total_roll: float = side_sign * (need_roll + deg_to_rad(14.0) * bank_env)
