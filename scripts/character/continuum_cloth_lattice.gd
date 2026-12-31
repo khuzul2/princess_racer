@@ -2190,43 +2190,63 @@ func warm_start_mounted_drape(
 			p_prev[idx] = wp
 			p_vel[idx] = Vector3.ZERO
 
-	# Settle downward under gravity with CPU Planar-DAT (0 mid-frame Vulkan compute loop TDRs!), then upload once to GPU
+	# Settle downward under gravity with Planar-DAT. On the GPU where possible: the same 20 steps in GDScript
+	# froze the game for 1.4 s. The GPU skips cloth self-collision below 3 substeps and then drapes differently.
 	_last_n_cols = col_a.size()
 	var prev_dat: bool = use_planar_dat
 	var prev_iters: int = solver_iterations
-	var prev_gpu: bool = gpu_active
 	use_planar_dat = true
 	solver_iterations = maxi(5, prev_iters)
-	gpu_active = false
-	for _ws: int in range(20):
-		step_xpbd(
-			skel,
-			1.0 / 60.0,
-			Vector3.ZERO,
-			0.0,
-			mp,
-			col_a,
-			col_b,
-			col_r,
-			PackedFloat32Array(),
-			0.0,
-			1.0,
-			1,
-			1,
-			waist_y,
-			2,
-			skirt_barrier
-		)
-	for pi_z: int in range(n_pts):
-		p_vel[pi_z] = Vector3.ZERO
-		p_prev[pi_z] = p_pos[pi_z]
-	gpu_active = prev_gpu
-	use_planar_dat = prev_dat
-	solver_iterations = prev_iters
 	if gpu_active and gpu_solver != null and gpu_solver.is_ready:
 		_compute_lattice_frames(p_pos, lat_tu, lat_tv, lat_n)
 		gpu_solver.upload_live_state_from_cpu(n_pts, n_tris, is_cylindrical, _last_n_cols > 14, hips_xz, p_pos, p_vel, lat_n, max_outer_c0w, min_inner_c0w, tri_a, tri_b, tri_c)
 		gpu_solver.upload_frame_to_texture_only(nu, nv, solver_to_vertex, solver_to_vertex.basis, p_pos, lat_tu, lat_tv, lat_n)
+		for _ws: int in range(20):
+			step_xpbd(
+				skel,
+				1.0 / 60.0,
+				Vector3.ZERO,
+				0.0,
+				mp,
+				col_a,
+				col_b,
+				col_r,
+				PackedFloat32Array(),
+				0.0,
+				1.0,
+				1,
+				1,
+				waist_y,
+				3,
+				skirt_barrier
+			)
+			ContinuumClothGpuSolver.flush_pending_dispatches()
+		gpu_solver.zero_velocities_on_gpu()
+	else:
+		for _ws: int in range(20):
+			step_xpbd(
+				skel,
+				1.0 / 60.0,
+				Vector3.ZERO,
+				0.0,
+				mp,
+				col_a,
+				col_b,
+				col_r,
+				PackedFloat32Array(),
+				0.0,
+				1.0,
+				1,
+				1,
+				waist_y,
+				2,
+				skirt_barrier
+			)
+		for pi_z: int in range(n_pts):
+			p_vel[pi_z] = Vector3.ZERO
+			p_prev[pi_z] = p_pos[pi_z]
+	use_planar_dat = prev_dat
+	solver_iterations = prev_iters
 	mounted_warm_started = true
 
 
