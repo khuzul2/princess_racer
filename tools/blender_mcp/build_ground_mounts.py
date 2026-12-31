@@ -94,6 +94,7 @@ def dress(arm, mount_id, masks):
     for name, hair in parts.items():
         hair.to_object(name, hair_material, arm)
     tack, sockets = gk.build(t, shape, mount_id)
+    gk.hang_stirrups(arm, tack)
     tack.to_object("Mount_Tack", tack_material, arm)
     for name, q in sockets.items():
         gb.place_socket(name, q)

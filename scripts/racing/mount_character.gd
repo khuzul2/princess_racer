@@ -2460,6 +2460,11 @@ func _setup_alive_modifier() -> void:
 	_jump_bascule_modifier = MountJumpBasculeModifier3D.new()
 	_jump_bascule_modifier.name = "MountJumpBasculeModifier3D"
 	_skeleton.add_child(_jump_bascule_modifier)
+	if MountRestingStirrupsModifier3D.fits(_skeleton):
+		var stirrups: MountRestingStirrupsModifier3D = MountRestingStirrupsModifier3D.new()
+		stirrups.name = "MountRestingStirrupsModifier3D"
+		stirrups.is_ridden = is_rider_visible
+		_skeleton.add_child(stirrups)
 
 
 func _setup_spring_simulator() -> void:

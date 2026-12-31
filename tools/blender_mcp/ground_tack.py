@@ -139,6 +139,7 @@ class Tack:
         self.coat, self.k = coat, k
         self.co, self.w, self.faces, self.uv, self.crease = [], [], [], [], []
         self.now, self.part = "", []  # name of the part that is being made, and of every face
+        self.joints = {}  # head and tail of the right stirrup's bones
         self.paper = Paper()
 
     def tris(self):
@@ -404,7 +405,10 @@ class Tack:
             c.color = (*c.color[:3], 0.80)
         groups = {b.name: obj.vertex_groups.new(name=b.name) for b in arm.data.bones if b.name != "Root"}
         for v in used:
-            top = sorted(((n, x) for n, x in self.w[v].items() if x > 1e-3 and n in groups), key=lambda t: -t[1])[:4]
+            w = self.w[v]
+            if any(n not in groups for n in w):  # a rig without bones for the stirrups
+                w = {"Spine_02": 1.0}
+            top = sorted(((n, x) for n, x in w.items() if x > 1e-3), key=lambda t: -t[1])[:4]
             s = sum(x for _, x in top)
             for n, x in top:
                 groups[n].add([new[v]], x / s, "REPLACE")
@@ -904,7 +908,9 @@ class Harness:
         self.pair(make)
 
     def stirrups(self):
-        """Leathers over the flaps, then hanging free, and the irons. Returns the place of the right tread."""
+        """Leathers over the flaps, then hanging free, and the irons. Returns the place of the right tread.
+
+        They stand out as they do on a boot. While nobody rides, the game lets them hang by the bones of `hang_stirrups`."""
         k, s, t = self.k, self.saddle, self.t
         out, drop = self.style["stirrup"]
         seat = t.at(t.spec["saddle"][0], 357.0)
@@ -912,17 +918,15 @@ class Harness:
         a = math.radians(20.0)  # turned a little to the horse's side: it shows its shape from there and still takes a boot, 100 mm wide
         wide, ahead = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0])
         up = np.array([0.0, 0.0, 1.0])
-        iron = {"Spine_02": 1.0}
 
         def make():
             rows = self.tack.lay(s.path((517, "skirt"), (517, 410), (517, 442)), 4.0 * k, ts=(0.0, 0.33, 0.66, 1.0), over=s.flat)
             last, eye = rows[-1], tread + up * 0.146
             way = np.array([0.0, math.copysign(1.0, last["side"][1]), 0.0])
             for f in (0.34, 1.0):
-                skin = self.coat.weights(last["base"])
-                w = {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in sorted(set(skin) | set(iron))}
                 rows.append(dict(mid=last["mid"] + (eye - last["mid"]) * f, side=unit(last["side"] * (1 - f) + way * f), out=unit(last["out"] * (1 - f) + np.array([1.0, 0.0, 0.0]) * f),
-                                 half=4.0 * k * (1 - 0.12 * f), base=last["base"], w=w))
+                                 half=4.0 * k * (1 - 0.12 * f), base=last["base"], w={"Leather_R": 1.0}))
+            self.tack.joints = {"Leather": (last["mid"], eye), "Iron": (eye, tread)}
             self.tack.ribbon(rows, 0.0055, "leather", "leathers", slope=0.0035)
             loop = [(x, y) for x, y in IRON] + [(-x, y) for x, y in IRON[:0:-1]]
             n, points, away, size = len(loop), [], [], []
@@ -933,7 +937,7 @@ class Harness:
                 points.append(tread + wide * x + up * y)
                 away.append(wide * d[0] + up * d[1])
                 size.append((0.0072, 0.0105) if y < 0.01 else (0.0045, 0.0055))
-            self.tack.wire(points, away, [ahead] * n, size, iron, "stirrup")
+            self.tack.wire(points, away, [ahead] * n, size, {"Iron_R": 1.0}, "stirrup")
 
         self.pair(make)
         return tread
@@ -1072,6 +1076,21 @@ class Harness:
         far = max(float(np.linalg.norm(q - self.coat.near(q)[0])) for q in (p + np.array([lift + clear - y * back - z * down, y, z]) for y, z in d))
         print(f"[tack] bit ring {1000 * (lift + clear):.0f} mm out, slopes {back:.2f} {down:.2f}, at most {1000 * far:.0f} mm from the jaw")
         return unit((1.0, back, down)), lift + clear
+
+
+def hang_stirrups(arm, tack):
+    """Two bones for each stirrup, the leather's and the iron's."""
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    bones = arm.data.edit_bones
+    for s, x in (("R", 1), ("L", -1)):
+        parent = bones["Spine_02"]
+        for name, ends in tack.joints.items():
+            b = bones.get(f"{name}_{s}") or bones.new(f"{name}_{s}")
+            b.head, b.tail = (Vector(q * (x, 1, 1)) for q in ends)
+            b.roll, b.use_connect, b.use_deform, b.parent = 0.0, False, True, parent
+            parent = b
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def build(t, shape, mount_id):
