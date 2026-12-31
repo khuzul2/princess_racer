@@ -143,9 +143,14 @@ class Comb:
                       cup=0.10, twist=twist, surf=self.surf, gap=1.0 * self.k, free=0.2)
 
     def ridge(self, mesh, line, width, stamp=5):
-        """Lock that lies on the crest and closes the mane toward the withers."""
-        mesh.lock(self.free(line), width * self.k, 3.6 * self.k, self.out, lambda t, p: self.skin(p), rings=8, sides=5, stamp=stamp, v0=0.05, v1=0.60, root=0.55, belly=0.42, power=1.9,
-                  cup=0.30, surf=self.surf, gap=1.2 * self.k, free=0.3, soft=0.45)
+        """Lock that lies on the crest and closes the mane toward the withers. Its tip comes down to the skin."""
+        path = self.free(line)
+        for i, p in enumerate(path):
+            f = i / (len(path) - 1)
+            low = self._crest(p[1])[1] + 2.0 * self.k
+            path[i] = np.array([p[0], p[1], p[2] + (min(p[2], low) - p[2]) * float(smoothstep(0.35, 1.0, f))])
+        mesh.lock(path, width * self.k, 3.6 * self.k, self.out, lambda t, p: self.skin(p), rings=8, sides=5, stamp=stamp, v0=0.05, v1=0.60, root=0.55, belly=0.42, power=1.9,
+                  cup=0.30, surf=self.surf, gap=0.5 * self.k, free=0.0, soft=0.45)
 
     def tail(self, mesh, chains, core, core_size, locks, *, joints=5, base=0.12, look=None):
         """Tail: one thick bundle along `core` and drawn locks around it, both lines of (sx, sy, w)."""
@@ -236,7 +241,7 @@ HORSE_LOCKS = (
 def horse(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(HORSE_CHAINS)
-    c.cap(mane, 476, 366, ((366, 6), (376, 9), (388, 20), (410, 36), (448, 30), (466, 12), (476, 4)), count=11)
+    c.cap(mane, 476, 366, ((366, 6), (376, 9), (388, 20), (410, 36), (448, 30), (466, 12), (476, 0.8)), count=11)
     c.mane(mane, LEFT, HORSE_MANE)
     c.mane(mane, RIGHT, c.other(HORSE_MANE, (1, 12), 452))
     c.ridge(mane, ((451, 292, 1), (465, 308, 2), (476, 325, 1), (485, 340, 0), (491, 349, 0)), 6.6)
@@ -291,7 +296,7 @@ UNICORN_LOCKS = (
 def unicorn(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(UNICORN_CHAINS)
-    c.cap(mane, 460, 349, ((349, 5), (356, 8), (372, 9), (384, 20), (405, 34), (436, 28), (451, 11), (460, 4)), count=11)
+    c.cap(mane, 460, 349, ((349, 5), (356, 8), (372, 9), (384, 20), (405, 34), (436, 28), (451, 11), (460, 0.8)), count=11)
     c.mane(mane, LEFT, UNICORN_MANE)
     c.mane(mane, RIGHT, c.other(UNICORN_MANE, (2, 11), 440))
     c.ridge(mane, ((436, 304, 1), (447, 317, 2), (456, 331, 1), (463.5, 344, 0), (468, 351, 0)), 6.4)
@@ -355,7 +360,7 @@ KIRIN_RUFF = (  # half width, root and tip as (degrees around the neck from its 
 def kirin(c):
     k, mane = c.k, HairMesh()
     chains = c.side_chains(KIRIN_CHAINS)
-    c.cap(mane, 459, 352, ((352, 5), (360, 7), (372, 9), (384, 18), (405, 30), (434, 25), (449, 10), (459, 4)), count=11)
+    c.cap(mane, 459, 352, ((352, 5), (360, 7), (372, 9), (384, 18), (405, 30), (434, 25), (449, 10), (459, 0.8)), count=11)
     c.mane(mane, LEFT, KIRIN_MANE, sides=4)
     c.mane(mane, RIGHT, c.other(KIRIN_MANE, (0,), 440), sides=4)
     c.ridge(mane, ((378, 266, 0), (396, 270, 0), (412, 281, 0), (426, 293, 0), (438, 307, 0)), 7.0)
@@ -386,7 +391,7 @@ def kirin(c):
         z = c.t.at(0, sy)[2]
         chest.append((0.0, c.surf.front(0.0, z) + 5 * k, z))
     chains.append(("ManeDynBrisket", "Chest", chest))
-    hang = chain_weight(c.skin, "ManeDynBrisket", 2, start=0.25, gain=0.80)
+    hang = chain_weight(c.skin, "ManeDynBrisket", 2, start=0.25, gain=0.28)
     axis = c.t.at(414, 400)[1]
 
     def outward(p):

@@ -2183,7 +2183,9 @@ func _apply_mount_materials() -> void:
 		if is_mane_mesh and (not mi_name_l.contains("body")) and (not id_l.contains("wyvern")) and (not id_l.contains("dragon")):
 			var orig_am_mane: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_mane != null:
-				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh)
+				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life
+				var flutter: float = (0.15 if is_collar_mesh else 0.35) if is_sheet_coat else 1.0
+				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter)
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
 			var mat_name_l: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
@@ -3773,8 +3775,9 @@ static func _append_oriented_quad(
 		out_tris.append(a); out_tris.append(d); out_tris.append(c)
 
 
-static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false) -> ArrayMesh:
-	var cache_key: String = "%s::fet=%d" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0]
+## `flutter` scales the waves that the shader adds to the hair on top of its spring bones. Short tufts need less of them.
+static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false, flutter: float = 1.0) -> ArrayMesh:
+	var cache_key: String = "%s::fet=%d:%.2f" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0, flutter]
 	if _fur_custom0_mesh_cache.has(cache_key):
 		var cached: Variant = _fur_custom0_mesh_cache[cache_key]
 		if cached is ArrayMesh and is_instance_valid(cached):
@@ -4013,7 +4016,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 			var wid_f: int = v_to_weld[vi]
 			var hw_v: float = clampf((p_hd.y + 0.24 - p.y) * 0.72 + ((p.z - p_hd.z) * (-fwd_s)) * 0.55, 0.0, 1.0)
 			custom0[vi * 4] = w_island_phi[wid_f]
-			custom0[vi * 4 + 1] = w_flex[wid_f]
+			custom0[vi * 4 + 1] = w_flex[wid_f] * flutter
 			custom0[vi * 4 + 2] = hw_v
 			custom0[vi * 4 + 3] = w_is_clump[wid_f]
 

@@ -47,8 +47,8 @@ def regions(t):
             out.append("ear_in" if any(v in inner for v in f) and not t.is_base(f) else "ear")
         elif all(v in crown["front"] or v in crown["rear"] for v in f):
             out.append("sole")
-        elif any(x in ("head", "chin", "nostril", "lid") for x in tags):
-            out.append("head" if all(x in ("head", "chin", "nostril", "lid") for x in tags) else "trunk")
+        elif any(x in ("head", "chin", "nostril", "lid", "fold") for x in tags):
+            out.append("head" if all(x in ("head", "chin", "nostril", "lid", "fold") for x in tags) else "trunk")
         elif "leg_f" in tags:
             out.append("leg_f")
         elif "leg_r" in tags:

@@ -165,7 +165,7 @@ def add_template(shape, t, paper):
     right, left, shape.twins = halves(t.co, paper.faces, skin, t.tag, paper.pixel(np.array(paper.co)))
     for pair in shape.twins:  # no drawn outline around eyeballs and nostrils
         for i in pair:
-            shape.alpha[i] = [0.0 if shape.part[v] in ("lid", "pit") else 0.85 for v in shape.faces[i]]
+            shape.alpha[i] = [0.0 if shape.part[v] in ("lid", "fold", "pit") else 0.85 for v in shape.faces[i]]
     feet = {}
     for (side, lf), (_, pf) in zip(t.hooves, paper.hooves):
         r, l, pairs = halves(lf.co, pf.faces, horn)
@@ -201,6 +201,8 @@ def rebuild(arm, obj, mount_id, masks=None):
     skin = sorted(shape.part)
     for v, w in zip(skin, rig.skin([shape.co[v] for v in skin])):
         q, part, s = shape.co[v], shape.part[v], "R" if shape.co[v][0] > 0 else "L"
+        if part == "fold":
+            continue  # moves with the lid, see `new_eyes`
         if part == "chin":
             far = np.linalg.norm(q * (1 if s == "R" else -1, 1, 1) - t.head.corner()) / (PX * t.head.s)
             x = float(np.clip((far - 4.0) / 9.0, 0.0, 1.0))
@@ -217,6 +219,11 @@ def rebuild(arm, obj, mount_id, masks=None):
         ground_coat.paint(mount_id, t, paper, uv, zones, os.path.join(masks, f"{mount_id}_body_mask.png"), os.path.join(masks, f"{mount_id}_ilm_rgba.png"))
     shape.smooth("mat_mount_body")
     shape.smooth("mat_mount_accents")
+    out = t.head.gaze()[0]
+    for f, normals in zip(shape.faces, shape.nrm):  # the lid is lit as when it is closed
+        parts = [shape.part.get(v) for v in f]
+        if "fold" in parts and "pit" not in parts:
+            normals[:] = [out * (np.sign(shape.co[v][0]), 1, 1) if p == "fold" else n for v, p, n in zip(f, parts, normals)]
     shape.write(obj, arm)
     head = t.head
     places = {"ReinBit_R": head.p(338.5, 343.0, 19.5), "ReinBit_L": head.p(338.5, 343.0, 19.5) * (-1, 1, 1), "ChamfronSocket": head.p(334.0, 283.0)}
@@ -237,15 +244,26 @@ def place_socket(name, q):
 def new_eyes(shape, arm, t):
     """Eyes that sit in the sockets of the template, and every bone of the head at its new place.
 
-    The dark lid line runs from the skin into the eye. Its upper edge follows the bone EyelidUpper, which turns by 30
-    degrees for a blink, so that bone lies far enough behind the lid to carry it all the way down."""
+    The blink turns the bone EyelidUpper by 30 degrees. It lies so far behind and below the lid that the lid comes down
+    to the lower one and passes in front of the eyeball. The dark lid line and a fold of skin above it hang on it."""
     head, ear, look = t.head, t.spec["ear"], t.head.look
     k, n = PX * head.s, len(look["rim"])
     white, iris, dark = (shape.index("mat_mount_" + m) for m in ("eye_sclera", "eye_iris", "eyelash"))
     shape.drop(shape.of("mat_mount_eye_sclera") + shape.of("mat_mount_eye_iris") + shape.of("mat_mount_eyelash"))
     out, up, back = head.gaze()
-    drop = max(y for _, y in look["lid"]) - min(y for _, y in look["lid"])
-    pivot = head.eye_at(0.0, 0.5 * sum(y for _, y in look["lid"][2:5]) / 3 + 1.0) - out * (drop / 0.5176 * 0.966) * k
+    low = sorted(look["lid"][6:] + look["lid"][:1])
+    way = [np.interp(x, *zip(*low)) + 0.5 - y for x, y in look["lid"][1:6]]  # pixels to the lower lid, for the points 1 to 5 of the upper one
+    far, rise, fall = max(way), math.radians(27.0), math.radians(3.0)
+    x, y = look["lid"][1 + way.index(far)]
+    pivot = head.eye_at(x, y, -0.55) - (out * math.cos(rise) + up * math.sin(rise)) * far * k / (math.sin(rise) + math.sin(fall))
+
+    def turned(q):
+        """Place of a point after the whole blink."""
+        d, c, s = q - pivot, math.cos(rise + fall), math.sin(rise + fall)
+        y, z = float(d @ out), float(d @ up)
+        return pivot + back * float(d @ back) + out * (y * c + z * s) + up * (z * c - y * s)
+
+    share = [1.0 if g == far else min(1.0, g * k / max(1e-6, float((q - turned(q)) @ up))) for g, q in zip(way, (head.eye_at(x, y, -0.55) for x, y in look["lid"][1:6]))]
 
     for s, sgn in (("R", 1.0), ("L", -1.0)):
 
@@ -280,8 +298,12 @@ def new_eyes(shape, arm, t):
             return out_
 
         fixed, upper, lower, ball = {"Head": 1.0}, "EyelidUpper_" + s, "EyelidLower_" + s, {"Eye_" + s: 1.0}
-        lid_w = [fixed] + [{upper: a, "Head": 1.0 - a} if a < 1 else {upper: 1.0} for a in (0.75, 1, 1, 1, 0.75)] + [fixed] + [{lower: 1.0}] * (n - 7)
-        rim = points([(head.eye_at(x, y, 0.55), fixed) for x, y in look["rim"]])
+        hung = [{upper: a, "Head": 1.0 - a} if a < 1 else {upper: 1.0} for a in share]
+        lid_w = [fixed] + hung + [fixed] + [{lower: 1.0}] * (n - 7)
+        folds = np.array([head.eye_at(x, y, 0.25) for x, y in look["rim"][1:6]]) * (sgn, 1, 1)
+        for v in (v for v, part in shape.part.items() if part == "fold" and shape.co[v][0] * sgn > 0):
+            shape.w[v] = hung[int(np.argmin(np.linalg.norm(folds - shape.co[v], axis=1)))]
+        rim = points([(head.eye_at(x, y, 0.55), w) for (x, y), w in zip(look["rim"], [fixed] + hung + [fixed] * (n - 6))])
         lid = points([(head.eye_at(x, y, -0.55), w) for (x, y), w in zip(look["lid"], lid_w)])
         add(band(rim, lid), dark)
         # eyeball: one shallow dome with iris and white in one material
@@ -301,8 +323,10 @@ def new_eyes(shape, arm, t):
         # lashes: thin spikes at the outer corner
         for (x0, y0), (x1, y1) in look["lashes"]:
             d = np.array([x1 - x0, y1 - y0]) / math.hypot(x1 - x0, y1 - y0)
-            foot = points([(head.eye_at(x0 - d[1] * a, y0 + d[0] * a, h), fixed) for a, h in ((-0.75, 0.45), (0.75, 0.45), (0.0, 1.1))])
-            tip = points([(head.eye_at(x1, y1, 1.9), fixed)])[0]
+            hold = float(np.interp(x0, [x for x, _ in look["rim"][1:7]], share + [0.0]))
+            w = {upper: hold, "Head": 1.0 - hold}
+            foot = points([(head.eye_at(x0 - d[1] * a, y0 + d[0] * a, h), w) for a, h in ((-0.75, 0.45), (0.75, 0.45), (0.0, 1.1))])
+            tip = points([(head.eye_at(x1, y1, 1.9), w)])[0]
             add([(foot[0], foot[1], tip), (foot[1], foot[2], tip), (foot[2], foot[0], tip)], dark, view=sum(shape.co[v] for v in foot + [tip]) / 4)
     for m in ("mat_mount_eye_sclera", "mat_mount_eye_iris", "mat_mount_eyelash"):
         shape.smooth(m)

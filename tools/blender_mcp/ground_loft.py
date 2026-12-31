@@ -244,6 +244,10 @@ class Head(Loft):
         q = self.p(x + dx, y + dy, 22.4 + 0.70 * dx - 0.014 * dx * dx - 0.10 * dy - 0.010 * dy * dy)
         return q + self.gaze()[0] * lift * PX * self.s
 
+    def lid_fold(self):
+        """Lower edge of the skin that closes the right eye, below the points 1 to 5 of the rim."""
+        return [self.eye_at(x, y + 0.25, 0.2) for x, y in self.look["rim"][1:6]]
+
     def gaze(self):
         """Axes of the right eye: outward, up in its plane, toward the tail in its plane."""
         a, b, c = self.p(0, 0, 0), self.p(1, 0, 0.70), self.p(0, 1, -0.10)
@@ -262,10 +266,15 @@ class Head(Loft):
         patch = set(around) | {rings[3][3 if side == 0 else 13]}
         self.faces = [f for f in self.faces if not patch.issuperset(f)]
         rim = self.put([self.eye_at(x, y, 0.5) * (sgn, 1, 1) for x, y in self.look["rim"]], "lid")
+        fold = self.put([q * (sgn, 1, 1) for q in self.lid_fold()], "fold")  # skin of the upper lid, tucked under the rim until the eye closes
         end = self.put([self.eye_at(0.0, 0.0, -13.0) * (sgn, 1, 1)], "pit")[0]
         at = len(self.faces)
         self.zipper(around, rim)
-        self.faces += [(rim[k], rim[(k + 1) % len(rim)], end) for k in range(len(rim))]
+        inner = rim[:1] + fold + rim[len(fold) + 1:]
+        for k in range(len(rim)):
+            j = (k + 1) % len(rim)
+            self.faces += [f for f in ((rim[k], rim[j], inner[j]), (rim[k], inner[j], inner[k])) if len(set(f)) == 3]
+            self.faces.append((inner[k], inner[j], end))
         a, b, c = (self.co[v] for v in self.faces[at])
         if float(np.cross(b - a, c - a) @ (self.gaze()[0] * (sgn, 1, 1))) < 0:
             self.faces[at:] = [f[::-1] for f in self.faces[at:]]
