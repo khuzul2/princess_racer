@@ -11,6 +11,7 @@ uniform float turn = 0.0;
 uniform vec3 air_color = vec3(0.319, 0.571, 0.888); // the colour of the air in front of it on the picture, linear
 uniform float air_amount = 0.0;
 uniform float air_foot = 0.0; // more air at the foot
+uniform float evening = 0.0; // 0 by day to 1 at night, when the air hides more of the range
 
 void fragment() {
 	float phase = fract(UV.x + turn) * copies;
@@ -20,6 +21,7 @@ void fragment() {
 	vec4 p = textureGrad(range_tex, at, dx, dy);
 	ALPHA = step(0.5, p.a); // nothing in between: the paint strokes take only what has alpha 1
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	vec3 c = mix(p.rgb * mood_sun, air_color, clamp(air_amount + air_foot * smoothstep(0.35, 0.95, UV.y), 0.0, 1.0));
-	ALBEDO = light_for_picture(c);
+	vec3 rock = mix(p.rgb, vec3(dot(p.rgb, vec3(0.3, 0.6, 0.1))), 0.6 * evening) * mood_sun; // the paint is blue for a clear day
+	float air = air_amount + 0.45 * evening + air_foot * smoothstep(0.35, 0.95, UV.y);
+	ALBEDO = light_for_picture(mix(rock, air_color, clamp(air, 0.0, 1.0)));
 }

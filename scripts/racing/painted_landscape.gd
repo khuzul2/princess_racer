@@ -11,7 +11,7 @@ const ROAD_CELL_M: float = 2.0
 const BUSH_CELL_M: float = 3.0
 const PROP_CELL_M: float = 8.0
 const SOLID_WITHIN_M: float = 258.0 # nobody flies farther out, see WorldBoundaryWindGuard3D
-const CROWN_CLEAR_M: float = 3.0 # riders on the ground pass below every crown
+const CROWN_CLEAR_M: float = 3.0 # above the highest ground below a crown: riders pass below every crown
 const REACH: Array[float] = [0.65, 0.82, 1.0, 1.3] # how far plants keep their full models, by GraphicsManager.ClothLodTier
 const DAY_AIR: Vector3 = Vector3(0.319, 0.571, 0.888) # air in front of the mountains by day, a linear colour of the picture
 
@@ -501,13 +501,23 @@ func _make_solid(body: StaticBody3D, kind: String, foot: Vector3, size: float, s
 	var middle: float = float(crown[0]) * size * squash
 	var radius: float = float(crown[1]) * size
 	_add_solid(body, _trunk_shape, foot + Vector3(0.0, middle * 0.5, 0.0), Vector3(size, middle, size))
-	var ball: float = minf(radius, middle - CROWN_CLEAR_M)
-	var drum: float = middle + radius * 0.9 - CROWN_CLEAR_M
+	var low: float = highest_ground(foot, radius * 0.85) - foot.y + CROWN_CLEAR_M
+	var ball: float = minf(radius, middle - low)
+	var drum: float = middle + radius * 0.9 - low
 	if ball > radius * 0.8:
 		_add_solid(body, _crown_shape, foot + Vector3(0.0, middle, 0.0), Vector3.ONE * ball)
 	elif drum > 0.8:
 		var wide: float = radius * 1.7
-		_add_solid(body, _trunk_shape, foot + Vector3(0.0, CROWN_CLEAR_M + drum * 0.5, 0.0), Vector3(wide, drum, wide))
+		_add_solid(body, _trunk_shape, foot + Vector3(0.0, low + drum * 0.5, 0.0), Vector3(wide, drum, wide))
+
+
+## The highest ground below a crown. On a slope that is under its upper edge.
+func highest_ground(p: Vector3, radius: float) -> float:
+	var y: float = height_at(p.x, p.z)
+	for i: int in range(8):
+		var way: Vector2 = Vector2.from_angle(TAU * i / 8.0) * radius
+		y = maxf(y, height_at(p.x + way.x, p.z + way.y))
+	return y
 
 
 func _add_solid(body: StaticBody3D, shape: Shape3D, middle: Vector3, stretch: Vector3) -> void:
@@ -568,8 +578,9 @@ func apply_mood(mood: String, env: Environment, sky: ShaderMaterial, clouds: Sty
 	PaintedLook.share(&"sun_dir_ws", sun_dir)
 	PaintedLook.share(&"mood_sun", tints[0])
 	PaintedLook.share(&"mood_shade", tints[1])
-	var horizon: Color = (sky.get_shader_parameter("sky_horizon") as Color).srgb_to_linear()
-	PaintedLook.share(&"air_color", Vector3(horizon.r, horizon.g, horizon.b).lerp(DAY_AIR * (tints[0] as Vector3), by_day))
+	var dusk: Color = (sky.get_shader_parameter("sky_horizon") as Color).lerp(sky.get_shader_parameter("sky_zenith") as Color, 0.5).srgb_to_linear()
+	PaintedLook.share(&"air_color", Vector3(dusk.r, dusk.g, dusk.b).lerp(DAY_AIR * (tints[0] as Vector3), by_day))
+	PaintedLook.share(&"evening", 1.0 - by_day)
 
 
 ## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. detail: 0 low to 3 ultra

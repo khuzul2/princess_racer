@@ -77,10 +77,11 @@ vec2 hill_layer(vec3 p, float direction, float size_step, vec3 dx, vec3 dy) {
 }
 
 // The direction on the ground that runs across the view of a place. It follows from where the camera is and not from
-// where it looks, so nothing on the meadow turns when the camera only turns.
+// where it looks, so nothing on the meadow turns when the camera only turns. Straight below the camera there is none.
 vec2 across_view(vec3 from_cam) {
-	vec2 way = vec2(-from_cam.z, from_cam.x) + vec2(0.30, 0.12) * abs(from_cam.y); // straight below, any direction will do
-	return way / max(length(way), 0.001);
+	vec2 way = vec2(-from_cam.z, from_cam.x);
+	float away = length(way);
+	return away > 0.001 ? way / away : vec2(1.0, 0.0);
 }
 
 // Strokes of the brush on the meadow: x broad patches, y single blades, both with mean 0.5. Far strokes are larger, so
@@ -123,7 +124,9 @@ vec2 meadow_strokes(vec3 p, vec3 n, vec3 from_cam, vec3 dx, vec3 dy) {
 			}
 		}
 	}
-	return sum / sqrt(max(share, 0.01)) + 0.5; // mixing makes paint pale, this brings it back
+	sum /= sqrt(max(share, 0.01)); // mixing makes paint pale, this brings it back
+	float away = length(from_cam.xz) / max(cam_dist, 0.1); // 0 straight below the camera, where strokes would run in circles
+	return sum * mix(smoothstep(0.10, 0.30, away), 1.0, hill) + 0.5;
 }
 
 // strokes: from meadow_strokes(), or 0.5 for their mean; dx and dy: change of p.xz per pixel

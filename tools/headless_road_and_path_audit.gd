@@ -266,7 +266,15 @@ func _audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg: RoyalProvingGrounds
 
 ## Parallax moves the picture on a surface by the direction of the view, so its shader has to read that direction.
 func _has_parallax(mat: ShaderMaterial) -> bool:
-	return mat.shader == null or RegEx.create_from_string("(?i)pom_|\\bVIEW\\b").search(mat.shader.code) != null
+	return mat.shader == null or RegEx.create_from_string("(?i)pom_|\\bVIEW\\b").search(_full_code(mat.shader.code)) != null
+
+
+## Shader code with the files that it includes and without comments.
+func _full_code(code: String) -> String:
+	var plain: String = RegEx.create_from_string("(?s)//[^\\n]*|/\\*.*?\\*/").sub(code.replace("res://", "res:"), "", true)
+	for found: RegExMatch in RegEx.create_from_string("#include\\s+\"res:([^\"]+)\"").search_all(plain):
+		plain += _full_code((load("res://" + found.get_string(1)) as ShaderInclude).code)
+	return plain
 
 
 ## The painted stone of a road as the picture shows it: the road shader makes it a little warmer than the courtyard.

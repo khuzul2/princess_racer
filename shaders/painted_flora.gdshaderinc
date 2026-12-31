@@ -75,7 +75,6 @@ void vertex() {
 		} else if (CUSTOM0.w < -0.5) {
 			VERTEX += to_cam * CUSTOM0.x * length(MODEL_MATRIX[0].xyz); // flowers of a bush stand in front of its leaves
 		}
-		VERTEX = foot + (VERTEX - foot) * (shrink_away ? there * (1.0 - v_change.x) : there);
 		float windy = step(0.5, g_world_wind_gust.w);
 		float speed = length(g_world_wind_vec.xz);
 		vec2 dir = speed > 0.05 ? g_world_wind_vec.xz / speed : vec2(0.89, 0.45);
@@ -84,6 +83,7 @@ void vertex() {
 		float gust = sin(dot(foot.xz, dir) * 0.24 - t) * 0.6 + sin(dot(foot.xz, vec2(-dir.y, dir.x)) * 0.31 + t * 0.7) * 0.25 + 0.25;
 		float flutter = sin(dot(VERTEX, vec3(2.9, 2.3, 2.6)) + t * 2.6) * 0.35;
 		VERTEX += vec3(dir.x, -0.12, dir.y) * (gust + flutter) * SWAY * force * COLOR.b * COLOR.b;
+		VERTEX = foot + (VERTEX - foot) * (shrink_away ? there * (1.0 - v_change.x) : there); // at last, with the wind in it
 	}
 	v_up = NORMAL.y;
 	v_world_pos = VERTEX;

@@ -3,6 +3,7 @@ render_mode world_vertex_coords, cull_disabled, ambient_light_disabled, specular
 
 // Grass blades in the colours of the painted meadow: dark at the root, exactly the ground's colour in the middle,
 // light at the tip. In the distance they sink into the ground, which has the same colour there.
+// The instance stands on its ground: the X and Z axes lie along the slope, the Y axis points straight up.
 #include "res://shaders/painted_ground.gdshaderinc"
 
 uniform sampler2D blades : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -23,7 +24,10 @@ void vertex() {
 	v_chance = INSTANCE_CUSTOM.a;
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	float cam_dist = distance(foot, CAMERA_POSITION_WORLD);
-	VERTEX.y = foot.y + (VERTEX.y - foot.y) * TALL * (1.0 - smoothstep(40.0, 64.0, cam_dist)); // GRASS_TO_M in PaintedMeadow
+	float show = 1.0 - smoothstep(40.0, 64.0, cam_dist); // GRASS_TO_M in PaintedMeadow
+	vec3 slope = cross(MODEL_MATRIX[2].xyz, MODEL_MATRIX[0].xyz);
+	float ground = foot.y - dot(slope.xz, VERTEX.xz - foot.xz) / slope.y;
+	VERTEX.y = ground + (VERTEX.y - ground) * TALL * show - 0.12 * (1.0 - show);
 	vec3 p = VERTEX;
 	float windy = step(0.5, g_world_wind_gust.w);
 	float speed = length(g_world_wind_vec.xz);
@@ -31,7 +35,8 @@ void vertex() {
 	float force = mix(1.0, clamp(0.35 + speed / 7.5, 0.25, 2.2), windy);
 	float t = mix(TIME * 1.7, g_world_wind_travel.w * 1.1, windy);
 	float wave = sin(dot(p.xz, dir) * 0.55 - t * 1.2) * 0.6 + sin(dot(p.xz, vec2(1.9, 2.3)) + t * 2.1) * 0.25 + 0.3;
-	VERTEX += vec3(dir.x, -0.25, dir.y) * wave * 0.10 * force * v_height * v_height;
+	VERTEX += vec3(dir.x, -0.25, dir.y) * wave * 0.10 * force * v_height * v_height * show;
+	VERTEX = show > 0.0 ? VERTEX : foot;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	v_ground = paint_meadow(p, vec3(0.0, 1.0, 0.0), cam_dist, vec2(0.5), vec2(0.0), vec2(0.0));
 	v_cloud = cloud_shade(p.xz, vec2(0.5)) * 0.86;

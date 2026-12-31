@@ -861,6 +861,7 @@ func sync_optical_settings_from_graphics_manager() -> void:
 			gm.call("apply_haze_to_environment", world_env.environment, fog_tint, is_twilight)
 	if camera_rig != null and camera_rig._cam_attrs != null and gm != null and gm.has_method("apply_dof_to_camera_attributes"):
 		gm.call("apply_dof_to_camera_attributes", camera_rig._cam_attrs, 0.0, camera_rig.camera_mode == RacerChaseCamera3D.CameraMode.AERIAL_FLIGHT, 10.0)
+		camera_rig._paint_strokes.follow(camera_rig._cam_attrs, float(gm.get("paint_strokes_strength")))
 	if gaussian_clouds != null and is_instance_valid(gaussian_clouds) and gm != null:
 		gaussian_clouds.sync_quality_preset(int(gm.get("current_preset")))
 		var gm_clouds: bool = bool(gm.get("volumetric_clouds_enabled"))

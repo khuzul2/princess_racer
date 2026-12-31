@@ -878,53 +878,75 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 	print("[V12 Gates] Completed W1, A1, L1, H1, F2, C1 automated checks!")
 
 
-## Every crown that is drawn within reach of a flying mount is solid, also the low ones, and the trees on the outer hills
-## only while the settings show them.
+## Every crown that is drawn within reach of a flying mount is solid, also the low ones, the trees on the outer hills only
+## while the settings show them, and riders on the ground pass below all of them.
 func _audit_solid_crowns(pg: RoyalProvingGrounds, space: PhysicsDirectSpaceState3D) -> void:
-	var valley: PackedVector3Array = _crown_middles(pg.painted_landscape.get_node("ValleyPlants"))
-	var hills: PackedVector3Array = _crown_middles(pg.painted_landscape.get_node("HillPlants"))
+	var land: PaintedLandscape = pg.painted_landscape
+	var hill_body: Node = land.get_node("HillJoltCompoundBody")
+	var valley: Array[Vector4] = _crowns(land, land.get_node("ValleyPlants"))
+	var hills: Array[Vector4] = _crowns(land, land.get_node("HillPlants"))
 	var mode: int = pg.get_distant_forest_mode()
 	pg.set_distant_forest_mode(2, false)
 	await physics_frame
-	var in_valley: int = _count_solid(space, valley)
-	var on_hills: int = _count_solid(space, hills)
+	var in_valley: int = _count_solid(space, valley) # the trees in the courtyard and in the village have bodies of their own
+	var on_hills: int = _count_solid(space, hills, hill_body)
 	_assert(valley.size() >= 400 and in_valley == valley.size(), "Gate C1.e Every crown in the valley is solid (%d of %d)" % [in_valley, valley.size()])
 	_assert(hills.size() >= 300 and on_hills == hills.size(), "Gate C1.f Every crown on the outer hills is solid (%d of %d)" % [on_hills, hills.size()])
+	var blocked: int = _count_blocked(land, space, valley, land.get_node("ForestJoltCompoundBody")) + _count_blocked(land, space, hills, hill_body)
+	_assert(blocked == 0, "Gate C1.h Riders on the ground pass below every crown (%d of %d places blocked)" % [blocked, (valley.size() + hills.size()) * 8])
 	pg.set_distant_forest_mode(1, false)
 	await physics_frame
-	on_hills = _count_solid(space, hills, pg.painted_landscape.get_node("HillJoltCompoundBody"))
+	on_hills = _count_solid(space, hills, hill_body)
 	_assert(on_hills == 0, "Gate C1.g Hidden trees on the outer hills are not solid (%d of %d)" % [on_hills, hills.size()])
 	pg.set_distant_forest_mode(mode, false)
 	await physics_frame
 
 
-## The middle of every crown that hangs higher than riders on the ground reach.
-func _crown_middles(plants: Node) -> PackedVector3Array:
-	var found: PackedVector3Array = PackedVector3Array()
+## Middle and radius (w) of every crown that is drawn and reaches a good metre higher than riders on the ground.
+func _crowns(land: PaintedLandscape, plants: Node) -> Array[Vector4]:
+	var found: Array[Vector4] = []
 	for kind: String in PaintedFlora.KINDS:
 		if not kind.begins_with("tree_"):
 			continue
+		var crown: Array = PaintedFlora.KINDS[kind]["crown"]
 		for node: Node in plants.find_children(kind + "_0_*", "MultiMeshInstance3D", true, false):
 			var rows: PackedFloat32Array = (node as MultiMeshInstance3D).multimesh.buffer
 			for at: int in range(0, rows.size(), PaintedLook.FLOATS):
-				var up: float = float((PaintedFlora.KINDS[kind]["crown"] as Array)[0]) * rows[at + 5]
-				var middle: Vector3 = Vector3(rows[at + 3], rows[at + 7] + up, rows[at + 11])
-				if up > 3.6 and Vector2(middle.x, middle.z).length() < PaintedLandscape.SOLID_WITHIN_M:
-					found.append(middle)
+				var radius: float = float(crown[1]) * Vector2(rows[at], rows[at + 2]).length()
+				var middle: Vector3 = Vector3(rows[at + 3], rows[at + 7] + float(crown[0]) * rows[at + 5], rows[at + 11])
+				if Vector2(middle.x, middle.z).length() < PaintedLandscape.SOLID_WITHIN_M \
+						and middle.y + radius * 0.9 > land.highest_ground(middle, radius * 0.85) + 4.0:
+					found.append(Vector4(middle.x, middle.y, middle.z, radius))
 	return found
 
 
-## How many of the places lie inside something solid, or inside this one body.
-func _count_solid(space: PhysicsDirectSpaceState3D, middles: PackedVector3Array, body: Node = null) -> int:
+## How many crowns are solid, or solid in this body: at a place in the upper half of the crown, beside the trunk.
+func _count_solid(space: PhysicsDirectSpaceState3D, crowns: Array[Vector4], body: Node = null) -> int:
 	var solid: int = 0
-	for middle: Vector3 in middles:
-		var query: PhysicsPointQueryParameters3D = PhysicsPointQueryParameters3D.new()
-		query.position = middle
-		for hit: Dictionary in space.intersect_point(query):
-			if body == null or hit["collider"] == body:
-				solid += 1
-				break
+	for crown: Vector4 in crowns:
+		solid += int(_is_solid(space, Vector3(crown.x + crown.w * 0.5, crown.y + crown.w * 0.45, crown.z), body))
 	return solid
+
+
+## At how many places under the edge of the crowns something solid hangs at the height of a rider's head. A trunk does not
+## hang, it is solid farther down as well.
+func _count_blocked(land: PaintedLandscape, space: PhysicsDirectSpaceState3D, crowns: Array[Vector4], body: Node) -> int:
+	var blocked: int = 0
+	for crown: Vector4 in crowns:
+		for i: int in range(8):
+			var p: Vector2 = Vector2(crown.x, crown.z) + Vector2.from_angle(TAU * i / 8.0) * crown.w * 0.75
+			var ground: Vector3 = Vector3(p.x, land.height_at(p.x, p.y), p.y)
+			blocked += int(_is_solid(space, ground + Vector3.UP * 2.8, body) and not _is_solid(space, ground + Vector3.UP, body))
+	return blocked
+
+
+func _is_solid(space: PhysicsDirectSpaceState3D, place: Vector3, body: Node) -> bool:
+	var query: PhysicsPointQueryParameters3D = PhysicsPointQueryParameters3D.new()
+	query.position = place
+	for hit: Dictionary in space.intersect_point(query):
+		if body == null or hit["collider"] == body:
+			return true
+	return false
 
 
 func _run_vulkan_showcase_and_benchmark(pg: RoyalProvingGrounds, out_dir: String) -> void:

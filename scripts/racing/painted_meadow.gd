@@ -55,7 +55,8 @@ func _plant_grass(loader: RoyalLoadingScreen) -> void:
 			var on_track: Vector3 = track._sampled_points[i] + track._sampled_rights[i] * away
 			on_track = track.to_global(on_track + track._sampled_tangents[i] * _rng.randf_range(-1.2, 1.2))
 			p = Vector2(on_track.x, on_track.z)
-		if not _grass_grows(p, track):
+		var ground: Vector3 = _grass_ground(p, track)
+		if ground == Vector3.INF:
 			continue
 		var size: float = _rng.randf_range(0.95, 1.48)
 		var turn: float = _rng.randf() * TAU
@@ -66,7 +67,7 @@ func _plant_grass(loader: RoyalLoadingScreen) -> void:
 			fields[field] = PackedFloat32Array()
 		fields[field].append_array(PackedFloat32Array([
 			c, 0.0, s, p.x,
-			0.0, size * _rng.randf_range(0.85, 1.12), 0.0, _landscape.height_at(p.x, p.y),
+			c * ground.y - s * ground.z, size * _rng.randf_range(0.85, 1.12), s * ground.y + c * ground.z, ground.x,
 			-s, 0.0, c, p.y,
 			0.0, 0.0, 0.0, _rng.randf(),
 		]))
@@ -82,20 +83,22 @@ func _plant_grass(loader: RoyalLoadingScreen) -> void:
 		holder.add_child(node)
 
 
-func _grass_grows(p: Vector2, track: TrackSplineRibbon3D) -> bool:
+## Height of the ground at a place where grass grows and how much it rises per metre along X and Z, or INF where none grows.
+func _grass_ground(p: Vector2, track: TrackSplineRibbon3D) -> Vector3:
 	var from_middle: float = p.length()
 	if from_middle < 26.0:
 		var deg: float = rad_to_deg(p.angle())
 		var in_bed: bool = (deg > -74.5 and deg < -51.5) or (deg > -24.5 and deg < 14.5) or (deg > 45.5 and deg < 96.5)
 		if not in_bed or from_middle < 22.3 or from_middle > 23.8:
-			return false
+			return Vector3.INF
 	var road_min_m: float = 4.45 if p.distance_to(track.bridge_center_xz) < 18.0 else 5.05
 	if _landscape.on_eyrie(p, 40.0, 6.4) or _landscape.road_at(p.x, p.y) < road_min_m:
-		return false
+		return Vector3.INF
 	var y: float = _landscape.height_at(p.x, p.y)
 	if _landscape.in_brook(p.x, p.y, y + 0.1, 9.4) or _landscape.in_prop(Vector3(p.x, y + 0.3, p.y)):
-		return false
-	return absf(_landscape.height_at(p.x + 0.5, p.y) - y) + absf(_landscape.height_at(p.x, p.y + 0.5) - y) <= 0.78
+		return Vector3.INF
+	var ground: Vector3 = Vector3(y, (_landscape.height_at(p.x + 0.5, p.y) - y) * 2.0, (_landscape.height_at(p.x, p.y + 0.5) - y) * 2.0)
+	return ground if absf(ground.y) + absf(ground.z) <= 1.56 else Vector3.INF
 
 
 func _set_strokes(loader: RoyalLoadingScreen) -> void:
