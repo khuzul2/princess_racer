@@ -19,6 +19,7 @@ const SEG: int = 4 ## corners of the strap
 const JOINTS: Array[String] = ["Spine_02", "Spine_03", "Chest", "Neck_01", "Neck_02", "Neck_03", "Head"]
 const GAP: float = 0.007 ## from the middle of the strap to whatever it lies on
 const HAIR: float = 0.004 ## more for hair
+const SLACK: float = 0.02 ## share of its length that the strap always has to spare
 const SLIDE_PER_SEC: float = 10.0 ## so fast the strap slides over an edge under it, instead of jumping
 
 static var _reliefs: Dictionary[String, Array] = {} # of skin and tack, and of the hair, by mount
@@ -353,10 +354,15 @@ func _lay_side(side: float, share: float) -> void:
 		_set_row(side, HANG - 1 + i, _on_leather(i, side), lerpf(1.1, PI * 0.5, float(i) / float(HOOK)))
 
 
-## Depth of the parabola from `bit` to `leave` that is as long as the strap.
+## Depth of the parabola from `bit` to `leave` that is as long as the strap. Where the neck stretches farther than that, the
+## strap gives a little, so that it still hangs in a bow and not like a wire.
 func _sag(bit: Vector3, leave: Vector3) -> float:
 	var chord: float = bit.distance_to(leave)
-	return sqrt(maxf(0.0, 0.375 * chord * (_length - chord)))
+	var spare: float = _length - chord
+	var least: float = SLACK * chord
+	if spare < 2.0 * least:
+		spare = least + pow(maxf(0.0, spare), 2.0) / (4.0 * least)
+	return sqrt(0.375 * chord * spare)
 
 
 ## Row `i` counted from the bit of that side. The broad side looks outward along the neck and up on the saddle.
