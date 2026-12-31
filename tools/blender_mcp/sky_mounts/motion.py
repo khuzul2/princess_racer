@@ -115,6 +115,7 @@ class Motion:
         self.t = np.arange(self.n) / fps
         self.D = np.tile(np.eye(3), (self.n, len(rig.names), 1, 1))
         self.move = np.zeros((self.n, len(rig.names), 3))
+        self.size = np.ones((self.n, len(rig.names)))        # stretch along the bone, only for bones without children
 
     def keys(self, t, v, lag=0.0, soft=2.0):
         """Looping curve through keys at the times t (seconds)."""
@@ -209,7 +210,7 @@ class Motion:
 
     # ------------------------------------------------------------ result
     def clip(self):
-        """Local turns and places for the exporter: (frames, joints, 3, 3) and (frames, joints, 3)."""
+        """Local turns, places and stretch for the exporter: (frames, joints, 3, 3), (frames, joints, 3) and (frames, joints)."""
         r = self.rig
         J = r.joints
         R = np.empty((self.n, len(J), 3, 3))
@@ -219,7 +220,9 @@ class Motion:
             R[:, k] = Rp.T @ self.D[:, i] @ r.R[i]
             p[:, k] = (r.p[i] - pp + self.move[:, i]) @ Rp
         R[-1], p[-1] = R[0], p[0]
-        return R, p
+        s = self.size[:, J].copy()
+        s[-1] = s[0]
+        return R, p, s
 
     def skin(self, frames=None):
         """Skinning matrices (frames, joints, 3, 4) from rest to pose, for previews and measurements."""
@@ -234,6 +237,9 @@ class Motion:
                 a = r.par[i]
                 A[i] = A[a] @ D
                 q[i] = q[a] + np.einsum('tij,tj->ti', A[a], r.p[i] - r.p[a] + self.move[f, i])
+        for i in np.flatnonzero((self.size[f] != 1).any(0)):
+            d = r.R[i][:, 1]
+            A[i] = A[i] @ (np.eye(3) + (self.size[f, i] - 1)[:, None, None] * np.outer(d, d))
         return np.stack([np.concatenate([A[i], (q[i] - A[i] @ r.p[i])[..., None]], -1) for i in r.joints], 1)
 
 

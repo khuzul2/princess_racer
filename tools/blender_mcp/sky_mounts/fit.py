@@ -233,9 +233,21 @@ def _settle(job):
             sel = sel[((c[sel][:, None] - q[None, ::2]) ** 2).sum(-1).min(1) < .0121]
         need = np.zeros(len(q))
         if len(sel) > 3:
-            h = gap - Skin(body[k], G[sel]).height(np.einsum('sk,fkd->fsd', SAMPLES, q[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
+            low = Skin(body[k], G[sel])
+            h = gap - low.height(np.einsum('sk,fkd->fsd', SAMPLES, q[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
             for j in range(3):
                 np.maximum.at(need, p.F[:, j], h)
+            # the skin has corners between these places: look at the spots of the tack that lie next to them
+            b = np.vstack([body[k][np.unique(G[sel])], body[k][G[sel]].mean(1)])
+            b = b[((b > q.min(0) - .01) & (b < q.max(0) + .01)).all(1)]
+            if len(b):
+                top = Skin(q, p.F)
+                d, x, _, t, _ = top.closest(b)
+                m = np.abs(d) < .010
+                if m.any():
+                    h = gap * .6 - low.height(x[m])
+                    for j in range(3):
+                        np.maximum.at(need, top.F[t[m], j], h)
         return need
 
     todo, start = range(len(poses)), P.copy()

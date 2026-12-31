@@ -158,7 +158,16 @@ class Saddler(gt.Harness):
 
     # ---------------------------------------------------------- saddle
     def seat(self):
-        self.saddle = Saddle(self.t, self.coat, self.tack, self.style)
+        kept = {k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v for k, v in vars(self.tack).items() if k != 'paper'}
+        for more in range(6):                            # where the skin is uneven, the pad must be thicker or its edge would lie below the skin
+            try:
+                self.saddle = Saddle(self.t, self.coat, self.tack, dict(self.style, pad=self.style.get('pad', 17) + more))
+                break
+            except StopIteration:
+                vars(self.tack).update({k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v for k, v in kept.items()})
+                self.tack.paper = Paper()
+        else:
+            raise ValueError('the saddle pad does not lie on this back')
         self.tack.paper.cells['seat']['look'] = 'dyed seat'
 
     def _way(self, y0, *arcs, y1=None):
@@ -392,4 +401,5 @@ LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': lambda f, s: gp.plate(f,
 STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
     'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
+    'mount_dragon': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
 }

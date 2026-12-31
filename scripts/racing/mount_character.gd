@@ -2127,6 +2127,8 @@ func _apply_mount_materials() -> void:
 				omat.shader = outline_shader
 				omat.set_shader_parameter("use_vertex_color_normal", true)
 				omat.set_shader_parameter("outline_width", 0.0026)
+				if own_body_det != null:
+					omat.set_shader_parameter("trace_lift", 0.15) # painted coats and scales take a dark line; the lifted trace is lighter than they are
 
 			if mat_name_l.contains("mane") or is_mane_mesh:
 				var is_draconic_frill: bool = id_l.contains("wyvern") or id_l.contains("dragon")
@@ -2224,7 +2226,7 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)
 				smat.set_shader_parameter("wing_translucency_strength", 0.85)
 				# A strong sheen turns dark feathers white in full light
-				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else (0.12 if own_wing_det != null else 0.35))
+				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else (0.0 if own_wing_det != null else 0.35))
 				if own_wing_det != null:
 					smat.set_shader_parameter("albedo_tex", own_wing_det)
 				# Thin multi-layered 3D feather cards expose opposite-side `cull_front` hulls through concave inner wing bends;
@@ -2276,6 +2278,7 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("albedo_tex", tack_art)
 					smat.set_shader_parameter("velvet_sheen", 0.0)
 					smat.set_shader_parameter("terminator_glow", 0.0)
+					smat.set_shader_parameter("gold_gleam", 0.35 if _mount_data.has_wings else 1.0)
 				smat.set_shader_parameter("use_palette_mask", tack_mask != null)
 				if tack_mask != null:
 					smat.set_shader_parameter("palette_mask_tex", tack_mask)
@@ -2283,6 +2286,8 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if tack_art != null else 0.32) # drawn leather has its shine painted in
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0030 if tack_art != null else 0.0018)
+					if tack_art != null:
+						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
 					_tack_outline_mats.append(omat)
 				_tack_mats.append(smat)
@@ -2312,7 +2317,8 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("velvet_sheen", 0.05)
 				else:
 					smat.set_shader_parameter("velvet_sheen", 0.08)
-				smat.set_shader_parameter("scale_sheen_intensity", body_sheen)
+				# Painted scales have their light painted in; the sheen would turn red and blue skin pale in the sun
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if own_body_det != null and not is_furry_species else body_sheen)
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)

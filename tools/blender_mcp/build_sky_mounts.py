@@ -2,7 +2,8 @@
 
     python tools/blender_mcp/build_sky_mounts.py griffin [dragon ...] [--no-paint] [--cache <folder>]
 
-Needs only numpy, so any Python 3.10+ works, also the one inside Blender:
+Needs numpy and Blender's `mathutils` (the saddler is shared with the ground mounts), so run it inside Blender
+or with the Python package bpy:
     blender --background --factory-startup --python-exit-code 1 --python tools/blender_mcp/build_sky_mounts.py -- griffin
 
 Writes assets/mounts/sky/<id>.glb, the painted maps in assets/mounts/masks/ and the entry in mounts_manifest.json.
@@ -24,7 +25,7 @@ def manifest(sp, rig, objects, clips):
     with open(path, encoding='utf-8') as f:
         data = json.load(f)
     entry = dict(id=sp.ID, seed='tools/blender_mcp/sky_mounts/species/%s.py' % sp.__name__.split('.')[-1], domain='sky',
-                 tris=sum(len(p.F) for o in objects for p in o[2]), budget=11000, bones=len(rig.joints), sockets=len(rig.names) - len(rig.joints), animations=clips, nans=0)
+                 tris=sum(len(p.F) for o in objects for p in o[2]), budget=11000, bones=len(rig.joints), sockets=len(rig.names) - len(rig.joints), animations=len(clips), nans=0)
     data['mounts'] = [entry if m['id'] == sp.ID else m for m in data['mounts']]
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         json.dump(data, f, indent=2)

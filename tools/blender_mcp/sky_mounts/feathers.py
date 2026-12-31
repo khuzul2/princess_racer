@@ -354,13 +354,16 @@ class Wing:
             m.feather(tip - e2 * ln, e2, ln, w, ROUND, row['base'], row['tip'], seed=seed * 7 + i, **st)
 
 
-def corner_part(mat, V, F, uv, W, crease, tag):
-    """Part from a welded mesh with texture places per corner; vertices are doubled only where light or texture break."""
+def corner_part(mat, V, F, uv, W, crease, tag, ol=None):
+    """Part from a welded mesh with texture places per corner; vertices are doubled only where light, texture or
+    outline break. ol: width of the outline per triangle or per corner."""
     V2, F2, N2, src = split_by_crease(V, F, crease)
-    key = np.column_stack([F2.ravel(), np.round(uv.reshape(-1, 2) * 1e5)]).astype(np.int64)
+    ol = np.ones(F.shape) if ol is None else np.asarray(ol, float)
+    ol = (ol if ol.ndim == 2 else np.repeat(ol[:, None], 3, 1)).ravel()
+    key = np.column_stack([F2.ravel(), np.round(uv.reshape(-1, 2) * 1e5), ol * 100]).astype(np.int64)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     v = F2.ravel()[first]
-    return Part(mat, V2[v], inv.ravel().reshape(-1, 3), N2[v], uv.reshape(-1, 2)[first], W[src[v]], crease=crease, tag=tag)
+    return Part(mat, V2[v], inv.ravel().reshape(-1, 3), N2[v], uv.reshape(-1, 2)[first], W[src[v]], ol=ol[first], crease=crease, tag=tag)
 
 
 # ---------------------------------------------------------------- painting

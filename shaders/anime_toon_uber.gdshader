@@ -58,6 +58,7 @@ uniform vec4 hemi_ground_color : source_color = vec4(0.42, 0.36, 0.62, 1.0);
 uniform float hemi_strength : hint_range(0.0, 1.0, 0.01) = 0.28;
 uniform float velvet_sheen : hint_range(0.0, 1.5, 0.01) = 0.26;
 uniform float terminator_glow : hint_range(0.0, 1.0, 0.01) = 1.0; // warm light that shines through cloth and coat where the shade begins; 0 for leather and metal
+uniform float gold_gleam : hint_range(0.0, 1.0, 0.01) = 1.0; // white flash on gold trim in the sun; lower where the gold has its light painted in
 uniform bool is_tack_gold_matcap = false;
 uniform bool is_accent_gold = false;
 
@@ -1897,7 +1898,7 @@ void light() {
 		// ALT 3 / V3 — Style 0: Royal Atelier / Infinity Nikki Subsurface Couture & Velvety Creature Hybrid
 		bool is_mount_coat = (use_mount_body_zones || use_mount_pattern || use_mount_surface_tex || wing_translucency_strength > 0.01 || (!is_hair && !is_skin_px && ilm_matclass > 0.45));
 		atten_band = is_skin_px ? smoothstep(0.06, 0.94, ATTENUATION) : smoothstep(0.12, 0.88, ATTENUATION);
-		if (use_mount_body_zones) {
+		if (use_mount_body_zones || wing_translucency_strength > 0.01) { // where light only grazes coat or wing, the shadow map shows as a hatch pattern
 			atten_band = mix(1.0, atten_band, smoothstep(cel_threshold + 0.08, cel_threshold + 0.38, ndotl));
 		}
 		// Soft anatomical & couture shadow wrap (eliminates razor-hard 2-tone plastic steps on creature barrels & silk folds!)
@@ -2001,7 +2002,7 @@ void light() {
 					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, vec3(1.0, 0.88, 0.52), 0.45) : vec3(1.0, 0.86, 0.48))
 					: (ALBEDO * 1.22 + vec3(0.06));
 				vec3 gold_c = mix(metal_base, vec3(1.0, 0.98, 0.93), clamp(g2, 0.0, 1.0));
-				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78;
+				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78 * (is_trim_gold ? gold_gleam : 1.0);
 				SPECULAR_LIGHT += gold_c * LIGHT_COLOR * ((g1 * 0.38 + g2 * 0.78) * metal_str * (0.38 + 0.62 * atten_band) * back_spec_scale);
 			} else if ((!disable_fur_pearl_ring && is_mount_coat) || wing_translucency_strength > 0.01) {
 				// V4 Velvety Brushed Equine/Feline Groom Sheen: Anisotropic satin muscle gleam + warm peach-gold grazing peach-fuzz (white_damp prevents RGB 255 blowout on snow-white Unicorn/Pegasus/Alicorn!)

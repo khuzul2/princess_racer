@@ -26,8 +26,8 @@ DEFAULTS = dict(
     tail_wave=(9, 14), tail_idle=12.0,
     front=('FrontThigh', 'FrontShin', 'FrontFetlock', 'FrontPastern'), rear=('RearThigh', 'RearShin', 'RearHock', 'RearPastern'),
     front_slow=(52, -34, -62, -70), rear_slow=(-6, -62, -34, -30), front_fast=(58, -52, -84, -92), rear_fast=(-48, -84, -86, -90),
-    front_foot=('FrontFoot', None, 0), rear_foot=('RearFoot', None, 0),
-    ears=8.0, jaw=26.0, dive=26.0, rear_up=26.0)
+    front_foot=('FrontFoot', None, 0), rear_foot=('RearFoot', None, 0), curl=(34, 48),
+    ears=8.0, wind=1.6, jaw=26.0, dive=26.0, rear_up=26.0)
 
 
 class Flyer:
@@ -181,7 +181,7 @@ class Flyer:
         if o['front']:
             self.limb(m, o['front'], f + np.stack([s(3.0, .30 + .05 * k) * (1 + .5 * k) for k in range(len(f))], 1), lag=.05, foot=(o['front_foot'][0], o['front_foot'][1] + s(6, .5)))
         self.limb(m, o['rear'], r + np.stack([s(3.0, .34 + .05 * k) * (1 + .5 * k) for k in range(len(r))], 1), lag=.06, foot=(o['rear_foot'][0], o['rear_foot'][1] + s(6, .55)))
-        self.curl(m, 34 + s(6, .4))
+        self.curl(m, o['curl'][0] + s(6, .4))
         self.trail(m, o['tail_slow'], *o['tail_wave'], phase=.30)
         self.air(m, .45)
         return m
@@ -203,7 +203,7 @@ class Flyer:
         if o['front']:
             self.limb(m, o['front'], f + np.stack([s(1.6, .30 + .05 * k) * (1 + .5 * k) for k in range(len(f))], 1), lag=.07, foot=(o['front_foot'][0], o['front_foot'][2] + s(4, .5)))
         self.limb(m, o['rear'], r + np.stack([s(2.0, .34 + .05 * k) * (1 + .5 * k) for k in range(len(r))], 1), lag=.09, foot=(o['rear_foot'][0], o['rear_foot'][2] + s(4, .55)))
-        self.curl(m, 48 + s(4, .4))
+        self.curl(m, o['curl'][1] + s(4, .4))
         self.trail(m, o['tail_fast'], .7 * o['tail_wave'][0], .8 * o['tail_wave'][1], phase=.20, late=.055)
         self.air(m, 1.0)
         return m
@@ -245,6 +245,6 @@ class Flyer:
     def air(self, m, k):
         """Ears and tufts lie back in the wind and tremble."""
         if 'Ear_R' in self.rig.idx:
-            a = -self.o['ears'] * 1.6 * np.broadcast_to(k, (m.n,))
+            a = -self.o['ears'] * self.o['wind'] * np.broadcast_to(k, (m.n,))
             q = np.sin(2 * np.pi * np.round(6 * m.L) / m.L * m.t)
             m.both('Ear', x=a + 1.5 * q * k)

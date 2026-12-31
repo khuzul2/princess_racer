@@ -98,7 +98,7 @@ class Writer:
 
 
 def write(path, rig, objects, clips, fps=60):
-    """objects: list of (node name, mesh name, [Part per material]); clips: {name: (local R (t, joint, 3, 3), local p (t, joint, 3))}."""
+    """objects: list of (node name, mesh name, [Part per material]); clips: {name: (local R (t, joint, 3, 3), local p (t, joint, 3), stretch along the bone (t, joint))}."""
     w = Writer()
     nodes = [{'name': 'MountSkeleton', 'children': []}]
     mats, meshes = [], []
@@ -146,7 +146,7 @@ def write(path, rig, objects, clips, fps=60):
     ibm = np.linalg.inv(G[rig.joints]).transpose(0, 2, 1).astype(np.float32).reshape(-1, 16)
     skin = {'name': 'MountSkeleton', 'joints': [first + i for i in rig.joints], 'inverseBindMatrices': w.add(ibm, 'MAT4')}
     anims = []
-    for name, (R, p) in clips.items():
+    for name, (R, p, long) in clips.items():
         n = len(R)
         t = w.add((np.arange(n) / fps).astype(np.float32), 'SCALAR', mm=True)
         t2 = w.add(np.array([0, (n - 1) / fps], np.float32), 'SCALAR', mm=True)
@@ -161,7 +161,8 @@ def write(path, rig, objects, clips, fps=60):
                     q[a] = -q[a]
             if q[0] @ qr[i] < 0:
                 q = -q
-            for path_, A, ref in (('rotation', q, qr[i]), ('translation', pk, local[i, :3, 3])):
+            size = np.stack([np.ones(n), long[:, k], np.ones(n)], 1)
+            for path_, A, ref in (('rotation', q, qr[i]), ('translation', pk, local[i, :3, 3]), ('scale', size, np.ones(3))):
                 if np.abs(A - ref).max() < 1e-5:
                     continue
                 still = np.abs(A - A[0]).max() < 1e-6

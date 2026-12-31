@@ -148,6 +148,39 @@ def labels(V, F, zones, plane=None):
     return lab
 
 
+def _join_seam(F, q, w, small=10):
+    """Few triangles that a seam cuts off from their chart move over to its other side. q: chart places of the corners, w: width of one turn."""
+    E = {}
+    for t, f in enumerate(F):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            E.setdefault((min(f[a], f[b]), max(f[a], f[b])), []).append((t, a if f[a] < f[b] else b))
+    pairs = [(x[0], x[1]) for x in E.values() if len(x) == 2]
+    turns = lambda x, y: int(np.round((q[y[0], y[1], 0] - q[x[0], x[1], 0]) / w))      # by how many turns x must move to lie beside y
+    for _ in range(4):
+        g = np.arange(len(F))
+
+        def root(i):
+            while g[i] != i:
+                g[i] = g[g[i]]
+                i = g[i]
+            return i
+        for x, y in pairs:
+            if not turns(x, y):
+                g[root(x[0])] = root(y[0])
+        g = np.array([root(i) for i in range(len(F))])
+        n, moves = np.bincount(g, minlength=len(F)), {}
+        for x, y in pairs + [p[::-1] for p in pairs]:
+            i, j = g[x[0]], g[y[0]]
+            if i != j and n[i] <= small and n[j] > n[i]:
+                v = moves.setdefault(i, {})
+                k = turns(x, y)
+                v[k] = v.get(k, 0) + 1
+        for i, v in moves.items():
+            q[g == i, :, 0] += max(v, key=v.get) * w
+        if not moves:
+            break
+
+
 def unwrap(V, F, lab, zones):
     """Corner coordinates per triangle, then vertices split along the patch borders."""
     P3 = V[F]
@@ -162,6 +195,7 @@ def unwrap(V, F, lab, zones):
         if w > 0:
             qc, _ = z.chart(c[m])
             q[:, :, 0] += np.round((qc[:, None, 0] - q[:, :, 0]) / w) * w
+            _join_seam(F[m], q, w)
         uv[m] = q * z.size
     key = np.column_stack([F.ravel(), np.repeat(lab, 3), np.round(uv.reshape(-1, 2) * 4000).astype(int)])
     u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
