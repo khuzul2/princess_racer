@@ -3,12 +3,15 @@ extends SceneTree
 ## Wardrobe checks for Royal Persona:
 ## W1 every garment has a card picture that is not blank,
 ## W2 every garment puts a visible mesh on the princess,
-## W3 opening, using and closing a custom colour picker does not crash the game.
+## W3 opening, using and closing a custom colour picker does not crash the game,
+## in the wardrobe and in Royal Stables,
+## W4 a makeup colour picker stays open while a colour is picked.
 ## W3 fails as an engine crash, so its non-zero exit code is the failure.
 ##
 ##   godot --headless --script res://tools/headless_wardrobe_ui_verify.gd
 
 const CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
+const STABLES_SCENE: String = "res://scenes/ui/mounts_configurator.tscn"
 const PRINCESS_SCENE: String = "res://scenes/entities/princess_character.tscn"
 
 var _failures: int = 0
@@ -22,6 +25,8 @@ func _run() -> void:
 	await _wait(2)
 	await _check_garments()
 	await _check_colour_pickers()
+	await _check_makeup_pickers()
+	await _check_stable_pickers()
 	if _failures > 0:
 		print("FAIL: %d wardrobe check(s) failed." % _failures)
 		quit(1)
@@ -108,3 +113,55 @@ func _check_colour_pickers() -> void:
 			button.get_popup().hide()
 			await _wait(3)
 	creator.queue_free()
+
+
+## Opens a picker, picks a colour, closes it. Returns false if it shut by itself.
+func _use_picker(button: ColorPickerButton) -> bool:
+	button.get_popup().popup_centered()
+	await _wait(2)
+	button.get_picker().color_changed.emit(Color(0.2, 0.6, 0.8))
+	await _wait(2)
+	if not is_instance_valid(button) or not button.is_inside_tree() or not button.get_popup().visible:
+		return false
+	button.get_popup().hide()
+	await _wait(3)
+	return true
+
+
+func _check_makeup_pickers() -> void:
+	var creator: Node = (load(CREATOR_SCENE) as PackedScene).instantiate()
+	root.add_child(creator)
+	await _wait(10)
+	var found: PackedStringArray = PackedStringArray()
+	for sub: int in range(5):
+		creator.select_persona_section(3, sub)
+		await _wait(3)
+		for key: String in ["blush_color", "eyeshadow_color", "lip_color", "freckle_color"]:
+			var button: ColorPickerButton = creator._pickers.get(key) as ColorPickerButton
+			if found.has(key) or button == null or not button.is_inside_tree():
+				continue
+			found.append(key)
+			if not await _use_picker(button):
+				_fail("W4 %s picker shuts while a colour is picked" % key)
+	if found.size() != 4:
+		_fail("W4 found only these makeup pickers: %s" % ", ".join(found))
+	creator.queue_free()
+	await _wait(2)
+
+
+func _check_stable_pickers() -> void:
+	var stables: Node = (load(STABLES_SCENE) as PackedScene).instantiate()
+	root.add_child(stables)
+	await _wait(10)
+	# Coat and wings, then tack: the two places with a popup_closed handler.
+	for place: Array in [[0, 1, "body_primary"], [1, 0, "tack_primary"]]:
+		stables.select_tab(place[0])
+		if place[0] == 0:
+			stables.select_mount_section(place[1])
+		await _wait(5)
+		var button: ColorPickerButton = stables._pickers.get(place[2]) as ColorPickerButton
+		if button == null or not button.is_inside_tree():
+			_fail("W3 Royal Stables has no %s picker" % place[2])
+		elif not await _use_picker(button):
+			_fail("W3 Royal Stables %s picker shuts while a colour is picked" % place[2])
+	stables.queue_free()
