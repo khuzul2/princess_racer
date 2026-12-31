@@ -31,6 +31,9 @@ uniform float soft_depth_strata_m : hint_range(2.0, 40.0, 0.5) = 14.0;
 uniform float cam_fade_near_m : hint_range(0.5, 12.0, 0.25) = 2.5;
 uniform float cam_fade_far_m : hint_range(4.0, 28.0, 0.5) = 13.0;
 uniform float night_mode_factor : hint_range(0.0, 1.0, 0.02) = 0.0;
+uniform float painted : hint_range(0.0, 1.0) = 0.0; // 1: white in the light and blue underneath, as in a painted film
+
+#include "res://shaders/painted_look.gdshaderinc"
 
 varying vec4 v_custom;
 varying vec2 v_atlas_uv;
@@ -230,4 +233,16 @@ void fragment() {
 
 	ALBEDO = clamp(cloud_col, vec3(0.04), vec3(1.58));
 	ALPHA = clamp(alpha, 0.0, is_strata ? 0.86 : (v_is_wisp > 0.5 ? 0.88 : 0.95));
+	if (painted > 0.0) {
+		float t = smoothstep(0.58, 1.34, dot(cloud_col, vec3(0.2126, 0.7152, 0.0722)));
+		vec3 paint = mix(vec3(0.500, 0.630, 0.830), vec3(0.720, 0.800, 0.900), smoothstep(0.0, 0.40, t));
+		paint = mix(paint, vec3(0.880, 0.895, 0.905), smoothstep(0.30, 0.66, t));
+		paint = mix(paint, vec3(0.955, 0.930, 0.880), smoothstep(0.70, 0.98, t));
+		ALBEDO = mix(ALBEDO, light_for_picture(paint * mood_sun), painted);
+		float thin = (is_strata ? 0.44 : 0.80) * mix(0.42, 1.0, smoothstep(0.05, 0.50, t));
+		// low over the hills only the sunny parts stay, so that the painted mountains show between the clouds
+		float rise = normalize(v_world_pos - CAMERA_POSITION_WORLD).y;
+		thin *= mix(smoothstep(0.10, 0.30, rise), 1.0, smoothstep(0.35, 0.80, t));
+		ALPHA *= mix(1.0, thin, painted);
+	}
 }

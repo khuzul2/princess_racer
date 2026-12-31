@@ -1,0 +1,26 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled, depth_draw_opaque, shadows_disabled, alpha_to_coverage;
+
+// A painted mountain range on a ring around the valley, mirrored from piece to piece so that it has no seam.
+#include "res://shaders/painted_look.gdshaderinc"
+
+uniform sampler2D range_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float copies = 8.0; // an even number closes the ring
+uniform float turn = 0.0;
+uniform vec3 air_color : source_color = vec3(0.60, 0.78, 0.95);
+uniform float air_amount = 0.0;
+uniform float air_foot = 0.0; // more air at the foot
+
+void fragment() {
+	float phase = fract(UV.x + turn) * copies;
+	vec2 at = vec2(clamp(1.0 - abs(mod(phase, 2.0) - 1.0), 0.002, 0.998), UV.y);
+	vec2 dx = dFdx(UV) * vec2(copies, 1.0);
+	vec2 dy = dFdy(UV) * vec2(copies, 1.0);
+	vec4 p = textureGrad(range_tex, at, dx, dy);
+	ALPHA = p.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	ALPHA_ANTIALIASING_EDGE = 0.5;
+	ALPHA_TEXTURE_COORDINATE = at * vec2(textureSize(range_tex, 0));
+	vec3 c = mix(p.rgb, air_color, clamp(air_amount + air_foot * smoothstep(0.35, 0.95, UV.y), 0.0, 1.0));
+	ALBEDO = light_for_picture(c * mood_sun);
+}
