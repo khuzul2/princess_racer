@@ -117,8 +117,11 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
                 else:
                     I[y0:y1, xs] = (*getattr(sp, 'LID_TONE', ((225, 220, 215),) * 2)[k], 255)
                     I[rim, xs] = (100, 74, 66, 255)
-    maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'body_detail': tone, 'accent_mask': sp.paint_accents(), 'mane_detail': sp.paint_mane()}
+    maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'body_detail': tone, 'mane_detail': sp.paint_mane()}
+    maps['accent_mask'], maps['accent_detail'] = sp.paint_accents()
     maps['wing_mask'], maps['wing_detail'] = sp.paint_wings()
+    if fit.saddler:
+        maps['tack_detail'], maps['tack_mask'] = fit.saddler.paint()
     return groups, maps
 
 

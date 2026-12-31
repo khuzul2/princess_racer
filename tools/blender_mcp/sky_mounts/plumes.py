@@ -33,12 +33,13 @@ def leaf(C, S, N, w, h, uvbox, mat='mane', sag=0.0, tag='plume'):
     return outward(Part(mat, V, F, uv=uv, crease=75, tag=tag))
 
 
-def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff'):
+def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff', soft=.8):
     """One ring of pointed feathers around the neck, made as a closed sheet with free points.
 
     line = the loft of the body; root(t), edge(t) = places along it where the ring starts and where its points end
     (t = angle in degrees, 0 = nape, 180 = throat); lift(t) = height of the points above the skin; strip = its part
     of the texture (u0, v0, u1, v1), u from the nape to the throat, v from the root to the points.
+    soft = how far the light follows the round neck instead of the flat faces.
     Returns the +X half and, per vertex, the angle and the place between root (0) and point (1).
     """
     r = lambda k, *q: np.array([hash01(int(i), seed, *q) for i in np.atleast_1d(k)]) - .5
@@ -73,6 +74,10 @@ def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff')
         F = F[:, ::-1]
     p = Part('mane', V, F, uv=uv, crease=62, tag=tag)
     src = np.argmin(((p.V[:, None] - V[None]) ** 2).sum(-1), 1)
+    face = np.zeros(len(p.V))                            # corners of the upper side only
+    fn = unit(np.cross(p.V[p.F[:, 1]] - p.V[p.F[:, 0]], p.V[p.F[:, 2]] - p.V[p.F[:, 0]]))
+    np.maximum.at(face, p.F.ravel(), np.repeat((fn * N[src][p.F].mean(1)).sum(1) > .2, 3).astype(float))
+    p.N = unit(p.N * (1 - soft * face[:, None]) + unit(N)[src] * soft * face[:, None])
     return p, T[src], np.clip(K[src], 0, 1), P[src]
 
 
@@ -117,28 +122,30 @@ def stamp_lock(res, seed=0, root=.34, tip=.66, strands=5, outline=((0, .95), (.3
     return np.clip(g * (1 - ink) + .15 * ink, 0, 1)
 
 
-def paint_skirt(shape, n, base, tip, rows=2, notch=.70, seed=0, ink=.15):
+def paint_skirt(shape, n, look, rows=2, notch=.70, seed=0, ink=.15, more=1.5):
     """Grey map of one ring: rows of pointed feathers, the last one with its points on the points of the sheet.
 
-    base(x), tip(x) = brightness at the root and at the point; x runs from the nape (0) to the throat (1).
+    look(x) = brightness where a feather comes out below the one before, in its middle and at its point; x runs from the
+    nape (0) to the throat (1). The rows above the last one hold `more` times as many feathers.
     """
     h, w = shape
     Y, X = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
     K = Y * 1.09
-    G = base(X) * .72
+    G = np.asarray(look(X)[0]) * .80
     q = lambda k, *z: hash01(k, seed, *z) - .5
     for row in reversed(range(rows)):                    # the rows near the head lie over the ones behind
         last = row == rows - 1
+        m = n if last else int(round(n * more))
         end = 1.0 if last else (row + 1) / rows - .02
         L = 1.35 / rows + .10
         off = 0 if (rows - 1 - row) % 2 == 0 else .5
-        for j in range(-1, n + 1):
+        for j in range(-1, m + 1):
             k = 100 * row + j + 5
-            c = (j + .5 + off + (q(k, 3) * .22 if not last else (hash01(j, seed, 3) - .5) * .22)) / n
-            e = end + (.16 * (hash01(j, seed, 4) - .5) if last else .10 * q(k, 4))
-            wd = (1.16 + .16 * q(k, 6)) / n * .5
+            c = (j + .5 + off + (q(k, 3) * .22 if not last else (hash01(j, seed, 3) - .5) * .22)) / m
+            e = end + (.16 * (hash01(j, seed, 4) - .5) if last else .12 * q(k, 4))
+            wd = (1.20 + .18 * q(k, 6)) / m * .5
             x0, x1 = max(int((c - wd * 1.3) * w), 0), min(int((c + wd * 1.3) * w) + 1, w)
-            y0, y1 = max(int((e - L) / 1.09 * h), 0), min(int((e + .07) / 1.09 * h) + 1, h)
+            y0, y1 = max(int((e - L) / 1.09 * h), 0), min(int((e + .09) / 1.09 * h) + 1, h)
             if x1 <= x0 or y1 <= y0:
                 continue
             s = (slice(y0, y1), slice(x0, x1))
@@ -146,20 +153,20 @@ def paint_skirt(shape, n, base, tip, rows=2, notch=.70, seed=0, ink=.15):
             a = a - q(k, 7) * .35 * np.clip(t, 0, 1) ** 2
             lim = np.interp(t, [0, .35, .60, .76, .90, 1.0], [.86, 1.0, .92, .66, .32, 0])
             d = lim - np.abs(a)
-            sh = smoothstep(.26, 0, -d) * smoothstep(.35, .7, t) * smoothstep(1.10, 1.0, t)
             on = (d > 0) & (t < 1) & (t > (0 if row else -9))
-            G[s] = np.where(on, G[s], G[s] * (1 - .34 * sh))
-            b, z = base(X[s]), tip(X[s])
-            g = b + (z - b) * smoothstep(.30, .98, t + .05 * a * a) + .035 * q(k, 8)
-            g = g - .10 * smoothstep(.55, .15, t)
-            f = t * 1.0 - np.abs(a) * .30
-            g = g + .006 * np.sin(f * 83 + 3 * np.sin(f * 17 + k)) + .005 * np.sin(f * 47 + 2.5 * np.sin(f * 11 + 2 * k)) + .013 * np.sin(a * 7.5 + 2 * t + k)      # soft, uneven strokes
-            g = g + .050 * smoothstep(.30, .08, d) * smoothstep(.45, .85, t)                      # light rim
-            g = g - .022 * smoothstep(.035, .010, np.abs(a)) * smoothstep(.35, .5, t) * smoothstep(.85, .6, t)
-            line = smoothstep(.10, .035, d * smoothstep(1.02, .90, t) + .03 * smoothstep(.90, 1.02, t)) * smoothstep(.38, .70, t)
-            for m_ in range(2):
-                t0, sg = .55 + .35 * hash01(k, m_, 11), np.sign(hash01(k, m_, 12) - .5)
-                line = np.maximum(line, .7 * smoothstep(.018, .005, np.abs(f - t0 + .10)) * (np.sign(a) == sg) * smoothstep(.35, .9, np.abs(a) / np.maximum(lim, .05)) * (hash01(k, m_, 13) > .4))
+            sh = smoothstep(.34, 0, -d) * smoothstep(.35, .7, t) * smoothstep(1.14, 1.0, t)
+            G[s] = np.where(on, G[s], G[s] * (1 - .26 * sh))                                       # soft shade on the feathers behind
+            g0, g1, g2 = look(np.clip(X[s], 0, 1))
+            f = t - np.abs(a) * .30
+            g = g0 + (g1 - g0) * smoothstep(.30, .62, f + .12) + (g2 - g1) * smoothstep(.66, .98, t + .08 * a * a)
+            g = g * (1 + .13 * q(k, 8))
+            g = g + .008 * np.sin(f * 83 + 3 * np.sin(f * 17 + k)) + .006 * np.sin(f * 47 + 2.5 * np.sin(f * 11 + 2 * k)) + .014 * np.sin(a * 7.5 + 2 * t + k)      # soft, uneven strokes
+            g = g + .055 * smoothstep(.34, .10, d) * smoothstep(.45, .85, t)                      # light rim
+            g = g - .020 * smoothstep(.035, .010, np.abs(a)) * smoothstep(.35, .5, t) * smoothstep(.85, .6, t)
+            line = smoothstep(.10, .035, d * smoothstep(1.02, .90, t) + .03 * smoothstep(.90, 1.02, t)) * smoothstep(.42, .74, t) * (.88 if last else .62 + .3 * hash01(k, 9))
+            for m_ in range(3):                                                                   # small splits in the edge
+                t0, sg = .52 + .40 * hash01(k, m_, 11), np.sign(hash01(k, m_, 12) - .5)
+                line = np.maximum(line, .62 * smoothstep(.022, .005, np.abs(f - t0 + .10)) * (np.sign(a) == sg) * smoothstep(.40, .9, np.abs(a) / np.maximum(lim, .05)) * (hash01(k, m_, 13) > .35))
             g = g * (1 - line) + ink * line
             G[s] = np.where(on, g, G[s])
     return np.clip(G, 0, 1)

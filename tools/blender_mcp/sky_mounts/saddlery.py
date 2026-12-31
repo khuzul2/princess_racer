@@ -1,0 +1,382 @@
+"""Saddle, straps and metal of the flying mounts, made with the saddler of the ground mounts (ground_tack.py).
+
+Their drawing of the saddle is laid on another back here. `Place` keeps its size, moves the columns ahead of the rider
+together, so that the wings have room, lets the seat follow the mount's own back line and ends the pad at its own lower
+edge. Straps run along points on the skin that the species module names. Needs Blender's Python (bpy, mathutils).
+"""
+import math
+import numpy as np
+import ground_tack as gt                     # brings Blender's modules along, so it comes before mathutils
+import ground_tack_paint as gp
+from mathutils.bvhtree import BVHTree
+from ground_hair import smoothstep
+from .parts import Part
+from .shapes import unit
+
+SIDE = np.array([-1.0, 1, 1])
+BACK = ((470, 478, 492, 508, 528, 548, 568, 587, 604), (336, 349.5, 362, 369.5, 373.6, 374, 371.5, 367.6, 364))  # back line of sheet 6
+HOLLOW = (540.0, 362.0)                      # deepest place of the drawn seat
+PAD_LOW = 442.5                              # lower edge of the drawn pad
+
+
+class Coat(gt.Coat):
+    """The resting skin the way the saddler wants it. Tack does not follow limbs and wings."""
+    SKIP = ('Ear_', 'Front', 'Rear', 'Wing')
+
+    def __init__(self, halves, rig):
+        o, tri, nrm = 0, [], []
+        for p in halves:
+            tri += [tuple(int(v) + o for v in f) for f in p.F]
+            nrm += [[p.N[v] for v in f] for f in p.F]
+            o += len(p.V)
+        self.co, W = np.vstack([p.V for p in halves]), np.vstack([p.W for p in halves])
+        name = [rig.names[j] for j in rig.joints]
+        self.w = [{name[j]: float(r[j]) for j in np.flatnonzero(r > 1e-4)} for r in W]
+        self.tri, self.nrm = tri, nrm
+        self.tree = self.whole = BVHTree.FromPolygons([tuple(c) for c in self.co], tri)
+
+    def weights(self, q, skip=SKIP):
+        return super().weights(q, skip) or {'Spine_02': 1.0}
+
+
+class Place:
+    """Stands in for the template of a ground mount: where a pixel of the drawing lies on this mount."""
+
+    def __init__(self, mount_id, coat, hollow, low, k=.0048, columns=((478, 478), (600, 600)), follow=.5, slant=0.0, wide=1.0):
+        self.id, self.k, self.spec, self.coat = mount_id, k, {'saddle': (537.0,)}, coat
+        (self.y, self.z), self.low, self.slant, self.wide, self.follow = hollow, low, slant, wide, follow
+        self.drawn, self.used = np.array(columns, float).T
+        c = np.arange(self.used[0] - 6, self.used[-1] + 6.5)
+        top = [coat.ray((1e-4, self.at(x, 0)[1], 4.0), (0, 0, -1))[2] for x in c]
+        self.top = c, HOLLOW[1] - (np.array(top) - self.z) / k                 # own back line, in pixels
+
+    def at(self, sx, sy, w=0.0):
+        return np.array([w * self.k, self.y + (HOLLOW[0] - sx) * self.k, self.z + (HOLLOW[1] - sy) * self.k])
+
+    def column(self, y):
+        return HOLLOW[0] - (y - self.y) / self.k
+
+    def row(self, z):
+        return HOLLOW[1] - (z - self.z) / self.k
+
+    def pixel(self, q):
+        """Place on the drawing for points of the seat; undoes `ring`."""
+        q = np.atleast_2d(q)
+        used = self.column(q[:, 1])
+        sx = np.interp(used, self.used, self.drawn)
+        return np.stack([sx, self.row(q[:, 2]) - self.follow * self.sag(sx), q[:, 0] / self.k / self.wide], 1)
+
+    def x(self, sx):
+        return np.interp(sx, self.drawn, self.used)
+
+    def back(self, sx):
+        """Own back line at a drawn column."""
+        return np.interp(self.x(sx), *self.top)
+
+    def sag(self, sx):
+        """How much more the own back falls away from the hollow of the seat than the drawn one, in pixels."""
+        return self.back(sx) - self.back(HOLLOW[0]) - (np.interp(sx, *BACK) - np.interp(HOLLOW[0], *BACK))
+
+    def ring(self, points):
+        return tuple((float(self.x(sx)), float(sy + self.follow * self.sag(sx)), w * self.wide) for sx, sy, w in points)
+
+    def skirt(self, points):
+        """The edge of the skirt goes with the seat."""
+        return tuple((float(self.x(sx)), None if sy is None else float(sy + self.follow * self.sag(sx))) for sx, sy in points)
+
+    def line(self, points, slant=0.0):
+        """A line of the drawing on the own barrel: high up it goes with the seat, further down with the lower edge."""
+        out, low = [], self.row(self.low)
+        for sx, sy in points:
+            if sy is None:
+                out.append((float(self.x(sx)), None))
+                continue
+            hb = np.interp(sx, *BACK)
+            s = np.clip((sy - hb) / (PAD_LOW - hb), 0.0, 1.02)
+            out.append((float(self.x(sx) + slant * s), float(sy + self.follow * self.sag(sx) * (1 - s) + (low - PAD_LOW) * s ** 1.5)))
+        return tuple(out)
+
+
+class Saddle(gt.Saddle):
+    """The drawn saddle on a `Place`."""
+
+    def lines(self):
+        t, s = self.t, self.style
+        sx = np.arange(484.0, 596.0)
+        lift = np.interp(sx, *gt.SKIRT_LIFT) + ((1 - t.follow) * t.sag(sx) + t.back(HOLLOW[0]) - np.interp(HOLLOW[0], *BACK)) * self.k
+        self.high = t.x(sx), np.maximum(lift, s.get('least', .0275))
+        self.pad = self.line(t.line(s.get('pad line', gt.PADS[7])), s.get('pad', 17), .014)
+        self.flap = self.line(t.line(gt.FLAP, t.slant), s.get('flap', 11), .024)
+        self.roll = self.line(t.line(gt.ROLL, t.slant), 4, .024)
+        self.cushion = self.line(t.line(gt.CUSHION), 5, .026)
+        self.skirt = self.line(t.skirt(gt.SKIRT), s.get('skirt', 11), self.skirt_lift)
+        d = np.gradient(self.pad, axis=0)
+        n = np.stack([-d[:, 1], d[:, 0]], 1)
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        mid = np.array([self.pad[:, 0].mean(), .5 * self.pad[:, 1].max()])
+        n *= np.sign(np.einsum('ij,ij->i', n, mid - self.pad))[:, None]
+        rim = s.get('rim', 4.5) * self.k
+        self.band = self.pad + n * rim
+        for i in (0, -1):                                # the rim meets the spine at a right angle
+            self.band[i] = (self.pad[i][0] + math.copysign(rim, mid[0] - self.pad[i][0]), 0.0)
+
+    def skirt_lift(self, sx):
+        return float(np.interp(sx, *self.high))
+
+    def flap_lift(self, q):
+        edge = float(smoothstep(0.0, .05, gt.distance(q, self.flap)[0]))
+        h = self.pad_lift(q) + .0085 + .0025 * edge
+        if gt.inside(q, self.front):                     # the padded roll in front of the knee
+            h += .0055 * float(smoothstep(0.0, .018, gt.distance(q, self.roll)[0])) * edge
+        return h
+
+
+class Saddler(gt.Harness):
+    """All tack of one mount. Every part is made on the right side and mirrored."""
+
+    def __init__(self, fit, mount_id, hollow, low, style=None, **place):
+        self.rig, self.id = fit.rig, mount_id
+        self.coat = Coat(fit.halves, fit.rig)
+        self.t = Place(mount_id, self.coat, hollow, low, **place)
+        self.k, self.style = self.t.k, dict(style or {})
+        self.style['seat'] = {n: self.t.ring(r) for n, r in gt.SEAT.items()}
+        self.tack, self.saddle = gt.Tack(self.coat, self.k), None
+        fit.saddler = self
+
+    # ---------------------------------------------------------- saddle
+    def seat(self):
+        self.saddle = Saddle(self.t, self.coat, self.tack, self.style)
+        self.tack.paper.cells['seat']['look'] = 'dyed seat'
+
+    def _way(self, y0, *arcs, y1=None):
+        """Points on the barrel at the distances `arcs` from the spine, from place y0 to place y1."""
+        a, b = (self.t.column(y) * self.k for y in (y0, y0 if y1 is None else y1))
+        out = []
+        for i, s in enumerate(np.linspace(0, 1, 33)):
+            q = np.interp(s, np.linspace(0, 1, len(arcs)), arcs)
+            out.append(self.saddle.barrel.at((a + (b - a) * s, q))[0])
+        return out
+
+    def _edge(self, y, line):
+        """Distance from the spine at which a line of the saddle is crossed lowest at the place y."""
+        a, line = self.t.column(y) * self.k, np.asarray(line)
+        hit = [p[1] + (q[1] - p[1]) * (a - p[0]) / (q[0] - p[0]) for p, q in zip(line[:-1], line[1:]) if min(p[0], q[0]) <= a <= max(p[0], q[0]) and p[0] != q[0]]
+        return max(hit)
+
+    def girth(self, y, wide=1.0, rows=7):
+        """Comes out below the flap, passes over the edge of the pad and ends in the wide sleeve below the belly."""
+        self.tack.now = 'girth'
+        k, s, b = self.k, self.saddle, self.saddle.barrel
+        edge, end = self._edge(y, s.pad), b.arc[int(round(self.t.column(y) - b.sx[0]))][-1]
+        stiff = lambda r: self.coat.weights(r['base'])
+
+        def make():
+            top = self.tack.lay(self._way(y, edge - .055, edge + .100), 4.6 * k * wide, ts=(0.0, .30, .46, 1.0), over=s.pads,
+                                floor=((0.0, .30, .46, 1.0), (.0180, .0170, .0160, .0042)))
+            self.tack.ribbon(top, .0045, 'leather', 'girth top', slope=.003, weights=stiff)
+            path = self._way(y, edge + .072, end)
+            path[-1][0] = 0.0
+            low = self.tack.lay(path, ((0.0, .15, .6, 1.0), tuple(w * k * wide for w in (6.4, 6.9, 8.0, 8.2))), rows=rows, floor=((0, .10, .3), (.0055, .0045, .002)), lift=.0022)
+            self.tack.ribbon(low, .0052, 'leather', 'girth', slope=.004, ends=(True, False), weights=stiff)
+        self.pair(make)
+
+    def stirrups(self, sock, top, low=None, turn=28.0):
+        """Leathers over the flaps, then hanging free, and the irons with their treads at `sock`. top: place under the skirt."""
+        s, tread, up = self.saddle, np.asarray(sock, float), np.array([0.0, 0, 1])
+        a = math.radians(turn)
+        wide, ahead = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0])
+        iron, low = {'Spine_02': 1.0}, tread[1] if low is None else low
+
+        def make():
+            self.tack.now = 'leathers'
+            a0, a1 = self._edge(top, s.skirt) + .0025, self._edge(low, s.flap) - .012
+            rows = self.tack.lay(self._way(top, a0, .5 * (a0 + a1), a1, y1=low), 3.8 * self.k, ts=(0.0, .5, 1.0), over=s.flat)
+            last, eye = rows[-1], tread + up * .146
+            way = np.array([0.0, math.copysign(1.0, last['side'][1]), 0.0])
+            for f in (.34, 1.0):
+                skin = self.coat.weights(last['base'])
+                w = {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in set(skin) | set(iron)}
+                rows.append(dict(mid=last['mid'] + (eye - last['mid']) * f, side=unit(last['side'] * (1 - f) + way * f), out=unit(last['out'] * (1 - f) + np.array([1.0, 0, 0]) * f),
+                                 half=3.8 * self.k * (1 - .12 * f), base=last['base'], w=w))
+            self.tack.ribbon(rows, .0055, 'leather', 'leathers', slope=.0035)
+            self.tack.now = 'iron'
+            loop = [(x, y) for x, y in gt.IRON] + [(-x, y) for x, y in gt.IRON[:0:-1]]
+            n, points, away, size = len(loop), [], [], []
+            for i, (x, y) in enumerate(loop):
+                d = np.array(loop[(i + 1) % n]) - np.array(loop[i - 1])
+                d = unit(np.array([-d[1], d[0]]))
+                d = -d if d @ np.array([x, y - .06]) < 0 else d
+                points.append(tread + wide * x + up * y)
+                away.append(wide * d[0] + up * d[1])
+                size.append((.0072, .0105) if y < .01 else (.0045, .0055))
+            self.tack.wire(points, away, [ahead] * n, size, iron, 'stirrup')
+        self.pair(make)
+
+    def billet(self, y0, y1, share=(.42, .80)):
+        """The short strap with a buckle across the flap."""
+        self.tack.now, k, s = 'billets', self.k, self.saddle
+
+        def make():
+            a0, a1, a2 = self._edge(y0, s.skirt), self._edge(y0, s.flap), self._edge(y1, s.flap)
+            rows = self.tack.lay(self._way(y0, a0 + .004, a0 + (a2 - a0) * share[1], y1=y1), 2.4 * k, ts=(0.0, .5, 1.0), floor=((0.0, .1), (.026, 0.0)), over=s.flat)
+            self.tack.ribbon(rows, .0050, 'leather', 'billet', slope=.0030)
+            r = rows[1]
+            self.tack.badge(r['mid'] + r['out'] * .0035, r['out'], unit(np.cross(r['side'], r['out'])), [(x * k, y * k) for x, y in ((3.6, 2.4), (3.6, -2.4), (-3.6, -2.4), (-3.6, 2.4))], .0045,
+                            self.coat.weights(r['base']), lift=0.0, bend=0.0, bevel=False, look='buckle')
+        self.pair(make)
+
+    # ---------------------------------------------------------- straps along points on the skin
+    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, **more):
+        """A strap through `points` of the right side; `middle` says which ends go on in the mirrored half. half in metres."""
+        self.tack.now = name
+        P = np.array(points, float)
+        for i, m in zip((0, -1), middle):
+            if m:
+                P[i][0] = 0.0
+        w = (lambda r: {bone: 1.0}) if bone else None
+        ends = tuple(e and not m for e, m in zip(ends, middle))
+        self.pair(lambda: self.tack.ribbon(self.tack.lay(P, half, rows=rows, **more), thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale))
+
+    def disc(self, name, p, r, thick=.0075, n=8, look='rosette', lift=.0035, bone=None):
+        """Round plate on the skin at the point p, on both sides."""
+        self.tack.now = name
+        q, m = self.coat.near(p)
+        w = {bone: 1.0} if bone else self.coat.weights(q)
+        self.pair(lambda: self.tack.badge(q, m, (0, 0, 1), gt.circle(r, n), thick, w, lift=lift, bevel=False, look=look))
+
+    def plate(self, name, p, kind, size, thick=.0085, up=(0, 0, 1), lift=.0045, bone=None, look=None):
+        """Worked plate on the middle line at the point p. size: metres per unit of its outline (PLATES)."""
+        self.tack.now = name
+        q, n = self.coat.near(p)
+        q[0] = n[0] = 0.0
+        self.tack.badge(q, unit(n), up, [(x * size, y * size) for x, y in gt.PLATES[kind]], thick, {bone: 1.0} if bone else None, lift=lift, look=look or kind)
+
+    def hoop(self, name, p, r, wire=.0036, off=.008, bone=None, count=8, out=None):
+        """Ring that lies on the skin at the point p, on both sides."""
+        self.tack.now = name
+        q, m = self.coat.near(p)
+        m = m if out is None else unit(np.asarray(out, float))
+        self.pair(lambda: self.tack.ring(q + m * off, m, r, wire, {bone: 1.0} if bone else self.coat.weights(q), count=count))
+        return q + m * off
+
+    # ---------------------------------------------------------- result
+    def parts(self, groups=None):
+        """The finished pieces. groups: name of a part -> name of the piece it belongs to; the rest goes to the saddle."""
+        t, groups = self.tack, groups or {}
+        joint = {self.rig.names[j]: i for i, j in enumerate(self.rig.joints)}
+        where = lambda n: 'iron' if n == 'iron' else groups.get(n, 'saddle')
+        out = []
+        for g in sorted({where(n) for n in t.part}, key=lambda g: g != 'saddle'):
+            pick = [i for i, n in enumerate(t.part) if where(n) == g]
+            out.append(_piece(t, pick, joint, g))
+        return out
+
+    def paint(self):
+        """Colour and mask of the tack, drawn from the fields of all parts."""
+        gp.STYLES[self.id] = dict(dict(tones={}, dyes={}, pommel=POMMEL), **STYLES[self.id])
+        for n, f in LOOKS.items():
+            gp.LOOKS[n] = f
+        detail, mask = gp.paint(self.tack.paper.cells, self.id, self.k)
+        return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (detail, mask)]
+
+
+def _piece(t, pick, joint, tag):
+    """Some faces of the collected tack as one part: normals by area within the crease, corners split where they differ."""
+    co = np.array(t.co)
+    nrm, area, fans, edges = {}, {}, {}, {}
+    for i in pick:
+        f = t.faces[i]
+        a, b, c = (co[v] for v in f[:3])
+        n = np.cross(b - a, c - a) if len(f) == 3 else np.cross(c - a, co[f[3]] - b)
+        area[i] = .5 * float(np.linalg.norm(n))
+        nrm[i] = n / max(1e-15, 2 * area[i])
+        for j, v in enumerate(f):
+            fans.setdefault(v, []).append(i)
+            edges.setdefault(frozenset((v, f[(j + 1) % len(f)])), []).append(i)
+    hard = {e for e, g in edges.items() if len(g) != 2 or math.degrees(math.acos(float(np.clip(nrm[g[0]] @ nrm[g[1]], -1, 1)))) > min(t.crease[i] for i in g)}
+    sides = {i: {frozenset((f[j], f[(j + 1) % len(f)])) for j in range(len(f))} for i, f in ((i, t.faces[i]) for i in pick)}
+    normal = {}
+    for v, faces in fans.items():
+        left = set(faces)
+        while left:
+            fan, wait = set(), [left.pop()]
+            while wait:
+                f = wait.pop()
+                fan.add(f)
+                near = {g for g in left if any(v in e and e not in hard for e in sides[f] & sides[g])}
+                left -= near
+                wait += near
+            n = unit(sum(nrm[f] * area[f] for f in fan))
+            for f in fan:
+                normal[v, f] = n
+    index, V, N, U, W, F = {}, [], [], [], [], []
+    for i in pick:
+        f, ids = t.faces[i], []
+        for v, u in zip(f, t.uv[i]):
+            n = normal[v, i]
+            if t.part[i] == 'seat':                      # the steep sides of the seat are shaded like a rounder one
+                n = unit(n + np.array([0.0, 0, .45]))
+            key = (v, round(u[0], 5), round(u[1], 5), *np.round(n, 3))
+            if key not in index:
+                index[key] = len(V)
+                w = np.zeros(len(joint))
+                for name, x in t.w[v].items():
+                    w[joint[name]] += x
+                V.append(co[v]); N.append(n); U.append(u); W.append(w / w.sum())
+            ids.append(index[key])
+        if len(f) == 3:
+            F.append(ids)
+        else:
+            a, b, c, d = (co[v] for v in f)
+            F += [[ids[0], ids[1], ids[2]], [ids[0], ids[2], ids[3]]] if np.linalg.norm(a - c) <= np.linalg.norm(b - d) else [[ids[0], ids[1], ids[3]], [ids[1], ids[2], ids[3]]]
+    V, F = np.array(V), np.array(F)
+    keep = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1) > 1e-10
+    return Part('tack', V, F[keep], N=np.array(N), uv=np.array(U), W=np.array(W), ol=.80, tag=tag)
+
+
+# ---------------------------------------------------------------- how it is painted
+POMMEL = ((509.0, 343.0), (512.0, 349.0), (507.8, 354.5), (503.6, 359.0), (501.3, 364.0), (500.6, 372.0))
+
+
+def dyed_seat(f, style):
+    """The seat between its seams in the colour of the cloth, the skirt around it in leather."""
+    gp.seat(f, style)
+    edge, seam, roll = (r[0] for r in f.cell['rings'][:3])
+    f.dye(f.cover(f.a - roll + .0060), 'cloth')
+    f.shade(np.where(f.a > roll - .0060, 1.06, 1.0))
+
+
+def edged(f, style):
+    """Leather strap between two gold borders."""
+    c = f.cell
+    half = np.interp(f.b, c['run'], c['half']) if 'run' in c else np.full(f.a.shape, c['half'])
+    inner, gold = half - np.abs(f.a), np.minimum(.0052, .24 * half)
+    gp.strap(f, style, line=0)
+    f.stroke(inner - gold - .0060, .0006, .74)
+    w = f.cover(gold - inner)
+    f.dye(w, 'metal')
+    f.tone = f.tone * (1 - w) + w * (.84 + .16 * gp.bump(inner / gold - .55, .35))
+    f.stroke(inner - gold, .0011, .42)
+    f.tone = np.where(inner < 0, np.minimum(f.tone, .52), f.tone)
+
+
+def stone(f, share, border, far):
+    """Cut stone in the colour of the cloth."""
+    inside = f.cover((border - share) * far)
+    angle = np.degrees(np.arctan2(f.a, f.b)) % 360.0
+    tone = np.array([.92, 1.0, .80, .66, .84, .60, .96, 1.0])[(angle // 45.0).astype(int)]
+    table = f.cover((.42 - share) * far)
+    tone = tone * (1 - table) + table * np.clip(.90 + 7.0 * (f.b - f.a), .74, 1.0)
+    f.tone = f.tone * (1 - inside) + inside * tone
+    f.dye(inside, 'cloth')
+    f.stroke(np.where(share < border, (share - .42) * far, 9.0), .0005, .72)
+    spark = f.cover((.16 - np.hypot(f.a / np.maximum(far, 1e-6) + .16, f.b / np.maximum(far, 1e-6) - .20)) * far)
+    f.dye(spark * .9, '#fff4ea')
+    f.light(spark)
+
+
+LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': lambda f, s: gp.plate(f, s, border=.68, core=stone), 'gem big': lambda f, s: gp.plate(f, s, border=.56, core=stone)}
+STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
+STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
+    'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
+}

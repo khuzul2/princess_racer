@@ -89,6 +89,7 @@ def grid(nr, nc, V=None, N=None):
 class Fitter:
     def __init__(self, shape, rig, body, anchor):
         self.shape, self.rig, self.a = shape, rig, np.asarray(anchor, float)
+        self.halves, self.saddler = body, None
         self.skin = Skin.of(body)
 
     def cast(self, O, D):

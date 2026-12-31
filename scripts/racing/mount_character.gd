@@ -9,6 +9,7 @@ const MOUNT_PATTERN_TEX_PATH: String = "res://assets/mounts/masks/tex_mount_patt
 const MOUNT_SURFACE_ATLAS_PATH: String = "res://assets/mounts/masks/tex_mount_surface_textures.png"
 const MOUNT_PATTERN_ATLAS_PATH: String = "res://assets/mounts/masks/tex_mount_patterns_atlas.png"
 const TACK_MASK_TEX_PATH: String = "res://assets/mounts/masks/tex_mount_tack_mask.png"
+const TACK_ART_TEX_PATH: String = "res://assets/mounts/masks/%s_tack_%s.png"
 const LION_BODY_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_lion_detail_albedo.png"
 const LION_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_lion_mane_detail.png"
 const PONY_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_pony_mane_detail.png"
@@ -1289,8 +1290,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		if is_instance_valid(tn):
 			tn.visible = show_tack
 	if _rein_mat != null:
-		var rein_gold: Color = tack_trim.lightened(0.08)
-		_rein_mat.set_shader_parameter("base_tint", rein_gold)
+		_rein_mat.set_shader_parameter("base_tint", _rein_tint())
 	if _rein_outline_mat != null:
 		_rein_outline_mat.set_shader_parameter("outline_color", Color(0.12, 0.06, 0.04, 1.0))
 	if _rein_mesh_inst != null and is_instance_valid(_rein_mesh_inst):
@@ -2030,6 +2030,7 @@ func _apply_mount_materials() -> void:
 	var own_mane_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_mane_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var own_body_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_body_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var own_wing_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_accent_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_accent_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
 	var iris_mask_tex: Texture2D = _get_cached_tex(IRIS_MASK_TEX_PATH)
 	var hair_flow_tex: Texture2D = _get_cached_tex(HAIR_FLOW_TEX_PATH)
@@ -2135,6 +2136,8 @@ func _apply_mount_materials() -> void:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				smat.set_shader_parameter("is_hair", true)
 				smat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
+				if is_draconic_frill and own_mane_det != null:
+					smat.set_shader_parameter("albedo_tex", own_mane_det)
 				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null)
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
@@ -2221,7 +2224,7 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)
 				smat.set_shader_parameter("wing_translucency_strength", 0.85)
 				# A strong sheen turns dark feathers white in full light
-				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else 0.35)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else (0.12 if own_wing_det != null else 0.35))
 				if own_wing_det != null:
 					smat.set_shader_parameter("albedo_tex", own_wing_det)
 				# Thin multi-layered 3D feather cards expose opposite-side `cull_front` hulls through concave inner wing bends;
@@ -2255,24 +2258,30 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("use_mount_surface_tex", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				smat.set_shader_parameter("scale_sheen_intensity", 0.10 if _mount_data.has_wings else 0.45)
+				if own_accent_det != null:
+					smat.set_shader_parameter("albedo_tex", own_accent_det)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0020)
 					smat.next_pass = omat
 					_accent_outline_mats.append(omat)
 				_accent_mats.append(smat)
 			elif mat_name_l.contains("tack") or is_tack_mesh:
-				var tack_mask: Texture2D = _get_cached_tex(TACK_MASK_TEX_PATH)
-				if tack_mask == null:
-					tack_mask = _resolve_mount_mask("res://assets/mounts/masks/%s_tack_mask.png" % String(_mount_data.id))
+				# Tack that was drawn for its mount has its own layout: a palette mask and the drawing that is multiplied with it
+				var tack_art: Texture2D = _get_cached_tex(TACK_ART_TEX_PATH % [String(_mount_data.id), "detail"])
+				var tack_mask: Texture2D = _get_cached_tex(TACK_MASK_TEX_PATH if tack_art == null else TACK_ART_TEX_PATH % [String(_mount_data.id), "mask"])
 				if tack_mask == null:
 					tack_mask = imported_tex
+				if tack_art != null:
+					smat.set_shader_parameter("albedo_tex", tack_art)
+					smat.set_shader_parameter("velvet_sheen", 0.0)
+					smat.set_shader_parameter("terminator_glow", 0.0)
 				smat.set_shader_parameter("use_palette_mask", tack_mask != null)
 				if tack_mask != null:
 					smat.set_shader_parameter("palette_mask_tex", tack_mask)
 				smat.set_shader_parameter("is_tack_gold_matcap", true)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.08 if _mount_data.has_wings else 0.32)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if tack_art != null else 0.32) # drawn leather has its shine painted in
 				if omat != null:
-					omat.set_shader_parameter("outline_width", 0.0018)
+					omat.set_shader_parameter("outline_width", 0.0030 if tack_art != null else 0.0018)
 					smat.next_pass = omat
 					_tack_outline_mats.append(omat)
 				_tack_mats.append(smat)
@@ -4602,6 +4611,18 @@ func _ensure_clothed_rider_profile(in_prof: PrincessProfile) -> PrincessProfile:
 	return clothed
 
 
+func _rein_tint() -> Color:
+	"""Leather reins to the bridles that were drawn after the approved sheets, gold ones for the others."""
+	match String(_mount_data.id) if _mount_data != null else "":
+		"mount_horse":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color).darkened(0.12)
+		"mount_unicorn", "mount_kirin":
+			return Color(0.60, 0.48, 0.38)
+		"mount_griffin", "mount_dragon", "mount_wyvern", "mount_pegasus", "mount_alicorn":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color).darkened(0.12)
+	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
+
+
 func _ensure_rein_mesh_node() -> void:
 	if _rein_mesh_inst != null and is_instance_valid(_rein_mesh_inst):
 		return
@@ -4609,8 +4630,7 @@ func _ensure_rein_mesh_node() -> void:
 	var out_sh: Shader = ResourceLoader.load(OUTLINE_SHADER_PATH) as Shader
 	_rein_mat = ShaderMaterial.new()
 	_rein_mat.shader = uber_sh
-	var tack_trim_c: Color = _current_config.get("tack_trim", Color(0.92, 0.78, 0.42, 1.0)) as Color
-	_rein_mat.set_shader_parameter("base_tint", tack_trim_c.lightened(0.08))
+	_rein_mat.set_shader_parameter("base_tint", _rein_tint())
 	_rein_mat.set_shader_parameter("use_palette_mask", false)
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
 	_rein_mat.set_shader_parameter("is_tack_gold_matcap", true)
@@ -4872,12 +4892,14 @@ func _detect_mount_forward_sign() -> float:
 
 func _sync_atmosphere_to_materials() -> void:
 	var all_groups: Array[Array] = [_body_mats, _mane_mats, _collar_mats, _fetlock_mats, _wing_mats, _accent_mats, _tack_mats, _teeth_mats, _oral_mats]
+	var mid_tack: String = String(_mount_data.id) if _mount_data != null else ""
+	var is_drawn_tack: bool = mid_tack in ["mount_horse", "mount_unicorn", "mount_kirin", "mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]
 	for g_idx: int in range(all_groups.size()):
 		var group: Array = all_groups[g_idx]
 		var is_mane_group: bool = (g_idx == 1 or g_idx == 2 or g_idx == 3)
-		# A full rim light draws white stripes over the quilted cloth
-		var is_calm_tack: bool = g_idx == 6 and _mount_data != null and _mount_data.has_wings
-		var eff_rim: float = 0.0 if is_calm_tack else (minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity)
+		var eff_rim: float = minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity
+		if group == _tack_mats and is_drawn_tack:
+			eff_rim = 0.0 # a rim light would lie as a white bar on the side of every strap
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:
@@ -4892,7 +4914,7 @@ func _sync_atmosphere_to_materials() -> void:
 			sm.set_shader_parameter("hemi_sky_color", _atmo_hemi_sky)
 			sm.set_shader_parameter("hemi_ground_color", _atmo_hemi_ground)
 	if _rein_mat != null:
-		_rein_mat.set_shader_parameter("backlight_rim_intensity", _atmo_rim_intensity)
+		_rein_mat.set_shader_parameter("backlight_rim_intensity", 0.0 if is_drawn_tack else _atmo_rim_intensity)
 		_rein_mat.set_shader_parameter("backlight_rim_color", _atmo_rim_color)
 		_rein_mat.set_shader_parameter("shadow_depth", _atmo_shadow_depth)
 		_rein_mat.set_shader_parameter("shadow_color", _atmo_shadow_color)
