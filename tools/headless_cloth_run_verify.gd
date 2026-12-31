@@ -4,17 +4,27 @@ extends SceneTree
 # through the real Proving Grounds, and the cloth is read from the texture that the shaders draw it from, not from the solver.
 # Between the two a wrong space once put every mantle far into her, while all checks of the solver passed. Also covers what the
 # cloth needs from others: legs that do not jump from one frame to the next, and the guard that keeps a mantle over her sleeves.
+# At the end she stops in the middle of a whirl, and the cloth must not shake.
 # Needs --fixed-fps 60. Headless it measures the cloth solver on the CPU, with a Vulkan display the one on the GPU.
 
 const PROVING_GROUNDS: String = "res://scenes/tracks/royal_proving_grounds.tscn"
 const START: Vector3 = Vector3(-4.0, 0.0, 5.0)
 const WARM_UP_FRAMES: int = 420
 const SETTLE_FRAMES: int = 75
-## Cloth that comes nearer to the middle of a leg than this has gone into it. Cloth that lies on a leg is at 8 cm.
-const LEG_CORE_M: float = 0.05
+## Cloth that comes nearer to the middle of a leg than this has gone into it. Cloth that lies on a leg is at 7.3 cm or more.
+const LEG_CORE_M: float = 0.065
 ## A leg in one frame, seen from her hips. In the fastest sprint it is half of that.
 const MAX_LEG_STEP_M: float = 0.20
 const MAX_GUARD_ERROR_M: float = 0.005
+## In the held whirl her hips turn quickly by this angle and then stay there, as when a blow lands in the middle of a charged cut
+const WHIRL_RAD: float = 2.4
+const WHIRL_FRAMES: int = 12
+## Nobody stands perfectly still. The flicker once began when she swayed back by a hair.
+const WHIRL_SWAY_RAD: float = 0.003
+const WHIRL_SETTLE_FRAMES: int = 3
+const WHIRL_HOLD_FRAMES: int = 15
+## A point of the cloth that moves to and fro by more than this from frame to frame shakes. Cloth that settles stays below 2 cm.
+const MAX_SHAKE_M: float = 0.04
 # Two bones for each part of a leg: where it starts and where it ends
 const LEGS: PackedStringArray = [
 	"LeftUpperLeg", "LeftLowerLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightLowerLeg", "RightFoot",
@@ -51,6 +61,20 @@ var _leg_step_m: float = 0.0
 var _leg_step_at: String = ""
 var _guard_error_m: float = 0.0
 var _legs: PackedVector3Array = PackedVector3Array()
+var _last_points: Array[PackedFloat32Array] = []
+var _shake_m: float = 0.0
+var _is_whirl_held: bool = false
+
+
+## Turns her hips before the cloth is solved
+class Whirl extends SkeletonModifier3D:
+	var angle: float = 0.0
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		var skel: Skeleton3D = get_skeleton()
+		var hips: int = skel.find_bone("Hips")
+		var pose: Transform3D = skel.get_bone_global_pose(hips)
+		skel.set_bone_global_pose(hips, Transform3D(Basis(Vector3.UP, angle) * pose.basis, pose.origin))
 
 
 func _initialize() -> void:
@@ -96,6 +120,11 @@ func _run() -> void:
 			errors.append("%s: the arm guard is missing or not at her arms" % label)
 		if not bool(row[2]) and is_finite(_guard_error_m):
 			errors.append("%s: a coat with sleeves must not have an arm guard" % label)
+	await _dress(CASES[0][0] as StringName, CASES[0][1] as StringName)
+	await _hold_whirl()
+	print("[cloth_run] held whirl: cloth moves to and fro by up to %.1f cm in a frame" % (_shake_m * 100.0))
+	if _shake_m > MAX_SHAKE_M:
+		errors.append("held whirl: the cloth shakes by %.1f cm in a frame" % (_shake_m * 100.0))
 	for fault: String in errors:
 		printerr("[cloth_run] FAIL: %s" % fault)
 	if errors.is_empty():
@@ -125,6 +154,18 @@ func _dress(coat: StringName, bottom: StringName) -> void:
 	_legs.clear()
 
 
+func _hold_whirl() -> void:
+	var whirl: Whirl = Whirl.new()
+	_skel.add_child(whirl)
+	_skel.move_child(whirl, _cloth.get_index())
+	for i: int in range(WHIRL_FRAMES + WHIRL_SETTLE_FRAMES + WHIRL_HOLD_FRAMES):
+		whirl.angle = WHIRL_RAD * minf(1.0, float(i + 1) / float(WHIRL_FRAMES)) + WHIRL_SWAY_RAD * sin(float(i))
+		_is_whirl_held = i >= WHIRL_FRAMES + WHIRL_SETTLE_FRAMES
+		await process_frame
+	_is_whirl_held = false
+	whirl.queue_free()
+
+
 func _drive() -> void:
 	_explorer.camera_reference_yaw_rad = 0.0
 	_explorer.external_move_input = _move
@@ -135,6 +176,8 @@ func _drive() -> void:
 
 ## Called when the pose of a frame is ready, and without a screen the cloth, too
 func _look_at_legs() -> void:
+	if _is_whirl_held and DisplayServer.get_name() == "headless":
+		_look_at_shaking()
 	if _phase.is_empty():
 		return
 	var last_legs: PackedVector3Array = _legs.duplicate()
@@ -151,7 +194,22 @@ func _look_at_legs() -> void:
 		_look_at_cloth()
 
 
+## How far the points of the coat are from where they would be if they went on as in the last two frames
+func _look_at_shaking() -> void:
+	_last_points.append(_drawn_points(_cloth.get_outer_lattice()))
+	if _last_points.size() < 3:
+		return
+	for i: int in range(0, _cloth.get_outer_lattice().n_pts * 4, 4):
+		var p: Array[Vector3] = []
+		for points: PackedFloat32Array in _last_points:
+			p.append(Vector3(points[i], points[i + 1], points[i + 2]))
+		_shake_m = maxf(_shake_m, 0.5 * (p[2] - 2.0 * p[1] + p[0]).length())
+	_last_points.pop_front()
+
+
 func _look_at_cloth() -> void:
+	if _is_whirl_held:
+		_look_at_shaking()
 	if _phase.is_empty() or _legs.is_empty():
 		return
 	for cloth: ContinuumClothLattice in [_cloth.get_outer_lattice(), _cloth.get_skirt_lattice()]:

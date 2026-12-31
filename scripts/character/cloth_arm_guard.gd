@@ -56,6 +56,12 @@ func update(skel: Skeleton3D, cape: ContinuumClothLattice, arm_radius: float) ->
 			sm.set_shader_parameter("arm_guard_up", chest.y)
 
 
+func release(cape: ContinuumClothLattice) -> void:
+	for sm: ShaderMaterial in cape.bound_materials:
+		if is_instance_valid(sm):
+			sm.set_shader_parameter("arm_guard_elbow_l", Vector4.ZERO)
+
+
 static func _with_radius(point: Vector3, radius: float) -> Vector4:
 	return Vector4(point.x, point.y, point.z, radius)
 

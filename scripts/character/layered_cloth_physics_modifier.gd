@@ -35,7 +35,7 @@ const ClothArmGuard = preload("res://scripts/character/cloth_arm_guard.gd")
 ## Movement of a leg in one frame from which on the frame is solved in several steps, and the length of these steps
 const FAST_LEG_M: float = 0.12
 const LEG_STEP_M: float = 0.08
-const MAX_LEG_STEPS: int = 5
+const MAX_LEG_STEPS: int = 3
 ## How far the cloth may hang back when she whirls around herself, as in the charged cut. In all other moves her hips stay well within it.
 const MAX_CLOTH_LAG_RAD: float = 0.7
 ## After a roll skirts and coats hang stiffly from her hips until these are upright (1 = upright), and for a moment longer
@@ -382,6 +382,14 @@ func _setup_debug_visualizer() -> void:
 
 func set_lod_throttled(throttled: bool) -> void:
 	_lod_throttled = throttled
+	if throttled:
+		release_arm_guard()
+
+
+## The cloth stops where it is when this modifier is switched off in the distance. Her arms go on, so the cape must not stay lifted for them.
+func release_arm_guard() -> void:
+	if _outer_lattice != null:
+		_arm_guard.release(_outer_lattice)
 
 
 func set_wind_forcing(wind_world: Vector3, jump_billow_val: float) -> void:
@@ -637,12 +645,13 @@ func reset_simulation() -> void:
 		for bi: int in bones:
 			skel.reset_bone_pose(bi)
 	_lattice_blend = 0.0
+	_set_solver_space(Transform3D.IDENTITY)
+	if _b_hips < 0 or skel.get_bone_global_pose(_b_hips).basis.y.y > UPRIGHT_HIPS:
+		_upright_sec = 1.0
 	if _skirt_lattice != null and _skirt_lattice.is_initialized:
-		_skirt_lattice.reset_to_skeleton_pose(skel)
-		_skirt_lattice.set_blend_only(0.0)
+		_skirt_lattice.hang_stiffly(skel)
 	if _outer_lattice != null and _outer_lattice.is_initialized:
-		_outer_lattice.reset_to_skeleton_pose(skel)
-		_outer_lattice.set_blend_only(0.0)
+		_outer_lattice.hang_stiffly(skel)
 	_bones_at_bind_rest = true
 	_equil_skipped_on_gpu = false
 	_activity_blend = 0.0
@@ -860,12 +869,19 @@ func _step_cloth_solver(delta_in: float) -> void:
 			return
 
 		# If skirts and coats were free as soon as she turns up from her back, they would fall around the wrong side of her legs and stay there
-		if _upright_sec > 0.0 or hips_up_y > UPRIGHT_HIPS or is_mounted_rider:
+		if is_mounted_rider:
+			_upright_sec = 1.0
+		elif _upright_sec > 0.0 or hips_up_y > UPRIGHT_HIPS:
 			_upright_sec = minf(1.0, _upright_sec + dt)
 		var skirts_hang: bool = _upright_sec < SKIRT_RELEASE_SEC
 		var skirt_blend: float = eff_blend * clampf((_upright_sec - SKIRT_RELEASE_SEC) / SKIRT_RELEASE_SEC, 0.0, 1.0)
 		var is_coat: bool = use_outer_lat and _outer_lattice.is_cylindrical
 
+		if _solver_space != Transform3D.IDENTITY:
+			last_col_a = _solver_space.affine_inverse() * last_col_a
+			last_col_b = _solver_space.affine_inverse() * last_col_b
+		var skel_col_a: PackedVector3Array = _col_a
+		var skel_col_b: PackedVector3Array = _col_b
 		_set_solver_space(Transform3D.IDENTITY if is_mounted_rider or not is_dat_mode else _get_turned_solver_space(skel, dt))
 		if _solver_space != Transform3D.IDENTITY:
 			var to_solver: Transform3D = _solver_space.affine_inverse()
@@ -874,6 +890,8 @@ func _step_cloth_solver(delta_in: float) -> void:
 			wind_mps_local = to_solver.basis * wind_mps_local
 
 		var leg_steps: int = 1 if is_mounted_rider else _count_leg_steps(last_col_a, last_col_b)
+		# The steps share the inner steps of the solver, so that a slow computer does not get several times the work
+		lod0_substeps = ceili(float(lod0_substeps) / float(leg_steps))
 		var now_col_a: PackedVector3Array = _col_a.duplicate()
 		var now_col_b: PackedVector3Array = _col_b.duplicate()
 		for leg_step: int in range(1, leg_steps + 1):
@@ -882,6 +900,8 @@ func _step_cloth_solver(delta_in: float) -> void:
 				_col_b[ci] = last_col_b[ci].lerp(now_col_b[ci], float(leg_step) / float(leg_steps))
 			if use_skirt_lat and skirts_hang:
 				_skirt_lattice.hang_stiffly(skel)
+				if use_outer_lat:
+					_outer_lattice.occ_env_enabled_for_outer = is_dat_mode
 			elif use_skirt_lat:
 				_skirt_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and not is_dat_mode)
 				if is_dat_mode and is_mounted_rider and not _skirt_lattice.mounted_warm_started:
@@ -905,14 +925,17 @@ func _step_cloth_solver(delta_in: float) -> void:
 				_outer_lattice.hang_stiffly(skel)
 			elif use_outer_lat:
 				var active_sk_barrier: ContinuumClothLattice = _skirt_lattice if use_skirt_lat else null
-				if active_sk_barrier == null:
+				if active_sk_barrier == null and _outer_lattice.occ_env_enabled_for_outer:
 					_outer_lattice.occ_env_enabled_for_outer = false
+					_outer_lattice.switch_off_skirt_barrier()
 				# Keep GPU mounted capsule envelope ALWAYS active for open back capes/mantles so fabric glides cleanly over cantle, croup & wings!
 				_outer_lattice.set_gpu_mounted_envelope_enabled(is_mounted_rider and ((not is_dat_mode) or (not _outer_lattice.is_cylindrical)))
 				if is_dat_mode and is_mounted_rider and not _outer_lattice.mounted_warm_started:
 					_outer_lattice.warm_start_mounted_drape(skel, _col_a, _col_b, _col_r, cape_p, waist_y_l, active_sk_barrier)
 				_outer_lattice.step_xpbd(skel, dt / leg_steps, wind_mps_local, _jump_billow, cape_p, _col_a, _col_b, _col_r, sk_env, 0.05, waist_y_l + 0.05, 16, 24, waist_y_l, lod0_substeps, active_sk_barrier)
 				_outer_lattice.upload_to_gpu(skel, skirt_blend if is_coat else eff_blend)
+		_col_a = skel_col_a
+		_col_b = skel_col_b
 
 		if debug_draw_collision_shells:
 			_draw_debug_wireframes(skel, skirt_p, cape_p)
@@ -1387,14 +1410,16 @@ func _get_turned_solver_space(skel: Skeleton3D, dt: float) -> Transform3D:
 		return Transform3D.IDENTITY
 	var hips: Transform3D = skel.get_bone_global_pose(_b_hips)
 	var hips_turn: Basis = hips.basis * skel.get_bone_global_rest(_b_hips).basis.inverse()
-	var space_z: Vector3 = _solver_space.basis.z
+	# First swing back, then turn along. One or the other in turns would shake the cloth to and fro when she holds a pose in the middle of a whirl.
+	var space: Transform3D = _solver_space
+	if not space.is_equal_approx(Transform3D.IDENTITY):
+		space = space.interpolate_with(Transform3D.IDENTITY, 1.0 - exp(-8.0 * dt))
+	var space_z: Vector3 = space.basis.z
 	var ahead: float = wrapf(atan2(hips_turn.z.x, hips_turn.z.z) - atan2(space_z.x, space_z.z), -PI, PI)
 	if absf(ahead) > MAX_CLOTH_LAG_RAD and hips_turn.y.y > 0.6: # not while she rolls over
 		var turn: Basis = Basis(Vector3.UP, ahead - signf(ahead) * MAX_CLOTH_LAG_RAD)
-		return Transform3D(turn, hips.origin - turn * hips.origin) * _solver_space
-	if _solver_space.is_equal_approx(Transform3D.IDENTITY):
-		return Transform3D.IDENTITY
-	return _solver_space.interpolate_with(Transform3D.IDENTITY, 1.0 - exp(-8.0 * dt))
+		return Transform3D(turn, hips.origin - turn * hips.origin) * space
+	return Transform3D.IDENTITY if space.is_equal_approx(Transform3D.IDENTITY) else space
 
 
 ## The cloth solver only sees where a leg is, not how it got there. A leg that moves further in one frame than it is thick, such as

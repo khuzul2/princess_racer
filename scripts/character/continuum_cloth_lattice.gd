@@ -923,6 +923,10 @@ func reset_to_skeleton_pose(skel: Skeleton3D) -> void:
 func hang_stiffly(skel: Skeleton3D) -> void:
 	reset_to_skeleton_pose(skel)
 	set_blend_only(0.0)
+	switch_off_skirt_barrier()
+
+
+func switch_off_skirt_barrier() -> void:
 	apply_outer_skirt_barrier(null)
 	_last_occ_state = -1
 

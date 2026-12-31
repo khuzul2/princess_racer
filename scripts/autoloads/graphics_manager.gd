@@ -1277,4 +1277,6 @@ func _is_simulator_active(sim: Node3D) -> bool:
 func _set_simulator_active(sim: Node3D, enabled: bool) -> void:
 	if sim is SkeletonModifier3D:
 		(sim as SkeletonModifier3D).active = enabled
+		if not enabled and sim.has_method("release_arm_guard"):
+			sim.call("release_arm_guard")
 	sim.set_physics_process(enabled)
