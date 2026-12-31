@@ -298,13 +298,27 @@ class Harness(gk.Harness):
 
 
 class Comb(gs.Comb):
+    def fringe(self, mesh, locks, *, lines=(0, 0), v=(.06, .76), middle=None, **sheet):
+        """As on the ground mounts, but one smooth mass at first: the drawn lines between the locks begin at lines[0] of their length and are complete at
+        lines[1]. middle: place on the sheet around which the mass arches, else that of the ground mounts."""
+        cell = mesh.uv
+        mesh.uv = lambda stamp, u, y: cell(stamp, .5 + (u - .5) * (.60 + .40 * float(smoothstep(lines[0], max(lines[1], 1e-6), (y - v[0]) / (v[1] - v[0])))), y)
+        if middle:
+            _, y0, z0 = self.t.at(*middle)
+            self.head = lambda p, *_: unit(np.array([p[0], 2.2 * max(0.0, p[1] - y0), max(p[2] - z0, 6 * self.k)]))
+        try:
+            super().fringe(mesh, locks, v=v, **sheet)
+        finally:
+            del mesh.uv
+            self.__dict__.pop('head', None)
+
     def curls(self, mesh, locks, gap=2.0, high=3.4):
         """Locks that lie on the finished mane beside the crest and leave it with a tip that curls up. locks: half width, line of (sx, sy, w), share of its
         length that hugs the mane. The front one lies on the root of the one behind it."""
-        ts = (0, .11, .23, .35, .47, .60, .73, .86, 1)
+        ts = (0, .11, .23, .36, .49, .62, .75, .88, 1)
         for i, (width, line, on) in reversed(list(enumerate(locks))):
             below, first = _Above(mesh, self.out), len(mesh.verts)
-            mesh.lock(self.free(line), width * self.k, high * self.k, self.out, lambda t, p: self.skin(p), ts=ts, sides=3, stamp=gs.OVER[1 + i % 3], v0=.10, v1=.90, root=.34, belly=.55, power=1.35, cup=.25, soft=.8)
+            mesh.lock(self.free(line), width * self.k, high * self.k, self.out, lambda t, p: self.skin(p), ts=ts, sides=3, stamp=gs.OVER[1 + i % 3], v0=.10, v1=.90, root=.34, belly=.38, power=1.12, cup=.25, soft=.8)
             rows = np.array(mesh.verts[first:first + 3 * (len(ts) - 1)]).reshape(-1, 3, 3)
             out = np.array([[self.out(q) for q in row] for row in rows])
             move = np.array([[(gap + high * (k == 1)) * self.k - below.depth(q) for k, q in enumerate(row)] for row in rows])      # onto the mane

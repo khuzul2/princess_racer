@@ -271,8 +271,8 @@ def spike(p, way, out, long, high, wide, uv, tag='tuft'):
     return outward(Part('mane', V, np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [0, 2, 1], [0, 3, 2]]), uv=np.array([uv[0]] * 4 + [uv[1]], float), crease=30, tag=tag))
 
 
-def draw_flame(shape, seed=0, ground=((0, .13), (.08, .30), (.18, .80), (.50, .87), (.82, .91), (1, .97))):
-    """Picture of the tuft: the pale hair of the tail reaches in points into the brown of the tuft, long light and dark locks follow its form."""
+def draw_flame(shape, seed=0, ground=((0, .54), (.10, .60), (.25, .70), (.50, .76), (.82, .87), (1, .95))):
+    """Picture of the tuft: brown from its root on, darker towards edge and tip, long light and dark locks follow its form."""
     h, w = shape
     t, q = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
     r = lambda k, z: hash01(int(k), seed, z) - .5

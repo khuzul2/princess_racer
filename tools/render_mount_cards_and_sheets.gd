@@ -13,6 +13,12 @@ const PANEL_W: int = 512
 const PANEL_H: int = 512
 
 var _relief_test: bool = false
+# Packing one 1080p frame as PNG takes about a second, so all cores share the frames.
+var _frame_jobs: Array[int] = []
+# Filmstrips and films still being written while the next film is drawn.
+var _film_jobs: Array[int] = []
+# Set by a job that could not write its picture or film: no cut film is made then, and the tool ends with exit code 1.
+var _job_failed: bool = false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -92,15 +98,18 @@ func _run() -> void:
 		return
 	elif mode == "video-models":
 		await _render_video_models(abs_out_dir, mount_filter, custom_frames)
-		quit(0)
+		_wait_for_jobs(_film_jobs)
+		quit(1 if _job_failed else 0)
 		return
 	elif mode == "video-anims":
 		await _render_video_anims(abs_out_dir, mount_filter, clip_filter, custom_frames, with_rider)
-		quit(0)
+		_wait_for_jobs(_film_jobs)
+		quit(1 if _job_failed else 0)
 		return
 	elif mode == "video-fur-physics":
 		await _render_video_fur_physics_showcase(abs_out_dir, mount_filter, custom_frames)
-		quit(0)
+		_wait_for_jobs(_film_jobs)
+		quit(1 if _job_failed else 0)
 		return
 	elif mode == "macros":
 		await _render_macros_only(abs_out_dir, mount_filter)
@@ -1155,6 +1164,26 @@ func _set_mount_modular_parts_visible(node: Node, vis: bool) -> void:
 		_set_mount_modular_parts_visible(ch, vis)
 
 
+func _save_frame(img: Image, path: String) -> void:
+	while _frame_jobs.size() >= maxi(1, OS.get_processor_count() - 2):
+		WorkerThreadPool.wait_for_task_completion(_frame_jobs.pop_front())
+	_frame_jobs.append(WorkerThreadPool.add_task(func() -> void: _write_png(img, path), true))
+
+
+func _write_png(img: Image, path: String) -> bool:
+	var err: Error = img.save_png(path)
+	if err != OK:
+		printerr("[video] Cannot write %s (%s)" % [path, error_string(err)])
+		_job_failed = true
+	return err == OK
+
+
+func _wait_for_jobs(jobs: Array[int]) -> void:
+	for id: int in jobs:
+		WorkerThreadPool.wait_for_task_completion(id)
+	jobs.clear()
+
+
 func _cleanup_frame_dir(frames_dir: String) -> void:
 	var dir: DirAccess = DirAccess.open(frames_dir)
 	if dir != null:
@@ -1168,7 +1197,13 @@ func _cleanup_frame_dir(frames_dir: String) -> void:
 	DirAccess.remove_absolute(frames_dir)
 
 
-func _encode_video_ffmpeg(frames_dir: String, out_mp4: String) -> bool:
+func _encode_video_ffmpeg(frames_dir: String, out_mp4: String) -> void:
+	_wait_for_jobs(_frame_jobs)
+	if not _job_failed:
+		_film_jobs.append(WorkerThreadPool.add_task(func() -> void: _run_ffmpeg(frames_dir, out_mp4), true))
+
+
+func _run_ffmpeg(frames_dir: String, out_mp4: String) -> void:
 	var pattern: String = frames_dir.path_join("frame_%04d.png")
 	var ff_args: PackedStringArray = PackedStringArray([
 		"-y", "-framerate", "60", "-i", pattern,
@@ -1179,9 +1214,9 @@ func _encode_video_ffmpeg(frames_dir: String, out_mp4: String) -> bool:
 	if code == 0:
 		_cleanup_frame_dir(frames_dir)
 		print("[video] Encoded %s (EXIT 0)" % out_mp4)
-		return true
-	printerr("[video] ffmpeg failed (code=%d) for %s: %s" % [code, out_mp4, str(output)])
-	return false
+	else:
+		printerr("[video] ffmpeg failed (code=%d) for %s: %s" % [code, out_mp4, str(output)])
+		_job_failed = true
 
 
 func _blit_quad_cell(dst: Image, src: Image, col: int, row: int) -> void:
@@ -1379,9 +1414,14 @@ func _stamp_frame_label(img: Image, text: String, x0: int, y0: int, scale: int =
 		cx += 4 * scale
 
 
-func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String, ground_y_frac: float, crown_y_frac: float, cell_w: int = 960, cell_h: int = 540) -> void:
+# Sixteen pictures of a film on one sheet. A gait that repeats within the film is shown as one whole stride, its last,
+# because sixteen pictures spread over the film would show the same few poses again and again.
+func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String, ground_y_frac: float, crown_y_frac: float, cell_w: int = 960, cell_h: int = 540, loop_frames: int = 0) -> void:
 	if total_frames <= 0:
 		return
+	var one_stride: bool = loop_frames >= 16 and loop_frames < total_frames
+	var stride_start: int = (total_frames / loop_frames - 1) * loop_frames if one_stride else 0
+	_wait_for_jobs(_frame_jobs)
 	var strip: Image = Image.create(cell_w * 4, cell_h * 4, false, Image.FORMAT_RGBA8)
 	strip.fill(Color(0.08, 0.04, 0.10, 1.0))
 	var ground_col: Color = Color(0.05, 0.92, 0.95, 0.85)
@@ -1393,7 +1433,7 @@ func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String,
 	var gy_px: int = clampi(int(round(ground_y_frac * float(cell_h))), 4, cell_h - 4)
 	var cy_px: int = clampi(int(round(crown_y_frac * float(cell_h))), 4, cell_h - 4)
 	for k: int in range(16):
-		var fi: int = int(round((float(k) * float(maxi(0, total_frames - 1))) / 15.0))
+		var fi: int = stride_start + k * loop_frames / 16 if one_stride else int(round((float(k) * float(maxi(0, total_frames - 1))) / 15.0))
 		var fpath: String = frames_dir.path_join("frame_%04d.png" % fi)
 		var src: Image = Image.load_from_file(fpath)
 		if src == null:
@@ -1414,8 +1454,9 @@ func _save_filmstrip_16f(frames_dir: String, total_frames: int, out_png: String,
 		strip.fill_rect(Rect2i(c * cell_w - line_h / 2, 0, line_h, cell_h * 4), border_col)
 	for r: int in range(1, 4):
 		strip.fill_rect(Rect2i(0, r * cell_h - line_h / 2, cell_w * 4, line_h), border_col)
-	strip.save_png(out_png)
-	print("[video] Saved 16-frame filmstrip %s (%dx%d)" % [out_png, cell_w * 4, cell_h * 4])
+	_film_jobs.append(WorkerThreadPool.add_task(func() -> void:
+		if _write_png(strip, out_png):
+			print("[video] Saved 16-frame filmstrip %s (%dx%d)" % [out_png, cell_w * 4, cell_h * 4]), true))
 
 
 func _find_peak_foreleg_fold_time(mount_char: Node3D, ap: AnimationPlayer, skel: Skeleton3D) -> float:
@@ -1996,7 +2037,7 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 			cam_full.global_transform = bare_xform
 			cam_full.fov = bare_fov
 			var img: Image = await _grab_subvp_frame(vp_full)
-			img.save_png(bare_dir.path_join("frame_%04d.png" % fi))
+			_save_frame(img, bare_dir.path_join("frame_%04d.png" % fi))
 		vp_full.queue_free()
 		await process_frame
 		var bare_stem: String = abs_out_dir.path_join("%s_bare_body_turntable_1080p60" % mid)
@@ -2067,7 +2108,7 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 				backdrop_quad.update_camera_framing(cam_quad, br_dist, macro_y, 145.0)
 			_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 1, 1)
 			_draw_quad_dividers(quad_img)
-			quad_img.save_png(quad_dir.path_join("frame_%04d.png" % fi))
+			_save_frame(quad_img, quad_dir.path_join("frame_%04d.png" % fi))
 		vp_quad.queue_free()
 		await process_frame
 		var quad_stem: String = abs_out_dir.path_join("%s_assembled_quad_1080p60" % mid)
@@ -2182,11 +2223,11 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				_step_seated_rider_aero(mc_full, 1.0 / 60.0)
 				cam_full.global_transform = hero_xform
 				cam_full.fov = hero_fov
-				(await _grab_subvp_frame(vp_full)).save_png(hero_dir.path_join("frame_%04d.png" % fi))
+				_save_frame(await _grab_subvp_frame(vp_full), hero_dir.path_join("frame_%04d.png" % fi))
 			vp_full.queue_free()
 			await process_frame
 			var hero_stem: String = abs_out_dir.path_join("%s_%s_hero_1080p60" % [mid, cname])
-			_save_filmstrip_16f(hero_dir, total_frames, hero_stem + "_filmstrip_16f.png", float(hero_lock["ground_y_frac"]), float(hero_lock["crown_y_frac"]))
+			_save_filmstrip_16f(hero_dir, total_frames, hero_stem + "_filmstrip_16f.png", float(hero_lock["ground_y_frac"]), float(hero_lock["crown_y_frac"]), 960, 540, int(round(anim_len * 60.0)))
 			_encode_video_ffmpeg(hero_dir, hero_stem + ".mp4")
 
 			# Pass B: 2x2 Synchronized Quad-View — fixed 60 Hz seek + 4 locked cameras!
@@ -2320,11 +2361,11 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 					backdrop_qa.update_camera_framing(cam_quad, float(qlock_br["dist"]), float(qlock_br["center_y"]), 145.0)
 				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp_quad), 1, 1)
 				_draw_quad_dividers(quad_img)
-				quad_img.save_png(quad_dir.path_join("frame_%04d.png" % fi))
+				_save_frame(quad_img, quad_dir.path_join("frame_%04d.png" % fi))
 			vp_quad.queue_free()
 			await process_frame
 			var quad_stem: String = abs_out_dir.path_join("%s_%s_quad_1080p60" % [mid, cname])
-			_save_filmstrip_16f(quad_dir, total_frames, quad_stem + "_filmstrip_16f.png", float(qlock_tl["ground_y_frac"]) * 0.5, float(qlock_tl["crown_y_frac"]) * 0.5)
+			_save_filmstrip_16f(quad_dir, total_frames, quad_stem + "_filmstrip_16f.png", float(qlock_tl["ground_y_frac"]) * 0.5, float(qlock_tl["crown_y_frac"]) * 0.5, 960, 540, int(round(anim_len * 60.0)))
 			_encode_video_ffmpeg(quad_dir, quad_stem + ".mp4")
 
 
@@ -2544,7 +2585,7 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 				_blit_quad_cell(quad_img, await _grab_subvp_frame(vp), 1, 1)
 
 				_draw_quad_dividers(quad_img)
-				quad_img.save_png(out_frames_dir.path_join("frame_%04d.png" % fi))
+				_save_frame(quad_img, out_frames_dir.path_join("frame_%04d.png" % fi))
 
 			vp.queue_free()
 			await process_frame

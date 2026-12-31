@@ -25,7 +25,7 @@ def toe_dir(a):
 
 
 # ---------------------------------------------------------------- body
-TRUNK = Loft([[0, -.35, .775, .085, .085, .10], [0, -.24, .79, .162, .170, .150], [0, -.08, .80, .204, .200, .155],
+TRUNK = Loft([[0, -.35, .785, .085, .080, .075], [0, -.24, .79, .162, .170, .150], [0, -.08, .80, .204, .200, .155],
               [0, .12, .81, .222, .195, .182], [0, .34, .825, .252, .21, .250], [0, .57, .86, .276, .240, .325],
               [0, .77, .94, .272, .205, .375], [0, .90, 1.065, .228, .170, .330], [0, .985, 1.19, .178, .145, .245],
               [0, 1.045, 1.31, .146, .130, .180], [0, 1.095, 1.42, .120, .11, .130]], cap=(.05, .05))
@@ -51,7 +51,7 @@ HLEG = Loft(HROWS, cap=(.05, .04))
 THIGH, SHIN = limb(HROWS, 3, (.05, .04))
 PAWS = Ellipsoid([.195, -.205, .058], [.072, .115, .056])
 PTOE = [Ellipsoid([.195 + dx, y, .036], [.0225, .040, .035]) for dx, y in PAW]
-TAIL = Loft([[0, -.27, .878, .057], [0, -.390, .812, .043], [0, -.475, .665, .033], [0, -.533, .475, .029], [0, -.62, .325, .026], [0, -.75, .255, .024],
+TAIL = Loft([[0, -.27, .888, .055], [0, -.392, .832, .045], [0, -.482, .700, .035], [0, -.538, .515, .030], [0, -.615, .345, .0265], [0, -.745, .262, .024],
              [0, -.88, .25, .022]], cap=(.04, .015))
 
 
@@ -66,17 +66,18 @@ def body():
     s.add(THIGH, .09).add(SHIN, .05).add(PAWS, .03)
     for t in PTOE:
         s.add(t, .010)
-    s.add(TAIL, .05)
+    s.add(TAIL, .034)
     return s
 
 
 def detail(P):
-    """Finer triangles in the face and in the toes."""
+    """Finer triangles in the face, in the toes, around the wing and where the tail leaves the rump."""
     h = np.minimum(eh.detail(P), .042 + np.maximum(1.285 - P[:, 2], 0) * .5)
     f = .0275 + np.maximum(P[:, 2] - .10, 0) * .5 + np.maximum(.72 - P[:, 1], 0) * .5
     t = .020 + np.maximum(np.linalg.norm((P - [.195, -.095, .036]) * [.6, 1, 1], axis=1) - .035, 0) * .6
     w = .046 + np.maximum(np.linalg.norm(P - WING.at(.03, 0), axis=1) - .09, 0) * .6
-    return 1.10 * np.minimum(np.minimum(h, w), np.minimum(f, t))
+    r = .040 + np.maximum(np.linalg.norm((P - [.03, -.42, .76]) * [1, 1, .8], axis=1) - .07, 0) * .5
+    return 1.10 * np.min([h, w, f, t, r], 0)
 
 
 MESH = dict(h0=.011, chord=.0074, lo=.0165, hi=.118, iters=7, lines=[eh.CREASE.tolist()], pins=[[0, -.90, .25]] + [FOOT + toe_dir(a) * (l + .019) + [0, 0, -.021] for a, l in TOES])
@@ -281,6 +282,7 @@ def paint_body(c, shape, half):
         s = np.clip(.0185 + .080 * np.maximum(np.linalg.norm(Q - H, axis=1) - .13, 0), 0, .043)
         s = np.where((Q[:, 1] > .5) & (Q[:, 2] < .85), np.minimum(s, .024 + .045 * np.maximum(Q[:, 2] - .36, 0)), s)
         s = np.minimum(s, .026 + .24 * np.maximum(np.linalg.norm(Q - WING.o, axis=1) - .10, 0))           # smaller towards the root of the wing
+        s = np.maximum(s, .031 * smoothstep(H[1] - .02, H[1] - .10, Q[:, 1]) * (Q[:, 2] > 1.24))                    # broad and few at the back of the head
         fur = smoothstep(.42, .10, Q[:, 1] + .12 * (Q[:, 2] - .85))
         return s * (1 - fur) + .040 * fur
     R, N = scatter(half.V, half.F, spacing, seed=4)
@@ -310,7 +312,8 @@ def paint_body(c, shape, half):
         st = dict(tone=(.94 if cream else .90) + (.05 if cream else .075) * (r1[i] - .5), tip=.05, points=1 + int(r2[i] * 2.7), ink=.42 if cream else .34, dark=.24 if cream else .17,
                   line=.0024, melt=(.06, .52), turn=11, warm=.05, inkc=(.62, .51, .44) if cream else (.48, .40, .38))
         if head[i]:
-            st.update(line=.0016, ink=st['ink'] * .62, dark=st['dark'] * .45, points=1 + int(r2[i] * 1.6))
+            seam = .3 + .7 * float(smoothstep(.006, .022, abs(R[i, 0])))                                              # the ones that both halves share would show as a spot
+            st.update(line=.0016, ink=st['ink'] * .50 * seam, dark=st['dark'] * .34 * seam, points=1 + int(r2[i] * 1.6))
         if hem[i]:
             st.update(ink=.34, dark=.22, points=1)
         elif r3[i] < (.25 if cream else .48):              # many are only hinted at
@@ -365,6 +368,17 @@ def paint_body(c, shape, half):
         m = .195 + .5 * (PAW[a][0] + PAW[b][0])
         k = (y > -.17) & (y < -.02) & (z < .075) & (d_rear < .02)
         c.draw(np.where(k, smoothstep(.0045, .0015, np.abs(P[:, 0] - m - (y + .10) * .10 * (m - .195) / .034)) * smoothstep(-.165, -.12, y), 0) * .7, (.50, .36, .32))
+
+    # --- the tail leaves the rump in a crease that is drawn at its sides, with a short furrow beside it
+    near = np.flatnonzero((y < -.33) & (z > .60) & (z < .87) & (np.abs(D(TAIL) - D(TRUNK, HLEG)) < .020))
+    crease, soft = np.zeros(len(P)), np.zeros(len(P))
+    gap = np.abs(TAIL.dist(P[near]) - np.minimum(TRUNK.dist(P[near]), HLEG.dist(P[near])))
+    crease[near], soft[near] = smoothstep(.0042, .0016, gap), smoothstep(.018, .002, gap)
+    beside = smoothstep(.850, .790, z) * smoothstep(.61, .68, z)
+    c.draw(soft * beside * .40, (.70, .58, .50))
+    c.draw(crease * beside * .66, (.50, .36, .32))
+    k = np.clip((.812 - z) / .085, 0, 1)
+    c.draw(np.where((y < -.33) & (z > .70) & (z < .84), smoothstep(.0040, .0014, np.abs(x - (.078 - .024 * k)) / np.maximum(np.sin(np.pi * k), .05) ** .5), 0) * (k > 0) * (k < 1) * .58, (.52, .38, .34))
 
     eh.paint_face(c)
 
@@ -464,7 +478,7 @@ RINGS = (dict(root=(1.705, 1.625), end=(1.505, 1.455), lift=(.026, .044, .032), 
          dict(root=(1.605, 1.555), end=(1.405, 1.385), lift=(.024, .034, .034), row=collar.Row(10, .55, 1, .8), look=dict(collar.GOLD, tone=(.62, .26), tip=.16)),
          dict(root=(1.500, 1.475), end=(1.300, 1.312), lift=(.022, .032, .038), row=collar.Row(10, .55, 2, .8), look=dict(collar.GOLD, tone=(.42, .08), tip=.22)),
          dict(root=(1.390, 1.402), end=(1.195, 1.245), lift=(.018, .030, .038), row=collar.Row(10, .55, 4, .8), look=dict(collar.GOLD, tone=(.26, .0), tip=.30)))
-RING_BACK = (0, 0, .012, .036)
+RING_BACK = (0, 0, .014, .048)
 STRIP = [(0, .170 * i, 1, .170 * (i + 1)) for i in range(len(RINGS))]
 EAR_STRIP, CHEEK_STRIP = (.0, .690, .275, 1.0), (.285, .690, .600, 1.0)
 TUFT_STRIP = (.615, .700, .865, .990)
