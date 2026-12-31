@@ -6,6 +6,9 @@ extends CharacterBody3D
 
 const PRINCESS_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 
+## A step after a target that walks on gets at most this much longer than planned.
+const BENT_STEP_LONGER_M: float = 2.0
+
 signal mount_prompt_changed(can_mount: bool, target_racer: Node3D, display_label: String, subtitle_label: String)
 signal mounted_into_racer(racer: Node3D)
 signal dismount_completed()
@@ -45,6 +48,7 @@ var _lunge_dir_ws: Vector3 = Vector3.FORWARD
 var _lunge_speed_mps: float = 0.0
 var _lunge_timer: float = 0.0
 var _lunge_distance_m: float = 0.0
+var _lunge_planned_m: float = 0.0
 var _lunge_duration: float = 0.0
 
 var _collider: CollisionShape3D = null
@@ -149,13 +153,14 @@ func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: f
 	face_combat_direction(flat_d)
 	_lunge_dir_ws = flat_d * signf(distance_m)
 	_lunge_distance_m = absf(distance_m)
+	_lunge_planned_m = _lunge_distance_m
 	_lunge_speed_mps = 0.0
 	_lunge_duration = clampf(duration_sec, 0.05, 0.40)
 	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec)
 
 
 ## Bends the rest of an exact step, because its target walks on: she turns to it and ends `distance_m` from where she
-## is now.
+## is now. If something holds her up, she doesn't make up for all of it, or she would shoot along it at the end.
 func bend_combat_step(to_target_ws: Vector3, distance_m: float, max_turn_rad: float) -> void:
 	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
 	var left: float = 1.0 - _get_step_progress(_lunge_timer)
@@ -163,7 +168,7 @@ func bend_combat_step(to_target_ws: Vector3, distance_m: float, max_turn_rad: fl
 		return
 	flat_d = flat_d.normalized()
 	_lunge_dir_ws = flat_d * signf(distance_m)
-	_lunge_distance_m = absf(distance_m) / left
+	_lunge_distance_m = minf(absf(distance_m) / left, _lunge_planned_m + BENT_STEP_LONGER_M)
 	var turn: float = angle_difference(global_rotation.y, atan2(-flat_d.x, -flat_d.z))
 	global_rotation.y += clampf(turn, -max_turn_rad, max_turn_rad)
 	_prev_yaw = global_rotation.y

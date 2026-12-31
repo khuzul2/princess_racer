@@ -105,7 +105,7 @@ func _run() -> void:
 	])
 	var on_the_floor: Array[Callable] = _pick(only, [
 		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_freeze_in_the_air, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_same_weapon_key, _gate_early_release,
-		_gate_run_up_damage, _gate_out_of_reach, _gate_blocked_way, _gate_click_out_of_a_run, _gate_walking_knight, _gate_full_turn, _gate_tilt,
+		_gate_run_up_damage, _gate_out_of_reach, _gate_blocked_way, _gate_click_out_of_a_run, _gate_walking_knight, _gate_wall_in_the_way, _gate_full_turn, _gate_tilt,
 		_gate_body_height, _gate_high_frame_rate, _gate_long_frame, _gate_freed_in_freeze,
 	])
 	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
@@ -1110,6 +1110,46 @@ func _gate_blocked_way() -> void:
 	await _frames(5)
 
 
+## Something stands between her and a knight who walks. It holds her up, and she must not shoot along it afterwards.
+func _gate_wall_in_the_way() -> void:
+	_cc.equip_weapon(&"wooden_sword")
+	var standing: TrainingDummyTarget3D = _dummy
+	var cam: Camera3D = _cc.camera_ref
+	var cam_at: Transform3D = cam.global_transform
+	standing.global_position.x = 60.0
+	var knight: DynamicPatrolDummy3D = DynamicPatrolDummy3D.new()
+	knight.patrol_radius_x_m = 4.8
+	knight.patrol_radius_z_m = 2.4
+	knight.patrol_speed_mps = 2.8
+	standing.get_parent().add_child(knight)
+	var wall: StaticBody3D = StaticBody3D.new()
+	var box: CollisionShape3D = CollisionShape3D.new()
+	box.shape = BoxShape3D.new()
+	(box.shape as BoxShape3D).size = Vector3(1.2, 2.0, 0.3)
+	wall.add_child(box)
+	standing.get_parent().add_child(wall)
+	await _frames(3)
+	var largest_m: float = 0.0
+	for side_deg: float in [0.0, 90.0, 180.0]:
+		for turned_deg: float in [30.0, 55.0]:
+			wall.global_position = Vector3(0.0, -50.0, 0.0)
+			var toward: Vector3 = await _stand_beside(knight, 3.0, side_deg)
+			wall.global_transform = Transform3D(Basis(Vector3.UP, atan2(toward.x, toward.z) + deg_to_rad(turned_deg)), _ex.global_position + toward * 0.9 + Vector3.UP)
+			await _click()
+			knight.set_physics_process(true)
+			var last: Vector3 = _ex.global_position
+			for _i: int in range(45):
+				await _frames(1)
+				largest_m = maxf(largest_m, (_ex.global_position - last).length())
+				last = _ex.global_position
+	_assert(largest_m < 0.42, "A wall between her and a walking knight doesn't make her shoot along it (%.2f m in a frame)" % largest_m)
+	wall.queue_free()
+	knight.queue_free()
+	standing.global_position.x = 0.0
+	cam.global_transform = cam_at
+	await _frames(5)
+
+
 ## A click close to the target stops her there. The speed of a run or sprint must not carry her on into it.
 func _gate_click_out_of_a_run() -> void:
 	for weapon: StringName in [&"wooden_sword", &"wooden_lance"]:
@@ -1171,18 +1211,7 @@ func _gate_walking_knight() -> void:
 ## One blow at a knight who starts to walk when she strikes. `side_deg` counts from the way he goes. Returns the distance
 ## between the weapon and his middle when the blow lands. `frame_rate` counts the frames for each step of the physics.
 func _strike_walking(knight: DynamicPatrolDummy3D, hold_frames: int, from_m: float, side_deg: float, frame_rate: int) -> float:
-	knight.set_physics_process(false)
-	knight._stagger_pause_sec = 0.0
-	var ahead: Vector3 = -knight.global_basis.z
-	ahead.y = 0.0
-	var place: Vector3 = knight.global_position + Basis(Vector3.UP, deg_to_rad(side_deg)) * ahead.normalized() * from_m
-	_ex.velocity = Vector3.ZERO
-	_ex.global_position = Vector3(place.x, 0.05, place.z)
-	_ex.look_at(Vector3(knight.global_position.x, 0.05, knight.global_position.z), Vector3.UP)
-	var back: Vector3 = (place - knight.global_position).normalized() * 4.0
-	_cc.camera_ref.look_at_from_position(place + back + Vector3.UP * 2.0, knight.global_position + Vector3.UP, Vector3.UP)
-	await _frames(40)
-	_reset_counters()
+	await _stand_beside(knight, from_m, side_deg)
 	Engine.time_scale = 1.0 / float(frame_rate)
 	@warning_ignore("integer_division")
 	Engine.physics_ticks_per_second = 60 / frame_rate
@@ -1222,6 +1251,22 @@ func _gate_full_turn() -> void:
 				closest_m = minf(closest_m, _get_weapon_gap_now_m())
 		_assert(rad_to_deg(turned) > 330.0 and rad_to_deg(turned) < 450.0, "In a %s she goes once around (%.0f degrees)" % [row[0], rad_to_deg(turned)])
 		_assert(closest_m > DUMMY_RADIUS_M + 0.05, "After a %s the weapon stays out of the target (%.2f m from its middle)" % [row[0], closest_m])
+
+
+## Stops the knight and puts her beside him, looking at him with the camera behind her. Returns the way to him.
+func _stand_beside(knight: DynamicPatrolDummy3D, from_m: float, side_deg: float) -> Vector3:
+	knight.set_physics_process(false)
+	knight._stagger_pause_sec = 0.0
+	var ahead: Vector3 = -knight.global_basis.z
+	ahead.y = 0.0
+	var away: Vector3 = Basis(Vector3.UP, deg_to_rad(side_deg)) * ahead.normalized()
+	_ex.velocity = Vector3.ZERO
+	_ex.global_position = knight.global_position + away * from_m + Vector3.UP * 0.05
+	_ex.look_at(knight.global_position + Vector3.UP * 0.05, Vector3.UP)
+	_cc.camera_ref.look_at_from_position(_ex.global_position + away * 4.0 + Vector3.UP * 2.0, knight.global_position + Vector3.UP, Vector3.UP)
+	await _frames(40)
+	_reset_counters()
+	return -away
 
 
 func _get_chest_yaw() -> float:
