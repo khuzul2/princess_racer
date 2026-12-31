@@ -128,7 +128,7 @@ _row = lambda *a, **k: feathers.row(*a, **dict(dict(warm=.03, vary=.05, blend=(.
 # above warm brown up to the front edge, darker towards the tips; below a brown front edge, cream coverts and cream feathers with dark ends (sheet 02)
 WING_LOOK = {
     'root': (BROWN, .20, .38),                          # near the shoulder both sides are brown like the body, whose painting runs on over the sleeve
-    'coat': dict(mix=(.72, .28, 0), tint=(1.0, .957, .895), ends=(.02, .15)), 'sparse': (-.045, .10), 'young': (.60, .02, .34),
+    'coat': dict(mix=(.72, .28, 0), tint=(1.0, .973, .981), ends=(.02, .15)), 'sparse': (-.045, .10), 'young': (.60, .02, .34),
     'top': dict(ground=BROWN, ground_tone=.78,
                 great=dict(base=_mix(.70, 0, .30), tip=_mix(.90, .06, .04), style=dict(tone=.86, dark=.40)),
                 rows=[_row(.735, .070, .270, _mix(.74, 0, .26), _mix(.90, .08, .02), .10, 0, tone=.87, dark=.42),

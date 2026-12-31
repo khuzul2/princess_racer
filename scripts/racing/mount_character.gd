@@ -2323,8 +2323,8 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)
 				smat.set_shader_parameter("wing_translucency_strength", 0.85)
 				smat.set_shader_parameter("wing_shadow_through", 0.0 if is_feathered_wing else 0.85) # the shadow map draws a saw edge across thin skin
-				# A strong sheen turns dark feathers white in full light
-				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else (0.0 if own_wing_det != null else 0.35))
+				# A strong sheen turns dark feathers white in full light, and even a weak one lays a veil over the coat that runs up a painted wing
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if own_wing_det != null else (0.05 if is_feathered_wing else 0.35))
 				if own_wing_det != null:
 					smat.set_shader_parameter("albedo_tex", own_wing_det)
 					smat.set_shader_parameter("shade_tint", 0.35) # white feathers turn beige with the full tint

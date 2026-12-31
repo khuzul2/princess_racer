@@ -455,6 +455,7 @@ class Wing:
         thin = look.get('sparse', (-9, -8))                   # where the first coverts stand on the coat, and from where on they are dense
         small, young_from, young_to = look.get('young', (1, 0, 1))             # size of the first coverts, and between which places on the arm they grow to the full size
         young = lambda s: small + (1 - small) * smoothstep(young_from * self.size, young_to * self.size, s)
+        bare = look['coat'].get('ends', (.03, .16)) if self.skin is not None and 'coat' in look else None
         for side, key in ((0, 'top'), (1, 'low')):
             sp, m = look[key], maps[side]
             # great coverts end exactly at the points of the rear edge
@@ -469,7 +470,7 @@ class Wing:
                 m.feather(tip + e * .002 - e * ln, e, ln, w * .60, GREAT, g['base'], g['tip'], seed=100 * side + 2 * j + two, **g.get('style', {}))
             first = [dict(sp['rows'][0], at=a, phase=p, only=(.5 * (young_from + young_to), young_to), stray=.16) for a, p in ((1.0, .3), (.86, .8))] if small < 1 else []
             for i, row in enumerate(first + sp['rows']):      # small feathers in place of the great coverts at the shoulder
-                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * (i - len(first)) % 1000, thin=thin, young=young)
+                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * (i - len(first)) % 1000, thin=thin, young=young, coat=bare)
             if 'root' in look:                               # one colour where the wing comes out of the shoulder, that of the coat at first
                 col, s0, s1 = look['root']
                 x0, y0, x1, y1 = m.lim
@@ -502,11 +503,12 @@ class Wing:
         k = k[i, None]
         C.T[y, x] = C.T[y, x] * (1 - k) + np.clip(under, 0, 1) * k
         C.C[y, x, :3] = C.C[y, x, :3] * (1 - k) + np.asarray(mix, float) * k
-        C.C[y, x, 3] = C.C[y, x, 3] * (1 - k[:, 0]) + .06 * k[:, 0]      # tells the shader that this is coat, on which shadows fall as on the body
+        C.C[y, x, 3] = C.C[y, x, 3] * (1 - k[:, 0]) + COAT * k[:, 0]      # tells the shader that this is coat, on which shadows fall as on the body
 
-    def paint_row(self, m, L, A, V, row, seed, thin=(-9, -8), young=lambda s: 1):
+    def paint_row(self, m, L, A, V, row, seed, thin=(-9, -8), young=lambda s: 1, coat=None):
         """One row of coverts. at = place of the points between front edge (0) and rear edge (1). thin: up to the first place on the arm none is drawn, up to
-        the second one more and more of them, and larger ones. young: share of the full size for a place on the arm. A row can end on the arm ('only')."""
+        the second one more and more of them, and larger ones. young: share of the full size for a place on the arm. coat: from the second to the
+        first of these places more and more of the coat shows, and feathers grow out of it and take the light like it. A row can end on the arm ('only')."""
         at, wide = row['at'], row['width']
         d1, d2 = np.linalg.norm(A - L, axis=1), np.linalg.norm(V - A, axis=1)
         c = at * (d1 + d2)
@@ -528,6 +530,7 @@ class Wing:
         many = smoothstep(thin[0] * self.size, thin[1] * self.size, Q[:, 0])
         if 'only' in row:
             many = many * smoothstep(row['only'][1] * self.size, row['only'][0] * self.size, Q[:, 0])
+        bare = smoothstep(coat[1] * self.size, coat[0] * self.size, Q[:, 0]) if coat else np.zeros(len(Q))
         for i in reversed(range(len(Q))):
             r1, r2, r3 = hash01(i, seed, 1), hash01(i, seed, 2), hash01(i, seed, 3)
             if hash01(i, seed, 9) > many[i]:
@@ -543,7 +546,7 @@ class Wing:
                 st.update(fade=.65, dark=st.get('dark', .45) * .45)
             st.update(fade=max(st.get('fade', 0), .55 * (1 - many[i])), dark=st.get('dark', .45) * (.55 + .45 * many[i]))
             base = np.asarray(row['base'], float) * many[i] + np.asarray(row['tip'], float) * (1 - many[i])       # a feather alone on the coat is as light as it
-            m.feather(tip - e2 * ln, e2, ln, w, ROUND, base, row['tip'], seed=seed * 7 + i, **st)
+            m.feather(tip - e2 * ln, e2, ln, w, ROUND, base, row['tip'], seed=seed * 7 + i, melt=.85 * bare[i], **dict(st, glow=max(st.get('glow', 0), COAT * bare[i])))
 
 
 def corner_part(mat, V, F, uv, W, crease, tag, ol=None):
@@ -560,6 +563,7 @@ def corner_part(mat, V, F, uv, W, crease, tag, ol=None):
 
 # ---------------------------------------------------------------- painting
 INK = np.array([.36, .27, .25])          # tone of a drawn line on a feather
+COAT = .06                               # alpha that marks the body's coat where it runs up a wing
 SHADE = np.array([.66, .56, .56])        # tone of a cast shadow
 
 
@@ -640,8 +644,8 @@ class Field:
         self.S.T[y0:y1, x0:x1] = np.asarray(tone) * np.ones(3)
 
     def feather(self, root, e, l, w, outline, base, tip, seed=0, line=.0021, ink=INK, shadow=.011, dark=.45, tone=.84, rim=.13, root_dark=.34, vary=.10, barbs=.028, shaft=.26,
-                splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05, shade=SHADE):
-        """Paint one feather over what is there: soft shadow around it, gradient, light rim, drawn line."""
+                splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05, shade=SHADE, melt=0.0):
+        """Paint one feather over what is there: soft shadow around it, gradient, light rim, drawn line. melt: share of its length over which it comes out of the ground."""
         r = self.S.res
         root, e = np.asarray(root, float), np.asarray(e, float)
         n = np.array([-e[1], e[0]])                       # towards the front edge
@@ -687,4 +691,10 @@ class Field:
         for j in range(splits):
             t0, sg, ln = .55 + .4 * hash01(seed, j, 11), np.sign(hash01(seed, j, 12) - .5), .35 + .4 * hash01(seed, j, 13)
             i = np.maximum(i, .85 * smoothstep(line, line * .3, np.abs(g - (t0 * l - w * .3))) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * (hash01(seed, j, 14) > .35))
-        S.put(ys, xs, inside, col, np.clip(T, 0, 1), i, np.full(t.shape, glow), ink)
+        T, glow = np.clip(T, 0, 1), np.full(t.shape, glow)
+        if melt:
+            m = smoothstep(.05 * melt, melt, t)
+            k = m[..., None]
+            col, T = S.C[ys, xs, :3] * (1 - k) + col * k, S.T[ys, xs] * (1 - k) + T * k
+            glow, i = S.C[ys, xs, 3] * (1 - m) + glow * m, i * m
+        S.put(ys, xs, inside, col, T, i, glow, ink)
