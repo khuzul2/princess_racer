@@ -1,5 +1,5 @@
-"""Builds the ground mounts horse, unicorn and kirin after their approved sheets: body, joints, coat, hair, tack, pictures
-and gaits. The pony keeps its approved model and gets only new joints, weights and gaits.
+"""Builds the ground mounts pony, horse, unicorn and kirin after their approved sheets: body, joints, coat, hair, tack,
+pictures and gaits.
 
     blender --background --python tools/blender_mcp/build_ground_mounts.py -- --mount=mount_horse [--src=...] [--out=...] [--textures=0]
 
@@ -17,7 +17,7 @@ sys.path.insert(0, HERE)
 import ground_body as gb  # noqa: E402
 import ground_gaits as gg  # noqa: E402
 import ground_hair as gh  # noqa: E402
-import ground_pony  # noqa: E402
+import ground_ruff  # noqa: E402
 import ground_styles as gs  # noqa: E402
 import ground_tack as gk  # noqa: E402
 import ground_tack_paint as gp  # noqa: E402
@@ -28,6 +28,7 @@ BASE = os.path.join(ROOT, "assets", "mounts", "mount_base", "mount_base.glb")
 MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
 
 STRANDS = {  # tones: upper locks, lower locks, outer and inner locks of the tail
+    "mount_pony": dict(tones=((0.36, 0.52, 0.60), (0.30, 0.46, 0.60), (0.36, 0.52, 0.62), (0.26, 0.42, 0.56)), light=0.52, shade=0.50, line=0.90, soft=1.0, seed=51, lines=(1, 1, 2, 2)),
     "mount_horse": dict(tones=((0.20, 0.30, 0.34), (0.20, 0.30, 0.36), (0.20, 0.30, 0.36), (0.18, 0.26, 0.33)), light=0.34, shade=0.42, line=0.90, soft=0.7, seed=61),
     "mount_unicorn": dict(tones=((0.20, 0.24, 0.55), (0.20, 0.26, 0.70), (0.20, 0.24, 0.70), (0.18, 0.22, 0.62)), light=0.62, shade=0.46, line=0.90, soft=1.0, seed=71),
     "mount_kirin": dict(tones=((0.24, 0.42, 0.56), (0.24, 0.40, 0.60), (0.24, 0.42, 0.60), (0.20, 0.34, 0.55)), light=0.70, shade=0.58, line=0.90, soft=0.9, seed=81, lines=(1, 1, 2, 2), scroll=(0.76, 0.17)),
@@ -100,15 +101,14 @@ def dress(arm, mount_id, masks):
         gh.paint_strands(os.path.join(masks, f"{mount_id}_mane_detail.png"), **STRANDS[mount_id])
         if mount_id == "mount_kirin":
             gh.paint_fur(os.path.join(masks, f"{mount_id}_collar_detail.png"), seed=23)
+        elif mount_id == "mount_pony":
+            ground_ruff.paint(os.path.join(masks, f"{mount_id}_collar_detail.png"))
         gp.save(tack.paper.cells, mount_id, t.k, masks)
 
 
 def build(mount_id, src, dst, textures=True):
     arm = open_mount(src)
-    if mount_id == "mount_pony":
-        ground_pony.refit(arm, part)
-    else:
-        dress(arm, mount_id, MASKS if textures else None)
+    dress(arm, mount_id, MASKS if textures else None)
     gg.bake(arm, mount_id)
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH"}
     print(f"[ground] {mount_id}: {tris} total {sum(tris.values())} of 9000, bones {len(arm.data.bones)}")

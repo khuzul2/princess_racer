@@ -1,5 +1,4 @@
-"""Joints and skin weights of the ground mounts. Horse, unicorn and kirin take theirs from the shared body, the pony
-has its own table in `ground_pony.py`.
+"""Joints and skin weights of the ground mounts pony, horse, unicorn and kirin, taken from their shared body.
 
 The trunk and neck bend along one smooth parameter that runs from the pelvis to the head. Skin, tack and hair roots
 take their weights from the same functions here, so that parts lying on each other move together.

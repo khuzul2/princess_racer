@@ -1,4 +1,4 @@
-"""Bodies of the ground mounts horse, unicorn and kirin.
+"""Bodies of the ground mounts pony, horse, unicorn and kirin.
 
 The skin comes from the shared template in `ground_template.py`; the horn of the unicorn is kept from the old model. Joints
 and weights come from `ground_rig.py`, texture coordinates from `ground_coat.py`. Used by `build_ground_mounts.py`.

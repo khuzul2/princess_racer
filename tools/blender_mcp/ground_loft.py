@@ -1,4 +1,4 @@
-"""Rows, tubes and the head template of the ground mounts horse, unicorn and kirin.
+"""Rows, tubes and the head template of the ground mounts pony, horse, unicorn and kirin.
 
 `Loft` joins rows of points into a skin. `Head` is lofted from cross-sections traced from the approved Gate A sheets:
 closed muzzle with a real mouth fold, nostrils, cheeks and separate ears. Needs only numpy.
@@ -55,6 +55,11 @@ EYES = {  # offsets from the pupil in pixels of the side view (tail +, down +), 
         rim=((-7.4, 7.2), (-6.9, 1.6), (-5.6, -3.4), (-1.6, -6.0), (3.2, -6.2), (7.0, -5.4), (10.8, -4.2), (8.0, 0.0), (5.6, 4.0), (1.6, 6.4), (-2.6, 6.8), (-5.4, 6.4)),
         lid=((-5.7, 5.4), (-5.4, 1.3), (-4.2, -2.0), (-1.3, -3.8), (2.6, -4.0), (5.6, -3.2), (7.4, -2.0), (6.6, 0.4), (4.8, 3.3), (1.4, 5.5), (-2.2, 5.9), (-4.6, 5.6)),
         lashes=(((4.6, -5.6), (8.4, -9.0)), ((7.0, -5.0), (12.0, -7.6)), ((9.2, -4.4), (14.6, -5.4)))),
+    "pony": dict(
+        at=(350.0, 292.2), iris=7.0,
+        rim=((-7.8, 7.4), (-7.3, 0.8), (-5.4, -4.4), (-1.4, -6.6), (3.4, -6.4), (7.4, -4.8), (11.4, -3.6), (8.6, 0.8), (6.0, 4.6), (1.8, 7.0), (-2.6, 7.4), (-5.6, 7.0)),
+        lid=((-5.9, 5.6), (-5.7, 0.8), (-4.1, -2.8), (-1.2, -4.4), (2.8, -4.2), (5.8, -2.8), (7.6, -1.6), (7.0, 1.0), (5.2, 3.9), (1.6, 6.0), (-2.2, 6.4), (-4.7, 6.0)),
+        lashes=(((7.4, -4.6), (13.2, -6.4)), ((9.4, -4.0), (14.8, -3.8)))),
     "kirin": dict(
         at=(350.0, 292.2), iris=5.7,
         rim=((-8.6, 7.6), (-7.2, 2.0), (-5.8, -2.4), (-1.8, -5.0), (3.0, -5.2), (7.0, -5.4), (11.2, -6.6), (8.0, -1.0), (5.2, 2.8), (1.2, 5.0), (-2.8, 5.6), (-6.0, 6.2)),

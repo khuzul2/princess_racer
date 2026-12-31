@@ -11,7 +11,7 @@ const SPEC: Dictionary = {
 	"mount_horse": {"loop": Vector3(0.0, -0.0026, -0.2235), "leave": Vector3(0.085, -0.0266, -0.231), "length": 0.87, "low": -0.17, "wide": 0.204, "rise": 0.46, "turn": 0.76, "bend": 6.0},
 	"mount_unicorn": {"loop": Vector3(0.0, 0.0479, -0.1309), "leave": Vector3(0.062, 0.0379, -0.1809), "length": 0.85, "low": -0.162, "wide": 0.173, "rise": 0.46, "turn": 0.7, "bend": 2.0},
 	"mount_kirin": {"loop": Vector3(0.0, 0.0455, -0.1179), "leave": Vector3(0.06, 0.031, -0.1599), "length": 0.765, "low": -0.15, "wide": 0.192, "rise": 0.44, "turn": 0.58, "bend": 2.6},
-	"mount_pony": {"loop": Vector3(0.0, -0.0416, -0.1474), "leave": Vector3(0.1, -0.0481, -0.1514), "length": 0.54, "low": -0.208, "wide": 0.171, "rise": 0.48, "turn": 0.8, "bend": 6.0},
+	"mount_pony": {"loop": Vector3(0.0, 0.04, -0.0919), "leave": Vector3(0.062, 0.0155, -0.1299), "length": 0.581, "low": -0.124, "wide": 0.16, "rise": 0.5, "turn": 0.66, "bend": 2.0},
 }
 
 const HANG: int = 18 ## rows from the bit to `leave`, closer together toward the saddle

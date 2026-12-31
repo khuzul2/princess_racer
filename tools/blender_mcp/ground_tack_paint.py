@@ -157,7 +157,7 @@ def quilt(f, style):
     else:
         f.tone = 0.88 + 0.07 * smooth(0.0, 0.07, edge)
     if "scroll" in style:
-        scroll(f, style["scroll"])
+        scroll(f, style["scroll"], *style.get("thread of scroll", ()))
     for name in ("flap", "cushion"):
         f.shade(1.0 - 0.20 * bump(f.to(lines[name])[0], 0.012))
     f.shade(1.0 - 0.10 * bump(edge, 0.008))
@@ -173,34 +173,37 @@ def curl(p, angle, length, bend, turns, count=60):
     return line, np.degrees(turn)
 
 
-def scroll(f, spec):
-    """Gold thread in the lower rear corner of the pad. Every curl starts at the corner or grows out of an earlier one."""
+def scroll(f, spec, dye="metal", ink=0.50, size=1.0):
+    """Gold thread in the lower rear corner of the pad. Every curl starts at the corner or grows out of an earlier one.
+    `ink` is the tone of its outline."""
     band = np.asarray(f.cell["lines"]["band"])
     corner = band[np.argmax((band[:, 0] - band[:, 0].mean()) * 0.8 + band[:, 1])]
     gap, made = np.full(f.a.shape, 9.0), []
     for parent, at, angle, length, bend, turns, wide in spec:
         if parent is None:
-            start = corner + at
+            start = corner + np.asarray(at) * size
         else:
             line, turn = made[parent]
             i = int(round(at * (len(line) - 1)))
             start, angle = line[i], turn[i] + angle
-        made.append(curl(start, angle, length, bend, turns))
+        wide = wide * size
+        made.append(curl(start, angle, length * size, bend, turns))
         line = made[-1][0]
         s = np.linspace(0.0, 1.0, len(line))
         half = wide * (0.40 + 0.60 * np.sin(math.pi * (0.15 + 0.80 * s)) ** 0.8)
         gap = np.minimum(gap, f.to(line, half)[0])
         if turns:
             gap = np.minimum(gap, np.hypot(f.a - line[-1][0], f.b - line[-1][1]) - wide * 1.2)
-    f.stroke(np.maximum(gap, 0.0), 0.0010, 0.50, 0.0016)
+    f.stroke(np.maximum(gap, 0.0), 0.0010, ink, 0.0016)
     w = f.cover(-gap)
-    f.dye(w, "metal")
+    f.dye(w, dye)
     f.tone = f.tone * (1.0 - w) + w * (0.86 + 0.14 * smooth(0.0, 0.0018, -gap))
 
 
 def rim(f, style):
-    """The trim of the pad: a rounded gold band between two lines. Its field runs along the edge."""
+    """The trim of the pad: a rounded gold band between two lines, or one of the pad's own cloth. Its field runs along the edge."""
     wide = f.cell["wide"]
+    f.dye(1.0, style.get("rim", "metal"))
     x = np.clip(f.a / wide, -1.0, 1.4)
     f.tone = 0.84 + 0.16 * bump(x - 0.36, 0.30) - 0.10 * smooth(0.62, 1.0, x)
     f.tone = np.where(f.a < 0.0, 0.62, f.tone)
@@ -310,7 +313,7 @@ def strap(f, style, *, line=0.0030, shadow=0.0, hem=False, keepers=(), holes=())
         d = np.abs(f.b - at * length) - 0.5 * wide
         w = f.cover(-d)
         f.stroke(np.maximum(d, 0.0), 0.0016, INK)
-        f.dye(w, "metal")
+        f.dye(w, style.get("keeper", "metal"))
         f.tone = f.tone * (1.0 - w) + w * (0.80 + 0.20 * bump((f.b - at * length) / wide + 0.12, 0.30))
     f.tone = np.where(inner < 0.0, np.minimum(f.tone, 0.50), f.tone)
 
@@ -429,6 +432,13 @@ def facets(f, inner):
     f.stroke(np.where(inner > 0.0, np.minimum(np.abs(f.a), np.abs(f.b)), 9.0), 0.0006, 0.66)
 
 
+def gloss(f, inner):
+    """Smooth enamel in the colour of the pad."""
+    inside = f.cover(inner)
+    f.dye(inside, "cloth")
+    f.tone = f.tone * (1.0 - inside) + inside * (0.86 + 0.14 * bump(np.hypot(f.a / 0.020 + 0.45, f.b / 0.020 - 0.45), 0.7) - 0.10 * bump(inner, 0.003))
+
+
 def button(f, inner):
     """A round button in the middle of a plate."""
     r = np.hypot(f.a, f.b - 0.006)
@@ -437,11 +447,20 @@ def button(f, inner):
 
 
 def rosette(f, style):
-    """Round button: a ring, a groove and a dome with a small dot."""
+    """Round button: a ring, a groove and a dome with a small dot; or of leather, the big one pressed with a spiral."""
     r = np.hypot(f.a, f.b)
     full = max(q[1] for q in f.cell["outline"])
     x = r / full
     lit = (-0.45 * f.a + 0.85 * f.b) / np.maximum(r, 1e-6)
+    if "rosette" in style:
+        f.dye(1.0, style["rosette"])
+        f.tone = 0.90 + 0.10 * bump(np.hypot(f.a / full + 0.28, f.b / full - 0.30), 0.40) + 0.10 * lit * smooth(0.5, 1.0, x)
+        if full > 0.024:
+            line = curl((0.0, -0.66 * full), 0.0, 5.2 * full, 1.35 / full, 0.55, 90)[0]
+            f.stroke(f.to(line)[0], 0.0010, 0.52, 0.0016)
+        f.stroke(r - 0.84 * full, 0.0009, 0.55)
+        f.tone = np.where(x > 1.02, 0.45, f.tone)
+        return
     f.tone = np.where(x > 0.70, 0.86 + 0.14 * lit, 0.89 + 0.11 * bump(np.hypot(f.a / full + 0.25, f.b / full - 0.28), 0.42) - 0.05 * lit * x)
     for at, tone in ((0.70, 0.46), (0.24, 0.60)):
         f.stroke(r - at * full, 0.0010, tone)
@@ -468,18 +487,19 @@ def wire(f, style):
 
 
 # --------------------------------------------------------------------------------------------------
-# The three mounts
+# The mounts
 # --------------------------------------------------------------------------------------------------
 
 LOOKS = {
-    "quilt": quilt, "rim": rim, "flaps": flaps, "seat": seat, "buckle": bar, "rosette": rosette, "band": band, "brow": band,
+    "quilt": quilt, "rim": rim, "flaps": flaps, "seat": seat, "buckle": bar, "rosette": rosette,
     "flap wall": wall, "skirt wall": wall, "cushion wall": wall, "horn": lambda f, s: setattr(f, "tone", 0.78 + 0.22 * smooth(0.02, 0.060, f.b)),
     "girth top": lambda f, s: strap(f, s, line=0.0085, shadow=0.012), "girth": lambda f, s: strap(f, s, line=0.0060, hem=True),
     "leathers": lambda f, s: strap(f, s, line=0.0042, shadow=0.018), "billet": lambda f, s: strap(f, s, line=0.0032, shadow=0.012),
     "strap": strap, "crown": strap, "throat": lambda f, s: strap(f, s, line=0.0024, keepers=((0.20, 0.010), (0.42, 0.007))),
     "cheek": lambda f, s: strap(f, s, line=0.0028, keepers=((0.16, 0.011), (0.80, 0.007)), holes=(0.26, 0.33, 0.40, 0.47)),
+    "band": lambda f, s: band(f, s) if f.cell["band"] == "metal" else strap(f, s, line=0.0042), "brow": lambda f, s: (band if f.cell["band"] == "metal" else strap)(f, s),
     "chest": lambda f, s: (band if f.cell["band"] == "metal" else strap)(f, s), "nose": lambda f, s: (band if f.cell["band"] == "metal" else strap)(f, s),
-    "shield": lambda f, s: plate(f, s, sharp=(5,)), "star": lambda f, s: plate(f, s, border=0.72, core=crystal), "heart": lambda f, s: plate(f, s, border=0.75, core=hammered, sharp=(0, 5)),
+    "shield": lambda f, s: plate(f, s, sharp=(5,)), "star": lambda f, s: plate(f, s, border=0.72, core=crystal), "heart": lambda f, s: plate(f, s, border=0.75, core=gloss if s.get("rim") == "cloth" else hammered, sharp=(0, 5)),
     "diadem": lambda f, s: plate(f, s, border=0.72, core=facets), "drop": lambda f, s: plate(f, s, border=0.80, core=button),
     "stirrup": wire, "iron": wire, "bit": wire, "stud": wire,
 }
@@ -495,6 +515,9 @@ SCROLL = (  # stem before (or none), its share or the place beside the corner, a
 )
 
 STYLES = {
+    "mount_pony": dict(
+        scroll=SCROLL, pommel=HORNED_POMMEL, rim="cloth", **{"thread of scroll": ("#f7e0d2", 0.84, 0.62)},
+        dyes={"stirrup": SILVER, "bit": SILVER, "stud": SILVER}, tones={"rim": 0.92}, rosette="leather", keeper="leather"),
     "mount_horse": dict(
         diamond=0.064, pommel=((509.0, 343.0), (512.0, 349.0), (507.8, 354.5), (503.6, 359.0), (501.3, 364.0), (500.6, 372.0)),
         dyes={"bit": SILVER, "stud": SILVER}, tones={n: 0.80 for n in ("girth top", "girth", "strap", "chest", "crown", "throat", "cheek", "nose")}),

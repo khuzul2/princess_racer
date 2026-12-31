@@ -1,8 +1,8 @@
-"""One shared body for horse, unicorn and kirin, traced from the approved Gate A sheets.
+"""One shared body for pony, horse, unicorn and kirin, traced from the approved Gate A sheets.
 
 Trunk, neck and legs are rows of points in pixels of the sheets' side view: `sx` runs from head to tail, `sy` down,
-`w` is the distance from the middle. The horse follows sheet 6, unicorn and kirin follow sheets 7 and 8, which share
-one drawing. All three get the same points in the same order, so that the coat drawing, the texture layout, the skin
+`w` is the distance from the middle. The horse follows sheet 6; pony, unicorn and kirin follow sheets 1, 7 and 8, which
+share one drawing. All four get the same points in the same order, so that the coat drawing, the texture layout, the skin
 weights and the tack fit all of them. Only the right half is built; `ground_body.py` mirrors it.
 """
 import numpy as np
@@ -88,7 +88,7 @@ FRONT = (
     ((613, 457.3, 472.4), (604, 435.9, 452.3), 7.6, 29.2, 0.66),
     ((624, 457.1, 474.4), (613, 434.9, 453.3), 8.4, 29.6, 0.66),
     ((633, 455.6, 475.0), (621, 432.7, 453.5), 9.1, 30.0, 0.66),
-    ((643, 451.6, 469.6), (630, 428.3, 447.6), 8.3, 30.4, 0.70),
+    ((648, 449.8, 466.4), (633, 426.7, 445.0), 8.5, 30.4, 0.70),
 )
 REAR = (
     ((500, 629.2, 675.0), (499, 595.9, 641.0), 18.2, 34.2, 0.66),
@@ -102,7 +102,7 @@ REAR = (
     ((613, 679.4, 696.2), (604, 638.0, 656.2), 7.7, 32.6, 0.66),
     ((624, 679.2, 697.6), (614, 637.0, 657.0), 8.5, 33.0, 0.66),
     ((633, 678.4, 698.0), (622, 635.5, 656.4), 9.2, 33.2, 0.66),
-    ((643, 675.8, 691.6), (630, 632.0, 650.8), 8.5, 33.4, 0.70),
+    ((648, 674.0, 691.6), (633, 631.3, 651.0), 8.6, 33.4, 0.70),
 )
 HOOF = {"front": ((453.0, 667.0), (431.5, 652.0), 30.5), "rear": ((679.0, 667.0), (637.5, 652.0), 33.5)}  # middle of the sole, distance from the middle
 JOINTS = {  # sheet 6, sheet 7. Knee and hock sit close to the side that closes, so that the skin is not crushed there
@@ -140,7 +140,8 @@ def hoof_ring(n, ahead, behind, half, toe, heel):
 
 
 # --------------------------------------------------------------------------------------------------
-# Mounts: sheet, metres per pixel, saddle point (sheet column and place on the mount), ground row, head
+# Mounts: sheet, metres per pixel, saddle point (sheet column and place on the mount), ground row, head, and how much
+# stouter than the drawing of the others: height added to the crest of the neck by column, width of the barrel
 # --------------------------------------------------------------------------------------------------
 
 MOUNTS = {
@@ -148,6 +149,9 @@ MOUNTS = {
                         ear=dict(base=(366.0, 259, 17.0), tip=(354.0, 227, 22.0), width=8.0, depth=6.2, bend=1.2)),
     "mount_unicorn": dict(sheet=7, k=0.00497, saddle=(515.9, 0.031), ground=652.0, eye=(338.0, 312.0), head=dict(scale=0.965, slim=0.97), lids="unicorn",
                           ear=dict(base=(366.0, 259, 17.0), tip=(355.0, 222, 23.0), width=7.8, depth=6.0, bend=1.0)),
+    "mount_pony": dict(sheet=7, k=0.0035, saddle=(515.9, 0.0), ground=652.0, eye=(338.0, 309.5), head=dict(scale=0.69, slim=1.13), lids="pony",
+                       ear=dict(base=(369.0, 256, 20.0), tip=(358.0, 219, 23.0), width=9.0, depth=6.6, bend=1.0, face=(0.62, 0.78, 0.05)),
+                       stout=dict(crest=((374, 394, 414, 434, 452, 466), (0.0, 4.0, 7.0, 8.5, 7.0, 0.0)), barrel=1.09)),
     "mount_kirin": dict(sheet=7, k=0.00449, saddle=(515.9, 0.003), ground=652.0, eye=(341.0, 314.0), head=dict(scale=0.845, tilt=4.0, slim=1.02), lids="kirin",
                         ear=dict(base=(384.5, 271.5, 22.5), tip=(406.3, 235.7, 54.5), width=9.4, depth=6.0, bend=1.0, face=(0.50, 0.86, -0.10))),
 }
@@ -187,6 +191,8 @@ class Template(Loft):
         out = []
         for six, seven in (r["top"], r["bottom"]):
             out.append(np.array(six if not self.seven else seven or (to7(six[0]), six[1]), float))
+        if "stout" in self.spec:  # a pony carries a higher crest
+            out[0][1] -= float(np.interp(out[0][0], *self.spec["stout"]["crest"]))
         return out
 
     def is_base(self, f):
@@ -198,7 +204,8 @@ class Template(Loft):
         prev = [self.put([self.at(*pole)], "trunk")[0]]
         for r in ROWS:
             a, b = self.ends(r)
-            pts = [self.at(*(a + (b - a) * h + (dx, 0.0)), w) for h, w, dx in r["points"]]
+            wide = self.spec.get("stout", {}).get("barrel", 1.0) - 1.0  # and a rounder barrel; the rims of the legs stay
+            pts = [self.at(*(a + (b - a) * h + (dx, 0.0)), w * (1.0 + wide * (1.0 - ((i - 5) / 4) ** 2 if i < 8 else 0.0))) for i, (h, w, dx) in enumerate(r["points"])]
             cur = self.put(pts, "neck" if r["name"] in ("S7", "S8", "S9", "S10", "N") else "trunk")
             self.rows[r["name"]] = cur
             if len(prev) == 1:
@@ -227,15 +234,15 @@ class Template(Loft):
         def hoof(n, dx, *shape):
             return [self.at(cx + dx + sx, cy - h, off + w) for w, sx, h in hoof_ring(n, *shape)]
 
-        crown = self.put(hoof(10, 4.5, 11.0, 11.2, 10.8, 16.4, 9.0), tag)
-        inner = self.put(hoof(5, 4.5, 7.6, 7.6, 7.6, 14.8, 8.4), tag)
+        crown = self.put(hoof(12, 4.5, 11.2, 11.5, 10.9, 15.6, 8.4), tag)
+        inner = self.put(hoof(5, 4.5, 7.6, 7.6, 7.6, 14.0, 7.8), tag)
         self.zipper(prev, crown)
         self.zipper(crown, inner)
         self.cap(inner)
         self.rows["crown_" + side], self.rows["sole_" + side] = crown, inner
         lf = Loft()
-        up = lf.put(hoof(12, 4.5, 9.6, 9.8, 9.4, 17.0, 9.6))  # well inside the skin, or both edges cross in a ragged line
-        low = lf.put(hoof(12, 0.0, 16.6, 14.0, 13.5, 0.0, 0.0))
+        up = lf.put(hoof(12, 4.5, 10.2, 10.8, 10.3, 16.2, 9.0))  # all around inside the skin, or both edges cross in a ragged line
+        low = lf.put(hoof(12, 0.0, 15.0, 12.8, 13.6, 0.0, 0.0))
         lf.bridge(up, low)
         lf.cap(low)
         self.hooves.append((side, lf))
@@ -253,5 +260,10 @@ class Template(Loft):
         self.head_base = base
         ear = [base + i for i, x in enumerate(head.tag) if x == "ear_R"]  # five rings of eight points, then the tip
         self.ear_base, self.ear_tip = ear[0], ear[-1]
+        rim = self.pixel([head.co[v] for v in first[:9]])
+        for v in self.last:  # where the cheek reaches over the neck, the neck begins under it, or a gap opens between them
+            sx, sy, w = self.pixel(self.co[v])[0]
+            over = float(np.clip(np.interp(sy, rim[:, 1], rim[:, 0]) - sx + 0.5, 0.0, 1.0)) if rim[0, 1] < sy < rim[-1, 1] else 0.0
+            self.co[v][0] -= self.k * over * float(np.clip(w + 1.4 - np.interp(sy, rim[:, 1], rim[:, 2]), 0.0, 3.6))
         self.zip_open(self.last, [base + v for v in first[:9]])
         self.faces += [tuple(base + v for v in f) for f in used]

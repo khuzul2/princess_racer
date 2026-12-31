@@ -300,7 +300,7 @@ class Gait:
 # `frames` is the length of a cycle, `down` how long and over how many metres (of a horse) a hoof stays on the ground,
 # `pair` the time between the two hind and the two fore hooves in the gallop.
 MANNERS = {
-    "mount_pony": dict(neck=(-7, 0), head=(-3, -2), lift=(2, 3), tail=(4, 4), bounce=(1.22, 1.25), bend=(1.0, 1.0),
+    "mount_pony": dict(neck=(-19, 0), head=(-5, -5), lift=(5, 10), tail=(6, 8), bounce=(1.18, 1.25), bend=(1.0, 1.0),
                        frames=(20, 30), down=((4, 1.30), (8, 0.92)), pair=(2, 3), strap=14),
     "mount_horse": dict(neck=(-31, -6), head=(-1, -1), lift=(0, 0), tail=(0, 0), bounce=(1.0, 1.0), bend=(1.0, 1.0),
                         frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4)),

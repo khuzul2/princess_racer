@@ -1,4 +1,4 @@
-"""Coat of the ground mounts horse, unicorn and kirin: texture layout, colour zones and drawn muscle shading.
+"""Coat of the ground mounts: texture layout, colour zones and drawn muscle shading.
 
 All three share one skin template, so there is one layout and one drawing, traced from the approved Gate A sheets in
 pixels of sheet 6. Every texel knows its place on that sheet: the side view is painted onto everything that faces the
@@ -403,6 +403,7 @@ LIGHT = {
 }
 
 HIP = (0.46, 1.6, (597, 392), (601, 386.6), (607, 388), (610.4, 396), (609.6, 405), (605.4, 411), (602.4, 404), (601.4, 396))  # hollow ahead of the hip, horse only
+BLAZE = ((-3, 262), (4, 264), (9, 275), (12.6, 286), (12.6, 297), (10, 309), (7.6, 321), (6, 333), (3.6, 343), (0, 347), (-3, 347))  # of the pony, front view of the head
 STAR = ((-3, 265), (4, 266), (9.4, 273), (9.8, 279), (7.6, 285), (4.2, 290), (1.8, 295), (1.0, 301), (0.6, 309), (-3, 310))
 CREAM = (  # throat, breast below the medallion and belly of the kirin, side view
     ((380, 334), (386, 335), (392, 347), (397, 362), (401, 378), (404, 392), (402, 402), (392, 400), (384, 384), (376, 350)),
@@ -652,10 +653,10 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
 
     muzzle, belly, trim = np.zeros_like(sx), np.zeros_like(sx), np.zeros_like(sx)
     snout = (sy - 334.0) + 0.18 * (318.0 - sx)
-    cut = {"mount_horse": 0.6304, "mount_unicorn": 0.7008, "mount_kirin": 0.6832}[mount_id]  # 1 - 0.88 x default stocking height
-    edge = {"mount_horse": 76.0, "mount_unicorn": 104.0, "mount_kirin": 84.0}[mount_id]
-    soft = {"mount_horse": 1.8, "mount_unicorn": 16.0, "mount_kirin": 6.0}[mount_id]
-    above = ground - edge - (tufts if mount_id != "mount_unicorn" else 0.0)
+    cut = {"mount_pony": 0.6656, "mount_horse": 0.6304, "mount_unicorn": 0.7008, "mount_kirin": 0.6832}[mount_id]  # 1 - 0.88 x default stocking height
+    edge = {"mount_pony": 80.0, "mount_horse": 76.0, "mount_unicorn": 104.0, "mount_kirin": 84.0}[mount_id]
+    soft = {"mount_pony": 14.0, "mount_horse": 1.8, "mount_unicorn": 16.0, "mount_kirin": 6.0}[mount_id]
+    above = ground - edge - (0.0 if soft > 10.0 else tufts)
     slope = np.where(np.abs(above) < soft, above / soft * 0.034, np.sign(above) * (0.034 + (np.abs(above) - soft) * 0.0045))
     socks = np.clip(cut - slope, 0.02, 1.0) * leg
 
@@ -672,6 +673,18 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         inside = star.at(np.abs(w), sy) * is_head * smooth(0.0, 0.12, nrm[:, 1]) * (sx < 356)
         socks = np.maximum(socks, inside)
         shade, ink = shade * (1 - 0.35 * inside), ink * (1 - inside * 0.6)
+    elif mount_id == "mount_pony":
+        muzzle = 0.95 * smooth(-8.0, 13.0, snout) * is_head
+        knee = smooth(540.0, 566.0, sy) * smooth(592.0, 574.0, sy) * leg  # golden shade on knees and hocks, under the belly and in the hollows
+        belly = np.maximum.reduce([0.70 * smooth(474.0, 500.0, sy) * is_trunk, 0.85 * np.maximum(shade, 0.9 * within), 0.55 * knee])
+        muzzle = np.maximum(muzzle, 0.85 * hollow)
+        trim = np.maximum(0.34 * ink * skin, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
+        blaze = Canvas(*FRONT)
+        blaze.area(1.0, 1.0, *BLAZE)
+        inside = blaze.at(np.abs(w), sy) * is_head * smooth(0.0, 0.12, nrm[:, 1]) * (sx < 356)
+        socks = np.maximum(np.minimum(socks, cut), inside)  # pale only by half, or to the full where the player sets the stockings higher
+        muzzle, belly = muzzle * (1.0 - 0.55 * inside), belly * (1.0 - inside)
+        shade, ink = shade * (1.0 - 0.35 * inside), ink * (1.0 - 0.6 * inside)
     elif mount_id == "mount_unicorn":
         muzzle = 0.95 * smooth(-10.0, 12.0, snout) * is_head
         muzzle = np.maximum(muzzle, 0.85 * hollow)
