@@ -55,8 +55,12 @@ const WHIRL_TILT: Vector2 = Vector2(0.14, -0.52)
 const WHIRL_SAMPLE_SEC: float = 0.0055
 const SPIRAL_SAMPLE_SEC: float = 0.0033
 
-## A target that is frozen jumps to the other side after this time, but not more often than once per frame.
-const SHIVER_STEP_SEC: float = 0.0125
+## A target that is frozen jumps to the other side after this time, but not more often than once per frame, and a
+## little less far every time.
+const SHIVER_STEP_SEC: float = 1.0 / 60.0
+const SHIVER_FADE_PER_SEC: float = 9.0
+## Slower than this, a blade doesn't show where a cut goes.
+const SLOWEST_CUT_MPS: float = 0.24
 
 const WARM_UP_FRAMES: int = 8
 const WARM_UP_DISTANCE_M: float = 3.0
@@ -77,6 +81,7 @@ class Reaction:
 	var energy: float = 1.0
 	var side: float = 1.0
 	var hold_sec: float = 0.0
+	var frozen_sec: float = 0.0
 
 
 class PendingImpact:
@@ -463,7 +468,7 @@ func _begin_whirl() -> void:
 	_whirl_sign = 1.0 if angle_difference(before, _whirl_start_yaw) >= 0.0 else -1.0
 	_whirl_reach = reach
 	_whirl_trail.begin_stroke(0.0, Vector2(WHIRL_BAND_M, WHIRL_RISE_M).length(), 0.27, BODY_COLORS[_swing_tier], 1.55, 3.0, 0.10, 0.90)
-	_add_whirl_sample(0.0, 0.0)
+	_add_whirl_sample(0.0, _frame_delta)
 
 
 func _step_whirl() -> void:
@@ -536,8 +541,9 @@ func _get_cut_dir_ws(is_thrust: bool) -> Vector3:
 		return Vector3.ZERO
 	if is_thrust or not _has_previous_pose:
 		return _wielder_xf.basis * _dir
-	var moved: Vector3 = (_grip + _dir * 0.65) - (_grip_before + _dir_before * 0.65)
-	return (_wielder_xf.basis * moved).normalized() if moved.length() > 0.004 else Vector3.ZERO
+	var tip_m: float = _get_blade_span().y
+	var moved: Vector3 = (_grip + _dir * tip_m) - (_grip_before + _dir_before * tip_m)
+	return (_wielder_xf.basis * moved).normalized() if moved.length() > SLOWEST_CUT_MPS * _frame_delta else Vector3.ZERO
 
 
 ## Point on the surface of the target that faces the attacker, on the side from which the blade comes.
@@ -634,12 +640,11 @@ func _step_reactions(delta: float, is_frozen: bool) -> void:
 				r.rest = r.pivot.position
 				r.is_shifted = true
 			r.hold_sec -= delta
-			if r.hold_sec <= 0.0:
-				# To the other side, and a little less far every time
-				r.pivot.position = r.rest + r.axis_local * r.side * r.amplitude_m
+			if r.hold_sec <= 0.001:
+				r.pivot.position = r.rest + r.axis_local * r.side * r.amplitude_m * exp(-SHIVER_FADE_PER_SEC * r.frozen_sec)
 				r.side = -r.side
-				r.amplitude_m *= 0.86
-				r.hold_sec = SHIVER_STEP_SEC
+				r.hold_sec = maxf(0.0, r.hold_sec + SHIVER_STEP_SEC)
+			r.frozen_sec += delta
 		else:
 			_put_back(r)
 			r.age += delta

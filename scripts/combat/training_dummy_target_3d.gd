@@ -7,6 +7,8 @@ extends Node3D
 signal dummy_struck(dummy: TrainingDummyTarget3D, impact_speed_mps: float)
 signal dummy_weapon_hit(dummy: TrainingDummyTarget3D, damage: float, impact_speed_mps: float, weapon_label: String)
 
+const SPRING_STEP_SEC: float = 1.0 / 240.0
+
 @export var model_yaw_deg: float = 90.0
 
 var _spring_pivot: Node3D = null
@@ -37,13 +39,16 @@ func _process(delta: float) -> void:
 			if _spring_pivot != null:
 				_spring_pivot.basis = Basis.IDENTITY
 			return
-		# A long frame must not blow the spring up.
-		var step: float = minf(delta, 0.05)
-		var ax: float = -78.0 * _tilt_vec.x - 6.8 * _tilt_vec_vel.x
-		var ay: float = -140.0 * _tilt_vec.y - 9.0 * _tilt_vec_vel.y
-		var az: float = -78.0 * _tilt_vec.z - 6.8 * _tilt_vec_vel.z
-		_tilt_vec_vel += Vector3(ax, ay, az) * step
-		_tilt_vec += _tilt_vec_vel * step
+		# In short steps it swings the same way at every frame rate, and a long frame doesn't blow the spring up.
+		var left_sec: float = minf(delta, 0.05)
+		while left_sec > 0.0:
+			var step: float = minf(left_sec, SPRING_STEP_SEC)
+			left_sec -= step
+			var ax: float = -78.0 * _tilt_vec.x - 6.8 * _tilt_vec_vel.x
+			var ay: float = -140.0 * _tilt_vec.y - 9.0 * _tilt_vec_vel.y
+			var az: float = -78.0 * _tilt_vec.z - 6.8 * _tilt_vec_vel.z
+			_tilt_vec_vel += Vector3(ax, ay, az) * step
+			_tilt_vec += _tilt_vec_vel * step
 		var tilt_xz: Vector2 = Vector2(_tilt_vec.x, _tilt_vec.z)
 		var tilt_xz_len: float = tilt_xz.length()
 		if tilt_xz_len > 1.05:

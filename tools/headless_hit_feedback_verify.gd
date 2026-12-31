@@ -103,8 +103,8 @@ func _run() -> void:
 		_gate_fly_by, _gate_camera_kick,
 	])
 	var on_the_floor: Array[Callable] = _pick(only, [
-		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_freeze_in_the_air, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_early_release,
-		_gate_run_up_damage, _gate_body_height, _gate_high_frame_rate, _gate_long_frame, _gate_freed_in_freeze,
+		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_freeze_in_the_air, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_same_weapon_key, _gate_early_release,
+		_gate_run_up_damage, _gate_out_of_reach, _gate_body_height, _gate_high_frame_rate, _gate_long_frame, _gate_freed_in_freeze,
 	])
 	_assert(not in_the_grounds.is_empty() or not on_the_floor.is_empty(), "There is a gate with the name %s" % ", ".join(only))
 
@@ -726,6 +726,7 @@ func _gate_still_blade() -> void:
 	for weapon: StringName in [&"wooden_sword", &"wooden_lance"]:
 		_cc.equip_weapon(weapon)
 		await _place_at_dummy(1.5 if weapon == &"wooden_sword" else 3.2)
+		var tip_m: float = (MeleeFeedback3D.BLADE_SPANS[weapon] as Vector2).y
 		var drift_m: float = 0.0
 		var frozen: int = 0
 		var tip: Vector3 = Vector3.ZERO
@@ -736,17 +737,14 @@ func _gate_still_blade() -> void:
 			elif f % 12 == 2:
 				Input.action_release(PRIMARY)
 			await _frames(1)
-			# This pose belongs to the frame before, so the first frozen frame is only the start.
-			var now: Vector3 = _weapon_xf * Vector3(0.0, 0.79, 0.0)
+			var now: Vector3 = _weapon_xf * Vector3(0.0, tip_m, 0.0)
 			if was_frozen and _cc.is_hit_frozen():
 				frozen += 1
-				if frozen > 1:
-					drift_m = maxf(drift_m, now.distance_to(tip))
-			else:
-				frozen = 0
+				drift_m = maxf(drift_m, now.distance_to(tip))
 			was_frozen = _cc.is_hit_frozen()
 			tip = now
-		_assert(_impacts >= 4 and drift_m < 0.01, "%s: %d blows in a row, the blade moves %.3f m during a freeze" % [weapon, _impacts, drift_m])
+		_assert(_impacts >= 4 and frozen >= 2 * _impacts, "%s: every one of %d blows stands still for two more frames (%d in all)" % [weapon, _impacts, frozen])
+		_assert(drift_m < 0.01, "%s: the point of the weapon moves %.3f m during a freeze" % [weapon, drift_m])
 
 
 ## A blow out of a jump holds her in the air for the freeze. After it she falls on and lands.
@@ -764,14 +762,15 @@ func _gate_freeze_in_the_air() -> void:
 		guard += 1
 	var is_in_the_air: bool = not _hits.is_empty() and not _ex.is_on_floor()
 	var fall_mps: float = _ex.velocity.y
-	var at: Vector3 = _ex.global_position
+	var body: Node3D = _cc.get_active_anim_controller().get_skeleton()
+	var at: Vector3 = body.global_position
 	var moved_m: float = 0.0
 	var frozen: int = 0
 	while _cc.is_hit_frozen():
 		await _frames(1)
 		if _cc.is_hit_frozen():
 			frozen += 1
-			moved_m = maxf(moved_m, _ex.global_position.distance_to(at))
+			moved_m = maxf(moved_m, body.global_position.distance_to(at))
 	_assert(is_in_the_air and frozen >= 1 and moved_m < 0.001, "A blow in the air holds her for %d frames, she moves %.3f m" % [frozen, moved_m])
 	_assert(absf(_ex.velocity.y - fall_mps) < 1.0, "She falls on with the speed that she had (%.1f and %.1f m/s)" % [fall_mps, _ex.velocity.y])
 	await _frames(60)
@@ -869,6 +868,19 @@ func _gate_freed_in_freeze() -> void:
 	_assert(is_hit and not _cc.is_hit_frozen() and not ac.attack_hitstop_active and not _cc.get_melee_feedback().is_showing(), "A target that disappears ends the freeze and the effects")
 	_dummy = TrainingDummyTarget3D.new()
 	stage.add_child(_dummy)
+	# Only the princess goes, in a long step with a stored click. The one who comes after her starts afresh.
+	await _place_at_dummy(4.6)
+	await _click()
+	await _frames(2)
+	await _click()
+	_cc.get_active_princess().queue_free()
+	await _wait(2)
+	_assert(_ex._lunge_timer <= 0.0 and not _cc._queued_melee_valid, "Without a princess her step and her stored click end")
+	_ex.setup_princess_from_save()
+	_cc.equip_weapon(&"wooden_sword")
+	_reset_counters()
+	await _frames(60)
+	_assert(_swings == 0 and _hits.is_empty(), "The next princess doesn't go on with the attack of the one before (%d swings)" % _swings)
 	is_hit = await _strike_until_frozen()
 	_ex.queue_free()
 	await _wait(60)
@@ -894,7 +906,7 @@ func _gate_broken_off_thrust() -> void:
 func _gate_broken_off_sweep() -> void:
 	_cc.equip_weapon(&"wooden_lance")
 	var circle: float = await _measure_turn(54, &"", 0)
-	print("  a full circle turns her chest by up to %.0f degrees in a frame" % circle)
+	_assert(circle < 30.0, "A full circle turns her chest smoothly (%.0f degrees in a frame)" % circle)
 	for row: Array in [
 		["Walking on after a sweep", 24, &"move_forward", 1], ["A roll out of a full circle", 54, &"action_dodge_roll", 9],
 		["A jump out of a full circle", 54, &"action_jump_drift", 9], ["A jump early in a full circle", 54, &"action_jump_drift", 4],
@@ -925,7 +937,7 @@ func _measure_turn(hold_frames: int, key: StringName, after: int) -> float:
 
 ## Another weapon in the middle of a swing ends the swing: no hit, no slide, and the new weapon can strike at once.
 func _gate_weapon_change() -> void:
-	for row: Array in [["thrust", PRIMARY, 2, 4], ["sweep", SECONDARY, 24, 3], ["full circle", SECONDARY, 54, 3]]:
+	for row: Array in [["thrust", PRIMARY, 2, 4], ["sweep", SECONDARY, 24, 3], ["full circle", SECONDARY, 54, 3], ["full circle", SECONDARY, 54, 9]]:
 		_cc.equip_weapon(&"wooden_lance")
 		await _place_at_dummy(4.6)
 		Input.action_press(row[1])
@@ -937,12 +949,57 @@ func _gate_weapon_change() -> void:
 		await _frames(1)
 		var ac: PrincessAnimationController = _cc.get_active_anim_controller()
 		_assert(ac.can_start_melee_attack() and not ac.is_melee_attacking(), "Taking the sword ends a %s with the lance" % row[0])
+		var speed_at_once: float = Vector2(_ex.velocity.x, _ex.velocity.z).length()
 		await _frames(12)
 		var speed: float = Vector2(_ex.velocity.x, _ex.velocity.z).length()
-		_assert(speed < 0.5, "She doesn't slide on after changing the weapon in a %s (%.1f m/s)" % [row[0], speed])
+		_assert(speed_at_once <= _ex.run_speed_mps + 0.1 and speed < 0.5, "She doesn't slide on after changing the weapon in a %s (%.1f and %.1f m/s)" % [row[0], speed_at_once, speed])
 		await _frames(40)
 		_assert(_hits.is_empty(), "A %s that a weapon change broke off doesn't hit (%s)" % [row[0], ", ".join(_hits)])
 		_assert(rad_to_deg(_largest_turn_rad) < 20.0, "Her chest turns smoothly after a weapon change in a %s (%.0f degrees in a frame)" % [row[0], rad_to_deg(_largest_turn_rad)])
+
+
+## The key of the weapon that she already holds changes nothing: a swing, a stored click and a charge go on.
+func _gate_same_weapon_key() -> void:
+	_cc.equip_weapon(&"wooden_sword")
+	await _place_at_dummy()
+	var blade: Node3D = _cc.get_active_princess().get_equipped_training_weapon_node()
+	await _click()
+	await _frames(3)
+	await _click()
+	await _click(&"action_weapon_1")
+	await _frames(70)
+	_assert(_hits.size() == 2, "The key of the sword in her hand doesn't drop a stored click (%d hits)" % _hits.size())
+	await _place_at_dummy()
+	Input.action_press(PRIMARY)
+	await _frames(40)
+	await _click(&"action_weapon_1")
+	await _frames(14)
+	Input.action_release(PRIMARY)
+	await _frames(70)
+	_assert(_hits.size() == 1 and _hits[0].contains("ROYAL CRESCENT"), "It doesn't end a charge either (%s)" % ", ".join(_hits))
+	_assert(blade == _cc.get_active_princess().get_equipped_training_weapon_node(), "She keeps the sword in her hand")
+
+
+## A target that is locked but out of reach: she takes no long way to it, and it makes no blow harder that hits another one.
+func _gate_out_of_reach() -> void:
+	_cc.equip_weapon(&"wooden_sword")
+	var there: TrainingDummyTarget3D = TrainingDummyTarget3D.new()
+	_dummy.get_parent().add_child(there)
+	for row: Array in [["15 m away", Vector3(0.0, 0.0, -13.5), PrincessCombatController.FAR_TARGET_STEP_M, 27], ["5 m up", Vector3(0.0, 5.0, -1.5), 0.0, 22]]:
+		there.global_position = _dummy.global_position + (row[1] as Vector3)
+		await _place_at_dummy(1.5)
+		_ex.global_position.x = 0.9
+		_cc._locked_target = there
+		var from: Vector3 = _ex.global_position
+		await _click()
+		await _frames(50)
+		var way: Vector3 = _ex.global_position - from
+		var way_m: float = Vector2(way.x, way.z).length()
+		_assert(way_m <= float(row[2]) + 0.1, "She goes %.2f m towards a target that is %s" % [way_m, row[0]])
+		_assert(_hits.size() == 1 and _read_damage() <= int(row[3]), "Only her own way makes a blow harder, not a locked target that is %s (%s)" % [row[0], ", ".join(_hits)])
+		_cc._locked_target = null
+	there.queue_free()
+	await _frames(5)
 
 
 ## Buttons that are let go at an odd moment: after a roll or jump, or during a swing before the charge has begun.
@@ -963,6 +1020,24 @@ func _gate_early_release() -> void:
 			await _frames(70)
 			# The charge stance of the long press counts as a swing.
 			_assert(_swings == (1 if hold_frames > 11 else 0) and _hits.is_empty(), "Letting go of the button after %s doesn't strike (%d swings, held for %d frames before it)" % [move, _swings, hold_frames])
+	# At a high frame rate a roll or a jump starts some frames after its key. Letting go in between doesn't strike either.
+	Engine.physics_ticks_per_second = 15
+	for move: StringName in [&"action_dodge_roll", &"action_jump_drift"]:
+		await _place_at_dummy(3.0)
+		Input.action_press(PRIMARY)
+		await _frames(4)
+		await physics_frame
+		await _frames(1)
+		Input.action_press(move)
+		await _frames(1)
+		Input.action_release(PRIMARY)
+		await _frames(12)
+		var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+		var is_moving: bool = ac.is_dodge_rolling() if move == &"action_dodge_roll" else not _ex.is_on_floor()
+		Input.action_release(move)
+		await _frames(70)
+		_assert(is_moving and _swings == 0 and _hits.is_empty(), "Letting go of the button right after the key of %s doesn't strike (%d swings)" % [move, _swings])
+	Engine.physics_ticks_per_second = 60
 	# She holds the button during a swing and lets it go before the charge stance: a quick cut, and no charged one.
 	await _place_at_dummy()
 	await _click()

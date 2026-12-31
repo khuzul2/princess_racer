@@ -34,6 +34,8 @@ var _jump_active: bool = false
 var _jump_time: float = 0.0
 var _base_rig_y: float = 0.0
 var suppress_rig_jump_y: bool = false
+## While this answers true, the lift of a jump stays as it is: a blow that is frozen in the air holds all of her.
+var is_jump_held: Callable = Callable()
 var _prev_yaw: float = 0.0
 var _has_prev_yaw: bool = false
 
@@ -213,7 +215,8 @@ func step_aerodynamics(delta: float) -> void:
 	var jump_force_y: float = 0.0
 	var jump_billow: float = 0.0
 	if _jump_active:
-		_jump_time += delta
+		if not (is_jump_held.is_valid() and bool(is_jump_held.call())):
+			_jump_time += delta
 		var u: float = clampf(_jump_time / JUMP_DURATION, 0.0, 1.0)
 		var y_off: float = 0.0
 		if u < 0.16:

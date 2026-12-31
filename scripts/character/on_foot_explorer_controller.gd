@@ -500,6 +500,8 @@ func _attach_or_refresh_foot_modifier(p: PrincessCharacter) -> void:
 		anim_controller.active = true
 		anim_controller.influence = 1.0
 		anim_controller.wide_gown_equipped = p._has_wide_ballgown_equipped()
+		if p.aero != null:
+			p.aero.is_jump_held = anim_controller.is_swing_frozen
 
 
 func _ensure_collision_capsule() -> void:
