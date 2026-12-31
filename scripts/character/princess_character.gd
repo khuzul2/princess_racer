@@ -13,6 +13,7 @@ const CLOTH_TRANSLUCENT_SHADER_PATH: String = "res://shaders/anime_cloth_translu
 const COUTURE_TEX_DIR: String = "res://assets/characters/garments/textures"
 const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/socket_transforms.json"
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
+const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -1832,6 +1833,15 @@ static func _get_cached_couture_tex(filename: String) -> Texture2D:
 	return tex
 
 
+## Neutral stand-in for tex_couture_ilm_ao_rgba.png, whose pleats and seams read as ribs on a shoe.
+static func _get_flat_couture_ilm() -> Texture2D:
+	if not _shared_couture_cache.has("flat_ilm"):
+		var img: Image = Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.5, 1.0, 0.65, 0.0))
+		_shared_couture_cache["flat_ilm"] = ImageTexture.create_from_image(img)
+	return _shared_couture_cache["flat_ilm"] as Texture2D
+
+
 static func build_couture_garment_material(
 	gdata: GarmentData,
 	pal: PackedColorArray,
@@ -1860,10 +1870,11 @@ static func build_couture_garment_material(
 	var fclass: int = clampi(override_fabric_class, 0, 5) if override_fabric_class >= 0 else int(gdata.fabric_class)
 	var pat_id: int = clampi(override_pattern_id, 0, 9) if override_pattern_id >= 0 else clampi(gdata.pattern_id, 0, 9)
 	var id_l: String = String(gdata.id).to_lower()
-	var is_leg_or_shoe: bool = (gdata.slot == GarmentData.GarmentSlot.LEGWEAR or gdata.slot == GarmentData.GarmentSlot.SHOES)
+	var is_shoe: bool = gdata.slot == GarmentData.GarmentSlot.SHOES
+	var is_leg_or_shoe: bool = (gdata.slot == GarmentData.GarmentSlot.LEGWEAR or is_shoe)
 
 	var filigree_tex: Texture2D = _get_cached_couture_tex("tex_couture_filigree_lace_rgba.png")
-	var ilm_tex: Texture2D = _get_cached_couture_tex("tex_couture_ilm_ao_rgba.png")
+	var ilm_tex: Texture2D = _get_flat_couture_ilm() if is_shoe else _get_cached_couture_tex("tex_couture_ilm_ao_rgba.png")
 	var brocade_norm: Texture2D = _get_cached_couture_tex("tex_couture_brocade_normal.png")
 	var drape_norm: Texture2D = _get_cached_couture_tex("tex_couture_drape_normal.png")
 	var drape_ao: Texture2D = _get_cached_couture_tex("tex_couture_drape_ao.png")
@@ -1954,11 +1965,11 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("matcap_intensity", 0.85)
 		mat.set_shader_parameter("cel_threshold", 0.08)
 		mat.set_shader_parameter("cel_softness", 0.018)
-		mat.set_shader_parameter("couture_filigree_intensity", 0.0 if pat_id == 3 else 0.72)
+		mat.set_shader_parameter("couture_filigree_intensity", 0.0 if (pat_id == 3 or is_shoe) else 0.72)
 		mat.set_shader_parameter("couture_damask_intensity", 0.0)
 		mat.set_shader_parameter("couture_silk_sheen", 0.35)
 		mat.set_shader_parameter("couture_velvet_fuzz", 0.0)
-		mat.set_shader_parameter("couture_ink_intensity", 0.18)
+		mat.set_shader_parameter("couture_ink_intensity", 0.0 if is_shoe else 0.18)
 		mat.set_shader_parameter("couture_glint_intensity", 0.35)
 	elif fclass == int(GarmentData.FabricMaterialClass.ROYAL_BROCADE):
 		# Class 1: ROYAL_BROCADE — Option B tailored Rose-Damask Jacquard + filigree + silk sheen + Gold MatCap on trim
@@ -2161,6 +2172,12 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			_skeleton.add_child(mi)
 			mi.skeleton = NodePath("..")
 			appearance.register_garment_mesh(mi)
+			var in_boots: bool = _wears_boots(profile)
+			if slot_key == "LEGWEAR" and mi.mesh is ArrayMesh:
+				var body_mi: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
+				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if body_mi != null and not in_boots else null)
+			elif in_boots and mi.mesh is ArrayMesh and mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0:
+				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, null) # trouser legs end inside the boots
 			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
@@ -2674,6 +2691,14 @@ static func get_mid_top_cup_arch(mid_id: StringName, height_meters: float = 1.63
 			return 0.040 * h_scale
 
 
+## Closed shoes that reach over the ankle: everything but the ribbon heels, the pumps, the sandals and the loafers.
+func _wears_boots(profile: PrincessProfile) -> bool:
+	if profile == null or not _is_slot_equipped(profile, "SHOES"):
+		return false
+	var shoe_s: String = String(profile.get_equipped_item("SHOES"))
+	return not (shoe_s.begins_with("shoe_03") or shoe_s.begins_with("shoe_05a") or shoe_s.begins_with("shoe_06a"))
+
+
 func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
 	var combined_zones: int = 0
@@ -2712,15 +2737,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		or outer_id == &"outer_09a_cropped_racing_bomber"
 	)
 	var has_gloves: bool = _is_slot_equipped(profile, "GLOVES")
-	var shoe_id: StringName = profile.get_equipped_item("SHOES")
-	var shoe_s: String = String(shoe_id)
-	var has_boot_shoes: bool = (
-		(not shoe_id.is_empty())
-		and (shoe_id != &"none")
-		and (not shoe_s.begins_with("shoe_03"))
-		and (not shoe_s.begins_with("shoe_05a"))
-		and (not shoe_s.begins_with("shoe_06a"))
-	)
+	var shoe_s: String = String(profile.get_equipped_item("SHOES"))
+	var has_boot_shoes: bool = _wears_boots(profile)
 	var boot_collider_pad: float = 0.0
 	if shoe_s.begins_with("shoe_02") or shoe_s.begins_with("shoe_01") or shoe_s.begins_with("shoe_05b"):
 		boot_collider_pad = 0.032
