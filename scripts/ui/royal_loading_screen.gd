@@ -163,6 +163,10 @@ func _process(delta: float) -> void:
 		_shimmer_rect.visible = fill_w > 6.0
 
 
+func _exit_tree() -> void:
+	get_viewport().disable_3d = false
+
+
 func present_first_frame() -> void:
 	if not is_inside_tree():
 		return
@@ -175,11 +179,16 @@ func begin_scene_build(scene_node: Node) -> void:
 	_scene_building = true
 	_scene_build_done = false
 	_last_yield_usec = Time.get_ticks_usec()
+	# The screen covers everything: not drawing the half-built 3D world makes each
+	# frame of the build cheap.
+	get_viewport().disable_3d = true
 
 
 func finish_scene_build(start_boot_finalize: bool = false) -> void:
 	_scene_building = false
 	_scene_build_done = true
+	if is_inside_tree():
+		get_viewport().disable_3d = false
 	if start_boot_finalize:
 		_finalize_and_fade_out()
 
