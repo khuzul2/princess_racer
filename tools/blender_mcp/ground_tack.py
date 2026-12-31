@@ -390,6 +390,10 @@ class Tack:
         bpy.context.scene.collection.objects.link(obj)
         me.update()
         normals = self.normals(me)
+        for f, part in zip(me.polygons, self.part):  # the steep sides of the seat are shaded like a rounder one, or they fall into the shade
+            if part == "seat":
+                for li in f.loop_indices:
+                    normals[li] = (normals[li] + Vector((0.0, 0.0, 0.45))).normalized()
         cad.bake_outline_vertex_colors(obj)
         me.normals_split_custom_set(normals)
         me.update()
@@ -688,11 +692,17 @@ class Saddle:
         return BVHTree.FromPolygons([tuple(q) for q in self.tack.co], self.tack.faces[first:])
 
     def path(self, *points):
-        """Points on the coat along a line drawn beside the barrel; `None` leads to the middle of the belly."""
+        """Points on the coat along a line drawn beside the barrel; `None` leads to the middle of the belly, "skirt" to the edge
+        of the skirt."""
         flat = []
         for sx, sy in points:
-            i = int(round(sx + self.shift - self.barrel.sx[0]))
-            flat.append(((sx + self.shift) * self.k, self.barrel.arc[i][-1]) if sy is None else self.barrel.place(sx + self.shift, sy))
+            a = (sx + self.shift) * self.k
+            if sy is None:
+                flat.append((a, self.barrel.arc[int(round(a / self.k - self.barrel.sx[0]))][-1]))
+            elif sy == "skirt":
+                flat.append((a, float(np.interp(a, self.skirt[:, 0], self.skirt[:, 1])) + 0.0025))
+            else:
+                flat.append(self.barrel.place(sx + self.shift, sy))
         fine = curve(np.c_[flat, np.zeros(len(flat))], np.linspace(0.0, 1.0, 41))
         out = [self.barrel.at(q[:2])[0] for q in fine]
         if points[-1][1] is None:
@@ -889,7 +899,7 @@ class Harness:
         iron = {"Spine_02": 1.0}
 
         def make():
-            rows = self.tack.lay(s.path((517, 379), (517, 410), (517, 442)), 4.0 * k, ts=(0.0, 0.33, 0.66, 1.0), floor=((0.0, 0.02), (0.029, 0.0)), over=s.flat)
+            rows = self.tack.lay(s.path((517, "skirt"), (517, 410), (517, 442)), 4.0 * k, ts=(0.0, 0.33, 0.66, 1.0), over=s.flat)
             last, eye = rows[-1], tread + up * 0.146
             way = np.array([0.0, math.copysign(1.0, last["side"][1]), 0.0])
             for f in (0.34, 1.0):

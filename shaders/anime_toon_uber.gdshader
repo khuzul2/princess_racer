@@ -57,6 +57,7 @@ uniform vec4 hemi_sky_color : source_color = vec4(0.82, 0.90, 1.0, 1.0);
 uniform vec4 hemi_ground_color : source_color = vec4(0.42, 0.36, 0.62, 1.0);
 uniform float hemi_strength : hint_range(0.0, 1.0, 0.01) = 0.28;
 uniform float velvet_sheen : hint_range(0.0, 1.5, 0.01) = 0.26;
+uniform float terminator_glow : hint_range(0.0, 1.0, 0.01) = 1.0; // warm light that shines through cloth and coat where the shade begins; 0 for leather and metal
 uniform bool is_tack_gold_matcap = false;
 uniform bool is_accent_gold = false;
 
@@ -996,7 +997,8 @@ void fragment() {
 
 	// Royal Tack Craft Relief: 3D Diamond-Quilted Velvet Shabrack (u in [0.36..0.64], G channel) + Supple Calfskin Saddle Leather (u < 0.36, R channel)
 	if (is_tack_gold_matcap && use_palette_mask) {
-		vec3 tk_mask = texture(palette_mask_tex, UV).rgb;
+		vec4 tk_tex = texture(palette_mask_tex, UV);
+		vec3 tk_mask = tk_tex.rgb * step(0.5, tk_tex.a); // tack with a drawing of its own has a low alpha and takes no woven relief
 		if (tk_mask.g > 0.45 && UV.x >= 0.36 && UV.x <= 0.64) {
 			vec2 s_uv = clamp(vec2((UV.x - 0.40) / 0.20, (UV.y - 0.06) / 0.88), vec2(0.0), vec2(1.0));
 			vec2 q_grid = s_uv * vec2(7.0, 9.0);
@@ -1965,7 +1967,7 @@ void light() {
 
 		// Porcelain Subsurface Skin Terminator Band + Backlit Couture Chiffon/Petticoat Hem Translucency!
 		vec3 sss3 = (!is_hair)
-			? ((is_skin_px ? vec3(0.20, 0.072, 0.058) : vec3(0.11, 0.042, 0.036)) * (cel_step * (1.0 - cel_step) * 4.0) * atten_band)
+			? ((is_skin_px ? vec3(0.20, 0.072, 0.058) : vec3(0.11, 0.042, 0.036) * terminator_glow) * (cel_step * (1.0 - cel_step) * 4.0) * atten_band)
 			: vec3(0.0);
 		if (!is_skin_px && !is_hair && (garment_layer_tier >= 1 || use_uv2_palette)) {
 			float back_cloth = max(0.0, dot(-NORMAL, LIGHT));
