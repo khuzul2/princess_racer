@@ -27,7 +27,7 @@ label_wings = "Wings"
 label_accents = "Hooves & Spiral Horn"
 default_config = {
 "accent_primary": Color(0.76, 0.80, 0.90, 1),
-"accent_secondary": Color(0.98, 0.88, 0.56, 1),
+"accent_secondary": Color(0.99, 0.91, 0.74, 1),
 "body_primary": Color(0.985, 0.965, 1.0, 1),
 "body_secondary": Color(0.7, 0.64, 0.82, 1),
 "body_trim": Color(0.44, 0.32, 0.52, 1),

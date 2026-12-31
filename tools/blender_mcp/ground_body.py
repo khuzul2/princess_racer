@@ -194,7 +194,7 @@ def rebuild(arm, obj, mount_id, masks=None):
     if mount_id == "mount_kirin":
         new_antlers(shape, t)
     if mount_id == "mount_unicorn":
-        move_horn(shape, t)
+        new_horn(shape, t)
     new_eyes(shape, arm, t)
     rig = ground_rig.Rig(arm, t)
     rig.place_bones(arm)
@@ -217,6 +217,8 @@ def rebuild(arm, obj, mount_id, masks=None):
     pattern_uv(shape)
     if masks:
         ground_coat.paint(mount_id, t, paper, uv, zones, os.path.join(masks, f"{mount_id}_body_mask.png"), os.path.join(masks, f"{mount_id}_ilm_rgba.png"))
+        if mount_id == "mount_unicorn":
+            ground_coat.paint_horn(os.path.join(masks, f"{mount_id}_accent_detail.png"))
     shape.smooth("mat_mount_body")
     shape.smooth("mat_mount_accents")
     out = t.head.gaze()[0]
@@ -385,16 +387,34 @@ def new_antlers(shape, t):
             shape.uv[i] = [(0.55, 0.5)] * 3
 
 
-def move_horn(shape, t):
-    """Set the unicorn's horn on the new forehead: turned and scaled in the side view so that tip and foot lie as drawn."""
-    ids = sorted({v for i in shape.of("mat_mount_accents") for v in shape.faces[i] if shape.co[v][2] > 0.5})
-    q = np.array([shape.co[v] for v in ids])
-    old = [complex(*q[i][1:]) for i in (q[:, 2].argmax(), q[:, 2].argmin())]
-    new = [complex(*t.at(*p)[1:]) for p in ((279.0, 226.0), (332.8, 291.0))]
-    turn = (new[1] - new[0]) / (old[1] - old[0])
-    for v, p in zip(ids, q):
-        z = new[0] + (complex(p[1], p[2]) - old[0]) * turn
-        shape.co[v] = np.array([p[0] * abs(turn), z.real, z.imag])
+def new_horn(shape, t):
+    """Smooth horn with a round foot in the forehead, in place of the old one. Its thread is painted, see `paint_horn`."""
+    horn, sides = shape.index("mat_mount_accents"), 12
+    shape.drop([i for i in shape.of("mat_mount_accents") if min(shape.co[v][2] for v in shape.faces[i]) > 0.5])
+    tip, foot = t.at(279.0, 226.0), t.at(333.5, 287.5)
+    x, z = np.array([1.0, 0.0, 0.0]), (tip - foot) / np.linalg.norm(tip - foot)
+    y = np.cross(z, x)
+    lf, rows = Loft(), []
+    for s, r in ((-0.045, 0.55), (-0.02, 0.86), *((s, (1.0 - s) ** 0.82) for s in (0.02, 0.12, 0.26, 0.41, 0.56, 0.71, 0.84, 0.94))):
+        turn = [2.0 * math.pi * i / sides for i in range(sides)]
+        rows.append((s, lf.put([foot + (tip - foot) * s + 7.5 * r * t.k * (math.cos(a) * x + math.sin(a) * y) for a in turn])))
+    end = lf.put([tip])[0]
+    lf.cap(rows[0][1], turn=True)
+    at = len(shape.co)
+    shape.co += lf.co
+    shape.w += [{"Head": 1.0}] * len(lf.co)
+    corner = lambda i, s: (ground_coat.HORN[0] + (ground_coat.HORN[1] - ground_coat.HORN[0]) * i / sides, 0.02 + 0.96 * max(0.0, s))
+    for (s0, a), (s1, b) in zip(rows, rows[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides
+            shape.add([(a[i], a[j], b[j]), (a[i], b[j], b[i])], horn, at)
+            shape.uv[-2:] = [[corner(i, s0), corner(i + 1, s0), corner(i + 1, s1)], [corner(i, s0), corner(i + 1, s1), corner(i, s1)]]
+    shape.add(lf.faces, horn, at)
+    shape.uv[-len(lf.faces):] = [[corner(0, 0.0)] * 3 for _ in lf.faces]
+    s0, a = rows[-1]
+    for i in range(sides):
+        shape.add([(a[i], a[(i + 1) % sides], end)], horn, at)
+        shape.uv[-1] = [corner(i, s0), corner(i + 1, s0), corner(i + 0.5, 1.0)]
 
 
 def pattern_uv(shape):

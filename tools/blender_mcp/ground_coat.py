@@ -6,7 +6,8 @@ side, the front and back views onto what faces forward and backward. The right h
 mirror image.
 
 Writes `mount_<id>_body_mask.png` (R belly, G muzzle, B socks and star, A dark or light trim) and
-`mount_<id>_ilm_rgba.png` (R ambient occlusion, G highlights, B material class, A ink).
+`mount_<id>_ilm_rgba.png` (R ambient occlusion, G highlights, B material class, A ink), and the thread of the unicorn's
+horn as `mount_unicorn_accent_detail.png`.
 """
 import math
 
@@ -14,9 +15,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from PIL import Image, ImageDraw, ImageFilter
 
 import ground_template as gt
+from ground_tack_paint import write_png
 
 SIZE, GRID = 2048, 1024  # pixels of the pictures, and of the coarser grid that places the islands
 DENSITY = {"trunk": 1.0, "leg_f": 1.12, "leg_r": 1.12, "head": 1.75, "ear": 1.35, "ear_in": 1.35, "mouth": 0.7, "pit": 0.7, "sole": 0.5}
@@ -25,6 +26,30 @@ DENSITY = {"trunk": 1.0, "leg_f": 1.12, "leg_r": 1.12, "head": 1.75, "ear": 1.35
 def smooth(a, b, x):
     t = np.clip((np.asarray(x, float) - a) / (b - a), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
+
+
+def polygons(shape, w, h):
+    """Filled polygons as a picture of booleans. A pixel belongs to them when its middle does."""
+    turns = np.zeros((h, w + 1), np.int32)
+    for q in shape:
+        q = np.asarray(q, float)
+        for (x0, y0), (x1, y1) in zip(q, np.roll(q, -1, 0)):
+            rows = np.arange(max(0, math.ceil(min(y0, y1) - 0.5)), min(h, math.ceil(max(y0, y1) - 0.5)))
+            if len(rows):
+                x = x0 + (rows + 0.5 - y0) * (x1 - x0) / (y1 - y0)
+                turns[rows, np.clip(np.ceil(x - 0.5), 0, w).astype(int)] += 1 if y1 > y0 else -1
+    return np.cumsum(turns, 1)[:, :w] != 0
+
+
+def blurred(a, sigma):
+    """Gaussian blur; the picture is empty outside its borders."""
+    r = int(3.0 * sigma + 1.0)
+    g = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    for axis in (0, 1):
+        n = a.shape[axis] + 2 * r
+        way = (slice(None), None) if axis == 0 else (None, slice(None))
+        a = np.fft.irfft(np.fft.rfft(a, n, axis) * np.fft.rfft(g / g.sum(), n)[way], n, axis).take(range(r, n - r), axis)
+    return a
 
 
 # --------------------------------------------------------------------------------------------------
@@ -151,11 +176,12 @@ def pack(items, cell=4):
                 w, h = (np.ceil(q.reshape(-1, 2).max(0)).astype(int) + 3)
                 if w > W or h > H:
                     continue
-                im = Image.new("1", (int(w), int(h)))
-                d = ImageDraw.Draw(im)
-                for tri in q:
-                    d.polygon([tuple(v + 1.5) for v in tri], fill=1, outline=1)
-                m = np.asarray(im)
+                tri = q + 1.5
+                e, g = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+                m = polygons([x if turned > 0 else x[::-1] for x, turned in zip(tri, e[:, 0] * g[:, 1] - e[:, 1] * g[:, 0])], w, h)
+                f = np.linspace(0.0, 1.0, 2 * int(np.abs(tri - np.roll(tri, 1, 1)).max()) + 2)[:, None, None, None]
+                edge = (tri * f + np.roll(tri, 1, 1) * (1.0 - f)).reshape(-1, 2).astype(int)
+                m[edge[:, 1], edge[:, 0]] = True
                 m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
                 hit = np.fft.irfft2(np.fft.rfft2(used, (2 * H, 2 * W)) * np.conj(np.fft.rfft2(m, (2 * H, 2 * W))), (2 * H, 2 * W))
                 free = np.argwhere(hit[: H - h + 1, : W - w + 1] < 0.5)
@@ -219,14 +245,17 @@ class Canvas:
 
     def _put(self, shape, strength, blur):
         k = self.RES * self.SS
-        im = Image.new("L", (self.size[0] * self.SS, self.size[1] * self.SS))
-        d = ImageDraw.Draw(im)
-        for poly in shape:
-            d.polygon([((x - self.o[0]) * k, (y - self.o[1]) * k) for x, y in poly], fill=255)
-        im = im.resize(self.size, Image.BOX)
+        w, h, n = *self.size, self.SS
+        q = [(np.asarray(poly, float) - self.o) * k for poly in shape]
+        r = 3 * blur * self.RES + 2
+        (x0, y0), (x1, y1) = (np.concatenate(q).min(0) / n - r).astype(int), (np.concatenate(q).max(0) / n + r).astype(int) + 1
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)  # the part of the picture that changes
+        if x1 <= x0 or y1 <= y0:
+            return
+        a = polygons([p - (x0 * n, y0 * n) for p in q], (x1 - x0) * n, (y1 - y0) * n).reshape(y1 - y0, n, x1 - x0, n).mean((1, 3))
         if blur:
-            im = im.filter(ImageFilter.GaussianBlur(blur * self.RES))
-        self.a = np.maximum(self.a, np.asarray(im, np.float32) / 255.0 * strength)
+            a = blurred(a, blur * self.RES)
+        self.a[y0:y1, x0:x1] = np.maximum(self.a[y0:y1, x0:x1], a.astype(np.float32) * strength)
 
     def area(self, strength, blur, *points):
         self._put([spline(points, closed=True)], strength, blur)
@@ -464,7 +493,7 @@ class Texels:
         a[self.mask] = np.stack(channels, -1)
         a = grow(a, self.mask)
         a = np.concatenate([a, a[:, ::-1]], 1)[::-1]  # v runs up, rows run down
-        return Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
+        return (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
 def grow(a, have):
@@ -684,8 +713,40 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     klass = np.where(muzzle > 0.5, 25 / 255, 56 / 255)
     lines = np.clip(np.maximum(ink, 0.0), 0, 1)
     dark = np.clip(np.maximum(lines, shade), 0, 1)
-    tx.picture([belly, muzzle, socks, trim]).save(body_path)
-    tx.picture([ao, 0.502 + 0.36 * light * (1 - lines), klass, dark]).save(ilm_path)
+    write_png(body_path, tx.picture([belly, muzzle, socks, trim]))
+    write_png(ilm_path, tx.picture([ao, 0.502 + 0.36 * light * (1 - lines), klass, dark]))
+
+
+# --------------------------------------------------------------------------------------------------
+# Horn of the unicorn
+# --------------------------------------------------------------------------------------------------
+
+HORN = (0.37, 0.66)  # columns of the accent picture that run once around the horn; its rows run from the foot up to the tip
+
+
+def paint_horn(path, size=1024):
+    """Thread of the horn: two thin lines that wind up side by side, and soft light on every winding. The picture is
+    multiplied with the colour of the accents and stays white beside the horn."""
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    s, a = np.clip((0.98 - v) / 0.96, 0.0, 1.0), (u - HORN[0]) / (HORN[1] - HORN[0])
+    high = 12.0 - 4.0 * s  # pixels of the sheet from line to line: 12 at the foot, 8 at the tip, on a length of 83
+    f = (83.0 / 4.0 * np.log(12.0 / high) - 2.0 * a) % 1.0  # place on the winding, from the line below it to the line above it
+    slope = 2.0 * high / (2 * math.pi * 7.5 * np.maximum(1.0 - s, 0.02) ** 0.82)
+    off = np.minimum(f, 1.0 - f) * high / np.sqrt(1.0 + slope ** 2)  # pixels to the line
+    fade = 1.0 - smooth(0.80, 0.96, s)
+    low, mid, top = (np.array(c) for c in ((0.84, 0.75, 0.67), (0.95, 0.91, 0.86), (1.0, 1.0, 1.0)))
+    x = smooth(0.0, 0.42, f)[..., None]
+    y = smooth(0.40, 0.88, f)[..., None]
+    tone = (low * (1 - x) + mid * x) * (1 - y) + top * y
+    tone = tone * fade[..., None] + mid * (1 - fade[..., None])
+    tone = tone * (1.0 - 0.16 * (1.0 - smooth(0.0, 0.12, s)))[..., None]
+    ink = (1.0 - smooth(0.26, 0.62, off)) * fade
+    tone = tone * (1 - ink[..., None]) + np.array((0.50, 0.37, 0.31)) * ink[..., None]
+    beside = np.maximum(smooth(0.0, 0.02, HORN[0] - 0.03 - u), smooth(0.0, 0.02, u - HORN[1] - 0.02))[..., None]
+    write_png(path, (np.clip(tone * (1 - beside) + beside, 0, 1) * 255 + 0.5).astype(np.uint8))
+
+
+# --------------------------------------------------------------------------------------------------
 
 
 def skin_uv(shape, uv):

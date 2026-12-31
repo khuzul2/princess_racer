@@ -2147,6 +2147,8 @@ func _apply_mount_materials() -> void:
 	var kirin_mane_detail_tex: Texture2D = _get_cached_tex(KIRIN_MANE_DETAIL_TEX_PATH)
 	var kirin_collar_detail_tex: Texture2D = _get_cached_tex(KIRIN_COLLAR_DETAIL_TEX_PATH)
 	var equine_mane_detail_tex: Texture2D = _get_cached_tex(EQUINE_MANE_DETAIL_TEX_PATH)
+	# A painted horn or beak of the mount's own
+	var own_accent_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_accent_detail.png" % String(_mount_data.id))
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
 	var iris_mask_tex: Texture2D = _get_cached_tex(IRIS_MASK_TEX_PATH)
 	var hair_flow_tex: Texture2D = _get_cached_tex(HAIR_FLOW_TEX_PATH)
@@ -2376,6 +2378,9 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("use_mount_surface_tex", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				smat.set_shader_parameter("scale_sheen_intensity", 0.45)
+				if own_accent_det != null:
+					smat.set_shader_parameter("albedo_tex", own_accent_det)
+					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0020)
 					smat.next_pass = omat
