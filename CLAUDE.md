@@ -68,16 +68,21 @@ Work happens on the owner's PC, so that he can try every change at once. There a
 | Folder | Use |
 | :--- | :--- |
 | `C:\dev\princess_racer` | The real game, on `main`. It always starts and can be played. Finished work arrives here. |
-| `C:\dev\princess_racer_claude` | Workshop for graphics and animation steps. |
-| `C:\dev\princess_racer_ground` | Workshop for the ground mounts. |
-| `C:\dev\princess_racer_sky` | Workshop for the flying mounts. |
-| `C:\dev\princess_racer_setup` | Workshop for the project setup: rules, plan and checks. |
+| `C:\dev\princess_racer_work\workshops\graphics_animation` | Workshop for graphics and animation steps. |
+| `C:\dev\princess_racer_work\workshops\ground_mounts` | Workshop for the ground mounts. |
+| `C:\dev\princess_racer_work\workshops\flying_mounts` | Workshop for the flying mounts. |
+| `C:\dev\princess_racer_work\output` | Films, pictures and other output of the workshops, one folder per workshop. Never committed. |
+| `C:\dev\princess_racer_work\archive` | Older files that are kept. |
+
+Everything for this game that is not the game itself goes inside `C:\dev\princess_racer_work`. Do not create further `princess_racer_*` folders in `C:\dev`.
 
 Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished work and experiments stay there. Each workshop is a clone of its own and belongs to one conversation at a time.
 
 - **When work is finished:** the checks that cover it are no worse than before, the reviews and audits in the table above are done, and the owner has approved what he has to judge by eye.
 - **Bring it over.** First merge the newest `main` into your branch in the workshop and run the checks again. Then, in the real folder: `git pull --ff-only`, `git fetch <workshop folder> claude/<topic>`, `git merge --ff-only FETCH_HEAD`, `git push`. If a step refuses because `main` has moved, start again from the first merge. Include the topic's line in the plan.
 - **Then make sure the real game starts.** A new script with a `class_name`, or a new or changed `.glb`, texture or shader, needs one import, or the game stops with errors such as "Could not find type". In the real folder, run `godot --headless --import` with `APPDATA` and `LOCALAPPDATA` set to a temporary folder for that command, so that the owner's savegame stays untouched. Restore the `.import` files that changed only in their line endings, check that `git status` is clean, and start the game once with `godot --headless --quit` in the same way. It has to exit with 0 and print no errors.
+- **Then renew the build.** After every change on `main` that goes into the game, run `python tools/build_windows.py` in the real folder. It imports, so it covers the step above, and renews the one `.exe`, `builds\PrincessCombatRacer.exe`. It takes about five minutes. The work is not finished until it prints `BUILD OK` or `BUILD IS CURRENT`. If it fails, the last working `.exe` stays: fix the cause or tell the owner. A conversation that cannot run it (in the cloud) says so, so that one on the PC does. Never put another build anywhere.
+- **The build also cleans up.** It removes test pictures, films and logs older than 14 days from `test_output` and from `output` and the workshops' `test_output` in `C:\dev\princess_racer_work`. Put an empty file named `KEEP` into a folder that has to stay.
 - **One writer at a time in the real folder.** Before you change anything in the real folder, run `git status` and look for recent changes that are not yours. If someone else is working there, wait. Never commit, stash, reset or overwrite changes that are not yours. Two topics that need the same file run one after the other.
 - **Small fixes** that need no experiment can be made directly in the real folder.
 - **Backup.** Push an unfinished branch to GitHub at the end of a work session, by naming the repository address.

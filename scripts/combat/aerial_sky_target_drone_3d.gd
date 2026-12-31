@@ -46,6 +46,10 @@ func get_velocity_world() -> Vector3:
 	return _velocity_ws
 
 
+func get_spring_pivot() -> Node3D:
+	return _visual_pivot if _visual_pivot != null else self
+
+
 func get_target_lock_world_position() -> Vector3:
 	return global_position + Vector3(0.0, 0.92 * drone_scale, 0.0)
 
@@ -55,11 +59,14 @@ func receive_weapon_strike(
 	_push_dir_ws: Vector3,
 	damage: float,
 	impact_speed_mps: float,
-	weapon_label: String
+	weapon_label: String,
+	with_puff: bool = true
 ) -> void:
 	_stagger_timer = 0.85
+	# The mount flies on through the target. That is no second hit.
+	_hit_cooldown = maxf(_hit_cooldown, 0.55)
 	_stagger_spin_vel = clampf(11.5 + damage * 0.14, 11.0, 22.0)
-	if _hit_burst != null:
+	if with_puff and _hit_burst != null:
 		_hit_burst.global_position = hit_pos_ws
 		_hit_burst.restart()
 		_hit_burst.emitting = true

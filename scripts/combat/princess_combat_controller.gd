@@ -32,10 +32,64 @@ const MAX_HOLD_SEC: float = 1.85
 const BOW_QUICK_DRAW_MIN_SEC: float = 0.18
 const BOW_RMB_TAP_MAX_SEC: float = 0.22
 const BOW_STANCE_YAW_COMP_RAD: float = 0.5427974  # Exact measured 31.1 deg RH->LH archery draw line so bow & arm align 0.0 deg to crosshair!
+const MELEE_QUEUE_MAX_AGE_SEC: float = 0.55
+const LANCE_AIM_RANGE_M: float = 6.2
+
+## Distance to the middle of the target at which the weapon meets its surface.
+const SWORD_STANDOFF_M: float = 1.45
+const LANCE_STANDOFF_M: float = 3.22
+const LANCE_SWEEP_STANDOFF_M: float = 2.35
+const TARGET_HALF_WIDTH_M: float = 0.30
+const LANCE_STEP_BACK_M: float = 1.10
+const LUNGE_SPEED_MPS: float = 13.0
+const LONGEST_STEP_M: float = 3.8
+const LONGER_STEP_PER_TIER_M: float = 0.85
+## A step ends a moment before the weapon lands.
+const STEP_LEAD_SEC: float = 0.03
+
+## A knight who walks on while she strikes: how fast she turns with him, how much further she goes after him, how much she
+## gives way to him, and how near he comes at most. One who walks into her stays in front of her.
+const FOLLOW_TURN_RAD_S: float = 10.0
+const GO_AFTER_M: float = 1.20
+const GIVE_WAY_M: float = 0.60
+const CLOSEST_MEETING_M: float = 0.60
+
+## Step towards a locked target that is out of reach, and the height above her shoulders from which no step helps.
+const FAR_TARGET_STEP_M: float = 1.2
+const TOO_HIGH_M: float = 2.2
+
+## The further she comes from, the harder the blow. She stands still when the weapon lands, so the damage takes the
+## speed of her run-up instead: all of it for a charged blow, a third for a quick one. The way counts from the distance
+## at which the weapon hits without a step.
+const LANCE_RUN_UP_END_M: float = 2.15
+const RUN_UP_MIN_M: float = 0.20
+const RUN_UP_MIN_MPS: float = 3.5
+const RUN_UP_MAX_MPS: float = 13.5
+const CHARGED_RUN_UP_SEC: float = 0.18
+const QUICK_RUN_UP_SEC: float = 0.14
+const QUICK_RUN_UP_SHARE: float = 0.35
+## The couched lance hits when its point is this near to the target. A gallop covers twice as much in one frame.
+const JOUST_LEAD_M: float = 0.15
+const MELEE_RELEASE_GLOW_FADE_SEC: float = 0.15
+## On a mount: how far ahead of its middle each blow lands, and from which speed on the blow waits until she is there.
+const MOUNTED_BLOW_AHEAD_M: Dictionary = {
+	&"anim_mount_sword_sweep_R": 1.1,
+	&"anim_mount_sword_sweep_L": 1.2,
+	&"anim_sky_mount_sword_strike_R": 1.75,
+	&"anim_sky_mount_sword_strike_L": 1.8,
+	&"anim_mount_lance_jab": 3.3,
+}
+const RIDE_BY_MIN_MPS: float = 4.0
+const RIDE_BY_LONGEST_SEC: float = 0.75
+## Where a target has to be at least when the blow lands, counted ahead from the middle of the mount. A cut goes to the
+## side, so it still reaches a little behind her.
+const MOUNTED_THRUST_LEAST_AHEAD_M: float = 0.0
+const MOUNTED_CUT_LEAST_AHEAD_M: float = -2.0
 
 signal weapon_changed(weapon_id: StringName, display_name: String)
 signal bow_aim_mode_changed(is_aiming: bool, draw_ratio: float)
 signal combat_hit_scored(world_pos: Vector3, headline: String, subline: String, is_critical: bool)
+signal melee_impact_landed(contact_ws: Vector3, strike_dir_ws: Vector3, charge_tier: int, is_heavy: bool, target_count: int)
 signal armory_rack_prompt_changed(near_rack: bool, prompt_text: String)
 signal target_lock_changed(locked_target: Node3D)
 signal combat_lock_visual_updated(hard_target: Node3D, soft_target: Node3D, lead_point_ws: Vector3, has_lead: bool)
@@ -60,7 +114,12 @@ var _locked_target: Node3D = null
 var _soft_lock_target: Node3D = null
 var _couched_hit_cooldown: float = 0.0
 var _hitstop_timer: float = 0.0
-var _slash_vfx_nodes: Array[Dictionary] = []
+var _hitstop_anim_controller: PrincessAnimationController = null
+var _hitstop_held_targets: Dictionary = {}
+var _melee_feedback: MeleeFeedback3D = null
+var _melee_aim_target: Node3D = null
+var _step_end_m: float = 0.0
+var _ride_by_target: Node3D = null
 
 # Hold-to-Charge Melee State (Sword & Lance — Primary LMB & Secondary RMB)
 var _prim_down: bool = false
@@ -72,7 +131,23 @@ var _sec_charging_entered: bool = false
 var _active_charge_tier_announced: int = 0
 var _pending_melee_charge_tier: int = 0
 var _pending_melee_is_secondary: bool = false
+var _melee_run_up_mps: float = 0.0
+var _melee_running_mps: float = 0.0
+var _run_up_from_ws: Vector3 = Vector3.ZERO
+var _run_up_step_m: float = 0.0
 var _couched_lance_charge_sec: float = 0.0
+var _queued_melee_valid: bool = false
+var _queued_melee_is_lance: bool = false
+var _queued_melee_is_secondary: bool = false
+var _queued_melee_age_sec: float = 0.0
+var _was_dodge_rolling: bool = false
+var _was_jumping: bool = false
+var _had_princess: bool = false
+var _release_glow_active: bool = false
+var _release_glow_fading: bool = false
+var _release_glow_peak_intensity: float = 0.0
+var _release_glow_color: Color = Color(1.0, 0.86, 0.36, 1.0)
+var _release_glow_fade_elapsed: float = 0.0
 
 # Bow Quick-Draw, Full-Draw Charge & Focus State
 var _bow_lmb_down: bool = false
@@ -103,6 +178,15 @@ func _ready() -> void:
 	RoyalInputBindings.ensure_registered()
 	_setup_arc_preview_nodes()
 	_setup_procedural_charge_chimes()
+	_melee_feedback = MeleeFeedback3D.new()
+	_melee_feedback.name = "MeleeFeedback"
+	_melee_feedback.setup(self)
+	add_child(_melee_feedback)
+
+
+func _exit_tree() -> void:
+	if _hitstop_timer > 0.0 or not _hitstop_held_targets.is_empty() or _hitstop_anim_controller != null:
+		_end_hitstop()
 
 
 func register_armory_rack_position(pos_ws: Vector3) -> void:
@@ -147,6 +231,34 @@ func is_currently_mounted() -> bool:
 	return active_racer_ref != null and is_instance_valid(active_racer_ref) and active_racer_ref.is_player_controlled
 
 
+## True while attacker and target stand still after a blow.
+func is_hit_frozen() -> bool:
+	return _hitstop_timer > 0.0
+
+
+## The full-charge attacks that hit all around her.
+func is_whirl_attack(charge_tier: int, is_secondary: bool) -> bool:
+	var is_lance: bool = active_weapon_id == &"wooden_lance"
+	return charge_tier >= 2 and ((not is_lance and not is_secondary) or (is_lance and is_secondary and not is_currently_mounted()))
+
+
+func get_melee_reach_m(is_lance: bool, is_secondary: bool, is_heavy: bool, charge_tier: int) -> float:
+	var base_reach: float = 3.20 if is_lance else 2.25
+	if is_currently_mounted():
+		base_reach += 1.65  # Generous aerial & cavalry blade/lance sweep clearance for soaring Sky-Target Drones!
+	return base_reach + (1.75 if (is_lance and not is_secondary and charge_tier >= 2) else (0.95 if charge_tier >= 2 else (0.45 if (is_heavy or charge_tier == 1) else 0.0)))
+
+
+## Prepares the effects of a blow behind a loading curtain, see `MeleeFeedback3D.warm_up`.
+func warm_up_melee_feedback() -> void:
+	if _melee_feedback != null:
+		_melee_feedback.warm_up(_gather_combat_targets())
+
+
+func get_melee_feedback() -> MeleeFeedback3D:
+	return _melee_feedback
+
+
 func get_carrier_world_position() -> Vector3:
 	if is_currently_mounted():
 		return active_racer_ref.global_position
@@ -173,18 +285,25 @@ func get_carrier_speed_mps() -> float:
 
 func equip_weapon(weapon_id: StringName) -> void:
 	var clean_id: StringName = weapon_id if WEAPON_DISPLAY_NAMES.has(String(weapon_id)) else &"unarmed"
+	var p: PrincessCharacter = get_active_princess()
+	if clean_id == active_weapon_id and p != null and p.get_equipped_training_weapon_id() == clean_id:
+		return  # She already holds it, so a swing, a charge or an aimed bow goes on.
 	_reset_all_charge_and_bow_states()
 	active_weapon_id = clean_id
-	var p: PrincessCharacter = get_active_princess()
 	var ac: PrincessAnimationController = get_active_anim_controller()
+	if explorer_ref != null and is_instance_valid(explorer_ref):
+		explorer_ref.cancel_combat_step()
 	if ac != null:
 		ac.cancel_bow_aim()
 		ac.cancel_melee_charge()
+		ac.cancel_melee_attack()
 		ac.set_mounted_couched_lance(false)
 		_connect_anim_signals_if_needed(ac)
 	if p != null:
 		p.equip_training_weapon(clean_id)
-		p.set_weapon_charge_glow(0.0)
+		_clear_release_glow(p)
+	else:
+		_clear_release_glow()
 	bow_aim_mode_changed.emit(false, 0.0)
 	weapon_changed.emit(clean_id, String(WEAPON_DISPLAY_NAMES.get(String(clean_id), "Unarmed")))
 
@@ -211,7 +330,11 @@ func sync_after_mount_or_dismount() -> void:
 		p.set_first_person_head_hidden(false)
 		if p.get_equipped_training_weapon_id() != active_weapon_id:
 			p.equip_training_weapon(active_weapon_id)
-		p.set_weapon_charge_glow(0.0)
+		_clear_release_glow(p)
+	else:
+		_clear_release_glow()
+	_was_dodge_rolling = false
+	_was_jumping = false
 	if ac != null:
 		ac.is_mounted_mode = is_currently_mounted()
 		ac.cancel_bow_aim()
@@ -277,6 +400,7 @@ func _reset_all_charge_and_bow_states() -> void:
 	_sec_charging_entered = false
 	_active_charge_tier_announced = 0
 	_couched_lance_charge_sec = 0.0
+	_clear_queued_melee_attack()
 	_bow_lmb_down = false
 	_bow_lmb_hold_sec = 0.0
 	_bow_quick_draw_active = false
@@ -286,6 +410,8 @@ func _reset_all_charge_and_bow_states() -> void:
 	_bow_rmb_hold_sec = 0.0
 	_bow_rmb_fired_while_aiming = false
 	_bow_focus_ratio = 0.0
+	if _hitstop_timer > 0.0 or not _hitstop_held_targets.is_empty() or _hitstop_anim_controller != null:
+		_end_hitstop()
 	if explorer_ref != null and is_instance_valid(explorer_ref):
 		explorer_ref.is_charging_melee = false
 	_set_arc_preview_visible(false)
@@ -294,16 +420,24 @@ func _reset_all_charge_and_bow_states() -> void:
 
 
 func _process(delta: float) -> void:
-	_step_slash_ribbons(delta)
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		if _hitstop_timer <= 0.0:
+			_end_hitstop()
 	if _couched_hit_cooldown > 0.0:
 		_couched_hit_cooldown = maxf(0.0, _couched_hit_cooldown - delta)
 
 	var p: PrincessCharacter = get_active_princess()
 	var ac: PrincessAnimationController = get_active_anim_controller()
 	if p == null or ac == null:
+		if _had_princess:
+			_had_princess = false
+			_reset_all_charge_and_bow_states()
+			_clear_release_glow()
+			if explorer_ref != null and is_instance_valid(explorer_ref):
+				explorer_ref.cancel_combat_step()
 		return
+	_had_princess = true
 	_connect_anim_signals_if_needed(ac)
 	ac.is_mounted_mode = is_currently_mounted()
 
@@ -312,6 +446,9 @@ func _process(delta: float) -> void:
 
 	# Compute exact crosshair world target + update bow & upper-body aim angles
 	_update_aim_angles(ac, delta)
+	_update_melee_aim(ac)
+	_follow_walking_target(ac, delta)
+	_time_ride_by_blow(ac)
 	_update_armory_rack_sensor()
 
 	if external_preview_bow_aim and active_weapon_id == &"wooden_bow":
@@ -334,18 +471,39 @@ func _process(delta: float) -> void:
 
 	if input_blocked:
 		_reset_all_charge_and_bow_states()
+		_was_dodge_rolling = false
+		_was_jumping = false
 		if ac.is_bow_aiming_or_drawing():
 			ac.cancel_bow_aim()
 			bow_aim_mode_changed.emit(false, 0.0)
 		ac.cancel_melee_charge()
 		ac.set_mounted_couched_lance(false)
-		p.set_weapon_charge_glow(0.0)
+		_clear_release_glow(p)
 		return
 
-	# Cancel active melee charge cleanly if player just executed a Dodge-Roll [Alt]
-	if ac.is_dodge_rolling() and (_prim_charging_entered or _sec_charging_entered):
+	var is_rolling_now: bool = ac.is_dodge_rolling()
+	var roll_just_started: bool = is_rolling_now and not _was_dodge_rolling
+	_was_dodge_rolling = is_rolling_now
+	# Walking off a ledge is no jump, so a click at that moment still counts.
+	var is_jumping_now: bool = (not is_currently_mounted()) and (ac._base_state == PrincessAnimationController.BaseState.JUMP_ANTICIPATION or (_was_jumping and ac._base_state == PrincessAnimationController.BaseState.JUMP_AIR))
+	var jump_just_started: bool = is_jumping_now and not _was_jumping
+	_was_jumping = is_jumping_now
+
+	# At a high frame rate the roll or the jump starts some frames after its key, with the next physics step.
+	var is_leaving_now: bool = roll_just_started or jump_just_started or _is_jump_or_roll_about_to_start(is_rolling_now)
+
+	# Cancel active melee charge cleanly if player just executed a Dodge-Roll [Alt] or a jump
+	if (is_rolling_now or is_leaving_now) and (_prim_charging_entered or _sec_charging_entered):
 		_reset_all_charge_and_bow_states()
 		p.set_weapon_charge_glow(0.0)
+
+	if is_leaving_now:
+		# A button that she already held doesn't strike when it is let go later, and the next swing isn't held by this blow.
+		_prim_down = false
+		_sec_down = false
+		_clear_queued_melee_attack()
+		if _hitstop_timer > 0.0:
+			_end_hitstop()
 
 	# 1. Weapon Hotbar [1] Sword, [2] Lance, [3] Bow, [4] Unarmed
 	if Input.is_action_just_pressed(&"action_weapon_1"):
@@ -370,10 +528,18 @@ func _process(delta: float) -> void:
 	elif active_weapon_id == &"wooden_bow":
 		_step_recurve_bow_combat(delta, p, ac)
 	else:
-		p.set_weapon_charge_glow(0.0)
+		_clear_release_glow(p)
 		_set_arc_preview_visible(false)
 		charge_state_changed.emit(false, 0.0, 0, false, "")
 		charge_fov_offset_changed.emit(0.0)
+
+	_step_release_glow(delta, p, ac)
+
+
+func _is_jump_or_roll_about_to_start(is_rolling_now: bool) -> bool:
+	if is_rolling_now or is_currently_mounted() or explorer_ref == null or not is_instance_valid(explorer_ref) or not explorer_ref.is_on_floor():
+		return false
+	return Input.is_action_just_pressed(&"action_jump_drift") or (explorer_ref._roll_cooldown <= 0.0 and Input.is_action_just_pressed(&"action_dodge_roll"))
 
 
 func _refresh_combat_target_locks() -> void:
@@ -417,7 +583,83 @@ func _refresh_combat_target_locks() -> void:
 	combat_lock_visual_updated.emit(_locked_target, _soft_lock_target, lead_pt, has_lead)
 
 
+func _clear_queued_melee_attack() -> void:
+	_queued_melee_valid = false
+	_queued_melee_is_lance = false
+	_queued_melee_is_secondary = false
+	_queued_melee_age_sec = 0.0
+
+
+func _request_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool, is_secondary: bool, charge_tier: int) -> void:
+	if ac.is_melee_charging() or ac.can_start_melee_attack():
+		_clear_queued_melee_attack()
+		_release_melee_attack(p, ac, is_lance, is_secondary, charge_tier)
+		return
+	# Only quick attacks wait here. A charge starts when the swing before it is over.
+	_queued_melee_valid = true
+	_queued_melee_is_lance = is_lance
+	_queued_melee_is_secondary = is_secondary
+	_queued_melee_age_sec = 0.0
+
+
+func _step_queued_melee_attack(delta: float, p: PrincessCharacter, ac: PrincessAnimationController) -> void:
+	if not _queued_melee_valid:
+		return
+	if _hitstop_timer <= 0.0:
+		_queued_melee_age_sec += delta
+	if _queued_melee_age_sec > MELEE_QUEUE_MAX_AGE_SEC:
+		_clear_queued_melee_attack()
+		return
+	if not ac.can_start_melee_attack():
+		return
+	var q_is_lance: bool = _queued_melee_is_lance
+	var q_is_secondary: bool = _queued_melee_is_secondary
+	_clear_queued_melee_attack()
+	_release_melee_attack(p, ac, q_is_lance, q_is_secondary, 0)
+
+
+func _clear_release_glow(p: PrincessCharacter = null) -> void:
+	_release_glow_active = false
+	_release_glow_fading = false
+	_release_glow_peak_intensity = 0.0
+	_release_glow_fade_elapsed = 0.0
+	if p != null and is_instance_valid(p):
+		p.set_weapon_charge_glow(0.0)
+
+
+func _step_release_glow(delta: float, p: PrincessCharacter, ac: PrincessAnimationController) -> void:
+	if not _release_glow_active:
+		return
+	if ac.is_melee_charging():
+		_release_glow_active = false
+		_release_glow_fading = false
+		_release_glow_peak_intensity = 0.0
+		_release_glow_fade_elapsed = 0.0
+		return
+	if not _release_glow_fading:
+		var swing_running: bool = (not ac._mounted_clip.is_empty() and not ac._mounted_looping) if is_currently_mounted() else (ac._base_state == PrincessAnimationController.BaseState.MELEE_ACTION)
+		if not swing_running:
+			_release_glow_fading = true
+			_release_glow_fade_elapsed = 0.0
+		else:
+			p.set_weapon_charge_glow(_release_glow_peak_intensity, _release_glow_color)
+			return
+	if _hitstop_timer > 0.0:
+		p.set_weapon_charge_glow(_release_glow_peak_intensity, _release_glow_color)
+		return
+	_release_glow_fade_elapsed += delta
+	var fade_u: float = clampf(_release_glow_fade_elapsed / MELEE_RELEASE_GLOW_FADE_SEC, 0.0, 1.0)
+	if fade_u >= 1.0:
+		_clear_release_glow(p)
+	else:
+		p.set_weapon_charge_glow(lerpf(_release_glow_peak_intensity, 0.0, fade_u), _release_glow_color)
+
+
 func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool) -> void:
+	if is_lance and is_currently_mounted() and Input.is_action_pressed(&"action_secondary_aim_heavy"):
+		_clear_queued_melee_attack()
+	_step_queued_melee_attack(delta, p, ac)
+
 	var prim_just: bool = Input.is_action_just_pressed(&"action_primary_attack")
 	var prim_held: bool = Input.is_action_pressed(&"action_primary_attack")
 	var prim_rel: bool = Input.is_action_just_released(&"action_primary_attack")
@@ -428,6 +670,8 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 	# Mounted Lance RMB = Hold-to-Charge Supercharged Couched Jousting Lance!
 	if is_lance and is_currently_mounted():
 		if sec_held:
+			_clear_queued_melee_attack()
+			_ride_by_target = null
 			ac.set_mounted_couched_lance(true)
 			_couched_lance_charge_sec = minf(MAX_HOLD_SEC, _couched_lance_charge_sec + delta)
 			var c_ratio: float = clampf(_couched_lance_charge_sec / TIER_2_SEC, 0.0, 1.0)
@@ -456,29 +700,29 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 		if prim_held and not prim_rel:
 			_prim_hold_sec += delta
 			if _prim_hold_sec >= TAP_THRESHOLD_SEC:
-				if not _prim_charging_entered:
+				if not _prim_charging_entered and ac.can_start_melee_attack():
 					_prim_charging_entered = true
 					var flank_c: bool = _resolve_mounted_flank_right()
 					ac.begin_melee_charge(active_weapon_id, false, flank_c)
-				var ch_ratio: float = clampf((_prim_hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
-				var ch_tier: int = 2 if _prim_hold_sec >= TIER_2_SEC else 1
-				_announce_charge_tier_if_new(ch_tier)
-				ac.update_melee_charge(ch_ratio, ch_tier)
-				var lbl_p: String = ("PIERCING SPIRAL DRILL" if is_lance else "ROYAL CRESCENT WHIRL") if ch_tier >= 2 else ("SUNLIT THRUST" if is_lance else "SUNLIT CRESCENT")
-				_apply_weapon_charge_visuals(p, ch_ratio, ch_tier, false, lbl_p)
-				if explorer_ref != null and not is_currently_mounted():
-					explorer_ref.is_charging_melee = true
-				if _prim_hold_sec >= MAX_HOLD_SEC:
-					_release_melee_attack(p, ac, is_lance, false, ch_tier)
-					_prim_down = false
-					_prim_charging_entered = false
+				if _prim_charging_entered:
+					var ch_ratio: float = clampf((_prim_hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
+					var ch_tier: int = 2 if _prim_hold_sec >= TIER_2_SEC else 1
+					_announce_charge_tier_if_new(ch_tier)
+					ac.update_melee_charge(ch_ratio, ch_tier)
+					var lbl_p: String = ("PIERCING SPIRAL DRILL" if is_lance else "ROYAL CRESCENT WHIRL") if ch_tier >= 2 else ("SUNLIT THRUST" if is_lance else "SUNLIT CRESCENT")
+					_apply_weapon_charge_visuals(p, ch_ratio, ch_tier, false, lbl_p)
+					if explorer_ref != null and not is_currently_mounted():
+						explorer_ref.is_charging_melee = true
+					if _prim_hold_sec >= MAX_HOLD_SEC:
+						_request_melee_attack(p, ac, is_lance, false, ch_tier)
+						_prim_down = false
+						_prim_hold_sec = 0.0
+						_prim_charging_entered = false
 		else:
 			var tier_out: int = 0
-			if _prim_hold_sec >= TIER_2_SEC:
-				tier_out = 2
-			elif _prim_hold_sec >= TAP_THRESHOLD_SEC:
-				tier_out = 1
-			_release_melee_attack(p, ac, is_lance, false, tier_out)
+			if _prim_charging_entered:
+				tier_out = 2 if _prim_hold_sec >= TIER_2_SEC else 1
+			_request_melee_attack(p, ac, is_lance, false, tier_out)
 			_prim_down = false
 			_prim_hold_sec = 0.0
 			_prim_charging_entered = false
@@ -493,29 +737,29 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 		if sec_held and not sec_rel:
 			_sec_hold_sec += delta
 			if _sec_hold_sec >= TAP_THRESHOLD_SEC:
-				if not _sec_charging_entered:
+				if not _sec_charging_entered and ac.can_start_melee_attack():
 					_sec_charging_entered = true
 					var flank_s: bool = _resolve_mounted_flank_right()
 					ac.begin_melee_charge(active_weapon_id, true, flank_s)
-				var ch_ratio_s: float = clampf((_sec_hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
-				var ch_tier_s: int = 2 if _sec_hold_sec >= TIER_2_SEC else 1
-				_announce_charge_tier_if_new(ch_tier_s)
-				ac.update_melee_charge(ch_ratio_s, ch_tier_s)
-				var lbl_s: String = ("ROYAL TEMPEST WHEEL" if is_lance else "SOVEREIGN FALLING STAR") if ch_tier_s >= 2 else ("CHARGED SWEEP" if is_lance else "CHARGED OVERHEAD")
-				_apply_weapon_charge_visuals(p, ch_ratio_s, ch_tier_s, true, lbl_s)
-				if explorer_ref != null and not is_currently_mounted():
-					explorer_ref.is_charging_melee = true
-				if _sec_hold_sec >= MAX_HOLD_SEC:
-					_release_melee_attack(p, ac, is_lance, true, ch_tier_s)
-					_sec_down = false
-					_sec_charging_entered = false
+				if _sec_charging_entered:
+					var ch_ratio_s: float = clampf((_sec_hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
+					var ch_tier_s: int = 2 if _sec_hold_sec >= TIER_2_SEC else 1
+					_announce_charge_tier_if_new(ch_tier_s)
+					ac.update_melee_charge(ch_ratio_s, ch_tier_s)
+					var lbl_s: String = ("ROYAL TEMPEST WHEEL" if is_lance else "SOVEREIGN FALLING STAR") if ch_tier_s >= 2 else ("CHARGED SWEEP" if is_lance else "CHARGED OVERHEAD")
+					_apply_weapon_charge_visuals(p, ch_ratio_s, ch_tier_s, true, lbl_s)
+					if explorer_ref != null and not is_currently_mounted():
+						explorer_ref.is_charging_melee = true
+					if _sec_hold_sec >= MAX_HOLD_SEC:
+						_request_melee_attack(p, ac, is_lance, true, ch_tier_s)
+						_sec_down = false
+						_sec_hold_sec = 0.0
+						_sec_charging_entered = false
 		else:
 			var tier_s_out: int = 0
-			if _sec_hold_sec >= TIER_2_SEC:
-				tier_s_out = 2
-			elif _sec_hold_sec >= TAP_THRESHOLD_SEC:
-				tier_s_out = 1
-			_release_melee_attack(p, ac, is_lance, true, tier_s_out)
+			if _sec_charging_entered:
+				tier_s_out = 2 if _sec_hold_sec >= TIER_2_SEC else 1
+			_request_melee_attack(p, ac, is_lance, true, tier_s_out)
 			_sec_down = false
 			_sec_hold_sec = 0.0
 			_sec_charging_entered = false
@@ -523,7 +767,8 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 	if not _prim_charging_entered and not _sec_charging_entered:
 		if explorer_ref != null:
 			explorer_ref.is_charging_melee = false
-		p.set_weapon_charge_glow(0.0)
+		if not _release_glow_active:
+			p.set_weapon_charge_glow(0.0)
 		charge_state_changed.emit(false, 0.0, 0, false, "")
 		charge_fov_offset_changed.emit(0.0)
 
@@ -534,12 +779,24 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 	_active_charge_tier_announced = 0
 	if explorer_ref != null:
 		explorer_ref.is_charging_melee = false
-	p.set_weapon_charge_glow(1.35 if charge_tier >= 2 else (0.75 if charge_tier == 1 else 0.0))
+	if charge_tier >= 2:
+		_release_glow_active = true
+		_release_glow_fading = false
+		_release_glow_peak_intensity = 1.85
+		_release_glow_color = Color(1.0, 0.52, 0.66, 1.0)
+		_release_glow_fade_elapsed = 0.0
+		p.set_weapon_charge_glow(_release_glow_peak_intensity, _release_glow_color)
+	elif charge_tier == 1:
+		_release_glow_active = true
+		_release_glow_fading = false
+		_release_glow_peak_intensity = 1.15
+		_release_glow_color = Color(1.0, 0.86, 0.36, 1.0)
+		_release_glow_fade_elapsed = 0.0
+		p.set_weapon_charge_glow(_release_glow_peak_intensity, _release_glow_color)
+	else:
+		_clear_release_glow(p)
 	charge_state_changed.emit(false, 0.0, 0, is_secondary, "")
 	charge_fov_offset_changed.emit(0.0)
-
-	# Apply Melee Target-Lock Orientation & Magnetic Step-In Lunge!
-	_apply_melee_attack_orientation_and_lunge(is_lance, charge_tier)
 
 	if ac.is_melee_charging():
 		ac.release_melee_charge(charge_tier, is_secondary)
@@ -552,33 +809,177 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 			var flank_r: bool = _resolve_mounted_flank_right()
 			ac.trigger_sword_attack(is_secondary or charge_tier >= 1, flank_r)
 
+	# Apply Melee Target-Lock Orientation & Magnetic Step-In Lunge!
+	_apply_melee_attack_orientation_and_lunge(ac, is_lance, charge_tier)
 
-func _apply_melee_attack_orientation_and_lunge(is_lance: bool, charge_tier: int) -> void:
-	if is_currently_mounted() or explorer_ref == null or not is_instance_valid(explorer_ref):
+
+## How hard the way to the target makes a blow, as a speed.
+func _get_run_up_mps(distance_m: float, is_lance: bool, is_charged: bool) -> float:
+	var way_m: float = distance_m - (LANCE_RUN_UP_END_M if is_lance else SWORD_STANDOFF_M)
+	if way_m <= RUN_UP_MIN_M:
+		return 0.0
+	if is_charged:
+		return clampf(way_m / CHARGED_RUN_UP_SEC, RUN_UP_MIN_MPS, RUN_UP_MAX_MPS)
+	return clampf(way_m / QUICK_RUN_UP_SEC, RUN_UP_MIN_MPS, RUN_UP_MAX_MPS) * QUICK_RUN_UP_SHARE
+
+
+## Speed of the run-up when the blow lands. Her step counts only as far as she got, because something can stand in her way.
+## The run before it counts in any case.
+func _get_landed_run_up_mps() -> float:
+	if _run_up_step_m <= RUN_UP_MIN_M or explorer_ref == null or not is_instance_valid(explorer_ref):
+		return maxf(_melee_running_mps, _melee_run_up_mps)
+	var gone: Vector3 = explorer_ref.global_position - _run_up_from_ws
+	return maxf(_melee_running_mps, _melee_run_up_mps * clampf((Vector2(gone.x, gone.z).length() + RUN_UP_MIN_M) / _run_up_step_m, 0.0, 1.0))
+
+
+## Distance from which the weapon reaches its target.
+func _get_standoff_m(ac: PrincessAnimationController, is_lance: bool) -> float:
+	var standoff_m: float = SWORD_STANDOFF_M
+	if is_lance:
+		standoff_m = LANCE_SWEEP_STANDOFF_M if LanceAttackPose.is_sweep(ac.get_active_melee_clip()) else LANCE_STANDOFF_M
+	# Her arms and the weapon grow with her body height, the target doesn't.
+	return TARGET_HALF_WIDTH_M + (standoff_m - TARGET_HALF_WIDTH_M) * _melee_feedback.get_weapon_scale()
+
+
+## Length of the step that closes the gap to the target. Below zero she steps back, because the lance needs its length
+## or because the target comes closer by `approach_m`.
+func _get_combat_step_m(is_lance: bool, charge_tier: int, gap_m: float, approach_m: float) -> float:
+	var longest_m: float = LONGEST_STEP_M + float(charge_tier) * LONGER_STEP_PER_TIER_M + clampf(-approach_m, 0.0, GO_AFTER_M)
+	if gap_m > longest_m + RUN_UP_MIN_M:
+		return FAR_TARGET_STEP_M
+	var longest_back_m: float = (LANCE_STEP_BACK_M if is_lance else 0.0) + clampf(approach_m, 0.0, GIVE_WAY_M)
+	return clampf(gap_m, -longest_back_m if explorer_ref.is_on_floor() else 0.0, longest_m)
+
+
+## Way over the ground from her to the place where a target is after `sec`.
+func _get_way_to_target(target: Node3D, sec: float) -> Vector3:
+	var way: Vector3 = _get_target_aim_point(target) - explorer_ref.global_position
+	way.y = 0.0
+	if not target.has_method("get_velocity_world"):
+		return way
+	var walked: Vector3 = (target.call("get_velocity_world") as Vector3) * sec
+	walked.y = 0.0
+	var ahead: Vector3 = way.normalized()
+	return way + walked + ahead * maxf(0.0, minf(way.length(), CLOSEST_MEETING_M) - (way + walked).dot(ahead))
+
+
+## Seconds until the mount has carried her so far that a target is beside a weapon that strikes `ahead_m` in front of the
+## middle of the mount. Without end if she is too slow, or if the target stays out of reach.
+func _get_sec_to_pass(target: Node3D, ahead_m: float) -> float:
+	var fwd: Vector3 = get_carrier_forward_world()
+	# In a dive or a climb the mount flies steeper than it faces.
+	var closing: Vector3 = active_racer_ref.velocity
+	if target.has_method("get_velocity_world"):
+		closing -= target.call("get_velocity_world") as Vector3
+	if closing.dot(fwd) < RIDE_BY_MIN_MPS:
+		return INF
+	var way: Vector3 = _get_target_aim_point(target) - get_carrier_world_position()
+	var sec: float = (way.dot(fwd) - ahead_m) / closing.dot(fwd)
+	var then: Vector3 = way - closing * sec
+	return sec if (then - fwd * then.dot(fwd)).length() < get_melee_reach_m(false, false, false, 0) else INF
+
+
+## Target of a blow from the saddle: the locked one, or the next one that she rides past, or the best one near her.
+func _get_mounted_target() -> Node3D:
+	if _locked_target != null and is_instance_valid(_locked_target):
+		return _locked_target
+	var next: Node3D = null
+	var soonest_sec: float = RIDE_BY_LONGEST_SEC
+	for cand: Node3D in _gather_combat_targets():
+		var sec: float = _get_sec_to_pass(cand, 1.0)
+		if sec > -0.04 and sec < soonest_sec and not _is_mounted_blow_too_late(cand):
+			soonest_sec = sec
+			next = cand
+	return next if next != null else _find_best_combat_target(11.5, false)
+
+
+## True if she is past a target before the running blow can land, however much it hurries.
+func _is_mounted_blow_too_late(target: Node3D) -> bool:
+	var ac: PrincessAnimationController = get_active_anim_controller()
+	var is_thrust: bool = String(ac.get_active_melee_clip()).contains("lance")
+	var least_ahead_m: float = MOUNTED_THRUST_LEAST_AHEAD_M if is_thrust else MOUNTED_CUT_LEAST_AHEAD_M
+	return _get_sec_to_pass(target, least_ahead_m) < ac.get_shortest_mounted_contact_sec()
+
+
+## The mount carries her past her target, so the blow lands in the moment in which the weapon is beside it.
+func _time_ride_by_blow(ac: PrincessAnimationController) -> void:
+	if not is_currently_mounted():
 		return
+	var sec: float = INF
+	if _ride_by_target != null and is_instance_valid(_ride_by_target) and _ride_by_target.is_inside_tree() and not _is_mounted_blow_too_late(_ride_by_target):
+		sec = _get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 1.0)))
+	ac.meet_mounted_target_in(sec)
+
+
+## A knight who walks on is somewhere else when the weapon lands, so she turns with him and bends the rest of her step.
+func _follow_walking_target(ac: PrincessAnimationController, delta: float) -> void:
+	if not ac.has_melee_aim_target or not _melee_aim_target.has_method("get_velocity_world"):
+		return
+	var contact_sec: float = ac.get_time_to_melee_contact()
+	if contact_sec <= 0.0 or explorer_ref == null or not is_instance_valid(explorer_ref):
+		return
+	var way: Vector3 = _get_way_to_target(_melee_aim_target, contact_sec)
+	explorer_ref.bend_combat_step(way, way.length() - _step_end_m, FOLLOW_TURN_RAD_S * delta)
+
+
+func _apply_melee_attack_orientation_and_lunge(ac: PrincessAnimationController, is_lance: bool, charge_tier: int) -> void:
+	_melee_run_up_mps = 0.0
+	_melee_running_mps = 0.0
+	_run_up_step_m = 0.0
+	if is_currently_mounted():
+		_ride_by_target = _get_mounted_target()
+		_time_ride_by_blow(ac)
+		return
+	if explorer_ref == null or not is_instance_valid(explorer_ref):
+		return
+	# A blow out of a run keeps the speed of the run, although she stops for it.
+	_melee_running_mps = Vector2(explorer_ref.velocity.x, explorer_ref.velocity.z).length()
 	var lock_mode: int = get_melee_lock_mode()
 	var target_node: Node3D = null
 	if _locked_target != null and is_instance_valid(_locked_target):
 		target_node = _locked_target
 	elif lock_mode != 2:
 		# Options L1 & L2: Auto Soft-Lock turns Princess & applies crisp magnetic step-in lunge toward nearest enemy!
-		target_node = _find_best_combat_target(6.2 if is_lance else 5.2, false)
+		target_node = _find_best_combat_target(LANCE_AIM_RANGE_M if is_lance else 5.2, false)
+
+	_melee_aim_target = target_node
 
 	if target_node != null:
-		var to_t: Vector3 = _get_target_aim_point(target_node) - explorer_ref.global_position
-		to_t.y = 0.0
-		var dist_t: float = to_t.length()
-		if dist_t > 0.15:
-			var dir_t: Vector3 = to_t / dist_t
-			var ideal_standoff: float = 2.15 if is_lance else 1.45
-			var gap_m: float = maxf(0.0, dist_t - ideal_standoff)
-			var max_lunge_m: float = (3.4 if is_lance else 2.4) + float(charge_tier) * 0.85
-			if gap_m > 0.20:
-				var close_m: float = minf(gap_m, max_lunge_m)
-				var dur_l: float = 0.18 if charge_tier >= 1 else 0.14
-				explorer_ref.apply_combat_lunge(dir_t, clampf(close_m / dur_l, 3.5, 13.5), dur_l)
-			else:
-				explorer_ref.global_rotation.y = atan2(-dir_t.x, -dir_t.z)
+		var way_now: Vector3 = _get_way_to_target(target_node, 0.0)
+		var far_now_m: float = way_now.length()
+		var is_too_high: bool = absf(_get_target_aim_point(target_node).y - explorer_ref.global_position.y - 1.20) > TOO_HIGH_M
+		if is_too_high and far_now_m > 0.15:
+			# No step brings her to a target up there, so she only turns to it.
+			explorer_ref.face_combat_direction(way_now)
+		elif far_now_m > 0.15:
+			var standoff_m: float = _get_standoff_m(ac, is_lance)
+			# She arrives just before the weapon does. On a long way the swing waits for her, and after a slow
+			# wind-up on the spot she waits for the swing.
+			var ready_sec: float = ac.get_time_to_melee_contact() - STEP_LEAD_SEC
+			var shortest_sec: float = clampf(ready_sec, 0.08, 0.40 if _melee_running_mps > 1.0 else 0.20)
+			var step_sec: float = shortest_sec
+			var step_m: float = 0.0
+			var way: Vector3 = Vector3.ZERO
+			# A longer step takes longer, and a knight who walks is further on by then.
+			for _i: int in range(3):
+				way = _get_way_to_target(target_node, maxf(ready_sec, step_sec) + STEP_LEAD_SEC)
+				step_m = _get_combat_step_m(is_lance, charge_tier, way.length() - standoff_m, far_now_m - way.length())
+				step_sec = maxf(absf(step_m) / LUNGE_SPEED_MPS, shortest_sec)
+			var far_m: float = way.length()
+			# Only a way that she really goes makes the blow harder, not the distance to a target that she can't reach.
+			var missing_m: float = far_m - standoff_m - step_m
+			var run_up_to_m: float = far_m if missing_m <= RUN_UP_MIN_M + 0.01 else far_m - missing_m
+			_melee_run_up_mps = _get_run_up_mps(run_up_to_m, is_lance, charge_tier >= 1)
+			if absf(step_m) <= 0.05:
+				# Near enough, so she stops here. The speed of a run would carry her into the target.
+				step_m = 0.0
+			var wait_sec: float = maxf(0.0, ready_sec - step_sec)
+			explorer_ref.apply_combat_step(way, step_m, step_sec, wait_sec)
+			ac.begin_combat_step(step_m, step_sec, wait_sec)
+			ac.delay_melee_strike(step_sec - ready_sec)
+			_step_end_m = far_m - step_m
+			_run_up_from_ws = explorer_ref.global_position
+			_run_up_step_m = step_m
 		return
 
 	# No target (or Option L3 unlocked manual facing): align melee swing cleanly toward Camera Crosshair!
@@ -589,6 +990,7 @@ func _apply_melee_attack_orientation_and_lunge(is_lance: bool, charge_tier: int)
 			cam_f = cam_f.normalized()
 			if charge_tier >= 1:
 				var lunge_spd: float = 10.5 if (is_lance and charge_tier >= 2) else 6.8
+				_melee_run_up_mps = lunge_spd
 				explorer_ref.apply_combat_lunge(cam_f, lunge_spd, 0.18)
 			else:
 				explorer_ref.global_rotation.y = atan2(-cam_f.x, -cam_f.z)
@@ -875,9 +1277,11 @@ func _update_aim_angles(ac: PrincessAnimationController, delta: float) -> void:
 
 
 func _resolve_mounted_flank_right() -> bool:
-	var right_ws: Vector3 = active_racer_ref.global_transform.basis.x.normalized() if is_currently_mounted() else Vector3.RIGHT
+	if not is_currently_mounted():
+		return true
+	var right_ws: Vector3 = active_racer_ref.global_transform.basis.x.normalized()
 	var origin_ws: Vector3 = get_carrier_world_position()
-	var near_t: Node3D = _locked_target if (_locked_target != null and is_instance_valid(_locked_target)) else _find_best_combat_target(11.5, false)
+	var near_t: Node3D = _get_mounted_target()
 	if near_t != null:
 		return (near_t.global_position - origin_ws).dot(right_ws) >= -0.15
 	if camera_ref != null and is_instance_valid(camera_ref):
@@ -895,16 +1299,17 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 	var c_tier: int = maxi(_pending_melee_charge_tier, ac.last_melee_charge_tier if ac != null else 0)
 	var is_sec: bool = _pending_melee_is_secondary or (ac != null and ac.last_melee_is_secondary)
 	_pending_melee_charge_tier = 0
-	p.set_weapon_charge_glow(0.0)
+	if _release_glow_active:
+		_release_glow_fading = true
+		_release_glow_fade_elapsed = 0.0
+	else:
+		p.set_weapon_charge_glow(0.0)
 
 	var is_lance: bool = String(clip_name).contains("lance")
 	var charge_mult: float = 2.40 if c_tier >= 2 else (1.60 if c_tier == 1 else 1.0)
-	var base_reach: float = 3.20 if is_lance else 2.25
-	if is_currently_mounted():
-		base_reach += 1.65  # Generous aerial & cavalry blade/lance sweep clearance for soaring Sky-Target Drones!
-	var reach_m: float = base_reach + (1.75 if (is_lance and not is_sec and c_tier >= 2) else (0.95 if c_tier >= 2 else (0.45 if (is_heavy or c_tier == 1) else 0.0)))
+	var reach_m: float = get_melee_reach_m(is_lance, is_sec, is_heavy, c_tier)
 	var base_dmg: float = (28.0 if is_sec else 22.0) if is_lance else (32.0 if is_sec else 22.0)
-	var spd_mps: float = get_carrier_speed_mps()
+	var spd_mps: float = maxf(get_carrier_speed_mps(), _get_landed_run_up_mps())
 	var spd_mult: float = 1.0 + clampf(spd_mps / 14.0, 0.0, 1.35)
 	var final_dmg: float = roundf(base_dmg * charge_mult * spd_mult)
 
@@ -915,16 +1320,21 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 		right_ws = Vector3.RIGHT
 
 	var strike_dir: Vector3 = fwd_ws
+	# Side of the mount on which the weapon goes past. She holds the lance on her right.
+	var side_ws: Vector3 = right_ws if is_lance and is_currently_mounted() else Vector3.ZERO
 	if clip_name == &"anim_mount_sword_sweep_R" or clip_name == &"anim_sky_mount_sword_strike_R":
 		strike_dir = (right_ws * 0.72 + fwd_ws * 0.68).normalized()
+		side_ws = right_ws
 	elif clip_name == &"anim_mount_sword_sweep_L" or clip_name == &"anim_sky_mount_sword_strike_L":
 		strike_dir = (-right_ws * 0.72 + fwd_ws * 0.68).normalized()
+		side_ws = -right_ws
 
-	var is_wide_360: bool = (c_tier >= 2 and ((not is_lance and not is_sec) or (is_lance and is_sec and not is_currently_mounted())))
+	var is_wide_360: bool = is_whirl_attack(c_tier, is_sec)
+	if is_wide_360:
+		side_ws = Vector3.ZERO
 	var cone_min_dot: float = -1.0 if is_wide_360 else (-0.15 if (c_tier >= 1 or is_currently_mounted()) else 0.08)
 
-	_spawn_anime_slash_arc_vfx(origin_ws + strike_dir * 0.58, strike_dir, clip_name, is_lance and not is_wide_360, c_tier, is_wide_360)
-	_evaluate_melee_cone_hits(origin_ws, strike_dir, reach_m, cone_min_dot, final_dmg, spd_mps, String(clip_name), is_heavy or c_tier >= 1, c_tier, is_sec)
+	_evaluate_melee_cone_hits(origin_ws, strike_dir, reach_m, cone_min_dot, final_dmg, spd_mps, String(clip_name), is_heavy or c_tier >= 1, c_tier, is_sec, INF, side_ws)
 
 
 func _poll_couched_lance_charge_impact(charge_tier: int = 0) -> void:
@@ -939,9 +1349,21 @@ func _poll_couched_lance_charge_impact(charge_tier: int = 0) -> void:
 	var ch_mult: float = 2.25 if charge_tier >= 2 else (1.50 if charge_tier == 1 else 1.0)
 	var joust_dmg: float = roundf(38.0 * ch_mult * (1.0 + speed_kmh / 26.0))
 	var reach_c: float = 3.65 if charge_tier >= 2 else 2.85
-	if _evaluate_melee_cone_hits(tip_probe_ws - fwd_ws * 1.0, fwd_ws, reach_c, -0.05, joust_dmg, spd_mps, "couched_joust", true, charge_tier, true):
+	var origin_ws: Vector3 = tip_probe_ws - fwd_ws * 1.0
+	var tip_ahead_m: float = (_melee_feedback.get_weapon_tip_ws(tip_probe_ws + fwd_ws * reach_c) - origin_ws).dot(fwd_ws)
+	if _evaluate_melee_cone_hits(origin_ws, fwd_ws, reach_c, -0.05, joust_dmg, spd_mps, "couched_joust", true, charge_tier, true, tip_ahead_m + JOUST_LEAD_M, fwd_ws.cross(Vector3.UP).normalized()):
 		_couched_hit_cooldown = 0.44
-		_spawn_anime_slash_arc_vfx(tip_probe_ws, fwd_ws, &"anim_mount_lance_couched_charge", true, maxi(1, charge_tier), false)
+		_melee_feedback.flash_thrust(maxi(1, charge_tier))
+
+
+## In the saddle the weapon goes past on one side of the mount. What stands on the other side counts only if it is her own
+## target, or if nothing else is in reach.
+func _get_targets_beside_weapon(in_reach: Array[Node3D], origin_ws: Vector3, side_ws: Vector3) -> Array[Node3D]:
+	var beside: Array[Node3D] = []
+	for tgt: Node3D in in_reach:
+		if tgt == _ride_by_target or (_get_target_aim_point(tgt) - origin_ws).dot(side_ws) > -MeleeFeedback3D.get_target_radius_m(tgt):
+			beside.append(tgt)
+	return in_reach if beside.is_empty() else beside
 
 
 func _evaluate_melee_cone_hits(
@@ -954,23 +1376,39 @@ func _evaluate_melee_cone_hits(
 	tag: String,
 	is_crit: bool,
 	charge_tier: int = 0,
-	is_secondary: bool = false
+	is_secondary: bool = false,
+	max_ahead_m: float = INF,
+	side_ws: Vector3 = Vector3.ZERO
 ) -> bool:
 	if not is_inside_tree() or get_tree() == null:
 		return false
-	var hit_any: bool = false
-	var candidates: Array[Node3D] = _gather_combat_targets()
-	for tgt: Node3D in candidates:
-		var tp: Vector3 = _get_target_aim_point(tgt)
-		var delta_v: Vector3 = tp - origin_ws
+	var in_reach: Array[Node3D] = []
+	for tgt: Node3D in _gather_combat_targets():
+		var delta_v: Vector3 = _get_target_aim_point(tgt) - origin_ws
 		var dist: float = delta_v.length()
 		var bonus_r: float = 1.45 if tgt.has_method("is_aerial_target") else 0.72
 		if dist > reach_m + bonus_r:
 			continue
 		if dist > 0.35 and delta_v.normalized().dot(strike_dir_ws) < min_dot:
 			continue
-		hit_any = true
-		var push_d: Vector3 = delta_v.normalized() if dist > 0.05 else strike_dir_ws
+		if delta_v.dot(strike_dir_ws) - MeleeFeedback3D.get_target_radius_m(tgt) > max_ahead_m:
+			continue
+		in_reach.append(tgt)
+
+	var hit_targets: Array[Node3D] = _get_targets_beside_weapon(in_reach, origin_ws, side_ws)
+	var first_contact_ws: Vector3 = origin_ws
+	var first_push_ws: Vector3 = strike_dir_ws
+	for tgt: Node3D in hit_targets:
+		var tp: Vector3 = _get_target_aim_point(tgt)
+		var delta_v: Vector3 = tp - origin_ws
+		var push_d: Vector3 = delta_v.normalized() if delta_v.length() > 0.05 else strike_dir_ws
+		var contact_ws: Vector3 = tp
+		if _melee_feedback != null:
+			contact_ws = _melee_feedback.predict_contact_ws(tgt, tp)
+			push_d = _melee_feedback.get_push_dir_ws(push_d, StringName(tag))
+		if tgt == hit_targets[0]:
+			first_contact_ws = contact_ws
+			first_push_ws = push_d
 		var kmh: int = int(roundf(spd_mps * 3.6))
 		var head_txt: String = "%d DMG" % int(damage_val)
 		var sub_txt: String = "WOODEN SWORD"
@@ -994,17 +1432,58 @@ func _evaluate_melee_cone_hits(
 				head_txt = "HEAVY STRIKE! %d DMG" % int(damage_val)
 
 		if tgt.has_method("is_aerial_target") and tgt.has_method("receive_weapon_strike"):
-			tgt.call("receive_weapon_strike", tp, push_d, damage_val, maxf(10.0, spd_mps + float(charge_tier) * 6.0), sub_txt)
+			tgt.call("receive_weapon_strike", contact_ws, push_d, damage_val, maxf(10.0, spd_mps + float(charge_tier) * 6.0), sub_txt, false)
 			head_txt = "AIR " + head_txt
 		elif tgt is TrainingDummyTarget3D:
-			(tgt as TrainingDummyTarget3D).receive_weapon_strike(tp, push_d, damage_val, maxf(5.0, spd_mps + float(charge_tier) * 5.0), sub_txt)
+			(tgt as TrainingDummyTarget3D).receive_weapon_strike(contact_ws, push_d, damage_val, maxf(5.0, spd_mps + float(charge_tier) * 5.0), sub_txt, false)
 		elif tgt is ArcheryBullseyeTarget3D:
 			(tgt as ArcheryBullseyeTarget3D).register_arrow_hit(tp, push_d, damage_val)
 		combat_hit_scored.emit(tp, head_txt, sub_txt, is_crit or charge_tier >= 1 or tag == "couched_joust")
 
-	if hit_any:
-		_hitstop_timer = 0.065 if charge_tier >= 2 else (0.045 if charge_tier == 1 else 0.028)
-	return hit_any
+	if not hit_targets.is_empty():
+		var hitstop_dur: float = 0.075 if charge_tier >= 2 else (0.056 if charge_tier == 1 else 0.040)
+		_begin_hitstop(hitstop_dur, hit_targets)
+		if _melee_feedback != null:
+			_melee_feedback.report_blow(hit_targets, first_contact_ws, strike_dir_ws, charge_tier, is_crit, StringName(tag))
+		melee_impact_landed.emit(first_contact_ws, first_push_ws, charge_tier, is_crit, hit_targets.size())
+	return not hit_targets.is_empty()
+
+
+func _begin_hitstop(duration_sec: float, hit_targets: Array[Node3D]) -> void:
+	_hitstop_timer = maxf(_hitstop_timer, duration_sec)
+	var ac: PrincessAnimationController = get_active_anim_controller()
+	if _hitstop_anim_controller != null and _hitstop_anim_controller != ac and is_instance_valid(_hitstop_anim_controller):
+		_hitstop_anim_controller.attack_hitstop_active = false
+	_hitstop_anim_controller = ac
+	if _hitstop_anim_controller != null and is_instance_valid(_hitstop_anim_controller):
+		_hitstop_anim_controller.attack_hitstop_active = true
+	for tgt: Node3D in hit_targets:
+		if tgt == null or not is_instance_valid(tgt):
+			continue
+		var tid: int = tgt.get_instance_id()
+		if not _hitstop_held_targets.has(tid):
+			_hitstop_held_targets[tid] = {
+				"node": tgt,
+				"proc": tgt.is_processing(),
+				"phys": tgt.is_physics_processing(),
+			}
+		tgt.set_process(false)
+		tgt.set_physics_process(false)
+
+
+func _end_hitstop() -> void:
+	_hitstop_timer = 0.0
+	if _hitstop_anim_controller != null and is_instance_valid(_hitstop_anim_controller):
+		_hitstop_anim_controller.attack_hitstop_active = false
+	_hitstop_anim_controller = null
+	for entry: Variant in _hitstop_held_targets.values():
+		var d: Dictionary = entry as Dictionary
+		var tgt_obj: Variant = d.get("node", null)
+		if tgt_obj != null and is_instance_valid(tgt_obj) and tgt_obj is Node3D:
+			var tgt: Node3D = tgt_obj as Node3D
+			tgt.set_process(bool(d.get("proc", false)))
+			tgt.set_physics_process(bool(d.get("phys", false)))
+	_hitstop_held_targets.clear()
 
 
 func _on_bow_arrow_released(_rel_yaw: float, _pitch: float, draw_ratio: float) -> void:
@@ -1079,6 +1558,10 @@ func _collect_self_rids() -> Array[RID]:
 
 
 func _apply_weapon_charge_visuals(p: PrincessCharacter, ratio: float, tier: int, is_secondary: bool, label_str: String) -> void:
+	_release_glow_active = false
+	_release_glow_fading = false
+	_release_glow_peak_intensity = 0.0
+	_release_glow_fade_elapsed = 0.0
 	var glow_col: Color = Color(1.0, 0.52, 0.66, 1.0) if tier >= 2 else Color(1.0, 0.86, 0.36, 1.0)
 	var glow_i: float = 1.85 if tier >= 2 else lerpf(0.45, 1.15, clampf(ratio, 0.0, 1.0))
 	p.set_weapon_charge_glow(glow_i, glow_col)
@@ -1263,98 +1746,6 @@ func _update_option_a3_trajectory_arc(p: PrincessCharacter, charge_tier: int, is
 	_arc_ring_mi.visible = true
 
 
-func _spawn_anime_slash_arc_vfx(center_ws: Vector3, dir_ws: Vector3, clip_name: StringName, is_thrust: bool, charge_tier: int = 0, is_wide_360: bool = false) -> void:
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.top_level = true
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(1.0, 0.94, 0.76, 0.96)
-	mi.material_override = mat
-
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var scale_tier: float = 1.65 if charge_tier >= 2 else (1.28 if charge_tier == 1 else 1.0)
-	var rim_c: Color = Color(1.0, 0.64, 0.74, 0.96) if charge_tier >= 2 else Color(1.0, 0.94, 0.66, 0.92)
-	var inner_c: Color = Color(0.96, 0.80, 0.34, 0.24) if charge_tier >= 2 else Color(0.90, 0.22, 0.38, 0.14)
-	if is_thrust:
-		var segs: int = 14
-		var len_t: float = 1.75 * scale_tier
-		for i: int in range(segs):
-			var a0: float = TAU * float(i) / float(segs)
-			var a1: float = TAU * float(i + 1) / float(segs)
-			var r_b: float = 0.24 * scale_tier
-			var p_tip: Vector3 = Vector3(0.0, 0.0, -len_t * 0.68)
-			var b0: Vector3 = Vector3(cos(a0) * r_b, sin(a0) * r_b, len_t * 0.32)
-			var b1: Vector3 = Vector3(cos(a1) * r_b, sin(a1) * r_b, len_t * 0.32)
-			st.set_color(rim_c); st.add_vertex(p_tip)
-			st.set_color(inner_c); st.add_vertex(b0)
-			st.set_color(inner_c); st.add_vertex(b1)
-	else:
-		var arc_segs: int = 24 if is_wide_360 else 16
-		var r_outer: float = 1.08 * scale_tier
-		var half_span: float = 2.65 if is_wide_360 else 1.24
-		for i: int in range(arc_segs):
-			var u0: float = float(i) / float(arc_segs)
-			var u1: float = float(i + 1) / float(arc_segs)
-			var ang0: float = lerpf(-half_span, half_span, u0)
-			var ang1: float = lerpf(-half_span, half_span, u1)
-			var w0: float = 0.32 * scale_tier * sin(u0 * PI)
-			var w1: float = 0.32 * scale_tier * sin(u1 * PI)
-			var o0: Vector3 = Vector3(sin(ang0) * r_outer, 0.0, -cos(ang0) * r_outer)
-			var o1: Vector3 = Vector3(sin(ang1) * r_outer, 0.0, -cos(ang1) * r_outer)
-			var i0: Vector3 = Vector3(sin(ang0) * (r_outer - w0), 0.0, -cos(ang0) * (r_outer - w0))
-			var i1: Vector3 = Vector3(sin(ang1) * (r_outer - w1), 0.0, -cos(ang1) * (r_outer - w1))
-			var c_out0: Color = Color(rim_c.r, rim_c.g, rim_c.b, rim_c.a * sin(u0 * PI))
-			var c_out1: Color = Color(rim_c.r, rim_c.g, rim_c.b, rim_c.a * sin(u1 * PI))
-			var c_in0: Color = Color(inner_c.r, inner_c.g, inner_c.b, inner_c.a * sin(u0 * PI))
-			var c_in1: Color = Color(inner_c.r, inner_c.g, inner_c.b, inner_c.a * sin(u1 * PI))
-			st.set_color(c_in0); st.add_vertex(i0)
-			st.set_color(c_out0); st.add_vertex(o0)
-			st.set_color(c_out1); st.add_vertex(o1)
-			st.set_color(c_in0); st.add_vertex(i0)
-			st.set_color(c_out1); st.add_vertex(o1)
-			st.set_color(c_in1); st.add_vertex(i1)
-
-	mi.mesh = st.commit()
-	add_child(mi)
-	var up_v: Vector3 = Vector3.UP
-	var s_str: String = String(clip_name)
-	if not is_wide_360:
-		if s_str.contains("slash_1"):
-			up_v = Vector3(-0.62, 0.78, 0.0).normalized()
-		elif s_str.contains("slash_2"):
-			up_v = Vector3(0.62, 0.78, 0.0).normalized()
-		elif s_str.contains("slash_3"):
-			up_v = Vector3(-0.82, 0.56, 0.0).normalized()
-	mi.look_at_from_position(center_ws, center_ws + dir_ws, up_v)
-	_slash_vfx_nodes.append({"node": mi, "mat": mat, "t": 0.0, "dur": 0.30 if charge_tier >= 2 else 0.22})
-
-
-func _step_slash_ribbons(delta: float) -> void:
-	var idx: int = _slash_vfx_nodes.size() - 1
-	while idx >= 0:
-		var d: Dictionary = _slash_vfx_nodes[idx]
-		var t: float = float(d["t"]) + delta
-		var dur: float = float(d["dur"])
-		var mi: MeshInstance3D = d["node"] as MeshInstance3D
-		var mat: StandardMaterial3D = d["mat"] as StandardMaterial3D
-		if t >= dur or mi == null or not is_instance_valid(mi):
-			if mi != null and is_instance_valid(mi):
-				mi.mesh = null
-				mi.queue_free()
-			_slash_vfx_nodes.remove_at(idx)
-		else:
-			d["t"] = t
-			var u: float = t / dur
-			mat.albedo_color.a = (1.0 - u) * (1.0 - u)
-			mi.scale = Vector3.ONE * lerpf(0.92, 1.22, u)
-		idx -= 1
-
-
 func _update_armory_rack_sensor() -> void:
 	var pos: Vector3 = get_carrier_world_position()
 	var found: bool = false
@@ -1366,6 +1757,17 @@ func _update_armory_rack_sensor() -> void:
 		_near_armory_rack = found
 		var cur_lbl: String = String(WEAPON_DISPLAY_NAMES.get(String(active_weapon_id), "Wooden Sword"))
 		armory_rack_prompt_changed.emit(found, "[E] Cycle Royal Wooden Armory • Equipped: %s  ([1] Sword • [2] Lance • [3] Bow)" % cur_lbl)
+
+
+## Gives the pose the point that a lance attack should hit. While she still charges, the target may change.
+func _update_melee_aim(ac: PrincessAnimationController) -> void:
+	if ac.is_melee_charging() or not ac.is_melee_attacking():
+		_melee_aim_target = _locked_target
+		if _locked_target == null and get_melee_lock_mode() != 2 and ac.is_melee_charging():
+			_melee_aim_target = _find_best_combat_target(LANCE_AIM_RANGE_M, false)
+	ac.has_melee_aim_target = _melee_aim_target != null and is_instance_valid(_melee_aim_target) and _melee_aim_target.is_inside_tree()
+	if ac.has_melee_aim_target:
+		ac.melee_aim_target_ws = _get_target_aim_point(_melee_aim_target)
 
 
 func _gather_combat_targets() -> Array[Node3D]:

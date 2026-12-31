@@ -6,6 +6,9 @@ extends CharacterBody3D
 
 const PRINCESS_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 
+## A step after a target that walks on gets at most this much longer than planned.
+const BENT_STEP_LONGER_M: float = 2.0
+
 signal mount_prompt_changed(can_mount: bool, target_racer: Node3D, display_label: String, subtitle_label: String)
 signal mounted_into_racer(racer: Node3D)
 signal dismount_completed()
@@ -44,6 +47,9 @@ var is_charging_melee: bool = false
 var _lunge_dir_ws: Vector3 = Vector3.FORWARD
 var _lunge_speed_mps: float = 0.0
 var _lunge_timer: float = 0.0
+var _lunge_distance_m: float = 0.0
+var _lunge_planned_m: float = 0.0
+var _lunge_duration: float = 0.0
 
 var _collider: CollisionShape3D = null
 var _visual_pivot: Node3D = null
@@ -107,7 +113,7 @@ func set_water_ford_level(y_level: float) -> void:
 
 
 func get_active_princess() -> PrincessCharacter:
-	return princess
+	return princess if is_instance_valid(princess) else null
 
 
 func get_visual_pivot() -> Node3D:
@@ -132,9 +138,62 @@ func apply_combat_lunge(dir_ws: Vector3, speed_mps: float, duration_sec: float =
 	_lunge_dir_ws = flat_d.normalized()
 	_lunge_speed_mps = clampf(speed_mps, 1.5, 14.5)
 	_lunge_timer = clampf(duration_sec, 0.06, 0.34)
-	var tgt_y: float = atan2(-_lunge_dir_ws.x, -_lunge_dir_ws.z)
+	_lunge_distance_m = 0.0
+	face_combat_direction(_lunge_dir_ws)
+
+
+## Carries her over an exact distance towards the target, fast at first and slower at the end. A negative distance
+## is a step back, and without a distance she stops where she is. She faces the target in all cases, and stands still for
+## `wait_sec` before she starts.
+func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: float, wait_sec: float = 0.0) -> void:
+	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
+	if flat_d.length_squared() < 0.0001:
+		return
+	flat_d = flat_d.normalized()
+	face_combat_direction(flat_d)
+	_lunge_dir_ws = flat_d * signf(distance_m)
+	_lunge_distance_m = absf(distance_m)
+	_lunge_planned_m = _lunge_distance_m
+	_lunge_speed_mps = 0.0
+	_lunge_duration = clampf(duration_sec, 0.05, 0.60)
+	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec)
+
+
+## Bends the rest of an exact step, because its target walks on: she turns to it and ends `distance_m` from where she
+## is now. If something holds her up, she doesn't make up for all of it, or she would shoot along it at the end.
+func bend_combat_step(to_target_ws: Vector3, distance_m: float, max_turn_rad: float) -> void:
+	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
+	var left: float = 1.0 - _get_step_progress(_lunge_timer)
+	if _lunge_timer <= 0.0 or _lunge_speed_mps > 0.0 or left < 0.01 or flat_d.length_squared() < 0.0001:
+		return
+	flat_d = flat_d.normalized()
+	_lunge_dir_ws = flat_d * signf(distance_m)
+	_lunge_distance_m = minf(absf(distance_m) / left, _lunge_planned_m + BENT_STEP_LONGER_M)
+	var turn: float = angle_difference(global_rotation.y, atan2(-flat_d.x, -flat_d.z))
+	global_rotation.y += clampf(turn, -max_turn_rad, max_turn_rad)
+	_prev_yaw = global_rotation.y
+
+
+## Ends a lunge or step at once. She keeps no more speed from it than she can run.
+func cancel_combat_step() -> void:
+	if _lunge_timer > 0.0:
+		var flat: Vector2 = Vector2(velocity.x, velocity.z).limit_length(run_speed_mps)
+		velocity.x = flat.x
+		velocity.z = flat.y
+	_lunge_timer = 0.0
+	_lunge_distance_m = 0.0
+
+
+func face_combat_direction(dir_ws: Vector3) -> void:
+	var tgt_y: float = atan2(-dir_ws.x, -dir_ws.z)
 	global_rotation.y = tgt_y
 	_prev_yaw = tgt_y
+
+
+## Part of an exact step that is done when `remaining_sec` are left.
+func _get_step_progress(remaining_sec: float) -> float:
+	var x: float = 1.0 - clampf(remaining_sec / maxf(0.01, _lunge_duration), 0.0, 1.0)
+	return x * (1.5 - 0.5 * x * x)
 
 
 func handoff_princess_for_mounting() -> PrincessCharacter:
@@ -148,6 +207,7 @@ func handoff_princess_for_mounting() -> PrincessCharacter:
 		foot_modifier.active = false
 		foot_modifier.influence = 0.0
 	_roll_timer = 0.0
+	cancel_combat_step()
 	is_active_explorer = false
 	visible = false
 	if _collider != null:
@@ -284,7 +344,16 @@ func _physics_process(delta: float) -> void:
 			global_rotation.y = r_yaw
 			_prev_yaw = r_yaw
 
+	# While her blow is frozen she stays where she is, also in the air. Afterwards she goes on as if no time had passed.
+	if anim_controller != null and anim_controller.is_swing_frozen() and not (jump_pressed and is_on_floor()):
+		return
+
+	if is_on_floor() and _roll_timer <= 0.0 and wish_mag > 0.30 and anim_controller != null:
+		anim_controller.cancel_melee_recovery()
+
 	var is_bow_aiming: bool = anim_controller != null and anim_controller.is_bow_aiming_or_drawing()
+	var is_melee_committed: bool = anim_controller != null and anim_controller.is_melee_committed()
+	var is_melee_swing_air: bool = (not is_on_floor()) and anim_controller != null and anim_controller.is_melee_attacking() and not anim_controller.is_melee_charging()
 	var horiz_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	var ctrl_k: float = 1.0 if is_on_floor() else air_control_factor
 
@@ -295,9 +364,16 @@ func _physics_process(delta: float) -> void:
 		var roll_spd: float = dodge_roll_speed_mps * (1.0 - 0.42 * roll_u * roll_u)
 		horiz_vel = _roll_dir_ws * roll_spd
 	elif _lunge_timer > 0.0:
+		var remaining_before: float = _lunge_timer
 		_lunge_timer = maxf(0.0, _lunge_timer - delta)
 		var l_spd: float = _lunge_speed_mps * clampf(_lunge_timer / 0.12, 0.35, 1.0)
+		if _lunge_distance_m > 0.0:
+			l_spd = _lunge_distance_m * (_get_step_progress(_lunge_timer) - _get_step_progress(remaining_before)) / maxf(0.001, delta)
 		horiz_vel = _lunge_dir_ws * l_spd
+	elif is_melee_committed and is_on_floor():
+		horiz_vel = horiz_vel.move_toward(Vector3.ZERO, deceleration_mps2 * delta)
+	elif is_melee_swing_air:
+		pass
 	else:
 		var max_move_spd: float = sprint_speed_mps if sprinting else run_speed_mps
 		if is_bow_aiming:
@@ -319,6 +395,7 @@ func _physics_process(delta: float) -> void:
 
 	if is_on_floor():
 		if jump_pressed and _roll_timer <= 0.0:
+			cancel_combat_step()
 			velocity.y = jump_velocity_mps
 			if anim_controller != null and is_instance_valid(anim_controller):
 				anim_controller.trigger_jump()
@@ -342,7 +419,7 @@ func _physics_process(delta: float) -> void:
 				var lock_yaw: float = atan2(-to_lock.x, -to_lock.z)
 				global_rotation.y = lerp_angle(global_rotation.y, lock_yaw, minf(1.0, 16.0 * delta))
 				_prev_yaw = global_rotation.y
-		elif wish_mag > 0.06 and wish_dir.length_squared() > 0.001:
+		elif not (is_melee_committed and is_on_floor()) and wish_mag > 0.06 and wish_dir.length_squared() > 0.001:
 			# Canonical Princess forward is -Z, so atan2(-x, -z) aligns -global_basis.z with wish_dir
 			var target_yaw: float = atan2(-wish_dir.x, -wish_dir.z)
 			var new_yaw: float = lerp_angle(global_rotation.y, target_yaw, minf(1.0, turn_speed_rad_s * delta))
@@ -445,6 +522,8 @@ func _attach_or_refresh_foot_modifier(p: PrincessCharacter) -> void:
 		anim_controller.active = true
 		anim_controller.influence = 1.0
 		anim_controller.wide_gown_equipped = p._has_wide_ballgown_equipped()
+		if p.aero != null:
+			p.aero.is_jump_held = anim_controller.is_swing_frozen
 
 
 func _ensure_collision_capsule() -> void:

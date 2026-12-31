@@ -161,6 +161,7 @@ func _begin_8azimuth_gpu_warmup() -> void:
 	camera_rig.mouse_look_blocked = true
 	if combat_controller != null:
 		combat_controller.input_blocked = true
+		combat_controller.warm_up_melee_feedback()
 
 
 func _is_ui_menu_blocking_input() -> bool:
@@ -3820,6 +3821,7 @@ func _spawn_player_and_camera() -> void:
 	combat_controller.weapon_changed.connect(_on_combat_weapon_changed)
 	combat_controller.bow_aim_mode_changed.connect(_on_combat_bow_aim_changed)
 	combat_controller.combat_hit_scored.connect(_on_combat_hit_scored)
+	combat_controller.melee_impact_landed.connect(_on_melee_impact_landed)
 	combat_controller.armory_rack_prompt_changed.connect(_on_armory_rack_prompt_changed)
 	combat_controller.target_lock_changed.connect(func(locked_t: Node3D) -> void:
 		if camera_rig != null:
@@ -3913,10 +3915,23 @@ func _on_combat_bow_aim_changed(is_aiming: bool, draw_ratio: float) -> void:
 
 
 func _on_combat_hit_scored(_world_pos: Vector3, headline: String, subline: String, is_critical: bool) -> void:
-	if camera_rig != null:
+	if camera_rig != null and combat_controller != null and combat_controller.active_weapon_id == &"wooden_bow":
 		camera_rig.trigger_boost_shake(0.28 if is_critical else 0.14)
 	if hud != null:
 		hud.show_combat_hit(headline, subline, is_critical)
+
+
+func _on_melee_impact_landed(_contact_ws: Vector3, strike_dir_ws: Vector3, charge_tier: int, is_heavy: bool, _target_count: int) -> void:
+	if camera_rig == null:
+		return
+	var s: float = 0.15
+	if charge_tier >= 2:
+		s = 1.0
+	elif charge_tier == 1:
+		s = 0.55
+	elif is_heavy:
+		s = 0.35
+	camera_rig.trigger_hit_kick(strike_dir_ws, s)
 
 
 func _on_armory_rack_prompt_changed(near_rack: bool, prompt_text: String) -> void:
@@ -4158,6 +4173,8 @@ func _on_dummy_struck(_dummy: TrainingDummyTarget3D, impact_speed_mps: float) ->
 
 
 func _on_sky_drone_struck(_drone: AerialSkyTargetDrone3D, damage: float, _impact_speed_mps: float, weapon_label: String) -> void:
+	if weapon_label != "Aerial Fly-By":
+		return
 	if camera_rig != null:
 		camera_rig.trigger_boost_shake(0.26)
 	if hud != null:
