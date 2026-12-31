@@ -1136,6 +1136,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	brook_mi.mesh = wst.commit()
 	brook_material = ShaderMaterial.new()
 	brook_material.shader = ResourceLoader.load("res://shaders/anime_brook_water.gdshader") as Shader
+	brook_material.set_shader_parameter("paint_grid", load(PaintedLook.FLORA + "paint_grid.png"))
 	var peb_path: String = TEX_DIR.path_join("tex_cobble_village_road_albedo.png")
 	if ResourceLoader.exists(peb_path):
 		brook_material.set_shader_parameter("riverbed_pebble_tex", ResourceLoader.load(peb_path))
@@ -1394,14 +1395,15 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		[-164.0, true, 1.14],
 		[166.0, false, 1.12],
 		[138.0, true, 1.06],
-		[104.0, false, 1.10],
+		[78.0, false, 1.10, 16.3], # behind the road that runs along the balustrade here
 		[62.0, true, 1.08],
 		[-62.0, true, 1.04],
 		[-12.0, false, 1.08],
 	]:
 		var ca_rad: float = deg_to_rad(float(can_spec[0]))
-		var tx_c: float = cos(ca_rad) * (bal_rad + 2.65)
-		var tz_c: float = sin(ca_rad) * (bal_rad + 2.65)
+		var out_m: float = float(can_spec[3]) if can_spec.size() > 3 else 2.65
+		var tx_c: float = cos(ca_rad) * (bal_rad + out_m)
+		var tz_c: float = sin(ca_rad) * (bal_rad + out_m)
 		var ty_c: float = sample_terrain_height(tx_c, tz_c) - 0.18
 		var is_sak: bool = bool(can_spec[1])
 		var tr_sc: float = float(can_spec[2])
@@ -1641,10 +1643,11 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		await loader.yield_frame()
 
 	# 2) East Royal Castle Keep crowning the forested hilltop straight down the Tudor Hamlet Jousting Street (Shot 4 — soft Ghibli aerial mist!)
-	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 0.8
+	# It stands west of the hill's top, so that the road past it stays free, and deep enough that no foot hangs in the air.
+	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 3.0
 	var castle_e: Node3D = TrackKitBuilder.instantiate_glb_prop(
 		_kit_container, TrackKitBuilder.KIT_ROYAL_CASTLE_GLB,
-		Vector3(148.0, castle_e_y, 60.0), Vector3(0.0, -102.0, 0.0), Vector3.ONE * 0.88, 0.0007, false, true, 650.0
+		Vector3(140.0, castle_e_y, 60.0), Vector3(0.0, -90.0, 0.0), Vector3.ONE * 0.88, 0.0007, false, true, 650.0
 	)
 	if castle_e != null:
 		castle_e.name = "HamletVistaRoyalCastleKeep"
@@ -1667,7 +1670,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 
 	# 3) Three 3D Storybook Countryside Windmills dotting the pastoral valley ridges (Shots 1, 3, 5, 6!)
 	for wm_spec: Array in [
-		[Vector2(-86.0, -116.0), 34.0, 1.15],
+		[Vector2(-116.0, -122.0), 34.0, 1.15],
 		[Vector2(14.0, -118.0), -22.0, 1.10],
 		[Vector2(86.0, 18.0), -118.0, 1.05],
 	]:
@@ -2265,7 +2268,7 @@ func _build_botanical_wildflowers_and_ghibli_groves(loader: RoyalLoadingScreen =
 			continue
 		if spline_track != null and float(spline_track.project_world_point(Vector3(ts.x, ty, ts.y)).get("lateral_dist_m", 99.0)) < 8.8:
 			continue
-		var t_scale: float = 0.96 + float(ti % 4) * 0.16
+		var t_scale: float = 0.96 + float(ti % 4) * 0.16 if ti != 3 else 1.13 # the crown of tree 3 stands beside the golden sky road
 		var is_sak_spot: bool = (ti % 3 == 0)
 		TrackKitBuilder.add_countryside_tree(_kit_container, Vector3(ts.x, ty - 0.12, ts.y), t_scale, ti, is_sak_spot)
 		# Skirt near-track woodland trees with 2 sculpted Ghibli leafy understory shrubs so trunks never sit on bare polygons!

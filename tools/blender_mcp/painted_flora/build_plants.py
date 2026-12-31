@@ -559,9 +559,9 @@ TREES = dict(
     tree_poplar=poplar,
     tree_willow=willow,
     tree_fir=fir,
-    tree_maple=maple,
     tree_apple=apple,
 )
+LATER = dict(tree_maple=maple)  # for a track with maples; built only when asked for by name
 BUSHES = dict(  # seed, radius, height, clumps, flowers, flower radius, leaf size
     rose_low=(21, 0.52, 0.46, 6, 12, 0.082, 0.34),
     rose_bush=(22, 0.66, 0.92, 6, 15, 0.094, 0.38),
@@ -580,8 +580,8 @@ SMALL = dict(
 
 def build(name):
     kind, light = name.removesuffix("_far"), name.endswith("_far")
-    if kind in TREES:
-        TREES[kind](name, light)
+    if kind in TREES or kind in LATER:
+        (TREES | LATER)[kind](name, light)
     elif kind in BUSHES:
         number, *shape = BUSHES[kind]
         extra = {}

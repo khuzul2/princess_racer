@@ -10,6 +10,7 @@ const VINE_ATLAS: String = TEXTURES + "tex_canopy_foliage_atlas_rgba.png"
 const CLIFF: String = TEXTURES + "tex_chalk_limestone_cliff_albedo.png"
 const ROAD_TINT: Vector3 = Vector3(1.03, 0.985, 0.92) # roads and bridge decks are a little warmer than the courtyard
 const BRIDGE_TINT: Color = Color(0.970, 0.941, 0.916) # brings the walls of the bridge to the colour of its painted floor
+const CASTLE_TINT: Color = Color(0.965, 0.925, 0.860) # walls of ivory instead of white
 const FLOATS: int = 16 # one copy of a mesh in many(): twelve for its place, row by row, and four for its own look
 
 static var _followers: Array[ShaderMaterial] = []
@@ -21,6 +22,8 @@ static var _stones: Dictionary[String, ShaderMaterial] = {}
 static func make(shader_file: String, values: Dictionary = {}) -> ShaderMaterial:
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = load("res://shaders/" + shader_file) as Shader
+	mat.render_priority = -1 # plants with soft edges come before dust, stars and trails, or they would cover them
+	mat.set_shader_parameter("paint_grid", load(FLORA + "paint_grid.png"))
 	for key: String in values:
 		mat.set_shader_parameter(key, values[key])
 	_followers.append(mat)
@@ -51,12 +54,14 @@ static func vines() -> ShaderMaterial:
 	return _vines
 
 
-## Stone of a model from the kit, in the same light as the painted ground: crags, boulders and the bridge. Null for all
-## other models.
+## Stone of a model from the kit, in the same light as the painted ground: crags, boulders, the bridge and the castles.
+## Null for all other models.
 static func stone_of(model: String, own_picture: Texture2D) -> ShaderMaterial:
 	var values: Dictionary = {}
 	if model.contains("stone_arch_bridge"):
 		values = {"stone_tex": own_picture, "from_all_sides": false, "tint": BRIDGE_TINT, "moss": 0.0}
+	elif model.contains("royal_castle_citadel"):
+		values = {"stone_tex": own_picture, "from_all_sides": false, "tint": CASTLE_TINT, "moss": 0.5, "course_m": 0.62, "far_air": 0.6}
 	elif model.contains("cliff_rock_buttress"):
 		values = {"stone_tex": load(CLIFF), "grey": 0.45}
 	elif model.contains("boulder"):

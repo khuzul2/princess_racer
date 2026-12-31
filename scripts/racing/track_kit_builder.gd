@@ -121,7 +121,7 @@ static func instantiate_glb_prop(
 		stand_in.rotation_degrees = rot_deg
 		stand_in.scale = scale_vec
 		if parent != null:
-			parent.add_child(stand_in)
+			parent.add_child(stand_in, true) # with a name that a check can read
 		return stand_in
 	var ps: PackedScene = load_cached_glb(glb_path)
 	if ps == null:

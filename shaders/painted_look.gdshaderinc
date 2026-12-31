@@ -12,20 +12,3 @@ vec3 light_for_picture(vec3 c) {
 	vec3 e = ((((63.38300 * t - 168.35453) * t + 183.17611) * t - 102.77782) * t + 36.82013) * t - 9.49948;
 	return max(B * exp2(clamp(e, vec3(-14.0), vec3(6.0))), vec3(0.0));
 }
-
-float paint_hash(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 34.23);
-	return fract(p.x * p.y);
-}
-
-float paint_noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(paint_hash(i), paint_hash(i + vec2(1.0, 0.0)), f.x),
-		mix(paint_hash(i + vec2(0.0, 1.0)), paint_hash(i + vec2(1.0, 1.0)), f.x),
-		f.y
-	);
-}

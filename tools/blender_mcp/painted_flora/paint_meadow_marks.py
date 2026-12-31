@@ -6,6 +6,7 @@ It writes to assets/tracks/flora/:
   meadow_marks.png  2 x 8 cells, the upper half rows of grass, the lower half lines of flowers:
                     R tone 0 dark .. 1 light, G petal, B 1 for the second colour of a line, A shape
   meadow_brush.png  the brush of the meadow, can be tiled: R broad sweeps, G thin wisps
+  paint_grid.png    64 x 64 random values for paint_noise() in shaders/painted_noise.gdshaderinc
 """
 
 from pathlib import Path
@@ -204,6 +205,18 @@ def paint_brush(size=1024, blades=34000):
     )
 
 
+def paint_grid():
+    """Random values for the soft patches. They come from the shader formula that painted the approved meadow, so its
+    light and dark patches stay where they are."""
+    f = np.float32
+    cell = ((np.arange(64) + 32) % 64 - 32).astype(f)
+    x, y = np.meshgrid(cell * f(127.1), cell * f(311.7))
+    x, y = x - np.floor(x), y - np.floor(y)
+    d = x * (x + f(34.23)) + y * (y + f(34.23))
+    value = (x + d) * (y + d)
+    return value - np.floor(value)
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     cards = [grass_card(k) for k in range(8)] + [
@@ -217,7 +230,9 @@ def main():
     )
     brush = Image.fromarray((paint_brush() * 255 + 0.5).astype(np.uint8), "RGB")
     brush.save(OUT_DIR / "meadow_brush.png")
-    print("painted", *(p.name for p in sorted(OUT_DIR.glob("meadow_*.png"))))
+    grid = Image.fromarray((paint_grid() * 255 + 0.5).astype(np.uint8), "L")
+    grid.save(OUT_DIR / "paint_grid.png")
+    print("painted meadow_marks.png, meadow_brush.png and paint_grid.png")
 
 
 if __name__ == "__main__":

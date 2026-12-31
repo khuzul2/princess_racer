@@ -3,6 +3,7 @@
 // Every colour is the colour on the finished picture (linear).
 
 #include "res://shaders/painted_look.gdshaderinc"
+#include "res://shaders/painted_noise.gdshaderinc"
 
 uniform sampler2D painted_stone : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // eight courses of slabs
 uniform sampler2D painted_meadow : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // brush strokes of a meadow
@@ -184,10 +185,10 @@ float sun_dots(vec2 p) {
 	float sum = 0.0;
 	for (int layer = 0; layer < 2; layer++) {
 		vec2 q = p / (layer == 0 ? 0.95 : 0.52) + float(layer) * vec2(3.3, 7.1);
-		vec2 i = floor(q);
+		ivec2 cell = ivec2(floor(q));
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
-				vec2 c = i + vec2(float(x), float(y));
+				vec2 c = vec2(cell + ivec2(x, y));
 				if (paint_hash(c + 0.5) > (layer == 0 ? 0.50 : 0.42)) {
 					continue;
 				}

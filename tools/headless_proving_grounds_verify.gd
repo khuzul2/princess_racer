@@ -875,6 +875,8 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 		_assert(not h_rock.is_empty(), "Gate C1.d Outer cliff boulder outcrops are 100%% solid against flying mounts")
 	if space_c1 != null:
 		await _audit_solid_crowns(pg, space_c1)
+		var in_the_way: PackedStringArray = _in_the_way(pg, space_c1)
+		_assert(in_the_way.is_empty(), "Gate C1.i Nothing but arches, ramps and practice targets stands on the road (%s)" % ", ".join(in_the_way))
 	print("[V12 Gates] Completed W1, A1, L1, H1, F2, C1 automated checks!")
 
 
@@ -938,6 +940,36 @@ func _count_blocked(land: PaintedLandscape, space: PhysicsDirectSpaceState3D, cr
 			var ground: Vector3 = Vector3(p.x, land.height_at(p.x, p.y), p.y)
 			blocked += int(_is_solid(space, ground + Vector3.UP * 2.8, body) and not _is_solid(space, ground + Vector3.UP, body))
 	return blocked
+
+
+## What a rider would bump into in any lane of the road, apart from the things that belong there. In the courtyard, where
+## the road runs between stalls and benches, only trees count.
+func _in_the_way(pg: RoyalProvingGrounds, space: PhysicsDirectSpaceState3D) -> PackedStringArray:
+	const TREES: Array[String] = ["TreeSpot", "SakuraSpot", "ForestJolt", "HillJolt"]
+	const BELONGS: Array[String] = ["SplineRoad", "Terrain", "stone_arch_bridge", "JumpRamp", "triumphal_arch", "Dummy"]
+	var track: TrackSplineRibbon3D = pg.spline_track
+	var rider: CapsuleShape3D = CapsuleShape3D.new()
+	rider.radius = 0.56
+	rider.height = 1.92
+	var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	query.shape = rider
+	var found: PackedStringArray = []
+	for step: int in range((track._sampled_points.size() - 1) * 2):
+		var i: int = step >> 1
+		for lane: int in range(-3, 4):
+			var here: Vector3 = track._sampled_points[i] + track._sampled_rights[i] * lane * 1.2
+			if step & 1:
+				here = here.lerp(track._sampled_points[i + 1] + track._sampled_rights[i + 1] * lane * 1.2, 0.5)
+			query.transform.origin = track.to_global(here) + Vector3.UP * 1.45
+			for hit: Dictionary in space.intersect_shape(query):
+				var path: String = String(pg.get_path_to(hit["collider"] as Node))
+				var is_named: Callable = func(part: String) -> bool: return path.contains(part)
+				if not TREES.any(is_named) and (Vector2(here.x, here.z).length() < 30.0 or BELONGS.any(is_named)):
+					continue
+				var name: String = "%s at sample %d" % [path.get_slice("/", path.get_slice_count("/") - 2), i]
+				if not found.has(name):
+					found.append(name)
+	return found
 
 
 func _is_solid(space: PhysicsDirectSpaceState3D, place: Vector3, body: Node) -> bool:

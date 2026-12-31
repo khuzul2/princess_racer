@@ -12,6 +12,7 @@ const BUSH_CELL_M: float = 3.0
 const PROP_CELL_M: float = 8.0
 const SOLID_WITHIN_M: float = 258.0 # nobody flies farther out, see WorldBoundaryWindGuard3D
 const CROWN_CLEAR_M: float = 3.0 # above the highest ground below a crown: riders pass below every crown
+const TREE_OFF_ROAD_M: float = 9.6 # the least distance of a forest tree to the middle of the road
 const REACH: Array[float] = [0.65, 0.82, 1.0, 1.3] # how far plants keep their full models, by GraphicsManager.ClothLodTier
 const DAY_AIR: Vector3 = Vector3(0.319, 0.571, 0.888) # air in front of the mountains by day, a linear colour of the picture
 
@@ -172,7 +173,9 @@ func plant_forest(oaks: Array[Transform3D], sakuras: Array[Transform3D], shrubs:
 		if on_hills or far_out:
 			var at: Vector3 = place.origin - Vector3(0.0, 0.1, 0.0)
 			var size: float = place.basis.y.length() * _rng.randf_range(1.0, 1.7)
-			(_hills if on_hills else _valley).add("bush_round", at, size, _rng.randf())
+			var petal: float = _rng.randf()
+			if road_at(at.x, at.z) >= 8.2:
+				(_hills if on_hills else _valley).add("bush_round", at, size, petal)
 		else:
 			_plant_shrub(place.origin, 5.4 * place.basis.x.length())
 
@@ -277,6 +280,8 @@ func _plant_forest_tree(was: Transform3D, is_sakura: bool, on_hills: bool) -> vo
 		size *= 0.92
 	var foot: Vector3 = p - Vector3(0.0, 0.12, 0.0)
 	var squash: float = _rng.randf_range(0.92, 1.12)
+	if on_hills and road_at(p.x, p.z) < TREE_OFF_ROAD_M: # the valley was measured before
+		return # after the last random number, so that all other trees stay as they are
 	(_hills if on_hills else _valley).add(kind, foot, size, 0.5, squash)
 	_note_crown(_hill_crowns if on_hills else _valley_crowns, kind, foot, size)
 	if not on_hills:
@@ -340,6 +345,7 @@ func _plant_beds(loader: RoyalLoadingScreen) -> void:
 		if loader != null and loader.should_yield():
 			await loader.yield_frame()
 		for gx: int in range(-HALF, HALF):
+			_rng.seed = hash(Vector2i(gx, gz)) # what changes at one place leaves all other beds as they are
 			var x: float = (float(gx) + _rng.randf()) * STEP_M
 			var z: float = (float(gz) + _rng.randf()) * STEP_M
 			var field: float = 0.5 + 0.30 * sin(x * 0.115 + z * 0.075 + 0.7) * cos(x * 0.072 - z * 0.122 - 1.2) + 0.20 * sin(x * 0.21 - z * 0.17 + 2.1)
@@ -441,6 +447,8 @@ func _find_props() -> void:
 		var middle: Vector3 = box.get_center()
 		if box.size.y < 0.4 or absf(middle.x) > 150.0 or absf(middle.z) > 150.0:
 			continue
+		if _in_the_wind(part):
+			continue
 		if maxf(box.size.x, box.size.z) > 20.0: # road, kerbs and viaducts, whose boxes hold much open ground
 			continue
 		if box.position.y > height_at(middle.x, middle.z) + 3.0: # rings and drones in the sky
@@ -452,6 +460,16 @@ func _find_props() -> void:
 				if not _props.has(cell):
 					_props[cell] = []
 				_props[cell].append(entry)
+
+
+## Rings and wind columns already sway and turn while the track is built; as props they would move the beds at every start.
+func _in_the_wind(part: Node) -> bool:
+	var above: Node = part.get_parent()
+	while above != grounds._kit_container:
+		if above is WindBellRing3D or above is ThermalUpdraftColumn3D:
+			return true
+		above = above.get_parent()
+	return false
 
 
 ## reach_m: also true when the prop is that near

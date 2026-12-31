@@ -14,6 +14,9 @@ uniform float dab = 8.0; // radius of the largest dabs, in pixels of a picture t
 
 const float HARDNESS = 8000.0;
 const float DETAIL = 0.20; // share of the fine detail that stays in the largest dabs
+const float MIDDLE = 0.35; // how much the pixel itself, the outer ring and the wedge next to it count in a wedge
+const float OUTER = 0.80;
+const float BESIDE = 0.12;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -67,68 +70,37 @@ void fragment() {
 	along = dot(along, along) > 1e-14 ? normalize(along) : vec2(1.0, 0.0);
 	float narrow = 1.0 + 0.8 * root / max(t.x + t.z, 1e-6);
 
-	// eight wedges around the pixel; the calmest one gives the colour
-	int n = radius <= 2.0 ? 2 : 3;
-	vec2 step_a = along * px * radius * narrow / float(n);
-	vec2 step_b = vec2(-along.y, along.x) * px * radius / narrow / float(n);
-	float lod = max(log2(radius / float(n)) - 0.8, 0.0);
-	float zeta = 2.0 / float(n + 1);
-	const float SIN = 0.548; // sin(0.58)
-	float eta = (zeta + 0.836) / (SIN * SIN);
-	vec4 sum[8];
-	float square[8];
-	for (int k = 0; k < 8; k++) {
-		sum[k] = vec4(0.0);
-		square[k] = 0.0;
-	}
-	for (int y = -n; y <= n; y++) {
-		for (int x = -n; x <= n; x++) {
-			vec2 v = vec2(float(x), float(y)) / float(n);
-			float vv = dot(v, v);
-			if (vv > 1.05) {
-				continue;
-			}
-			vec2 at = SCREEN_UV + step_a * float(x) + step_b * float(y);
-			vec4 s = textureLod(screen_tex, at, lod);
-			if (s.a < 0.95 || textureLod(depth_tex, at, 0.0).r > in_front) {
-				continue; // only solid things have alpha 1
-			}
-			vec3 c = to_paint(s.rgb);
-			float w[8];
-			w[0] = max(0.0, v.y + zeta - eta * v.x * v.x);
-			w[2] = max(0.0, -v.x + zeta - eta * v.y * v.y);
-			w[4] = max(0.0, -v.y + zeta - eta * v.x * v.x);
-			w[6] = max(0.0, v.x + zeta - eta * v.y * v.y);
-			vec2 r = 0.70710678 * vec2(v.x - v.y, v.x + v.y);
-			w[1] = max(0.0, r.y + zeta - eta * r.x * r.x);
-			w[3] = max(0.0, -r.x + zeta - eta * r.y * r.y);
-			w[5] = max(0.0, -r.y + zeta - eta * r.x * r.x);
-			w[7] = max(0.0, r.x + zeta - eta * r.y * r.y);
-			float all = 1e-6;
-			for (int k = 0; k < 8; k++) {
-				w[k] *= w[k];
-				all += w[k];
-			}
-			float near = exp(-0.8 * vv) / all;
-			float bright = dot(c, c);
-			for (int k = 0; k < 8; k++) {
-				float wk = w[k] * near;
-				sum[k] += vec4(c * wk, wk);
-				square[k] += bright * wk;
-			}
-		}
-	}
-	vec4 mixed = vec4(0.0);
-	for (int k = 0; k < 8; k++) {
-		if (sum[k].w > 1e-6) {
-			vec3 mean = sum[k].rgb / sum[k].w;
-			float restless = HARDNESS * max(square[k] / sum[k].w - dot(mean, mean), 0.0);
-			restless *= restless;
-			float w = 1.0 / (1.0 + restless * restless);
-			mixed += vec4(mean * w, w);
-		}
+	// Sixteen places on two rings around the pixel. Eight wedges share them; the calmest wedge gives the colour.
+	vec2 step_a = along * px * radius * narrow;
+	vec2 step_b = vec2(-along.y, along.x) * px * radius / narrow;
+	float lod = max(log2(radius) - 1.7, 0.0);
+	vec4 paint_at[16];
+	float bright_at[16];
+	for (int i = 0; i < 16; i++) {
+		float turn = float(i) * PI / 8.0; // even places on the inner ring, odd ones between them on the outer ring
+		float r = (i & 1) == 0 ? 0.48 : 0.92;
+		vec2 at = SCREEN_UV + step_a * (cos(turn) * r) + step_b * (sin(turn) * r);
+		vec4 s = textureLod(screen_tex, at, lod);
+		float solid = s.a < 0.95 || textureLod(depth_tex, at, 0.0).r > in_front ? 0.0 : 1.0; // only solid things have alpha 1
+		vec3 c = to_paint(s.rgb);
+		paint_at[i] = vec4(c, 1.0) * solid;
+		bright_at[i] = dot(c, c) * solid;
 	}
 	vec3 own = to_paint(here.rgb);
+	vec4 near = textureLod(screen_tex, SCREEN_UV, lod);
+	vec3 middle = near.a < 0.95 ? own : to_paint(near.rgb);
+	vec4 mixed = vec4(0.0);
+	for (int k = 0; k < 16; k += 2) {
+		vec4 sum = vec4(middle, 1.0) * MIDDLE + paint_at[k] + (paint_at[(k + 1) & 15] + paint_at[(k + 15) & 15]) * OUTER
+			+ (paint_at[(k + 2) & 15] + paint_at[(k + 14) & 15]) * BESIDE;
+		float square = dot(middle, middle) * MIDDLE + bright_at[k] + (bright_at[(k + 1) & 15] + bright_at[(k + 15) & 15]) * OUTER
+			+ (bright_at[(k + 2) & 15] + bright_at[(k + 14) & 15]) * BESIDE;
+		vec3 mean = sum.rgb / sum.w;
+		float restless = HARDNESS * max(square / sum.w - dot(mean, mean), 0.0);
+		restless *= restless;
+		float w = 1.0 / (1.0 + restless * restless);
+		mixed += vec4(mean * w, w);
+	}
 	vec3 paint = mixed.w > 1e-24 ? mixed.rgb / mixed.w : own;
 	ALBEDO = from_paint(mix(paint, own, mix(0.45, DETAIL, amount)));
 	ALPHA = clamp((radius - 0.75) / 0.75, 0.0, 1.0);
