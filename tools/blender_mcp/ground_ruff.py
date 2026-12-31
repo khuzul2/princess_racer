@@ -33,6 +33,7 @@ def _kirin_bow(a, t):
 # light, shade, line  strength of the painted light, the soft shade and the lines     long  steps of 12 that a line runs up from a notch
 # reach     width of the shade beside such a line in pixels of the sheet      hairs  strength of the short dark lines as a share
 # strokes   more lines on the tufts, from their lower end up    ochre  how far lines take the colour of the root    soft  shade below the upper sheet
+# rim       shade along the lower edge      notch  thickness of the lines that run up from the notches
 RUFFS = {
     "mount_pony": dict(
         upper=dict(ends=((0, 405.5), (16, 392.5), (21, 398.5), (36, 382.5), (40.5, 390), (52.5, 372), (56, 379.5), (64, 361), (73, 368.5)), top=((0, 370), (35, 364), (63, 351)), span=(342.0, 412.0)),
@@ -40,12 +41,13 @@ RUFFS = {
         rings=((0.0, -1.4, -1.4), (0.50, 4.4, 2.9), (1.0, 2.8, 1.7)), over=2.6, wide=76.0, degree=0.56, bellies=3, belly=1.0, bow=_pony_bow, flat=lambda a: 1.0, chest=(384, 404, 424), seed=29, tufts=(),
         light=0.40, shade=0.36, line=0.86, hairs=1.0, long=(8, 10), reach=5.0),
     "mount_kirin": dict(
-        upper=dict(ends=((0, 427), (10, 419), (16, 420.5), (27, 410.5), (33, 412), (43, 399), (51, 402.5), (62, 389), (70, 395), (79, 381), (87, 388)), top=((0, 384), (40, 379), (66, 370), (87, 373)), span=(362.0, 434.0),
-                   strokes=(((5, 418), (8, 411), (7, 402)), ((11, 413), (15, 405), (13, 396)), ((13, 418), (22, 411), (29, 402), (30, 393)), ((45, 401), (50, 394), (51, 384)), ((21, 403), (23, 396), (21, 389)))),
-        lower=dict(ends=((0, 446.5), (12, 435.5), (21, 439), (34, 425.5), (41, 430.5), (54, 413.5), (62, 419), (74, 402), (81, 408), (87, 396), (90, 400)), top=((0, 404), (40, 390), (68, 374), (87, 372)), span=(370.0, 452.0),
-                   strokes=(((5, 440), (7, 432), (6, 425)), ((16, 435), (21, 427), (23, 419)), ((29, 433), (35, 424), (37, 415)), ((50, 422), (54, 413), (55, 404))), rings=((0.0, -1.6, -1.6), (0.52, 9.4, 8.2), (1.0, 5.0, 3.6))),
-        rings=((0.0, -1.6, -1.6), (0.52, 8.4, 7.4), (1.0, 7.6, 5.2)), over=3.2, wide=100.0, degree=0.68, bellies=5, belly=1.8, bow=_kirin_bow, flat=lambda a: 1.25 - 0.72 * float(smoothstep(18.0, 85.0, a)), chest=(392, 415, 440), seed=31,
-        tufts=((74, 387, 70, 366.5, 9.5, 6.0, 5.0), (24, 390, 27, 409.0, 8.0, 9.0, 13.0)), light=0.46, shade=0.06, line=0.60, hairs=0.55, long=(6, 9), reach=3.0, ochre=0.9, soft=0.45),
+        upper=dict(ends=((0, 427.5), (12, 414), (16, 418.5), (26, 405.5), (30, 410.5), (39.5, 398.5), (43.5, 403.5), (53, 391.5), (57, 397), (66.5, 386), (70.5, 391.5), (79, 381), (85, 387)), top=((0, 384), (40, 379), (66, 370), (87, 373)), span=(362.0, 434.0),
+                   strokes=(((3, 420), (6, 411), (5, 401)), ((14, 409), (17, 400), (14, 391)), ((29, 402), (32, 393), (30, 385)), ((21, 404), (23, 396), (20, 387)), ((44, 396), (47, 388), (46, 380)),
+                            ((1, 412), (3, 404), (2, 397)), ((9, 406), (11, 399), (9, 392)), ((36, 397), (38, 390), (36, 383)))),
+        lower=dict(ends=((0, 446.5), (17.5, 432.5), (22, 437.5), (32, 425), (36, 430.5), (46, 417), (50, 422.5), (59.5, 408.5), (63.5, 414), (73, 400.5), (77, 406), (84.5, 394.5), (89, 400)), top=((0, 404), (40, 390), (68, 374), (87, 372)), span=(370.0, 452.0),
+                   strokes=(((4, 440), (8, 431), (7, 423)), ((11, 435), (14, 428), (12, 421)), ((22, 431), (26, 423), (26, 416)), ((36, 424), (40, 416), (41, 408)), ((50, 416), (54, 408), (55, 400))), rings=((0.0, -1.6, -1.6), (0.52, 9.4, 8.2), (1.0, 5.6, 3.0))),
+        rings=((0.0, -1.6, -1.6), (0.52, 8.4, 7.4), (1.0, 8.2, 4.6)), over=3.2, wide=100.0, degree=0.68, bellies=4, belly=2.0, bow=_kirin_bow, flat=lambda a: 1.25 - 0.72 * float(smoothstep(18.0, 85.0, a)), chest=(392, 415, 440), seed=31,
+        tufts=((74, 387, 70, 366.5, 9.5, 6.0, 5.0), (8, 387, 13, 411.0, 7.0, 15.0, 18.0)), light=0.46, shade=0.06, line=0.54, hairs=0.55, long=(7, 10), reach=3.0, ochre=0.55, soft=0.45, rim=0.12, notch=0.62),
 }
 
 
@@ -184,7 +186,7 @@ def paint(path, mount_id, *, size=1024):
         ways = [_way(e, top, np.linspace(1.0, 0.0, 12), d["bow"]) for e in ends]
         for sgn in (-1, 1):
             for i in range(1, len(ends), 2):  # from each notch up between the tufts
-                stroke(ways[i][: rng.integers(*d["long"])] * (sgn, 1), 0.85, line, side=sgn, reach=d["reach"])
+                stroke(ways[i][: rng.integers(*d["long"])] * (sgn, 1), d.get("notch", 0.85), line, side=sgn, reach=d["reach"])
             for points in sheet.get("strokes", ()):
                 stroke(np.array(points, float) * (sgn, 1), 0.55, 0.85 * line)
             for i in range(0, len(ends) - 2, 2):  # hairs: dark ones that open the end of a tuft, light ones on its bulge
@@ -199,7 +201,7 @@ def paint(path, mount_id, *, size=1024):
         x, y, _ = zip(*_edge(d, ends))
         inside = np.interp(np.abs(a), x, y) - s  # rows above the edge
         dark = np.maximum(dark, 0.50 * line * (1.0 - smoothstep(0.0, 0.9, inside)))
-        warm = np.maximum(warm, 0.50 * (1.0 - smoothstep(0.0, 8.0, inside)))
+        warm = np.maximum(warm, d.get("rim", 0.50) * (1.0 - smoothstep(0.0, 8.0, inside)))
         if half:  # in the shade of the sheet above it
             x, y, _ = zip(*_edge(d, d["upper"]["ends"]))
             below = s - np.interp(np.abs(a), x, y)

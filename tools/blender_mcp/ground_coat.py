@@ -724,6 +724,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     ground = np.where(leg, 667.0 - sy, 400.0)
 
     muzzle, belly, trim = np.zeros_like(sx), np.zeros_like(sx), np.zeros_like(sx)
+    lower = leg * smooth(488.0, 556.0, sy)  # the coat gets darker toward knee and hock
     snout = (sy - 334.0) + 0.18 * (318.0 - sx)
     cut = {"mount_pony": 0.6656, "mount_horse": 0.6304, "mount_unicorn": 0.7008, "mount_kirin": 0.6832}[mount_id]  # 1 - 0.88 x default stocking height
     edge = {"mount_pony": 80.0, "mount_horse": 76.0, "mount_unicorn": 104.0, "mount_kirin": 75.0}[mount_id]
@@ -734,7 +735,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
 
     if mount_id == "mount_horse":
         muzzle = 0.92 * smooth(-4.0, 12.0, snout) * is_head
-        dark = smooth(538.0, 574.0, sy) * leg
+        dark = np.maximum(smooth(538.0, 574.0, sy) * leg, 0.42 * lower)
         trim = np.maximum(dark, 0.62 * ink * skin)
         trim = np.maximum(trim, 0.86 * hollow)
         trim = np.maximum(trim, 0.7 * (region == "ear") * smooth(240.0, 226.0, sy))
@@ -761,7 +762,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         muzzle = 0.95 * smooth(-20.0, 16.0, snout) * is_head
         muzzle = np.maximum(muzzle, 0.85 * hollow)
         below = smooth(478.0, 500.0, sy) * is_trunk * (1.0 - side * smooth(592.0, 606.0, sx))  # under the belly, not on the thigh
-        belly = 0.85 * np.maximum(below, np.maximum(shade, 0.8 * within))
+        belly = np.maximum(0.85 * np.maximum(below, np.maximum(shade, 0.8 * within)), 0.34 * lower)
         trim = np.maximum(0.34 * ink * skin, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
     else:
         cream = Canvas(*SIDE)
@@ -786,7 +787,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         socks = np.maximum(socks, core.at(np.abs(w), sy) * ahead_face)
         muzzle = 0.95 * smooth(-7.0, 9.0, snout) * is_head
         faces, lines = (c.at(sx, sy) * side * (is_trunk | leg) for c in scales())
-        belly, shade = np.maximum(belly, 0.42 * faces), np.maximum(shade, lines)
+        belly, shade = np.maximum(belly, 0.42 * faces), np.maximum(shade, np.maximum(lines, 0.40 * lower))
         belly = np.maximum(belly, hollow)
         under = belly * is_trunk * smooth(476.0, 492.0, sy) * smooth(440.0, 470.0, sx)  # the belly lies in the shade of the trunk
         trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum.reduce([0.62 * hollow, 0.40 * under, 0.6 * rooted[0]]))
@@ -808,6 +809,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     clear = 0.10 + (0.14 * side if mount_id == "mount_unicorn" else 0.0)  # small hollows on the outside would be brown spots on white
     ao = np.minimum(np.clip(clear + 1.02 * ao, 0.12, 1.0), 1.0 - 0.85 * within)
     ao = np.minimum(ao, 1.0 - 0.6 * rooted[1])
+    if mount_id == "mount_kirin":
+        ao = np.minimum(ao, 1.0 - 0.44 * lower * (1.0 - smooth(-2.0, 6.0, -above)))
     ao = np.minimum(ao, 1.0 - leg * smooth(588.0, 604.0, sy) * np.maximum(0.80 * ink, 0.95 * shade))  # on the pale stockings the drawing alone would be too faint
     ao = np.where(np.isin(region, ("mouth", "pit")), 0.2, np.where(region == "ear_in", np.minimum(ao, 0.62), ao))
 

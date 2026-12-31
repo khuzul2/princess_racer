@@ -1349,7 +1349,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mid_col_s: String = String(_mount_data.id) if _mount_data != null else ""
 	var is_pony_collar: bool = (mid_col_s == "mount_pony")
 	var is_kirin_collar: bool = (mid_col_s == "mount_kirin")
-	var collar_root_col: Color = mane_root if is_pony_collar else (fur_collar_color * Color(0.88, 0.776, 0.651) if is_kirin_collar else (Color(
+	var collar_root_col: Color = mane_root if is_pony_collar else (fur_collar_color * Color(0.88, 0.80, 0.695) if is_kirin_collar else (Color(
 		fur_collar_color.r * 0.91,
 		fur_collar_color.g * 0.80,
 		fur_collar_color.b * 0.65,
