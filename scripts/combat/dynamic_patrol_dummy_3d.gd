@@ -51,6 +51,8 @@ func receive_weapon_strike(
 
 
 func _physics_process(delta: float) -> void:
+	if knockout != null and knockout.holds_walk():
+		return
 	if _stagger_pause_sec > 0.0:
 		_stagger_pause_sec = maxf(0.0, _stagger_pause_sec - delta)
 		_velocity_ws = _velocity_ws.lerp(Vector3.ZERO, minf(1.0, delta * 10.0))

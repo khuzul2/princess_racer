@@ -36,7 +36,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "verify_shaders",
         "headless_settings_shader_verify",
     ),
-    "combat": ("headless_hit_feedback_verify",),
+    "combat": ("headless_hit_feedback_verify", "headless_charged_moves_verify"),
     "fast": (
         "verify_shaders",
         "headless_settings_shader_verify",
@@ -65,6 +65,7 @@ CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0}
 CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
     "headless_m2_verify": ("--fixed-fps", "60"),
     "headless_hit_feedback_verify": ("--fixed-fps", "60"),
+    "headless_charged_moves_verify": ("--fixed-fps", "60"),
     "headless_quiver_verify": ("--fixed-fps", "60"),
 }
 
