@@ -917,9 +917,10 @@ func is_gaussian_clouds_enabled() -> bool:
 
 func set_distant_forest_mode(mode: int, sync_gm: bool = true) -> void:
 	_distant_forest_mode = clampi(mode, 0, 2)
-	_apply_painted_look()
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if painted_landscape != null:
+		painted_landscape.apply_settings(_distant_forest_mode, int(gm.get("current_preset")) if gm != null else 2)
 	if sync_gm:
-		var gm: Node = get_node_or_null("/root/GraphicsManager")
 		if gm != null and gm.has_method("set_distant_forest_mode") and int(gm.get("distant_forest_mode")) != _distant_forest_mode:
 			gm.call("set_distant_forest_mode", _distant_forest_mode)
 	if hud != null:
@@ -928,7 +929,7 @@ func set_distant_forest_mode(mode: int, sync_gm: bool = true) -> void:
 			var labels: PackedStringArray = PackedStringArray([
 				"Distant Forests [F7]: Full Detail Far Out",
 				"Distant Forests [F7]: Valley Only",
-				"Distant Forests [F7]: Valley and Outer Hills",
+				"Distant Forests [F7]: Valley and Hills",
 			])
 			hud.show_toast(labels[_distant_forest_mode], 2.6)
 
@@ -1033,6 +1034,9 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		loader.set_stage_fraction(0.76)
 		await loader.yield_frame()
 	st.generate_tangents()
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null:
+		_distant_forest_mode = clampi(int(gm.get("distant_forest_mode")), 0, 2)
 	painted_landscape = PaintedLandscape.new(self)
 	add_child(painted_landscape)
 	painted_landscape.take_ground(verts_grid)

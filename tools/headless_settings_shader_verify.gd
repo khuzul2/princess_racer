@@ -45,8 +45,9 @@ func _run_tests() -> void:
 	_assert_cond(is_equal_approx(float(gm.get("dof_blur_strength")), 1.0), "Default dof_blur_strength is 1.0", failures)
 	_assert_cond(is_equal_approx(float(gm.get("dof_focus_distance_m")), 24.0), "Default dof_focus_distance_m is 24.0 m", failures)
 	_assert_cond(is_equal_approx(float(gm.get("dof_transition_span_m")), 165.0), "Default dof_transition_span_m is 165.0 m", failures)
+	_assert_cond(is_equal_approx(float(gm.get("paint_strokes_strength")), 1.0), "Default paint_strokes_strength is 1.0", failures)
 	_assert_cond(bool(gm.get("volumetric_clouds_enabled")) == true, "Default volumetric_clouds_enabled is true", failures)
-	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.LUSH_RIDGES_2X, "Default distant_forest_mode is LUSH_RIDGES_2X (Mode Q)", failures)
+	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.VALLEY_AND_HILLS, "Default distant_forest_mode is VALLEY_AND_HILLS", failures)
 	_assert_cond(int(gm.get("stage_backdrop_mode")) == GfxMgr.StageBackdropMode.DEPTH_PARALLAX_B1, "Default stage_backdrop_mode is DEPTH_PARALLAX_B1 (Option B1)", failures)
 
 	# 2. Verify Preset -> Custom transition & Cloth LOD distances
@@ -91,9 +92,10 @@ func _run_tests() -> void:
 	gm.call("set_dof_blur_strength", 0.88, false)
 	gm.call("set_dof_focus_distance_m", 32.0, false)
 	gm.call("set_dof_transition_span_m", 195.0, false)
+	gm.call("set_paint_strokes_strength", 0.64, false)
 	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.CUSTOM, "Tweaking optical slider flips OpticalProfile to CUSTOM", failures)
 	gm.call("set_volumetric_clouds_enabled", false, false)
-	gm.call("set_distant_forest_mode", GfxMgr.DistantForestMode.IMPOSTORS_1X, false)
+	gm.call("set_distant_forest_mode", GfxMgr.DistantForestMode.VALLEY_ONLY, false)
 	gm.call("set_stage_backdrop_mode", GfxMgr.StageBackdropMode.HYBRID_3D_B2, false)
 	var save_err: Error = gm.call("save_settings", TEST_GFX_CFG) as Error
 	_assert_cond(save_err == OK, "save_settings(TEST_GFX_CFG) returned OK", failures)
@@ -119,8 +121,9 @@ func _run_tests() -> void:
 	_assert_cond(absf(float(gm.get("dof_blur_strength")) - 0.88) < 0.005, "Restored dof_blur_strength == 0.88", failures)
 	_assert_cond(absf(float(gm.get("dof_focus_distance_m")) - 32.0) < 0.05, "Restored dof_focus_distance_m == 32.0", failures)
 	_assert_cond(absf(float(gm.get("dof_transition_span_m")) - 195.0) < 0.05, "Restored dof_transition_span_m == 195.0", failures)
+	_assert_cond(absf(float(gm.get("paint_strokes_strength")) - 0.64) < 0.005, "Restored paint_strokes_strength == 0.64", failures)
 	_assert_cond(bool(gm.get("volumetric_clouds_enabled")) == false, "Restored volumetric_clouds_enabled == false", failures)
-	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.IMPOSTORS_1X, "Restored distant_forest_mode == IMPOSTORS_1X", failures)
+	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.VALLEY_ONLY, "Restored distant_forest_mode == VALLEY_ONLY", failures)
 	_assert_cond(int(gm.get("stage_backdrop_mode")) == GfxMgr.StageBackdropMode.HYBRID_3D_B2, "Restored stage_backdrop_mode == HYBRID_3D_B2", failures)
 
 	# 5. Verify SaveManager Gameplay & Controls round-trip

@@ -11,6 +11,7 @@ const ROAD_CELL_M: float = 2.0
 const BUSH_CELL_M: float = 3.0
 const PROP_CELL_M: float = 8.0
 const SOLID_WITHIN_M: float = 258.0 # nobody flies farther out, see WorldBoundaryWindGuard3D
+const REACH: Array[float] = [0.65, 0.82, 1.0, 1.3, 1.0] # how far plants keep their full models, by quality preset
 
 const OLD_OAK_TALL_M: float = 7.758
 const OLD_SAKURA_TALL_M: float = 10.519
@@ -18,6 +19,18 @@ const OLD_HEDGE: AABB = AABB(Vector3(-0.886, 0.0, -1.148), Vector3(1.773, 1.361,
 const TREE_TALL_M: Dictionary[String, float] = {
 	"tree_linden": 9.05, "tree_sakura": 9.37, "tree_sakura_young": 8.74, "tree_birch": 10.27,
 	"tree_poplar": 13.95, "tree_willow": 8.60, "tree_fir": 11.94, "tree_apple": 5.53,
+}
+## How the light moods colour paint in the sun and in the shade; the mood Meadowbrook shows it as it was painted.
+const MOOD_TINTS: Dictionary[String, Array] = {
+	"meadowbrook_pavilion": [Vector3(1.0, 1.0, 1.0), Vector3(1.0, 1.0, 1.0)],
+	"celestial_eyrie": [Vector3(0.97, 1.00, 1.06), Vector3(0.92, 0.98, 1.12)],
+	"royal_rose_garden": [Vector3(1.06, 0.97, 0.94), Vector3(1.08, 0.92, 1.04)],
+	"sakura_komorebi": [Vector3(1.04, 0.96, 1.01), Vector3(1.02, 0.90, 1.12)],
+	"royal_atelier": [Vector3(1.05, 0.94, 0.90), Vector3(0.98, 0.84, 0.94)],
+	"golden_forest": [Vector3(1.12, 0.99, 0.70), Vector3(0.98, 0.86, 0.80)],
+	"sunset_terrace": [Vector3(1.18, 0.80, 0.56), Vector3(0.74, 0.55, 0.84)],
+	"twilight_cinema": [Vector3(0.98, 0.68, 0.64), Vector3(0.48, 0.44, 0.82)],
+	"moonlit_pond": [Vector3(0.42, 0.58, 0.92), Vector3(0.21, 0.29, 0.58)],
 }
 const OAK_BECOMES: PackedStringArray = [
 	"tree_linden", "tree_apple", "tree_birch", "tree_linden", "tree_poplar", "tree_linden", "tree_apple", "tree_birch",
@@ -521,21 +534,24 @@ func _ring_mesh(radius: float, foot_y: float, top_y: float) -> ArrayMesh:
 
 ## The painted look for a light mood. By day the paint keeps its own colours; the later the hour, the more the colours
 ## of the mood take over. Call it after the settings for haze and glow, which write the same values.
-func apply_mood(_mood: String, env: Environment, sky: ShaderMaterial, clouds: StylizedGaussianCloudField3D, sun_dir: Vector3) -> void:
+func apply_mood(mood: String, env: Environment, sky: ShaderMaterial, clouds: StylizedGaussianCloudField3D, sun_dir: Vector3) -> void:
 	var by_day: float = 1.0 - float(sky.get_shader_parameter("mood_grade_strength"))
 	env.glow_hdr_threshold = lerpf(env.glow_hdr_threshold, 6.0, by_day)
 	env.fog_sky_affect = lerpf(env.fog_sky_affect, 0.0, by_day)
-	env.fog_density = lerpf(env.fog_density, 0.32, by_day)
+	env.fog_density *= lerpf(1.0, 0.76, by_day)
 	env.fog_light_color = env.fog_light_color.lerp(Color(0.70, 0.86, 1.0), by_day)
 	if clouds != null and clouds._cloud_mat != null:
 		clouds._cloud_mat.set_shader_parameter("painted", by_day)
 	PaintedLook.share(&"sun_dir_ws", sun_dir)
+	var tints: Array = MOOD_TINTS.get(mood, MOOD_TINTS["meadowbrook_pavilion"])
+	PaintedLook.share(&"mood_sun", tints[0])
+	PaintedLook.share(&"mood_shade", tints[1])
 
 
-## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. preset: 0 low to 3 ultra
+## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. preset: 0 low to 3 ultra, 4 own settings
 func apply_settings(mode: int, preset: int) -> void:
 	_hills.visible = mode != 1
-	var reach: float = [0.65, 0.82, 1.0, 1.3][clampi(preset, 0, 3)]
+	var reach: float = REACH[clampi(preset, 0, 4)]
 	var trees_m: float = 170.0 if mode == 0 else 58.0
 	_valley.set_reach(reach, trees_m)
 	_hills.set_reach(reach, trees_m)

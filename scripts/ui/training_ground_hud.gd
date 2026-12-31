@@ -298,9 +298,9 @@ func set_distant_forest_mode_state(mode: int) -> void:
 	if _ab_forest_btn == null:
 		return
 	var names: PackedStringArray = PackedStringArray([
-		"Forest LOD [F7]: Full .glb (Before)",
-		"Forest LOD [F7]: 1× Impostors (Mode P)",
-		"Forest LOD [F7]: 2× Lush Ridges (Mode Q)",
+		"Distant Forest [F7]: Full Detail Far Out",
+		"Distant Forest [F7]: Valley Only",
+		"Distant Forest [F7]: Valley and Hills",
 	])
 	_ab_forest_btn.text = names[_ab_forest_mode]
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(_ab_forest_btn, _ab_forest_mode > 0, _font_sans, 11)
@@ -1402,7 +1402,7 @@ func _build_feel_lab_drawer() -> void:
 	vb.add_child(_ab_clouds_btn)
 
 	_ab_forest_btn = Button.new()
-	_ab_forest_btn.text = "Forest LOD [F7]: 1× Impostors"
+	_ab_forest_btn.text = "Distant Forest [F7]: Valley and Hills"
 	_ab_forest_btn.custom_minimum_size = Vector2(0, 28)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(_ab_forest_btn, true, _font_sans, 11)
 	_ab_forest_btn.pressed.connect(func() -> void:

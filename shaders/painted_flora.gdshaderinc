@@ -21,7 +21,7 @@ uniform float vary : hint_range(0.0, 1.0) = 0.0; // how much one plant differs f
 uniform float show_from = -100.0;
 uniform float show_to = 100000.0;
 uniform float change_m = 7.0; // width of the change; both versions share it pixel by pixel
-uniform float cast_to = 100000.0; // farther away the plant casts no shadow
+uniform float cast_to = 100000.0; // up to this distance the plant casts a shadow, also where its full model is shown
 uniform bool shrink_away = false; // small plants sink into the ground at the end of their distance
 
 global uniform vec4 g_world_wind_vec;
@@ -49,7 +49,7 @@ void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	bool to_shadow = PROJECTION_MATRIX[3][3] > 0.5;
 	float cam_dist = distance(foot, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
-	v_change = clamp((cam_dist - vec2(show_to, show_from)) / change_m + 0.5, 0.0, 1.0);
+	v_change = to_shadow ? vec2(0.0, 1.0) : clamp((cam_dist - vec2(show_to, show_from)) / change_m + 0.5, 0.0, 1.0);
 	v_leaf = COLOR.rgb;
 	v_plant = INSTANCE_CUSTOM.rgb;
 	v_kind = UV2.x;

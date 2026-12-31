@@ -55,6 +55,8 @@ var _dof_focus_slider: HSlider = null
 var _dof_focus_val_lbl: Label = null
 var _dof_trans_slider: HSlider = null
 var _dof_trans_val_lbl: Label = null
+var _paint_strokes_slider: HSlider = null
+var _paint_strokes_val_lbl: Label = null
 
 # World & Stage Rendering Controls (Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
 var _clouds_btns: Array[Button] = []
@@ -520,6 +522,10 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 	_dof_trans_slider = dt_sl["slider"] as HSlider
 	_dof_trans_val_lbl = dt_sl["value_label"] as Label
 
+	var ps_sl: Dictionary = _make_labeled_slider(col, "Distant Paint Strokes", 0.0, 200.0, 2.0, _on_paint_strokes_changed)
+	_paint_strokes_slider = ps_sl["slider"] as HSlider
+	_paint_strokes_val_lbl = ps_sl["value_label"] as Label
+
 	col.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
 	# World & Stage Rendering (Sky Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
@@ -549,7 +555,7 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 	for_grid.add_theme_constant_override("h_separation", 5)
 	col.add_child(for_grid)
 	_forest_btns.clear()
-	var for_names: PackedStringArray = PackedStringArray(["Full 3D", "1× Impostors", "2× Lush Ridges"])
+	var for_names: PackedStringArray = PackedStringArray(["Full Detail", "Valley Only", "Valley + Hills"])
 	for fi_m: int in range(for_names.size()):
 		var cap_fm: int = fi_m
 		var fb: Button = Button.new()
@@ -1155,6 +1161,11 @@ func sync_from_managers() -> void:
 			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if db_pct > 0.5 else 0.42)
 		if _dof_trans_val_lbl != null:
 			_dof_trans_val_lbl.text = "%d m" % int(dt_m)
+		var ps_pct: float = roundf(float(gm.get("paint_strokes_strength")) * 100.0)
+		if _paint_strokes_slider != null:
+			_paint_strokes_slider.set_value_no_signal(ps_pct)
+		if _paint_strokes_val_lbl != null:
+			_paint_strokes_val_lbl.text = ("Off" if ps_pct <= 0.5 else "%d%%" % int(ps_pct))
 
 		var clouds_on: bool = bool(gm.get("volumetric_clouds_enabled"))
 		for ci_s: int in range(_clouds_btns.size()):
@@ -1536,6 +1547,14 @@ func _on_dof_trans_changed(val_m: float) -> void:
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_method("set_dof_transition_span_m"):
 		gm.call("set_dof_transition_span_m", clampf(val_m, 80.0, 320.0))
+
+
+func _on_paint_strokes_changed(val_pct: float) -> void:
+	if _suppress_sync:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null and gm.has_method("set_paint_strokes_strength"):
+		gm.call("set_paint_strokes_strength", clampf(val_pct / 100.0, 0.0, 2.0))
 
 
 func _on_select_volumetric_clouds(enabled: bool) -> void:

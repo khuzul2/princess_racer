@@ -7,17 +7,18 @@ extends Node3D
 
 ## Layers in which a sort of plants is drawn: ending of the model's name, first and last distance in metres (0 = no
 ## end), width of a field in metres, distance up to which the plants cast shadows, share of the plants in this layer.
+## The light model also casts the shadows of the full one, for a sixth of the triangles.
 const LAYERS: Dictionary = {
-	"tree": [["", 0.0, 58.0, 40.0, 66.0, 1.0], ["_far", 58.0, 0.0, 130.0, 150.0, 1.0]],
-	"bush": [["", 0.0, 45.0, 40.0, 45.0, 1.0], ["_far", 45.0, 300.0, 100.0, 0.0, 1.0]],
-	"flowers": [["", 0.0, 28.0, 30.0, 26.0, 1.0], ["_far", 28.0, 125.0, 60.0, 0.0, 1.0]],
+	"tree": [["", 0.0, 58.0, 40.0, 0.0, 1.0], ["_far", 58.0, 0.0, 65.0, 150.0, 1.0]],
+	"bush": [["", 0.0, 45.0, 40.0, 0.0, 1.0], ["_far", 45.0, 300.0, 60.0, 45.0, 1.0]],
+	"flowers": [["", 0.0, 28.0, 30.0, 0.0, 1.0], ["_far", 28.0, 125.0, 40.0, 26.0, 1.0]],
 	"small": [["", 0.0, 46.0, 30.0, 22.0, 0.66], ["", 0.0, 74.0, 30.0, 22.0, 0.34]],
 }
 const CHANGE_M: float = 7.0
 
 ## Rows of the palette for leaves, leaves towards the top, petals and bark; petal_rows: how many petal rows follow each
 ## other; tone_shift: darker or lighter. wide: half the width in metres. crown: height of its middle and radius in
-## metres, for collisions.
+## metres, for collisions. casts: false for flowers so small that their shadows are not worth their many triangles.
 const KINDS: Dictionary = {
 	"tree_linden": {"sort": "tree", "leaf_row": 1, "leaf_row_b": 0, "wide": 4.1, "crown": [5.6, 2.9]},
 	"tree_sakura": {"sort": "tree", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 6, "wide": 4.7, "crown": [6.3, 2.9]},
@@ -32,8 +33,8 @@ const KINDS: Dictionary = {
 	"rose_bush": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 8, "petal_rows": 4, "tone_shift": -0.09, "wide": 0.80},
 	"rose_wide": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 8, "petal_rows": 4, "tone_shift": -0.09, "wide": 1.12},
 	"hydrangea": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 12, "petal_rows": 2, "tone_shift": -0.08, "wide": 0.92},
-	"daisy": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 15, "wide": 0.16},
-	"cosmos": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 9, "petal_rows": 3, "wide": 0.16},
+	"daisy": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 15, "wide": 0.16, "casts": false},
+	"cosmos": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 9, "petal_rows": 3, "wide": 0.16, "casts": false},
 	"lupine": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 12, "petal_rows": 2, "wide": 0.16},
 	"fern": {"sort": "small", "leaf_row": 1, "leaf_row_b": 0, "tone_shift": -0.03, "wide": 0.16},
 	"grass_tuft": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "wide": 0.16},
@@ -44,6 +45,7 @@ class Layer:
 	var from_m: float = 0.0
 	var to_m: float = 0.0
 	var field_m: float = 40.0
+	var cast_m: float = 0.0
 	var fields: Dictionary[Vector2i, PackedFloat32Array] = {}
 	var material: ShaderMaterial = null
 	var nodes: Array[MultiMeshInstance3D] = []
@@ -97,12 +99,12 @@ func build(loader: RoyalLoadingScreen = null) -> void:
 			var layer: Layer = layers[i] as Layer
 			var how: Array = LAYERS[String(spec["sort"])][i]
 			var mesh: Mesh = PaintedLook.mesh_of(PaintedLook.FLORA + kind + String(how[0]) + ".glb")
-			layer.material = _material_of(spec, layer, float(how[4]))
+			layer.material = _material_of(spec, layer)
 			for field: Vector2i in layer.fields:
 				var node: MultiMeshInstance3D = PaintedLook.many(mesh, layer.fields[field], layer.material)
 				node.name = "%s_%d_%d_%d" % [kind, i, field.x, field.y]
 				node.extra_cull_margin = 2.0 # leaves turn to the camera and reach out of the box
-				if float(how[4]) > 0.0:
+				if layer.cast_m > 0.0:
 					node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				add_child(node)
 				layer.nodes.append(node)
@@ -126,7 +128,7 @@ func set_reach(reach: float, trees_m: float = 58.0) -> void:
 				layer.material.set_shader_parameter("show_to", to_m)
 			for node: MultiMeshInstance3D in layer.nodes:
 				var radius: float = node.get_aabb().size.length() * 0.5
-				node.visibility_range_begin = maxf(0.0, from_m - CHANGE_M * 0.5 - radius)
+				node.visibility_range_begin = maxf(0.0, from_m - CHANGE_M * 0.5 - radius) if layer.cast_m <= 0.0 else 0.0
 				node.visibility_range_end = (to_m + CHANGE_M * 0.5 + radius) if to_m > 0.0 else 0.0
 
 
@@ -138,12 +140,13 @@ func _layers_of(kind: String) -> Array:
 			layer.from_m = float(how[1])
 			layer.to_m = float(how[2])
 			layer.field_m = float(how[3])
+			layer.cast_m = float(how[4]) if bool(KINDS[kind].get("casts", true)) else 0.0
 			made.append(layer)
 		_layers[kind] = made
 	return _layers[kind]
 
 
-func _material_of(spec: Dictionary, layer: Layer, cast_to: float) -> ShaderMaterial:
+func _material_of(spec: Dictionary, layer: Layer) -> ShaderMaterial:
 	var is_tree: bool = String(spec["sort"]) == "tree"
 	var is_far: bool = layer.from_m > 0.0
 	var mat: ShaderMaterial = PaintedLook.make("painted_flora_far.gdshader" if is_far else "painted_flora.gdshader", {
@@ -154,7 +157,7 @@ func _material_of(spec: Dictionary, layer: Layer, cast_to: float) -> ShaderMater
 		"shadow_take": 0.35 if is_tree else 0.92,
 		"shrink_away": String(spec["sort"]) == "small",
 		"change_m": CHANGE_M,
-		"cast_to": cast_to,
+		"cast_to": layer.cast_m,
 	})
 	for key: String in ["leaf_row", "leaf_row_b", "petal_row", "petal_rows", "bark_row", "tone_shift"]:
 		if spec.has(key):
