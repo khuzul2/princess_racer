@@ -76,7 +76,9 @@ class LookPoint:
 var _controller: PrincessCombatController = null
 var _camera_rig: RacerChaseCamera3D = null
 var _ground: Callable = Callable()
+## By the instance id of the target, and all in a row
 var _knockouts: Dictionary = {}
+var _all_knockouts: Array[TargetKnockout3D] = []
 var _slow: SlowMotion = null
 var _sprites: CombatSprites3D = null
 var _sounds: CombatSounds3D = null
@@ -87,16 +89,16 @@ var _cut_in: FinisherCutIn = null
 var _waiting: Finisher = null
 ## Holds the time. Breaks loose when time runs on.
 var _holding: Finisher = null
-## The last one that was let loose. Its light may still be under way.
-var _running: Finisher = null
 var _since_cut_in_sec: float = 100.0
 var _warm_up_left: int = 0
 var _light_hits: int = 0
 var _light_damage: float = 0.0
+var _light_from_ws: Vector3 = Vector3.ZERO
 var _light_message_sec: float = 0.0
 var _look_point: LookPoint = null
 var _look_from_her: Vector3 = Vector3.FORWARD
 var _looks_after: TargetKnockout3D = null
+var _is_over: bool = false
 
 
 func _init() -> void:
@@ -109,7 +111,6 @@ func setup(controller: PrincessCombatController, camera_rig: RacerChaseCamera3D,
 	_ground = ground
 	_slow = SlowMotion.new()
 	_slow.name = "SlowMotion"
-	_slow.time_runs_on.connect(_on_time_runs_on)
 	add_child(_slow)
 	_sprites = CombatSprites3D.new()
 	_sprites.name = "CombatSprites"
@@ -119,13 +120,12 @@ func setup(controller: PrincessCombatController, camera_rig: RacerChaseCamera3D,
 	add_child(_sounds)
 	_vfx = FinisherVfx3D.new()
 	_vfx.name = "FinisherVfx"
-	_vfx.setup(_sprites, _slow, ground)
+	_vfx.setup(_sprites, ground)
 	_vfx.star_landed.connect(_on_star_landed)
 	_vfx.star_arrow_arrived.connect(_on_star_arrow_arrived)
 	add_child(_vfx)
 	_cut_in = FinisherCutIn.new()
 	_cut_in.name = "FinisherCutIn"
-	_cut_in.setup(_slow)
 	add_child(_cut_in)
 	if camera_rig != null:
 		_cut_in.keep_out_of_close_up([camera_rig._crease_quad, camera_rig._ambient_particles] as Array[Node])
@@ -143,17 +143,26 @@ func _exit_tree() -> void:
 	stop()
 
 
-## Ends slow motion and picture effects at once, for the way back to the menu.
+## Ends everything at once, for the way back to the menu. The scene lives on behind the loading screen without physics,
+## so nothing may fly, sound or begin there any more.
 func stop() -> void:
+	_is_over = true
 	_waiting = null
 	_holding = null
-	_running = null
 	_light_hits = 0
 	_light_damage = 0.0
 	if _slow != null:
 		_slow.stop()
 	if _cut_in != null:
 		_cut_in.stop()
+	if _sounds != null:
+		_sounds.fall_silent()
+	if _vfx != null:
+		_vfx.set_process(false)
+	if _sprites != null:
+		_sprites.set_process(false)
+	for k: TargetKnockout3D in _all_knockouts:
+		k.set_process(false)
 
 
 func get_knockout(target: Node3D) -> TargetKnockout3D:
@@ -193,6 +202,7 @@ func _equip_targets(targets: Array[TrainingDummyTarget3D]) -> void:
 		k.is_place_free = _is_place_free
 		t.knockout = k
 		_knockouts[t.get_instance_id()] = k
+		_all_knockouts.append(k)
 
 
 ## A dummy doesn't come back together around her.
@@ -208,7 +218,7 @@ func _is_place_free(at: Vector3) -> bool:
 ## Draws every effect for some frames behind the loading curtain, so that the first full charge doesn't stutter.
 func warm_up() -> void:
 	_warm_up_left = WARM_UP_FRAMES
-	for k: TargetKnockout3D in _knockouts.values():
+	for k: TargetKnockout3D in _all_knockouts:
 		k.prepare()
 	_cut_in.warm_up(_controller.get_active_princess(), WARM_UP_FRAMES)
 
@@ -219,7 +229,7 @@ func _step_warm_up() -> void:
 	_sprites.clear_all()
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var is_last: bool = _warm_up_left <= 0 or cam == null
-	for k: TargetKnockout3D in _knockouts.values():
+	for k: TargetKnockout3D in _all_knockouts:
 		k.show_for_warm_up(cam, not is_last)
 	if is_last:
 		return
@@ -242,6 +252,8 @@ func _step_warm_up() -> void:
 # What the controller tells
 # =============================================================================
 func _on_melee_blow_finished(blow: MeleeBlow) -> void:
+	if _is_over:
+		return
 	var is_hit: bool = not blow.targets.is_empty()
 	var tier: int = blow.charge_tier
 	var her: Vector3 = _controller.get_carrier_world_position()
@@ -281,7 +293,7 @@ func _on_arrow_released(arrow: BluntPracticeArrow3D) -> void:
 
 func _on_arrow_struck_target(target: Node3D, hit_ws: Vector3, dir_ws: Vector3, arrow: BluntPracticeArrow3D, struck: Dictionary) -> void:
 	# A full draw goes through its target and meets it a second time on the way out.
-	if struck.has(target.get_instance_id()):
+	if _is_over or struck.has(target.get_instance_id()):
 		return
 	var is_first: bool = struck.is_empty()
 	struck[target.get_instance_id()] = true
@@ -354,18 +366,20 @@ func _strike(target: Node3D, push_ws: Vector3, tier: int, speed_mps: float) -> v
 # Full charge
 # =============================================================================
 func _process(delta: float) -> void:
-	if _controller == null:
+	if _controller == null or _is_over:
 		return
 	if _warm_up_left > 0:
 		_step_warm_up()
 		return
-	_since_cut_in_sec += _slow.to_real_sec(delta)
+	_since_cut_in_sec += SlowMotion.to_real_sec(delta)
 	if _light_hits > 0:
-		_light_message_sec -= _slow.to_real_sec(delta)
+		_light_message_sec -= SlowMotion.to_real_sec(delta)
 		if _light_message_sec <= 0.0:
-			_controller.combat_hit_scored.emit(_running.contact_ws, "WAVE OF LIGHT! %d DMG" % int(_light_damage), "1 more target" if _light_hits == 1 else "%d more targets" % _light_hits, true)
+			_controller.combat_hit_scored.emit(_light_from_ws, "WAVE OF LIGHT! %d DMG" % int(_light_damage), "1 more target" if _light_hits == 1 else "%d more targets" % _light_hits, true)
 			_light_hits = 0
 			_light_damage = 0.0
+	if _holding != null and not _slow.is_holding():
+		_let_time_run()
 	if _waiting != null and not _controller.is_hit_frozen():
 		var f: Finisher = _waiting
 		_waiting = null
@@ -384,7 +398,8 @@ func _look_after(delta: float) -> void:
 	var her: Vector3 = _controller.get_carrier_world_position()
 	if flies and k != _looks_after:
 		_looks_after = k
-		_look_from_her = k.get_start_center() - her
+		# It starts where the camera has looked so far, also if she locks him only now or strikes him a second time.
+		_look_from_her = (locked as DynamicPatrolDummy3D).get_target_lock_world_position() - her
 		_camera_rig.set_combat_lock_target(_look_point)
 	elif not flies and _looks_after != null:
 		_looks_after = null
@@ -402,23 +417,30 @@ func _look_after(delta: float) -> void:
 
 ## Time slows down. What the charge lets loose starts now, too, but it hardly moves until time runs on.
 func _begin(f: Finisher, freeze_sec: float) -> void:
-	_running = f
-	var is_near: bool = f.contact_ws.distance_to(_controller.get_carrier_world_position()) < FARTHEST_SLOW_MOTION_M
+	# Whoever has opened a menu in the meantime sees no slow motion behind it.
+	var is_near: bool = not _controller.input_blocked and f.contact_ws.distance_to(_controller.get_carrier_world_position()) < FARTHEST_SLOW_MOTION_M
 	var is_new: bool = _since_cut_in_sec >= CUT_IN_PAUSE_SEC
-	var hold_sec: float = SLOW_HOLD_SEC if is_new else SHORT_HOLD_SEC
 	_sounds.play(&"finisher_start", _get_ear(f.contact_ws), 0.0 if is_new else -5.0)
-	if is_new:
-		_since_cut_in_sec = 0.0
-	if is_near:
-		var p: PrincessCharacter = _controller.get_active_princess()
-		var sees_her_face: bool = is_new and p != null and not _is_first_person()
-		_cut_in.play(p, f.contact_ws, freeze_sec + hold_sec, sees_her_face, _may_shake(), f.weapon_id == &"wooden_bow")
-		_let_loose(f, hold_sec + freeze_sec)
-		_holding = f
-		_slow.start(freeze_sec, hold_sec, SLOW_BACK_SEC, SLOW_SCALE)
-	else:
+	if not is_near:
+		# Another one that holds the time right now goes on holding it.
 		_let_loose(f, 0.05)
 		_break_loose(f)
+		return
+	if _holding != null:
+		# An arrow that arrives while a blow still holds the time, or the other way round
+		_let_time_run()
+	var hold_sec: float = SLOW_HOLD_SEC if is_new else SHORT_HOLD_SEC
+	if is_new:
+		_since_cut_in_sec = 0.0
+	var p: PrincessCharacter = _controller.get_active_princess()
+	var sees_her_face: bool = is_new and p != null and not _is_first_person()
+	_cut_in.play(p, f.contact_ws, freeze_sec + hold_sec, sees_her_face, _may_shake(), f.weapon_id == &"wooden_bow")
+	if _cut_in.shows_her_face():
+		# The label of the charge would lie over her face.
+		_controller.charge_state_changed.emit(false, 0.0, 0, f.is_secondary, "")
+	_let_loose(f, hold_sec + freeze_sec)
+	_holding = f
+	_slow.start(freeze_sec, hold_sec, SLOW_BACK_SEC, SLOW_SCALE)
 
 
 ## Starts the effect that belongs to the move. `star_sec` is the time that a falling star has.
@@ -429,45 +451,46 @@ func _let_loose(f: Finisher, star_sec: float = 0.24) -> void:
 	if f.weapon_id == &"wooden_bow":
 		var others: Array[Node3D] = _find_other_targets(f)
 		var size: float = _get_far_size(f.contact_ws)
-		_vfx.burst_star_arrows(f.contact_ws, f.forward, STAR_ARROWS, others, f.weapon_id, size)
+		_vfx.burst_star_arrows(f.contact_ws, f.forward, STAR_ARROWS, others, f.weapon_id, size, f)
 		_vfx.add_shock_rings(f.contact_ws, f.arrow_dir, 3, 0.9, 1.9 * size, f.weapon_id)
 		var ring: FinisherVfx3D.Glow = _vfx.add_ring(Vector3(f.foot_ws.x, _ground_y(f.foot_ws), f.foot_ws.z), 5.2, 1.0, 0.50, f.weapon_id)
 		ring.is_on_ground = true
 	elif f.is_joust:
 		var mount: Node3D = _controller.active_racer_ref
-		_vfx.add_following_comet(mount, Vector3(0.0, 1.35, -3.6), 0.62, 1.55, 7.5, f.weapon_id)
+		# She may have got off since the blow.
+		if mount != null and is_instance_valid(mount):
+			_vfx.add_following_comet(mount, Vector3(0.0, 1.35, -3.6), 0.62, 1.55, 7.5, f.weapon_id)
 		# She rides through one ring after the other.
 		var gap_m: float = maxf(2.6, f.speed_mps * 0.15)
 		_vfx.add_shock_rings(her + Vector3(0.0, 1.35, 0.0) + f.forward * 3.4, f.forward, SHOCK_RINGS, gap_m, 2.9, f.weapon_id, gap_m / maxf(6.0, f.speed_mps))
 		var ring: FinisherVfx3D.Glow = _vfx.add_ring(Vector3(f.contact_ws.x, _ground_y(f.contact_ws), f.contact_ws.z), 5.5, 1.1, 0.42, f.weapon_id)
-		ring.knocks = is_grounded
+		if is_grounded:
+			ring.source = f
 	elif f.weapon_id == &"wooden_lance" and f.is_secondary and not f.is_mounted:
 		var ring: FinisherVfx3D.Glow = _vfx.add_ring(her, WHEEL_RADIUS_M, 1.4, 0.50, f.weapon_id)
-		ring.knocks = true
+		ring.source = f
 	elif f.weapon_id == &"wooden_lance":
 		var from: Vector3 = _controller.get_melee_feedback().get_weapon_tip_ws(f.contact_ws)
 		var comet: FinisherVfx3D.Glow = _vfx.add_comet(from + f.forward * 0.5, f.forward, _get_free_way(from, f.forward, MOUNTED_RUN_M if f.is_mounted else COMET_RUN_M), 0.95, 5.2, f.weapon_id, f.speed_mps)
-		comet.knocks = true
+		comet.source = f
 		_vfx.add_shock_rings(her + Vector3(0.0, 1.15, 0.0) + f.forward * 1.3, f.forward, SHOCK_RINGS, 1.7, 2.3, f.weapon_id)
 	elif f.is_secondary and not f.is_mounted:
 		var at: Vector3 = f.contact_ws if f.is_hit else her + f.forward * 2.2
 		at.y = _ground_y(at) + 0.2
-		_vfx.drop_star(at, f.forward, star_sec, 1.0, f.weapon_id)
+		_vfx.drop_star(at, f.forward, star_sec, 1.0, f.weapon_id, f)
 	else:
 		var from: Vector3 = her + f.forward * 0.6
 		if not is_grounded:
 			from.y += 0.6
 		var wave: FinisherVfx3D.Glow = _vfx.add_wave(from, f.forward, _get_free_way(from, f.forward, MOUNTED_RUN_M if f.is_mounted else WAVE_RUN_M), 1.25 if f.is_mounted else 1.0, f.weapon_id, is_grounded, f.speed_mps)
-		wave.knocks = true
-	_running = f
+		wave.source = f
 	_vfx.add_light(f.contact_ws + Vector3(0.0, 0.8, 0.0) - f.forward * 0.6, tint.lerp(Color.WHITE, 0.3), 1.5, 7.0, 0.42)
 
 
-func _on_time_runs_on() -> void:
+func _let_time_run() -> void:
 	var f: Finisher = _holding
 	_holding = null
-	if f != null and is_inside_tree():
-		_break_loose(f)
+	_break_loose(f)
 
 
 ## The hold is over: everything breaks loose at once.
@@ -483,7 +506,8 @@ func _break_loose(f: Finisher) -> void:
 ## She rushes through the place where her target stood.
 func _dash(f: Finisher) -> void:
 	var ex: OnFootExplorerController = _controller.explorer_ref
-	if ex == null or not is_instance_valid(ex) or not ex.is_on_floor():
+	# If she has mounted since the blow, the dash would wait until she gets off again.
+	if ex == null or not is_instance_valid(ex) or not ex.is_on_floor() or _controller.is_currently_mounted() or _controller.input_blocked:
 		return
 	var way: float = _get_free_way(ex.global_position + Vector3(0.0, 0.6, 0.0), f.forward, DASH_M + 0.6) - 0.6
 	if way > 0.8 and absf(_ground_y(ex.global_position + f.forward * way) - ex.global_position.y) < 0.8:
@@ -491,49 +515,53 @@ func _dash(f: Finisher) -> void:
 		_vfx.add_following_comet(ex, Vector3(0.0, 1.05, -1.5), way / DASH_MPS + 0.12, 1.05, 4.2, f.weapon_id)
 
 
-func _on_star_landed(at: Vector3) -> void:
-	if _running == null:
+func _on_star_landed(at: Vector3, source: RefCounted) -> void:
+	var f: Finisher = source as Finisher
+	if f == null:
 		return
-	var f: Finisher = _running
 	for g: FinisherVfx3D.Glow in _vfx.add_eruptions(at, f.forward, ERUPTIONS, 1.9, 4.2, f.weapon_id):
-		g.knocks = true
-	var ring: FinisherVfx3D.Glow = _vfx.add_ring(Vector3(at.x, _ground_y(at), at.z), 4.6, 0.6, 0.40, f.weapon_id)
-	ring.knocks = false
+		g.source = f
+	_vfx.add_ring(Vector3(at.x, _ground_y(at), at.z), 4.6, 0.6, 0.40, f.weapon_id)
 	_sprites.add_pop_stars(at + Vector3(0.0, 0.4, 0.0), 8, 0.34)
 	if not f.is_hit:
 		_sounds.play(&"finisher_boom", at, -7.0, 1.08)
 
 
-func _on_star_arrow_arrived(target: Node3D, at: Vector3, dir_ws: Vector3) -> void:
-	if _running != null:
-		_hit_by_light(target, at, dir_ws, _running.damage)
+func _on_star_arrow_arrived(target: Node3D, at: Vector3, dir_ws: Vector3, source: RefCounted) -> void:
+	var f: Finisher = source as Finisher
+	var k: TargetKnockout3D = get_knockout(target)
+	# The arrow that sent it may have gone on and struck this one, too.
+	if f != null and k != null and k.is_there() and not k.is_down():
+		_hit_by_light(f, target, at, dir_ws)
 
 
 # =============================================================================
 # Light and flying knights knock over others
 # =============================================================================
 func _sweep() -> void:
-	if _running == null:
-		return
-	for g: FinisherVfx3D.Glow in _vfx.get_sweeping_glows():
-		for k: TargetKnockout3D in _knockouts.values():
+	for g: FinisherVfx3D.Glow in _vfx.get_glows():
+		if g.source == null or not g.is_on:
+			continue
+		var f: Finisher = g.source as Finisher
+		for k: TargetKnockout3D in _all_knockouts:
 			var t: TrainingDummyTarget3D = k.get_target()
 			var id: int = t.get_instance_id()
-			if _running.struck.has(id) or k.is_down() or not _vfx.has_reached(g, t.global_position, TARGET_RADIUS_M):
+			if f.struck.has(id) or k.is_down() or not k.is_there() or not _vfx.has_reached(g, t.global_position, TARGET_RADIUS_M):
 				continue
-			_running.struck[id] = true
-			var push: Vector3 = g.dir if g.kind == FinisherVfx3D.Shape.WAVE else (t.global_position - _running.foot_ws)
-			_hit_by_light(t, t.global_position + Vector3(0.0, 1.0, 0.0), push, _running.damage)
+			f.struck[id] = true
+			var push: Vector3 = g.dir if g.kind == FinisherVfx3D.Shape.WAVE else (t.global_position - f.foot_ws)
+			_hit_by_light(f, t, t.global_position + Vector3(0.0, 1.0, 0.0), push)
 
 
-func _hit_by_light(target: Node3D, at: Vector3, push_ws: Vector3, full_damage: float) -> void:
-	var damage: float = roundf(full_damage * SWEEP_DAMAGE)
+func _hit_by_light(f: Finisher, target: Node3D, at: Vector3, push_ws: Vector3) -> void:
+	var damage: float = roundf(f.damage * SWEEP_DAMAGE)
 	var push: Vector3 = Vector3(push_ws.x, 0.0, push_ws.z).normalized()
 	if target is TrainingDummyTarget3D:
 		(target as TrainingDummyTarget3D).receive_weapon_strike(at, push, damage, 8.0, "Wave of Light", true)
 	_strike(target, push, 1, 0.0)
 	_play_hit(at, 1, true, target is DynamicPatrolDummy3D)
-	_vfx.add_light(at, FinisherVfx3D.get_tint(_running.weapon_id), 1.6, 5.0, 0.25)
+	_vfx.add_light(at, FinisherVfx3D.get_tint(f.weapon_id), 1.6, 5.0, 0.25)
+	_light_from_ws = f.contact_ws
 	if _light_hits == 0:
 		_light_message_sec = LIGHT_MESSAGE_SEC
 	_light_hits += 1
@@ -541,10 +569,10 @@ func _hit_by_light(target: Node3D, at: Vector3, push_ws: Vector3, full_damage: f
 
 
 func _bowl() -> void:
-	for k: TargetKnockout3D in _knockouts.values():
+	for k: TargetKnockout3D in _all_knockouts:
 		if k.get_state() != TargetKnockout3D.State.FLYING or k.get_flight_velocity().length() < BOWLING_MPS:
 			continue
-		for other: TargetKnockout3D in _knockouts.values():
+		for other: TargetKnockout3D in _all_knockouts:
 			if other == k or not other.is_ready():
 				continue
 			var way: Vector3 = other.get_target().global_position + Vector3(0.0, 1.0, 0.0) - k.get_body_center()
@@ -558,7 +586,7 @@ func _bowl() -> void:
 # =============================================================================
 func _find_other_targets(f: Finisher) -> Array[Node3D]:
 	var near: Array[Node3D] = []
-	for k: TargetKnockout3D in _knockouts.values():
+	for k: TargetKnockout3D in _all_knockouts:
 		var t: TrainingDummyTarget3D = k.get_target()
 		if f.struck.has(t.get_instance_id()) or not k.is_ready():
 			continue

@@ -66,6 +66,9 @@ func _run() -> void:
 		_gate_arrows,
 		_gate_light_arrow_after,
 		_gate_joust_once,
+		_gate_change_of_seat,
+		_gate_two_at_once,
+		_gate_light_and_pieces,
 		_gate_leaving,
 	])
 	_assert(not gates.is_empty(), "There is a gate with the name %s" % ", ".join(only))
@@ -189,7 +192,10 @@ func _wait_targets_ready() -> void:
 		away.y = RoyalProvingGrounds.sample_terrain_height(away.x, away.z) + 0.05
 		_ex.velocity = Vector3.ZERO
 		_ex.global_position = away
-	for _f: int in range(600):
+		# A dash that still runs would carry her to the place of the dummy, which waits until she has left it.
+		_ex._lunge_timer = 0.0
+	# A knight who has flown over the whole yard needs more than ten seconds to come back.
+	for _f: int in range(1200):
 		var all_ready: bool = true
 		for k: TargetKnockout3D in _cm._knockouts.values():
 			if not k.is_ready():
@@ -198,6 +204,11 @@ func _wait_targets_ready() -> void:
 		if all_ready and not _cm.get_slow_motion().is_on() and not _cm.get_cut_in().is_on() and not _cc.is_hit_frozen():
 			return
 		await _frames(1)
+	var late: PackedStringArray = PackedStringArray()
+	for k: TargetKnockout3D in _cm._knockouts.values():
+		if not k.is_ready():
+			late.append("%s %s, %.1f m from her" % [k.get_target().name, TargetKnockout3D.State.find_key(k.get_state()), k.get_target().global_position.distance_to(_ex.global_position)])
+	_assert(false, "All targets stand again and time runs within 20 s (%s; slow motion %s, close-up %s)" % [", ".join(late), str(_cm.get_slow_motion().is_on()), str(_cm.get_cut_in().is_on())])
 
 
 func _wait_cut_in_cooldown() -> void:
@@ -415,7 +426,7 @@ func _gate_knight() -> void:
 	var push_dir: Vector3 = Vector3(1.0, 0.0, 0.0)
 	var heights: Dictionary = {}
 	var ways: Dictionary = {}
-	var weak_kept_vel: bool = true
+	var weak_kept_vel: bool = false
 	var weak_dv_xz: float = 0.0
 
 	for tier: int in [1, 2]:
@@ -449,14 +460,12 @@ func _gate_knight() -> void:
 				var vel_before: Vector3 = k.get_flight_velocity()
 				k.strike(-push_dir, 0, 0.0)
 				k.strike(-push_dir, 1, 0.0)
-				if k._has_next:
-					weak_kept_vel = false
+				var took_it: bool = k._has_next
 				await _frames(1)
 				total_frames += 1
 				var vel_after: Vector3 = k.get_flight_velocity()
 				weak_dv_xz = Vector2(vel_after.x - vel_before.x, vel_after.z - vel_before.z).length()
-				if weak_dv_xz > 0.05 or absf((vel_after.y - vel_before.y) + TargetKnockout3D.GRAVITY_MPS2 * FRAME_SEC) > 0.25:
-					weak_kept_vel = false
+				weak_kept_vel = not took_it and weak_dv_xz <= 0.05 and absf((vel_after.y - vel_before.y) + TargetKnockout3D.GRAVITY_MPS2 * FRAME_SEC) <= 0.25
 				continue
 
 			await _frames(1)
@@ -598,6 +607,25 @@ func _gate_slow_motion() -> void:
 	Engine.time_scale = 1.0
 	_assert(ext_stopped and is_equal_approx(kept_ext, 0.7), "External time_scale 0.7 stays and stops SlowMotion (on=%s, scale=%.3f)" % [str(not ext_stopped), kept_ext])
 
+	# 8. The same at the end of a frame, when all nodes have had their turn. Nothing of the slow motion is in the next frame,
+	# and a new slow motion comes back to the speed that it finds.
+	await _frames(1)
+	sm.start(0.0, 0.4, 0.16, 0.15)
+	await _frames(5)
+	await create_timer(0.0, true, false, true).timeout
+	Engine.time_scale = 0.7
+	await _frames(1)
+	var sec_ext: float = SlowMotion.to_real_sec(0.01)
+	sm.start(0.0, 0.1, 0.05, 0.15)
+	var f4: int = 0
+	while sm.is_on() and f4 < 60:
+		await _frames(1)
+		f4 += 1
+	var back_to_ext: float = Engine.time_scale
+	Engine.time_scale = 1.0
+	_assert(is_equal_approx(sec_ext, 0.01), "A frame under somebody else's speed counts with its own length (%.4f s)" % sec_ext)
+	_assert(f4 > 3 and is_equal_approx(back_to_ext, 0.7), "A new slow motion comes back to somebody else's speed (%.2f after %d frames)" % [back_to_ext, f4])
+
 	sm.queue_free()
 	await _frames(2)
 	print("  slow_motion: normal=%d f, paused=%d f, restored_0.5=%.2f, external=%.2f" % [f, fp, restored_half, kept_ext])
@@ -617,10 +645,12 @@ func _gate_full_charge_in_game() -> void:
 		return
 
 	var min_scale: float = 1.0
+	var slow_frames: int = 0
 	var saw_cut_in: bool = false
 	var saw_face: bool = false
 	for _i: int in range(60):
 		await _frames(1)
+		slow_frames += int(Engine.time_scale < 0.9)
 		if not _cc.is_hit_frozen():
 			min_scale = minf(min_scale, Engine.time_scale)
 		if _cm.get_cut_in().is_on():
@@ -651,18 +681,24 @@ func _gate_full_charge_in_game() -> void:
 	var since_at_hit: float = _cm._since_cut_in_sec
 	var second_face: bool = false
 	var max_open: float = 0.0
-	for _i: int in range(30):
+	var max_lines: float = 0.0
+	var second_slow_frames: int = 0
+	for _i: int in range(40):
 		await _frames(1)
+		second_slow_frames += int(Engine.time_scale < 0.9)
 		var ci2: FinisherCutIn = _cm.get_cut_in()
 		if ci2.is_on():
 			if ci2._with_face:
 				second_face = true
 			max_open = maxf(max_open, float(ci2._mat.get_shader_parameter("open")))
+			max_lines = maxf(max_lines, float(ci2._mat.get_shader_parameter("focus")))
 	print("  full_charge_in_game (2nd): since=%.2f s (< %.2f s), hits=%d, recover=%d f, face=%s, max_open=%.2f" % [
 		since_at_hit, ChargedMoves3D.CUT_IN_PAUSE_SEC, _hits.size(), recover_f, str(second_face), max_open,
 	])
 	_assert(not _hits.is_empty() and since_at_hit < ChargedMoves3D.CUT_IN_PAUSE_SEC, "Second full charge lands within %.1f s (%.2f s, hits=%d)" % [ChargedMoves3D.CUT_IN_PAUSE_SEC, since_at_hit, _hits.size()])
 	_assert(not second_face and is_zero_approx(max_open), "Second full charge within pause shows no close-up (face=%s, open=%.2f)" % [str(second_face), max_open])
+	print("  full_charge: slow frames %d, at the second one %d" % [slow_frames, second_slow_frames])
+	_assert(max_lines > 0.5 and second_slow_frames >= 14 and second_slow_frames <= slow_frames - 8, "Second full charge still slows the time, but for a shorter while (%d frames instead of %d, lines=%.2f)" % [second_slow_frames, slow_frames, max_lines])
 
 
 func _gate_miss() -> void:
@@ -715,13 +751,49 @@ func _gate_face() -> void:
 	cut_in.play(p, _dummy.global_position, 0.50, true, true)
 	await _frames(6)
 	var mid_on: bool = cut_in.is_on()
+	var changed: bool = not (before2["morphs"] as Dictionary).is_empty() and not (before2["mats"] as Dictionary).is_empty() and not _face_matches(before2, _snapshot_face(p))
 	cut_in.stop()
 	var after_stop: Dictionary = _snapshot_face(p)
 	var stop_ok: bool = _face_matches(before2, after_stop)
 	print("  face: played=%s, full_restored=%s (%d frames), mid_stop_restored=%s" % [str(played_with_face), str(full_ok), guard, str(stop_ok)])
-	_assert(played_with_face, "Cut-in took her face")
+	_assert(played_with_face and changed, "Cut-in took her face and gave her a determined look (changed=%s)" % str(changed))
 	_assert(full_ok, "Face morphs and brow shader params match before and after cut-in")
 	_assert(mid_on and stop_ok, "Face morphs and brow shader params match after FinisherCutIn.stop() in the middle")
+
+	# With the bow her raised arm would cover her eyes, and every flash would turn her face white.
+	var meshes: Array[MeshInstance3D] = []
+	var layers: Array[int] = []
+	for mi: MeshInstance3D in p.appearance.get_mesh_instances():
+		if mi != null and is_instance_valid(mi) and mi.mesh != null:
+			meshes.append(mi)
+			layers.append(mi.layers)
+	var lamps: Array[Node] = _cm.get_vfx().find_children("*", "OmniLight3D", true, false) + _cc.get_melee_feedback().find_children("*", "OmniLight3D", true, false)
+	var game_camera: Camera3D = _pg.get_viewport().get_camera_3d()
+	for only_eyes: bool in [false, true]:
+		cut_in.play(p, _dummy.global_position, 0.50, true, true, only_eyes)
+		await _frames(3)
+		var faces: int = 0
+		var others: int = 0
+		var others_in_close_up: int = 0
+		var missing_in_game: int = 0
+		for mi: MeshInstance3D in meshes:
+			var is_in_close_up: bool = (mi.layers & cut_in._camera.cull_mask) != 0
+			if mi.layers & game_camera.cull_mask == 0:
+				missing_in_game += 1
+			if mi.name == &"Princess_Face":
+				faces += 1 if is_in_close_up else 0
+			else:
+				others += 1
+				others_in_close_up += 1 if is_in_close_up else 0
+		var flashes: int = lamps.filter(func(l: Node) -> bool: return ((l as OmniLight3D).layers & cut_in._camera.cull_mask) != 0).size()
+		cut_in.stop()
+		var is_given_back: bool = true
+		for i: int in range(meshes.size()):
+			is_given_back = is_given_back and meshes[i].layers == layers[i]
+		print("  face only_eyes=%s: faces=%d, others=%d (in close-up %d), lamps=%d (in close-up %d), missing=%d" % [str(only_eyes), faces, others, others_in_close_up, lamps.size(), flashes, missing_in_game])
+		_assert(faces == 1 and others >= 2 and others_in_close_up == (0 if only_eyes else others), "Close-up shows her face, her body only without the bow (only_eyes=%s)" % str(only_eyes))
+		_assert(lamps.size() >= 2 and flashes == 0, "No flash lights her face in the close-up (%d of %d)" % [flashes, lamps.size()])
+		_assert(missing_in_game == 0 and is_given_back, "She stays complete in the game picture and gets her layers back")
 
 
 func _gate_shake_off() -> void:
@@ -763,6 +835,9 @@ func _gate_sounds() -> void:
 		if not ResourceLoader.exists(path) or not sounds.has_sound(sound_name):
 			missing.append(String(sound_name))
 	_assert(CombatSounds3D.LEVEL_DB.size() == 9 and missing.is_empty(), "All %d sounds in LEVEL_DB exist and load (missing: %s)" % [CombatSounds3D.LEVEL_DB.size(), ", ".join(missing)])
+	var bus: int = AudioServer.get_bus_index(CombatSounds3D.BUS)
+	var is_limited: bool = bus > 0 and AudioServer.get_bus_effect_count(bus) == 1 and AudioServer.get_bus_effect(bus, 0) is AudioEffectHardLimiter
+	_assert(is_limited and sounds._players.all(func(p: AudioStreamPlayer3D) -> bool: return p.bus == CombatSounds3D.BUS), "All combat sounds go through one limiter")
 
 	_cc.equip_weapon(&"wooden_sword")
 	var cases: Array = [
@@ -819,10 +894,13 @@ func _gate_arrows() -> void:
 	var struck_count: int = int(_arrow_struck_counts.get(struck_key, 0))
 	var dup_ignored: bool = false
 	if arrow != null and flew:
-		var vel_before: Vector3 = k.get_flight_velocity()
-		var slow_before: bool = _cm.get_slow_motion().is_on()
+		# So late that a second hit would sound again and start the slow motion anew.
+		await _frames(5)
+		var sounds: CombatSounds3D = _cm.get_sounds()
+		var slow_age: float = _cm.get_slow_motion()._age_sec
+		var hit_sec: float = float(sounds._last_played_sec.get(&"hit_heavy", -1.0))
 		arrow.arrow_struck_target.emit(_knight, _knight.global_position + Vector3(0.0, 1.0, 0.0), -Vector3.FORWARD)
-		dup_ignored = not k._has_next and k.get_flight_velocity().is_equal_approx(vel_before) and _cm.get_slow_motion().is_on() == slow_before
+		dup_ignored = slow_age > 0.0 and hit_sec > 0.0 and not k._has_next and is_equal_approx(_cm.get_slow_motion()._age_sec, slow_age) and is_equal_approx(float(sounds._last_played_sec.get(&"hit_heavy", -1.0)), hit_sec)
 	hit_count = _hits.size()
 
 	_cc._locked_target = null
@@ -915,6 +993,33 @@ func _gate_look_after() -> void:
 	_assert(after_is_knight, "After knight is up, camera _combat_lock_target is knight again")
 	_assert(locked_always_knight, "PrincessCombatController.get_locked_target() stays knight the whole time")
 
+	# If she locks him only when he lies there, or strikes him again while he gets up, the camera looks at him and not at
+	# the place from which he flew off.
+	k.strike(Vector3(1.0, 0.0, 0.0), 2, 0.0)
+	var flew_off_at: Vector3 = _knight.global_position
+	guard = 0
+	while k.get_state() != TargetKnockout3D.State.DIZZY and guard < 300:
+		await _frames(1)
+		guard += 1
+	_cc._locked_target = _knight
+	_cc.target_lock_changed.emit(_knight)
+	await _frames(2)
+	var gone_m: float = k.get_body_center().distance_to(flew_off_at)
+	var off_locked_m: float = _cm._look_point.global_position.distance_to(k.get_body_center())
+	while k.get_state() != TargetKnockout3D.State.RISING and guard < 600:
+		await _frames(1)
+		guard += 1
+	await _frames(4)
+	k.strike(Vector3(1.0, 0.0, 0.0), 2, 0.0)
+	await _frames(3)
+	var is_flying_again: bool = k.get_state() == TargetKnockout3D.State.FLYING and _pg.camera_rig._combat_lock_target == _cm._look_point
+	var off_again_m: float = _cm._look_point.global_position.distance_to(k.get_body_center())
+	_cc._locked_target = null
+	_cc.target_lock_changed.emit(null)
+	print("  look_after: he flew %.1f m, look point off by %.2f m when locked late, by %.2f m when struck again" % [gone_m, off_locked_m, off_again_m])
+	_assert(gone_m > 3.0 and off_locked_m < 1.0, "Locking a knight who lies on the ground looks at him (off by %.2f m, he flew %.1f m)" % [off_locked_m, gone_m])
+	_assert(is_flying_again and off_again_m < 1.5, "Striking him again while he gets up looks at him, too (off by %.2f m)" % off_again_m)
+
 
 func _gate_joust_once() -> void:
 	_release_all()
@@ -953,6 +1058,9 @@ func _gate_joust_once() -> void:
 	var hit_frame: int = -1
 	var mount_speed_at_hit: float = 0.0
 	var knight_max_horiz_mps: float = 0.0
+	var close_up_frames: int = 0
+	var label_frames: int = 0
+	var was_label_on: bool = false
 	var f: int = 0
 	while f < 240:
 		# Steer gently toward the patrolling knight's left flank until close, so the right-side lance connects cleanly.
@@ -973,6 +1081,11 @@ func _gate_joust_once() -> void:
 		if hit_frame < 0 and not _hits.is_empty():
 			hit_frame = f
 			mount_speed_at_hit = racer.locomotion.get_forward_speed_mps()
+		var is_label_on: bool = _pg.hud._charge_pill_panel.visible
+		was_label_on = was_label_on or (is_label_on and hit_frame < 0)
+		if _cm.get_cut_in().shows_her_face():
+			close_up_frames += 1
+			label_frames += 1 if is_label_on else 0
 		if hit_frame >= 0 and f == hit_frame + 10:
 			Input.action_release(SECONDARY)
 		if k.get_state() == TargetKnockout3D.State.FLYING:
@@ -991,11 +1104,202 @@ func _gate_joust_once() -> void:
 	print("  joust_once: hits=%d, mount=%.2f m/s, knight_horiz=%.2f m/s" % [_hits.size(), mount_speed_at_hit, knight_max_horiz_mps])
 	_assert(hit_frame >= 0, "Couched lance at gallop hit knight")
 	_assert(_hits.size() == 1, "combat_hit_scored came once for knight (%d: %s)" % [_hits.size(), ", ".join(_hits)])
+	_assert(was_label_on and close_up_frames >= 6 and label_frames == 0, "Label of the charge doesn't lie over her close-up (%d of %d frames, before the hit %s)" % [label_frames, close_up_frames, str(was_label_on)])
 	_assert(mount_speed_at_hit > 10.0 and knight_max_horiz_mps > mount_speed_at_hit, "Knight flies faster over ground (%.2f m/s) than mount runs (%.2f m/s)" % [knight_max_horiz_mps, mount_speed_at_hit])
+
+
+func _make_full_blow(target: Node3D, clip_name: StringName) -> MeleeBlow:
+	var blow: MeleeBlow = MeleeBlow.new()
+	blow.targets = [target] as Array[Node3D]
+	blow.pushes = [Vector3.BACK] as Array[Vector3]
+	blow.contact_ws = target.global_position + Vector3(0.0, 1.0, 0.0)
+	blow.charge_tier = 2
+	blow.is_heavy = true
+	blow.damage = 60.0
+	blow.clip_name = clip_name
+	return blow
+
+
+func _stand_before_knight_with_lance() -> void:
+	await _wait_targets_ready()
+	_cc.equip_weapon(&"wooden_lance")
+	await _place_at_target(_knight, 3.0)
+	await _wait_cut_in_cooldown()
+	# In the air she wouldn't dash in any case.
+	var guard: int = 0
+	while not _ex.is_on_floor() and guard < 60:
+		await _frames(1)
+		guard += 1
+
+
+## She gets off, mounts or opens a menu between the blow and its effect.
+func _gate_change_of_seat() -> void:
+	await _stand_before_knight_with_lance()
+	_cc.melee_blow_finished.emit(_make_full_blow(_knight, &"couched_joust"))
+	await _frames(3)
+	var rings: int = _cm.get_vfx().get_glows().filter(func(g: FinisherVfx3D.Glow) -> bool: return g.is_on and g.stands).size()
+	_assert(not _cc.is_currently_mounted() and rings == ChargedMoves3D.SHOCK_RINGS and _cm.get_slow_motion().is_on(), "A joust keeps its rings and its slow motion if she has got off since (%d rings)" % rings)
+
+	await _stand_before_knight_with_lance()
+	_cc.melee_blow_finished.emit(_make_full_blow(_knight, &"anim_melee_heavy"))
+	await _frames(3)
+	var is_held: bool = _cm.get_slow_motion().is_on()
+	_pg.whistle_and_mount_by_id(&"mount_horse")
+	var guard: int = 0
+	while _cm.get_slow_motion().is_on() and guard < 120:
+		await _frames(1)
+		guard += 1
+	_assert(is_held and _cc.is_currently_mounted() and is_zero_approx(_ex._lunge_timer), "Whoever mounts while the time stands still doesn't dash when she gets off again (%.2f s left)" % _ex._lunge_timer)
+
+	await _stand_before_knight_with_lance()
+	var could_dash: bool = _ex.is_on_floor() and _cm._get_free_way(_ex.global_position + Vector3(0.0, 0.6, 0.0), Vector3.FORWARD, ChargedMoves3D.DASH_M) > 2.0
+	_cc.input_blocked = true
+	_cc.melee_blow_finished.emit(_make_full_blow(_knight, &"anim_melee_heavy"))
+	var is_slowed: bool = false
+	var has_dashed: bool = false
+	var has_shone: bool = false
+	for _i: int in range(40):
+		await _frames(1)
+		is_slowed = is_slowed or _cm.get_slow_motion().is_on() or _cm.get_cut_in().is_on()
+		has_dashed = has_dashed or _ex._lunge_timer > 0.0
+		has_shone = has_shone or _cm.get_vfx().is_showing()
+	_cc.input_blocked = false
+	_assert(could_dash and has_shone and not is_slowed and not has_dashed, "Behind an open menu a full charge shines, but time runs on and she doesn't dash (free way=%s, light=%s, slow=%s, dash=%s)" % [str(could_dash), str(has_shone), str(is_slowed), str(has_dashed)])
+	_cc.equip_weapon(&"wooden_sword")
+
+
+## A blow and an arrow land at almost the same time.
+func _gate_two_at_once() -> void:
+	await _stand_before_knight_with_lance()
+	var sm: SlowMotion = _cm.get_slow_motion()
+	sm.start(0.0, 0.6, 0.1, ChargedMoves3D.SLOW_SCALE)
+	await _frames(2)
+	_cc._begin_hitstop(0.075, [_dummy] as Array[Node3D])
+	var frozen: int = 0
+	while _cc.is_hit_frozen() and frozen < 60:
+		await _frames(1)
+		frozen += 1
+	_assert(sm.is_on() and frozen >= 4 and frozen <= 7, "In slow motion a blow freezes no longer than always (%d frames)" % frozen)
+	sm.stop()
+
+	await _stand_before_knight_with_lance()
+	_cc.melee_blow_finished.emit(_make_full_blow(_knight, &"anim_melee_heavy"))
+	await _frames(3)
+	var first: ChargedMoves3D.Finisher = _cm._holding
+	var has_dashed_early: bool = _ex._lunge_timer > 0.0
+	var arrow: BluntPracticeArrow3D = BluntPracticeArrow3D.new()
+	arrow.charge_tier = 2
+	arrow.base_damage = 40.0
+	_cm._on_arrow_struck_target(_dummy, _dummy.global_position + Vector3(0.0, 1.0, 0.0), Vector3.LEFT, arrow, {})
+	arrow.free()
+	var second: ChargedMoves3D.Finisher = _cm._holding
+	_assert(first != null and second != null and second != first and not has_dashed_early and _ex._lunge_timer > 0.0, "An arrow that hits during the slow motion of a lance lets her dash at once instead of never")
+	var owners: Array = _cm.get_vfx().get_glows().filter(func(g: FinisherVfx3D.Glow) -> bool: return g.is_on and g.source != null).map(func(g: FinisherVfx3D.Glow) -> RefCounted: return g.source)
+	_assert(owners.size() == 1 and owners[0] == first and first.struck.has(_knight.get_instance_id()) and not first.struck.has(_dummy.get_instance_id()), "The comet of the lance keeps its own damage and its own list of targets (%d lights)" % owners.size())
+
+	# A hit far away slows nothing. It doesn't use up the next close-up, and what a blow holds right now stays held.
+	await _stand_before_knight_with_lance()
+	var far: ChargedMoves3D.Finisher = ChargedMoves3D.Finisher.new()
+	far.weapon_id = &"wooden_bow"
+	far.is_hit = true
+	far.damage = 40.0
+	far.foot_ws = _ex.global_position + Vector3(0.0, 0.0, ChargedMoves3D.FARTHEST_SLOW_MOTION_M + 5.0)
+	far.contact_ws = far.foot_ws + Vector3(0.0, 1.0, 0.0)
+	_cm._begin(far, ChargedMoves3D.ARROW_FREEZE_SEC[2])
+	_assert(not sm.is_on() and _cm._since_cut_in_sec >= ChargedMoves3D.CUT_IN_PAUSE_SEC, "A hit far away slows nothing and leaves the close-up to the next one (%.1f s)" % _cm._since_cut_in_sec)
+	_cc.melee_blow_finished.emit(_make_full_blow(_knight, &"anim_melee_heavy"))
+	await _frames(3)
+	var held: ChargedMoves3D.Finisher = _cm._holding
+	_cm._begin(far, ChargedMoves3D.ARROW_FREEZE_SEC[2])
+	var is_still_held: bool = held != null and _cm._holding == held and is_zero_approx(_ex._lunge_timer)
+	var guard: int = 0
+	while sm.is_holding() and guard < 60:
+		await _frames(1)
+		guard += 1
+	await _frames(2)
+	_assert(is_still_held and guard > 10 and _ex._lunge_timer > 0.0, "What a blow holds breaks loose only when time runs on, also if something is hit far away (held=%s, %d frames)" % [str(is_still_held), guard])
+	_cc.equip_weapon(&"wooden_sword")
+
+
+func _make_light(at: Vector3) -> ChargedMoves3D.Finisher:
+	var f: ChargedMoves3D.Finisher = ChargedMoves3D.Finisher.new()
+	f.weapon_id = &"wooden_sword"
+	f.damage = 60.0
+	f.contact_ws = at
+	f.foot_ws = at + Vector3(0.0, 0.0, 1.0)
+	return f
+
+
+## Light that reaches a dummy in pieces hits nothing.
+func _gate_light_and_pieces() -> void:
+	await _wait_targets_ready()
+	var k: TargetKnockout3D = _cm.get_knockout(_dummy)
+	var at: Vector3 = _dummy.global_position
+	var hits: Dictionary = {}
+	k.strike(Vector3.RIGHT, 2, 0.0)
+	for state: TargetKnockout3D.State in [TargetKnockout3D.State.BURST, TargetKnockout3D.State.REFORMING, TargetKnockout3D.State.READY]:
+		var guard: int = 0
+		while k.get_state() != state and guard < 400:
+			await _frames(1)
+			guard += 1
+		var f: ChargedMoves3D.Finisher = _make_light(at)
+		var before: int = _cm._light_hits
+		_cm._on_star_arrow_arrived(_dummy, at + Vector3(0.0, 1.0, 0.0), Vector3.RIGHT, f)
+		var by_arrow: int = _cm._light_hits - before
+		_cm.get_vfx().add_ring(at, 0.6, 1.0, 0.20, &"wooden_sword").source = f
+		await _frames(4)
+		hits[state] = [by_arrow, _cm._light_hits - before - by_arrow]
+	print("  light_and_pieces: hits by arrow and ring: burst %s, reforming %s, standing %s" % [str(hits[TargetKnockout3D.State.BURST]), str(hits[TargetKnockout3D.State.REFORMING]), str(hits[TargetKnockout3D.State.READY])])
+	_assert(hits[TargetKnockout3D.State.BURST] == [0, 0] and hits[TargetKnockout3D.State.REFORMING] == [0, 0], "Light and star arrows don't hit a dummy that is in pieces (%s)" % str(hits))
+	_assert(hits[TargetKnockout3D.State.READY] == [1, 1], "They do hit it as soon as it stands again (%s)" % str(hits[TargetKnockout3D.State.READY]))
+
+	# An arrow that goes on through its target throws the next knight up before its own star arrow gets there.
+	await _wait_targets_ready()
+	var knight_k: TargetKnockout3D = _cm.get_knockout(_knight)
+	knight_k.strike(Vector3.RIGHT, 2, 0.0)
+	await _frames(5)
+	_cm._on_star_arrow_arrived(_knight, knight_k.get_body_center(), Vector3.RIGHT, _make_light(at))
+	_assert(knight_k.get_state() == TargetKnockout3D.State.FLYING and _cm._light_hits == 0, "A star arrow doesn't hit a knight who is flying already (%d hits)" % _cm._light_hits)
+	# A spike of light is 0.6 m wide. Its first frame was wider, before anybody saw it.
+	for g: FinisherVfx3D.Glow in _cm.get_vfx().add_eruptions(at + Vector3(1.25, 0.0, 0.0), Vector3.RIGHT, 1, 1.9, 4.2, &"wooden_sword"):
+		g.source = _make_light(at)
+	var beside: int = 0
+	for _i: int in range(20):
+		await _frames(1)
+		beside = maxi(beside, _cm._light_hits)
+	for g: FinisherVfx3D.Glow in _cm.get_vfx().add_eruptions(at + Vector3(0.9, 0.0, 0.0), Vector3.RIGHT, 1, 1.9, 4.2, &"wooden_sword"):
+		g.source = _make_light(at)
+	await _frames(20)
+	_assert(beside == 0 and _cm._light_hits == 1, "A spike of light hits only what it reaches (%d hits from 1.25 m, %d from 0.9 m)" % [beside, _cm._light_hits])
 
 
 func _gate_leaving() -> void:
 	var sm: SlowMotion = _cm.get_slow_motion()
+	# On the way back to the menu the scene lives on behind the loading screen, without physics. Nothing flies, sounds or
+	# begins there any more, not even if a knight is in the air.
+	await _wait_targets_ready()
+	var knight_k: TargetKnockout3D = _cm.get_knockout(_knight)
+	var dummy_k: TargetKnockout3D = _cm.get_knockout(_dummy)
+	knight_k.strike(Vector3.RIGHT, 2, 0.0)
+	dummy_k.strike(Vector3.RIGHT, 2, 0.0)
+	await _frames(10)
+	sm.start(0.0, 0.5, 0.2, ChargedMoves3D.SLOW_SCALE)
+	await _frames(3)
+	var was_loud: bool = _cm.get_sounds().get_playing_count() > 0
+	var was_flying: bool = knight_k.get_state() == TargetKnockout3D.State.FLYING and dummy_k.get_state() == TargetKnockout3D.State.BURST
+	_cm.stop()
+	var is_silent: bool = _cm.get_sounds().get_playing_count() == 0
+	_cm.get_sounds().play(&"dizzy", _knight.global_position)
+	is_silent = is_silent and _cm.get_sounds().get_playing_count() == 0
+	PhysicsServer3D.space_set_active(_pg.get_world_3d().space, false)
+	_assert(not sm.is_on() and is_equal_approx(Engine.time_scale, 1.0), "Leaving for the menu ends the slow motion")
+	var stopped_at: Vector3 = knight_k.get_body_center()
+	_cc.melee_blow_finished.emit(_make_full_blow(_dummy2, &"anim_melee_heavy"))
+	await _frames(30)
+	_assert(not sm.is_on() and is_equal_approx(Engine.time_scale, 1.0) and _cm.get_knockout(_dummy2).is_ready(), "A blow that lands after leaving starts nothing new")
+	_assert(was_flying and knight_k.get_body_center().is_equal_approx(stopped_at) and dummy_k.get_state() == TargetKnockout3D.State.BURST, "Whatever flies when she leaves stays where it is")
+	_assert(was_loud and is_silent and _cm.get_sounds().get_playing_count() == 0, "Behind the loading screen nothing sounds any more")
+
 	sm.start(0.0, 0.5, 0.2, ChargedMoves3D.SLOW_SCALE)
 	await _frames(3)
 	var scale_before: float = Engine.time_scale

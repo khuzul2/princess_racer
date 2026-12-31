@@ -88,7 +88,7 @@ void fragment() {
 	float hot = clamp(crest + line, 0.0, 1.0) * (1.0 - age * 0.55);
 	if (shape == 2) {
 		// The outline of the comet is bright and one looks through its middle.
-		float rim = pow(1.0 - abs(dot(normalize(NORMAL), VIEW)), 1.6);
+		float rim = pow(max(1.0 - abs(dot(normalize(NORMAL), VIEW)), 0.0), 1.6);
 		torn *= mix(0.30, 1.0, rim) + crest * 0.6;
 		hot = clamp(hot + rim * 0.30 * v, 0.0, 1.0);
 	}

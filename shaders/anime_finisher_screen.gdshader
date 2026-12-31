@@ -34,7 +34,7 @@ void fragment() {
 	vec3 col = vec3(0.0);
 	float alpha = 0.0;
 
-	// Focus lines: thin wedges from the edge of the picture towards the blow. They change twelve times a second.
+	// Focus lines: thin wedges from the edge of the picture towards the blow. They change fourteen times a second.
 	vec2 d = (UV - focus_center) * vec2(aspect, 1.0);
 	float r = length(d);
 	float turn = atan(d.y, d.x) / TAU + 0.5;
@@ -46,7 +46,7 @@ void fragment() {
 	float wedge = smoothstep(start, start + 0.55, r);
 	float ray = step(0.52, h) * (1.0 - smoothstep(wedge * 0.55, wedge, in_cell)) * step(0.001, wedge);
 	float lines = ray * focus * 0.80;
-	col = mix(col, vec3(1.0, 0.985, 0.95) * lines, 1.0);
+	col = vec3(1.0, 0.985, 0.95) * lines;
 	alpha = lines;
 
 	// Strip

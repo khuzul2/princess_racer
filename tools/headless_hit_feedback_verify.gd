@@ -238,10 +238,14 @@ func _wait_out_slow_motion() -> void:
 
 ## A charged blow knocks a target over there. Waits until time runs and the target stands again.
 func _wait_until_it_stands(target: TrainingDummyTarget3D) -> void:
+	if target.knockout == null:
+		return
 	var guard: int = 0
-	while target.knockout != null and guard < 600 and (Engine.time_scale < 0.999 or not target.knockout.is_ready()):
+	while guard < 600 and (Engine.time_scale < 0.999 or not target.knockout.is_ready()):
 		await _frames(1)
 		guard += 1
+	if guard >= 600:
+		_assert(false, "%s stands again within 10 s" % target.name)
 
 
 func _place_at_dummy(dist_m: float = 1.5) -> void:
@@ -469,6 +473,9 @@ func _gate_interrupted_freeze() -> void:
 		await _wait_out_slow_motion()
 		await _frames(60)
 		var is_clean: bool = _count_overlays() == 0 and not _cc.get_melee_feedback().is_showing()
+		if _cc.is_currently_mounted():
+			# A dummy doesn't come back together right beside a mount.
+			_place_on_mount(-1.55, 6.0)
 		await _wait_until_it_stands(_dummy)
 		_assert(is_clean and _is_target_at_rest(), "%s leaves nothing of the blow behind" % what)
 		_cc.input_blocked = false
@@ -845,6 +852,10 @@ func _gate_other_side() -> void:
 		_assert(is_struck[0] == row[6] and is_struck[1] == row[7], "A blow in the saddle hits what the weapon passes (%s: first target %s, second target %s)" % [row[0], is_struck[0], is_struck[1]])
 		await _frames(40)
 	ac.last_melee_charge_tier = 0
+	# The full charge has burst both, and they don't come back together right beside a mount.
+	_place_on_mount(-1.55, 8.0)
+	await _wait_until_it_stands(_dummy)
+	await _wait_until_it_stands(second)
 
 	# At a gallop between two targets: weapon, button, her way beside the first target, place of the second one from there
 	for row: Array in [

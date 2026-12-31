@@ -424,7 +424,8 @@ func _reset_all_charge_and_bow_states() -> void:
 
 func _process(delta: float) -> void:
 	if _hitstop_timer > 0.0:
-		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		# Slow motion, for instance of an arrow that hits at the same time, doesn't make the freeze longer.
+		_hitstop_timer = maxf(0.0, _hitstop_timer - SlowMotion.to_real_sec(delta))
 		if _hitstop_timer <= 0.0:
 			_end_hitstop()
 	if _couched_hit_cooldown > 0.0:

@@ -139,11 +139,6 @@ func get_flight_velocity() -> Vector3:
 	return _vel if _state == State.FLYING else Vector3.ZERO
 
 
-## Middle of the body in the moment in which he flew off
-func get_start_center() -> Vector3:
-	return _foot_ws + Vector3(0.0, BODY_CENTER_M + 0.18, 0.0)
-
-
 func get_body_center() -> Vector3:
 	return _center if holds_body() and is_knight() else _target.global_position + Vector3(0.0, BODY_CENTER_M, 0.0)
 
@@ -171,10 +166,15 @@ func is_down() -> bool:
 	return _state in [State.FLYING, State.DIZZY, State.BURST]
 
 
+## False while a dummy has burst and isn't back together yet. Then there is nothing to hit.
+func is_there() -> bool:
+	return not _state in [State.BURST, State.REFORMING]
+
+
 ## A blow landed. He flies when its freeze is over, or after `wait_sec` for a blow that freezes nothing. A quick blow only
 ## throws up a knight who is already in the air or on the ground.
 func strike(push_ws: Vector3, tier: int, speed_mps: float, wait_sec: float = 0.0) -> void:
-	if _model == null or _state in [State.BURST, State.REFORMING]:
+	if _model == null or not is_there():
 		return
 	if tier <= 0 and not (is_knight() and is_down()):
 		return

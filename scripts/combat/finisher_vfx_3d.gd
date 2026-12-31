@@ -6,9 +6,10 @@ extends Node3D
 ## They run on game time, so slow motion holds them up. Only the falling star keeps real time, because it lands in the
 ## moment in which time runs on.
 
-signal star_landed(at: Vector3)
+## `source` is whatever came with the order for the star or the arrows.
+signal star_landed(at: Vector3, source: RefCounted)
 ## An arrow of light has reached the target that it was sent to.
-signal star_arrow_arrived(target: Node3D, at: Vector3, dir: Vector3)
+signal star_arrow_arrived(target: Node3D, at: Vector3, dir: Vector3, source: RefCounted)
 
 enum Shape {
 	WAVE = 0,
@@ -65,9 +66,8 @@ class Glow:
 	var follow: Node3D = null
 	var follow_offset: Vector3 = Vector3.ZERO
 	var next_dust_m: float = 0.0
-	## Knocks over what it reaches. The one who asked for it keeps the list.
-	var knocks: bool = false
-	var swept: Dictionary = {}
+	## The full charge whose light knocks over what it reaches. Without one it only shines.
+	var source: RefCounted = null
 
 
 class StarArrow:
@@ -80,6 +80,7 @@ class StarArrow:
 	var roll: float = 0.0
 	var tint: Color = Color.WHITE
 	var target: Node3D = null
+	var source: RefCounted = null
 
 
 class FlashLight:
@@ -100,12 +101,12 @@ var _arrow_node: MeshInstance3D = null
 var _arrow_mesh: ArrayMesh = null
 var _arrow_mat: ShaderMaterial = null
 var _sprites: CombatSprites3D = null
-var _slow: SlowMotion = null
 var _ground: Callable = Callable()
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # The star that falls from the sky
 var _star_glow: Glow = null
+var _star_source: RefCounted = null
 var _star_age: float = 0.0
 var _star_sec: float = 0.0
 var _star_from: Vector3 = Vector3.ZERO
@@ -113,9 +114,8 @@ var _star_to: Vector3 = Vector3.ZERO
 var _star_size: float = 1.0
 
 
-func setup(sprites: CombatSprites3D, slow: SlowMotion, ground: Callable) -> void:
+func setup(sprites: CombatSprites3D, ground: Callable) -> void:
 	_sprites = sprites
-	_slow = slow
 	_ground = ground
 
 
@@ -146,6 +146,7 @@ func _ready() -> void:
 		l.node.name = "FinisherLight%d" % i
 		l.node.shadow_enabled = false
 		l.node.light_specular = 0.2
+		l.node.layers = FinisherCutIn.GAME_CAMERA_ONLY_LAYER
 		l.node.visible = false
 		add_child(l.node)
 		_lights.append(l)
@@ -231,7 +232,7 @@ func add_ring(center_ws: Vector3, radius_m: float, height_m: float, life_sec: fl
 func add_comet(from_ws: Vector3, dir_ws: Vector3, run_m: float, radius_m: float, length_m: float, weapon_id: StringName, carried_mps: float = 0.0) -> Glow:
 	var g: Glow = _start_glow(Shape.COMET, weapon_id)
 	g.origin = from_ws
-	g.dir = dir_ws.normalized()
+	g.dir = _get_dir(dir_ws, false)
 	g.is_on_ground = false
 	g.run_m = run_m
 	g.speed_mps = 30.0 + carried_mps * 1.25
@@ -248,7 +249,7 @@ func add_comet(from_ws: Vector3, dir_ws: Vector3, run_m: float, radius_m: float,
 func add_shock_rings(from_ws: Vector3, dir_ws: Vector3, count: int, step_m: float, radius_m: float, weapon_id: StringName, step_sec: float = 0.045) -> void:
 	for i: int in range(count):
 		var g: Glow = add_ring(from_ws + dir_ws * (step_m * float(i)), radius_m * lerpf(1.0, 0.72, float(i) / float(maxi(1, count - 1))), 0.55, 0.34, weapon_id)
-		g.dir = dir_ws.normalized()
+		g.dir = _get_dir(dir_ws, false)
 		g.stands = true
 		g.is_on_ground = false
 		g.delay = step_sec * float(i)
@@ -291,8 +292,9 @@ func add_eruptions(from_ws: Vector3, dir_ws: Vector3, count: int, step_m: float,
 
 
 ## A star that falls on `at` within `sec` real seconds, over her head and away from her.
-func drop_star(at: Vector3, dir_ws: Vector3, sec: float, size_m: float, weapon_id: StringName) -> void:
+func drop_star(at: Vector3, dir_ws: Vector3, sec: float, size_m: float, weapon_id: StringName, source: RefCounted = null) -> void:
 	_finish_star(false)
+	_star_source = source
 	_star_to = at
 	# It comes out of the sky behind the target, so that the game camera sees all of its way.
 	_star_from = at + _get_dir(dir_ws, true) * 14.0 + Vector3(0.0, 7.4, 0.0) - Vector3.UP.cross(_get_dir(dir_ws, true)) * 6.5
@@ -311,7 +313,7 @@ func drop_star(at: Vector3, dir_ws: Vector3, sec: float, size_m: float, weapon_i
 
 ## Arrows of light that burst out of a place like a firework. The first ones look for the targets that are given.
 ## `size` grows with the distance, so that one sees them over the whole yard.
-func burst_star_arrows(at: Vector3, away_ws: Vector3, count: int, targets: Array[Node3D], weapon_id: StringName, size: float = 1.0) -> void:
+func burst_star_arrows(at: Vector3, away_ws: Vector3, count: int, targets: Array[Node3D], weapon_id: StringName, size: float = 1.0, source: RefCounted = null) -> void:
 	var tints: Array = PALETTES.get(weapon_id, PALETTES[&"wooden_bow"]) as Array
 	var away: Vector3 = _get_dir(away_ws, true)
 	for i: int in range(count):
@@ -322,6 +324,7 @@ func burst_star_arrows(at: Vector3, away_ws: Vector3, count: int, targets: Array
 		s.tint = (tints[1] as Color).lerp(tints[2] as Color, _rng.randf()).lerp(Color(1.0, 0.86, 0.40), 0.35 if i % 3 == 0 else 0.0)
 		if i < targets.size():
 			s.target = targets[i]
+			s.source = source
 			var sec: float = 0.55
 			var way: Vector3 = _get_aim(targets[i]) - at
 			s.vel = way / sec + Vector3.UP * (0.5 * ARROW_GRAVITY_MPS2 * sec)
@@ -351,16 +354,15 @@ static func get_tint(weapon_id: StringName) -> Color:
 	return (PALETTES.get(weapon_id, PALETTES[&"wooden_sword"]) as Array)[1] as Color
 
 
-func get_sweeping_glows() -> Array[Glow]:
-	var out: Array[Glow] = []
-	for g: Glow in _glows:
-		if g.is_on and g.knocks and g.delay <= 0.0:
-			out.append(g)
-	return out
+## All lights, also those that are off
+func get_glows() -> Array[Glow]:
+	return _glows
 
 
 ## True if the light has come as far as `at` by now.
 func has_reached(g: Glow, at: Vector3, radius_m: float) -> bool:
+	if g.age <= 0.0:
+		return false  # It hasn't appeared yet.
 	var way: Vector3 = at - g.origin
 	if g.rises:
 		return Vector2(way.x, way.z).length() < g.size_now.x + radius_m
@@ -389,6 +391,7 @@ func is_showing() -> bool:
 
 func clear_all() -> void:
 	_star_glow = null
+	_star_source = null
 	_arrows.clear()
 	_draw_arrows()
 	for g: Glow in _glows:
@@ -544,7 +547,7 @@ func _leave_dust(g: Glow, at: Vector3) -> void:
 func _step_star(delta: float) -> void:
 	if _star_glow == null:
 		return
-	_star_age += _slow.to_real_sec(delta) if _slow != null else delta
+	_star_age += SlowMotion.to_real_sec(delta)
 	var k: float = clampf(_star_age / _star_sec, 0.0, 1.0)
 	# It gets faster and faster.
 	var at: Vector3 = _star_from.lerp(_star_to, pow(k, 1.5))
@@ -560,11 +563,13 @@ func _step_star(delta: float) -> void:
 func _finish_star(has_landed: bool) -> void:
 	if _star_glow == null:
 		return
+	var source: RefCounted = _star_source
 	_star_glow.is_on = false
 	_star_glow.node.visible = false
 	_star_glow = null
+	_star_source = null
 	if has_landed:
-		star_landed.emit(_star_to)
+		star_landed.emit(_star_to, source)
 
 
 func _step_arrows(delta: float) -> void:
@@ -586,7 +591,7 @@ func _step_arrows(delta: float) -> void:
 			# It follows a target that walks on.
 			s.pos = s.pos.lerp(_get_aim(s.target), clampf(delta / maxf(0.02, s.life - s.age + delta), 0.0, 1.0) * 0.35)
 		if is_sent and s.age >= s.life:
-			star_arrow_arrived.emit(s.target, s.pos, s.vel.normalized())
+			star_arrow_arrived.emit(s.target, s.pos, s.vel.normalized(), s.source)
 			_sprites.add_pop_stars(s.pos, 4, s.size * 0.55)
 			_arrows.remove_at(i)
 			continue

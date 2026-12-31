@@ -12,14 +12,15 @@ const CLOSE_SEC: float = 0.12
 const FLASH_SEC: float = 0.13
 const STRIP_Y: float = 0.72
 const STRIP_HALF_HEIGHT: float = 0.128
-## What belongs to the picture of the game camera only, such as its ink lines and its petals, moves to this layer.
+## What belongs to the picture of the game camera only moves to this layer: its ink lines, its petals, and the flashes,
+## which would turn her white, because the shader of her face takes a lamp at full strength, however far away it is.
 const GAME_CAMERA_ONLY_LAYER: int = 1 << 19
 
 ## Middle of the face in the space of the head bone, where the camera stands, and its lens
 const FACE_CENTER: Vector3 = Vector3(0.0, 0.046, -0.075)
 const CAMERA_WAY: Vector3 = Vector3(0.20, -0.035, -0.60)
 const FACE_FOV_DEG: float = 14.0
-## With the bow her arm is in front of her mouth, so only her eyes fill the strip.
+## With the bow her arm is in front of her mouth, so only her eyes fill the strip, and her body stays out of it.
 const EYES_CENTER: Vector3 = Vector3(0.0, 0.070, -0.08)
 const EYES_CAMERA_WAY: Vector3 = Vector3(0.16, 0.05, -0.62)
 const EYES_FOV_DEG: float = 9.5
@@ -36,7 +37,6 @@ var _rect: ColorRect = null
 var _mat: ShaderMaterial = null
 var _view: SubViewport = null
 var _camera: Camera3D = null
-var _slow: SlowMotion = null
 
 var _is_on: bool = false
 var _age: float = 0.0
@@ -52,11 +52,8 @@ var _skeleton: Skeleton3D = null
 var _head_bone: int = -1
 var _head_ws: Transform3D = Transform3D.IDENTITY
 var _meshes_before: Array[Dictionary] = []
+var _layers_before: Array[Dictionary] = []
 var _materials_before: Array[Dictionary] = []
-
-
-func setup(slow: SlowMotion) -> void:
-	_slow = slow
 
 
 func _init() -> void:
@@ -118,6 +115,10 @@ func is_on() -> bool:
 	return _is_on
 
 
+func shows_her_face() -> bool:
+	return _is_on and _with_face
+
+
 ## `focus_ws` is the place of the blow. Without a face only the focus lines are drawn, without lines only the strip.
 func play(princess: PrincessCharacter, focus_ws: Vector3, hold_sec: float, with_face: bool, with_lines: bool, only_eyes: bool = false) -> void:
 	stop()
@@ -163,7 +164,7 @@ func _process(delta: float) -> void:
 		if _warm_up_left <= 0:
 			stop()
 		return
-	_age += _slow.to_real_sec(delta) if _slow != null else delta
+	_age += SlowMotion.to_real_sec(delta)
 	if _age >= _hold_sec + CLOSE_SEC or (_with_face and not is_instance_valid(_princess)):
 		stop()
 		return
@@ -173,7 +174,7 @@ func _process(delta: float) -> void:
 func _show(age: float) -> void:
 	var opened: float = 1.0 - pow(1.0 - clampf(age / OPEN_SEC, 0.0, 1.0), 3.0)
 	var closed: float = clampf((age - _hold_sec) / CLOSE_SEC, 0.0, 1.0)
-	_mat.set_shader_parameter("screen_px", _rect.size)
+	_mat.set_shader_parameter("screen_px", _rect.size.max(Vector2.ONE))
 	_mat.set_shader_parameter("time_sec", age)
 	_mat.set_shader_parameter("open", opened * (1.0 - closed * closed) if _with_face else 0.0)
 	# She comes in fast from the side, almost stands still, and leaves to the other side.
@@ -224,6 +225,9 @@ func _take_face(princess: PrincessCharacter) -> bool:
 			var before: float = mi.get_blend_shape_value(idx)
 			_meshes_before.append({"node": mi, "idx": idx, "value": before})
 			mi.set_blend_shape_value(idx, maxf(before, float(LOOK_MORPHS[morph])))
+		if _only_eyes and not mi.name.to_lower().contains("face"):
+			_layers_before.append({"node": mi, "layers": mi.layers})
+			mi.layers = GAME_CAMERA_ONLY_LAYER
 	for mat: ShaderMaterial in princess._face_mats + princess.get_stencil_brow_materials():
 		_set_for_now(mat, "brow_tilt", LOOK_BROW_TILT)
 		_set_for_now(mat, "brow_pos_y", LOOK_BROW_POS_Y)
@@ -240,9 +244,13 @@ func _give_face_back() -> void:
 	for d: Dictionary in _meshes_before:
 		if is_instance_valid(d["node"]):
 			(d["node"] as MeshInstance3D).set_blend_shape_value(int(d["idx"]), float(d["value"]))
+	for d: Dictionary in _layers_before:
+		if is_instance_valid(d["node"]):
+			(d["node"] as MeshInstance3D).layers = int(d["layers"])
 	for d: Dictionary in _materials_before:
 		(d["mat"] as ShaderMaterial).set_shader_parameter(String(d["param"]), d["value"])
 	_meshes_before.clear()
+	_layers_before.clear()
 	_materials_before.clear()
 	if _skeleton != null and is_instance_valid(_skeleton) and _skeleton.skeleton_updated.is_connected(_on_skeleton_updated):
 		_skeleton.skeleton_updated.disconnect(_on_skeleton_updated)

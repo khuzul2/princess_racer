@@ -4177,7 +4177,7 @@ func _spawn_player_and_camera(loader: RoyalLoadingScreen = null) -> void:
 	)
 	combat_controller.charge_state_changed.connect(func(is_ch: bool, ratio: float, tier: int, is_sec: bool, lbl: String) -> void:
 		if hud != null:
-			hud.set_combat_charge_state(is_ch, ratio, tier, is_sec, lbl)
+			hud.set_combat_charge_state(is_ch and not (charged_moves != null and charged_moves.get_cut_in().shows_her_face()), ratio, tier, is_sec, lbl)
 	)
 	combat_controller.charge_fov_offset_changed.connect(func(fov_off: float) -> void:
 		if camera_rig != null:
