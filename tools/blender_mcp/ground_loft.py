@@ -281,14 +281,17 @@ class Head(Loft):
         sgn = 1.0 if side == 0 else -1.0
         out = np.array([0.86 * sgn, 0.45, 0.10])
         out /= np.linalg.norm(out)
-        centre = self.p(311.8, 347.2, 14.6 * sgn)
+        x0, y0 = 312.4, 347.4
+        centre = self.p(x0, y0, 14.6 * sgn)
         edge = []
-        for j in rim:
-            d = self.co[j] - centre
-            d = d - out * float(d @ out)
-            edge.append(centre + d * 0.60 + out * 0.0055 * self.s)
+        for j in range(len(rim)):  # the drawn outline: round below, narrow at the upper end, which leans back
+            a, r = j * math.pi / 4, (1.0, 0.86, 1.0, 1.06, 1.0, 1.04, 1.0, 0.98)[j]
+            along, across = 5.9 * r * math.cos(a), 3.3 * r * math.sin(a)
+            q = self.p(x0 + 0.225 * along - 0.974 * across, y0 - 0.974 * along - 0.225 * across, 14.6 * sgn)
+            q[0] -= float((q - centre) @ out) / out[0]
+            edge.append(q + out * 0.0045 * self.s)
         edge = self.put(edge, "nostril")
-        pit = self.put([centre + (self.co[j] - centre) * 0.55 - out * 0.016 * self.s for j in edge], "pit")
+        pit = self.put([centre + (self.co[j] - centre) * 0.70 - out * 0.014 * self.s for j in edge], "pit")
         end = self.put([centre - out * 0.020 * self.s], "pit")[0]
         n = len(rim)
         for j in range(n):

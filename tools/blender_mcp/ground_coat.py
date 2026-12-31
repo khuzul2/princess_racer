@@ -618,8 +618,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         belly = np.maximum(belly, sign.at(np.abs(w), sy) * is_head * ahead * (sx < 356))
         muzzle = 0.95 * smooth(-6.0, 9.0, snout + 0.2 * tufts) * is_head
         belly = np.maximum(belly, 0.50 * scale_lines().at(sx, sy) * side * (is_trunk | leg | is_head))
-        trim = np.where(np.isin(region, ("ear_in", "mouth", "pit")), 1.0, 0.0)
-        ink = np.maximum(ink, np.where(region == "ear_in", 1.0, 0.0))
+        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.80 * (region == "ear_in"))
+        ink = np.maximum(ink, np.where(region == "ear_in", 0.25, 0.0))
 
     verts, polys = [], []
     for sgn in (1, -1):

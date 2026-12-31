@@ -30,7 +30,7 @@ default_config = {
 "accent_secondary": Color(0.98, 0.84, 0.42, 1),
 "body_primary": Color(0.14, 0.655, 0.635, 1),
 "body_secondary": Color(0.94, 0.96, 0.88, 1),
-"body_trim": Color(0.44, 0.33, 0.31, 1),
+"body_trim": Color(0.6, 0.47, 0.44, 1),
 "eye_bottom": Color(0.78, 0.56, 0.22, 1),
 "eye_top": Color(0.2, 0.12, 0.04, 1),
 "fur_collar_color": Color(0.985, 0.95, 0.83, 1),
