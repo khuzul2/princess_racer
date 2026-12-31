@@ -1702,15 +1702,17 @@ void light() {
 				SPECULAR_LIGHT += eval_sakuga_metal_bands(NORMAL, VIEW, m_base1) * LIGHT_COLOR * (0.60 + 0.40 * atten_band) * back_s1;
 			} else {
 				vec3 h_s1 = normalize(LIGHT + VIEW);
-				float cel_spec1 = smoothstep(0.83, 0.845, clamp(dot(NORMAL, h_s1), 0.0, 1.0)) * lit_factor;
-				SPECULAR_LIGHT += (ALBEDO * 0.70 + vec3(0.75, 0.72, 0.64)) * LIGHT_COLOR * (cel_spec1 * 0.68 * back_s1);
+				// a small sharp glint in a lighter tone of the thing itself, never a white patch
+				float cel_spec1 = smoothstep(0.962, 0.967, clamp(dot(NORMAL, h_s1), 0.0, 1.0)) * lit_factor;
+				SPECULAR_LIGHT += (ALBEDO * 0.55 + vec3(0.10, 0.09, 0.07)) * LIGHT_COLOR * (cel_spec1 * 0.68 * back_s1);
 			}
 		}
 		if (backlight_rim_intensity > 0.001 && !is_bare_cranium) {
 			float rim_s1 = smoothstep(0.66, 0.685, 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0));
 			float opp_s1 = smoothstep(-0.10, 0.35, dot(NORMAL, -LIGHT));
 			float sh_g1 = clamp(1.0 - lit_factor * 0.82, 0.0, 1.0);
-			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.82) * LIGHT_COLOR * (rim_s1 * opp_s1 * sh_g1 * backlight_rim_intensity * 1.45);
+			float up_g1 = smoothstep(-0.35, 0.35, w_norm.y + 0.25); // as in style 0: none on a belly
+			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.82) * LIGHT_COLOR * (rim_s1 * opp_s1 * sh_g1 * up_g1 * backlight_rim_intensity * 1.45);
 		}
 	} else if (g_anime_shader_style == 2) {
 		// =====================================================================
@@ -1767,8 +1769,8 @@ void light() {
 				SPECULAR_LIGHT += gold_c2 * LIGHT_COLOR * ((g1_2 * 0.52 + g2_2 * 0.98) * back_s2);
 			} else {
 				vec3 h_s2 = normalize(LIGHT + VIEW);
-				float spec_b2 = smoothstep(0.74, 0.82, clamp(dot(NORMAL, h_s2), 0.0, 1.0)) * (0.25 + 0.75 * band_lit2);
-				SPECULAR_LIGHT += mix(ALBEDO * 1.40 + vec3(0.14), vec3(0.94, 0.98, 1.0), 0.42) * LIGHT_COLOR * (spec_b2 * 0.52 * back_s2);
+				float spec_b2 = smoothstep(0.925, 0.965, clamp(dot(NORMAL, h_s2), 0.0, 1.0)) * (0.25 + 0.75 * band_lit2);
+				SPECULAR_LIGHT += (ALBEDO * 0.85 + vec3(0.08, 0.09, 0.11)) * LIGHT_COLOR * (spec_b2 * 0.52 * back_s2);
 			}
 		}
 		// Signature 360-deg Modern JRPG Jewel Rim (cool azure-champagne silhouette gleam)
@@ -1777,7 +1779,8 @@ void light() {
 			float rim_j = smoothstep(0.28, 0.68, fres_j);
 			float side_w = mix(0.42, 1.45, clamp(1.0 - band_lit2 * 0.75, 0.0, 1.0));
 			vec3 jewel_rim = mix(ALBEDO * 1.25 + vec3(0.22, 0.38, 0.62), backlight_rim_color.rgb, 0.48);
-			SPECULAR_LIGHT += jewel_rim * LIGHT_COLOR * (rim_j * side_w * backlight_rim_intensity * 1.40);
+			float up_g2 = smoothstep(-0.35, 0.35, w_norm.y + 0.25);
+			SPECULAR_LIGHT += jewel_rim * LIGHT_COLOR * (rim_j * side_w * up_g2 * backlight_rim_intensity * 1.40);
 		}
 	} else if (g_anime_shader_style == 3) {
 		// =====================================================================
@@ -1880,8 +1883,8 @@ void light() {
 				SPECULAR_LIGHT += eval_sakuga_metal_bands(NORMAL, VIEW, m_base4) * LIGHT_COLOR * (1.22 * back_s4);
 			} else {
 				vec3 h_s4 = normalize(LIGHT + VIEW);
-				float slash_sp = smoothstep(0.81, 0.83, clamp(dot(NORMAL, h_s4), 0.0, 1.0)) * lit_factor;
-				SPECULAR_LIGHT += (ALBEDO * 1.15 + vec3(0.62, 0.56, 0.48)) * LIGHT_COLOR * (slash_sp * 0.82 * back_s4);
+				float slash_sp = smoothstep(0.950, 0.957, clamp(dot(NORMAL, h_s4), 0.0, 1.0)) * lit_factor;
+				SPECULAR_LIGHT += (ALBEDO * 0.90 + vec3(0.12, 0.09, 0.06)) * LIGHT_COLOR * (slash_sp * 0.82 * back_s4);
 			}
 		}
 		if (backlight_rim_intensity > 0.001 && !is_bare_cranium) {
@@ -1889,7 +1892,8 @@ void light() {
 			float opp_s4 = smoothstep(-0.28, 0.42, dot(NORMAL, -LIGHT));
 			float sh_g4 = clamp(1.0 - lit_factor * 0.65, 0.0, 1.0);
 			vec3 hdr_rim4 = mix(backlight_rim_color.rgb, vec3(1.0, 0.82, 0.40), 0.52) * 1.60;
-			SPECULAR_LIGHT += hdr_rim4 * LIGHT_COLOR * (rim_s4 * opp_s4 * sh_g4 * backlight_rim_intensity * 1.90);
+			float up_g4 = smoothstep(-0.35, 0.35, w_norm.y + 0.25);
+			SPECULAR_LIGHT += hdr_rim4 * LIGHT_COLOR * (rim_s4 * opp_s4 * sh_g4 * up_g4 * backlight_rim_intensity * 1.90);
 		}
 	} else if (!theatrical_twilight_mode) {
 		// ALT 3 / V3 — Style 0: Royal Atelier / Infinity Nikki Subsurface Couture & Velvety Creature Hybrid

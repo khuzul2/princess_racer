@@ -7,9 +7,7 @@ extends SceneTree
 #   godot --rendering-driver vulkan --script res://tools/headless_road_and_path_audit.gd -- --render-diagnostics --out-dir=test_output
 
 const PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
-const TEX_ROAD_ALB: String = "res://assets/tracks/textures/tex_cobble_village_road_albedo.png"
-const TEX_BRIDGE_ALB: String = "res://assets/tracks/textures/tex_bridge_ashlar_limestone_albedo.png"
-const TEX_COURTYARD_ALB: String = "res://assets/tracks/textures/tex_flagstone_courtyard_albedo.png"
+const PAINTED_STONE: String = "painted_stone" # picture of the stone in all painted ground materials
 
 var _failures: int = 0
 
@@ -56,7 +54,7 @@ func _run() -> void:
 	_audit_gate_r1_zero_curb_overflow(trk)
 	_audit_gate_r2_bridge_and_portal_collinearity(pg, trk)
 	_audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg, trk)
-	_audit_gate_r4_stone_luminance_and_bridge_harmony()
+	_audit_gate_r4_stone_luminance_and_bridge_harmony(pg, trk)
 	await _audit_gate_r5_multilane_jolt_and_terrain_clearance(pg, trk)
 	_audit_gate_r7_canopy_mask_and_pasture_prop_clearances(pg, trk)
 	_audit_gate_r8_anime_water_and_shoreline_integrity(pg)
@@ -207,15 +205,11 @@ func _audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg: RoyalProvingGrounds
 	var road_mat: ShaderMaterial = trk._road_mesh_inst.material_override as ShaderMaterial
 	_assert(road_mat != null, "R3.a SplineRoadMesh uses ShaderMaterial")
 	if road_mat != null:
-		var pom_val: Variant = road_mat.get_shader_parameter("pom_depth_scale")
-		var pom_f: float = float(pom_val) if pom_val != null else 0.0
-		_assert(pom_f <= 0.0001, "R3.b Curved-UV POM disabled on SplineRoadMesh (pom_depth_scale=%.5f == 0.0)" % pom_f)
+		_assert(not _has_parallax(road_mat), "R3.b No parallax (POM) in the shader of SplineRoadMesh")
 
 	var bridge_mat: ShaderMaterial = TrackKitBuilder.get_bridge_cobblestone_deck_material()
 	if bridge_mat != null:
-		var b_pom_val: Variant = bridge_mat.get_shader_parameter("pom_depth_scale")
-		var b_pom_f: float = float(b_pom_val) if b_pom_val != null else 0.0
-		_assert(b_pom_f <= 0.0001, "R3.c Curved-UV POM disabled on Bridge Deck (pom_depth_scale=%.5f == 0.0)" % b_pom_f)
+		_assert(not _has_parallax(bridge_mat), "R3.c No parallax (POM) in the shader of the Bridge Deck")
 
 	# Compute exact world-to-stone-UV Jacobian aspect ratio across SplineRoadMesh triangles
 	var mdt: MeshDataTool = MeshDataTool.new()
@@ -270,8 +264,43 @@ func _audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg: RoyalProvingGrounds
 		)
 
 
-func _compute_texture_luma_stats(res_path: String) -> Dictionary:
-	var tex: Texture2D = ResourceLoader.load(res_path) as Texture2D
+## Parallax moves the picture on a surface by the direction of the view, so its shader has to read that direction.
+func _has_parallax(mat: ShaderMaterial) -> bool:
+	return mat.shader == null or RegEx.create_from_string("(?i)pom_|\\bVIEW\\b").search(_full_code(mat.shader.code)) != null
+
+
+## Shader code with the files that it includes and without comments.
+func _full_code(code: String) -> String:
+	var plain: String = RegEx.create_from_string("(?s)//[^\\n]*|/\\*.*?\\*/").sub(code.replace("res://", "res:"), "", true)
+	for found: RegExMatch in RegEx.create_from_string("#include\\s+\"res:([^\"]+)\"").search_all(plain):
+		plain += _full_code((load("res://" + found.get_string(1)) as ShaderInclude).code)
+	return plain
+
+
+## The painted stone of a road as the picture shows it: the road shader makes it a little warmer than the courtyard.
+func _with_road_tint(rgb: Vector3) -> Vector3:
+	var c: Color = Color(rgb.x, rgb.y, rgb.z).srgb_to_linear()
+	var t: Vector3 = PaintedLook.ROAD_TINT
+	c = Color(c.r * t.x, c.g * t.y, c.b * t.z).linear_to_srgb()
+	return Vector3(c.r, c.g, c.b)
+
+
+func _painted_stone_of(mat: ShaderMaterial) -> Texture2D:
+	return (mat.get_shader_parameter(PAINTED_STONE) as Texture2D) if mat != null else null
+
+
+## Material of the walls of the stone bridge, as it stands in the track.
+func _find_bridge_walls(pg: RoyalProvingGrounds) -> ShaderMaterial:
+	for node: Node in pg.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = node as MeshInstance3D
+		for s: int in range(mi.mesh.get_surface_count() if mi.mesh != null else 0):
+			var mat: ShaderMaterial = mi.get_active_material(s) as ShaderMaterial
+			if mat != null and mat.get_shader_parameter("from_all_sides") == false: # painted_stone.gdshader with the model's own picture
+				return mat
+	return null
+
+
+func _compute_texture_luma_stats(tex: Texture2D) -> Dictionary:
 	if tex == null:
 		return {"ok": false}
 	var img: Image = tex.get_image()
@@ -304,28 +333,35 @@ func _compute_texture_luma_stats(res_path: String) -> Dictionary:
 	return {"ok": true, "mean_l": mean_l, "p10_l": p10, "mean_rgb": mean_rgb}
 
 
-func _audit_gate_r4_stone_luminance_and_bridge_harmony() -> void:
+func _audit_gate_r4_stone_luminance_and_bridge_harmony(pg: RoyalProvingGrounds, trk: TrackSplineRibbon3D) -> void:
 	print("[Gate R4] Auditing Stone Luminance, Mortar Floor & Bridge Masonry Harmony...")
-	var st_road: Dictionary = _compute_texture_luma_stats(TEX_ROAD_ALB)
-	var st_bridge: Dictionary = _compute_texture_luma_stats(TEX_BRIDGE_ALB)
-	var st_court: Dictionary = _compute_texture_luma_stats(TEX_COURTYARD_ALB)
+	var st_road: Dictionary = _compute_texture_luma_stats(_painted_stone_of(trk._road_mesh_inst.material_override as ShaderMaterial))
+	var st_bridge: Dictionary = _compute_texture_luma_stats(_painted_stone_of(TrackKitBuilder.get_bridge_cobblestone_deck_material()))
+	var st_court: Dictionary = _compute_texture_luma_stats(_painted_stone_of(pg.terrain_material))
 
 	_assert(bool(st_road.get("ok", false)) and bool(st_bridge.get("ok", false)) and bool(st_court.get("ok", false)), "R4.a Load road, bridge & Screenshot-3 courtyard stone albedos")
 	if not bool(st_road.get("ok", false)) or not bool(st_bridge.get("ok", false)) or not bool(st_court.get("ok", false)):
 		return
 
-	var road_l: float = float(st_road["mean_l"])
-	var road_p10: float = float(st_road["p10_l"])
-	var bridge_rgb: Vector3 = st_bridge["mean_rgb"] as Vector3
+	var road_l: float = _with_road_tint(st_road["mean_rgb"] as Vector3).dot(Vector3(0.299, 0.587, 0.114))
+	var road_p10: float = float(st_road["p10_l"]) * road_l / float(st_road["mean_l"])
+	var bridge_rgb: Vector3 = _with_road_tint(st_bridge["mean_rgb"] as Vector3)
 	var court_rgb: Vector3 = st_court["mean_rgb"] as Vector3
-	var parapet_rgb: Vector3 = Vector3(TrackKitBuilder.COL_HONEY_LIMESTONE.r, TrackKitBuilder.COL_HONEY_LIMESTONE.g, TrackKitBuilder.COL_HONEY_LIMESTONE.b)
+	var walls: ShaderMaterial = _find_bridge_walls(pg)
+	var st_walls: Dictionary = _compute_texture_luma_stats((walls.get_shader_parameter("stone_tex") as Texture2D) if walls != null else null)
+	_assert(bool(st_walls.get("ok", false)), "R4.a2 Load the picture of the bridge's walls")
+	if not bool(st_walls.get("ok", false)):
+		return
+	var walls_rgb: Vector3 = st_walls["mean_rgb"] as Vector3
+	var parapet: Color = (Color(walls_rgb.x, walls_rgb.y, walls_rgb.z).srgb_to_linear() * (walls.get_shader_parameter("tint") as Color).srgb_to_linear()).linear_to_srgb()
+	var parapet_rgb: Vector3 = Vector3(parapet.r, parapet.g, parapet.b)
 
 	_assert(road_l >= 0.72 and road_l <= 0.96, "R4.b Village road mean sRGB luminance in warm sunlit limestone range [0.72..0.96] (got %.3f)" % road_l)
 	_assert(road_p10 >= 0.58, "R4.c Village road mortar p10 sRGB luminance >= 0.58 (got %.3f — 0 black tar joints)" % road_p10)
 	var diff_court: float = (bridge_rgb - court_rgb).length()
 	var diff_parapet: float = (bridge_rgb - parapet_rgb).length()
 	_assert(diff_court <= 0.060, "R4.d Bridge deck ashlar stone matches Screenshot-3 courtyard flagstones (dRGB=%.4f <= 0.060)" % diff_court)
-	_assert(diff_parapet <= 0.060, "R4.e Bridge deck ashlar stone matches carved bridge parapet limestone (dRGB=%.4f <= 0.060)" % diff_parapet)
+	_assert(diff_parapet <= 0.060, "R4.e Bridge deck stone matches the tinted stone of the bridge's walls (dRGB=%.4f <= 0.060)" % diff_parapet)
 
 
 func _audit_gate_r5_multilane_jolt_and_terrain_clearance(pg: RoyalProvingGrounds, trk: TrackSplineRibbon3D) -> void:
@@ -451,6 +487,50 @@ func _capture_diag_frame() -> Image:
 	return img
 
 
+## x, z and half the width of all trees that stand in the valley now, read from the plants that are drawn and not from the
+## list that the mask was made of.
+func _visible_trees(pg: RoyalProvingGrounds) -> Array[Vector3]:
+	var trees: Array[Vector3] = []
+	for kind: String in PaintedFlora.KINDS:
+		if not kind.begins_with("tree_"):
+			continue
+		for node: Node in pg.painted_landscape.find_children(kind + "_0_*", "MultiMeshInstance3D", true, false):
+			var field: MultiMeshInstance3D = node as MultiMeshInstance3D
+			if field.is_visible_in_tree():
+				var rows: PackedFloat32Array = field.multimesh.buffer
+				for at: int in range(0, rows.size(), PaintedLook.FLOATS):
+					var size: float = Vector2(rows[at], rows[at + 2]).length()
+					trees.append(Vector3(rows[at + 3], rows[at + 11], float(PaintedFlora.KINDS[kind]["wide"]) * size))
+	return trees
+
+
+## Every tree shades the ground at its foot, and open meadow has no shade.
+func _audit_canopy_mask(pg: RoyalProvingGrounds, gate: String, when: String) -> int:
+	var trees: Array[Vector3] = _visible_trees(pg)
+	var mask: Image = pg._real_canopy_mask_img
+	var in_map: int = 0
+	var bare_feet: int = 0
+	for tree: Vector3 in trees:
+		if absf(tree.x) < 218.0 and absf(tree.y) < 218.0:
+			in_map += 1
+			if mask.get_pixel(int((tree.x + 220.0) / 440.0 * 256.0), int((tree.y + 220.0) / 440.0 * 256.0)).r < 0.55:
+				bare_feet += 1
+	var open_tested: int = 0
+	var blotches: int = 0
+	for z: int in range(-204, 205, 12):
+		for x: int in range(-204, 205, 12):
+			var gap: float = INF
+			for tree: Vector3 in trees:
+				gap = minf(gap, Vector2(x - tree.x, z - tree.y).length())
+			if gap > 10.8:
+				open_tested += 1
+				if mask.get_pixel(int((x + 220.0) / 440.0 * 256.0), int((z + 220.0) / 440.0 * 256.0)).r > 0.001:
+					blotches += 1
+	_assert(in_map >= 150 and bare_feet == 0, "%s The canopy mask shades the foot of every tree %s (trees=%d, without shade=%d)" % [gate, when, in_map, bare_feet])
+	_assert(open_tested >= 120 and blotches == 0, "%s Zero treeless dark canopy blotches %s across %d open-pasture probes (errors=%d)" % [gate, when, open_tested, blotches])
+	return in_map
+
+
 func _audit_gate_r7_canopy_mask_and_pasture_prop_clearances(pg: RoyalProvingGrounds, trk: TrackSplineRibbon3D) -> void:
 	print("[Gate R7] Auditing Placed-Tree Canopy Mask Zero-Swamp-Blotch Lock & Pasture Prop Clearances...")
 	var has_flag: bool = pg.terrain_material != null and bool(pg.terrain_material.get_shader_parameter("has_real_canopy_mask"))
@@ -459,36 +539,19 @@ func _audit_gate_r7_canopy_mask_and_pasture_prop_clearances(pg: RoyalProvingGrou
 		"R7.a Real 256x256 world-space placed-tree canopy mask baked & bound (trees=%d)" % pg._placed_tree_xz_radii.size()
 	)
 	if pg._real_canopy_mask_img != null:
-		var open_tested: int = 0
-		var swamp_blotch_errors: int = 0
-		var lit_under_tree_hits: int = 0
-		for tr_sample: Vector3 in pg._placed_tree_xz_radii:
-			if absf(tr_sample.x) < 200.0 and absf(tr_sample.y) < 200.0:
-				var px_t: int = clampi(int(floorf((tr_sample.x + 220.0) / 440.0 * 256.0)), 0, 255)
-				var py_t: int = clampi(int(floorf((tr_sample.y + 220.0) / 440.0 * 256.0)), 0, 255)
-				if pg._real_canopy_mask_img.get_pixel(px_t, py_t).r > 0.55:
-					lit_under_tree_hits += 1
-		for gy_i: int in range(-180, 181, 12):
-			for gx_i: int in range(-180, 181, 12):
-				var wx: float = float(gx_i)
-				var wz: float = float(gy_i)
-				var min_d: float = 9999.0
-				for tv: Vector3 in pg._placed_tree_xz_radii:
-					var d_t: float = Vector2(wx - tv.x, wz - tv.y).length()
-					if d_t < min_d:
-						min_d = d_t
-				if min_d > 10.8:
-					open_tested += 1
-					var px_o: int = clampi(int(floorf((wx + 220.0) / 440.0 * 256.0)), 0, 255)
-					var py_o: int = clampi(int(floorf((wz + 220.0) / 440.0 * 256.0)), 0, 255)
-					if pg._real_canopy_mask_img.get_pixel(px_o, py_o).r > 0.001:
-						swamp_blotch_errors += 1
-		_assert(lit_under_tree_hits >= 100, "R7.b Canopy mask shades ground under actual placed trees (hits=%d)" % lit_under_tree_hits)
-		_assert(open_tested >= 120 and swamp_blotch_errors == 0, "R7.c Zero treeless dark canopy blotches across %d open-pasture probes (errors=%d)" % [open_tested, swamp_blotch_errors])
+		var mode: int = pg.get_distant_forest_mode()
+		pg.set_distant_forest_mode(2, false)
+		var with_hills: int = _audit_canopy_mask(pg, "R7.b", "with the trees on the hills")
+		pg.set_distant_forest_mode(1, false)
+		var without: int = _audit_canopy_mask(pg, "R7.c", "without the trees on the hills")
+		_assert(without < with_hills, "R7.c2 The setting takes the trees on the hills away (%d < %d)" % [without, with_hills])
+		pg.set_distant_forest_mode(mode, false)
 
-	var fl_sea: MultiMeshInstance3D = pg.find_child("PolyHavenFlowerSeaMultiMesh", true, false) as MultiMeshInstance3D
-	var fl_cnt: int = fl_sea.multimesh.instance_count if (fl_sea != null and fl_sea.multimesh != null) else 0
-	_assert(fl_cnt >= 3000, "R7.d 3D Poly Haven Flower-Sea MultiMesh active (instances=%d >= 3000)" % fl_cnt)
+	var fl_cnt: int = 0
+	for flower: String in ["daisy", "cosmos", "lupine"]:
+		for fl_field: Node in pg.painted_landscape.find_children(flower + "_*", "MultiMeshInstance3D", true, false):
+			fl_cnt += (fl_field as MultiMeshInstance3D).multimesh.instance_count
+	_assert(fl_cnt >= 3000, "R7.d Painted daisies, cosmos and lupines grow in the valley (instances=%d >= 3000)" % fl_cnt)
 
 	var v9_dress: Node3D = pg.find_child("V9InfinityNikkiPastureDressing", true, false) as Node3D
 	var road_intrusions: int = 0
@@ -790,8 +853,42 @@ func _audit_gate_r13_seamless_alpine_horizon_and_boundary(pg: RoyalProvingGround
 	_assert(pg.world_boundary_guard != null and pg.world_boundary_guard._ribbon_mi != null, "R13.b WorldBoundaryWindGuard3D & golden perimeter wind ribbons built")
 	if ring_mi != null and ring_mi.mesh != null:
 		var aabb_r: AABB = ring_mi.mesh.get_aabb()
-		_assert(aabb_r.size.x >= 2400.0 and aabb_r.size.z >= 2400.0, "R13.c Alpine Cathedral Horizon spans >= 1,200 m radius (AABB=%.1f x %.1f)" % [aabb_r.size.x, aabb_r.size.z])
-		_assert(aabb_r.end.y >= 120.0, "R13.d Alpine Cathedral Peaks rise >= 120 m around valley horizon (peak_y=%.1f m)" % aabb_r.end.y)
+		# The wooded hills end where the painted mountains take over
+		var hills_end_m: float = minf(aabb_r.size.x, aabb_r.size.z) * 0.5
+		var near_m: float = INF
+		var far_m: float = 0.0
+		var foot_m: float = -INF
+		var peak_m: float = -INF
+		var holes: int = 0
+		var rings: Array[Node] = pg.painted_landscape.find_children("PaintedMountains*", "MeshInstance3D", true, false)
+		for range_node: Node in rings:
+			var ring_m: MeshInstance3D = range_node as MeshInstance3D
+			var aabb_m: AABB = ring_m.mesh.get_aabb()
+			var away_m: float = minf(aabb_m.size.x, aabb_m.size.z) * 0.5
+			foot_m = aabb_m.position.y if away_m < near_m else foot_m
+			near_m = minf(near_m, away_m)
+			far_m = maxf(far_m, away_m)
+			# the mountains are cut out of their picture: what counts is the painted ridge, not the edge of the mesh
+			var paint: Image = ((ring_m.material_override as ShaderMaterial).get_shader_parameter("range_tex") as Texture2D).get_image()
+			if paint.is_compressed():
+				paint.decompress()
+			for x: int in range(0, paint.get_width(), 8):
+				var y: int = 0
+				while y < paint.get_height() and paint.get_pixel(x, y).a < 0.5:
+					y += 1
+				peak_m = maxf(peak_m, aabb_m.end.y - aabb_m.size.y * float(y) / float(paint.get_height()))
+				if paint.get_pixel(x, paint.get_height() - 1).a < 0.5:
+					holes += 1
+		_assert(rings.size() == 2 and far_m >= 640.0 and near_m > hills_end_m, "R13.c Two painted ranges stand all around behind the hills (hills to %.0f m, mountains at %.0f and %.0f m)" % [hills_end_m, near_m, far_m])
+		_assert(peak_m >= 120.0 and holes == 0, "R13.d The painted ridge rises >= 120 m around the valley and has no hole at its foot (ridge_y=%.1f m, holes=%d)" % [peak_m, holes])
+		# From the highest and outermost place a rider can reach, the look over the last hill has to meet a mountain, not the sky
+		var hills: PackedVector3Array = ring_mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var gaps: int = 0
+		for hv: Vector3 in hills:
+			var hv_m: float = Vector2(hv.x, hv.z).length()
+			if hv_m > hills_end_m - 1.0 and hv.y - (99.0 - hv.y) / (hv_m - 245.0) * (near_m - hv_m) < foot_m:
+				gaps += 1
+		_assert(gaps == 0, "R13.i No gap between the last hill and the painted mountains, seen from 99 m up (gaps=%d)" % gaps)
 		# Verify upright normals & zero exposed gap across 36 azimuths
 		var mdt_r: MeshDataTool = MeshDataTool.new()
 		if mdt_r.create_from_surface(ring_mi.mesh as ArrayMesh, 0) == OK:

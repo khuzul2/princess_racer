@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_always, diffuse_burley, specular_schlick_ggx, cull_disabled;
+#include "res://shaders/painted_noise.gdshaderinc"
 
 // V9 Option W2 — Infinity Nikki Sunlit Crystal-Pebble & Water-Lily Brook Shader
 // - ZERO 2.4m polygonal Voronoi giraffe-skin caustic webbing
@@ -78,6 +79,13 @@ void fragment() {
 	vec3 bg_world = (INV_VIEW_MATRIX * vec4(view_bg.xyz, 1.0)).xyz;
 	bool valid_bg = (raw_d > 0.00001) && ((-view_bg.z) > (-VERTEX.z));
 	float raw_depth_y = valid_bg ? clamp(v_world_pos.y - bg_world.y, 0.0, 2.4) : max(0.0, v_water_depth_m);
+	// The drawn ground is coarser than the real bank: the brook ends at a wavy shore even where that lies a little too low,
+	// and no film of water a few centimetres deep covers flat grass. Piers and stones in deep water keep their waterline.
+	float wave = paint_noise(v_world_pos.xz * 0.45);
+	float bank = abs(v_stream_uv.x * 2.0 - 1.0) + (wave - 0.5) * 0.16;
+	float film = (0.05 + 0.06 * wave) * (1.0 - smoothstep(0.15, 0.40, v_water_depth_m));
+	raw_depth_y = min(raw_depth_y - film, (0.90 - bank) * 2.6);
+	float edge = clamp(fwidth(raw_depth_y) * 1.5, 0.004, 0.02); // a clear line, not a mist over the grass
 	if (raw_depth_y <= 0.004) {
 		discard;
 	}
@@ -150,7 +158,7 @@ void fragment() {
 	water_rgb = mix(water_rgb, vec3(0.08, 0.36, 0.25), bank_refl * leaf_rip * 0.36);
 
 	// Delicate Lace Shoreline Foam & Watermill Weir Wake
-	float lip_foam = (1.0 - smoothstep(0.08, 0.15, raw_depth_y + (rip_b - 0.5) * 0.09)) * smoothstep(0.008, 0.025, raw_depth_y) * 0.88;
+	float lip_foam = (1.0 - smoothstep(0.034, 0.052, raw_depth_y + (rip_b - 0.5) * 0.04)) * smoothstep(0.004, 0.004 + edge, raw_depth_y) * 0.88;
 	float weir_foam = smoothstep(0.32, 0.62, v_weir_mask + (rip_a - 0.42) * 0.5) * 0.86;
 	float foam_m = clamp(max(lip_foam, weir_foam), 0.0, 1.0);
 	water_rgb = mix(water_rgb, foam_ivory.rgb, foam_m);
@@ -171,6 +179,6 @@ void fragment() {
 	SPECULAR = mix(0.90, 0.25, foam_m);
 	NORMAL_MAP = wave_nrm * 0.5 + vec3(0.5);
 	NORMAL_MAP_DEPTH = 0.75;
-	float shore_alpha = smoothstep(0.004, 0.22, raw_depth_y);
+	float shore_alpha = mix(0.45, 1.0, smoothstep(0.02, 0.20, raw_depth_y)) * smoothstep(0.004, 0.004 + edge, raw_depth_y);
 	ALPHA = clamp(max(shore_alpha * mix(0.76, 0.97, depth_norm), foam_m * 0.96) * water_opacity / 0.92, 0.0, 0.98);
 }
