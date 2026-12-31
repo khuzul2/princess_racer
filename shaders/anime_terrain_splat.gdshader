@@ -88,10 +88,13 @@ void fragment() {
 		1.0 - smoothstep(26.0, 38.0, distance(xz, eyrie_center_xz)),
 		1.0 - smoothstep(14.0, 25.0, distance(xz, vec2(-46.0, -64.0)))
 	);
-	float rocky = cliffs * (1.0 - smoothstep(0.56, 0.79, v_world_nrm.y));
+	// at the edge of the platform the smoothed normal is still level where the triangle itself already falls down the cliff
+	vec3 side = cross(dx, dy);
+	float own_level = abs(side.y) / max(length(side), 1e-9);
+	float level = v_world_nrm.y - max(v_world_nrm.y - 0.12 - own_level, 0.0) * cliffs * smoothstep(11.0, 15.0, v_world_pos.y);
+	float rocky = cliffs * (1.0 - smoothstep(0.56, 0.79, level));
 	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0);
-	vec3 side = cross(dx, dy); // of the triangle itself: the smoothed one is still level at the edge of the platform
-	w_stone *= 1.0 - cliffs * (1.0 - smoothstep(0.60, 0.78, abs(side.y) / max(length(side), 1e-9))); // no paving down a cliff
+	w_stone *= 1.0 - cliffs * (1.0 - smoothstep(0.60, 0.78, own_level)); // no paving down a cliff
 	// the ground shows in the gap between the bridge and the road: stone there, no strip of grass
 	vec2 off_bridge = abs(vec2(dot(xz - bridge.xy, bridge.zw), dot(xz - bridge.xy, vec2(-bridge.w, bridge.z))));
 	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
@@ -132,7 +135,7 @@ void fragment() {
 		cliff = cliff_from_sides(0.0728, warp, w, dx, dy);
 		cliff = mix(cliff, cliff_from_sides(0.0728 * 0.37, warp * 0.37 + vec2(0.41, 0.19), w, dx, dy), 0.55);
 		cliff *= mix(vec3(0.94, 0.93, 0.91), vec3(1.04, 1.02, 0.98), n_macro) * vec3(1.02, 0.96, 0.90);
-		cliff = mix(cliff, meadow * 0.90, smoothstep(0.32, 0.66, v_world_nrm.y + (n_mid - 0.5) * 0.28) * 0.58);
+		cliff = mix(cliff, meadow * 0.90, smoothstep(0.32, 0.66, level + (n_mid - 0.5) * 0.28) * 0.58);
 	}
 
 	// Light parts of a layer stand higher, so one ground runs out into the joints and hollows of the next.
