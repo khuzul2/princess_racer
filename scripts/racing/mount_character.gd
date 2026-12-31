@@ -26,6 +26,17 @@ const CLEAN_EYES: Dictionary = {
 	"mount_wyvern": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
 	"mount_pegasus": [Vector2(0.50, 0.50), Vector3(-0.27, -0.22, 0.24)],
 }
+## Ways of the live reins on the winged mounts, as two bend points between bit ring and hand: how far the
+## first one stands out from the neck, the places of both along the rein, the share of that width at the
+## second one, and their heights. Second row: the right rein while her left hand holds both. It climbs over
+## the neck, which it would cut otherwise. Fitted so that no rein comes closer to skin or plates than 8 mm.
+const WINGED_REINS: Dictionary = {
+	"mount_dragon": [[0.099, 0.20, 0.79, 0.228, 0.0, 0.068], [0.205, 0.237, 0.753, 0.832, 0.05, 0.136]],
+	"mount_wyvern": [[0.031, 0.377, 0.839, 0.317, 0.036, 0.106], [0.184, 0.434, 0.60, 0.552, 0.059, 0.186]],
+	"mount_griffin": [[0.165, 0.28, 0.72, 0.30, -0.022, -0.005], [0.206, 0.156, 0.606, 0.417, 0.08, 0.098]],
+	"mount_pegasus": [[0.039, 0.195, 0.645, 0.855, 0.038, 0.062], [0.16, 0.515, 1.0, 2.317, 0.037, 0.265]],
+	"mount_alicorn": [[0.054, 0.245, 0.591, 0.864, 0.022, 0.126], [0.21, 0.312, 0.985, 1.335, -0.023, 0.365]],
+}
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 
@@ -4886,24 +4897,14 @@ func _update_catenary_reins() -> void:
 		p1_y_off = -0.014
 		p2_y_off = 0.026
 		p1_z_off = -0.026
-	elif mid_l.contains("griffin"):
-		neck_clear_x = 0.165
-		p1_t = 0.28
-		p2_t = 0.72
-		p2_x_mul = 0.30
-		p2_y_off = -0.005
-	elif mid_l.contains("dragon") or mid_l.contains("wyvern"):
-		neck_clear_x = 0.145
-		p1_t = 0.30
-		p2_t = 0.76
-		p2_x_mul = 0.18
-		p2_y_off = -0.004
-	elif mid_l.contains("pegasus") or mid_l.contains("alicorn"):
-		neck_clear_x = 0.132
-		p1_t = 0.30
-		p2_t = 0.76
-		p2_x_mul = 0.20
-		p2_y_off = -0.004
+	elif WINGED_REINS.has(mid_l):
+		var way: Array = WINGED_REINS[mid_l][0]
+		neck_clear_x = way[0]
+		p1_t = way[1]
+		p2_t = way[2]
+		p2_x_mul = way[3]
+		p1_y_off = way[4]
+		p2_y_off = way[5]
 	elif mid_l.contains("horse"):
 		neck_clear_x = 0.068
 	elif mid_l.contains("unicorn"):
@@ -4921,6 +4922,10 @@ func _update_catenary_reins() -> void:
 	var p2_l: Vector3 = bit_l.lerp(hand_l, p2_t) + Vector3(sgn_l * (neck_clear_x * p2_x_mul), p2_y_off, 0.0)
 	var p1_r: Vector3 = bit_r.lerp(hand_r, p1_t) + Vector3(sgn_r * neck_clear_x, p1_y_off, p1_z_off)
 	var p2_r: Vector3 = bit_r.lerp(hand_r, p2_t) + Vector3(sgn_r * (neck_clear_x * p2_x_mul), p2_y_off, 0.0)
+	if WINGED_REINS.has(mid_l) and hand_r == hand_l:
+		var over: Array = WINGED_REINS[mid_l][1]
+		p1_r = bit_r.lerp(hand_r, over[1]) + Vector3(sgn_r * over[0], over[4], 0.0)
+		p2_r = bit_r.lerp(hand_r, over[2]) + Vector3(sgn_r * over[0] * over[3], over[5], 0.0)
 	var rein_sag: float = 0.015 if (mid_l.contains("pegasus") or mid_l.contains("alicorn") or mid_l.contains("griffin") or mid_l.contains("dragon") or mid_l.contains("wyvern")) else (0.018 if mid_l == "mount_pony" else 0.028)
 	var rein_rad: float = 0.0060 if mid_l == "mount_pony" else 0.0052
 	# Reuse persistent _rein_array_mesh + pre-sized buffers (0 per-frame SurfaceTool/ArrayMesh heap allocations across 8 racers!)
