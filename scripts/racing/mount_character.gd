@@ -16,6 +16,7 @@ const PONY_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_pony_
 const HORSE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_horse_mane_detail.png"
 const UNICORN_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_unicorn_mane_detail.png"
 const KIRIN_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_kirin_mane_detail.png"
+const KIRIN_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_kirin_collar_detail.png"
 const EQUINE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_equine_mane_detail.png"
 const FUR_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_fur_collar_detail.png"
 const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_iris_mask_rgba.png"
@@ -1291,7 +1292,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mid_col_s: String = String(_mount_data.id) if _mount_data != null else ""
 	var is_pony_collar: bool = (mid_col_s == "mount_pony")
 	var is_kirin_collar: bool = (mid_col_s == "mount_kirin")
-	var collar_root_col: Color = mane_root if is_pony_collar else (Color(0.90, 0.84, 0.66, fur_collar_color.a) if is_kirin_collar else (Color(
+	var collar_root_col: Color = mane_root if is_pony_collar else (Color(0.72, 0.68, 0.60, fur_collar_color.a) if is_kirin_collar else (Color(
 		fur_collar_color.r * 0.91,
 		fur_collar_color.g * 0.80,
 		fur_collar_color.b * 0.65,
@@ -1299,6 +1300,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	) if is_warm_collar else fur_collar_color.darkened(0.24)))
 	var collar_tip_col: Color = fur_collar_color
 	var collar_outline_col: Color = mane_outline_col if is_pony_collar else (collar_root_col.darkened(0.42) if (is_warm_collar or is_kirin_collar) else Color(0.44, 0.48, 0.64, 1.0))
+	if is_kirin_collar:
+		collar_outline_col = Color(0.44, 0.34, 0.25, 1.0)
 	for cm: ShaderMaterial in _collar_mats:
 		cm.set_shader_parameter("hair_root_color", collar_root_col)
 		cm.set_shader_parameter("hair_tip_color", collar_tip_col)
@@ -2142,6 +2145,7 @@ func _apply_mount_materials() -> void:
 	var horse_mane_detail_tex: Texture2D = _get_cached_tex(HORSE_MANE_DETAIL_TEX_PATH)
 	var unicorn_mane_detail_tex: Texture2D = _get_cached_tex(UNICORN_MANE_DETAIL_TEX_PATH)
 	var kirin_mane_detail_tex: Texture2D = _get_cached_tex(KIRIN_MANE_DETAIL_TEX_PATH)
+	var kirin_collar_detail_tex: Texture2D = _get_cached_tex(KIRIN_COLLAR_DETAIL_TEX_PATH)
 	var equine_mane_detail_tex: Texture2D = _get_cached_tex(EQUINE_MANE_DETAIL_TEX_PATH)
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
 	var iris_mask_tex: Texture2D = _get_cached_tex(IRIS_MASK_TEX_PATH)
@@ -2159,6 +2163,10 @@ func _apply_mount_materials() -> void:
 	)
 	var is_furry_species: bool = not (id_l.contains("wyvern") or id_l.contains("dragon"))
 	var body_sheen: float = 0.12 if (id_l.contains("wyvern") or id_l.contains("dragon")) else (0.12 if is_scaled_species else 0.06)
+	# Coats after the approved sheets: a deep coat would turn grey under the sheen and orange where the shade begins
+	var is_sheet_coat: bool = id_l in ["mount_horse", "mount_unicorn", "mount_kirin"]
+	if is_sheet_coat:
+		body_sheen = 0.03
 
 	for mi: MeshInstance3D in _mesh_instances:
 		if mi.mesh == null:
@@ -2277,6 +2285,8 @@ func _apply_mount_materials() -> void:
 						mane_det = unicorn_mane_detail_tex if unicorn_mane_detail_tex != null else equine_mane_detail_tex
 					elif id_l == "mount_kirin":
 						mane_det = kirin_mane_detail_tex if kirin_mane_detail_tex != null else equine_mane_detail_tex
+						if is_collar_surf and kirin_collar_detail_tex != null:
+							mane_det = kirin_collar_detail_tex # short fur in tufts instead of long strands
 					elif is_collar_surf or id_l.contains("griffin"):
 						mane_det = fur_collar_detail_tex
 					else:
@@ -2292,6 +2302,10 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
 					omat.set_shader_parameter("outline_width", 0.0024 if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"] else (0.0014 if is_closed_fm2_mane else 0.0012))
+					if id_l == "mount_horse":
+						omat.set_shader_parameter("trace_lift", 0.15) # dark hair takes a dark line
+					elif id_l in ["mount_unicorn", "mount_kirin"]:
+						omat.set_shader_parameter("trace_lift", 0.25)
 					smat.next_pass = omat
 					if is_fetlock_mesh:
 						_fetlock_outline_mats.append(omat)
@@ -2382,6 +2396,8 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if tack_art != null else 0.32) # drawn leather has its shine painted in
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0030 if tack_art != null else 0.0018)
+					if tack_art != null:
+						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
 					_tack_outline_mats.append(omat)
 				_tack_mats.append(smat)
@@ -2410,6 +2426,10 @@ func _apply_mount_materials() -> void:
 				else:
 					smat.set_shader_parameter("velvet_sheen", 0.08)
 				smat.set_shader_parameter("scale_sheen_intensity", body_sheen)
+				if is_sheet_coat:
+					smat.set_shader_parameter("terminator_glow", 0.25)
+				if omat != null and is_sheet_coat:
+					omat.set_shader_parameter("trace_lift", 0.15) # the lifted trace is lighter than the coats and faint on white
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)
@@ -4732,9 +4752,15 @@ func _rein_tint() -> Color:
 	match String(_mount_data.id) if _mount_data != null else "":
 		"mount_horse":
 			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color).darkened(0.12)
-		"mount_unicorn", "mount_kirin":
-			return Color(0.60, 0.48, 0.38)
+		"mount_unicorn":
+			return Color(0.72, 0.61, 0.50)
+		"mount_kirin":
+			return Color(0.66, 0.565, 0.50)
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
+
+
+func _has_leather_reins() -> bool:
+	return _mount_data != null and String(_mount_data.id) in ["mount_horse", "mount_unicorn", "mount_kirin"]
 
 
 func _ensure_rein_mesh_node() -> void:
@@ -4747,12 +4773,16 @@ func _ensure_rein_mesh_node() -> void:
 	_rein_mat.set_shader_parameter("base_tint", _rein_tint())
 	_rein_mat.set_shader_parameter("use_palette_mask", false)
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
-	_rein_mat.set_shader_parameter("is_tack_gold_matcap", true)
+	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _has_leather_reins())
+	if _has_leather_reins():
+		_rein_mat.set_shader_parameter("velvet_sheen", 0.0)
+		_rein_mat.set_shader_parameter("terminator_glow", 0.0)
 	if out_sh != null:
 		_rein_outline_mat = ShaderMaterial.new()
 		_rein_outline_mat.shader = out_sh
 		_rein_outline_mat.set_shader_parameter("outline_color", Color(0.12, 0.06, 0.04, 1.0))
 		_rein_outline_mat.set_shader_parameter("outline_width", 0.0022)
+		_rein_outline_mat.set_shader_parameter("trace_lift", 0.0 if _has_leather_reins() else 1.0)
 		_rein_mat.next_pass = _rein_outline_mat
 	_rein_mesh_inst = MeshInstance3D.new()
 	_rein_mesh_inst.name = "MountCatenaryReins"
@@ -4937,8 +4967,8 @@ func _update_catenary_reins() -> void:
 					_rein_indices_buf[i_off + 4] = r_b + kn_r
 					_rein_indices_buf[i_off + 5] = r_b + k_r
 					i_off += 6
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag)
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag)
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _has_leather_reins())
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _has_leather_reins())
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	else:
@@ -4963,10 +4993,14 @@ static func _write_catenary_ribbon_buffers(
 	p2: Vector3,
 	p3: Vector3,
 	rad: float,
-	sag: float
+	sag: float,
+	on_edge: bool = false
 ) -> void:
 	const N_ST: int = 16
 	const N_SEG: int = 6
+	# A leather strap hangs on its edge and shows its broad side, a cord is a little wider than high
+	var wide: float = rad * (0.55 if on_edge else 1.25)
+	var high: float = rad * (1.60 if on_edge else 0.65)
 	for i: int in range(N_ST):
 		var t: float = float(i) / float(N_ST - 1)
 		var omt: float = 1.0 - t
@@ -4990,7 +5024,7 @@ static func _write_catenary_ribbon_buffers(
 			var ca: float = cos(ang)
 			var sa: float = sin(ang)
 			out_norms[row_base + k] = (side_v * ca + up_v * sa).normalized()
-			out_verts[row_base + k] = pt + side_v * (ca * rad * 1.25) + up_v * (sa * rad * 0.65)
+			out_verts[row_base + k] = pt + side_v * (ca * wide) + up_v * (sa * high)
 
 
 func _detect_mount_forward_sign() -> float:

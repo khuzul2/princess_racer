@@ -184,7 +184,7 @@ class Tack:
             self.part.append(self.part[i])
 
     def plain(self, band, look="plain"):
-        """A small field of one colour for parts without a drawing."""
+        """A small field for parts without a drawing of their own. Walls run in it from their foot (0) to their top (0.05)."""
         name = f"{look} {band}"
         return name if name in self.paper.cells else self.paper.cell(name, band, (0.0, 0.05), (0.0, 0.08), look)
 
@@ -290,17 +290,19 @@ class Tack:
             h = 0.09 - hit[3] if hit[0] is not None else -0.06
             return h if h > 0.0 else bend * h
 
-        n = len(outline)
-        ring = [rise(x, y) for x, y in outline]
+        n, pts = len(outline), [*outline, (0.0, 0.0)]
+        turns = [(b[0] - pts[0][0]) * (c[1] - pts[0][1]) - (b[1] - pts[0][1]) * (c[0] - pts[0][0]) for b, c in zip(outline[1:-1], outline[2:])]
+        hub = 0 if min(turns) * max(turns) > 0.0 else n  # the underside is a fan of flat faces around a corner that sees all others, or around the middle
+        ring = [rise(x, y) for x, y in pts]
         more = 0.0
-        for i in range(n):  # the underside is a fan of flat faces: raise all of it where the body stands out between its corners
+        for i in range(n):  # raise all of it where the body stands out between its corners
             for j, k, f in ((i, (i + 1) % n, (0.5, 0.5, 0.0)), (i, (i + 1) % n, (1 / 3, 1 / 3, 1 / 3)), (i, i, (0.5, 0.0, 0.5))):
-                x, y = (f[0] * outline[j][c] + f[1] * outline[k][c] + f[2] * outline[0][c] for c in (0, 1))
-                more = max(more, rise(x, y) - f[0] * ring[j] - f[1] * ring[k] - f[2] * ring[0])
+                x, y = (f[0] * pts[j][c] + f[1] * pts[k][c] + f[2] * pts[hub][c] for c in (0, 1))
+                more = max(more, rise(x, y) - f[0] * ring[j] - f[1] * ring[k] - f[2] * ring[hub])
         cell = self.paper.cell(f"{self.now} {len(self.paper.cells)}", "metal", *((min(q[c] for q in outline) - thick, max(q[c] for q in outline) + thick) for c in (0, 1)), look, outline=outline)
         uv = lambda *points: self.paper.uv(cell, *points)
         place = lambda x, y, h: self.put(middle + right * x + up * y + out * (h + more + lift), weights)
-        low = [place(x, y, h) for (x, y), h in zip(outline, ring)]
+        low = [place(x, y, h) for (x, y), h in zip(pts[: max(n, hub + 1)], ring)]
         edge = [place(x, y, h + thick) for (x, y), h in zip(outline, ring)] if bevel else low
         top = [place(x * rim, y * rim, h * rim * rim + thick * dome) for (x, y), h in zip(outline, ring)]
         mid = place(0.0, 0.0, thick * dome * 1.08)
@@ -313,8 +315,8 @@ class Tack:
                 self.face((low[i], low[j], edge[j], edge[i]), uv(far(a), far(b), b, a), way, crease)
             self.face((edge[i], edge[j], top[j], top[i]), uv(a, b, np.multiply(b, rim), np.multiply(a, rim)), way + out * 0.01, crease)
             self.face((top[i], top[j], mid), uv(np.multiply(a, rim), np.multiply(b, rim), (0.0, 0.0)), out, crease)
-            if 0 < i < n - 1:
-                self.face((low[0], low[i], low[j]), uv(outline[0], a, b), -out, crease)
+            if hub == n or 0 < i < n - 1:
+                self.face((low[hub], low[i], low[j]), uv(pts[hub], a, b), -out, crease)
 
     def ring(self, middle, out, radius, wire, weights, *, count=8, look="iron"):
         """Round wire ring in the plane across `out`."""
@@ -424,7 +426,7 @@ PADS = {
 FLAP = ((501, 364), (495, 372), (490, 384), (487.2, 398), (487.5, 411), (491.5, 423), (501, 432.5), (515, 437.3), (530, 436.3), (541, 430.5),
         (546.8, 419), (549, 402), (551, 385), (554, 373))
 ROLL = ((508, 372), (511, 386), (511, 400), (507.5, 415), (501.5, 433.5))
-CUSHION = ((552, 374), (553.5, 385.5), (566, 384.5), (577, 380.5), (584, 372), (587, None))
+CUSHION = ((547.5, 385.6), (556, 386), (566.5, 384.6), (575.5, 381), (582, 375), (585.7, 366), (587, None))
 SKIRT = ((494.5, None), (495.5, 359), (499, 367), (506, 375.5), (515, 381), (525, 383), (538, 380.5), (552, 378), (565, 374.8), (575, 370), (582, 364), (585.5, None))
 SKIRT_LIFT = ((494, 505, 525, 545, 560, 575, 586), (0.030, 0.030, 0.029, 0.031, 0.037, 0.043, 0.045))
 BEVEL = {"pad": 0.005, "flap": 0.007, "cushion": 0.006, "skirt": 0.007}  # how far a step leans back
@@ -541,8 +543,10 @@ class Saddle:
         return h
 
     def cushion_lift(self, q):
-        a, b = distance(q, self.skirt)[0], distance(q, self.cushion)[0]
-        low, high = self.pad_lift(q) + 0.009, self.skirt_lift(self.sx(q)) - 0.006
+        """Two rolls that swell towards the skirt; in front they lie lower than the edge of the flap, which overlaps them."""
+        a, b, ahead = distance(q, self.skirt)[0], distance(q, self.cushion)[0], float(smoothstep(563.0, 551.0, self.sx(q)))
+        low = self.pad_lift(q) + 0.009 - 0.004 * ahead
+        high = (self.skirt_lift(self.sx(q)) - 0.006) * (1.0 - ahead) + low * ahead
         return low + (high - low) * b / max(1e-9, a + b)
 
     def lift(self, kind, q):
@@ -662,7 +666,8 @@ class Saddle:
             for w in (u, v):  # heights of other regions in between become corners too, or a gap would open there
                 span = {level(z): z for z, h in heights[w].items() if heights[w][b] < h < heights[w][a]}
                 span.pop(level(a), None), span.pop(level(b), None)
-                chains.append([(vert(w, z), heights[w][z]) for z in [b, *sorted(span.values(), key=heights[w].get), a]])
+                low, high = heights[w][b], heights[w][a]
+                chains.append([(vert(w, z), heights[w][z], (heights[w][z] - low) / (high - low)) for z in [b, *sorted(span.values(), key=heights[w].get), a]])
             i = j = 0
             step, top = min(0.075, float(np.linalg.norm(self.plan[u] - self.plan[v]))), max(heights[w][a] for w in (u, v))
             while i < len(chains[0]) - 1 or j < len(chains[1]) - 1:
@@ -674,7 +679,7 @@ class Saddle:
                         run = distance(self.plan[u], self.pad)[1], distance(self.plan[v], self.pad)[1]
                         wall = tack.paper.uv("rim", (p[1] - top, run[0]), (q[1] - top, run[1]), (r[1] - top, run[0 if left else 1]))
                     else:
-                        wall = tack.paper.uv(tack.plain("leather", f"{a} wall"), (p[1], 0.005), (q[1], step), (r[1], 0.005 if left else step))
+                        wall = tack.paper.uv(tack.plain("leather", f"{a} wall"), *((0.05 * v[2], y) for v, y in ((p, 0.005), (q, step), (r, 0.005 if left else step))))
                     tack.face(way([p[0], q[0], r[0]]), way(wall))
                 i, j = (i + 1, j) if left else (i, j + 1)
         self.flat = self.tree(faces)
@@ -775,7 +780,7 @@ class Saddle:
 
 STYLES = {  # places in pixels of the mount's own sheet; a word names the view for the places after it
     "mount_horse": dict(
-        stirrup=(0.352, -0.62), rosette=(374.5, 278.5, 4.6), bit=(338.5, 342.5, 6.4), billet=((527, 386.5), (538, 401), (547.5, 412)),
+        stirrup=(0.352, -0.62), rosette=(374.5, 278.5, 4.6), bit=(336.4, 342.0, 7.3), billet=((527, 386.5), (538, 401), (547.5, 412)),
         breast=("flank", (462.5, 395), (446, 404), (431, 413.5), "front", (33, 420), (25, 427), (15, 434.5), (0, 441)), hang=(496, 376), join=(462.5, 395, 6.0),
         band=((0.0, 0.12, 0.7, 1.0), (3.2, 4.6, 5.2, 5.0)), medal=(441.5, "shield"), chest=("leather", 447),
         brow=("flank", (374.5, 278.5), (364, 270.5), (354, 268), (345.5, 269.5), "middle", (339.5, 274)), jewel=(274.5, "diadem"), nose_band="leather",
@@ -785,7 +790,7 @@ STYLES = {  # places in pixels of the mount's own sheet; a word names the view f
         nose=("middle", (315.5, 316.5), "flank", (325, 320.5), (334, 327), (341.5, 334.5))),
     "mount_unicorn": dict(
         seat=HORNED,
-        stirrup=(0.345, -0.61), rosette=(368, 298, 4.8), bit=(329, 361, 6.8), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
+        stirrup=(0.345, -0.61), rosette=(368, 298, 4.8), bit=(325.0, 358.4, 7.3), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
         breast=("flank", (470, 389), (455, 400), (438, 412), (422, 423.5), "front", (38, 430), (28, 440), (15, 449), (0, 455)),
         band=((0.0, 0.05, 0.7, 1.0), (4.4, 4.6, 5.2, 5.2)), medal=(455.5, "star"), chest=("metal", 462),
         brow=("flank", (368, 298), (359, 296), (350, 294), (341, 294), (333, 296.5), "middle", (327.5, 299.5)), jewel=(302, "drop"), nose_band="metal",
@@ -795,7 +800,7 @@ STYLES = {  # places in pixels of the mount's own sheet; a word names the view f
         nose=("middle", (306, 334.5), "flank", (316, 337.5), (325, 344), (331.5, 352))),
     "mount_kirin": dict(
         seat=HORNED,
-        stirrup=(0.322, -0.585), rosette=(366.5, 311.5, 4.8), bit=(329, 360, 6.6), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
+        stirrup=(0.322, -0.585), rosette=(366.5, 311.5, 4.8), bit=(326.4, 358.7, 7.3), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
         breast=("flank", (470, 389), (455, 402), (440, 413), (424, 425), "front", (38, 432), (26, 443), (14, 451), (0, 456)),
         band=((0.0, 0.22, 0.30, 1.0), (3.4, 3.4, 5.0, 5.4)), medal=(457.5, "heart"), chest=("leather", 464), studs=((444, 410.5, 6.0),),
         brow=("flank", (366.5, 311.5), (359.5, 304.5), (352, 298.5), (344, 296), (336, 298.5), "middle", (329.5, 302.5)), nose_band="metal",
@@ -805,9 +810,9 @@ STYLES = {  # places in pixels of the mount's own sheet; a word names the view f
 }
 
 PLATES = {  # outlines of ornaments in sheet pixels, from the top around the wearer's left: (across, up)
-    "shield": ((0, 9.5), (7, 9), (11, 4), (10, -3), (5.5, -9), (0, -13), (-5.5, -9), (-10, -3), (-11, 4), (-7, 9)),
-    "star": ((0, 14), (3, 4), (10, 0), (3, -4), (0, -14), (-3, -4), (-10, 0), (-3, 4)),
-    "heart": ((0, 8.5), (5, 11.5), (10.5, 9.5), (13, 3), (9, -5), (0, -13), (-9, -5), (-13, 3), (-10.5, 9.5), (-5, 11.5)),
+    "shield": ((0, 10.6), (6.2, 9), (10.3, 4.2), (9.8, -2.4), (5.6, -8.6), (0, -13), (-5.6, -8.6), (-9.8, -2.4), (-10.3, 4.2), (-6.2, 9)),
+    "star": ((0, 14), (4, 4.8), (10.4, 0), (4, -4.8), (0, -14), (-4, -4.8), (-10.4, 0), (-4, 4.8)),
+    "heart": ((0, 6.6), (5.4, 11.4), (11, 9.6), (13.2, 3.2), (9, -5.2), (0, -13.4), (-9, -5.2), (-13.2, 3.2), (-11, 9.6), (-5.4, 11.4)),
     "diadem": ((0, 8), (7, 4), (14, 0), (7, -4), (0, -10), (-7, -4), (-14, 0), (-7, 4)),
     "drop": ((0, 6), (5, 3), (5, -2), (0, -11), (-5, -2), (-5, 3)),
 }
@@ -942,7 +947,7 @@ class Harness:
 
     def stud(self, p, out, r, h):
         a = unit(np.cross(out, (0.0, 0.0, 1.0)))
-        b, w, cell = np.cross(out, a), self.coat.weights(p), self.tack.plain("metal", "iron")
+        b, w, cell = np.cross(out, a), self.coat.weights(p), self.tack.plain("metal", "stud")
         ring = [self.tack.put(p + (a * x + b * y) - out * 0.001, w) for x, y in circle(r, 6)]
         top = self.tack.put(p + out * h, w)
         for i in range(6):
@@ -1026,13 +1031,36 @@ class Harness:
         tack.now = "bit"
         sx, sy, r = s["bit"]
         p, m = self.coat.near(self.spot("flank", sx, sy))
-        self.pair(lambda: tack.ring(p + m * 0.011, m, r * k, 0.0036, self.coat.weights(p)))
+        m, lift = self.beside_jaw(p, r * k)
+        y, z = -0.86 * r * k, -0.50 * r * k  # the rein hangs from the lower back of the ring
+        self.bit = p + (lift - (m[1] * y + m[2] * z) / m[0], y, z)
+        self.pair(lambda: tack.ring(p + (lift, 0.0, 0.0), m, r * k, 0.0040, self.coat.weights(p), count=10, look="bit"))
         if "jewel" in s:
             tack.now = "jewel"
             sy, kind = s["jewel"]
             q = self.spot("front", 0, sy)
             n = self.coat.near(q)[1]
             tack.badge(q, (0.0, n[1], n[2]), (0, 0, 1), [(x * k, y * k) for x, y in PLATES[kind]], 0.007, {"Head": 1.0}, lift=0.004, look=kind)
+
+
+    def beside_jaw(self, p, radius, clear=0.0075):
+        """Plane for a ring around `p` that lies as close to the side of the jaw as it can: its normal and its distance outward."""
+        w = np.linspace(0.0, 2.0 * math.pi, 28, endpoint=False)
+        d = np.concatenate([np.stack([np.cos(w), np.sin(w)], 1) * radius * f for f in (0.92, 1.0, 1.0 + 0.006 / radius)])
+        skin = [self.coat.ray((2.0, p[1] + y, p[2] + z), (-1, 0, 0)) for y, z in d]
+        on = [i for i, q in enumerate(skin) if q is not None and q[0] > 0.0]
+        high, d = np.array([skin[i][0] - p[0] for i in on]), d[on]
+        best = None
+        for back in np.arange(0.0, 0.75, 0.05):
+            for down in np.arange(-0.3, 0.35, 0.05):
+                over = high + d @ (back, down)
+                cost = float(over.max() - over.mean()) + 0.004 * (back + 2.0 * abs(down))
+                if best is None or cost < best[0]:
+                    best = cost, back, down, float(over.max())
+        _, back, down, lift = best
+        far = max(float(np.linalg.norm(q - self.coat.near(q)[0])) for q in (p + np.array([lift + clear - y * back - z * down, y, z]) for y, z in d))
+        print(f"[tack] bit ring {1000 * (lift + clear):.0f} mm out, slopes {back:.2f} {down:.2f}, at most {1000 * far:.0f} mm from the jaw")
+        return unit((1.0, back, down)), lift + clear
 
 
 def build(t, shape, mount_id):
@@ -1044,4 +1072,5 @@ def build(t, shape, mount_id):
     tread = None
     for tack.now in ("girth", "stirrups", "billets", "breastplate", "bridle"):
         tread = getattr(parts, tack.now)() if tread is None else (getattr(parts, tack.now)(), tread)[1]
-    return tack, {"Stirrup_R": tread, "Stirrup_L": tread * (-1, 1, 1)}
+    places = {"Stirrup": tread, "ReinBit": parts.bit}
+    return tack, {f"{name}_{s}": q * (x, 1, 1) for name, q in places.items() for s, x in (("R", 1), ("L", -1))}

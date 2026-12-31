@@ -91,7 +91,9 @@ def set_weights(obj, weights):
 
 def refit(arm, part):
     """New joints for the approved model, and weights that follow them for skin, tack and the roots of the hair.
-    `part` finds a mesh by its name."""
+    `part` finds a mesh by its name. A model that already has them stays as it is."""
+    if np.allclose(arm.data.bones["Head"].head_local, (0.0, *HEAD), atol=1e-4):
+        return None
     rig = PonyRig()
     sockets = {o: o.matrix_world.copy() for o in bpy.data.objects if o.type == "EMPTY"}
     bpy.context.view_layer.objects.active = arm

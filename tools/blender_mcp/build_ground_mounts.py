@@ -1,8 +1,12 @@
-"""Builds hair, tack and gaits of the ground mounts on top of their approved bodies.
+"""Builds the ground mounts horse, unicorn and kirin after their approved sheets: body, joints, coat, hair, tack, pictures
+and gaits. The pony keeps its approved model and gets only new joints, weights and gaits.
 
-    blender --background --python tools/blender_mcp/build_ground_mounts.py -- --mount=mount_horse [--out=...]
+    blender --background --python tools/blender_mcp/build_ground_mounts.py -- --mount=mount_horse [--src=...] [--out=...] [--textures=0]
+
+It starts from the model in the game and can run on its own result. The horse is also the base rig `mount_base.glb`.
 """
 import os
+import shutil
 import sys
 
 import bpy
@@ -11,17 +15,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import ground_body as gb  # noqa: E402
+import ground_gaits as gg  # noqa: E402
 import ground_hair as gh  # noqa: E402
+import ground_pony  # noqa: E402
 import ground_styles as gs  # noqa: E402
-import ground_template as gt  # noqa: E402
+import ground_tack as gk  # noqa: E402
+import ground_tack_paint as gp  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 GLB = os.path.join(ROOT, "assets", "mounts", "ground", "{}.glb")
+BASE = os.path.join(ROOT, "assets", "mounts", "mount_base", "mount_base.glb")
 MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
 
 STRANDS = {
     "mount_horse": dict(root=0.27, mid=0.35, tip=0.39, line=0.13, shine=0.17, seed=61, gloss=0.54, streaks=8),
-    "mount_unicorn": dict(root=0.26, mid=0.42, tip=0.70, line=0.17, shine=0.22, seed=71, gloss=0.54, edge=0.10, streaks=8),
+    "mount_unicorn": dict(root=0.26, mid=0.35, tip=0.70, line=0.17, shine=0.22, seed=71, gloss=0.54, edge=0.10, streaks=8),
     "mount_kirin": dict(root=0.25, mid=0.45, tip=0.60, line=0.12, shine=0.17, seed=81, gloss=0.62, edge=0.14, streaks=4, lines=1, scrolls=((6, 0.72, 0.17),)),
 }
 
@@ -72,25 +80,41 @@ def save_mount(arm, path):
     os.replace(tmp, path)
 
 
-def build(mount_id, src, dst, textures=True):
-    arm = open_mount(src)
+def dress(arm, mount_id, masks):
+    """New body, hair and tack of one mount; writes its pictures into the folder `masks` if there is one."""
     body = part("Mount_Body")
-    if mount_id in gt.MOUNTS:
-        gb.rebuild(arm, body, mount_id, MASKS if textures else None)
-    old = part("Mount_Mane")
-    mat = next(m for m in old.data.materials if m)
-    for o in [o for o in bpy.data.objects if o.type == "MESH" and any(k in o.name for k in ("Mount_Mane", "Mount_FurCollar", "Mount_Fetlocks"))]:
+    hair_material, tack_material = (next(m for m in part(name).data.materials if m) for name in ("Mount_Mane", "Mount_Tack"))
+    t, rig, shape = gb.rebuild(arm, body, mount_id, masks)
+    for o in [o for o in bpy.data.objects if o.type == "MESH" and o.name != body.name]:
         drop_mesh(o)
     surf = gh.RestSurface(body, arm)
-    chains, parts = getattr(gs, mount_id.replace("mount_", ""))(surf)
+    chains, parts = getattr(gs, mount_id.replace("mount_", ""))(gs.Comb(t, rig, surf))
     gh.replace_spring_bones(arm, chains)
     for name, hair in parts.items():
-        hair.to_object(name, mat, arm)
-    if textures:
-        gh.paint_strands(os.path.join(MASKS, f"{mount_id}_mane_detail.png"), **STRANDS[mount_id])
+        hair.to_object(name, hair_material, arm)
+    tack, sockets = gk.build(t, shape, mount_id)
+    tack.to_object("Mount_Tack", tack_material, arm)
+    for name, q in sockets.items():
+        gb.place_socket(name, q)
+    if masks:
+        gh.paint_strands(os.path.join(masks, f"{mount_id}_mane_detail.png"), **STRANDS[mount_id])
+        if mount_id == "mount_kirin":
+            gh.paint_fur(os.path.join(masks, f"{mount_id}_collar_detail.png"), seed=23)
+        gp.save(tack.paper.cells, mount_id, t.k, masks)
+
+
+def build(mount_id, src, dst, textures=True):
+    arm = open_mount(src)
+    if mount_id == "mount_pony":
+        ground_pony.refit(arm, part)
+    else:
+        dress(arm, mount_id, MASKS if textures else None)
+    gg.bake(arm, mount_id)
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH"}
     print(f"[ground] {mount_id}: {tris} total {sum(tris.values())} of 9000, bones {len(arm.data.bones)}")
     save_mount(arm, dst)
+    if mount_id == "mount_horse" and dst == GLB.format(mount_id):
+        shutil.copyfile(dst, BASE)
 
 
 if __name__ == "__main__":

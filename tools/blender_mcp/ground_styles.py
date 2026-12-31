@@ -342,13 +342,13 @@ KIRIN_LOCKS = (
     (11.6, ((622, 395, 5), (653, 385, 11), (668, 394, 16), (677, 409, 19), (679, 430, 21), (674, 452, 22), (669, 474, 22), (669, 494, 22), (675, 513, 20), (684, 524, 16), (684, 535, 12), (674.5, 540, 9)), dict(stamp=2)),
     (10.8, ((622, 395, -5), (653, 385, -11), (669, 394, -16), (678, 410, -18), (681, 431, -18), (678, 453, -17), (675, 474, -16), (676, 494, -18), (683, 512, -21), (691, 527, -20), (695, 543, -16)), dict(stamp=4)),
 )
-KIRIN_RUFF = (  # half width, root and tip as (degrees around the neck from its front, sy), share of the fur's depth
+KIRIN_RUFF = (  # half width, root and tip as (degrees around the neck from its front, sy), share of the fur's depth, outward swing of the tip
     # lower row
-    (9.6, (84, 396), (78, 415), 0.72), (9.4, (64, 398), (59, 424), 0.70), (9.0, (46, 402), (41, 431), 0.70), (8.6, (29, 406), (25, 437.5), 0.72), (8.6, (14, 408), (10, 443), 0.76),
-    (9.2, (0, 408), (0, 449.5), 0.82),
+    (9.0, (84, 396), (78, 416), 0.80, 7), (9.0, (64, 398), (58, 425), 0.76, 7), (8.8, (46, 402), (40, 433), 0.74, 6), (8.6, (29, 406), (24, 440), 0.76, 5), (8.4, (14, 408), (9, 445), 0.80, 3),
+    (8.8, (0, 408), (0, 451), 0.86, 0),
     # tufts that point up beside the throat, then the upper row
-    (6.4, (78, 390), (86, 366), 0.80),
-    (9.2, (88, 379), (97, 404), 1.35), (9.2, (68, 380), (72, 411), 1.10), (8.8, (49, 382), (48, 415), 1.02), (8.8, (32, 383), (28, 418.5), 1.0), (8.8, (16, 383), (12, 423), 1.02), (9.4, (0, 382), (0, 429), 1.08),
+    (6.4, (78, 390), (86, 366), 0.80, 4),
+    (8.6, (88, 379), (98, 405), 1.45, 11), (8.8, (68, 380), (71, 413), 1.18, 8), (8.6, (49, 382), (46, 417), 1.06, 6), (8.6, (32, 383), (26, 421), 1.04, 4), (8.6, (16, 383), (10, 426), 1.06, 3), (9.2, (0, 382), (0, 432), 1.12, 0),
 )
 
 
@@ -364,7 +364,7 @@ def kirin(c):
         for i, (width, line) in enumerate(KIRIN_FLAMES):
             line = [(sx + (side > 0) * 1.5, sy, -side * w) for sx, sy, w in line]
             w = c.hang(side, line[1][0], start=0.30, full=1.0, gain=0.45, reach=0.6)
-            mane.lock(c.free(line), width * k, 5.4 * k, lambda p, side=side: unit((side, 0.0, 0.45)), w, rings=11, bends=0.6, sides=4, stamp=(2 * i + (side > 0)) % 6, v0=0.05, v1=0.92, root=0.70,
+            mane.lock(c.free(line), width * k, 5.4 * k, lambda p, side=side: unit((side, 0.0, 0.45)), w, rings=10 if i else 9, bends=0.6, sides=4, stamp=(2 * i + (side > 0)) % 6, v0=0.05, v1=0.92, root=0.70,
                       belly=0.20, power=1.25, cup=0.20, twist=0.0, surf=c.surf, gap=1.5 * k, free=0.3, soft=0.45)
 
     # Cloud scroll between the antlers
@@ -392,15 +392,17 @@ def kirin(c):
     def outward(p):
         return unit((p[0], p[1] - axis, 0.0))
 
-    for i, (width, root, tip, deep) in enumerate(KIRIN_RUFF):
+    for i, (width, root, tip, deep, swing) in enumerate(KIRIN_RUFF):
         for side in (LEFT, RIGHT) if root[0] else (LEFT,):
             path = []
-            for f, share in ((0.0, -0.30), (0.30, 0.62), (0.64, 1.0), (1.0, 1.0)):
+            for f, share, out in ((0.0, -0.30, 0.0), (0.30, 0.62, -0.25), (0.64, 1.0, -0.20), (1.0, 1.25, 1.0)):
                 turn, sy = (root[j] + (tip[j] - root[j]) * f for j in (0, 1))
+                turn += swing * out
                 way = np.array([side * math.sin(math.radians(turn)), math.cos(math.radians(turn)), 0.0])
                 skin = c.surf._ray(np.array([0.0, axis, c.t.at(0, sy)[2]]) + way, -way)
                 path.append(skin + way * (3.0 + 7.0 * max(0.0, way[1])) * share * (deep if share > 0 else 1.0) * k)
-            ruff.lock(path, width * k, 3.4 * k, outward, hang, ts=(0, 0.26, 0.52, 0.78, 1.0), sides=3, stamp=(2 * i + (side > 0)) % 6, v0=0.24, v1=0.98, root=0.45, belly=0.40, power=1.35,
+            cell = 3 + (i + (side > 0)) % 4 if root[1] > 392 else (i + (side > 0)) % 3  # the lower row lies in the shade of the upper one
+            ruff.lock(path, width * k, 3.4 * k, outward, hang, ts=(0, 0.24, 0.50, 0.76, 1.0), sides=3, stamp=cell, v0=0.02, v1=0.98, root=0.50, belly=0.34, power=1.45,
                       cup=0.20, twist=side * 0.10, bury=2, surf=c.surf, gap=0.6 * k, free=0.25, soft=0.8)
     return chains, {"Mount_Mane": mane, "Mount_FurCollar": ruff, "Mount_Fetlocks": tufts}
 

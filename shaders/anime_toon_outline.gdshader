@@ -5,6 +5,7 @@ render_mode cull_front, unshaded, depth_draw_opaque;
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.14, 1.0);
 uniform float outline_width : hint_range(0.0, 0.02, 0.0002) = 0.0022;
+uniform float trace_lift : hint_range(0.0, 1.0, 0.01) = 1.0; // how far the soft trace is lifted to rosewood; at 0 it keeps its own colour, for dark leather
 uniform bool use_vertex_color_normal = true;
 uniform float min_distance_scale : hint_range(0.2, 2.0, 0.05) = 0.65;
 uniform float max_distance_scale : hint_range(0.5, 4.0, 0.05) = 2.0;
@@ -421,7 +422,7 @@ void fragment() {
 	vec3 out_ink = outline_color.rgb;
 	if (g_anime_shader_style == 0 && g_anime_outline_mode == 1) {
 		// Soft warm rosewood-sepia couture dye trace instead of dark black marker line
-		out_ink = mix(outline_color.rgb * 1.45 + vec3(0.14, 0.10, 0.12), vec3(0.38, 0.28, 0.30), 0.35);
+		out_ink = mix(outline_color.rgb, mix(outline_color.rgb * 1.45 + vec3(0.14, 0.10, 0.12), vec3(0.38, 0.28, 0.30), 0.35), trace_lift);
 	} else if (g_anime_outline_mode == 2) {
 		// Mode 2: Classic Dark Genga Ink (crisp warm espresso-charcoal cel animation ink)
 		out_ink = mix(outline_color.rgb * 0.36, vec3(0.062, 0.040, 0.052), 0.78);

@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 import ground_template as gt
 
-SIZE = 1024
+SIZE, GRID = 2048, 1024  # pixels of the pictures, and of the coarser grid that places the islands
 DENSITY = {"trunk": 1.0, "leg_f": 1.12, "leg_r": 1.12, "head": 1.75, "ear": 1.35, "ear_in": 1.35, "mouth": 0.7, "pit": 0.7, "sole": 0.5}
 
 
@@ -137,7 +137,7 @@ def islands(t, uv, part):
 
 def pack(items, cell=4):
     """Places the islands in the right half of the texture as large as they fit; returns (faces, 3, 2) of all."""
-    W, H = SIZE // 2 // cell, SIZE // cell
+    W, H = GRID // 2 // cell, GRID // cell
 
     def attempt(scale):
         used, place = np.zeros((H, W), bool), []
@@ -167,7 +167,7 @@ def pack(items, cell=4):
                 return None
             _, y, x, m, q = best
             used[y : y + m.shape[0], x : x + m.shape[1]] |= m
-            place.append((ids, (q + 1.5 + (x, y)) * cell / SIZE))
+            place.append((ids, (q + 1.5 + (x, y)) * cell / GRID))
         return place
 
     lo, hi, best = 100.0, 1200.0, None
@@ -181,7 +181,7 @@ def pack(items, cell=4):
     uv = np.zeros((sum(len(i) for i, _ in items), 3, 2))
     for ids, q in best:
         uv[ids] = q
-    print(f"[coat] {len(items)} islands per side, {lo:.0f} pixels per metre on the trunk")
+    print(f"[coat] {len(items)} islands per side, {lo * SIZE / GRID:.0f} pixels per metre on the trunk")
     return uv
 
 
@@ -296,10 +296,10 @@ INK = {
     ),
     "front": (
         (1.3, 0.60, (15.6, 279), (13.2, 288), (12.2, 298), (13, 309), (14.4, 319)),
-        (1.7, 0.90, (3.5, 452), (10.5, 454.6), (18.4, 460), (24.2, 468), (26, 478), (22, 487), (14, 494), (5, 498)),
-        (1.4, 0.75, (13.6, 386), (11.4, 401), (8.4, 416), (5, 429)),
-        (1.3, 0.70, (-1, 442), (0, 460), (0, 480), (-1, 500)),
-        (1.4, 0.70, (27.4, 480), (33, 487), (38, 499), (37.6, 512)),
+        (1.6, 0.62, (12, 456), (18.4, 460), (24.2, 468), (26, 478), (22, 487), (14, 494)),
+        (1.4, 0.55, (13.6, 386), (11.4, 401), (8.4, 416), (5, 429)),
+        (1.2, 0.50, (-1, 442), (0, 460), (0, 480), (-1, 500)),
+        (1.4, 0.65, (27.4, 480), (33, 487), (38, 499), (37.6, 512)),
         (1.2, 0.60, (23.6, 555), (28.6, 552.6), (34, 555)),
         (1.2, 0.60, (24, 573), (28.8, 575.6), (33.6, 573)),
         (1.1, 0.50, (25.6, 640), (30, 637.4), (34.6, 640)),
@@ -362,7 +362,7 @@ LIGHT = {
         (0.45, 0.8, (679.6, 584), (684, 586), (684.6, 606), (683, 624), (680.4, 610)),
     ),
     "front": (
-        (0.80, 0.9, (8, 462), (15, 462.6), (21, 471), (18.4, 481), (9.4, 482), (5.6, 472)),
+        (0.55, 1.4, (8, 462), (15, 462.6), (21, 471), (18.4, 481), (9.4, 482), (5.6, 472)),
         (0.60, 1.0, (30, 422), (40, 427), (43, 445), (36, 456), (28.6, 441)),
         (0.60, 0.9, (30, 500), (36, 504), (35, 530), (31, 540), (28.6, 520)),
         (0.45, 0.8, (26, 584), (31, 584), (31, 626), (27, 626)),
@@ -376,8 +376,9 @@ LIGHT = {
 }
 
 STAR = ((-3, 265), (4, 266), (9.4, 273), (9.8, 279), (7.6, 285), (4.2, 290), (1.8, 295), (1.0, 301), (0.6, 309), (-3, 310))
-CREAM = (  # throat, chest and belly of the kirin, side view
-    ((380, 334), (386, 335), (392, 347), (397, 362), (402, 380), (407, 398), (412, 414), (414, 434), (416, 452), (422, 466), (432, 480), (441, 492), (441, 506), (396, 506), (384, 420), (376, 350)),
+CREAM = (  # throat, breast below the medallion and belly of the kirin, side view
+    ((380, 334), (386, 335), (392, 347), (397, 362), (401, 378), (404, 392), (402, 402), (392, 400), (384, 384), (376, 350)),
+    ((400, 468), (409, 464), (417, 470), (427, 480), (437, 491), (440, 506), (396, 506), (398, 474)),
     ((478, 495), (490, 493.6), (502, 495), (514, 491.6), (526, 493), (538, 489), (550, 489.6), (562, 483), (574, 479), (584, 471.6), (593, 466.6), (602, 469), (606, 479), (604, 510), (478, 512)),
 )
 SCALES = (  # clusters of drawn scales of the kirin: centre, half size
@@ -399,18 +400,25 @@ def draw(kind):
     return out
 
 
-def scale_lines():
-    """Rows of overlapping scales, fading out at the edge of every cluster."""
-    c, fade, r = Canvas(*SIDE), Canvas(*SIDE), 4.6
-    for x, y, a, b in SCALES:
-        fade.area(1.0, 3.2, *[(x + 0.92 * a * math.cos(t), y + 0.92 * b * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 10, endpoint=False)])
+def scales():
+    """Clusters of rounded six-sided scales: their dark gaps, their lighter faces and the light on them."""
+    rng, r = np.random.default_rng(17), 4.7
+    gaps, faces, light = (Canvas(*SIDE) for _ in range(3))
+    turn = np.linspace(0.0, 2 * math.pi, 24, endpoint=False)
+    edge = np.minimum(1.0 / np.cos((turn + math.pi / 6) % (math.pi / 3) - math.pi / 6), 1.035)[:, None] * np.stack([np.sin(turn), np.cos(turn)], 1)[:, ::-1]
     x0, y0, x1, y1 = SIDE
-    for j, y in enumerate(np.arange(y0, 545, r * 1.05)):
+    for j, y in enumerate(np.arange(y0, 545, r * 1.75)):
         for x in np.arange(x0 + (j % 2) * r, x1, 2 * r):
-            if any(abs(x - q[0]) < q[2] + r and abs(y - q[1]) < q[3] + r for q in SCALES):
-                c.line(1.15, 1.0, *[(x + r * math.cos(t), y + r * 1.12 * math.sin(t)) for t in np.linspace(0.0, math.pi, 7)])
-    c.a = c.a * fade.a
-    return c
+            far = min(math.hypot((x - q[0]) / q[2], (y - q[1]) / q[3]) for q in SCALES) + rng.uniform(-0.20, 0.20)
+            if far < 1.05:
+                m, w = np.array([x, y]) + rng.uniform(-0.55, 0.55, 2), float(smooth(1.30, 0.40, far))
+                a, tilt = r * rng.uniform(0.92, 1.05), rng.uniform(-0.16, 0.16)
+                shape = edge @ np.array([[math.cos(tilt), math.sin(tilt)], [-math.sin(tilt), math.cos(tilt)]]) * (0.97, 1.05) * a
+                gaps._put([m + (0.10, 0.35) + shape * 1.05], w, 0.0)  # the lower edge casts a line on the next row
+                faces._put([m + (0.0, -0.15) + shape * 0.89], 1.0, 0.0)
+                light._put([m + (-0.9, -1.2) + shape * 0.40], w * rng.uniform(0.4, 1.0), 0.8)
+    gaps.a, faces.a = np.clip(gaps.a - faces.a, 0.0, 1.0), np.minimum(gaps.a, faces.a)
+    return gaps, faces, light
 
 
 # --------------------------------------------------------------------------------------------------
@@ -454,30 +462,28 @@ class Texels:
         n = SIZE // 2
         a = np.zeros((SIZE, n, len(channels)), np.float32)
         a[self.mask] = np.stack(channels, -1)
-        have = self.mask.copy()
-        for _ in range(10):
-            acc, cnt = np.zeros_like(a), np.zeros(have.shape, np.float32)
-            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-                m = np.roll(have, (dy, dx), (0, 1))
-                if dy:
-                    m[0 if dy > 0 else -1] = False
-                if dx:
-                    m[:, 0 if dx > 0 else -1] = False
-                acc += np.roll(a, (dy, dx), (0, 1)) * m[..., None]
-                cnt += m
-            new = ~have & (cnt > 0)
-            a[new] = acc[new] / cnt[new][:, None]
-            have |= new
-        mean = a[have].mean(0)
-        a[~have] = mean
+        a = grow(a, self.mask)
         a = np.concatenate([a, a[:, ::-1]], 1)[::-1]  # v runs up, rows run down
         return Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+def grow(a, have):
+    """Fills the texels outside of `have` with the average of their surroundings, from coarser and coarser copies."""
+    if have.all():
+        return a
+    if min(have.shape) < 2:
+        return np.where(have[..., None], a, a[have].mean(0) if have.any() else 0.0)
+    h, w = have.shape
+    s = (a * have[..., None]).reshape(h // 2, 2, w // 2, 2, -1).sum((1, 3))
+    c = have.reshape(h // 2, 2, w // 2, 2).sum((1, 3))
+    low = grow(s / np.maximum(c, 1)[..., None], c > 0)
+    return np.where(have[..., None], a, low.repeat(2, 0).repeat(2, 1))
 
 
 def occlusion(tx, pos, nrm, solid, reach):
     """Ambient occlusion on a coarse grid of texels, spread smoothly over the rest."""
     tree = BVHTree.FromPolygons([Vector(q) for q in solid[0]], solid[1])
-    step = 7
+    step = 14
     ys, xs = np.nonzero(tx.mask)
     pick = np.flatnonzero((ys % step == step // 2) & (xs % step == step // 2))
     k = 40
@@ -500,7 +506,7 @@ def occlusion(tx, pos, nrm, solid, reach):
     n = SIZE // 2
     num, den = np.zeros((SIZE, n)), np.zeros((SIZE, n))
     num[ys[pick], xs[pick]], den[ys[pick], xs[pick]] = val, 1.0
-    r = np.exp(-0.5 * (np.arange(-14, 15) / 4.6) ** 2)
+    r = np.exp(-0.5 * (np.arange(-28, 29) / 9.2) ** 2)
     for axis in (0, 1):
         num = np.apply_along_axis(lambda q: np.convolve(q, r, "same"), axis, num)
         den = np.apply_along_axis(lambda q: np.convolve(q, r, "same"), axis, den)
@@ -512,6 +518,21 @@ def occlusion(tx, pos, nrm, solid, reach):
 # --------------------------------------------------------------------------------------------------
 # One mount
 # --------------------------------------------------------------------------------------------------
+
+
+def edge_distance(points, co, faces, part, a, b):
+    """Distance of every point to the edges where the regions `a` and `b` meet."""
+    seen = {}
+    for f, p in zip(faces, part):
+        for i, j in zip(f, f[1:] + f[:1]):
+            seen.setdefault(frozenset((i, j)), set()).add(p)
+    best = np.full(len(points), 9.0)
+    for e, names in seen.items():
+        if names == {a, b}:
+            p, q = (co[v] for v in e)
+            s = np.clip((points - p) @ (q - p) / max(1e-12, float((q - p) @ (q - p))), 0.0, 1.0)
+            best = np.minimum(best, np.linalg.norm(points - p - s[:, None] * (q - p), axis=1))
+    return best
 
 
 def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
@@ -546,13 +567,13 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
 
     def views(kind):
         c = draw(kind)
-        a = c["side"].at(sx, sy) * side * np.where(inner & leg, 0.6, 1.0)
+        a = c["side"].at(sx, sy) * (smooth(0.44, 0.70, np.abs(nrm[:, 0])) if kind == "ink" else side) * np.where(inner & leg, 0.6, 1.0)
         return np.maximum(np.maximum(a, c["front"].at(np.abs(w), sy) * ahead * (sx < 480)), c["back"].at(np.abs(w), sy) * behind * (sx > 560)) * skin
 
     ink, shade, light = views("ink"), views("shade"), views("light")
     # lips: dark line on both sides of the gap
     lip = Canvas(*SIDE)
-    lip.line(2.2, 1.0, (341, 340), (336, 345.6), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 366))
+    lip.line(2.2, 1.0, (341, 340), (336, 345.6), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366))
     ink = np.maximum(ink, lip.at(sx, sy) * is_head)
     # skin around the eye: a soft dark rim, the fold of the lid above it and the tear line toward the nose
     ex, ey = t.head.look["at"]
@@ -566,6 +587,27 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     fold.line(1.0, 0.70, tuple(rim[0]), (rim[0][0] - 1.8, rim[0][1] + 2.2), (rim[0][0] - 2.6, rim[0][1] + 5.0))
     ink = np.maximum(ink, fold.at(sx, sy) * is_head)
     ink = np.maximum(ink, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
+
+    hollow = np.zeros_like(sx)
+    inside = region == "ear_in"
+    tip = co[t.ear_tip]
+    gap = edge_distance(pos[inside], co, t.faces, part, "ear", "ear_in") / t.head.s / 0.00473
+    along = np.linalg.norm(pos[inside] - tip, axis=1) / t.head.s / 0.00473
+    fringe = 0.9 * np.abs((along / 3.4) % 1.0 * 2.0 - 1.0)
+    hollow[inside] = smooth(1.0, 2.4, gap - fringe) * smooth(2.0, 9.0, along)
+    ink[inside] = np.maximum(ink[inside], 0.8 * smooth(0.9, 0.0, np.abs(gap - fringe - 1.6)))
+
+    # nostrils: a dark comma, a raised light rim, and the fold behind it
+    centre, up, back, out, unit = t.head.nose
+    rel = (pos - centre) / unit
+    a, b, c = rel @ up, rel @ back, rel @ out
+    r = np.hypot(a / 6.1, (b - 0.012 * a * a) / 3.7)
+    near = is_head * smooth(-5.0, -2.5, c)
+    nostril = near * smooth(1.08, 0.94, r)
+    pale = near * smooth(1.10, 1.22, r) * smooth(1.66, 1.34, r)
+    light = np.maximum(light, 0.85 * pale)
+    ink = np.maximum(ink * (1.0 - near * smooth(1.7, 1.4, r)), nostril)
+    shade = np.maximum(shade * (1.0 - near * smooth(1.7, 1.4, r)), 0.42 * near * smooth(1.45, 1.62, r) * smooth(2.1, 1.7, r) * (b > 0))
 
     rng = np.random.default_rng(7)
     phase = rng.uniform(0, 2 * math.pi, 4)
@@ -586,7 +628,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         muzzle = 0.92 * smooth(0.0, 15.0, snout) * is_head
         dark = smooth(536.0, 572.0, sy + 0.4 * tufts) * leg
         trim = np.maximum(dark, 0.62 * ink * skin)
-        trim = np.maximum(trim, np.where(region == "ear_in", 0.80, 0.0))
+        trim = np.maximum(trim, 0.86 * hollow)
         trim = np.maximum(trim, 0.7 * (region == "ear") * smooth(240.0, 226.0, sy))
         trim = np.maximum(trim, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
         belly = 0.55 * smooth(470.0, 500.0, sy) * smooth(0.55, 0.15, nrm[:, 0]) * is_trunk
@@ -597,7 +639,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         shade, ink = shade * (1 - 0.35 * inside), ink * (1 - inside * 0.6)
     elif mount_id == "mount_unicorn":
         muzzle = 0.95 * smooth(-10.0, 12.0, snout) * is_head
-        muzzle = np.maximum(muzzle, np.where(region == "ear_in", 0.85, 0.0))
+        muzzle = np.maximum(muzzle, 0.85 * hollow)
         belly = np.maximum(0.85 * smooth(478.0, 500.0, sy) * is_trunk, 0.85 * shade)
         trim = np.maximum(0.34 * ink * skin, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
     else:
@@ -606,7 +648,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
             cream.area(1.0, 1.0, *poly)
         belly = cream.at(sx, sy) * (is_trunk | is_head)
         front = Canvas(*FRONT)
-        front.area(1.0, 1.0, (-3, 330), (13, 334), (17, 360), (18, 385), (21, 402), (23, 420), (24, 440), (26, 460), (25, 478), (20, 492), (12, 503), (-3, 506))
+        front.area(1.0, 0.8, (-6, 330), (13, 334), (17, 360), (16, 384), (12, 402), (6, 416), (-1, 424), (-6, 422))
+        front.area(1.0, 0.6, (-6, 471), (3, 469), (9, 465.5), (15, 465.5), (21, 469), (25.4, 476), (26.4, 484), (23.4, 493), (17, 500), (8, 505), (-6, 506))
         belly = np.maximum(belly, front.at(np.abs(w), sy) * ahead * is_trunk)
         belly = np.maximum(belly, smooth(0.45, 0.80, -nrm[:, 2]) * is_trunk * smooth(462.0, 482.0, sy))
         brow = Canvas(*SIDE)
@@ -617,10 +660,13 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         sign.area(1.0, 0.6, (-3, 303), (0, 302.5), (3.4, 294), (6.4, 287), (9.6, 282.6), (5.6, 284.4), (2.6, 287.4), (0, 291.4), (-3, 292))
         belly = np.maximum(belly, sign.at(np.abs(w), sy) * is_head * ahead * (sx < 356))
         muzzle = 0.95 * smooth(-6.0, 9.0, snout + 0.2 * tufts) * is_head
-        belly = np.maximum(belly, 0.50 * scale_lines().at(sx, sy) * side * (is_trunk | leg | is_head))
-        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.80 * (region == "ear_in"))
-        ink = np.maximum(ink, np.where(region == "ear_in", 0.25, 0.0))
+        gaps, faces, gleam = (c.at(sx, sy) * side * (is_trunk | leg | is_head) for c in scales())
+        belly = np.maximum(belly, 0.19 * faces)
+        shade, light = np.maximum(shade, 0.90 * gaps), np.maximum(light, 0.80 * gleam)
+        belly = np.maximum(belly, hollow)
+        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.62 * hollow)
 
+    trim, muzzle, belly = np.maximum(trim, nostril), muzzle * (1.0 - nostril) * (1.0 - (0.75 if mount_id == "mount_unicorn" else 0.0) * pale), belly * (1.0 - nostril)
     verts, polys = [], []
     for sgn in (1, -1):
         at = len(verts)

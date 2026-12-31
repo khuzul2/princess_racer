@@ -152,15 +152,15 @@ def quilt(f, style):
         p, q = a + b, a - b
         p, q = p - np.floor(p) - 0.5, q - np.floor(q) - 0.5
         puff = np.cos(math.pi * p) * np.cos(math.pi * q)
-        f.tone = 0.80 + 0.15 * np.sqrt(np.clip(puff, 0.0, 1.0)) + 0.055 * (-(p - q) * 0.9 - (p + q) * 0.35) * smooth(0.0, 0.5, puff)
-        f.stroke((0.5 - np.maximum(np.abs(p), np.abs(q))) * d / math.sqrt(2.0), 0.0014, style.get("thread", 0.50), 0.0032)
+        f.tone = 0.86 + 0.10 * np.sqrt(np.clip(puff, 0.0, 1.0)) + 0.045 * (-(p - q) * 0.9 - (p + q) * 0.35) * smooth(0.0, 0.5, puff)
+        f.stroke((0.5 - np.maximum(np.abs(p), np.abs(q))) * d / math.sqrt(2.0), 0.0012, style.get("thread", 0.56), 0.0022)
     else:
         f.tone = 0.88 + 0.07 * smooth(0.0, 0.07, edge)
     if "scroll" in style:
         scroll(f, style["scroll"])
     for name in ("flap", "cushion"):
-        f.shade(1.0 - 0.34 * bump(f.to(lines[name])[0], 0.013))
-    f.shade(1.0 - 0.16 * bump(edge, 0.008))
+        f.shade(1.0 - 0.20 * bump(f.to(lines[name])[0], 0.012))
+    f.shade(1.0 - 0.10 * bump(edge, 0.008))
     f.stroke(edge, 0.0020, INK)
 
 
@@ -206,7 +206,7 @@ def rim(f, style):
     f.tone = np.where(f.a < 0.0, 0.62, f.tone)
     f.stroke(f.a, 0.0010, 0.62)
     f.stroke(f.a - wide, 0.0020, INK)
-    f.dye(f.cover(0.0012 - np.abs(f.a - wide)), "#2a1a14")
+    f.dye(f.cover(0.0016 - np.abs(f.a - wide)), "#2a1a14")
 
 
 def flaps(f, style):
@@ -320,7 +320,7 @@ def band(f, style):
     border = np.minimum(0.0050, 0.26 * half)
     f.light(f.cover(border - inner))
     f.stroke(inner - border, 0.0008, 0.55)
-    f.dye(0.8 * f.cover(0.0006 - np.abs(inner - border)), "#6b4a26")
+    f.dye(f.cover(0.0011 - np.abs(inner - border)), "#8a6234")
     f.tone = np.where(inner < 0.0, 0.52, f.tone)
 
 
@@ -356,58 +356,76 @@ def _hollow(pts):
     return turn.min() * turn.max() < 0.0
 
 
-def plate(f, style, *, border=0.74, core=None):
-    """Worked plate: a bevelled border that is lit from above and a field inside a line."""
-    share, nx, ny, far = reach(f, f.cell["outline"])
-    lit = nx * -0.45 + ny * 0.85
-    f.tone = np.where(share > border, 0.86 + 0.14 * lit, 0.90 + 0.10 * bump(np.hypot(f.a / 0.030 + 0.35, f.b / 0.034 - 0.35), 0.9))
+def rounded(points, sharp, count=10):
+    """Smooth closed curve through the points; those with an index in `sharp` stay corners."""
+    p = np.asarray(points, float)
+    n, out = len(p), []
+    way = 0.5 * (np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0))
+    s = np.linspace(0.0, 1.0, count, endpoint=False)[:, None]
+    for i in range(n):
+        j = (i + 1) % n
+        t0, t1 = (0.6 * (p[j] - p[i]) if k in sharp else way[k] for k in (i, j))
+        out.append((2 * s**3 - 3 * s**2 + 1) * p[i] + (s**3 - 2 * s**2 + s) * t0 + (3 * s**2 - 2 * s**3) * p[j] + (s**3 - s**2) * t1)
+    return np.vstack(out)
+
+
+def plate(f, style, *, border=0.74, core=None, sharp=None):
+    """Worked plate: a bevelled border that is lit from above, and a field inside a line. With `sharp` the drawing is rounded."""
+    outline = np.asarray(f.cell["outline"], float)
+    share, nx, ny, far = reach(f, outline)
+    line = rounded(outline, sharp) if sharp is not None else outline
+    inner = f.depth(line * border, np.vstack([line * border, line[:1] * border]))
+    if sharp is not None:
+        ny, nx = (-g for g in np.gradient(blur(inner, 4.0), f.texel))
+        nx, ny = nx / np.maximum(np.hypot(nx, ny), 0.3), ny / np.maximum(np.hypot(nx, ny), 0.3)
+    f.tone = np.where(inner < 0.0, 0.85 + 0.15 * (nx * -0.45 + ny * 0.85), 0.88 + 0.12 * bump(np.hypot(f.a / 0.030 + 0.35, f.b / 0.034 - 0.35), 0.8))
     if core:
-        core(f, share, border, far)
-    f.stroke((share - border) * far, 0.0011, 0.42)
-    f.dye(0.9 * f.cover(0.0009 - np.abs(share - border) * far), "#4a2f1a")
+        core(f, inner)
+    f.stroke(inner, 0.0011, 0.42)
+    f.dye(f.cover(0.0015 - np.abs(inner)), "#5a3a20")
     f.tone = np.where(share > 1.0, 0.45, f.tone)
 
 
-def crystal(f, share, border, far):
-    """Cut stone of eight facets."""
-    inside = f.cover((border - share) * far)
-    angle = np.degrees(np.arctan2(f.a, f.b)) % 360.0
-    facet = (angle // 45.0).astype(int)
-    tones = np.array([0.80, 0.98, 0.76, 0.66, 0.86, 0.62, 0.92, 1.00])[facet]
-    table = f.cover((0.34 - share) * far)
-    pale, deep = colour("#fbfcff"), colour("#8d97c4")
-    stone = deep + (pale - deep) * tones[..., None]
-    stone = stone * (1.0 - table[..., None]) + table[..., None] * (deep + (pale - deep) * np.clip(0.86 + 9.0 * (f.b - f.a), 0.70, 1.0)[..., None])
+def crystal(f, inner):
+    """Cut stone: two faces on every arm, light from the upper left, and a bright table in the middle."""
+    inside = f.cover(inner)
+    angle, r = np.degrees(np.arctan2(f.a, f.b)) % 360.0, np.hypot(f.a, f.b)
+    light = np.array([0.55, 0.78, 0.34, 0.40, 0.84, 0.62, 0.95, 1.00])[(angle // 45.0).astype(int)]
+    pale, deep = colour("#ffffff"), colour("#7f88ba")
+    stone = deep + (pale - deep) * light[..., None]
+    table = f.cover(0.0125 - np.abs(f.a) - np.abs(f.b) * 0.62)[..., None]
+    stone = stone * (1.0 - table) + table * (deep + (pale - deep) * np.clip(0.90 + 16.0 * (f.b - f.a), 0.62, 1.0)[..., None])
     gap = np.minimum(angle % 45.0, 45.0 - angle % 45.0)
-    line = np.maximum(f.cover(0.0004 - np.hypot(f.a, f.b) * np.sin(np.radians(gap))) * (share > 0.34), f.cover(0.0004 - np.abs(share - 0.34) * far))
-    stone *= 1.0 - 0.34 * line[..., None]
+    line = np.maximum(f.cover(0.0004 - r * np.sin(np.radians(gap))) * (1.0 - table[..., 0]), f.cover(0.0004 - np.abs(0.0125 - np.abs(f.a) - np.abs(f.b) * 0.62)))
+    stone = stone * (1.0 - 0.30 * line[..., None])
     f.own = f.own * (1.0 - inside[..., None]) + stone * inside[..., None]
     f.kind = f.kind * (1.0 - inside[..., None])
     f.tone = f.tone * (1.0 - inside) + inside
 
 
-def hammered(f, share, border, far):
-    """Hammer marks: shallow dents, each darker above and lighter below."""
-    rng = np.random.default_rng(8)
-    dents = rng.uniform(-0.05, 0.05, (90, 2))
-    d = np.hypot(f.a[..., None] - dents[:, 0], f.b[..., None] - dents[:, 1])
-    order = np.argsort(d, axis=-1)[..., :2]
-    first, second = (np.take_along_axis(d, order[..., i:i + 1], -1)[..., 0] for i in (0, 1))
-    middle = dents[order[..., 0]]
-    slope = np.clip((f.b - middle[..., 1]) / 0.006, -1.0, 1.0)
-    inside = f.cover((border - share) * far)
-    f.tone = f.tone * (1.0 - inside) + inside * (0.88 - 0.10 * slope - 0.10 * bump(second - first, 0.0012))
+def hammered(f, inner):
+    """Hammer marks: shallow round dents that catch the light on their lower side."""
+    rng, dents = np.random.default_rng(5), []
+    while len(dents) < 46:  # evenly spread
+        q = rng.uniform(-0.062, 0.062, 2)
+        if all(math.hypot(*(q - p)) > 0.0125 for p in dents[-200:]) or rng.random() < 0.02:
+            dents.append(q)
+    inside, relief = f.cover(inner), np.zeros(f.a.shape)
+    for x, y in dents:
+        a, b = (f.a - x) / 0.0085, (f.b - y) / 0.0075
+        relief += (0.35 * a - 0.95 * b) * np.exp(-(a * a + b * b))
+    f.tone = f.tone * (1.0 - inside) + inside * np.clip(0.86 + 0.26 * relief, 0.62, 1.0) * (1.0 - 0.16 * bump(inner, 0.004))
 
 
-def facets(f, share, border, far):
+def facets(f, inner):
     """A cut diamond of gold: four faces that meet in a cross."""
-    inside = f.cover((border - share) * far)
+    inside = f.cover(inner)
     face = np.where(f.b > 0.0, np.where(f.a < 0.0, 1.0, 0.90), np.where(f.a < 0.0, 0.84, 0.74))
     f.tone = f.tone * (1.0 - inside) + inside * face
-    f.stroke(np.where(share < border, np.minimum(np.abs(f.a), np.abs(f.b)), 9.0), 0.0006, 0.66)
+    f.stroke(np.where(inner > 0.0, np.minimum(np.abs(f.a), np.abs(f.b)), 9.0), 0.0006, 0.66)
 
 
-def button(f, share, border, far):
+def button(f, inner):
     """A round button in the middle of a plate."""
     r = np.hypot(f.a, f.b - 0.006)
     f.stroke(r - 0.0085, 0.0009, 0.45)
@@ -423,7 +441,7 @@ def rosette(f, style):
     f.tone = np.where(x > 0.70, 0.86 + 0.14 * lit, 0.89 + 0.11 * bump(np.hypot(f.a / full + 0.25, f.b / full - 0.28), 0.42) - 0.05 * lit * x)
     for at, tone in ((0.70, 0.46), (0.24, 0.60)):
         f.stroke(r - at * full, 0.0010, tone)
-        f.dye(0.8 * f.cover(0.0007 - np.abs(r - at * full)), "#4a2f1a")
+        f.dye(f.cover(0.0012 - np.abs(r - at * full)), "#5a3a20")
     f.tone = np.where(x > 1.02, 0.45, f.tone)
 
 
@@ -436,10 +454,9 @@ def bar(f, style):
     f.tone = np.where(d < 0.0, 0.48, f.tone)
 
 
-def plain(tone):
-    def paint(f, style):
-        f.tone[:] = tone
-    return paint
+def wall(f, style):
+    """The step at the edge of a layer: its lower part reads as the ink line around the layer, the upper part as its cut edge."""
+    f.tone = INK + 0.04 + 0.34 * smooth(0.52, 0.60, f.a / 0.05) + 0.10 * smooth(0.60, 1.0, f.a / 0.05)
 
 
 def wire(f, style):
@@ -452,19 +469,19 @@ def wire(f, style):
 
 LOOKS = {
     "quilt": quilt, "rim": rim, "flaps": flaps, "seat": seat, "buckle": bar, "rosette": rosette, "band": band, "brow": band,
-    "flap wall": plain(0.42), "skirt wall": plain(0.40), "cushion wall": plain(0.46), "horn": lambda f, s: setattr(f, "tone", 0.78 + 0.22 * smooth(0.02, 0.060, f.b)),
+    "flap wall": wall, "skirt wall": wall, "cushion wall": wall, "horn": lambda f, s: setattr(f, "tone", 0.78 + 0.22 * smooth(0.02, 0.060, f.b)),
     "girth top": lambda f, s: strap(f, s, line=0.0085, shadow=0.012), "girth": lambda f, s: strap(f, s, line=0.0060, hem=True),
     "leathers": lambda f, s: strap(f, s, line=0.0042, shadow=0.018), "billet": lambda f, s: strap(f, s, line=0.0032, shadow=0.012),
     "strap": strap, "crown": strap, "throat": lambda f, s: strap(f, s, line=0.0024, keepers=((0.20, 0.010), (0.42, 0.007))),
     "cheek": lambda f, s: strap(f, s, line=0.0028, keepers=((0.16, 0.011), (0.80, 0.007)), holes=(0.26, 0.33, 0.40, 0.47)),
     "chest": lambda f, s: (band if f.cell["band"] == "metal" else strap)(f, s), "nose": lambda f, s: (band if f.cell["band"] == "metal" else strap)(f, s),
-    "shield": plate, "star": lambda f, s: plate(f, s, border=0.72, core=crystal), "heart": lambda f, s: plate(f, s, border=0.76, core=hammered),
+    "shield": lambda f, s: plate(f, s, sharp=(5,)), "star": lambda f, s: plate(f, s, border=0.72, core=crystal), "heart": lambda f, s: plate(f, s, border=0.75, core=hammered, sharp=(0, 5)),
     "diadem": lambda f, s: plate(f, s, border=0.72, core=facets), "drop": lambda f, s: plate(f, s, border=0.80, core=button),
     "stirrup": wire, "iron": wire, "bit": wire, "stud": wire,
 }
 
 HORNED_POMMEL = ((520.0, 343.0), (515.6, 348.6), (510.8, 356.4), (506.1, 363.4), (499.9, 369.7), (494.0, 374.0))
-SILVER, TAN = "#d3d6e2", "#a07f62"
+SILVER, TAN = "#d3d6e2", "#b09c85"
 SCROLL = (  # stem before (or none), its share or the place beside the corner, angle, length, bend, turns, half width
     (None, (-0.008, -0.044), 90.0, 0.047, 34.0, 0.0, 0.0025),
     (None, (-0.008, -0.044), -92.0, 0.250, -1.0, -1.30, 0.0029), (None, (-0.038, -0.009), 176.5, 0.235, 0.8, 1.30, 0.0029),

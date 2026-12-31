@@ -22,21 +22,21 @@ MAIN = [  # D, V, half widths at H9, bow
     ((355, 257), (367, 337), (0, 12.5, 22.0, 26.5, 27.0, 25.5, 21.5, 11.5, 0), 4.0),
     ((345, 268.5), (355, 341.5), (0, 12.5, 24.5, 26.5, 25.0, 22.5, 18.5, 10.5, 0), 1.0),
     ((335.5, 284), (346, 346.5), (0, 11.0, 19.8, 23.0, 22.8, 18.6, 15.2, 9.5, 0), 0.0),
-    ((327.5, 298), (338.6, 350.5), (0, 9.8, 15.8, 19.0, 19.0, 15.8, 13.6, 9.6, 0), 0.0),
+    ((327.5, 298), (338.6, 350.5), (0, 8.8, 15.4, 19.0, 19.0, 15.8, 13.6, 9.6, 0), 0.0),
 ]
 HU = (0.0, 0.085, 0.24, 0.42, 0.62, 0.83, 1.0)
 UPPER = [  # D, point M on the mouth line, half widths at HU
-    ((319, 312), (331.6, 350.3), (0, 8.8, 13.6, 15.8, 15.6, 14.6, 12.6)),
-    ((310.5, 327.5), (327.4, 356.2), (0, 8.6, 13.0, 14.8, 15.0, 14.2, 12.0)),
-    ((304.2, 339.5), (323.2, 360.8), (0, 8.0, 12.4, 14.6, 14.6, 13.4, 11.0)),
-    ((302.2, 348.0), (318.8, 364.0), (0, 7.0, 11.0, 12.8, 13.0, 11.6, 9.0)),
-    ((304.6, 356.0), (313.0, 364.8), (0, 4.6, 7.6, 8.8, 8.8, 7.8, 5.6)),
+    ((319, 312), (331.6, 350.3), (0, 7.8, 13.2, 15.8, 15.6, 14.6, 12.6)),
+    ((310.5, 327.5), (327.4, 356.2), (0, 7.6, 12.4, 14.8, 15.0, 14.2, 12.0)),
+    ((303.8, 339.5), (323.2, 360.8), (0, 7.6, 11.6, 14.0, 14.8, 13.8, 11.2)),
+    ((302.2, 348.0), (318.8, 364.0), (0, 6.4, 9.6, 11.8, 13.0, 12.2, 9.6)),
+    ((304.6, 356.0), (313.0, 365.3), (0, 4.6, 7.6, 9.2, 9.6, 8.8, 6.6)),
 ]
 LOWER = [  # M, V, half width at M, half width and share of the side point
     ((331.7, 350.5), (336.4, 355.6), 12.4, 11.6, 0.58),
     ((327.5, 356.4), (335.0, 361.4), 11.8, 11.6, 0.58),
-    ((323.3, 361.0), (330.8, 366.2), 10.7, 10.2, 0.58),
-    ((319.0, 364.2), (324.4, 368.2), 8.4, 7.6, 0.58),
+    ((323.3, 361.0), (330.4, 365.4), 10.7, 10.2, 0.58),
+    ((319.0, 364.2), (323.8, 367.3), 8.4, 7.6, 0.58),
 ]
 NOSTRIL = (2, 3)  # ring of UPPER and place on it
 SOCKET = (  # skin around the eye, from the front over the top: ring of MAIN, place on it, pixel and half width
@@ -201,7 +201,7 @@ class Head(Loft):
             self.quad(prev_m, prev_l[6], l[6], mid)
             prev_r, prev_l, prev_m = r, l, mid
             grid.append((r, l))
-        c = self.put([self.p(307.6, 361.4)], "head")[0]
+        c = self.put([self.p(307.6, 365.6)], "head")[0]  # the upper lip closes the gap in the middle
         rim = prev_r + [prev_m] + prev_l[:0:-1]
         for k in range(len(rim)):
             self.faces.append((rim[k], rim[(k + 1) % len(rim)], c))
@@ -218,7 +218,7 @@ class Head(Loft):
             self.quad(prev_m, prev_r[0], r[0], mid)
             self.quad(prev_l[0], prev_m, mid, l[0])
             prev_r, prev_l, prev_m = r, l, mid
-        c = self.put([self.p(318.6, 366.4)], "chin")[0]
+        c = self.put([self.p(318.4, 366.0)], "chin")[0]
         rim = [prev_m] + prev_r + prev_l[1::-1]
         for k in range(len(rim)):
             self.faces.append((rim[k], rim[(k + 1) % len(rim)], c))
@@ -271,7 +271,7 @@ class Head(Loft):
             self.faces[at:] = [f[::-1] for f in self.faces[at:]]
 
     def nostril(self, grid, side):
-        """Replace the four quads around one grid point by a raised rim and a deep, comma-shaped hole."""
+        """Replace the four quads around one grid point by a raised rim and a deep, comma-shaped hole that looks forward and out."""
         i, k = NOSTRIL
         g = [grid[j][side] for j in (i - 1, i, i + 1)]
         c = g[1][k]
@@ -279,20 +279,25 @@ class Head(Loft):
         patch = set(rim) | {c}
         self.faces = [f for f in self.faces if not patch.issuperset(f)]
         sgn = 1.0 if side == 0 else -1.0
-        out = np.array([0.86 * sgn, 0.45, 0.10])
+        mirror = np.array([sgn, 1.0, 1.0])
+        out = np.array([0.66, 0.74, 0.10])
         out /= np.linalg.norm(out)
-        x0, y0 = 312.4, 347.4
-        centre = self.p(x0, y0, 14.6 * sgn)
+        centre = self.p(309.6, 348.0, 12.1)
+        up = self.p(350.0 + 0.24, 292.0 - 0.97) - self.p(350.0, 292.0)  # the upper end leans back
+        up -= out * float(up @ out)
+        up /= np.linalg.norm(up)
+        back = np.cross(up, out)
+        back *= -np.sign(back[1]) / np.linalg.norm(back)
+        u = PX * self.s
+        self.nose = (centre, up, back, out, u)
         edge = []
-        for j in range(len(rim)):  # the drawn outline: round below, narrow at the upper end, which leans back
-            a, r = j * math.pi / 4, (1.0, 0.86, 1.0, 1.06, 1.0, 1.04, 1.0, 0.98)[j]
-            along, across = 5.9 * r * math.cos(a), 3.3 * r * math.sin(a)
-            q = self.p(x0 + 0.225 * along - 0.974 * across, y0 - 0.974 * along - 0.225 * across, 14.6 * sgn)
-            q[0] -= float((q - centre) @ out) / out[0]
-            edge.append(q + out * 0.0045 * self.s)
+        for j in range(len(rim)):  # round below, narrow at the upper end
+            a, r = j * math.pi / 4, (1.0, 0.92, 1.0, 1.04, 1.0, 1.06, 1.0, 0.92)[j]
+            edge.append((centre + (up * 5.7 * r * math.cos(a) - back * 3.4 * r * math.sin(a)) * u + out * 0.0038 * self.s) * mirror)
         edge = self.put(edge, "nostril")
-        pit = self.put([centre + (self.co[j] - centre) * 0.70 - out * 0.014 * self.s for j in edge], "pit")
-        end = self.put([centre - out * 0.020 * self.s], "pit")[0]
+        inward = (out + back * 0.25) * mirror
+        pit = self.put([centre * mirror + (self.co[j] - centre * mirror) * 0.72 - inward * 0.012 * self.s for j in edge], "pit")
+        end = self.put([centre * mirror - inward * 0.019 * self.s], "pit")[0]
         n = len(rim)
         for j in range(n):
             a, b = j, (j + 1) % n
