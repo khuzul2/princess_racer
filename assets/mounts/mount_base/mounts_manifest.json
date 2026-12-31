@@ -37,7 +37,7 @@
       "id": "mount_kirin",
       "seed": "quaternius_stag.glb",
       "domain": "ground",
-      "tris": 8936,
+      "tris": 8938,
       "budget": 9000,
       "bones": 87,
       "sockets": 7,

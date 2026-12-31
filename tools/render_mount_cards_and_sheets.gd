@@ -2028,7 +2028,8 @@ func _render_video_models(abs_out_dir: String, mount_filter: String, custom_fram
 		_freeze_mount_for_turntable(mc_full)
 		await process_frame
 		var bare_union: AABB = _compute_union_aabb_turntable(anchor_full, mc_full)
-		var bare_lock: Dictionary = _lock_camera_from_aabb(ctx_full, mc_full, bare_union, 8.0, 0.96, 16.0 / 9.0, 7.8, true)
+		var winged: bool = bool(md.get("has_wings"))
+		var bare_lock: Dictionary = _lock_camera_from_aabb(ctx_full, mc_full, bare_union, 8.0, 0.96 if winged else 1.05, 16.0 / 9.0, 7.8 if winged else 8.6, true) # on foot the hooves nearest to the camera need room below
 		var bare_xform: Transform3D = bare_lock["transform"] as Transform3D
 		var bare_fov: float = float(bare_lock["fov"])
 		for fi: int in range(total_frames):

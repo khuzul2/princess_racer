@@ -249,6 +249,10 @@ class Gait:
         tau = np.mod(ph - start, 1.0)
         if duty >= 1.0:
             val, on = self.grounded(leg, side, s, start, 1.0, tau), tau >= 0.0
+            foot = self.sk.head[side + "Foot_" + s]
+            for _ in range(2):  # the joints of a leg don't lie quite in one plane: hold the hoof still sideways too
+                self.place(pose, side, s, leg, tau, val)
+                val["lean"] = val["lean"] + (pose.solve()[1][side + "Foot_" + s][:, 0] - foot[0]) / self.sk.head[side + "Thigh_" + s][2]
         else:
             on = tau < duty
             first, last, now = (self.grounded(leg, side, s, start, duty, u) for u in (np.array([0.0, eps]), np.array([1.0 - eps, 1.0]), tau[on] / duty))
@@ -313,7 +317,7 @@ class Gait:
 MANNERS = {
     "mount_pony": dict(neck=(-19, 0), head=(-5, -5), lift=(5, 10), tail=(6, 8), bounce=(1.18, 1.25), bend=(1.0, 1.0),
                        frames=(20, 30), down=((4, 1.30), (8, 0.92)), pair=(2, 3), strap=14, rear=(36, 58), ear=(11, 0)),
-    "mount_horse": dict(neck=(-31, -6), head=(-1, -1), lift=(0, 0), tail=(0, 0), bounce=(1.0, 1.0), bend=(1.0, 1.0),
+    "mount_horse": dict(neck=(-31, -6), head=(-1, -1), lift=(0, 9), tail=(0, 0), bounce=(1.0, 1.0), bend=(1.0, 1.0),
                         frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4), rear=(40, 48), ear=(24, 14)),
     "mount_unicorn": dict(neck=(-22, 2), head=(-6, -7), lift=(5, 13), tail=(6, 8), bounce=(1.05, 1.35), bend=(1.0, 1.0),
                           frames=(24, 40), down=((5, 1.26), (11, 0.90)), pair=(3, 4), rear=(42, 56), ear=(24, 14)),

@@ -371,6 +371,7 @@ func _physics_process(delta: float) -> void:
 		var is_fly: bool = bool(tele.get("is_flying", false))
 		var is_sig: bool = bool(tele.get("is_signature_active", false))
 		if mount_character != null:
+			mount_character.follow_leap(velocity.y, bool(tele.get("is_airborne", false)), delta)
 			mount_character.update_motion_visuals(spd_mps, locomotion.get_max_reference_speed_mps(), is_fly, is_sig)
 			var wm_r: Node = get_node_or_null("/root/WindManager")
 			if wm_r != null and bool(wm_r.call("is_ambient_wind_active")):
@@ -536,6 +537,8 @@ func _rebuild_locomotion_controller() -> void:
 	locomotion.jump_or_wingbeat_triggered.connect(func(_is_air: bool) -> void:
 		if mount_character != null and mount_character.get_rider_character() != null:
 			mount_character.get_rider_character().trigger_jump_billow()
+		if mount_character != null:
+			mount_character.leap()
 	)
 
 

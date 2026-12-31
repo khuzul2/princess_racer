@@ -358,7 +358,7 @@ class RiderSeatedModifier3D:
 				if not is_sig and not equestrian_jump_active:
 					_heave_mean = lerpf(_heave_mean, heave_m, minf(1.0, dt_eq * 1.5))
 				heave_m -= _heave_mean
-			if equestrian_jump_active:
+			if equestrian_jump_active and brace_w <= 0.10:
 				# Show-jumper Two-Point Crest-Release Fold over the jump arc (crouch gather -> buoyant apex fold -> landing shock absorption!)
 				var ju: float = clampf(equestrian_jump_u, 0.0, 1.0)
 				var air_bell: float = sin(clampf((ju - 0.12) / 0.74, 0.0, 1.0) * PI)
@@ -378,7 +378,7 @@ class RiderSeatedModifier3D:
 				var dynamic_bob: float = (0.024 if equestrian_is_flying else gallop_swing_m) * stride_pump
 				target_lift_m = clampf((gallop_lift_m + 0.014 * brace_w) * fast_w + heave_cancel + dynamic_bob * fast_w, -0.065, gallop_lift_max_m) * rig_scale
 				target_fwd_m = (gallop_forward_m + 0.016 * brace_w - 0.032 * gallop_rock * cos(ph)) * fast_w * rig_scale
-				var fast_lean_deg: float = gallop_lean_deg + gallop_fold_deg_per_m * equestrian_barrel_heave_m if is_fast else BRACE_LEAN_DEG
+				var fast_lean_deg: float = lerpf(gallop_lean_deg, BRACE_LEAN_DEG, brace_w) + gallop_fold_deg_per_m * equestrian_barrel_heave_m if is_fast else BRACE_LEAN_DEG # upright for a blow, or she looks down into the mane
 				target_hip_lean_extra_deg = (9.0 if equestrian_is_flying else fast_lean_deg) * fast_w
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88 - 2.2 * gallop_rock * cos(ph - 0.25) * fast_w, -24.0, 28.0)
 				target_pelvis_roll_deg = (3.4 * sin(ph) * fast_w) + (4.5 * equestrian_combat_brace_side * brace_w)
@@ -422,7 +422,7 @@ class RiderSeatedModifier3D:
 		var sm_k: float = minf(1.0, dt_eq * 36.0)
 		var body_k: float = sm_k
 		if steady_trunk:
-			var way: int = 4 if equestrian_jump_active else (2 if equestrian_combat_brace_w > 0.10 and equestrian_gait_mode != 3 else equestrian_gait_mode)
+			var way: int = 4 if equestrian_jump_active and equestrian_combat_brace_w <= 0.10 else (2 if equestrian_combat_brace_w > 0.10 and equestrian_gait_mode != 3 else equestrian_gait_mode)
 			_way_time = _way_time + dt_eq if way == _last_way else 0.0
 			_last_way = way
 			body_k = minf(1.0, dt_eq * lerpf(5.0, 240.0, smoothstep(0.15, 0.70, _way_time)))
@@ -755,6 +755,10 @@ var _gait_slipstream_enabled: bool = true
 var _rein_mesh_inst: MeshInstance3D = null
 var _rein_array_mesh: ArrayMesh = null
 var _resting_reins: MountRestingReins = null
+var _rein_turn: int = get_instance_id() % 6 # so that not all mounts lay them in the same frame
+var _rein_frame: int = 0 # when they were laid last
+var _rein_wait: float = 0.0 # seconds since then
+var _rein_calm: float = 0.0 # seconds since the mount stands and nobody rides
 var _resting_stirrups: MountRestingStirrupsModifier3D = null
 var _rein_verts_buf: PackedVector3Array = PackedVector3Array()
 var _rein_norms_buf: PackedVector3Array = PackedVector3Array()
@@ -822,6 +826,9 @@ var _has_last_yaw: bool = false
 
 const MOUNT_JUMP_DURATION: float = 0.92
 var _jump_active: bool = false
+var _leaping: bool = false # the race itself lifts the mount, see follow_leap()
+var _leap_mps: float = 0.0
+var _leap_frame: int = 0 # physics frame in which the race last told how the flight goes on
 var _jump_time: float = 0.0
 var _jump_vel_y: float = 0.0
 var _jump_acc_y: float = 0.0
@@ -1009,7 +1016,8 @@ func _step_jump_kinematics(dt: float) -> void:
 				_rig_root.rotation.x = lerpf(_rig_root.rotation.x, 0.0, minf(1.0, dt * 14.0))
 		return
 
-	_jump_time += dt
+	if not _leaping or Engine.get_physics_frames() - _leap_frame > 3: # nobody follows the flight any more, such as after she has got off
+		_jump_time += dt
 	var u: float = clampf(_jump_time / MOUNT_JUMP_DURATION, 0.0, 1.0)
 	if _jump_bascule_modifier != null and is_instance_valid(_jump_bascule_modifier):
 		_jump_bascule_modifier.jump_active = true
@@ -1053,11 +1061,12 @@ func _step_jump_kinematics(dt: float) -> void:
 		_jump_billow = lerpf(-0.36, 0.0, t3)
 
 	if _rig_root != null:
-		_rig_root.position.y = y_off
+		_rig_root.position.y = 0.0 if _leaping else y_off
 		_rig_root.rotation.x = deg_to_rad(pitch_deg * pitch_sign)
 
 	if _jump_time >= MOUNT_JUMP_DURATION:
 		_jump_active = false
+		_leaping = false
 		_jump_time = 0.0
 		_jump_vel_y = 0.0
 		_jump_acc_y = 0.0
@@ -1184,7 +1193,7 @@ func set_gait_slipstream_enabled(enabled: bool) -> void:
 
 
 func trigger_jump_billow() -> void:
-	if _frozen_for_turntable:
+	if _frozen_for_turntable or _jump_active:
 		return
 	_jump_active = true
 	_jump_time = 0.0
@@ -1192,8 +1201,38 @@ func trigger_jump_billow() -> void:
 		_rider_char.trigger_jump_billow()
 
 
+## The race has thrown the mount into the air, or once more while it is there: legs, back and rider take the poses of the jump.
+func leap() -> void:
+	if _frozen_for_turntable or (_mount_data != null and _mount_data.has_wings):
+		return
+	if not _leaping:
+		_jump_time = 0.0
+	_jump_active = true
+	_leaping = true
+	_leap_mps = 0.0
+	_leap_frame = Engine.get_physics_frames()
+
+
+## Keeps the pose of a leap in step with the flight: `climb_mps` runs from the jump's own speed down to the same speed
+## downward. If the ground lies deeper, the forelegs wait stretched out, and once it is there the mount gallops on.
+func follow_leap(climb_mps: float, airborne: bool, delta: float) -> void:
+	if not _leaping:
+		return
+	_leap_frame = Engine.get_physics_frames()
+	_leap_mps = maxf(_leap_mps, climb_mps)
+	var u: float = _jump_time / MOUNT_JUMP_DURATION
+	if airborne or _leap_mps <= 0.0:
+		u = move_toward(u, remap(clampf(climb_mps / maxf(_leap_mps, 0.1), -1.0, 1.0), 1.0, -1.0, 0.18, 0.78), 3.2 * delta)
+	elif u < 0.17: # a hop over an edge
+		u = 1.0
+	else:
+		u = move_toward(u, 1.0, 1.6 * delta)
+	_jump_time = u * MOUNT_JUMP_DURATION
+
+
 func reset_jump_arc() -> void:
 	_jump_active = false
+	_leaping = false
 	_jump_time = 0.0
 	_jump_vel_y = 0.0
 	_jump_acc_y = 0.0
@@ -1721,14 +1760,18 @@ func update_motion_visuals(
 					anim_scale = clampf(raw_scale, 0.35, 2.60)
 				else:
 					var max_hz: float = 3.35 if is_pony else 2.85
-					anim_scale = clampf(raw_scale, 0.45, maxf(1.20, max_hz * clip_dur))
+					var most: float = 1.26 if _mount_data != null and String(_mount_data.id) == "mount_kirin" else 1.20 # its stride is short for its speed
+					anim_scale = clampf(raw_scale, 0.45, maxf(most, max_hz * clip_dur))
 			else:
 				anim_scale = clampf(speed_mps / 6.0, 0.45, 2.0)
 		elif desired_gait == GaitMode.MOVE_SLOW:
 			anim_scale = clampf(lerpf(0.84, 1.24, norm_spd / 0.44), 0.80, 1.28)
 		elif desired_gait == GaitMode.MOVE_FAST:
 			anim_scale = clampf(lerpf(0.90, 1.32, (norm_spd - 0.44) / 0.66), 0.88, 1.36)
-		_anim_player.speed_scale = anim_scale
+		if _leaping:
+			anim_scale = minf(anim_scale, 0.35) # the back of the galloping clip must not rock in the air
+		# The rate also holds for the clip that fades out: a gallop that suddenly ran at the rate of the trot would whip its legs.
+		_anim_player.speed_scale = minf(anim_scale, _anim_player.speed_scale + 6.0 * get_physics_process_delta_time())
 
 	# Feed rig-local aft aerodynamic slipstream (horiz_deg = 0 blows front-to-back along mount aft axis!)
 	set_wind_vector(clampf(speed_mps * 0.82, 0.0, 22.0), 0.0, -6.0 if is_airborne_or_flying else 0.0)
@@ -1826,6 +1869,8 @@ func detach_live_rider(reparent_target: Node3D = null, preserve_gpu_for_caller_r
 		_alive_modifier.has_seated_rider = false
 	detached.set_forward_speed(0.0)
 	detached.reset_cloth_physics()
+	if _anim_player != null:
+		_anim_player.speed_scale = 1.0 # from here on update_motion_visuals() no longer sets it
 
 	var has_target: bool = reparent_target != null and is_instance_valid(reparent_target)
 	if has_target:
@@ -2538,6 +2583,7 @@ func _setup_alive_modifier() -> void:
 	_alive_modifier.has_wings = _mount_data != null and _mount_data.has_wings
 	_alive_modifier.lift_overlay = _lift_alive_overlay
 	_alive_modifier.ears_in_clips = _is_sheet_mount()
+	_alive_modifier.steady_forelegs = _is_sheet_mount()
 	_skeleton.add_child(_alive_modifier)
 	_jump_bascule_modifier = MountJumpBasculeModifier3D.new()
 	_jump_bascule_modifier.name = "MountJumpBasculeModifier3D"
@@ -4267,6 +4313,21 @@ func _resolve_animation_name(target: String) -> StringName:
 	return &""
 
 
+const TROUSER_HEMS: Dictionary = {"bottom_04b": 0.450, "bottom_08a": 0.110, "bottom_12b": 0.086} # metres above the sole
+const BOOT_TOPS: Dictionary = {"shoe_01a": 0.458, "shoe_01b": 0.461, "shoe_02a": 0.599, "shoe_02b": 0.380, "shoe_04a": 0.220, "shoe_04b": 0.252, "shoe_05b": 0.585, "shoe_06b": 0.179}
+
+
+## Skin that is drawn in or left out under her clothes, so that the deep bends of the seat don't push it through them: torso,
+## hips and arms, and what the clothes hide anyway (`own`). Everything below the knee only goes when trousers and boots
+## close over it; in shoes, stockings or under a skirt her legs are to be seen.
+static func _seated_skin_zones(prof: PrincessProfile, own: int) -> int:
+	var zones: int = own | 30
+	var hem: float = float(TROUSER_HEMS.get(String(prof.get_equipped_item("BOTTOM")).left(10), INF))
+	if own & 32 != 0 and hem < float(BOOT_TOPS.get(String(prof.get_equipped_item("SHOES")).left(8), 0.0)):
+		zones |= 64
+	return zones
+
+
 func _spawn_rider(prof: PrincessProfile) -> void:
 	_despawn_rider()
 	_owns_rider_instance = true
@@ -4297,8 +4358,9 @@ func _spawn_rider(prof: PrincessProfile) -> void:
 	_rider_char.ensure_initialized()
 	_rider_char.apply_profile(prof)
 	if prof != null and not prof.get_equipped_item("BOTTOM").is_empty() and not prof.get_equipped_item("SHOES").is_empty():
-		# Cull Zones 2..7 (mask = 126: torso, waist/pelvis, hips, thighs, knees & lower legs) under full-coverage riding bolero + vest + breeches + boots so deep seated IK bends never poke bare skin through garments.
-		_rider_char.set_hidden_body_zones(126)
+		var worn: ShaderMaterial = _rider_char._body_mats[0] if not _rider_char._body_mats.is_empty() else null
+		var own_zones: int = int(worn.get_shader_parameter("hidden_body_zones")) | int(worn.get_shader_parameter("body_shrink_zones")) if worn != null else 0
+		_rider_char.set_hidden_body_zones(_seated_skin_zones(prof, own_zones))
 	_rider_char.apply_atmosphere_params(
 		_atmo_rim_intensity,
 		_atmo_rim_color,
@@ -4898,9 +4960,25 @@ func _reins_rest() -> bool:
 	return _mount_data != null and MountRestingReins.fits(String(_mount_data.id))
 
 
+## While the mount stands, its free reins move by millimetres: farther away they are laid anew less often.
 func _on_mount_skeleton_updated() -> void:
-	if _reins_rest():
-		_update_catenary_reins(get_process_delta_time())
+	if not _reins_rest() or _resting_reins == null or _gait_mode != GaitMode.IDLE or _jump_active or _frozen_for_turntable:
+		_rein_calm = 0.0
+	if not _reins_rest():
+		return
+	var sec: float = get_process_delta_time()
+	_rein_calm += sec
+	_rein_wait += sec
+	if _rein_calm > 0.6:
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		var away: float = global_position.distance_to(cam.global_position) if cam != null else 0.0
+		var every: int = 1 if away < 6.0 else (3 if away < 15.0 else 6)
+		var frame: int = Engine.get_process_frames()
+		if (frame + _rein_turn) % every != 0 and frame - _rein_frame < every:
+			return
+		_rein_frame = frame
+	_update_catenary_reins(_rein_wait)
+	_rein_wait = 0.0
 
 
 func _ensure_rein_mesh_node() -> void:
@@ -4958,6 +5036,7 @@ func _update_catenary_reins(sec: float = INF) -> void:
 			_rein_array_mesh = ArrayMesh.new()
 		if _resting_reins == null:
 			_resting_reins = MountRestingReins.new(String(_mount_data.id), _skeleton, _mesh_instances, _saddle_anchor, _rein_bit_l, _rein_bit_r)
+		_resting_reins.hair_lift = move_toward(_resting_reins.hair_lift, 0.04 if _gait_mode in [GaitMode.MOVE_SLOW, GaitMode.MOVE_FAST] else 0.30, 0.5 * sec)
 		_resting_reins.lay(_rein_array_mesh, inv_self * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052, sec)
 		_rein_mesh_inst.mesh = _rein_array_mesh
 		_prev_rein_bl = Vector3(999.0, 999.0, 999.0)

@@ -313,6 +313,14 @@ func _run_audit() -> void:
 			if palette > 1 and worn.get_mount_config(md_p.id, md_p.default_config)["body_primary"] != md_p.default_config["body_primary"]:
 				errors.append("%s wears colours that were saved for its old model." % md_p.id)
 
+		# Below the knee the seated rider's skin is left out only where trousers and boots close over it.
+		for look: Array in [["bottom_04b_aristocrat_knee_breeches", "shoe_01a_courser_buckled_boots", 36, true], ["bottom_12b_sleek_riding_leggings", "shoe_06b_winged_racing_sneakers", 36, true], ["bottom_04b_aristocrat_knee_breeches", "shoe_03a_court_ribbon_heels", 36, false], ["bottom_03a_centersplit_riding_skirt", "shoe_01a_courser_buckled_boots", 0, false]]:
+			var dressed: PrincessProfile = PrincessProfile.new()
+			dressed.set_equipped_item("BOTTOM", StringName(look[0]))
+			dressed.set_equipped_item("SHOES", StringName(look[1]))
+			if (MountCharacter._seated_skin_zones(dressed, look[2]) & 64 != 0) != look[3]:
+				errors.append("Rider in %s and %s: lower legs %s." % [look[0], look[1], "poke through" if look[3] else "vanish"])
+
 	root_node.free()
 
 	if g23_g26_findings.is_empty():
@@ -1523,12 +1531,16 @@ static func _pack_grid_key(cx: int, cy: int, cz: int) -> int:
 
 
 ## G32e for the reins that rest on the saddle. In the rest pose and while the mount stands they touch nothing but the bit
-## rings. In the gaits they may graze the cheek beside the ring, the pommel or a raised foreleg (at most 40 pairs of triangles).
+## rings. In the gaits they may graze the cheek beside the ring, the pommel or a raised foreleg (at most 40 pairs of triangles),
+## and in trot and gallop locks fly over them.
 func _audit_resting_reins(mc: MountCharacter, skel: Skeleton3D, ap: AnimationPlayer, inv_mc: Transform3D, parts: Dictionary, id_str: String, findings: Array[String]) -> void:
-	for clip: StringName in [&"", &"anim_idle", &"anim_move_slow", &"anim_move_fast", &"anim_signature"]:
+	var clips: Dictionary[StringName, MountCharacter.GaitMode] = {&"": MountCharacter.GaitMode.IDLE, &"anim_idle": MountCharacter.GaitMode.IDLE, &"anim_move_slow": MountCharacter.GaitMode.MOVE_SLOW, &"anim_move_fast": MountCharacter.GaitMode.MOVE_FAST, &"anim_signature": MountCharacter.GaitMode.SIGNATURE}
+	var gait: MountCharacter.GaitMode = mc.get("_gait_mode")
+	for clip: StringName in clips:
 		if not clip.is_empty() and (ap == null or not ap.has_animation(clip)):
 			findings.append("G32e FAIL: %s has no %s to check the resting reins in." % [id_str, clip])
 			continue
+		mc.set("_gait_mode", clips[clip])
 		var allowed: int = 0 if clip in [&"", &"anim_idle"] else 40
 		for u: float in [0.0] if clip.is_empty() else [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]:
 			if not clip.is_empty():
@@ -1550,14 +1562,24 @@ func _audit_resting_reins(mc: MountCharacter, skel: Skeleton3D, ap: AnimationPla
 				tris.append(inv_mc * reins.global_transform * v)
 			var grid: Dictionary = _build_tri_grid(tris, 0.06)
 			for part: String in parts:
+				if part == "hair" and clip in [&"anim_move_slow", &"anim_move_fast"]:
+					continue
 				var surfs: Array[Dictionary] = []
 				surfs.assign(parts[part] as Array)
 				var hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
 				var count: int = _count_tri_grid_intersections(_collect_skinned_tris(surfs, skel, inv_mc, bits, 0.055), grid, allowed + 1, hit)
 				if count > allowed:
 					findings.append("G32e FAIL: %s resting reins cut the %s in %s at %.3f (more than %d pairs of triangles) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, part, clip if not clip.is_empty() else &"the rest pose", u, allowed, hit[0].x, -hit[0].z, hit[0].y])
+	mc.set("_gait_mode", gait)
 	if ap != null:
 		ap.stop()
+
+
+## How fast the mount plays its clip once it runs at `mps`. The rate rises only little by little, so it has to come from above.
+static func _settled_rate(mc: MountCharacter, ap: AnimationPlayer, mps: float, top_mps: float) -> float:
+	ap.speed_scale = 100.0
+	mc.update_motion_visuals(mps, top_mps, false, false)
+	return ap.speed_scale
 
 
 static func _build_tri_grid(
@@ -4564,10 +4586,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			if g_clip == "anim_move_slow":
 				var spd_trot_hi: float = top_spd36 * 0.35
 				var spd_trot_lo: float = top_spd36 * 0.22
-				mc.update_motion_visuals(spd_trot_hi, top_spd36, false, false)
-				var ps_hi: float = ap.speed_scale
-				mc.update_motion_visuals(spd_trot_lo, top_spd36, false, false)
-				var ps_lo: float = ap.speed_scale
+				var ps_hi: float = _settled_rate(mc, ap, spd_trot_hi, top_spd36)
+				var ps_lo: float = _settled_rate(mc, ap, spd_trot_lo, top_spd36)
 				var v_rt_slow: float = avg_v1x37 * ps_hi
 				var slide_slow: float = absf(spd_trot_hi - v_rt_slow) / maxf(0.1, spd_trot_hi)
 				if slide_slow > 0.10:
@@ -4582,10 +4602,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					])
 			else:
 				var spd_gal_mid: float = top_spd36 * 0.65
-				mc.update_motion_visuals(top_spd36, top_spd36, false, false)
-				var ps_top: float = ap.speed_scale
-				mc.update_motion_visuals(spd_gal_mid, top_spd36, false, false)
-				var ps_mid: float = ap.speed_scale
+				var ps_top: float = _settled_rate(mc, ap, top_spd36, top_spd36)
+				var ps_mid: float = _settled_rate(mc, ap, spd_gal_mid, top_spd36)
 				var v_rt_top: float = avg_v1x37 * ps_top
 				var slide_top: float = absf(top_spd36 - v_rt_top) / maxf(0.1, top_spd36)
 				if slide_top > fast_slide_lim36:

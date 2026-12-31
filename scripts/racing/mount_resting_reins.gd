@@ -21,9 +21,12 @@ const GAP: float = 0.007 ## from the middle of the strap to whatever it lies on
 const HAIR: float = 0.004 ## more for hair
 const SLACK: float = 0.02 ## share of its length that the strap always has to spare
 const SLIDE_PER_SEC: float = 10.0 ## so fast the strap slides over an edge under it, instead of jumping
+const YIELD: float = 0.005 ## so far leather or skin may move into the strap before it gives way at once
 
 static var _reliefs: Dictionary[String, Array] = {} # of skin and tack, and of the hair, by mount
 static var _index: PackedInt32Array = PackedInt32Array() # the same for every loop
+
+var hair_lift: float = 0.30 ## so far locks may lift the strap off the neck; what flies higher in the wind passes over it
 
 var _skel: Skeleton3D
 var _bits: Array[Node3D] # left, right
@@ -336,18 +339,22 @@ func _lay_side(side: float, share: float) -> void:
 	sag = _sag(bit, leave)
 	var spots: PackedVector3Array = PackedVector3Array()
 	var least: PackedFloat32Array = PackedFloat32Array()
+	var hard: PackedFloat32Array = PackedFloat32Array()
 	for i: int in range(HANG):
 		var t: float = _share(i)
 		var p: Vector3 = bit.lerp(leave, t) - Vector3(0.0, sag * 4.0 * t * (1.0 - t), 0.0)
 		spots.append(p)
 		var rest: Vector3 = _back_to_rest(p)
 		var none: float = side * p.x - GAP
-		var far: float = maxf((_relief[0] as Relief).reach(number, p, rest, _moves, none), (_relief[1] as Relief).reach(number, p, rest, _moves, none - HAIR) + HAIR)
-		least.append(maxf(0.0, far + GAP - side * p.x) * smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0)
+		var firm: float = (_relief[0] as Relief).reach(number, p, rest, _moves, none)
+		var far: float = maxf(firm, minf((_relief[1] as Relief).reach(number, p, rest, _moves, none - HAIR) + HAIR, firm + hair_lift))
+		var free: float = smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0
+		least.append(maxf(0.0, far + GAP - side * p.x) * free)
+		hard.append((firm + GAP - side * p.x) * free)
 	var out: PackedFloat32Array = _stretch(least)
 	for i: int in range(HANG):
 		if _pushed[number].size() == HANG:
-			out[i] = lerpf(_pushed[number][i], out[i], share)
+			out[i] = maxf(lerpf(_pushed[number][i], out[i], share), hard[i] - YIELD)
 		_set_row(side, i, spots[i] + Vector3(side * out[i], 0.0, 0.0), 1.1 * smoothstep(0.78, 1.0, _share(i)))
 	_pushed[number] = out
 	for i: int in range(1, HOOK + 1):
