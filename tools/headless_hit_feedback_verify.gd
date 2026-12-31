@@ -102,7 +102,7 @@ func _run() -> void:
 	var in_the_grounds: Array[Callable] = _pick(only, [
 		_gate_fast_clicks, _gate_click_at_any_moment, _gate_hold_during_swing, _gate_dodge, _gate_glow,
 		_gate_commitment, _gate_freeze, _gate_interrupted_freeze, _gate_mount_in_swing, _gate_mounted_clicks, _gate_mounted_freeze,
-		_gate_ride_by, _gate_saddle_timing, _gate_saddle_charge, _gate_fly_by, _gate_camera_kick,
+		_gate_ride_by, _gate_saddle_timing, _gate_other_side, _gate_saddle_charge, _gate_fly_by, _gate_camera_kick,
 	])
 	var on_the_floor: Array[Callable] = _pick(only, [
 		_gate_sword_blows, _gate_lance_blows, _gate_still_blade, _gate_freeze_in_the_air, _gate_broken_off_thrust, _gate_broken_off_sweep, _gate_weapon_change, _gate_same_weapon_key, _gate_early_release,
@@ -760,6 +760,88 @@ func _gate_saddle_timing() -> void:
 		d.visible = true
 	_dummy = before
 	_cc.equip_weapon(&"wooden_sword")
+	racer.request_dismount(true)
+	await _frames(30)
+
+
+## A blow in the saddle goes past on one side of the mount, so it doesn't hit a second target on the other side. Her own
+## target counts there too, and so does a target when nothing else is in reach. The full charge goes all around her.
+func _gate_other_side() -> void:
+	_release_all()
+	_pg.whistle_and_mount_by_id(&"mount_horse")
+	await _frames(70)
+	var before: TrainingDummyTarget3D = _dummy
+	var hidden: Array[Node3D] = _use_only_the_courtyard_dummy()
+	var second: Node3D = hidden.filter(func(d: Node3D) -> bool: return d is TrainingDummyTarget3D and not d is DynamicPatrolDummy3D)[0]
+	var home: Vector3 = _dummy.global_position
+	var second_home: Vector3 = second.global_position
+	var ahead: Vector3 = Basis(Vector3.UP, deg_to_rad(COURTYARD_YAW_DEG)) * Vector3.FORWARD
+	var side: Vector3 = ahead.cross(Vector3.UP)
+	var racer: RacerEntity = _pg.active_racer
+	var ac: PrincessAnimationController = _cc.get_active_anim_controller()
+	var struck: Array[Vector3] = []
+	var listener: Callable = func(pos: Vector3, _head: String, _sub: String, _crit: bool) -> void: struck.append(pos)
+	_cc.combat_hit_scored.connect(listener)
+	second.visible = true
+	# Case, clip, charge, places of both targets (to her right, ahead of her), whether the second one is her own, whether
+	# each of them is hit
+	for row: Array in [
+		["cut to the right", &"anim_mount_sword_sweep_R", 0, Vector2(1.55, 1.1), Vector2(-2.45, 2.2), false, true, false],
+		["cut to the left", &"anim_mount_sword_sweep_L", 0, Vector2(-1.55, 1.1), Vector2(2.45, 2.2), false, true, false],
+		["charged cut to the right", &"anim_mount_sword_sweep_R", 1, Vector2(1.55, 1.1), Vector2(-2.45, 2.2), false, true, false],
+		["jab", &"anim_mount_lance_jab", 0, Vector2(0.75, 3.3), Vector2(-2.45, 2.6), false, true, false],
+		["cut with one right in front", &"anim_mount_sword_sweep_R", 0, Vector2(1.55, 1.1), Vector2(-0.2, 2.2), false, true, true],
+		["cut with her own target on the other side", &"anim_mount_sword_sweep_R", 0, Vector2(1.55, 1.1), Vector2(-2.0, 2.2), true, true, true],
+		["cut with nothing else in reach", &"anim_mount_sword_sweep_R", 0, Vector2(1.55, -40.0), Vector2(-2.0, 2.2), false, false, true],
+		["full charge", &"anim_mount_sword_sweep_R", 2, Vector2(1.55, 1.1), Vector2(-2.45, 2.2), false, true, true],
+	]:
+		_cc.equip_weapon(&"wooden_lance" if String(row[1]).contains("lance") else &"wooden_sword")
+		_place_on_mount(-1.55, 24.0)
+		await _frames(30)
+		var places: Array[Vector2] = [row[3], row[4]]
+		_dummy.global_position = racer.global_position + side * places[0].x + ahead * places[0].y
+		second.global_position = racer.global_position + side * places[1].x + ahead * places[1].y
+		_cc._ride_by_target = second if row[5] else _dummy
+		ac.last_melee_charge_tier = row[2]
+		ac.last_melee_is_secondary = false
+		struck.clear()
+		_cc._on_melee_hit_frame(row[1] as StringName, false)
+		var is_struck: Array[bool] = []
+		for d: Node3D in [_dummy, second]:
+			is_struck.append(struck.any(func(pos: Vector3) -> bool: return pos.distance_to(_cc._get_target_aim_point(d)) < 0.5))
+		_assert(is_struck[0] == row[6] and is_struck[1] == row[7], "A blow in the saddle hits what the weapon passes (%s: first target %s, second target %s)" % [row[0], is_struck[0], is_struck[1]])
+		await _frames(40)
+	ac.last_melee_charge_tier = 0
+
+	# At a gallop between two targets: weapon, button, her way beside the first target, place of the second one from there
+	for row: Array in [
+		["cut", &"wooden_sword", PRIMARY, -1.55, Vector2(-4.0, 1.1)], ["joust", &"wooden_lance", SECONDARY, -0.75, Vector2(-2.75, 0.0)],
+	]:
+		_release_all()
+		_cc.equip_weapon(row[1] as StringName)
+		_dummy.global_position = home
+		var place: Vector2 = row[4]
+		second.global_position = home + side * place.x + ahead * place.y
+		_place_on_mount(float(row[3]), 24.0)
+		await _frames(60)
+		struck.clear()
+		Input.action_press(&"move_forward")
+		if row[2] == SECONDARY:
+			Input.action_press(SECONDARY)
+		var guard: int = 0
+		while (home - racer.global_position).dot(ahead) > 4.6 and guard < 240:
+			await _frames(1)
+			guard += 1
+		if row[2] == PRIMARY:
+			await _click()
+		await _frames(30)
+		_assert(struck.size() == 1 and struck[0].distance_to(home) < 2.0, "A %s between two targets hits the one on the side of the weapon (%d hits at %.1f m/s)" % [row[0], struck.size(), racer.velocity.length()])
+	_release_all()
+	_cc.combat_hit_scored.disconnect(listener)
+	second.global_position = second_home
+	for d: Node3D in hidden:
+		d.visible = true
+	_dummy = before
 	racer.request_dismount(true)
 	await _frames(30)
 

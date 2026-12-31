@@ -1320,15 +1320,21 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 		right_ws = Vector3.RIGHT
 
 	var strike_dir: Vector3 = fwd_ws
+	# Side of the mount on which the weapon goes past. She holds the lance on her right.
+	var side_ws: Vector3 = right_ws if is_lance and is_currently_mounted() else Vector3.ZERO
 	if clip_name == &"anim_mount_sword_sweep_R" or clip_name == &"anim_sky_mount_sword_strike_R":
 		strike_dir = (right_ws * 0.72 + fwd_ws * 0.68).normalized()
+		side_ws = right_ws
 	elif clip_name == &"anim_mount_sword_sweep_L" or clip_name == &"anim_sky_mount_sword_strike_L":
 		strike_dir = (-right_ws * 0.72 + fwd_ws * 0.68).normalized()
+		side_ws = -right_ws
 
 	var is_wide_360: bool = is_whirl_attack(c_tier, is_sec)
+	if is_wide_360:
+		side_ws = Vector3.ZERO
 	var cone_min_dot: float = -1.0 if is_wide_360 else (-0.15 if (c_tier >= 1 or is_currently_mounted()) else 0.08)
 
-	_evaluate_melee_cone_hits(origin_ws, strike_dir, reach_m, cone_min_dot, final_dmg, spd_mps, String(clip_name), is_heavy or c_tier >= 1, c_tier, is_sec)
+	_evaluate_melee_cone_hits(origin_ws, strike_dir, reach_m, cone_min_dot, final_dmg, spd_mps, String(clip_name), is_heavy or c_tier >= 1, c_tier, is_sec, INF, side_ws)
 
 
 func _poll_couched_lance_charge_impact(charge_tier: int = 0) -> void:
@@ -1345,9 +1351,19 @@ func _poll_couched_lance_charge_impact(charge_tier: int = 0) -> void:
 	var reach_c: float = 3.65 if charge_tier >= 2 else 2.85
 	var origin_ws: Vector3 = tip_probe_ws - fwd_ws * 1.0
 	var tip_ahead_m: float = (_melee_feedback.get_weapon_tip_ws(tip_probe_ws + fwd_ws * reach_c) - origin_ws).dot(fwd_ws)
-	if _evaluate_melee_cone_hits(origin_ws, fwd_ws, reach_c, -0.05, joust_dmg, spd_mps, "couched_joust", true, charge_tier, true, tip_ahead_m + JOUST_LEAD_M):
+	if _evaluate_melee_cone_hits(origin_ws, fwd_ws, reach_c, -0.05, joust_dmg, spd_mps, "couched_joust", true, charge_tier, true, tip_ahead_m + JOUST_LEAD_M, fwd_ws.cross(Vector3.UP).normalized()):
 		_couched_hit_cooldown = 0.44
 		_melee_feedback.flash_thrust(maxi(1, charge_tier))
+
+
+## In the saddle the weapon goes past on one side of the mount. What stands on the other side counts only if it is her own
+## target, or if nothing else is in reach.
+func _get_targets_beside_weapon(in_reach: Array[Node3D], origin_ws: Vector3, side_ws: Vector3) -> Array[Node3D]:
+	var beside: Array[Node3D] = []
+	for tgt: Node3D in in_reach:
+		if tgt == _ride_by_target or (_get_target_aim_point(tgt) - origin_ws).dot(side_ws) > -MeleeFeedback3D.get_target_radius_m(tgt):
+			beside.append(tgt)
+	return in_reach if beside.is_empty() else beside
 
 
 func _evaluate_melee_cone_hits(
@@ -1361,17 +1377,14 @@ func _evaluate_melee_cone_hits(
 	is_crit: bool,
 	charge_tier: int = 0,
 	is_secondary: bool = false,
-	max_ahead_m: float = INF
+	max_ahead_m: float = INF,
+	side_ws: Vector3 = Vector3.ZERO
 ) -> bool:
 	if not is_inside_tree() or get_tree() == null:
 		return false
-	var hit_targets: Array[Node3D] = []
-	var first_contact_ws: Vector3 = origin_ws
-	var first_push_ws: Vector3 = strike_dir_ws
-	var candidates: Array[Node3D] = _gather_combat_targets()
-	for tgt: Node3D in candidates:
-		var tp: Vector3 = _get_target_aim_point(tgt)
-		var delta_v: Vector3 = tp - origin_ws
+	var in_reach: Array[Node3D] = []
+	for tgt: Node3D in _gather_combat_targets():
+		var delta_v: Vector3 = _get_target_aim_point(tgt) - origin_ws
 		var dist: float = delta_v.length()
 		var bonus_r: float = 1.45 if tgt.has_method("is_aerial_target") else 0.72
 		if dist > reach_m + bonus_r:
@@ -1380,13 +1393,20 @@ func _evaluate_melee_cone_hits(
 			continue
 		if delta_v.dot(strike_dir_ws) - MeleeFeedback3D.get_target_radius_m(tgt) > max_ahead_m:
 			continue
-		hit_targets.append(tgt)
-		var push_d: Vector3 = delta_v.normalized() if dist > 0.05 else strike_dir_ws
+		in_reach.append(tgt)
+
+	var hit_targets: Array[Node3D] = _get_targets_beside_weapon(in_reach, origin_ws, side_ws)
+	var first_contact_ws: Vector3 = origin_ws
+	var first_push_ws: Vector3 = strike_dir_ws
+	for tgt: Node3D in hit_targets:
+		var tp: Vector3 = _get_target_aim_point(tgt)
+		var delta_v: Vector3 = tp - origin_ws
+		var push_d: Vector3 = delta_v.normalized() if delta_v.length() > 0.05 else strike_dir_ws
 		var contact_ws: Vector3 = tp
 		if _melee_feedback != null:
 			contact_ws = _melee_feedback.predict_contact_ws(tgt, tp)
 			push_d = _melee_feedback.get_push_dir_ws(push_d, StringName(tag))
-		if hit_targets.size() == 1:
+		if tgt == hit_targets[0]:
 			first_contact_ws = contact_ws
 			first_push_ws = push_d
 		var kmh: int = int(roundf(spd_mps * 3.6))
