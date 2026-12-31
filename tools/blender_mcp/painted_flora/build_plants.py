@@ -311,14 +311,18 @@ def tree(
             m, big, list(cells), size * 1.75, density * 1.05, core * 0.92,
             cell_chances, (0.35, 1.0), under * 0.7, 0, blend, None, 0.5,
         )  # fmt: skip
-        w = parts.wood([(points, [r * 1.12 for r in radii])], 0, 60)
+        if extra:
+            extra(m, big, light)
+        # without boughs, the trunk itself has to reach into the crown
+        points.append(points[-1] + UP * 1.4)
+        w = parts.wood([(points, [r * 1.12 for r in (*radii, radii[-1] * 0.6)])], 0, 60)
     else:
         parts.crown(
             m, clumps, list(cells), size, density, core,
             cell_chances, (0.35, 1.0), under, 1, blend, None, 0.5,
         )  # fmt: skip
         if extra:
-            extra(m, clumps)
+            extra(m, clumps, light)
         paths = [(points, radii)] + root_paths(points[0], radii[0], *roots)
         w = parts.wood(paths + bough_paths(clumps, points, radii, boughs, twigs))
     m = parts.bake_sky_light(m, clumps, 0.80, None, 1.25)
@@ -344,6 +348,8 @@ def sakura(name, light):
     clumps += ring(4, 3.75, 4.75, 0.82, 0.75, 0.8)
     clumps += [((0.2, 0.15, 7.85), (1.30, 1.30, 1.0)), ((0, 0, 6.2), (1.7, 1.7, 1.0))]
     clumps += outer_twigs(16, 3.95, 4.4, 7.7, 0.46) + low_twigs(11, 1.35, 3.05, 4.55, 0.46)
+    if light:
+        clumps.append(((0, 0, 4.95), (2.5, 2.5, 0.95)))  # where the boughs of the full tree are
     trunk = [(0, 0, 0), (0.12, 0.05, 1.0), (-0.10, 0.14, 2.2), (0.08, 0.05, 3.35)]
     trunk = (trunk, [0.60, 0.45, 0.38, 0.32])
     tree(
@@ -396,9 +402,9 @@ def poplar(name, light):
     )  # fmt: skip
 
 
-def willow_strands(m, _clumps):
+def willow_strands(m, _clumps, light):
     """Hanging twigs start all over the crown, in three lengths."""
-    rng, count = parts.rng, 120
+    rng, count, rows = parts.rng, 36 if light else 120, 2 if light else 4
     for i in range(count):
         a = i * GOLDEN
         f = ((i * 7) % count + 0.5) / count
@@ -406,13 +412,13 @@ def willow_strands(m, _clumps):
         d = around(a, 1)
         z = 6.95 - 0.30 * (q - 1.0) ** 1.55 + rng.normal(0, 0.22)
         length = min((1.5 + 2.7 * f) * rng.uniform(0.66, 1.15), z - 0.55)
-        width = rng.uniform(0.62, 0.95)
+        width = rng.uniform(0.62, 0.95) * (1.7 if light else 1.0)
         side = np.array([-d[1], d[0], 0])
         x0 = rng.uniform(0, 0.42)
         swing = rng.normal(0, 0.10)
         points, normals, uvs, colors = [], [], [], []
-        for j in range(5):
-            u = j / 4
+        for j in range(rows + 1):
+            u = j / rows
             high = z + 0.10 * math.sin(u * 3.1) - length * u
             p = d * (q + 0.50 * math.sin(u * 1.8)) + UP * high + side * swing * u * length * 0.5
             for x in (0, 1):
@@ -424,7 +430,7 @@ def willow_strands(m, _clumps):
         uvs = np.array(uvs)
         uv = cell_uv(WILLOW, uvs[:, 0], uvs[:, 1])
         flag = (CUT_OUT, rng.random())
-        m.add(points, normals, uv, grid_faces(1, 4), np.array(colors), flag)
+        m.add(points, normals, uv, grid_faces(1, rows), np.array(colors), flag)
 
 
 def willow(name, light):
@@ -452,14 +458,15 @@ def maple(name, light):
     )  # fmt: skip
 
 
-def apple_blossoms(m, clumps):
-    rng = parts.rng
+def apple_blossoms(m, clumps, light):
+    """Few and large ones on the light version, so that it looks as white from afar."""
+    rng, larger = parts.rng, 1.7 if light else 1.0
     for clump in clumps:
-        for u in even_directions(max(5, int(26 * clump.r.mean() ** 2))):
+        for u in even_directions(max(5, int(26 * clump.r.mean() ** 2)) // (3 if light else 1)):
             p = clump.c + unit(u + rng.normal(0, 0.25, 3)) * clump.r * 1.04
             if u[2] < -0.35 or any(o.holds(p, 0.95) for o in clumps if o is not clump):
                 continue
-            size, cell = rng.uniform(0.26, 0.46), rng.choice((BLOSSOM_A, BLOSSOM_B))
+            size, cell = rng.uniform(0.26, 0.46) * larger, rng.choice((BLOSSOM_A, BLOSSOM_B))
             parts.leaf_dab(m, p, unit(p - clump.c), size, cell, clump, None, 0.8)
 
 
@@ -480,7 +487,7 @@ def fir(name, light):
     """A fir has layers of boughs instead of round clumps."""
     parts.seed(17)
     rng = parts.rng
-    height, layers = 11.5, 9 if light else 17
+    height, layers = 11.5, 12 if light else 17
     m, clumps = Mesh(), []
 
     def reach(u):
@@ -496,7 +503,7 @@ def fir(name, light):
     for k in range(layers):
         u = k / (layers - 1)
         r = reach(u)
-        count = max(4, round(4 + 2 * (1 - u))) if light else max(5, round(5 + 7 * (1 - u)))
+        count = max(3, round(3 + 3 * (1 - u))) if light else max(5, round(5 + 7 * (1 - u)))
         for i in range(count):
             a = k * 1.17 + i * TURN / count + rng.normal(0, 0.16)
             z = level(min(1, max(0, u + rng.normal(0, 0.020)))) + 0.18
@@ -524,7 +531,7 @@ def fir(name, light):
             flag = (CUT_OUT, rng.random())
             m.add(points, normals, uv, grid_faces(2, 3), np.array(colors), flag)
     # dark heart, so that the sky does not shine through between the boughs
-    for k in range(0, layers - 2, 2):
+    for k in range(0, layers - (1 if light else 2), 2):
         u = k / (layers - 1)
         wide = reach(u) * 0.42
         heart = Clump((0, 0, level(u) - 0.05), (wide, wide, 1.0))
