@@ -300,6 +300,16 @@ class Flap:
                 D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), bend)
         return D
 
+    def quiver(self, a):
+        """Free feather tips tremble in the wind, out of step with each other; a = strength per frame."""
+        m = self.m
+        for k in range(1, 6):
+            d = next(f[4] for f in self.feathers if f[0] == 'WingPrimary%d' % k)
+            x = np.cross(d, self.n0)
+            for s, sg in (('R', 1), ('L', -1)):
+                i = m.rig.idx['WingPrimaryTip%d_%s' % (k, s)]
+                m.D[:, i] = m.D[:, i] @ about(x if sg > 0 else x * [1, -1, -1], a * 1.6 * np.sin(2 * np.pi * (5 * m.t - .17 * k - (.3 if sg < 0 else 0))))
+
     def apply(self, D, fold=None, k=0.0, chest='Chest'):
         """Write the pose to both wings, blended towards the folded one by k (0..1)."""
         m = self.m

@@ -76,39 +76,6 @@ def skirt(skin, line, root, edge, n, lift, strip, notch=.70, seed=0, tag='ruff')
     return p, T[src], np.clip(K[src], 0, 1), P[src]
 
 
-def fringe(root, edge, normal, n, lift, strip=(0, 0, 1, 1), notch=.70, seed=0, mat='mane', tag='fringe'):
-    """A row of pointed feathers on any surface: a closed sheet with free points, open at both ends of the row.
-
-    root(t), edge(t), normal(t) give places for t = 0..1 along the row; lift(t) is the height of the points.
-    Returns the part and, per vertex, the place along the row, between root (0) and point (about 1), and the root itself.
-    """
-    r = lambda k, *q: np.array([hash01(int(i), seed, *q) for i in np.atleast_1d(k)]) - .5
-    tb, tc = np.linspace(0, 1, n + 1), (np.arange(n) + .5) / n
-    nb = notch * (1 + .10 * r(np.arange(n + 1), 2))
-    rows = [(tb, 0 * tb, 0 * tb), (tb, .42 + 0 * tb, .75 * lift(tb)), (tb, nb, .92 * lift(tb)), (tb, nb, .92 * lift(tb) - .005),
-            (tc + r(np.arange(n), 3) * .20 / n, 1 + .16 * r(np.arange(n), 4), lift(tc))]
-    T, K, H = (np.concatenate(x) for x in zip(*rows))
-    R, E, N = root(T), edge(T), unit(normal(T))
-    V = R + (E - R) * K[:, None] + N * H[:, None]
-    u0, v0, u1, v1 = strip
-    uv = np.stack([u0 + (u1 - u0) * T, v0 + (v1 - v0) * np.clip(K / 1.09, 0, 1)], 1)
-    F, m = [], n + 1
-    for j in range(n):
-        c = 4 * m + j
-        for a, b in ((0, m), (m, 2 * m)):
-            F += [[a + j, a + j + 1, b + j + 1], [a + j, b + j + 1, b + j]]
-        F += [[2 * m + j, 2 * m + j + 1, c], [3 * m + j, c, 3 * m + j + 1], [j, 3 * m + j, 3 * m + j + 1], [j, 3 * m + j + 1, j + 1]]
-    F = np.array(F)
-    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    top = np.tile([1, 1, 1, 1, 1, 0, 0, 0], n).astype(bool)
-    if (fn[top] * N[F[top]].mean(1)).sum() < 0:
-        F = F[:, ::-1]
-    p = Part(mat, V, F, uv=uv, crease=62, tag=tag)
-    src = np.argmin(((p.V[:, None] - V[None]) ** 2).sum(-1), 1)
-    return p, T[src], K[src], R[src]
-
-
-# ---------------------------------------------------------------- grey map
 def stamp_feather(res, seed=0, root=.40, tip=.65, dark_tip=0.0, splits=3, outline=((0, .93), (.25, .97), (.62, .97), (.82, .76), (.92, .54), (1, .02))):
     """One feather, root at the top of the image, point at the bottom."""
     h, w = res

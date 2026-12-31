@@ -6,7 +6,7 @@ arm, the wing folds on its way up, the head stays calm and the tail follows late
 Leg angles are measured in the side plane of the body: 0 = straight down, 90 = forward, -90 = backward.
 """
 import numpy as np
-from .motion import Motion, Flap, Curve, about, slerp, soften, X, Y, Z
+from .motion import Motion, Curve, about, slerp, soften, X, Y, Z
 
 # one wingbeat: top, middle of the stroke, bottom, early, middle and late recovery (parts of the beat)
 BEAT = np.array([0, .18, .38, .52, .70, .87])
@@ -41,7 +41,7 @@ class Flyer:
     # ------------------------------------------------------------ building blocks
     def start(self, seconds):
         m = Motion(self.rig, seconds)
-        m.flap = Flap(m, self.wing)
+        m.flap = self.wing.flap(m)
         return m
 
     def body(self, m, lift, pitch, roll=0.0, surge=0.0, bend=0.0):
@@ -193,15 +193,7 @@ class Flyer:
         b = {k: (t[:-1], v[:-1]) for k, (t, v) in b.items()}
         q = lambda t, a: self.hold(t, up=o['glide']['up'] + a, hand=o['glide']['hand'] + a * .5, flex=o['glide']['flex'] + a)
         self.wings(m, [b, self.hold(.62, up=20, back=12, elbow=20, wrist=24, close=.18, hand=-4, flex=-2, slot=8), q(.86, 3), q(1.20, -2), q(1.52, 2), q(1.78, 5)])
-        for k in range(1, 6):   # quiver of the free tips, out of step with each other
-            n, a = 'WingPrimaryTip%d' % k, m.keys([0, .75, .95, 1.70, 1.85], [0, 0, 1, 1, 0], soft=3)
-            w = self.wing
-            d = next(f[4] for f in m.flap.feathers if f[0] == 'WingPrimary%d' % k)
-            x = np.cross(d, m.flap.n0)
-            for s, sg in (('R', 1), ('L', -1)):
-                i = self.rig.idx[n + '_' + s]
-                ax = x if sg > 0 else x * [1, -1, -1]
-                m.D[:, i] = m.D[:, i] @ about(ax, a * 1.6 * np.sin(2 * np.pi * (5 * m.t - .17 * k - (.3 if sg < 0 else 0))))
+        m.flap.quiver(m.keys([0, .75, .95, 1.70, 1.85], [0, 0, 1, 1, 0], soft=3))
         lift = m.keys([0, .12, .42, .80, 1.15, 1.50, 1.80], [-.35, -.9, 1.0, .35, -.25, .10, -.15], soft=4)
         pitch = o['fast_pitch'] + m.keys([0, .12, .36, .72, 1.1, 1.6], [0, -.8, 2.4, .4, -.6, .3], soft=4)
         self.body(m, o['fast_height'] + o['heave'] * 1.2 * lift, pitch, roll=1.2 * m.wave(1.0, .35), surge=.02 * m.keys([0, .3, .9, 1.5], [-.4, 1, .2, -.2], soft=4), bend=1.6 * m.keys([0, .15, .40, .85], [0, -1, 1, 0], soft=4))

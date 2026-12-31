@@ -84,7 +84,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
         middle = np.abs(p.V[:, 0].min() + p.V[:, 0].max()) < 1e-4
         ps += [p] if middle else [p, p.mirrored(rig.twin)]
     fit = tack.Fitter(shape, rig, [half, left], sp.ANCHOR)
-    for p in sp.WING.build(rig) + ([sp.WING.cuff(rig, fit.skin, **sp.CUFF)] if hasattr(sp, 'CUFF') else []):
+    for p in sp.WING.build(rig):
         q = p.mirrored(rig.twin)
         q.uv = p.uv.copy()                   # both wings share one painting
         ps += [p, q]

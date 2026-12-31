@@ -135,7 +135,8 @@ class Wing:
         """Rounded ends of the great coverts between the columns: two shoulders and a tip."""
         a, b = self.V[:-1], self.V[1:]
         w = np.linalg.norm(b - a, axis=1)
-        e = unit(self.d[:-1] + self.d[1:]) * (self.scallop * np.clip(w / .10, .45, 1.25))[:, None]
+        near = smoothstep(.02, .22, .5 * (self.col[1:, 0] + self.col[:-1, 0]))      # no loose points where the wing comes out of the shoulder
+        e = unit(self.d[:-1] + self.d[1:]) * (self.scallop * np.clip(w / .10, .45, 1.25) * (.15 + .85 * near))[:, None]
         tip = .5 * (a + b) + e
         return a * .76 + b * .24 + e * .60, tip, a * .24 + b * .76 + e * .60
 
@@ -208,64 +209,6 @@ class Wing:
         W = arm * (1 - q) + self.fan_weights(rig, S) * q
         return corner_part('wings', Q, F, uv, W, 78, 'arm')
 
-    # ------------------------------------------------------------ joint with the body
-    def cuff(self, rig, skin, n=7, turn=(-30, 205), s=(-.050, .118), spread=(.040, .0075), seed=5):
-        """Shoulder feathers: they grow on the body around the wing root and lie over the arm, so that no joint shows.
-
-        turn: from the upper side (0) over the front edge (90) to the underside (180); s: roots and points along the wing.
-        They are part of the wing and painted with it, in the empty corner of its flat map (`cuff_place`).
-        """
-        from .plumes import fringe
-        c = self.col
-        at_ = lambda x, k: np.interp(x, c[:, 0], k)
-
-        def ring(t, x, grow):
-            a = np.radians(turn[0] + (turn[1] - turn[0]) * np.asarray(t, float))
-            up, dn = at_(x, c[:, 5]) + grow, at_(x, c[:, 6]) + grow
-            fr, re = at_(x, c[:, 2]) - self.axis(x) + grow, .6 * at_(x, c[:, 4]) + grow
-            h, f = np.cos(a), np.sin(a)
-            return self.at(np.full(len(a), x), self.axis(x) + np.where(f > 0, fr, re) * f, np.where(h > 0, up, dn) * h), h[:, None] * self.ez + f[:, None] * self.ey
-        x = np.linspace(0, 1, 41)
-        _, P, N, _, _ = skin.closest(ring(x, s[0], spread[0])[0])
-        P = P - N * .003
-        root = lambda t: np.stack([np.interp(t, x, P[:, k]) for k in range(3)], 1)
-        p, t, k, foot = fringe(root, lambda t: ring(t, s[1], spread[1])[0], lambda t: ring(t, .03, 0)[1], n, lambda t: .005 + 0 * t, seed=seed, mat='wings', tag='cuff')
-        self.cuffs = dict(n=n, seed=seed)
-        p.uv = self.flat_uv(self.cuff_place(t, k), 0)
-        w = smoothstep(.05, .80, k)[:, None]
-        p.W = skin.weights(foot) * (1 - w)
-        p.W[:, rig.jidx['WingShoulder_R']] += w[:, 0]
-        return p
-
-    def cuff_place(self, t, k):
-        """Place of the shoulder feathers in the flat map (metres): behind the arm, close to the body, where the wing has no feathers."""
-        S = self.scallops()
-        x0 = self.s0 + .010
-        x1 = x0 + .300
-        near = np.vstack([self.V, *S])
-        f0 = near[(near[:, 0] < x1 + .02), 1].min() - .012
-        f0 = max(f0, self.f1 - .335 / self.k + .180)
-        return np.stack([x0 + (x1 - x0) * np.asarray(t, float), f0 - .160 * np.asarray(k, float)], -1)
-
-    def paint_cuff(self, m, look):
-        """Two rows of feathers; the points of the last one lie on the points of the sheet."""
-        n, seed = self.cuffs['n'], self.cuffs['seed']
-        r = lambda i, q: hash01(int(i), seed, q) - .5
-        a, b = self.cuff_place(0, -.05), self.cuff_place(1, 1.12)
-        x0, x1 = (int((self.top[0] + (self.f1 - f) * self.k) * self.res) for f in (a[1], b[1]))
-        y0, y1 = (int((self.top[1] + (s - self.s0) * self.k) * self.res) for s in (a[0], b[0]))
-        m.S.C[y0:y1, x0:x1, :3], m.S.T[y0:y1, x0:x1] = look['ground'], look.get('ground_tone', .6)
-        keep, m.lim = m.lim, [x0, y0, x1, y1]
-        e, w = np.array([0, -1.0]), np.linalg.norm(self.cuff_place(1, 0) - a) / n
-        for row, (end, ln) in reversed(list(enumerate(((.40, .62), (.72, .66), (1.0, .72))))):
-            last = row == 2
-            for j in range(-1, n + 1):
-                c = (j + .5 + (.5 if row == 1 else 0) + r(j if last else j + 50 * (row + 1), 3) * .20) / n
-                k = end + r(j if last else j + 50 * (row + 1), 4) * (.16 if last else .08)
-                tip = self.cuff_place(c, k)
-                m.feather(tip - e * ln * .160, e, ln * .160, w * 1.12, ROUND, look['base'], look['tip'], seed=9000 + 40 * row + j, **look.get('style', {}))
-        m.lim = keep
-
     def below(self, q):
         """How far a feather lies below the plane at its root: the outer primaries lie under the inner ones."""
         if q['kind'] != 'primary':
@@ -328,6 +271,10 @@ class Wing:
                                  bend=(10 - 6 * x) if pr else 4, lead=.36 + .06 * x if pr else .44))
         return out
 
+    def flap(self, m):
+        from .motion import Flap
+        return Flap(m, self)
+
     # ------------------------------------------------------------ painting
     def rows(self, dense=8):
         """Smooth columns between front edge, arm and rear edge, for placing painted feathers."""
@@ -361,8 +308,11 @@ class Wing:
                 m.feather(tip[j] - e * ln, e, ln, w * 1.02, o, g['base'], g['tip'], seed=100 * side + j, **g.get('style', {}))
             for i, row in enumerate(sp['rows']):
                 self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * i)
-            if side == 0 and hasattr(self, 'cuffs'):
-                self.paint_cuff(m, look['cuff'])
+            if 'root' in look:                               # one colour where the wing comes out of the shoulder
+                col, s0, s1 = look['root']
+                x0, y0, x1, y1 = m.lim
+                k = smoothstep(s1, s0, (np.arange(y0, y1) + .5) / r / self.k - v / self.k + self.s0)[:, None, None]
+                C.C[y0:y1, x0:x1, :3] = C.C[y0:y1, x0:x1, :3] * (1 - k) + np.asarray(col, float) * k
         for kind, o in (('primary', PRIMARY), ('secondary', SECONDARY)):
             w = np.mean([q['w'] for q in self.fl if q['kind'] == kind])
             l = np.mean([q['l'] for q in self.fl if q['kind'] == kind])

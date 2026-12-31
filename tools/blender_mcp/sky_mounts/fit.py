@@ -155,39 +155,53 @@ def settle(parts, V, F, W, poses, gap=.0016, reach=.06, it=6, most=.022, run=map
         jobs.append(parts[i:i + 2] if pair else [p])
         i += 1 + pair
     log = {}
-    cloth = next((p.copy() for p in parts if p.tag == 'cloth'), None)
     for both, P in zip(jobs, run(_settle, [(j, V, F, W, poses, gap, reach, it, most) for j in jobs])):
         far = np.linalg.norm(P - both[0].V, axis=1).max() * 1000
         for q, m in zip(both, (1, M)):
             q.V = P * m
         if far > .05:
             log[both[0].tag] = max(log.get(both[0].tag, 0), round(float(far), 1))
-    # what lies on the cloth rises with it
-    if cloth is not None:
-        top = next(p for p in parts if p.tag == 'cloth')
-        top = Skin(top.V, top.F)
-        for both in jobs:
-            p = both[0]
-            if p.tag not in over:
-                continue
-            P, start = p.V.copy(), p.V.copy()
-            _, _, way, _, _ = top.closest(P)
-            for _ in range(8):
-                h = top.height(np.einsum('sk,fkd->fsd', SAMPLES, P[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
-                n = np.where(h > -.03, np.maximum(.0008 - h, 0), 0)
-                if n.max() < 5e-5:
-                    break
-                need = np.zeros(len(P))
-                for k in range(3):
-                    np.maximum.at(need, p.F[:, k], n)
-                need = (need[None] * np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)).max(1)
-                P = P + way * need[:, None]
-            for q, m in zip(both, (1, M)):
-                q.V = P * m
-            far = np.linalg.norm(P - start, axis=1).max() * 1000
-            if far > .05:
-                log[p.tag + ' on cloth'] = round(float(far), 1)
+    # the cloth stays above the girth, and what lies on the cloth rises with it
+    def rise(both, low, name):
+        p = both[0]
+        P, start = p.V.copy(), p.V.copy()
+        _, _, way, _, _ = low.closest(P)
+        if len(both) == 1:                               # a piece over the middle rises alike on both sides
+            twin = np.linalg.norm(P[:, None] * M - P[None], axis=2).argmin(1)
+            way = unit(way + way[twin] * M)
+        for _ in range(8):
+            h = low.height(np.einsum('sk,fkd->fsd', SAMPLES, P[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
+            n = np.where(h > -.03, np.maximum(.0008 - h, 0), 0)
+            if n.max() < 5e-5:
+                break
+            need = np.zeros(len(P))
+            for k in range(3):
+                np.maximum.at(need, p.F[:, k], n)
+            if len(both) == 1:
+                need = np.maximum(need, need[twin])
+            need = (need[None] * np.maximum(1 - np.linalg.norm(P[:, None] - P[None], axis=2) / reach, 0)).max(1)
+            P = P + way * need[:, None]
+        for q, m in zip(both, (1, M)):
+            q.V = P * m
+        far = np.linalg.norm(P - start, axis=1).max() * 1000
+        if far > .05:
+            log[name] = round(float(far), 1)
+    cloth = [j for j in jobs if j[0].tag == 'cloth']
+    girth = [p for j in jobs for p in j if p.tag == 'girth']
+    for both in cloth:
+        if girth:
+            rise(both, Skin(*pack(girth)), 'cloth on girth')
+        low = Skin(*pack(both))
+        for q in jobs:
+            if q[0].tag in over:
+                rise(q, low, q[0].tag + ' on cloth')
     return log
+
+
+def pack(parts):
+    """Places and triangles of several parts together."""
+    n = np.cumsum([0] + [len(p.V) for p in parts])
+    return np.vstack([p.V for p in parts]), np.vstack([p.F + o for p, o in zip(parts, n)])
 
 
 def _settle(job):
