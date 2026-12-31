@@ -2798,7 +2798,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var inner_opaque: bool = has_inner_top and (int(_equipped_wardrobe_fabrics.get("INNER_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 	var mid_opaque: bool = has_sealed_mid and (int(_equipped_wardrobe_fabrics.get("MID_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 	var bot_opaque: bool = has_bottom and (int(_equipped_wardrobe_fabrics.get("BOTTOM", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
-	var hide_top_under: bool = (inner_opaque or mid_opaque) and (not peek_base_or_mannequin)
+	var dress_worn: bool = GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM"))
+	var hide_top_under: bool = (inner_opaque or mid_opaque or (dress_worn and bot_opaque)) and (not peek_base_or_mannequin)
 	# Keep modest lower undergarments visible beneath flaring skirts (only hide under snug non-skirt trousers/leggings)
 	var hide_bot_under: bool = bot_opaque and (not bot_has_skirt_chains) and (not peek_base_or_mannequin)
 	var eff_under_top: int = -1 if hide_top_under else profile.under_top_style
@@ -2833,6 +2834,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)

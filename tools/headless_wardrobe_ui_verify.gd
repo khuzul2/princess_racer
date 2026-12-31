@@ -25,6 +25,7 @@ func _run() -> void:
 	await _wait(2)
 	await _check_garments()
 	await _check_colour_pickers()
+	await _check_dresses()
 	await _check_makeup_pickers()
 	await _check_stable_pickers()
 	if _failures > 0:
@@ -112,6 +113,45 @@ func _check_colour_pickers() -> void:
 			await _wait(1)
 			button.get_popup().hide()
 			await _wait(3)
+	creator.queue_free()
+
+
+## W4: a dress takes the place of top, corset and skirt, and each has its own tile.
+func _check_dresses() -> void:
+	var wdb: Node = root.get_node("WardrobeDB")
+	var dresses: Array = []
+	for gd: GarmentData in wdb.call("get_garments_by_slot", GarmentData.GarmentSlot.BOTTOM):
+		if gd.one_piece != GarmentData.is_one_piece_id(gd.id):
+			_fail("W4 %s: the dress flag and the dress_ name disagree" % gd.id)
+		if gd.one_piece:
+			dresses.append(gd.id)
+	if dresses.is_empty():
+		_fail("W4 no dresses found")
+		return
+	var prof: PrincessProfile = PrincessProfile.new()
+	prof.set_equipped_item("INNER_TOP", &"inner_01a_royal_jabot_poet")
+	prof.set_equipped_item("MID_TOP", &"mid_01a_royal_brocade_corset")
+	prof.set_equipped_item("BOTTOM", dresses[0])
+	if prof.get_equipped_item("INNER_TOP") != &"" or prof.get_equipped_item("MID_TOP") != &"":
+		_fail("W4 putting on a dress left a top or corset on")
+	for key: String in ["INNER_TOP", "MID_TOP"]:
+		prof.set_equipped_item("BOTTOM", dresses[0])
+		prof.set_equipped_item(key, &"inner_01a_royal_jabot_poet" if key == "INNER_TOP" else &"mid_01a_royal_brocade_corset")
+		if prof.get_equipped_item("BOTTOM") != &"":
+			_fail("W4 putting on a %s left the dress on" % key)
+	var creator: Node = (load(CREATOR_SCENE) as PackedScene).instantiate()
+	root.add_child(creator)
+	await _wait(10)
+	creator.profile.set_equipped_item("BOTTOM", dresses[0])
+	for meta: Dictionary in creator.PAPERDOLL_SLOTS:
+		if String(meta["slot_key"]) != "BOTTOM":
+			continue
+		var is_dress_tile: bool = bool(meta.get("one_piece", false))
+		for gd2: GarmentData in creator._tile_items(meta, wdb):
+			if gd2.one_piece != is_dress_tile:
+				_fail("W4 %s is listed on the %s tile" % [gd2.id, meta["short"]])
+		if (creator._tile_equipped_id(meta) != &"") != is_dress_tile:
+			_fail("W4 the %s tile shows the wrong state while a dress is worn" % meta["short"])
 	creator.queue_free()
 
 
