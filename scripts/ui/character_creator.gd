@@ -492,6 +492,7 @@ var _atmo_shade_dots_row: HBoxContainer = null
 var _sliders: Dictionary = {}
 var _slider_labels: Dictionary = {}
 var _pickers: Dictionary = {}
+var _hold_content_rebuild: bool = false
 var _picker_core_styles: Dictionary = {}
 var _card_overlays: Dictionary = {}
 var _lash_style_btns: Array[Button] = []
@@ -1059,7 +1060,7 @@ func set_camera_preset(preset: String) -> void:
 		"hands":
 			_active_cam_preset = "upper"
 			_focus_y_target = lerpf(y_min, y_max, 0.50)
-			_cam_dist_target = 1.45
+			_cam_dist_target = 2.25
 			_cam_pitch_target = 6.0
 		"footwear":
 			_active_cam_preset = "full"
@@ -2993,6 +2994,8 @@ func _clear_active_containers() -> void:
 
 
 func _populate_active_content() -> void:
+	if _hold_content_rebuild or not is_inside_tree():
+		return
 	_clear_active_containers()
 	if _main_mode == 0:
 		_sync_restyle_paintbox_visibility()
@@ -5967,7 +5970,16 @@ func _add_flat_palette_row(parent: VBoxContainer, colors: Array[Color], active_c
 				_push_undo_snapshot()
 				on_pick.call(cap_c)
 		))
-	_add_flow_custom_dot(hb, picker_key, "Custom Color", active_col, on_pick)
+	# A rebuild frees the picker and shuts its popup, so it waits until the popup closes.
+	_add_flow_custom_dot(hb, picker_key, "Custom Color", active_col, func(c: Color) -> void:
+		_hold_content_rebuild = true
+		on_pick.call(c)
+		_hold_content_rebuild = false
+	)
+	(_pickers[picker_key] as ColorPickerButton).popup_closed.connect(func() -> void:
+		_populate_active_content()
+		_sync_ui_from_profile()
+	, CONNECT_DEFERRED)
 
 
 func _add_flow_custom_dot(parent: Container, key: String, tip: String, initial_col: Color, on_change: Callable) -> void:

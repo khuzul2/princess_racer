@@ -8,6 +8,8 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 **Loading screens (2026-12-31):** every screen change and the start show one loading screen with a progress bar (`scripts/ui/royal_loading_screen.gd`). The Proving Grounds build runs over many frames behind it. Time it with `tools/perf_loading_transitions.gd`, windowed.
 
+**Wardrobe fixes (2026-12-31):** custom colour pickers no longer crash the wardrobe or Royal Stables, makeup pickers stay open, 13 blank outfit cards are redrawn, and the gloves and wrists view shows the hands. Checked by `tools/headless_wardrobe_ui_verify.gd`. Open: dresses that replace top and skirt (another conversation).
+
 | Area / Milestone | Status | Verified Checks & Current Notes |
 | :--- | :---: | :--- |
 | **Milestone 0** — Base Princess Rig & 12 Canonical UV Masks | `[x]` | `headless_uv_mask_audit.gd` **`EXIT 0`** (`12/12` masks). `headless_fit_test.gd` passes base rig (`99/99` bones, `42/42` morphs, `6/6` sockets, frozen SHA-256 `C310044C...`, `0` cranium violations), shoes, twin-braid symmetry, wooden armory, and equestrian suspension — *the script exits `1` on `Gate P6d` (wing `7 mm` too close) and `Gate P6f` (lance crosses a wing), both on `mount_pegasus.glb` and part of Milestone 3*. |
