@@ -194,6 +194,24 @@ def _box(res, b):
     return (x > -.06) & (x < 1.06) & (y > -.02) & (y < 1.02), np.clip(x, 0, 1), np.clip(y, 0, 1)
 
 
+def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
+    """One plate of the brow: x from its upper edge over the ridge (.5) to its lower edge, y from its front, which lies in the shade of the plate before it, to
+    its rear edge. The light half runs out into the point above, the shaded one follows the lower edge; an ink line goes around it."""
+    low, dark, ink, light = (np.asarray(k, float) for k in (low, dark, ink, light))
+    L = lambda A, B, k: A + (B - A) * k[..., None]
+    at = .56 - .10 * smoothstep(.35, 1.0, y) + .03 * np.sin(5 * y)               # where light meets shade
+    H = L(np.ones(x.shape + (3,)) * low, light * .955, smoothstep(at + .10, at - .05, x))
+    H = L(H, light, smoothstep(.40, .10, x) * smoothstep(.25, .8, y) * .9)
+    H = H * (1 + .06 * np.exp(-((x - at + .10) / .05) ** 2) * smoothstep(.1, .5, y))[..., None]
+    for k, (c, a) in enumerate(((.16, .05), (.29, .045), (.70, .07), (.83, .06))):           # a few long grooves
+        H = H * (1 - a * np.exp(-((x - c - .02 * np.sin(4 * y + 2 * k)) / .012) ** 2) * smoothstep(.12, .4, y) * smoothstep(1.0, .75, y))[..., None]
+    H = L(H, dark, smoothstep(.30, .04, y) * .62)
+    H = L(H, low * .86, smoothstep(.80, 1.0, x) * .6)
+    H = L(H, np.minimum(H * 1.08, 1), smoothstep(.84, .90, y) * smoothstep(.965, .945, y))
+    line = np.max([smoothstep(.962, .978, y), smoothstep(.030, .014, x) * .8, smoothstep(.962, .982, x)], 0)
+    return L(H, ink, .88 * line)
+
+
 def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41), wave=.22, firm=.72, band=None, low=(.66, .55, .50), brow=None):
     """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip. On horns and
     plates x is the height: the lit half above the ridge at x = .5, the shaded one (`low`) below it. band: plates of the brow, whose upper edge has x = 0.
@@ -224,15 +242,9 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     H = mix(H, smoothstep(.36, .0, y) * .55, dark)
     H = mix(H, smoothstep(.62, 1.0, y) * .45, [1.0, .99, .94])
     T = np.where(on[..., None], H, T)
-    if band is not None:                                 # brow: upper half in the light, lower half in the shade, darkest under the plate before
+    if band is not None:
         on, x, y = _box(res, band)
-        up = smoothstep(.53, .47, x)[..., None]
-        low, dark = (low, dark) if brow is None else (np.asarray(k, float) for k in brow)
-        H = (up + low * (1 - up)) * (1 - .022 * smoothstep(.45, .95, .5 + .5 * np.sin(x * 25 + 2.2 * np.sin(y * 4 + 1))) * smoothstep(.0, .3, y))[..., None]
-        H = H * (1 + .07 * np.exp(-((x - .44) / .040) ** 2) - .10 * smoothstep(.30, .0, x) * smoothstep(.9, .5, y))[..., None]
-        H = mix(H, smoothstep(.30, .02, y) * .50, dark)
-        H = mix(H, smoothstep(.88, 1.0, x) * .45, dark)
-        T = np.where(on[..., None], H, T)
+        T = np.where(on[..., None], brow_plate(x, y, *((low, dark) if brow is None else brow)), T)
     # claws: pale at the root, darker towards the point, a soft light along the back
     on, x, y = _box(res, claw_)
     H = (.90 + .10 * np.exp(-((x - .5) / .22) ** 2))[..., None] * (np.array([1, .98, .95]) * (1 - smoothstep(.30, 1.0, y))[..., None] + np.array(claw_tip) * smoothstep(.30, 1.0, y)[..., None])
@@ -259,9 +271,9 @@ def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, ro
     if tile is not None:                                 # back plate: in the shade of the plate before it, a soft light on its ridge, a light edge behind
         on, x, y = _box(res, tile)
         a = np.abs(2 * x - 1)
-        H = (.91 - .13 * smoothstep(.25, 1.0, a) + .055 * np.exp(-(a / .11) ** 2))[..., None] * np.ones(3)
-        H = mix(H, smoothstep(.62, .06, y) * .62, [.52, .52, .56])
-        H = mix(H, smoothstep(.040, .012, np.abs(a - .62)) * smoothstep(1.0, .6, y) * .16, [.52, .50, .54])
+        H = (.88 - .10 * smoothstep(.06, .55, a) + .13 * smoothstep(.58, .66, a) - .10 * smoothstep(.72, 1.0, a) + .10 * np.exp(-(a / .055) ** 2))[..., None] * np.ones(3)
+        H = mix(H, smoothstep(.66, .10, y) * .66, [.50, .50, .55])
+        H = mix(H, smoothstep(.034, .012, np.abs(a - .60)) * .45, [.42, .42, .48])
         H = mix(H, smoothstep(.70, .93, y) * smoothstep(1.02, .5, a) * .50, [1.0, 1.0, 1.0])
         H = mix(H, smoothstep(.955, .99, y) * .50, [.55, .52, .56])
         T = np.where(on[..., None], H, T)

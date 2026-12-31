@@ -238,26 +238,29 @@ def disc_cap(c, r, gaze, up, ang, rings, segs, squash=1.0):
     return np.array(V), facing(np.array(V), np.array(F), np.asarray(c, float)), np.array(q)
 
 
-def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1, uv=None, tag='lid'):
+def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1, uv=None, tag='lid', at=None, sink=0.15):
     """Eyelid: a gore of a ball that turns around the eye.
 
     `edge(a)` gives the height of the free rim in degrees over the angle a (degrees, + is outward),
-    `back` is where the lid disappears into the head, `half` how far it reaches to both sides.
+    `back` is where the lid disappears into the head (a height or a function of the angle), `half` how far it reaches to
+    both sides. `at` names the angles of its stations instead, `sink` says which part of its thickness it loses towards its back.
     """
     g = unit(gaze)
     s = unit(np.cross(g, up))
     w = np.cross(s, g)
-    a = np.linspace(-half, half, nu + 1)
+    a = np.linspace(-half, half, nu + 1) if at is None else np.asarray(at, float)
+    nu, run = len(a) - 1, (a - a[0]) / (a[-1] - a[0])
     n = nv + 2                                  # rim inside, rim outside, then up to where it disappears
+    end = back if callable(back) else lambda aa: back
 
     def at(aa, k):
         e, f = edge(aa), max(k - 1, 0) / nv
-        psi, rr = (e, r - thick * 1.2) if k == 0 else (e + (back - e) * f, r + thick * (1.0 - 0.15 * f))
+        psi, rr = (e, r - thick * 1.2) if k == 0 else (e + (end(aa) - e) * f, r + thick * (1.0 - sink * f))
         ar, pr = np.radians(aa), np.radians(psi)
         return np.asarray(c) + rr * (np.cos(ar) * (np.cos(pr) * g + np.sin(pr) * w) + np.sin(ar) * s)
     # closed: a ring per station and a point at both corners of the eye
     V = [at(a[0], 1)] + [at(aa, k) for aa in a[1:-1] for k in range(n)] + [at(a[-1], 1)]
-    q = [[0, .3]] + [[(i + 1) / nu, k / (nv + 1)] for i in range(nu - 1) for k in range(n)] + [[1, .3]]
+    q = [[0, .3]] + [[run[i + 1], (0, .3, 1)[k] if nv == 1 else k / (nv + 1)] for i in range(nu - 1) for k in range(n)] + [[1, .3]]
     e = len(V) - 1
     o = 1 + (nu - 2) * n
     F = [[0, 1 + k, 1 + (k + 1) % n] for k in range(n)] + [[e, o + (k + 1) % n, o + k] for k in range(n)]

@@ -22,8 +22,8 @@ const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/
 ## Winged mounts with a plain animal's eye: half width and height of the pupil, place and size of the light in it.
 const CLEAN_EYES: Dictionary = {
 	"mount_griffin": [Vector2(0.28, 0.28), Vector3(0.12, -0.20, 0.17)],
-	"mount_dragon": [Vector2(0.090, 0.34), Vector3(-0.24, -0.03, 0.105)],
-	"mount_wyvern": [Vector2(0.090, 0.34), Vector3(-0.24, -0.03, 0.105)],
+	"mount_dragon": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
+	"mount_wyvern": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
 	"mount_pegasus": [Vector2(0.50, 0.50), Vector3(-0.27, -0.22, 0.24)],
 }
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
@@ -2100,6 +2100,7 @@ func _apply_mount_materials() -> void:
 	var own_body_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_body_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var own_wing_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var own_accent_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_accent_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_oral_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_oral_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
 	var iris_mask_tex: Texture2D = _get_cached_tex(IRIS_MASK_TEX_PATH)
 	var hair_flow_tex: Texture2D = _get_cached_tex(HAIR_FLOW_TEX_PATH)
@@ -2166,6 +2167,7 @@ func _apply_mount_materials() -> void:
 					im.set_shader_parameter("small_lights", 1.0 if id_l == "mount_pegasus" else 0.0)
 					if id_l == "mount_dragon" or id_l == "mount_wyvern":
 						im.set_shader_parameter("pupil_color", Color(0.05, 0.02, 0.03)) # a thin slit looks brown in the default colour
+						im.set_shader_parameter("iris_radius_scale", 1.0) # its dark rim ends where the iris does
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
 				continue
@@ -2345,6 +2347,10 @@ func _apply_mount_materials() -> void:
 				_teeth_mats.append(smat)
 			elif mat_name_l.contains("oral"):
 				smat.set_shader_parameter("base_tint", Color(0.78, 0.36, 0.41, 1.0) if own_body_det != null else Color(0.46, 0.11, 0.16, 1.0))
+				if own_oral_det != null: # a painted tongue keeps its own colours
+					smat.set_shader_parameter("albedo_tex", own_oral_det)
+					smat.set_shader_parameter("base_tint", Color.WHITE)
+					smat.set_shader_parameter("shade_tint", 0.35)
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				smat.next_pass = null

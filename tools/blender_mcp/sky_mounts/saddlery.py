@@ -264,9 +264,10 @@ class Saddler(gt.Harness):
         self.pair(make)
 
     # ---------------------------------------------------------- straps along points on the skin
-    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, cut=None, **more):
+    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, cut=None, tied=None, drawn=None, **more):
         """A strap through `points` of the right side; `middle` says which ends go on in the mirrored half. half in metres.
-        cut: two places; the last end follows the line between them instead of being square."""
+        cut: two places; the last end follows the line between them instead of being square. tied: a ring (middle, way out,
+        radius) around whose wire the first end goes. drawn: what its look needs to know."""
         self.tack.now = name
         P = np.array(points, float)
         for i, m in zip((0, -1), middle):
@@ -277,13 +278,17 @@ class Saddler(gt.Harness):
 
         def strap():
             way = self.tack.lay(P, half, rows=rows, **more)
+            if tied is not None:
+                c, n, r = (np.asarray(k, float) for k in tied)
+                d = unit((way[0]['mid'] - c) - n * ((way[0]['mid'] - c) @ n))
+                way.insert(0, dict(way[0], mid=c + d * (r - .0045) - n * (.5 * thick + .0010), out=n, side=unit(np.cross(d, n)) * np.sign(np.cross(d, n) @ way[0]['side'])))
             if cut is not None:
                 r, (a, b) = way[-1], np.array(cut, float)
                 m, s = (a + b) / 2, (b - a) - r['out'] * ((b - a) @ r['out'])
                 r['mid'] = m + r['out'] * ((r['mid'] - m) @ r['out'])
                 r['half'] = .5 * float(np.linalg.norm(s))
                 r['side'] = s / np.linalg.norm(s) * np.sign(s @ r['side'])
-            self.tack.ribbon(way, thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale)
+            self.tack.ribbon(way, thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale, **(drawn or {}))
         self.pair(strap)
 
     def keel(self, name, points, half, look='strap', thick=.0042, scale=.5, ahead=0.0, **more):
@@ -303,20 +308,20 @@ class Saddler(gt.Harness):
         P = np.vstack([P[:1], C[k[np.argsort(at[k])]] + [0, ahead, 0], P[-1:]])
         self.tack.ribbon(self.tack.lay(P, half, ts='corners', across=False, **more), thick, 'leather', look, slope=.0012, scale=scale)
 
-    def disc(self, name, p, r, thick=.0075, n=8, look='rosette', lift=.0035, bone=None):
+    def disc(self, name, p, r, thick=.0075, n=8, look='rosette', lift=.0035, bone=None, **more):
         """Round plate on the skin at the point p, on both sides."""
         self.tack.now = name
         q, m = self.coat.near(p)
         w = {bone: 1.0} if bone else self.coat.weights(q)
-        self.pair(lambda: self.tack.badge(q, m, (0, 0, 1), gt.circle(r, n), thick, w, lift=lift, bevel=False, look=look))
+        self.pair(lambda: self.tack.badge(q, m, (0, 0, 1), gt.circle(r, n), thick, w, lift=lift, bevel=False, look=look, **more))
 
-    def plate(self, name, p, kind, size, thick=.0085, up=(0, 0, 1), lift=.0045, bone=None, look=None):
+    def plate(self, name, p, kind, size, thick=.0085, up=(0, 0, 1), lift=.0045, bone=None, look=None, **more):
         """Worked plate on the middle line at the point p. size: metres per unit of its outline (PLATES)."""
         self.tack.now = name
         q, n = self.coat.near(p)
         q[0] = n[0] = 0.0
         t, faces, low = self.tack, len(self.tack.faces), len(self.tack.co)
-        t.badge(q, unit(n), up, [(x * size, y * size) for x, y in gt.PLATES[kind]], thick, {bone: 1.0} if bone else None, lift=lift, look=look or kind)
+        t.badge(q, unit(n), up, [(x * size, y * size) for x, y in gt.PLATES[kind]], thick, {bone: 1.0} if bone else None, lift=lift, look=look or kind, **more)
         for i in range(faces, len(t.faces)):                 # where the body rises towards a corner of the plate, its upper side was laid with the face down
             f = t.faces[i]
             a, b, c = (np.asarray(t.co[v], float) for v in f[:3])
@@ -329,7 +334,7 @@ class Saddler(gt.Harness):
         q, m = self.coat.near(p)
         m = m if out is None else unit(np.asarray(out, float))
         self.pair(lambda: self.tack.ring(q + m * off, m, r, wire, {bone: 1.0} if bone else self.coat.weights(q), count=count))
-        return q + m * off
+        return q + m * off, m, r
 
     # ---------------------------------------------------------- result
     def parts(self, groups=None):
@@ -430,21 +435,56 @@ def _piece(t, pick, joint, tag):
 POMMEL = ((509.0, 343.0), (512.0, 349.0), (507.8, 354.5), (503.6, 359.0), (501.3, 364.0), (500.6, 372.0))
 
 
+def drawn_at(f):
+    """Place on the drawing, front to back, of every texel of the seat, and where across the field its rings lie: seam, roll, top, middle."""
+    rings = f.cell['rings']
+    share = np.clip(f.b[:, 0] / f.cell['b'][1], 0, 1)
+    lines = [np.interp(share, s, q[:, 0]) for _, s, q in rings]
+    at = np.interp(f.a[0], [r[0] for r in rings], np.arange(len(rings)))
+    i = np.minimum(at.astype(int), len(rings) - 2)
+    return np.stack([lines[j] + (lines[j + 1] - lines[j]) * (x - j) for j, x in zip(i, at)], 1), [r[0] for r in rings[1:]]
+
+
+def gild(f, d, tone=.84, line=.0011):
+    """A raised gold piece where `d` (distance inside its edge) is positive, dark along its edge."""
+    f.stroke(np.maximum(-d, 0), line, .42, .0020)
+    w = f.cover(d)
+    f.dye(w, 'metal')
+    f.tone = f.tone * (1 - w) + w * (tone + .16 * smoothstep(.0002, .0024, d) * smoothstep(.0100, .0045, d))
+
+
 def dyed_seat(f, style):
-    """The seat between its seams in the colour of the cloth, the skirt around it in leather."""
+    """The seat between its seams in the colour of the cloth, the skirt around it in leather with a gold hem. A gold piping parts the two and widens to a band below
+    the cantle; with `pommel dye` in the style the front of the pommel is gold too."""
     gp.seat(f, style)
-    edge, seam, roll = (r[0] for r in f.cell['rings'][:3])
-    f.dye(f.cover(f.a - roll + .0060), 'cloth')
-    f.shade(np.where(f.a > roll - .0060, 1.06, 1.0))
+    sx, (seam, roll, top, middle) = drawn_at(f)
+    behind = smoothstep(552.0, 574.0, sx)
+    line = roll - .0060
+    f.dye(f.cover(f.a - line) * (sx > np.interp(f.a, (roll, middle), (499.0, 505.0))), 'cloth')
+    f.shade(np.where(f.a > line, 1.06, 1.0))
+    gild(f, np.minimum(f.a - line + .0062 + .0100 * behind, line + .0012 - f.a))
+    gild(f, .0058 - f.a)
 
 
 def edged(f, style):
-    """Leather strap between two gold borders."""
+    """Leather strap between two gold borders, with gold studs along its middle and a buckle at the share `buckle` of its length."""
     c = f.cell
     half = np.interp(f.b, c['run'], c['half']) if 'run' in c else np.full(f.a.shape, c['half'])
     inner, gold = half - np.abs(f.a), np.minimum(.0052, .24 * half)
     gp.strap(f, style, line=0)
     f.stroke(inner - gold - .0060, .0006, .74)
+    long, at, step = c['b'][1], c.get('buckle'), c.get('studs')
+    if step:
+        first = 0.0 if at is None else at * long
+        b = np.abs(f.b - first)
+        n = np.maximum(np.round(b / step), 0 if at is None else 1)
+        gild(f, .0040 - np.hypot(f.a, b - n * step), .90, .0009)
+    if at is not None:
+        x, y = np.abs(f.a) - .50 * half, np.abs(f.b - at * long) - .0125
+        frame = np.hypot(np.maximum(x, 0), np.maximum(y, 0)) + np.minimum(np.maximum(x, y), 0)
+        f.shade(1 - .35 * f.cover(-frame))
+        gild(f, .0022 - np.abs(frame - .0020), .88)
+        gild(f, np.minimum(.0016 - np.abs(f.a), .0135 - np.abs(f.b - at * long + .004)), .92, .0009)
     w = f.cover(gold - inner)
     f.dye(w, 'metal')
     f.tone = f.tone * (1 - w) + w * (.84 + .16 * gp.bump(inner / gold - .55, .35))
@@ -481,10 +521,17 @@ def gem(border, tone=1.0):
     return look
 
 
-LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'gem': gem(.68), 'gem big': gem(.56), 'gem top': gem(.68, .84)}
+def knob(f, style):
+    """Plain golden button, too small for drawn rings: a soft light on its dome and an edge of darker gold."""
+    full = max(q[1] for q in f.cell['outline'])
+    x = np.hypot(f.a, f.b) / full
+    f.tone = .52 + .28 * smoothstep(1.02, .60, x) + .16 * smoothstep(.60, .05, np.hypot(f.a / full + .22, f.b / full - .28))
+
+
+LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'knob': knob, 'gem': gem(.68), 'gem big': gem(.56), 'gem top': gem(.68, .84)}
 STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
     'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
-    'mount_dragon': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
-    'mount_wyvern': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
+    'mount_dragon': dict(diamond=.060, tones={n: .86 for n in STRAPS}, **{'pommel dye': 'metal'}),
+    'mount_wyvern': dict(diamond=.060, tones={n: .86 for n in STRAPS}, **{'pommel dye': 'metal'}),
 }

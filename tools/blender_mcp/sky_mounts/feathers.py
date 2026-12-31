@@ -7,7 +7,8 @@ Both sides are painted feather by feather in the same plane, so that every feath
 import numpy as np
 from .shapes import unit
 from .parts import Part, split_by_crease
-from .uvpaint import smoothstep, hash01
+from .surface import Nearest
+from .uvpaint import smoothstep, hash01, raster
 
 # half outline of a feather: place along it, half width
 PRIMARY = ((0, .42), (.22, .80), (.50, 1.0), (.79, .72), (.94, .36), (1, 0))
@@ -16,6 +17,9 @@ SECONDARY = ((0, .55), (.30, .95), (.68, 1.0), (.89, .77), (.97, .42), (1, 0))
 LANCE = ((0, .48), (.34, .97), (.62, .96), (.80, .69), (.92, .35), (1, 0))
 LEAF = ((0, .62), (.45, 1.0), (.76, .86), (.91, .48), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
+BROAD = ((0, .62), (.45, 1.0), (.80, .93), (.94, .60), (1, 0))      # a blunt, rounded end
+GREAT = ((0, .70), (.55, 1.0), (.80, .97), (.90, .78), (.97, .42), (1, 0))
+SCALLOP = ((.07, .46), (.27, 1.0), (.50, .50), (.73, 1.0), (.93, .46))      # points of the rear edge for the ends of two great coverts: across it, and how far out
 
 
 def mix(a, b, c=0.0):
@@ -29,7 +33,7 @@ def row(at, w, l, base, tip, hint, phase, lean=0, **st):
 
 
 class Wing:
-    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY), end=None, arch=None, sweep=(10, 4, 4), thumb=(), cuff=None):
+    def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.046, res=2048, nose=None, slim=99, droop=.010, shapes=(PRIMARY, SECONDARY), end=None, arch=None, sweep=(10, 4, 4), thumb=(), cuff=None, flare=(.070, .065, .050, .040)):
         """panel: columns from the body to the hand: place on the arm, front edge (s, f), direction of the coverts,
         their length behind the arm, thickness above and below the arm, and how far the column lies in front of the arm.
         The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
@@ -39,11 +43,13 @@ class Wing:
         the others are as broad as the secondaries; droop: how far the inner feathers bend down towards their ends; shapes: outlines of both kinds;
         sweep: by how many degrees the feathers curve back towards their points: first and last primary, all others; thumb: small feathers that lie on the
         hand and stand off the front edge at the wrist: (s, direction, length, width, how far behind the front edge they begin).
-        cuff: (s, s): up to the first place the arm is a round sleeve over the shoulder, open towards the body, from the second one on it has its own shape."""
-        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb, cuff=cuff)
-        self.end, self.arch, self.sweep, self.thumb, self.cuff = end, arch, sweep, thumb, cuff
+        cuff: (s, s, column): up to the first place the arm is round and closed, from the second one on it has its own shape; it begins with this column of
+        the panel, and a sleeve joins it to the skin of the shoulder. flare: how far this sleeve reaches over the skin before, above, behind and below the arm."""
+        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb, cuff=cuff, flare=flare)
+        self.end, self.arch, self.sweep, self.thumb, self.cuff, self.flare = end, arch, sweep, thumb, cuff, flare
+        self.coat = self.skin = None                         # the skin it grows out of (shoulder.Coat), and places and tones of its painting
         self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1])
-        self.seat, self.size = None, 1.0
+        self.size = 1.0
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
@@ -68,7 +74,8 @@ class Wing:
         plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop', 'droop')}
         plan['sweep'], plan['thumb'] = q['sweep'], [(s * k, a, l * k, w * k, x * k) for s, a, l, w, x in q['thumb']]
         plan['end'], plan['arch'] = q['end'] and q['end'] * k, q['arch'] and tuple(x * k for x in q['arch'])
-        plan['cuff'] = q['cuff'] and tuple(x * k for x in q['cuff'])
+        plan['cuff'] = q['cuff'] and (q['cuff'][0] * k, q['cuff'][1] * k, q['cuff'][2])
+        plan['flare'] = tuple(x * k for x in q['flare'])
         plan['nose'] = None if q['nose'] is None else [(s * k, h * k) for s, h in q['nose']]
         plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
         plan['panel'] = [tuple(x if i == 3 else x * k for i, x in enumerate(c)) for c in q['panel']]      # only the angles stay
@@ -157,7 +164,8 @@ class Wing:
         """Places in the texture: both sides of the arm as flat maps, beside them the images of the flight feathers."""
         P = np.vstack([self.L, self.V + self.d * self.scallop * 1.4])
         m = .012
-        self.s0, self.f1 = P[:, 0].min() - m, P[:, 1].max() + m
+        roll = 0 if self.nose is None else (self.L[:, 1] + 1.45 * np.interp(self.col[:, 0], *self.nose)).max() - P[:, 1].max()     # the front edge is rolled out
+        self.s0, self.f1 = P[:, 0].min() - m, P[:, 1].max() + max(roll, 0) + m
         ds, df = P[:, 0].max() + m - self.s0, self.f1 - P[:, 1].min() + m
         self.k = min(.99 / ds, .335 / df)                    # texture units per metre
         self.top, self.low = (.005, .005), (.010 + df * self.k, .005)
@@ -178,20 +186,21 @@ class Wing:
         return np.stack([u + (self.f1 - p[..., 1]) * self.k, v + (p[..., 0] - self.s0) * self.k], -1)
 
     def scallops(self):
-        """Rounded ends of the great coverts between the columns: two shoulders and a tip."""
+        """Ends of the great coverts between the columns, two to a column: places of their points, and the way they point."""
         a, b = self.V[:-1], self.V[1:]
         w = np.linalg.norm(b - a, axis=1)
-        near = smoothstep(.02, .22, .5 * (self.col[1:, 0] + self.col[:-1, 0]))      # no loose points where the wing comes out of the shoulder
+        near = smoothstep(.15, .34, .5 * (self.col[1:, 0] + self.col[:-1, 0]))      # no loose points where the wing comes out of the shoulder
         if self.end:
             near[-1] = 0.0                                                          # and the outermost one ends in a point along the first feather
         e = unit(self.d[:-1] + self.d[1:]) * (self.scallop * np.clip(w / .10, .45, 1.25) * (.15 + .85 * near))[:, None]
-        tip = .5 * (a + b) + e
-        return a * .76 + b * .24 + e * .60, tip, a * .24 + b * .76 + e * .60
+        return [a * (1 - x) + b * x + e * y for x, y in SCALLOP], unit(e)
 
     def arm_part(self, rig, chest='Chest'):
-        """Smooth body of the wing: bones, front edge and coverts as a shell with a scalloped rear edge, open for the feathers."""
-        A, L, V, g = self.A, self.L, self.V, self.gap
-        up, dn, s = self.col[:, 5], self.col[:, 6], self.col[:, 0]
+        """Smooth body of the wing: bones, front edge and coverts as a shell with a scalloped rear edge, open for the feathers. A sleeve joins it to
+        the skin of the shoulder."""
+        o = self.cuff[2] if self.cuff else 0                         # the columns before are only painted, the sleeve takes their place
+        A, L, V, g, D = self.A[o:], self.L[o:], self.V[o:], self.gap, self.d[o:]
+        up, dn, s = self.col[o:, 5], self.col[o:, 6], self.col[o:, 0]
         k = np.array([(q['s'], self.below(q)) for q in self.fl])
         k = k[np.argsort(k[:, 0])]
         gl = g + np.interp(s, k[:, 0], k[:, 1])                      # room for the feathers that lie lower
@@ -203,7 +212,7 @@ class Wing:
         if self.end:                                                 # the arm closes around the outermost feather
             mid[-1], g[-1], gl[-1], up, dn = -self.stack, self.end, self.end, np.append(up[:-1], self.end * 1.2), np.append(dn[:-1], self.end * 1.2)
         r1 = np.full(n, .66)
-        if self.cuff:                                                # a sleeve: full cross-section, closed behind
+        if self.cuff:                                                # near the shoulder the full cross-section, closed behind
             q = smoothstep(self.cuff[1], self.cuff[0], s)
             shut = 1 - smoothstep(self.cuff[1] + .06, self.cuff[1], s)
             r1, g, gl = .66 - .52 * q, g * shut, gl * shut
@@ -216,8 +225,8 @@ class Wing:
         sm = .5 * (s[1:] + s[:-1])
         ds = np.diff(s)
         for sd, sg, e in ((0, 1, g), (1, -1, gl)):
-            for p, h, x in zip(self.scallops(), (1, .90, 1), (.24, .5, .76)):
-                P.append(p); H.append(sg * h * (e[:-1] * (1 - x) + e[1:] * x) + mid[:-1] * (1 - x) + mid[1:] * x); SD.append(np.full(n - 1, sd)); K.append(np.ones(n - 1)); S.append(sm + ds * (x - .5) * 1.15)
+            for p, (x, y) in zip(self.scallops()[0], SCALLOP):
+                P.append(p[o:]); H.append(sg * (1 - .28 * y) * (e[:-1] * (1 - x) + e[1:] * x) + mid[:-1] * (1 - x) + mid[1:] * x); SD.append(np.full(n - 1, sd)); K.append(np.ones(n - 1)); S.append(sm + ds * (x - .5) * 1.15)
         if self.nose is not None:
             tip0 = sum(map(len, P))
             P.append(F0); H.append(mid + nose * .1); SD.append(np.zeros(n)); K.append(np.zeros(n)); S.append(s)
@@ -237,16 +246,16 @@ class Wing:
             for a, b in ((5, 6), (6, 7), (7, 8)):
                 quad(r(a, j), r(a, j + 1), r(b, j + 1), r(b, j), (0, 0, -1), 1)
             if self.nose is None:
-                quad(r(0, j), r(0, j + 1), r(5, j + 1), r(5, j), -back(j), 2)
+                quad(r(0, j), r(0, j + 1), r(5, j + 1), r(5, j), -back(j), 0)
             else:                                            # over a line in front of both sheets
-                quad(r(0, j), r(0, j + 1), tip0 + j + 1, tip0 + j, -back(j), 2)
-                quad(tip0 + j, tip0 + j + 1, r(5, j + 1), r(5, j), -back(j), 2)
-            for sd, row, o in ((0, 4, 9 * n), (1, 8, 9 * n + 3 * (n - 1))):
-                a, m, b = o + j, o + (n - 1) + j, o + 2 * (n - 1) + j
+                quad(r(0, j), r(0, j + 1), tip0 + j + 1, tip0 + j, -back(j), 0)
+                quad(tip0 + j, tip0 + j + 1, r(5, j + 1), r(5, j), -back(j), 1)
+            for sd, row in ((0, 4), (1, 8)):
+                a, b, c, d, e = (9 * n + (len(SCALLOP) * sd + i) * (n - 1) + j for i in range(5))
                 w = (0, 0, 1 - 2 * sd)
-                for t in ([r(row, j), a, b], [r(row, j), b, r(row, j + 1)], [a, m, b]):
+                for t in ([r(row, j), a, c], [r(row, j), c, r(row, j + 1)], [r(row, j + 1), c, e], [a, b, c], [c, d, e]):
                     F.append(t); want.append(w); uvside.append(sd)
-        for j, w in ((0, (-1, 0, 0)), (n - 1, (self.d[-1][1] * -1, self.d[-1][0], 0)))[bool(self.cuff):]:   # both ends; the outer one lies along the first feather
+        for j, w in ((0, (-1, 0, 0)), (n - 1, (D[-1][1] * -1, D[-1][0], 0)))[bool(self.cuff):]:   # both ends; the outer one lies along the first feather
             quad(r(0, j), r(1, j), r(6, j), r(5, j), w, 0)
             if self.nose is not None:
                 F.append([tip0 + j, r(0, j), r(5, j)]); want.append(w); uvside.append(0)
@@ -255,6 +264,7 @@ class Wing:
             quad(r(3, j), r(4, j), r(8, j), r(7, j), w, 0)
         if self.cuff:                                        # the head of the arm bone, which sits in the shoulder joint under the sleeve
             m, turn = len(P2), 2 * np.pi * np.arange(8) / 8
+            self.head = np.arange(m, m + 10)
             head = np.array([(0, .046 * np.cos(x), .034 * np.sin(x)) for x in turn] + [(-.035, 0, 0), (.135, 0, 0)])
             P2, H, SD, K, S = np.vstack([P2, head[:, :2]]), np.append(H, head[:, 2]), np.append(SD, np.zeros(10)), np.append(K, np.zeros(10)), np.append(S, head[:, 0])
             for j in range(8):
@@ -269,11 +279,12 @@ class Wing:
         flip = (fn * want).sum(1) < 0
         F[flip] = F[flip][:, ::-1]
         Q = self.at(P2[:, 0], P2[:, 1], H)
-        uv = np.stack([self.flat_uv(P2[F], 0), self.flat_uv(P2[F], 1)])[np.minimum(uvside, 1) * (uvside == 1), np.arange(len(F))]
-        # the rounded front takes a narrow strip in front of the upper side
-        front = uvside == 2
-        off = np.where(H[F] > 0, .001, .009)
-        uv[front] = self.flat_uv(P2[F] + np.stack([0 * off, off], -1), 0)[front]
+        # places on the flat maps; the rounded front is rolled out before the front edge, on either side up to its foremost line
+        Z = np.stack([P2, P2])
+        if self.nose is not None:
+            i = np.arange(n)
+            for side, row in ((0, 0), (1, 5)):
+                Z[side, tip0 + i, 1] = P2[r(row, i), 1] + np.linalg.norm(X[tip0 + i] - X[r(row, i)], axis=1)
         # weights: every column follows the arm at its place, the rear half follows the feathers under it
         arm = rig.along(self.at(S, self.axis(np.maximum(S, 0))), ['WingShoulder_R', 'WingElbow_R', 'WingWrist_R'], .26)
         k = smoothstep(.10, -.05, P2[:, 0] if self.cuff else S)[:, None]      # as the skin of the shoulder under it
@@ -282,9 +293,53 @@ class Wing:
         f0 = self.fan[0][2]
         q = (K * smoothstep(f0 - .15, f0 + .03, S))[:, None]
         W = arm * (1 - q) + self.fan_weights(rig, S) * q
-        if self.seat:                                        # lays the sleeve on the skin of the shoulder
-            Q, W = self.seat(rig, self, Q, F, W)
-        return corner_part('wings', Q, F, uv, W, 78, 'arm')
+        lit, plain = {}, np.zeros(len(F), bool)
+        if self.cuff and self.coat:
+            loop = [r(0, 0), r(1, 0), r(2, 0), r(3, 0), r(4, 0), r(7, 0), r(6, 0), r(5, 0), tip0]      # around the first column, from the front edge over the top
+            F[F == r(8, 0)] = r(4, 0)                        # which is closed behind
+            Q, W, Z, F, uvside, lit = self.root(rig, Q, W, Z, F, uvside, loop)
+        uv = np.stack([self.flat_uv(Z[0][F], 0), self.flat_uv(Z[1][F], 1)])[uvside, np.arange(len(F))]
+        p = corner_part('wings', Q, F, uv, W, 78, 'arm')
+        for i, m in lit.items():                             # at its rim the sleeve is lit like the skin on which it ends
+            p.N[np.linalg.norm(p.V - Q[i], axis=1) < 1e-6] = m
+        return p
+
+    def root(self, rig, Q, W, Z, F, uvside, loop, firm=.72):
+        """The sleeve between the first column of the arm, whose points are `loop`, and the skin of the shoulder. firm: how far its hollow curve follows the skin."""
+        from . import shoulder
+        rim, mid, N = shoulder.sleeve(self.coat, Q[loop], self.ex, self.ey, self.ez, self.flare)
+        m, a, b = len(rim), len(Q), len(Q) + len(rim)
+        T, sd = [], []
+        side = [0, 0, 0, 0, 1, 1, 1, 1, 0]                    # upper or lower map, span by span
+        for i in range(len(loop)):
+            j, k, l = 2 * i, 2 * i + 1, (2 * i + 2) % m
+            p, q = loop[i], loop[(i + 1) % len(loop)]
+            T += [[p, b + j, b + k], [p, b + k, q], [q, b + k, b + l], [a + j, a + k, b + k], [a + j, b + k, b + j], [a + k, a + l, b + l], [a + k, b + l, b + k]]
+            sd += [side[i]] * 7
+        T, sd = np.array(T), np.array(sd)
+        P = shoulder.clear(self.coat, np.vstack([Q, rim, mid]), T, fixed=range(len(Q)))
+        fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])      # it looks away from the axis of the arm
+        c = P[T].mean(1) - P[a:].mean(0)
+        if (fn * (c - np.outer(c @ self.ex, self.ex))).sum() < 0:
+            T = T[:, ::-1]
+        # flat places: straight on from the arm, a little longer than the way to the skin
+        s0 = Z[0][loop][:, 0]
+        Y = []
+        for sheet in (0, 1):
+            f = Z[sheet][loop][:, 1]
+            half = lambda x: np.stack([x, .5 * (x + np.roll(x, -1))], 1).ravel()
+            Y.append(np.vstack([np.stack([half(s0) - l * self.size, half(f)], 1) for l in (.155, .070)]))
+        Z = np.stack([np.vstack([Z[k], Y[k]]) for k in (0, 1)])
+        skin = np.array([self.coat.under(p)[2] for p in P[a:]])
+        w = shoulder.ring_between(W[loop])
+        w = np.clip(w, 0, None)
+        w /= w.sum(1, keepdims=True)
+        W = np.vstack([W, skin[:m], skin[m:] * firm + w * (1 - firm)])
+        self.seam = P[a:b], N
+        F, uvside = np.vstack([F, T]), np.append(uvside, sd)
+        arm = (Z[0][F][..., 0] < .32 * self.size).all(1) & ~np.isin(F, self.head).any(1)
+        self.sleeved = F[arm], P, Z, uvside[arm]             # the part of the arm on which the painting of the body runs out
+        return P, W, Z, F, uvside, {a + i: N[i] for i in range(m)}
 
     def below(self, q):
         """How far a feather lies below the plane at its root: the outer primaries lie under the inner ones."""
@@ -384,28 +439,37 @@ class Wing:
         r = self.res
         C = Sheet(r)
         L, A, V = self.rows()
+        maps = []
         for side, key in ((0, 'top'), (1, 'low')):
-            sp = look[key]
             u, v = (self.top, self.low)[side]
-            m = C.field(u, v, self.k, self.s0, self.f1, (u - .003, 0, (self.low[0] - .003, self.low[0] + self.low[0] - self.top[0])[side], 1))
-            m.fill(sp['ground'], sp.get('ground_tone', .60))
-            # great coverts end exactly at the scallops
-            a, tip, b = self.scallops()
+            maps.append(C.field(u, v, self.k, self.s0, self.f1, (u - .003, 0, (self.low[0] - .003, self.low[0] + self.low[0] - self.top[0])[side], 1)))
+            maps[-1].fill(look[key]['ground'], look[key].get('ground_tone', .60))
+        if self.skin is not None and 'coat' in look:
+            self.grow(C, **look['coat'])
+        thin = look.get('sparse', (-9, -8))                   # where the first coverts stand on the coat, and from where on they are dense
+        small, young_from, young_to = look.get('young', (1, 0, 1))             # size of the first coverts, and between which places on the arm they grow to the full size
+        young = lambda s: small + (1 - small) * smoothstep(young_from * self.size, young_to * self.size, s)
+        for side, key in ((0, 'top'), (1, 'low')):
+            sp, m = look[key], maps[side]
+            # great coverts end exactly at the points of the rear edge
+            ends, way = self.scallops()
             g = sp['great']
-            for j in reversed(range(len(tip))):              # inner feathers lie over the outer ones
-                w = np.linalg.norm(self.V[j + 1] - self.V[j])
-                e = unit(self.d[j] + self.d[j + 1])
-                ln = min(np.linalg.norm(tip[j] - .5 * (self.A[j] + self.A[j + 1])) * .92, .34)
-                x = np.linalg.norm(tip[j] - .5 * (self.V[j] + self.V[j + 1])) / ln
-                o = [(0, .72), (.5 * (1 - x), .95), (1 - x, 1.0), (1 - .72 * x, .82), (1 - .40 * x, .53), (1 - .13 * x, .24), (1, 0)]
-                m.feather(tip[j] - e * ln, e, ln, w * 1.02, o, g['base'], g['tip'], seed=100 * side + j, **g.get('style', {}))
-            for i, row in enumerate(sp['rows']):
-                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * i)
-            if 'root' in look:                               # one colour where the wing comes out of the shoulder
+            for j in reversed(range(2 * len(way))):          # inner feathers lie over the outer ones
+                j, two = divmod(j, 2)
+                if self.col[j + 1, 0] < .5 * (thin[0] + thin[1]) * self.size or young(self.col[j:j + 2, 0].mean()) < .5 * (1 + small):
+                    continue
+                w, e, tip = np.linalg.norm(self.V[j + 1] - self.V[j]), way[j], ends[3 if two else 1][j]
+                ln = min(np.linalg.norm(tip - .5 * (self.A[j] + self.A[j + 1])) * .92, .34)
+                m.feather(tip + e * .002 - e * ln, e, ln, w * .60, GREAT, g['base'], g['tip'], seed=100 * side + 2 * j + two, **g.get('style', {}))
+            first = [dict(sp['rows'][0], at=a, phase=p, only=(.5 * (young_from + young_to), young_to), stray=.16) for a, p in ((1.0, .3), (.86, .8))] if small < 1 else []
+            for i, row in enumerate(first + sp['rows']):      # small feathers in place of the great coverts at the shoulder
+                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * (i - len(first)) % 1000, thin=thin, young=young)
+            if 'root' in look:                               # one colour where the wing comes out of the shoulder, that of the coat at first
                 col, s0, s1 = look['root']
                 x0, y0, x1, y1 = m.lim
-                k = smoothstep(s1, s0, (np.arange(y0, y1) + .5) / r / self.k - v / self.k + self.s0)[:, None, None]
-                C.C[y0:y1, x0:x1, :3] = C.C[y0:y1, x0:x1, :3] * (1 - k) + np.asarray(col, float) * k
+                at = ((np.arange(y0, y1) + .5) / r / self.k - (self.top, self.low)[side][1] / self.k + self.s0)[:, None, None] / self.size
+                k, t = smoothstep(s1, s0, at), smoothstep(.02, .16, at)
+                C.C[y0:y1, x0:x1, :3] = C.C[y0:y1, x0:x1, :3] * (1 - k) + (np.asarray(look['coat']['mix'], float) * (1 - t) + np.asarray(col, float) * t) * k
         for kind, o in self.shapes.items():
             w = np.mean([q['w'] for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'])
             l = np.mean([q['l'] for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'])
@@ -414,15 +478,36 @@ class Wing:
                     C.image(b, w, l, o, .39 if kind == 'primary' else .44, look['flight', kind, side], seed=i + 10 * side + (50 if kind == 'secondary' else 0))
         return C.maps()
 
-    def paint_row(self, m, L, A, V, row, seed):
-        """One row of coverts. at = place of the points between front edge (0) and rear edge (1)."""
+    def grow(self, C, mix, tint=(1, 1, 1), ends=(.03, .16)):
+        """Carries the painting of the body on over the sleeve and up the arm, where it ends between the two places. mix: the wing colours that make the
+        colour of the coat, tint: what the tones need to match it."""
+        T, P, Z, sd = self.sleeved
+        P1, tone = self.skin
+        uv = np.where((sd == 0)[:, None, None], self.flat_uv(Z[0][T], 0), self.flat_uv(Z[1][T], 1))
+        s = np.where(sd[:, None] == 0, Z[0][T][..., 0], Z[1][T][..., 0])
+        at, has, _ = raster(uv.reshape(-1, 2), np.arange(3 * len(T)).reshape(-1, 3), self.res, {'P': P[T].reshape(-1, 3), 's': s.reshape(-1, 1)}, 6)
+        near = np.flatnonzero(np.linalg.norm(P1 - self.o, axis=1) < .50)
+        k = smoothstep(ends[1] * self.size, ends[0] * self.size, at['s'][:, 0])
+        i = np.flatnonzero(k > 0)
+        g, j = Nearest(P1[near]).query(at['P'][i], 6)
+        g = np.exp(-(g / .0022) ** 2) + 1e-9                 # the mean of the texels around a place, so that no edge ends in steps
+        under = (tone[near[j]] * (g / g.sum(1, keepdims=True))[..., None]).sum(1) * tint
+        y, x = (q[i] for q in np.nonzero(has))
+        k = k[i, None]
+        C.T[y, x] = C.T[y, x] * (1 - k) + np.clip(under, 0, 1) * k
+        C.C[y, x, :3] = C.C[y, x, :3] * (1 - k) + np.asarray(mix, float) * k
+        C.C[y, x, 3] *= 1 - k[:, 0]
+
+    def paint_row(self, m, L, A, V, row, seed, thin=(-9, -8), young=lambda s: 1):
+        """One row of coverts. at = place of the points between front edge (0) and rear edge (1). thin: up to the first place on the arm none is drawn, up to
+        the second one more and more of them, and larger ones. young: share of the full size for a place on the arm. A row can end on the arm ('only')."""
         at, wide = row['at'], row['width']
         d1, d2 = np.linalg.norm(A - L, axis=1), np.linalg.norm(V - A, axis=1)
         c = at * (d1 + d2)
-        k1, k2 = np.clip(c / d1, 0, 1)[:, None], np.clip((c - d1) / np.maximum(d2, 1e-6), 0, 1)[:, None]
+        k1, k2 = np.minimum(c / d1, 1)[:, None], np.clip((c - d1) / np.maximum(d2, 1e-6), 0, 1)[:, None]
         P = L + (A - L) * k1 + (V - A) * k2
         full = np.max(d1 + d2)
-        size = np.clip((d1 + d2) / full, .42, 1.0) ** .8
+        size = np.clip((d1 + d2) / full, .42, 1.0) ** .8 * young(P[:, 0])
         # places along the row, closer where the feathers are smaller
         step = np.linalg.norm(np.diff(P, axis=0), axis=1)
         dens = np.concatenate([[0], np.cumsum(step / (wide * .72 * .5 * (size[1:] + size[:-1])))])
@@ -434,8 +519,14 @@ class Wing:
         e = g(unit(V - A))
         ang = np.degrees(np.arctan2(-e[:, 1], e[:, 0])) - row.get('lean', 0)
         Q, z = g(P), g(size[:, None])[:, 0]
+        many = smoothstep(thin[0] * self.size, thin[1] * self.size, Q[:, 0])
+        if 'only' in row:
+            many = many * smoothstep(row['only'][1] * self.size, row['only'][0] * self.size, Q[:, 0])
         for i in reversed(range(len(Q))):
             r1, r2, r3 = hash01(i, seed, 1), hash01(i, seed, 2), hash01(i, seed, 3)
+            if hash01(i, seed, 9) > many[i]:
+                continue
+            z[i] *= .70 + .30 * many[i]
             a = ang[i] + (r1 - .5) * row.get('turn', 12)
             ln = row['length'] * z[i] * (1 + (r2 - .5) * (.15 + stray))
             w = wide * z[i] * (1 + (r3 - .5) * (.08 + .6 * stray))
@@ -444,7 +535,9 @@ class Wing:
             st = dict(row.get('style', {}))
             if hash01(i, seed, 6) < row.get('hint', .3):          # some feathers are only hinted at
                 st.update(fade=.65, dark=st.get('dark', .45) * .45)
-            m.feather(tip - e2 * ln, e2, ln, w, ROUND, row['base'], row['tip'], seed=seed * 7 + i, **st)
+            st.update(fade=max(st.get('fade', 0), .55 * (1 - many[i])), dark=st.get('dark', .45) * (.55 + .45 * many[i]))
+            base = np.asarray(row['base'], float) * many[i] + np.asarray(row['tip'], float) * (1 - many[i])       # a feather alone on the coat is as light as it
+            m.feather(tip - e2 * ln, e2, ln, w, ROUND, base, row['tip'], seed=seed * 7 + i, **st)
 
 
 def corner_part(mat, V, F, uv, W, crease, tag, ol=None):
@@ -589,59 +682,3 @@ class Field:
             t0, sg, ln = .55 + .4 * hash01(seed, j, 11), np.sign(hash01(seed, j, 12) - .5), .35 + .4 * hash01(seed, j, 13)
             i = np.maximum(i, .85 * smoothstep(line, line * .3, np.abs(g - (t0 * l - w * .3))) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * (hash01(seed, j, 14) > .35))
         S.put(ys, xs, inside, col, np.clip(T, 0, 1), i, np.full(t.shape, glow), ink)
-
-
-def lay_sleeve(wing, C, T, Ws, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135, fillet=()):
-    """Lays the round root of a wing on the skin of the shoulder (points C, triangles T, weights Ws): `edge` above it at its rim, `gap` elsewhere. It
-    moves with the skin under it. fillet: points of a second ring, which bends the sleeve out of the skin. Returns the places and weights of the points P of the
-    arm, whose triangles are F."""
-    import bpy  # noqa: F401 (brings mathutils along)
-    from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
-    tree = BVHTree.FromPolygons([tuple(c) for c in C], T.tolist())
-
-    def clear(p):
-        q, n, i, _ = tree.find_nearest(Vector(p))
-        q, n = np.array(q, float), np.array(n, float)
-        d = p - q
-        return float(np.sign(d @ n) * np.linalg.norm(d)), i, q, n
-    E = np.stack([wing.ex, wing.ey, wing.ez], 1)
-    a = (P - wing.o) @ E
-    at = lambda a: wing.o + E @ a
-    rim = np.flatnonzero(a[:, 0] < a[:, 0].min() + 1e-4)
-    root = np.flatnonzero((a[:, 0] < reach[1]) & (np.hypot(a[:, 1], a[:, 2]) > .055))      # not the head of the bone inside the shoulder
-    for i in root:
-        for _ in range(6):                                      # to the nearest place outside the skin
-            d, _, q, n = clear(at(a[i]))
-            if d >= gap - 1e-5:
-                break
-            a[i] = E.T @ (q + n * gap * 1.02 - wing.o)
-    for i in rim:                                               # the rim goes on along the arm until it lies on the body; below it leaves room for the strap
-        while a[i, 0] > -.19 + low * smoothstep(.02, -.06, a[i, 2]) and clear(at(a[i] - (.002, 0, 0)))[0] > edge:
-            a[i, 0] -= .002
-    for i in rim if fillet else ():                             # where the body curves away from it, the rim comes to the skin
-        _, _, q, n = clear(at(a[i]))
-        a[i] = E.T @ (q + n * edge - wing.o)
-    for i, j in zip(fillet, rim):                               # a second ring close over the skin: from there the sleeve rises in a hollow curve
-        while a[i, 0] > a[j, 0] + .012 and clear(at(a[i] - (.002, 0, 0)))[0] > .015:
-            a[i, 0] -= .002
-    near = [f for f in F if (a[f, 0] < reach[1]).any() and np.isin(f, root).any()]
-    for _ in range(8):                                          # nor may the skin come through between the points
-        worst = 0
-        for f in near:
-            for b in ((.5, .5, 0), (0, .5, .5), (.5, 0, .5), (1 / 3, 1 / 3, 1 / 3)):
-                d, _, _, n = clear(at(np.array(b) @ a[f]))
-                if d < .004:
-                    worst += 1
-                    a[f] += E.T @ n * (.0045 - d) * .8
-        if not worst:
-            break
-    P, W = np.array([at(x) for x in a]), W.copy()
-    for i in root:                                              # as the skin under it
-        _, j, q, _ = clear(P[i])
-        A = np.column_stack([C[T[j]], np.ones(3)]).T
-        b = np.clip(np.linalg.lstsq(A, np.array([*q, 1.0]), rcond=None)[0], 0, 1)
-        k = float(smoothstep(reach[1], reach[0], a[i, 0]))
-        W[i] = W[i] * (1 - k) + (b / b.sum()) @ Ws[T[j]] * k
-    wing.seam = P[rim], np.array([clear(P[i])[3] for i in rim])         # where it ends on the skin, and the way out of the skin there
-    return P, W

@@ -105,6 +105,16 @@ class Hollow(Zone):
         return np.stack([q @ self.sd, -(q @ self.up)], 1), 0.0
 
 
+class Cavity(HalfTube):
+    """The inside of a mouth: the wall that is left where a loft was cut out, unrolled around that loft."""
+    def dist(self, P):
+        return np.full(len(P), 1e3)                          # takes its triangles itself and gives no weights
+
+    def takes(self, c, n, h=.002):
+        s = self.prims[0]
+        return (np.abs(s.dist(c)) < .009) & (s.dist(c + n * h) < s.dist(c - n * h) - .7 * h)
+
+
 def labels(V, F, zones, plane=None):
     """Zone of every triangle, free of small islands."""
     c = V[F].mean(1)

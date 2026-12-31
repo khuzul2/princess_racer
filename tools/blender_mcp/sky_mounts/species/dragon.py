@@ -6,7 +6,7 @@ from ..skin import HalfTube, Tube
 from ..uvpaint import smoothstep
 from .. import batwing, scales, drake, drakeskin
 from ..drakehead import Head
-from ..drake import spike, toe, toe_dir, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, BAND_BOX, SPIKE_BOX
+from ..drake import spike, limb, toe, toe_dir, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, BAND_BOX, SPIKE_BOX
 
 ID = 'mount_dragon'
 UP = np.array([0, 0, 1.0])
@@ -21,18 +21,20 @@ TRUNK = Loft([[0, -.50, .815, .125, .130, .135], [0, -.30, .840, .195, .200, .18
 BREAST = Ellipsoid([0, .930, .865], [.200, .190, .245])
 BOSS = Ellipsoid([.196, .748, 1.092], [.122, .158, .118], rot([1, 0, 0], -14))       # shoulder that the wing grows out of
 # legs: a broad stance, round shoulders, elbows behind the breast, slender wrists above wide paws
-FLEG = Loft([[.170, .690, .985, .12, .20], [.255, .745, .840, .150, .185], [.312, .690, .680, .120, .148], [.332, .632, .570, .101, .124], [.336, .668, .430, .092, .102], [.334, .730, .290, .075, .083],
-             [.333, .765, .190, .070, .075]], cap=(.08, .03))
+FROWS = [[.170, .690, .985, .12, .20], [.255, .745, .840, .150, .185], [.312, .690, .680, .120, .148], [.332, .632, .570, .101, .124], [.336, .668, .430, .092, .102], [.334, .730, .290, .073, .080],
+         [.333, .765, .190, .066, .071]]
+FLEG = Loft(FROWS, cap=(.08, .03))
 ELBOW = Ellipsoid([.334, .572, .590], [.066, .070, .086])
 DELTOID = Ellipsoid([.282, .775, .860], [.110, .146, .170], rot([1, 0, 0], 14))
 BICEPS = Ellipsoid([.300, .748, .655], [.082, .082, .105], rot([1, 0, 0], 18))
 FOREARM = Ellipsoid([.350, .664, .505], [.084, .096, .136], rot([1, 0, 0], -24))
-FHAND = Loft([[.333, .755, .172, .074, .076], [.335, .806, .106, .102, .066], [.337, .868, .062, .118, .046]], cap=(.03, .03))
-HLEG = Loft([[.140, -.205, .90, .12, .21, .20], [.238, -.145, .755, .150, .205, .205], [.316, -.052, .575, .132, .152, .160], [.334, -.060, .460, .106, .126, .124], [.330, -.205, .372, .083, .096, .096],
-             [.326, -.300, .280, .073, .084, .084], [.325, -.296, .175, .069, .076, .073]], cap=(.08, .03))
+FHAND = Loft([[.333, .755, .172, .070, .072], [.335, .802, .108, .096, .064], [.337, .856, .064, .110, .046]], cap=(.03, .03))
+HROWS = [[.140, -.205, .90, .12, .21, .20], [.238, -.145, .755, .150, .205, .205], [.316, -.052, .575, .132, .152, .160], [.334, -.060, .460, .106, .122, .120], [.330, -.205, .372, .077, .089, .090],
+         [.326, -.300, .282, .064, .075, .076], [.325, -.300, .178, .060, .066, .064]]
+HLEG = Loft(HROWS, cap=(.08, .03))
 THIGH = Ellipsoid([.280, -.140, .705], [.118, .176, .225], rot([1, 0, 0], 16))
 CALF = Ellipsoid([.338, -.125, .425], [.080, .112, .080], rot([1, 0, 0], 28))
-HFOOT = Loft([[.325, -.286, .148, .073, .074], [.328, -.230, .090, .098, .063], [.331, -.164, .056, .112, .045]], cap=(.03, .03))
+HFOOT = Loft([[.325, -.292, .152, .063, .065], [.328, -.243, .094, .084, .060], [.331, -.186, .058, .100, .046]], cap=(.03, .03))
 FROOT, HROOT = np.array([.337, .842, .056]), np.array([.331, -.192, .053])
 FTOES = ((-37, .200), (-11, .242), (15, .238), (42, .196))         # direction (inwards negative) and length from the middle of the foot
 HTOES = ((-34, .182), (-9, .222), (16, .218), (41, .180))
@@ -42,20 +44,22 @@ FTOE, HTOE = [toe(FROOT, a, l, 1.24) for a, l in FTOES], [toe(HROOT, a, l, 1.22)
 TAILP = np.array([[0, -.40, .845, .160], [0, -.58, .800, .139], [0, -.78, .705, .116], [0, -1.00, .590, .094], [0, -1.24, .480, .074], [0, -1.48, .405, .058], [0, -1.70, .385, .044], [0, -1.90, .405, .030], [0, -2.05, .448, .016]])
 TAIL = Loft(TAILP, cap=(.05, .012))
 
-WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.46, 54), (20, 1.34, 41), (46, 1.13, 27), (74, .97, 12)], cuff=True, bow=2.5,
-                       arm=[(-.065, .154, .142, .128, .110), (-.045, .124, .124, .107, .094), (.015, .113, .113, .101, .088), (.095, .098, .098, .090, .076), (.33, .080, .094, .073, .070), (.62, .064, .076, .059, .059), (.90, .072, .092, .067, .065), (1.12, .066, .084, .061, .059),
+WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.46, 54), (20, 1.34, 41), (46, 1.13, 27), (74, .97, 12)], cuff=True, bow=2.0,
+                       arm=[(-.065, .154, .142, .128, .110), (-.045, .124, .124, .107, .094), (.015, .115, .113, .104, .090), (.095, .108, .104, .100, .082), (.33, .097, .104, .089, .083), (.62, .064, .076, .061, .061), (.90, .071, .092, .067, .065), (1.12, .066, .084, .061, .059),
                             (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.21, .23, .25), thumb=(.12, .80, .34),
-                       edge=[(.183, -.213), (.33, -.29), (.50, -.44), (.79, -.75), (.90, -.69), (1.10, -.665), (1.28, -.74)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5)
+                       edge=[(.183, -.213), (.33, -.297), (.50, -.405), (.79, -.635), (.93, -.642), (1.10, -.672), (1.28, -.755)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.70, .80, .50))
 
 
 def body():
     s = Shape(0.05)
     s.add(TRUNK)
     s.add(BREAST, .12).add(BOSS, .09)
-    s.add(FLEG, .07).add(DELTOID, .045).add(BICEPS, .035).add(ELBOW, .04).add(FOREARM, .04).add(FHAND, .03)
+    upper, lower = limb(FROWS, 3, (.08, .03))
+    s.add(upper, .07).add(lower, .05).add(DELTOID, .045).add(BICEPS, .035).add(ELBOW, .04).add(FOREARM, .04).add(FHAND, .03)
     for t, _, _ in FTOE:
         s.add(t, .013)
-    s.add(HLEG, .06).add(THIGH, .045).add(CALF, .04).add(HFOOT, .03)
+    upper, lower = limb(HROWS, 3, (.08, .03))
+    s.add(upper, .06).add(lower, .055).add(THIGH, .045).add(CALF, .04).add(HFOOT, .03)
     for t, _, _ in HTOE:
         s.add(t, .013)
     s.add(TAIL, .07)
@@ -70,7 +74,7 @@ def detail(P):
     return 1.14 * np.min([HEAD.detail(P), t, w], 0)
 
 
-MESH = dict(h0=.012, chord=.0120, lo=.0165, hi=.125, iters=7, pins=[[0, -2.062, .452]] + [p + d * .019 for t in (FTOE, HTOE) for _, p, d in t])
+MESH = dict(h0=.012, chord=.0120, lo=.0165, hi=.125, iters=7, pins=[[0, -2.062, .452]] + [p + d * .019 for t in (FTOE, HTOE) for _, p, d in t], held=HEAD.held())
 
 
 # ---------------------------------------------------------------- skeleton
@@ -147,8 +151,8 @@ def claws():
     for pre, T in (('f', FTOE), ('h', HTOE)):
         for i, (_, p, d) in enumerate(T):
             out.append(spike(p + d * .002 + [0, 0, .004], unit(d + [0, 0, .20]), .096 if pre == 'f' else .086, .0215, (0, 0, -1), .52, .92, 4, 2, CLAW_BOX, tag='%sclaw%d' % (pre, i)))
-    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.235, .042), tips=(.165, .0225))):
-        out.append(spike(p, d, l, r, back, .52 if 'Thumb' in bone else .34, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
+    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.182, .043), tips=(.165, .0225))):
+        out.append(spike(p, d, l, r, back, .80 if 'Thumb' in bone else .34, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
     return out
 
 
@@ -176,7 +180,7 @@ def bone_of(p):
 
 
 # ---------------------------------------------------------------- colours
-LID_BOXES = [(.055, .026), (.055, .034), (.24, .19)]        # patches of the skin's texture for both eyelids and for the ear
+LID_BOXES = [(.062, .026), (.062, .040), (.24, .19)]        # patches of the skin's texture for both eyelids and for the ear
 lid_look = drakeskin.lid_look
 SPLIT = -.45                                              # the plates of belly and tail meet here
 _T, _L = TRUNK.arc[-1], TAIL.arc[-1]
@@ -244,6 +248,10 @@ def paint_ear():
     return drakeskin.paint_ear()
 
 
+def paint_oral():
+    return drakeskin.paint_tongue()
+
+
 def paint_accents(res=1024):
     return scales.horn_sheet(HORN_BOX, PLATE_BOX, CLAW_BOX, res, rings=6, wave=.6, firm=.70, band=BAND_BOX, root=(.86, .74, .66), low=(.74, .62, .52))
 
@@ -262,7 +270,7 @@ ANCHOR = np.array([0, .235, 1.152])
 STIRRUP = np.array([.364, .307, .590])                  # hangs as far below the seat as on the horses, so that the princess sits as on them
 GIRTH = .300                                           # close behind the elbows
 # breastplate: places and heights at the side below the wings, then angles (0 = middle of the breast) and heights in front
-STRAP = ((.452, .965), (.56, .968), (.68, .972), (.80, .968)), (62, 46, 31, 16, 0), (.950, .912, .862, .817, .782)
+STRAP = ((.402, .962), (.452, .965), (.56, .968), (.68, .972), (.80, .968)), (62, 46, 31, 16, 0), (.950, .912, .862, .817, .782)
 
 
 def tack(fit):
@@ -272,18 +280,19 @@ def tack(fit):
     t.girth(GIRTH)
     t.stirrups(STIRRUP, .301)
     t.billet(.341, .281)
-    # breastplate: from the pad below the wings to a medal on the breast, and from there between the forelegs to the girth
+    # breastplate: from under the flap over the pad and below the wings to a medal on the breast, and from there between the forelegs to the girth
     side = fit.cast([[0, y, z] for y, z in STRAP[0]], [1, 0, 0])[0]
     b, z = np.radians(STRAP[1]), np.array(STRAP[2])
     front = fit.cast(np.stack([0 * b, 0 * b + .84, z], 1), np.stack([np.sin(b), np.cos(b), 0 * b], 1))[0]
-    t.belt('breast', np.vstack([side, front]), .0235, look='edged', rows=12, thick=.0055, scale=.36, middle=(False, True), over=t.saddle.pads, floor=((0.0, .05, .11), (.0185, .0170, .004)))
+    t.belt('breast', np.vstack([side, front]), ((0.0, .085, 1.0), (.0120, .0235, .0235)), look='edged', rows=13, thick=.0055, scale=.42, middle=(False, True), over=t.saddle.pads, floor=((0.0, .05, .09, .15), (.0145, .0165, .0170, .004)), drawn=dict(buckle=.27, studs=.046))
+    t.disc('dee', side[0] + [0, .006, 0], .0130, .0060, 7, look='knob', lift=.0205)       # a golden button holds its end on the flap
     a = np.radians([3, 26, 52, 78])                      # from the breast around to the belly
     below = fit.cast([0, .80, .80], np.stack([0 * a, np.cos(a), -np.sin(a)], 1))[0]
     belly = fit.cast([[0, y, .80] for y in (.74, .60, .46, GIRTH + .02)], [0, 0, -1])[0]
     t.keel('chest', np.vstack([below, belly]), .0165, lift=.0015, scale=.40)
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0050, look='gem')
     names = HEAD.bridle(t, fit)
-    return t.parts({k: 'breast' for k in ('breast', 'medal', 'chest')} | names)
+    return t.parts({k: 'breast' for k in ('breast', 'medal', 'chest', 'dee')} | names)
 
 
 def crest(rig):

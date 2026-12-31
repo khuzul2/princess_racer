@@ -35,14 +35,14 @@ SKULL = Ellipsoid([0, 1.150, 1.430], [.163, .172, .160])
 FACE = Loft([[0, 1.215, 1.420, .128, .145, .110], [0, 1.262, 1.420, .088, .136, .105], [0, 1.300, 1.418, .058, .120, .098], [0, 1.340, 1.412, .046, .098, .088]], cap=(.05, .018))
 FOREHEAD = Loft([[0, 1.200, 1.500, .128, .076, .050], [0, 1.275, 1.492, .104, .062, .045], [0, 1.330, 1.478, .078, .052, .036], [0, 1.372, 1.460, .050, .038, .022],
                  [0, 1.396, 1.452, .034, .024, .014]], cap=(.05, .016))
-CHEEK = Ellipsoid([.088, 1.130, 1.345], [.080, .108, .088])
+CHEEK = Ellipsoid([.086, 1.120, 1.345], [.080, .104, .088])
 # from the beak back to the corner of the mouth the cheek spreads, the lips lie on it
-JOWL = Loft([[.020, 1.350, 1.334, .033, .026, .024], [.029, 1.318, 1.336, .038, .030, .032], [.046, 1.285, 1.336, .046, .034, .042], [.066, 1.247, 1.336, .053, .040, .052],
-             [.082, 1.200, 1.338, .060, .050, .060]], cap=(.012, .04))
+JOWL = Loft([[.020, 1.350, 1.334, .033, .026, .024], [.029, 1.318, 1.336, .038, .030, .032], [.046, 1.285, 1.336, .046, .034, .042], [.060, 1.247, 1.336, .048, .040, .052],
+             [.076, 1.200, 1.338, .056, .050, .060]], cap=(.012, .04))
 THROAT = Loft([[0, 1.350, 1.302, .046, .022, .020], [0, 1.300, 1.272, .070, .045, .040], [0, 1.225, 1.226, .100, .07, .070]], cap=(.018, .07))
 NAPE = Loft([[0, 1.190, 1.270, .080, .07, .070], [0, 1.145, 1.120, .118, .08, .080], [0, 1.075, .930, .142, .09, .088]], cap=(.05, .08))      # front of the neck below it
 # lower edge of the brow from the beak past the eye: x, y, z, half width of the bulge above it, its thickness
-EDGE = np.array([[.043, 1.362, 1.414, .017, .011], [.0735, 1.321, 1.427, .026, .017], [.1020, 1.281, 1.441, .033, .020], [.1230, 1.238, 1.453, .035, .020], [.143, 1.190, 1.460, .026, .013], [.143, 1.150, 1.470, .013, .006]])
+EDGE = np.array([[.043, 1.362, 1.414, .017, .011], [.0735, 1.321, 1.427, .026, .017], [.1020, 1.281, 1.441, .033, .020], [.1230, 1.238, 1.453, .034, .019], [.139, 1.194, 1.462, .021, .008], [.139, 1.160, 1.474, .010, .002]])
 RISE = unit([-.36, -.16, .86])                        # from the edge up over the bulge
 BROW = Loft([[*(e[:3] + RISE * e[3] * .94), e[3], e[4], e[4]] for e in EDGE], side=-RISE, cap=(.014, .03))
 CREASE = EDGE[:, :3] + np.array([.0010, .0026, .0036, .0036, .0016, .0004])[:, None] * unit([.80, .55, -.25])     # its sharp rim hangs over the eye
@@ -64,7 +64,8 @@ def detail(P):
     """Finer triangles around the eye, along the brow and the mouth."""
     e = .0125 + np.maximum(np.linalg.norm(P - [.098, 1.262, 1.432], axis=1) - .052, 0) * .34
     m = .0190 + np.maximum(np.linalg.norm((P - [.066, 1.300, 1.334]) * [1, .8, 1.3], axis=1) - .050, 0) * .60
-    return np.minimum(e, m)
+    f = .0230 + np.maximum(np.linalg.norm((P - [0, 1.372, 1.474]) * [.8, 1, 1], axis=1) - .046, 0) * .55     # the round forehead over the beak
+    return np.minimum(np.minimum(e, m), f)
 
 
 # ---------------------------------------------------------------- beak
@@ -165,28 +166,77 @@ def jaw(P):
     return smoothstep(1.224, 1.262, y) * smoothstep(line + .004, line - .010, z) * smoothstep(1.185, 1.265, z) * (np.abs(P[:, 0]) < .14)
 
 
-# ---------------------------------------------------------------- ear feathers
-#        root, middle and tip: pixels of the left view and pixels from the middle of the front view; width in metres; how far it lies over the others
-EARS = ((((398, 262, 142), (524, 168, 200), (628, 65, 230)), .102, .011), (((440, 225, 125), (478, 186, 146), (510, 150, 165)), .046, .021), (((462, 252, 172), (562, 212, 221), (645, 165, 254)), .080, .004),
-        (((470, 285, 180), (556, 278, 221), (622, 260, 250)), .070, -.003), (((462, 310, 182), (526, 324, 211), (582, 325, 232)), .060, -.010))
-BACK = .020                                           # they stand this much further back than drawn, behind the strap of the bridle
+# ---------------------------------------------------------------- ears and cheeks, cut out as they are drawn
+#        outlines in pixels of the left view; third number: pixels from the middle of the front view (ears), metres from the middle (cheeks); the last ones lie in the head
+EAR = ((404, 222, 88), (462, 185, 139), (511, 146, 165), (504, 167, 171), (548, 146, 188), (592, 103, 212), (628, 61, 230), (629, 108, 243), (614, 156, 243), (598, 188, 237), (645, 160, 254), (638, 204, 254),
+       (620, 236, 246), (600, 256, 239), (622, 257, 250), (608, 287, 244), (566, 316, 222), (581, 323, 231), (553, 339, 214), (512, 343, 176), (482, 338, 134), (446, 304, 142), (424, 276, 136), (408, 248, 116))
+EAR_ROOT = 19
+EAR_IN = ((462, 226), (520, 186), (578, 134), (556, 226), (596, 212), (540, 276), (506, 312))
+CHEEKS = ((405, 350, None), (444, 354, .176), (479, 373, .194), (462, 389, .184), (492, 394, .199), (514, 412, .207), (486, 434, .191), (508, 445, .202), (520, 466, .206), (472, 489, .188), (483, 503, .197), (476, 520, .199),
+          (421, 521, .177), (430, 535, .185), (423, 550, .184), (374, 539, .160), (357, 554, .160), (322, 534, .134), (318, 514, None), (354, 514, None), (385, 494, None), (401, 462, None), (409, 425, None), (411, 385, None))
+CHEEKS_IN = ((446, 374), (456, 412), (456, 456), (438, 496), (394, 524))
+BACK = .020                                           # the ears stand this much further back than drawn, behind the strap of the bridle
+EAR_BOX, CHEEK_BOX = (376, 40, 660, 360), (296, 336, 536, 570)
 
 
-def ears(boxes):
-    """The feathers of one ear; boxes: places of the painted feathers in the texture, taken in turn."""
-    from .plumes import leaf
-    out = []
-    for j, (at, w, over) in enumerate(EARS):
-        A = np.array([[q * S, *(side(X, Y) - [BACK, 0])] for X, Y, q in at])
-        t = np.array([-.14, .26, .64, 1.0])[:, None]
-        # a curve through root, middle and tip; the first point lies in the head
-        C = A[0] * (1 - t) * (1 - 2 * t) + A[1] * 4 * t * (1 - t) + A[2] * t * (2 * t - 1)
-        n = unit([.74, .60, .30])
-        d = unit(np.gradient(C, axis=0))
-        n = unit(n - (d @ n)[:, None] * d)
-        C = C + n * over
-        out.append(leaf(C, np.cross(d, n), n, [w * .66, w, w * .78, 0], [.009, .014, .010, 0], boxes[j % len(boxes)], sag=.003, tag='eartuft'))
-    return out
+def _between(edge, inner, reach=2.5):
+    """Third number of places inside an outline, taken from its corners around them."""
+    E, Q = np.asarray(edge, float), np.asarray(inner, float)
+    w = 1 / np.maximum(np.linalg.norm(Q[:, None] - E[None, :, :2], axis=2), 1) ** reach
+    return (w @ E[:, 2]) / w.sum(1)
+
+
+def _chart(P, box, strip):
+    """Places of the drawing in its part of the texture."""
+    P, box = np.asarray(P, float), np.asarray(box, float)
+    return np.array(strip[:2]) + (P[:, :2] - box[:2]) / (box[2:] - box[:2]) * (np.array(strip[2:]) - strip[:2])
+
+
+def ears(strip):
+    """The feathers of one ear as one thin piece, hollow side ahead."""
+    from .collar import cutout
+    E = np.array(EAR, float)
+    I = np.column_stack([EAR_IN, _between(E[:EAR_ROOT + 1], EAR_IN)])
+    n = unit([.72, .62, .30])
+    at = lambda Q: np.column_stack([Q[:, 2] * S, 1.262 + (290 - Q[:, 0]) * S - BACK, 1.420 + (375 - Q[:, 1]) * S])
+    flat = np.vstack([E, I])
+    p, _ = cutout(at(E), at(I) + n * .013, flat[:, :2], n, _chart(flat, EAR_BOX, strip), tag='eartuft', quiet=range(EAR_ROOT + 1, len(E)))
+    return p
+
+
+def cheeks(strip):
+    """The fluffy edge of the cheek: a fringe that begins on the skin behind the strap of the bridle and stands off from the neck."""
+    from .collar import cutout
+    yz = lambda Q: np.array([side(X, Y) for X, Y in np.asarray(Q)[:, :2].astype(float)])
+    skin = on_skin(yz([q[:2] for q in CHEEKS]))
+    E = np.array([(X, Y, skin[i] - .005 if x is None else x) for i, (X, Y, x) in enumerate(CHEEKS)])
+    I = np.column_stack([CHEEKS_IN, np.maximum(_between(E, CHEEKS_IN), on_skin(yz(CHEEKS_IN)) + .010) + .006])
+    at = lambda Q: np.column_stack([Q[:, 2], yz(Q)])
+    flat = np.vstack([E, I])
+    p, _ = cutout(at(E), at(I), flat[:, :2], unit([.90, .42, .06]), _chart(flat, CHEEK_BOX, strip), tag='cheeks', quiet=[i for i, q in enumerate(CHEEKS) if q[2] is None])
+    return p
+
+
+#        the single feathers of both: outline, direction, which of its sides are free (first and last corner of that part)
+EAR_FEATHERS = (([(486, 300), (530, 304), (566, 314), (583, 322), (553, 341), (510, 345), (478, 335)], (.93, .37), (1, 5)), ([(470, 288), (536, 268), (580, 257), (625, 256), (609, 289), (566, 318), (520, 318), (480, 312)], (.97, -.12), (1, 6)),
+                ([(480, 262), (540, 226), (596, 190), (648, 158), (640, 205), (621, 238), (600, 257), (545, 283), (490, 294)], (.86, -.50), (1, 7)),
+                ([(400, 226), (440, 199), (470, 180), (506, 167), (549, 146), (593, 102), (629, 57), (631, 108), (615, 157), (598, 189), (560, 226), (516, 254), (470, 274), (430, 282), (406, 262)], (.80, -.60), (3, 12)),
+                ([(424, 212), (463, 184), (513, 143), (506, 168), (484, 190), (446, 218)], (.80, -.60), (1, 4)))
+CHEEK_FEATHERS = (([(330, 512), (376, 520), (392, 540), (357, 556), (320, 536)], (.10, 1.0), (1, 4)), ([(376, 508), (424, 516), (432, 535), (423, 552), (380, 541)], (.45, .89), (1, 4)),
+                  ([(410, 476), (470, 486), (485, 503), (477, 522), (424, 523), (396, 506)], (.80, .60), (1, 4)), ([(420, 428), (486, 432), (510, 445), (523, 466), (472, 491), (420, 478)], (.98, .20), (1, 4)),
+                  ([(420, 388), (464, 386), (494, 393), (517, 412), (486, 436), (424, 434)], (.99, .05), (1, 4)), ([(410, 352), (446, 352), (482, 373), (462, 391), (420, 392)], (.96, .26), (1, 4)))
+
+
+def draw_ears(shape):
+    """White at the head, pale gold further out."""
+    from .collar import feathers_of
+    tone = lambda X, Y: 1 - smoothstep(18, 108, np.hypot(X - 412, (Y - 268) * 1.05))
+    return feathers_of(shape, EAR_BOX, EAR_FEATHERS, tone, dict(tip=.05, side=.20, streak=.05, edge=.16, ink=.62, line=1.5, cast=.30, light=.30, reach=16))
+
+
+def draw_cheeks(shape):
+    from .collar import feathers_of
+    return feathers_of(shape, CHEEK_BOX, CHEEK_FEATHERS, lambda X, Y: np.ones_like(X), dict(tip=.04, side=.13, streak=.05, edge=.10, ink=.50, line=1.2, cast=.16, light=0.0, reach=10))
 
 
 # ---------------------------------------------------------------- painting
@@ -203,7 +253,7 @@ def _rim(P):
     return best, at, up
 
 
-def lid_look(k, v):
+def lid_look(k, v, u):
     """Mask and shades of a lid from its rim (v = 1/3) to the back: a dark line, then on the lower lid a thin pale golden ring of bare skin."""
     v = np.asarray(v, float)[:, None]
     ink, shade, ring = np.array([.17, .105, .09]), np.array([.62, .52, .48]), np.array([.98, .86, .62])
@@ -212,7 +262,7 @@ def lid_look(k, v):
     else:
         t = ink + (ring - ink) * smoothstep(.405, .430, v)
         t = t + (shade * 1.25 - t) * smoothstep(.475, .520, v)
-    return np.tile([1.0, 0, 0, 0], (len(v), 1)), t
+    return np.tile([1.0, 0, 0, 0], (len(v), len(u), 1)), np.repeat(t[:, None], len(u), 1)
 
 
 #        jagged edge of the white cheek, and a few lines on it (pixels of the left view)

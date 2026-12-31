@@ -22,7 +22,7 @@ import ground_template as gt
 from ground_hair import RestSurface, chain_weight, paint_strands
 from ground_loft import PX
 import ground_styles as gs
-from . import feathers, livery, saddlery
+from . import feathers, livery, saddlery, shoulder
 from .parts import Part
 from .rig import Rig
 from .shapes import unit
@@ -30,10 +30,6 @@ from .skin import body_uv2
 from .uvpaint import smoothstep
 
 MATERIALS = ('body', 'accents', 'eye_sclera', 'eye_iris', 'eyelash')
-HOLE = (455.0, 372.0, 36.0, 27.0)            # sheet 6: where the wing leaves the shoulder, half length and half height of the opening
-SKIN_RING = (.150, .120)                     # first ring around the root, on the skin: half length and half height in metres
-RINGS = ((-.060, .124, .085, .090, .108), (.000, .092, .060, .062, .078), (.050, .058, .040, .036, .060))      # place along the arm; length to the back, height above and below, length to the front
-SIDES = 12
 BLEND = (-.05, .10)                          # place along the arm where the skin goes over from the chest to the wing
 SIDE = np.array([-1.0, 1, 1])
 FAN = ((-1.3, 1.6), (-.2, 6.2), (2.2, 10.9), (5.8, 14.6), (5.1, 10.9), (8.0, 11.6), (6.3, 8.1), (9.0, 8.2), (6.8, 5.5), (8.8, 5.0), (5.6, 2.9), (1.6, .3))      # outline of a fetlock wing in cm: back, up
@@ -47,43 +43,6 @@ SLIM = (('crown_%s', .94, .95),)               # rows of the legs: how wide and 
 CELLS = {'hoof': (.02, .02, .32, .42), 'fan': (.69, .02, .97, .58), 'disc': (.70, .64, .94, .88)}      # places on the texture of the hard parts: u0, v0, u1, v1; the horn keeps its column
 PIECES = {'iron': 'iron', 'breast': 'breastplate plate buckle chest medal hips pendant', 'bridle': 'crown throat cheek nose brow rosette bit jewel'}      # parts of the harness; the rest is the saddle
 gk.PLATES['vee'] = ((0, 6.2), (6.5, 5.9), (12.8, 4.4), (12.0, -.8), (5.4, -5.8), (0, -14.5), (-5.4, -5.8), (-12.0, -.8), (-12.8, 4.4), (-6.5, 5.9))      # brow plate, as in ground_tack.PLATES
-
-
-# ---------------------------------------------------------------- the opened shoulder
-def open_shoulder(t, paper, wing):
-    """Replaces the skin at the withers by a stump that runs into the wing. `t` and `paper`, the horse's template that
-    carries the texture layout, get the same new points and faces. Returns the texture regions of the new faces."""
-    px = paper.pixel(np.array(paper.co))
-    cut = {v for v, (sx, sy, w) in enumerate(px) if paper.tag[v] == 'trunk' and w > 1e-6 and ((sx - HOLE[0]) / HOLE[2]) ** 2 + ((sy - HOLE[1]) / HOLE[3]) ** 2 < 1}
-    gone = [f for f in paper.faces if cut & set(f)]
-    edges = {(a, b) for f in gone for a, b in zip(f, f[1:] + f[:1])}
-    follow = {a: b for a, b in edges if (b, a) not in edges}
-    loop = [max(follow, key=lambda v: paper.co[v][1])]
-    while len(loop) < len(follow):
-        loop.append(follow[loop[-1]])
-    old, rest = list(paper.faces), [f for f in paper.faces if not cut & set(f)]
-    turn = 2 * np.pi * np.arange(SIDES) / SIDES                   # from the front over the top, as the faces look outward
-    for q in (paper, t):                                          # the last one, the mount itself, decides how the faces are cut
-        size = q.k / t.k
-        o = wing.o if q is t else q.at(HOLE[0], HOLE[1], wing.o[0] / t.k)
-        tree = BVHTree.FromPolygons([tuple(c) for c in q.co], old)
-        place = lambda a, h: (h[3] if len(h) > 3 and np.cos(a) > 0 else h[0]) * np.cos(a) * wing.ey + (h[1] if np.sin(a) > 0 else h[2]) * np.sin(a) * wing.ez
-        first = []
-        for a in turn:
-            hit = tree.ray_cast(Vector(o + (wing.ex * .5 + place(a, SKIN_RING + SKIN_RING[1:])) * size), Vector(-wing.ex))[0]
-            first.append(np.array(hit[:]))
-        q.faces = []
-        rings = [q.put(first, 'stump')] + [q.put([o + (wing.ex * s + place(a, r)) * size for a in turn], 'stump') for s, *r in RINGS]
-        q.zipper(loop, rings[0])
-        n = len(q.faces)
-        for a, b in zip(rings[:-1], rings[1:]):
-            q.bridge(a, b)
-        side = ['stump_up' if k // 2 % SIDES < SIDES // 2 else 'stump_low' for k in range(len(q.faces) - n)]
-        q.cap(rings[-1])
-        new = q.faces
-    region = ['trunk'] * n + side + ['sole'] * (len(new) - n - len(side))
-    paper.faces, t.faces = rest + new, rest + new
-    return region
 
 
 def skull():
@@ -399,13 +358,10 @@ class Horse:
             wall.co[:12] = list(ring.mean(0) + (ring - ring.mean(0)) * (.90, .90, 1))
         self.rims = {}
         self.ankles()
-        self.region = open_shoulder(self.t, self.paper, wing)
         self.k, self.head = self.t.k, self.t.head
         self.anchor = self.t.joint(gt.SOCKETS['SaddleAnchor'])
         self.joints = gr.Rig(None, self.t)
         self.skin()
-        if wing.cuff:
-            wing.seat = self.sleeve
         self.saddle_up()
 
     # ------------------------------------------------------------ surface
@@ -425,7 +381,7 @@ class Horse:
         s.materials = [SimpleNamespace(name='mat_mount_' + m) for m in MATERIALS]
         self.shape = s
         _, _, feet = gb.add_template(s, t, self.paper)
-        self.regions = livery.regions(self.paper, self.region)
+        self.regions = gc.regions(self.paper)
         self.uv = livery.layout(self.paper, self.regions)
         gc.skin_uv(s, self.uv)                                    # before any face is dropped: it counts faces
         if self.horn:
@@ -458,7 +414,7 @@ class Horse:
             elif part in ('leg_f', 'leg_r') and q[2] < 1.04 * feet['front' if part == 'leg_f' else 'rear']:
                 w = {('Front' if part == 'leg_f' else 'Rear') + 'Foot_' + x: 1.0}
             else:
-                w = self.at_wing(q * mirror, w, x, part == 'stump')
+                w = self.at_wing(q * mirror, w, x)
             s.w[v] = w
         s.smooth('mat_mount_body')
         s.smooth('mat_mount_accents')
@@ -469,23 +425,21 @@ class Horse:
             if 'fold' in parts and 'pit' not in parts:
                 normals[:] = [out * (np.sign(s.co[v][0]), 1, 1) if p == 'fold' else n for v, p, n in zip(f, parts, normals)]
 
-    def at_wing(self, q, w, side, stump):
-        """The skin at the root of the wing goes over from the shoulder to the arm; the stump itself does not follow the leg."""
+    def at_wing(self, q, w, side):
+        """The skin at the root of the wing goes over from the shoulder to the arm."""
         d, wing = q - self.wing.o, self.wing
         s, f, h = d @ wing.ex, d @ wing.ey, d @ wing.ez
-        calm = float(smoothstep(-.10, -.02, s)) if stump else 0.0
-        k = float(smoothstep(*BLEND, s) * (1.0 if stump else smoothstep(.24, .14, np.hypot(f, h * 1.3))))
-        out = {n: x * (1 - calm) * (1 - k) for n, x in w.items()}
-        for n, x in (('Chest', calm * (1 - k)), ('WingShoulder_' + side, k)):
-            if x > 0:
-                out[n] = out.get(n, 0.0) + x
+        k = float(smoothstep(*BLEND, s) * smoothstep(.24, .14, np.hypot(f, h * 1.3)))
+        out = {n: x * (1 - k) for n, x in w.items()}
+        if k > 0:
+            out['WingShoulder_' + side] = k
         return out
 
-    def sleeve(self, rig, wing, P, F, W):
-        """Lays the round root of the wing on the shoulder."""
+    def coat(self, rig):
+        """The skin on which the wing grows."""
         s = self.shape
         T = np.array([(f[0], f[i], f[i + 1]) for f, m in zip(s.faces, s.mat) if m == 0 for i in range(1, len(f) - 1)])
-        return feathers.lay_sleeve(wing, np.array([tuple(c) for c in s.co], float), T, self.matrix(rig, s.w), P, F, W)
+        return shoulder.Coat([tuple(c) for c in s.co], T, self.matrix(rig, s.w))
 
     # ------------------------------------------------------------ harness
     def saddle_up(self):
@@ -753,6 +707,7 @@ class Horse:
         chains, hair = self.comb(design)
         rig = self.skeleton(chains)
         body, tack = self.parts(rig), self.harness(rig)
+        self.wing.coat = self.coat(rig)
         for p in self.wing.build(rig):
             q = p.mirrored(rig.twin)
             q.uv = p.uv.copy()                                    # both wings share one painting

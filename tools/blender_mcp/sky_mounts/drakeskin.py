@@ -53,7 +53,8 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
     plates(c, d_trunk - d_leg < .014)
     jaw(c, head, throat)
     face(c, head)
-    # --- soft hollows, light on the ridges
+    # --- shade at the foot of horns and spikes, soft hollows, light on the ridges
+    c.draw(head.contact(c.P1) ** 1.5 * .60, (.52, .52, .52))
     c.draw(smoothstep(.95, .25, open_) * .52, (.60, .60, .60))
     c.tone *= 1 + ((.085 * smoothstep(.25, .75, c.ridges(shape)) - .02) * (1 - seam))[:, None]
     # --- feet: plates across the toes, dark between them
@@ -181,51 +182,96 @@ def face(c, head):
 
 
 def inside(c, shape, head):
-    """Gums, cheek and palate, lips, nostrils and the rim of the eye, in colours of their own."""
-    P, N = c.P, c.N
+    """Lips, gums with a crease above them, palate with its ridges, the floor below the tongue, the soft skin between the jaws, nostrils and the rim of the eye, in colours of their own."""
+    P, N, S = c.P, c.N, head.look
     near = np.linalg.norm(P - head.hp(.17, 0), axis=1) < .46
     a, f, u, x = head.mouth(P)
+    lay = lambda k, colour: paint(c, np.clip(k, 0, 1) * near, colour, S['muzzle'])
+    gum, roof, deep, web = (np.array(S[k]) for k in ('gums', 'palate', 'throat', 'web'))
+    back = smoothstep(.22, .09, f)[:, None]
+    # the skin between the jaws, in soft folds that run from one jaw to the other
     lip = np.interp(f, *head.lip)
-    gap = near * smoothstep(-.004, .008, f) * smoothstep(head.tip[0] + .003, head.tip[0] - .003, f)
-    t = np.radians(head.open)
-    up_, low_ = -(N @ head.u), N @ head.hd(np.sin(t), np.cos(t))
-    over, deep = smoothstep(-10, -8, a), smoothstep(-30, -24, a)
-    k = gap * over * smoothstep(13, 11, a) * smoothstep(lip + .002, lip - .002, x) * smoothstep(.40, .68, up_)
-    k = k + gap * (1 - over) * smoothstep(-42, -38, a) * smoothstep(lip - .011, lip - .016, x) * (deep * smoothstep(.40, .68, low_) + (1 - deep) * smoothstep(.80, .94, low_))
-    k = np.maximum(k, gap * smoothstep(-22, -18, a) * smoothstep(1, -2, a) * smoothstep(lip + .022, lip + .017, x) * smoothstep(.12, .05, f))       # the skin of the cheek between the jaws
-    corner = 1 - smoothstep(lip - .035, lip - .022, x) * smoothstep(*head.look['corner'][::-1], f)
-    k = (np.clip(k, 0, 1) * corner * smoothstep(head.tip[0] - .006, head.tip[0] - .026, f))[:, None]
-    back = smoothstep(.30, .05, f)[:, None]
-    c.mask[:] *= 1 - k
-    edge = smoothstep(lip - .024, lip - .008, x)[:, None]   # in the closed mouth only this rim shows: a dark line below the lip
-    c.tone[:] = c.tone * (1 - k) + (np.array(head.look['gums']) * (1 - back) + np.array(head.look['throat']) * back) * (1 - edge * (1 - np.array([.40, .34, .42]))) * k
-    # lips: a dark line below the edge of the upper one; the lower one gets darker the further it turns in under it
-    rim = gap * corner * smoothstep(head.tip[0] + .004, head.tip[0] - .016, f)
-    c.draw(rim * over * smoothstep(10, 8, a) * smoothstep(lip + .023, lip + .017, x) * smoothstep(.20, .05, np.abs(up_ - .56)) * .70, head.lips)
-    c.draw(rim * (1 - over) * smoothstep(-28, -24, a) * smoothstep(lip + .008, lip + .001, x) * smoothstep(.22, .66, low_) * .80, head.lips)
+    r = np.hypot(f, u)
+    fold = .5 + .5 * np.cos(2 * np.pi * (r + .004 * (a / 20) ** 2) / .0185)
+    corner = 1 - smoothstep(lip - .035, lip - .022, x) * smoothstep(*S['corner'][::-1], f)
+    k = smoothstep(-24, -19, a) * smoothstep(4, -1, a) * smoothstep(lip + .024, lip + .018, x) * smoothstep(.150, .110, f) * smoothstep(-.004, .010, f) * corner
+    lay(k, web * (1 - .15 * smoothstep(.35, 1.0, fold))[:, None] * (1 - .45 * smoothstep(.090, .040, x)[:, None]))
+    lay(smoothstep(-24, -19, a) * smoothstep(26, 16, a) * smoothstep(lip - .012, lip - .024, x) * smoothstep(.150, .120, f) * smoothstep(.0, .012, f), deep)          # the wall of the throat between both hollows
+    # the hollows: how far around them a place lies, 0 = the middle of the palate or of the floor, 1 = the height of the lips
+    for hollow, floor in ((head.roof, False), (head.floor, True)):
+        i = np.flatnonzero(near & (hollow.bounds()[0] - .02 < P).all(1) & (P < hollow.bounds()[1] + .02).all(1))
+        q, _, _, R, arc, _ = hollow.local(P[i])
+        b = (P[i] - np.stack([np.interp(arc, hollow.arc, hollow.C[:, j]) for j in range(3)], 1)) @ (head.u if not floor else head.hd(np.sin(np.radians(head.open)), np.cos(np.radians(head.open))))
+        h = np.degrees(np.arctan2(np.abs(q) / R[:, 0], (-b if floor else b) / (R[:, 2] if floor else R[:, 1]))) / 90
+        n = np.stack([(hollow.dist(P[i] + e * .002) - hollow.dist(P[i] - e * .002)) / .004 for e in np.eye(3)], 1)
+        k = smoothstep(.0085, .0045, hollow.dist(P[i])) * smoothstep(.15, -.25, (N[i] * n).sum(1)) * smoothstep(1.55, 1.40, h)
+        t = back[i]
+        ground = (roof if not floor else S['floor'] * np.ones(3)) * (1 - t) + deep * t
+        if not floor:                                        # ridges across the palate, bent backwards at the sides
+            g = np.mod((arc - .020 * h) / .031, 1)
+            ground = ground * (1 - .13 * (smoothstep(.0, .12, g) * smoothstep(.46, .10, g) * smoothstep(.72, .55, h))[:, None])
+        tone = ground + (gum * (1 - .35 * t) - ground) * smoothstep(.62, .70, h)[:, None]
+        tone = tone * (1 - .34 * (smoothstep(.045, .012, np.abs(h - .655)) * (1 - t[:, 0]))[:, None])          # the crease where the gum begins
+        K = np.zeros(len(P)); K[i] = k
+        T = np.zeros((len(P), 3)); T[i] = tone
+        lay(K, T)
+    # the edge of the upper lip is a dark line; the lower lip lies in its shade where the closed mouth hides it
+    up_, low_ = -(N @ head.u), N @ head.hd(np.sin(np.radians(head.open)), np.cos(np.radians(head.open)))
+    tip = smoothstep(head.tip[0] + .010, head.tip[0] - .004, f)
+    line, low = head.rim_lines()
+    d = u - np.interp(f, line[:, 0], line[:, 1])
+    on = smoothstep(-8, -5, a) * smoothstep(line[0, 0] - .02, line[0, 0] + .01, f) * (np.abs(d) < .03)
+    out = np.maximum(smoothstep(.004, .010, head.roof.dist(P)), 0)
+    c.draw(near * on * out * smoothstep(.0075, .0035, d) * smoothstep(.10, .45, up_) * .85, head.lips)
+    f1, u1, x1 = head.hq(c.P1)
+    d = np.interp(f1, line[:, 0], line[:, 1]) - u1
+    on = smoothstep(-10, -14, a) * smoothstep(.0045, .0085, head.floor.dist(P)) * (head.jaw.dist(P) < .02) * smoothstep(line[-1, 0] - .012, line[-1, 0] - .040, f1)
+    c.draw(near * on * smoothstep(line[0, 0] - .05, line[0, 0] + .02, f1) * smoothstep(.0085, -.0005, d) * .62, head.lips)
     # nostril: the drop of the drawing, dark to its bottom
     k, X, Y = seen(c, head)
     k = np.maximum(k, smoothstep(.070, .050, np.linalg.norm(c.P1 - head.nose.c, axis=1)))
     hole = patch(head.look['lines']['nostril'], X, Y, 2.0) * k
     c.tone[:] = c.tone * (1 - .92 * hole[:, None]) + np.array([.20, .10, .13]) * .92 * hole[:, None]
-    # the wall of the hole for the eye, wherever the lids leave it open
-    c.draw(near * smoothstep(.0045, .0015, np.abs(head.socket.dist(P))) * (((P - head.eye) @ head.gaze) < head.r_eye * .80) * .9, (.28, .14, .16))
+    # the wall of the hole for the eye below the lids
+    c.draw(near * smoothstep(.0045, .0015, np.abs(head.socket.dist(P))) * smoothstep(.0, -.004, np.linalg.norm(P - head.eye, axis=1) - head.r_eye) * .9, (.28, .14, .16))
 
 
-def lid_look(k, v, ink=(.17, .08, .11), ring=(1.0, .93, .74), fold=(.34, .20, .24), skin=(.80, .74, .77), deep=(.42, .30, .38)):
-    """Mask and shades of a lid from its rim (v = 1/3) to the back: a dark line; on the lower lid a golden ring between two dark lines, on the upper one the shade of the brow."""
-    v = np.asarray(v, float)[:, None]
-    ink, ring, fold, skin, deep = (np.array(x) for x in (ink, ring, fold, skin, deep))
+def paint(c, k, colour, base):
+    """Lay a colour of its own over the skin where k is 1. The skin always takes a colour of the palette; the pale one of the jaw, base, changes it least."""
+    k = k[:, None]
+    c.mask[:] = c.mask * (1 - k) + k * [0, 1.0, 0, 0]
+    c.tone[:] = c.tone * (1 - k) + np.minimum(colour / np.asarray(base, float), 1) * k
+
+
+def lid_look(k, v, u, main=RED, ink=(.17, .08, .11), ring=(1.0, .97, .90), deep=.36):
+    """Mask and shades of the upper (k = 0) or the lower lid on its patch, v from its rim (.3) to the back, u from the front to the rear corner of the eye: a
+    dark line along the rim, on the lower lid a pale one behind it that begins below the pupil, then the skin of the face; the upper lid lies in the shade of the brow."""
+    u, v = np.meshgrid(u, v)
+    d, ink, ring = (v - .3) * 44, np.array(ink), np.array(ring)                  # millimetres from the rim
+    lay = lambda A, B, w: A + (B - A) * w[..., None]
     if k == 0:
-        t, gold = ink + (deep - ink) * smoothstep(.40, .46, v), 0 * v
-        t = t + (skin * .86 - t) * smoothstep(.55, .95, v)
+        g, pale = deep + (.80 - deep) * smoothstep(9, 26, d), 0 * d
+        t = lay(ramp(g, main), ink, smoothstep(7.0, 4.6, d))
     else:
-        gold = smoothstep(.365, .385, v) * smoothstep(.485, .465, v)
-        t = ink + (ring - ink) * smoothstep(.365, .385, v)
-        t = t + (fold - t) * smoothstep(.465, .485, v)
-        t = t + (skin - t) * smoothstep(.505, .535, v)
-        t = t * (1 - .12 * smoothstep(.55, .75, v) * smoothstep(.95, .80, v))
-    return np.hstack([.62 * gold, 0 * v, 0 * v, 0 * v]), t
+        wide = 3.4 * smoothstep(.30, .55, u) * smoothstep(.93, .86, u)          # breadth of the pale line
+        g = .86 - .26 * smoothstep(9.5, 5.0, d) - .13 * smoothstep(5.0, 2.0, np.abs(d - 15)) * smoothstep(.15, .4, u) * smoothstep(.95, .75, u)
+        t = lay(ramp(g, main), ink, smoothstep(3.6 + wide, 2.7 + wide, d))
+        pale = smoothstep(1.4, 2.0, d) * smoothstep(2.2 + wide, 1.6 + wide, d) * smoothstep(.4, 1.2, wide)
+        t = lay(t, ring, pale)
+    return np.stack([pale, 0 * pale, 0 * pale, 0 * pale], -1), t
+
+
+def paint_tongue(res=256, base=(.86, .52, .52), light=(.95, .66, .64), dark=(.58, .29, .32)):
+    """The tongue from above: x across, y from its root to its tip. Two soft halves with a light on each and a dark furrow between them."""
+    v, u = (np.indices((res, res)) + .5) / res
+    x = np.abs(u - .5) * 2 / np.interp(v, [0, .6, .85, 1.0], [.86, .80, .55, .30])          # across the tongue, whose width falls towards the tip
+    L = lambda A, B, k: A + (np.asarray(B, float) - A) * k[..., None]
+    T = np.tile(np.asarray(base, float), (res, res, 1))
+    T = L(T, light, .85 * smoothstep(.16, .34, x) * smoothstep(.78, .50, x) * smoothstep(.10, .35, v))
+    T = L(T, dark, .80 * smoothstep(.13, .02, x) * smoothstep(1.0, .80, v))
+    T = L(T, dark, .55 * smoothstep(.80, 1.05, x))
+    T = T * (1 - .42 * smoothstep(.34, .02, v))[..., None]
+    return np.round(np.clip(np.dstack([T, np.ones((res, res))]), 0, 1) * 255).astype(np.uint8)
 
 
 def paint_ear(res=256, spine=(.30, .667, .955), main=RED, pale=CREAM):

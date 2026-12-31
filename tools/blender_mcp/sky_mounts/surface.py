@@ -223,11 +223,12 @@ class _Topo:
         return np.array(self.V)[used], m[F], np.array(self.plane)[used]
 
 
-def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, pins=(), lines=()):
+def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, pins=(), lines=(), held=()):
     """Half mesh (x >= 0) of a Shape with triangles sized by the curvature of the form.
 
     pins: ends of thin parts (tail, toes) that must not melt away.
     lines: drawn lines on which the form gets a crisp edge, such as the brow over an eye.
+    held: places on the edge of a thin wall, such as a lip, where a corner of the mesh lies from the beginning.
     """
     ax, D = shape.grid(h0) if grid is None else grid
     V, F = surface_nets(ax, D)
@@ -242,6 +243,10 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
     V[plane, 0] = 0
     V = shape.project(V, 3, plane)
     pins = {tuple(V[np.argmin(((V - np.asarray(q)) ** 2).sum(1) + (0 if abs(q[0]) > 1e-9 else np.where(plane, 0, 1)))].tolist()) for q in pins}
+    for q in held:
+        i = np.argmin(((V - np.asarray(q)) ** 2).sum(1) + np.where(plane, 1, 0) * (abs(q[0]) > 1e-9) + np.where(plane, 0, 1) * (abs(q[0]) < 1e-9))
+        V[i] = q
+        pins.add(tuple(V[i].tolist()))
     N = shape.normal(V)
     hs = size_field(V, F, N, chord, lo, hi, extra)
     near = Nearest(V)
@@ -303,19 +308,18 @@ def follow(V, F, plane, line, reach=.030):
     for (a, b), c in zip(E.tolist(), cost):
         ways.setdefault(a, []).append((b, c)), ways.setdefault(b, []).append((a, c))
     near = np.array(sorted(ways))
-    first, last = (int(near[np.argmin(((V[near] - q) ** 2).sum(1))]) for q in (P[0], P[-1]))
+    first = int(near[np.argmin(((V[near] - P[0]) ** 2).sum(1))])
     best, came, heap = {first: 0.0}, {}, [(0.0, first)]
     while heap:
         c, a = heapq.heappop(heap)
-        if a == last:
-            break
         if c > best[a]:
             continue
         for b, w in ways[a]:
             if c + w < best.get(b, 1e9):
                 best[b], came[b] = c + w, a
                 heapq.heappush(heap, (c + w, b))
-    chain = [last]
+    ends = np.array(sorted(best))                                   # what can be reached from the beginning
+    chain = [int(ends[np.argmin(((V[ends] - P[-1]) ** 2).sum(1))])]
     while chain[-1] != first:
         chain.append(came[chain[-1]])
     chain = np.array(chain[::-1])

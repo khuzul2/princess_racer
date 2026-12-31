@@ -12,9 +12,9 @@ It writes `assets/mounts/sky/mount_<species>.glb`, the maps `assets/mounts/masks
 
 1. **Body.** `shapes.py` blends ellipsoids and lofts into one smooth body, `surface.py` lays even triangles over it, finer where the form is tight. `skin.py` gives it weights and a texture layout. One half is made and mirrored.
 2. **Hard parts.** `parts.py` (tubes, eyes, lids), `drakehead.py` and `eaglehead.py` (heads after the approved drawings), `drake.py` (toes, spikes, back plates).
-3. **Wings.** `feathers.py` (single flight feathers that fan and fold) and `batwing.py` (arm, four fingers, thin skin). The round root of a wing is laid on the shoulder and moves with the skin under it (`feathers.lay_sleeve`).
+3. **Wings.** `feathers.py` (single flight feathers that fan and fold) and `batwing.py` (arm, four fingers, thin skin). The root of a wing lies on the shoulder as a wide sleeve that takes over the skin's normals, weights and painting (`shoulder.py`), so no joint shows.
 4. **Saddle and bridle.** `saddlery.py` uses the saddler of the ground mounts (`ground_tack.py`). `fit.settle` lifts straps and cloth off the skin over all movements.
-5. **Hair, ruffs, crests.** `plumes.py`, for the winged horses the hair of `ground_hair.py`.
+5. **Hair, ruffs, crests.** `plumes.py`, `collar.py` (rings of broad feathers around a neck, thin feathered pieces cut out as they are drawn), for the winged horses the hair of `ground_hair.py`.
 6. **Painting.** `paint.Canvas` knows for every texel its place on the model. `strokes.py` lays feathers, fur and scales one over the other, `drakeskin.py`, `scales.py` and `livery.py` draw the rest. Everything is drawn in greys that multiply the colours of the `.tres`.
 7. **Movement.** `motion.py` and `flight.py` make the four clips from the numbers in `MOVE` of each species.
 8. **File.** `glb.py` writes the model with the node and material names the game expects.

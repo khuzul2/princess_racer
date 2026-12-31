@@ -31,7 +31,7 @@ default_config = {
 "body_primary": Color(0.60, 0.71, 0.84, 1),
 "body_secondary": Color(0.91, 0.90, 0.87, 1),
 "body_trim": Color(0.46, 0.57, 0.72, 1),
-"eye_bottom": Color(1.0, 0.80, 0.22, 1),
+"eye_bottom": Color(1, 0.78, 0.08, 1),
 "eye_top": Color(0.62, 0.34, 0.03, 1),
 "fur_collar_color": Color(0.93, 0.89, 0.80, 1),
 "iris_style": 2,

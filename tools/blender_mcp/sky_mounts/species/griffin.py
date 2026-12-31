@@ -5,8 +5,9 @@ from ..parts import tube, claw
 from ..rig import Rig
 from ..skin import HalfTube, Tube, Dome, Hollow
 from ..uvpaint import shingles, smoothstep, hash01
-from .. import feathers
+from .. import feathers, collar
 from .. import eaglehead as eh
+from ..drake import limb
 from . import pegasus
 from ..tack import loop, GOLD
 
@@ -25,7 +26,7 @@ def toe_dir(a):
 
 
 # ---------------------------------------------------------------- body
-TRUNK = Loft([[0, -.35, .775, .085, .105, .10], [0, -.24, .79, .168, .200, .150], [0, -.08, .80, .205, .203, .155],
+TRUNK = Loft([[0, -.35, .775, .085, .085, .10], [0, -.24, .79, .162, .170, .150], [0, -.08, .80, .204, .200, .155],
               [0, .12, .81, .222, .195, .182], [0, .34, .825, .252, .21, .250], [0, .57, .86, .276, .240, .325],
               [0, .77, .94, .272, .205, .375], [0, .90, 1.065, .228, .170, .330], [0, .985, 1.19, .178, .145, .245],
               [0, 1.045, 1.31, .146, .130, .180], [0, 1.095, 1.42, .120, .11, .130]], cap=(.05, .05))
@@ -45,23 +46,25 @@ def _toe(a, l):
 
 TOE = [_toe(a, l) for a, l in TOES]
 # hind legs of a lion
-HLEG = Loft([[.13, -.19, .84, .085, .16, .15], [.165, -.165, .70, .112, .19, .180], [.190, -.095, .55, .100, .150, .130], [.195, -.085, .455, .080, .098, .092],
-             [.195, -.180, .365, .060, .070, .068], [.195, -.300, .285, .050, .058, .056], [.195, -.315, .19, .046, .052, .050], [.195, -.285, .10, .053, .055, .055]], cap=(.08, .04))
+HROWS = [[.110, -.185, .865, .062, .13, .12], [.158, -.165, .715, .112, .184, .176], [.188, -.112, .565, .102, .150, .150], [.195, -.100, .462, .081, .098, .114],
+         [.195, -.182, .372, .062, .074, .078], [.195, -.296, .286, .050, .058, .059], [.195, -.314, .19, .046, .052, .050], [.195, -.285, .10, .053, .055, .055]]
+HLEG = Loft(HROWS, cap=(.05, .04))
+THIGH, SHIN = limb(HROWS, 3, (.05, .04))
 PAWS = Ellipsoid([.195, -.205, .058], [.072, .115, .056])
 PTOE = [Ellipsoid([.195 + dx, y, .036], [.0225, .040, .035]) for dx, y in PAW]
-TAIL = Loft([[0, -.28, .900, .055], [0, -.395, .830, .042], [0, -.475, .665, .033], [0, -.533, .475, .029], [0, -.62, .325, .026], [0, -.75, .255, .024],
+TAIL = Loft([[0, -.27, .878, .057], [0, -.390, .812, .043], [0, -.475, .665, .033], [0, -.533, .475, .029], [0, -.62, .325, .026], [0, -.75, .255, .024],
              [0, -.88, .25, .022]], cap=(.04, .015))
 
 
 def body():
     s = Shape(0.05)
     s.add(TRUNK)
-    s.add(BREAST, .12).add(BOSS, .08).add(STUMP, .08)
+    s.add(BREAST, .12).add(BOSS, .08)
     eh.add_to(s)
     s.add(FLEG, .07).add(SHANK, .010)
     for t in TOE:
         s.add(t, .014)
-    s.add(HLEG, .06).add(PAWS, .03)
+    s.add(THIGH, .09).add(SHIN, .05).add(PAWS, .03)
     for t in PTOE:
         s.add(t, .010)
     s.add(TAIL, .05)
@@ -105,7 +108,7 @@ def skeleton():
     r.pair('RearFoot', 'RearPastern', [.195, -.235, .045])
     for n, dx in (('Inner', -.034), ('Mid', 0), ('Outer', .034)):
         r.pair('RearToe' + n, 'RearFoot', [.195 + dx, -.150, .040])
-    T = [[0, -.325, .875], [0, -.425, .785], [0, -.482, .640], [0, -.530, .480], [0, -.60, .345], [0, -.70, .272], [0, -.80, .250]]
+    T = [[0, -.325, .852], [0, -.422, .765], [0, -.482, .640], [0, -.530, .480], [0, -.60, .345], [0, -.70, .272], [0, -.80, .250]]
     r.chain(['Tail_%02d' % (i + 1) for i in range(7)], 'Pelvis', T, [0, -.90, .25])
     r.chain(['TailDyn_01', 'TailDyn_02', 'TailDyn_03'], 'Tail_07', [[0, -.875, .251], [0, -.975, .258], [0, -1.075, .297]], [0, -1.165, .372])
     r.chain(['ManeDyn_01', 'ManeDyn_02'], 'Neck_01', [[0, .895, 1.300], [0, .825, 1.215]], [0, .745, 1.145])
@@ -119,16 +122,13 @@ def skeleton():
 ROOT = np.array([.262, .672, 1.085])
 WING = pegasus.WING.larger(1.03, ROOT, 46, primary=.98)        # the wing of the winged horses, on the shoulder of the griffin
 
-# the shoulder runs on into the wing: the plumage of the body covers the root of the arm and bends with it
-STUMP = Loft([[*WING.at(-.17, -.010, -.030), .165, .100, .120], [*WING.at(-.09, -.006, -.014), .128, .084, .096], [*WING.at(-.02, .000, -.002), .096, .064, .068],
-              [*WING.at(.026, .002, .001), .074, .049, .049], [*WING.at(.055, .004, .002), .056, .036, .034]], side=(0, -1, 0), cap=(.04, .014))
-
 BROWN, CREAM, DARK = np.eye(3)
 _mix = feathers.mix
 _row = lambda *a, **k: feathers.row(*a, **dict(dict(warm=.03, vary=.05, blend=(.10, .75)), **k))
 # above warm brown up to the front edge, darker towards the tips; below a brown front edge, cream coverts and cream feathers with dark ends (sheet 02)
 WING_LOOK = {
-    'root': (BROWN, .16, .34),                          # near the shoulder both sides are brown like the body
+    'root': (BROWN, .20, .38),                          # near the shoulder both sides are brown like the body, whose painting runs on over the sleeve
+    'coat': dict(mix=(.72, .28, 0), tint=(1.0, .957, .895), ends=(.02, .15)), 'sparse': (-.045, .10), 'young': (.60, .02, .34),
     'top': dict(ground=BROWN, ground_tone=.78,
                 great=dict(base=_mix(.70, 0, .30), tip=_mix(.90, .06, .04), style=dict(tone=.86, dark=.40)),
                 rows=[_row(.735, .070, .270, _mix(.74, 0, .26), _mix(.90, .08, .02), .10, 0, tone=.87, dark=.42),
@@ -163,7 +163,6 @@ def paint_wings():
 def zones():
     f = lambda i: ['Talon%d_R' % i]
     return [
-        Tube('stump', [STUMP], ['Chest'], soft=.035, width=.42, seam=180, bias=-.004),
         HalfTube('trunk', [TRUNK, BREAST, BOSS], ['Pelvis', 'Spine_01', 'Spine_02', 'Spine_03', 'Chest', 'Neck_01', 'Neck_02', 'Neck_03'], soft=.030, joint=.5, width=.78),
         Dome('head', [eh.SKULL, eh.FACE, eh.FOREHEAD, eh.CHEEK, eh.JOWL, eh.THROAT, eh.BROW], ['Head'], soft=.035, bias=.002, centre=[0, 1.165, 1.390], axis=[0, 1, .06], radius=.17, size=1.55),
         Tube('fleg', [FLEG], ['Scapula_R', 'FrontThigh_R', 'FrontShin_R'], soft=.045, joint=.5, width=.62, seam=-90),
@@ -177,10 +176,8 @@ def zones():
 
 
 def special(V, W, g, rig):
-    """The skin under the lower beak follows the jaw, the root of the wing follows the arm."""
-    k = (smoothstep(-.05, .10, (V - WING.o) @ WING.ex) * g[:, 0])[:, None]
-    W = W * (1 - k)
-    W[:, rig.jidx['WingShoulder_R']] += k[:, 0]
+    """The skin under the lower beak follows the jaw."""
+    W = W.copy()
     # below the girth the belly keeps still while the hind legs swing
     r, k = [rig.jidx['RearThigh_R'], rig.jidx['Spine_01']], smoothstep(.0, .13, V[:, 1])
     W[:, r[1]] += W[:, r[0]] * k
@@ -208,8 +205,6 @@ def claws():
     for i, (a, l) in enumerate(TOES):
         d = toe_dir(a)
         out.append(claw('accents', FOOT + d * (l - .012) + [0, 0, -.017], unit(d + [0, 0, .22]), .086, .0160, .60, segs=5, rings=3, uvbox=box, tag='talon%d' % (i + 1)))
-    for i, (dx, y) in enumerate(PAW):
-        out.append(claw('accents', [.195 + dx, y + .026, .036], [0, 1, .05], .034, .0085, .6, segs=4, rings=2, uvbox=box, tag='hindclaw%d' % (i + 1)))
     return out
 
 
@@ -222,8 +217,6 @@ def bone_of(p):
     t = p.tag
     if t.startswith('talon'):
         return 'Talon%s_R' % t[-1]
-    if t.startswith('hindclaw'):
-        return 'RearToe%s_R' % {'1': 'Inner', '2': 'Mid', '3': 'Mid', '4': 'Outer'}[t[-1]]
     return eh.BONES[t]
 
 
@@ -258,12 +251,11 @@ def zone(P, shift=0.0):
 
 def flow(P):
     """Direction in which feathers and fur grow."""
-    d = [k.dist(P) for k in (TRUNK, FLEG, HLEG, TAIL, STUMP)]
+    d = [k.dist(P) for k in (TRUNK, FLEG, HLEG, TAIL)]
     T = []
-    for k, sg in ((TRUNK, -1), (FLEG, 1), (HLEG, 1), (TAIL, 1), (STUMP, 1)):
+    for k, sg in ((TRUNK, -1), (FLEG, 1), (HLEG, 1), (TAIL, 1)):
         T.append(sg * k.T[np.round(k.local(P)[5]).astype(int)])
     T[0] = T[0] + [0, 0, -.22]
-    T[4] = T[4] + [0, -.55, 0]                            # out along the wing and back
     w = np.exp(-np.maximum(np.array(d), -.02) / .022)
     f = sum(a[:, None] * b for a, b in zip(w, T))
     q = P - BEAK_END
@@ -287,7 +279,7 @@ def paint_body(c, shape, half):
     def spacing(Q):
         s = np.clip(.0185 + .080 * np.maximum(np.linalg.norm(Q - H, axis=1) - .13, 0), 0, .043)
         s = np.where((Q[:, 1] > .5) & (Q[:, 2] < .85), np.minimum(s, .024 + .045 * np.maximum(Q[:, 2] - .36, 0)), s)
-        s = np.minimum(s, .024 + .22 * np.maximum(STUMP.dist(Q), 0))
+        s = np.minimum(s, .026 + .24 * np.maximum(np.linalg.norm(Q - WING.o, axis=1) - .10, 0))           # smaller towards the root of the wing
         fur = smoothstep(.42, .10, Q[:, 1] + .12 * (Q[:, 2] - .85))
         return s * (1 - fur) + .040 * fur
     R, N = scatter(half.V, half.F, spacing, seed=4)
@@ -378,12 +370,11 @@ def paint_body(c, shape, half):
     # --- under the ruff: the same plumage in the shade of its feathers
     ta, tb, _, tR, arc, _ = TRUNK.local(P)
     t = np.degrees(np.arctan2(np.abs(ta) / tR[:, 0], tb / np.where(tb >= 0, tR[:, 1], tR[:, 2])))
-    along = lambda ab: ab[0] + (ab[1] - ab[0]) * (1 - np.cos(np.radians(t))) / 2
-    lo, hi = along(RUFF[-1][1]) + RUFF_BACK[-1] * np.exp(-((t - 66) / 24) ** 2), along(RUFF[0][0]) - .030
+    lo, hi = ring_at(-1)[1](t), ring_at(0)[0](t) - .030
     k = (smoothstep(lo + .006, lo + .030, arc) * smoothstep(hi + .012, hi - .004, arc) * (TRUNK.dist(P) < .06) * (y > .70))[:, None]
     c.tone[:] = c.tone * (1 - .30 * k)
     # white as the ruff itself above the notches of its last ring, where a gap between two feathers may show the neck
-    notch = along(RUFF[-1][0]) + NOTCH * (along(RUFF[-1][1]) - along(RUFF[-1][0]))
+    notch = ring_at(-1)[0](t) + .55 * (lo - ring_at(-1)[0](t))
     w = smoothstep(notch - .002, notch + .014, arc) * k[:, 0]
     c.mask[:, 0] = np.maximum(c.mask[:, 0], w)
     c.mask[:, 3] *= 1 - w
@@ -463,27 +454,36 @@ def tack(fit):
     return t.parts({k: 'breast' for k in ('breast', 'medal', 'chest')} | {k: 'bridle' for k in ('crown', 'bit', 'brow', 'jewel')})
 
 
-# ---------------------------------------------------------------- ruff, ear feathers and tail tuft
-RUFF_N, RUFF_VARY, NOTCH = 8, 2.0, .47
-#        root and end along the neck (nape, throat), height of the points above the skin (nape, throat); each ring begins well above the notches of the one before
-RUFF = (((1.700, 1.625), (1.545, 1.505), (.018, .022)), ((1.640, 1.580), (1.455, 1.425), (.022, .036)), ((1.560, 1.515), (1.360, 1.350), (.022, .042)),
-        ((1.465, 1.445), (1.255, 1.262), (.016, .040)))
-RUFF_BACK = (0, 0, .012, .040)
-STRIP = [(0, .170 * i, 1, .170 * (i + 1)) for i in range(len(RUFF))]
-EAR_OUT = ((0, .78), (.34, .97), (.66, .73), (1, .02))                 # outlines of these pieces in the texture
+# ---------------------------------------------------------------- neck, golden collar, cheeks, ears and tail tuft
+#        root and points along the neck (nape, throat), height of the points above the skin (nape, side, throat), its feathers, and how they are drawn. Each ring begins
+#        well above the notches of the one before; the white feathers of the neck are those of option GB1, the golden collar below them is that of sheet 08
+RINGS = (dict(root=(1.705, 1.625), end=(1.505, 1.455), lift=(.026, .044, .032), row=collar.Row(8, .42, 3, 1.3, (.50, .66)), look=collar.WHITE),
+         dict(root=(1.605, 1.555), end=(1.405, 1.385), lift=(.024, .034, .034), row=collar.Row(10, .55, 1, .8), look=dict(collar.GOLD, tone=(.62, .26), tip=.16)),
+         dict(root=(1.500, 1.475), end=(1.300, 1.312), lift=(.022, .032, .038), row=collar.Row(10, .55, 2, .8), look=dict(collar.GOLD, tone=(.42, .08), tip=.22)),
+         dict(root=(1.390, 1.402), end=(1.195, 1.245), lift=(.018, .030, .038), row=collar.Row(10, .55, 4, .8), look=dict(collar.GOLD, tone=(.26, .0), tip=.30)))
+RING_BACK = (0, 0, .012, .036)
+STRIP = [(0, .170 * i, 1, .170 * (i + 1)) for i in range(len(RINGS))]
+EAR_STRIP, CHEEK_STRIP = (.0, .690, .275, 1.0), (.285, .690, .600, 1.0)
 TUFT_OUT = ((0, .53), (.22, .97), (.49, .90), (.76, .50), (1, .02))
-STAMP = [(.13 * i, .690, .13 * (i + 1), 1.0) for i in range(4)]      # two ear feathers, two locks of the tail
+STAMP = [(.61 + .13 * i, .690, .61 + .13 * (i + 1), 1.0) for i in range(2)]      # two locks of the tail
 TUFT = [[0, -.845, .252], [0, -.90, .250], [0, -.965, .256], [0, -1.035, .276], [0, -1.10, .312], [0, -1.155, .360], [0, -1.195, .420]]
+
+
+def ring_at(i):
+    """Where a ring begins and ends along the neck at every angle: shorter where the shoulder of the wing stands out."""
+    ease = lambda ab: lambda t: ab[0] + (ab[1] - ab[0]) * (1 - np.cos(np.radians(t))) / 2
+    back = lambda t: RING_BACK[i] * np.exp(-((t - 66) / 24) ** 2)
+    root, end = ease(RINGS[i]['root']), ease(RINGS[i]['end'])
+    return lambda t: root(t) + .4 * back(t), lambda t: end(t) + back(t)
 
 
 def mane(fit, rig):
     from .. import plumes
     skin, out, J = fit.skin, [], rig.jidx
-    ease = lambda ab: lambda t: ab[0] + (ab[1] - ab[0]) * (1 - np.cos(np.radians(t))) / 2
-    for i, (root, edge, up) in enumerate(RUFF):
-        shift = lambda e, b: lambda t: e(t) + b * np.exp(-((t - 66) / 24) ** 2)      # shorter where the shoulder of the wing stands out
-        end, start = shift(ease(edge), RUFF_BACK[i]), shift(ease(root), .4 * RUFF_BACK[i])
-        p, t, k, foot = plumes.skirt(skin, TRUNK, start, end, RUFF_N, ease(up), plumes.inner(STRIP[i]), notch=NOTCH, seed=i, vary=RUFF_VARY, soft=.94)
+    for i, r in enumerate(RINGS):
+        a, b, c = r['lift']
+        lift = lambda t: a + (b - a) * smoothstep(0, 80, t) + (c - b) * smoothstep(100, 180, t)
+        p, t, k, foot = collar.ring(skin, TRUNK, r['row'], *ring_at(i), lift, plumes.inner(STRIP[i]))
         p.W = skin.weights(foot)
         nape, throat = smoothstep(62, 28, t), smoothstep(112, 142, t)
         q = .40 * k ** 1.6
@@ -495,8 +495,8 @@ def mane(fit, rig):
         m = p.mirrored(rig.twin)
         m.uv = p.uv.copy()
         out += [p, m]
-    for p in eh.ears([plumes.inner(STAMP[j]) for j in range(2)]):
-        p.W = rig.one('Ear_R', len(p.V))
+    for p, bone in ((eh.ears(plumes.inner(EAR_STRIP)), 'Ear_R'), (eh.cheeks(plumes.inner(CHEEK_STRIP)), 'Head')):
+        p.W = rig.one(bone, len(p.V))
         out += fit.pair(p)
     # tail tuft: a full core that runs to a point, and flat locks that lie on it and end one after the other
     line = spline_(TUFT)
@@ -506,7 +506,7 @@ def mane(fit, rig):
     U *= np.sign((U * [0, 0, 1.0]).sum(1).sum())
     at = lambda s, A: np.stack([np.interp(np.asarray(s) * L, np.arange(L + 1), A[:, k]) for k in range(3)], 1)
     fat = lambda s: np.interp(s, [0, .10, .24, .42, .62, .82, 1.0], [.021, .034, .050, .055, .042, .021, 0])
-    b0, b1 = plumes.inner(STAMP[2]), plumes.inner(STAMP[3])
+    b0, b1 = plumes.inner(STAMP[0]), plumes.inner(STAMP[1])
     k = np.array([0, .13, .34, .58, .80, 1.0])
     core = tube('mane', np.column_stack([at(k, line), fat(k)]), 6, uvbox=(.5, .0, .5, .0), crease=80, tag='tuft')
     s = np.array([k[np.argmin(np.linalg.norm(at(k, line) - q, axis=1))] for q in core.V])
@@ -536,17 +536,11 @@ def spline_(P, n=8):
 
 
 def paint_mane():
-    """Strand picture: white tufts in soft warm shade, ear feathers that turn from white to pale gold, brown locks for the tail."""
+    """Strand picture: white feathers on the neck, golden ones on the collar, ears that turn from white to pale gold, brown locks for the tail."""
     from .. import plumes
-    #        where a tuft lies between pale gold (0) and white (1), at its root and its point: at the nape and at the throat; creamier further down
-    tones = (((1.0, 1.0), (1.0, 1.0)), ((.80, .98), (.92, 1.0)), ((.70, .92), (.88, 1.0)), ((.58, .84), (.84, 1.0)))
-
-    def tone(i):
-        a, b = tones[i]
-        return lambda x: [p + (q - p) * smoothstep(.22, .80, x) for p, q in zip(a, b)]
-    return plumes.picture([(STRIP[i], lambda r, i=i: plumes.draw_skirt(r, RUFF_N, tone(i), notch=NOTCH, seed=i, vary=RUFF_VARY, deep=(.13, .34, .36, .38)[i])) for i in range(len(RUFF))]
-                          + [(STAMP[i], lambda r, i=i: plumes.draw_feather(r, 7 + i, outline=EAR_OUT)) for i in range(2)]
-                          + [(STAMP[2 + i], lambda r, i=i: plumes.draw_lock(r, i, outline=TUFT_OUT)) for i in range(2)])
+    size = lambda r: (.60, .5 * (r['root'][0] - r['end'][0] + r['root'][1] - r['end'][1]))
+    return plumes.picture([(STRIP[i], lambda k, i=i, r=r: collar.draw(k, r['row'], r['look'], size(r), i)) for i, r in enumerate(RINGS)] + [(EAR_STRIP, eh.draw_ears), (CHEEK_STRIP, eh.draw_cheeks)]
+                          + [(STAMP[i], lambda r, i=i: plumes.draw_lock(r, i, outline=TUFT_OUT)) for i in range(2)])
 
 
 # ---------------------------------------------------------------- movement

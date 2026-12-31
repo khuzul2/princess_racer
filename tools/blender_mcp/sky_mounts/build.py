@@ -4,7 +4,7 @@ import hashlib
 import os
 import pickle
 import numpy as np
-from . import surface, skin, glb, paint, tack, feathers, parts as pt
+from . import surface, skin, glb, paint, tack, shoulder, parts as pt
 from .shapes import unit
 
 
@@ -36,7 +36,7 @@ def body_mesh(sp, cache=None, log=None):
         h.update(f.read())
 
     def make():
-        half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log, pins=m.get('pins', ()), lines=m.get('lines', ()))
+        half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log, pins=m.get('pins', ()), lines=m.get('lines', ()), held=m.get('held', ()))
         return half
     return s, cached(cache, sp.ID + '_' + h.hexdigest()[:12], make)
 
@@ -78,6 +78,28 @@ def ear_patch(sp, box, body_mask, ilm, tone, res):
         I[y0:y1, r - x1:r - x0] = A[:, ::-1, :I.shape[2]]
 
 
+def lid_patches(sp, ex, body_mask, ilm, tone, res):
+    """The lids have patches of their own in the body's texture: drawn by the species (lid_look), or in one colour with a dark rim."""
+    for k, (pos, size) in enumerate(ex[:2]):
+        for I, r in ((body_mask, res // 2), (ilm, res // 2), (tone, res)):
+            x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
+            if hasattr(sp, 'lid_look') and I is not ilm:
+                v, u = [np.clip((np.arange(a, b) + .5 - o * r) / (l * r), 0, 1) for a, b, o, l in ((y0, y1, pos[1], size[1]), (x0, x1, pos[0], size[0]))]
+                m, t = sp.lid_look(k, v, u)
+                A = np.round(np.clip(m if I is body_mask else np.dstack([t, np.ones(t.shape[:2])]), 0, 1) * 255).astype(np.uint8)
+                I[y0:y1, x0:x1], I[y0:y1, r - x1:r - x0] = A, A[:, ::-1]
+                continue
+            for xs in (slice(r - x1, r - x0), slice(x0, x1)):
+                rim = slice(y0, y0 + int(round((y1 - y0) * getattr(sp, 'LID_RIM', (.38, .38))[k])))
+                if I is body_mask:
+                    I[y0:y1, xs] = getattr(sp, 'LIDS', ((0, 0, 0, 0), (0, 0, 0, 0)))[k]
+                elif I is ilm:
+                    I[y0:y1, xs] = (232, 128, 56, 0)
+                else:
+                    I[y0:y1, xs] = (*getattr(sp, 'LID_TONE', ((225, 220, 215),) * 2)[k], 255)
+                    I[rim, xs] = (100, 74, 66, 255)
+
+
 def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     """All parts with weights and texture coordinates, and the painted maps (unless maps is False)."""
     Z = sp.zones()
@@ -103,8 +125,8 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
         middle = np.abs(p.V[:, 0].min() + p.V[:, 0].max()) < 1e-4
         ps += [p] if middle else [p, p.mirrored(rig.twin)]
     fit = tack.Fitter(shape, rig, [half, left], sp.ANCHOR)
-    if getattr(sp.WING, 'cuff', None):                   # the round root of a feathered wing lies on the shoulder
-        sp.WING.seat = lambda rig, wing, P, F, W: feathers.lay_sleeve(wing, half.V, half.F, half.W, P, F, W, **getattr(wing, 'lay', {}))
+    if sp.WING.cuff:                                     # the wing grows out of the skin of the shoulder
+        sp.WING.coat = shoulder.Coat(half.V, half.F, half.W)
     for p in sp.WING.build(rig):
         q = p.mirrored(rig.twin)
         q.uv = p.uv.copy()                   # both wings share one painting
@@ -122,33 +144,16 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     skin_ = copy.copy(half)
     skin_.V, skin_.N, skin_.worn = *drawn, half.V
     sp.paint_body(c, shape, skin_)
-    if hasattr(sp.WING, 'skin'):                             # the arm of a bat wing carries the skin of the shoulder on
-        sp.WING.skin = c.P1, c.tone
+    sp.WING.skin = c.P1, c.tone                              # the arm of the wing carries the painting of the shoulder on
     body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
-    # the lids have patches of their own; their rim is dark
-    for k, (pos, size) in enumerate(ex[:2]):
-        for I, r in ((body_mask, res // 2), (ilm, res // 2), (tone, res)):
-            x0, x1, y0, y1 = int(pos[0] * r) - 2, int((pos[0] + size[0]) * r) + 3, int(pos[1] * r) - 2, int((pos[1] + size[1]) * r) + 3
-            if hasattr(sp, 'lid_look') and I is not ilm:             # drawn row by row from the rim to the back
-                m, t = sp.lid_look(k, np.clip((np.arange(y0, y1) + .5 - pos[1] * r) / (size[1] * r), 0, 1))
-                row = np.round(np.clip(m if I is body_mask else np.column_stack([t, np.ones(len(t))]), 0, 1) * 255).astype(np.uint8)
-                for xs in (slice(r - x1, r - x0), slice(x0, x1)):
-                    I[y0:y1, xs] = row[:, None]
-                continue
-            for xs in (slice(r - x1, r - x0), slice(x0, x1)):
-                rim = slice(y0, y0 + int(round((y1 - y0) * getattr(sp, 'LID_RIM', (.38, .38))[k])))
-                if I is body_mask:
-                    I[y0:y1, xs] = getattr(sp, 'LIDS', ((0, 0, 0, 0), (0, 0, 0, 0)))[k]
-                elif I is ilm:
-                    I[y0:y1, xs] = (232, 128, 56, 0)
-                else:
-                    I[y0:y1, xs] = (*getattr(sp, 'LID_TONE', ((225, 220, 215),) * 2)[k], 255)
-                    I[rim, xs] = (100, 74, 66, 255)
+    lid_patches(sp, ex, body_mask, ilm, tone, res)
     if len(ex) > 2:
         ear_patch(sp, ex[2], body_mask, ilm, tone, res)
     maps = {'body_mask': body_mask, 'ilm_rgba': ilm, 'body_detail': tone, 'mane_detail': sp.paint_mane()}
     maps['accent_mask'], maps['accent_detail'] = sp.paint_accents()
     maps['wing_mask'], maps['wing_detail'] = sp.paint_wings()
+    if hasattr(sp, 'paint_oral'):
+        maps['oral_detail'] = sp.paint_oral()
     if fit.saddler:
         maps['tack_detail'], maps['tack_mask'] = fit.saddler.paint()
     return groups, maps

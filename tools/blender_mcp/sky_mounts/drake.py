@@ -37,17 +37,18 @@ def spike(root, d, length, r, back=(0, 0, 1), curve=.25, flat=1.0, segs=4, rings
         t = np.clip(q @ d / length, 0, 1)
         h = (q @ n - curve * length * t ** 2) / np.maximum(r * (1 - t ** 1.6), 1e-4)
         p.uv = np.stack([.5 + .5 * np.clip(h, -1, 1), t], 1) * np.subtract(box[2:], box[:2]) + box[:2]
+        p.ol = np.clip(t / .3, 0, 1)                      # the ink line begins above the skin, or it would lie around the root as a ring
     return p
 
 
 def tile(at, h, ends=((-1, .72, -.02), (-.62, .80, .26), (0, 1.0, 1.0), (.62, .80, .26), (1, .72, -.02)), first=False, mat='mane', tag='crest'):
     """Broad plate over the back that lies over the next one like a tile: its front and its sides go into the skin, its rear edge is a wide point that stands off by h.
     at(x, q): place on the skin and the way out of it, x across from -1 to 1, q along the plate; ends: for every column its place across, where it ends and how far it is lifted there;
-    first: no plate lies before it, so its front edge goes into the skin."""
+    first: no plate lies before it, so none shades its front edge."""
     V, uv, ways = [], [], []
     for x, q, k in ends:
         p, n = at(x, 0.0)
-        V.append(p + n * (-.004 if first else 0 if abs(x) == 1 else (.20 + .12 * (x == 0)) * h)); uv.append((.5 + .5 * x, .20 * first)); ways.append(n)
+        V.append(p - n * (.004 if first else .004 if abs(x) == 1 else .010)); uv.append((.5 + .5 * x, .20 * first)); ways.append(n)          # deep enough to stay in the skin when the neck bends
     for x, q, k in ends:
         p, n = at(x, q)
         V.append(p + n * (h * k + (0 if abs(x) == 1 else .003))); uv.append((.5 + .5 * x, 1))
@@ -80,6 +81,11 @@ def toe(root, a, l, k=1.0):
     side = np.cross(d, UP) * a / 40 * .036                                    # outer toes start further apart
     at = lambda q, z: root + side * (1 - .3 * q) + d * l * q + [0, 0, z * k - root[2]]
     return Loft([[*at(q, z), w * k, h * k] for q, z, w, h in ((.18, .054, .034, .036), (.42, .062, .035, .036), (.66, .049, .031, .031), (.92, .032, .0275, .0275))], cap=(.02, .022)), at(.92, .032), d
+
+
+def limb(rows, bend, cap):
+    """A leg in two pieces that meet at the row `bend`. Joined softly they give a round hollow where one piece alone is folded sharply."""
+    return Loft(rows[:bend + 1], cap=(cap[0], .05)), Loft(rows[bend:], cap=(.05, cap[1]))
 
 
 def arc_at(line, y):

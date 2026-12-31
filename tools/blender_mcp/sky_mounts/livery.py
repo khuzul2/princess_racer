@@ -16,7 +16,6 @@ from .feathers import ROUND
 from .shapes import unit
 from .uvpaint import smoothstep, hash01
 
-STUMP = {'stump_up': 1.2, 'stump_low': 1.2}       # size of the new skin on the texture, compared with the trunk
 LINE, SOFT = np.array([.66, .63, .68]), np.array([.87, .86, .92])       # drawn line and soft shade on white
 HOLLOW = np.array([.75, .72, .80])                # brushed shade of the coat
 DOWN = np.array([.74, .72, .81])                  # drawn line of the small feathers on the shoulder
@@ -36,35 +35,28 @@ def caught(pictures):
 @contextlib.contextmanager
 def calmer(share=.45):
     """The drawn lines of the muscles, which look like cracks on a white coat, at this share of their strength; those of the head stay,
-    except the line from the eye to the nose, which looks like the track of a tear from the front."""
+    except the line from the eye to the nose, which looks like the track of a tear from the front. Nothing is drawn on the shoulder under the wing,
+    where only loose ends of the strokes would show."""
+    def under(view, line):
+        return view == 'side' and all(425 < x < 500 and y < 470 for x, y in line)
+
     def strength(view, line):
-        if view == 'front' and max(p[1] for p in line) < 330:
+        if under(view, line) or view == 'front' and max(p[1] for p in line) < 330:
             return 0.0
         return 1.0 if view == 'side' and min(p[0] for p in line) < 382 else share
 
-    kept, gc.INK = gc.INK, {view: tuple((q[0], q[1] * strength(view, q[2:]), *q[2:]) for q in lines) for view, lines in gc.INK.items()}
+    kept = gc.INK, gc.SHADE
+    gc.INK = {view: tuple((q[0], q[1] * strength(view, q[2:]), *q[2:]) for q in lines) for view, lines in kept[0].items()}
+    gc.SHADE = {view: tuple(q for q in areas if not under(view, q[2:])) for view, areas in kept[1].items()}
     try:
         yield
     finally:
-        gc.INK = kept
-
-
-def regions(paper, new):
-    """Texture regions of all faces. `new` belongs to the faces of the opened shoulder, which stand last."""
-    part = gc.regions(paper)
-    part[-len(new):] = new
-    return part
+        gc.INK, gc.SHADE = kept
 
 
 def layout(paper, part):
     """Places on the texture, (faces, 3, 2), v upwards."""
-    kept = dict(gc.DENSITY)
-    gc.DENSITY.update(STUMP)
-    try:
-        return gc.pack(gc.islands(paper, gc.unwrap(paper, part), part))
-    finally:
-        gc.DENSITY.clear()
-        gc.DENSITY.update(kept)
+    return gc.pack(gc.islands(paper, gc.unwrap(paper, part), part))
 
 
 def coat(h, res=2048, body=None):
@@ -84,10 +76,9 @@ def coat(h, res=2048, body=None):
     c = paint.Canvas(uv, np.arange(3 * len(F)).reshape(-1, 3), V[F].reshape(-1, 3), N[F].reshape(-1, 3), res)
     c.tone[:] = 1.0
     hollows(c, V, F, N)
-    if not h.wing.cuff:                                       # else the feathers of the wing itself reach over the shoulder
-        plumage(c, h.wing)
     if body:
         body(c, h)
+    h.wing.skin = c.P, c.tone                                 # the feathers of the wing begin on the coat
     return dict(body_mask=pictures[0], ilm_rgba=pictures[1], body_detail=c.images()[2])
 
 
@@ -110,51 +101,6 @@ def hollows(c, V, F, N, reach=.45, rays=72):
     brush = noise(c.P[:, 2] * 9 + c.P[:, 1] * 5, c.P[:, 1] * 34 - c.P[:, 2] * 7, 5) - .5
     k = 1.15 * smoothstep(.10, .62, shut + .10 * brush) + .42 * smoothstep(-.15, -.95, c.N[:, 2] + .25 * brush)
     c.draw(.85 * np.clip(k, 0, 1), HOLLOW)
-
-
-def plumage(c, wing, size=(.098, .044), seed=11):
-    """Small feathers over the shoulder and the root of the wing. Each is drawn onto the skin around its own place, the
-    front ones over those behind, and toward the coat they get fainter."""
-    q = c.P - wing.o
-    s, f, u = q @ wing.ex, q @ wing.ey, q @ wing.ez
-    far = np.hypot(f / np.where(f > 0, .200, .215), u / np.where(u > 0, .150, .175))      # 0 on the arm, 1 where the plumage ends
-    near = np.flatnonzero((far < 1.25) & (np.abs(s) < .20) & (c.P[:, 0] > .06))
-    P, N, far, front = c.P[near], c.N[near], far[near], f[near]
-    # places: evenly spread, larger feathers further out
-    order = np.argsort(hash01(near, seed, 1))
-    at = []
-    for i in order:
-        if far[i] < 1.02:
-            gap = .025 + .007 * far[i]
-            if all(np.dot(P[i] - P[j], P[i] - P[j]) > gap * gap for j in at):
-                at.append(i)
-    at.sort(key=lambda i: front[i])
-    T = c.tone[near]
-    for m, i in enumerate(at):
-        r = [hash01(m, seed, k) for k in range(2, 8)]
-        z = .80 + .35 * far[i]
-        l, w = size[0] * z * (.9 + .25 * r[0]), size[1] * z * (.92 + .2 * r[1])
-        way = -wing.ey + (.42 + .3 * (r[2] - .5)) * wing.ex + (r[3] - .5) * .35 * wing.ez
-        e = unit(way - N[i] * (way @ N[i]))
-        b = np.cross(N[i], e)
-        d = P - P[i]
-        on = np.flatnonzero((np.einsum('ij,ij->i', d, d) < (1.3 * l) ** 2) & (N @ N[i] > .1))
-        t, a = d[on] @ e / l + .45, d[on] @ b
-        o = np.asarray(ROUND, float)
-        hw = np.interp(t, o[:, 0], o[:, 1]) * w * .5
-        rim = (hw - np.abs(a)) / np.sqrt(1 + np.interp(t, .5 * (o[1:, 0] + o[:-1, 0]), np.diff(o[:, 1]) * w * .5 / (np.diff(o[:, 0]) * l)) ** 2)
-        inside = (t > 0) & (t < 1) & (rim > 0)
-        k = float(smoothstep(1.08, .45, far[i]))
-        drawn = r[4] > .20 + .85 * far[i] ** 2                     # the others are only a soft change of tone, as in down
-        k *= .95 if drawn else .50
-        out = np.where(t > 1, np.hypot(a, (t - 1) * l), -rim)
-        T[on] *= 1 - (k * (.42 if drawn else .18) * smoothstep(.013, 0, out) * smoothstep(.3, .65, t) * ~inside)[:, None] * (1 - SOFT)
-        tone = 1 - (1 - SOFT) * (.75 * smoothstep(.85, .25, t) + .12 * r[5])[:, None]
-        line = np.maximum(smoothstep(.0030, .0010, rim) * smoothstep(.38, .75, t), .30 * smoothstep(.0014, .0005, np.abs(a)) * smoothstep(.45, .6, t) * smoothstep(.95, .8, t))
-        tone = tone * (1 - drawn * line[:, None] * (1 - DOWN))
-        w_ = (k * inside * smoothstep(.02, .30, t))[:, None]
-        T[on] = T[on] * (1 - w_) + tone * w_
-    c.tone[near] = T
 
 
 # ---------------------------------------------------------------- hooves, fetlock wings, horn

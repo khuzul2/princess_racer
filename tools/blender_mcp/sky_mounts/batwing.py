@@ -35,9 +35,9 @@ class BatWing:
         """digits: (direction, length, bow in degrees) from the front to the body; direction 0 = outwards, 90 = backwards.
         arm: rings as (place, front, rear, above, below); place runs 0..1 from shoulder to elbow and 1..2 to the wrist.
         edge: points (s, f) of the rear edge behind the rings 2, 3, ... of the arm. palm: width, length, half thickness.
-        web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut. bow: shape of the edge between
+        web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut; there it takes the place of the front of the arm. bow: shape of the edge between
         two fingers, 2 = a round bow, more = steep at the fingers and flat in the middle. cuff: the arm begins with a round sleeve that is
-        laid on the skin of the shoulder (feathers.lay_sleeve). thumb: where the claw at the wrist points, outwards, forward and up."""
+        laid on the skin of the shoulder (lay_sleeve). thumb: where the claw at the wrist points, outwards, forward and up."""
         self.o, self.seam = np.asarray(root, float), None    # seam: where the sleeve ends on the skin
         self.skin = None                                     # places and tones of the painted skin (build.assemble)
         self.lay = dict(edge=.0045, reach=(-.02, .12), fillet=range(8, 16))
@@ -48,7 +48,7 @@ class BatWing:
         self.dg = [dict(a=a, l=l, bow=b) for a, l, b in digits]
         self.arm, self.edge = np.asarray(arm, float), np.asarray(edge, float)
         self.scallop, self.bow, self.thick, self.camber, self.web, self.res = scallop, bow, thick, camber, web, res
-        self.cuff, self.seat = cuff, None
+        self.cuff, self.coat = cuff, None                    # coat: the skin of the body (shoulder.Coat)
         self.ribs = self.places(ribs)
         self.palm, self.rad = palm, np.asarray(finger, float)
         n = len(self.dg)
@@ -202,8 +202,13 @@ class BatWing:
                 between.append((m, p, q))
                 for t in ((p, u, m), (m, u, v), (m, v, q)):
                     face(*t, (*(N[0] * np.cos(a)), np.sin(a)), int(j >= 4))
+        webbed = range(0)
+        if self.web:
+            webbed = range(*(int(np.argmin(np.abs(self.arm[:, 0] - x))) for x in (1 - self.web[0], 1 + self.web[1])))
         for i in range(1 if self.cuff else 0, len(ring) - 1):
             for j in range(8):
+                if i in webbed and j in (0, 7):
+                    continue
                 a = th[j] + np.pi / 8
                 quad(ring[i][j], ring[i + 1][j], ring[i + 1][(j + 1) % 8], ring[i][(j + 1) % 8], (*(N[i] * np.cos(a)), np.sin(a)), int(j >= 4))
         if self.cuff:                                        # the head of the arm bone, which sits in the shoulder joint under the sleeve
@@ -310,20 +315,19 @@ class BatWing:
         self.mem.append([[V[c[0]] for c in col] for col in cols])
         # skin in front of the elbow
         if self.web:
-            a, b, cut = self.web
-            i0 = int(np.argmin(np.abs(self.arm[:, 0] - (1 - a))))
-            i1 = int(np.argmin(np.abs(self.arm[:, 0] - (1 + b))))
-            rail = [ring[i][0] for i in range(i0, i1 + 1)]
+            rail = [ring[i][0] for i in (*webbed, webbed[-1] + 1)]
             p0, p1, n = V[rail[0]], V[rail[-1]], len(rail) - 1
-            tip = [(rail[0],) * 2]
+            tip = [rail[0]]
             for j in range(1, n):
-                u = j / n
+                u = float(np.clip((V[rail[j]] - p0) @ (p1 - p0) / ((p1 - p0) @ (p1 - p0)), 0, 1))
                 e = p0 * (1 - u) + p1 * u
-                e = e + (V[rail[j]] - e) * cut * 4 * u * (1 - u)
-                tip.append(sheet(e, 0, mix(Wt[rail[0]], Wt[rail[-1]], u), True))
-            tip.append((rail[-1],) * 2)
-            strips([[(r_,) * 2, t] for r_, t in zip(rail, tip)])
-            self.front_web = np.array([V[t[0]] for t in tip])
+                e = e + (V[rail[j]] - e) * (1 - (1 - self.web[2]) * min(1.0, 3.2 * u * (1 - u) * 1.25))
+                tip.append(add(e, 0, mix(Wt[rail[0]], Wt[rail[-1]], u)))
+            tip.append(rail[-1])
+            for j, i in enumerate(webbed):                   # from the upper and the lower side of the arm to one edge
+                for c, sd in ((1, 0), (7, 1)):
+                    quad(ring[i][c], ring[i + 1][c], tip[j + 1], tip[j], (0, 0, 1 - 2 * sd), sd)
+            self.front_web = np.array([V[t] for t in tip])
         V, Q, H = np.array(V), np.array(Q), np.array(H)
         F, want, side = np.array(F), np.array(want, float), np.array(side)
         X = np.column_stack([V, H])
@@ -342,7 +346,7 @@ class BatWing:
         P, W = self.at(V[:, 0], V[:, 1], H), W / W.sum(1, keepdims=True)
         if self.cuff:
             free[ring[0]] = 0
-            P, W = self.seat(rig, self, P, F, W)
+            P, W = lay_sleeve(self, self.coat, P, F, W, **self.lay)
             for i in (1, 0):                                 # the painting is as long there as the sleeve has become
                 a, b = np.array(ring[i]), np.array(ring[i + 1])
                 Q[a, 0] = Q[b, 0] - np.linalg.norm(P[a] - P[b], axis=1)
@@ -503,19 +507,22 @@ class BatWing:
             B = [tuple(up(a) for a in b) for b in self.bones2(P)]
             kp, uu, vv, ww = self.panels(P)
             uu, vv, ww, edge = up(uu), up(vv), up(ww), up(self.rim(P))
+            near = edge < .022                               # the line along the edge needs the exact distance, or it breaks into dashes
+            edge[near] = self.rim(fine[near])
             kn = np.repeat(np.repeat(kp.reshape(shape), q, 0), q, 1)[:r, :x1 - x0]
+            uu, vv, ww = (np.where(kn < 0, c, a) for a, c in ((uu, .37), (vv, .55), (ww, .30)))       # the skin in front of the elbow is a piece without columns
             gap = np.min([np.abs(a) - h for a, t, h in B], 0)              # metres to the next bone
             # --- skin: red at the bones, glowing in the middle, streaks that run from the bones to the edge
             col = kn * 7.3
-            n1 = noise(uu * 9 + col, vv * 1.6 + col, 3) * .6 + noise(uu * 23 + col, vv * 2.6, 5) * .4
-            n2 = noise(uu * 47 + col, vv * 3.2, 8)
+            n1 = noise(uu * 4 + col, vv * 1.7 + col, 3) * .7 + noise(uu * 9 + col, vv * 2.8, 5) * .3
+            n2 = noise(uu * 17 + col, vv * 5.0, 8)
             rel = np.clip(gap / np.clip(ww * .5, .05, .20), 0, 1)
             k = L['warm'] * smoothstep(.02, .62, rel + .10 * (n1 - .5)) * (.42 + .58 * smoothstep(.05, .75, vv)) + .30 * L['warm'] * (n1 - .5) * smoothstep(.0, .3, rel)
             k = k * (1 - .85 * smoothstep(L.get('rim', 1e-4), 0, edge + .30 * L.get('rim', 0) * (n1 - .5)))
             k = L.get('least', 0) + (1 - L.get('least', 0)) * np.clip(k, 0, 1)
             gold = smoothstep(.62, 1.0, k) * L.get('gold', .7)
             C = np.stack([1 - k, k * (1 - gold), k * gold], -1)
-            T = L.get('tone', .92) * (1 + .10 * (n1 - .5) + .07 * (n2 - .5))
+            T = L.get('tone', .92) * (1 + .09 * (n1 - .5) + .03 * (n2 - .5))
             T = T * (1 - .30 * smoothstep(.055, 0, gap)) * (1 - .10 * smoothstep(.30, .02, vv))
             T = T * (1 + .05 * smoothstep(.45, .9, rel))
             crease = np.abs(np.mod(uu * 4 + .04 * np.sin(vv * 9 + col), 1) - .5) * ww / 4            # folds of the skin when it closes
@@ -697,3 +704,58 @@ class BatFlap(Flap):
             for s, sg in (('R', 1), ('L', -1)):
                 i = m.rig.idx[name + '_' + s]
                 m.D[:, i] = m.D[:, i] @ about(x if sg > 0 else x * [1, -1, -1], a * 1.8 * np.sin(2 * np.pi * (5 * m.t - .19 * k - (.3 if sg < 0 else 0))))
+
+
+def lay_sleeve(wing, coat, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135, fillet=()):
+    """Lays the round root of a wing on the skin of the shoulder (shoulder.Coat): `edge` above it at its rim, `gap` elsewhere. It moves with the skin
+    under it. fillet: points of a second ring, which bends the sleeve out of the skin. Returns the places and weights of the points P of the arm, whose
+    triangles are F."""
+    from mathutils import Vector
+    tree, C, T, Ws = coat.tree, coat.V, coat.F, coat.W
+
+    def clear(p):
+        q, n, i, _ = tree.find_nearest(Vector(p))
+        q, n = np.array(q, float), np.array(n, float)
+        d = p - q
+        return float(np.sign(d @ n) * np.linalg.norm(d)), i, q, n
+    E = np.stack([wing.ex, wing.ey, wing.ez], 1)
+    a = (P - wing.o) @ E
+    at = lambda a: wing.o + E @ a
+    rim = np.flatnonzero(a[:, 0] < a[:, 0].min() + 1e-4)
+    root = np.flatnonzero((a[:, 0] < reach[1]) & (np.hypot(a[:, 1], a[:, 2]) > .055))      # not the head of the bone inside the shoulder
+    for i in root:
+        for _ in range(6):                                      # to the nearest place outside the skin
+            d, _, q, n = clear(at(a[i]))
+            if d >= gap - 1e-5:
+                break
+            a[i] = E.T @ (q + n * gap * 1.02 - wing.o)
+    for i in rim:                                               # the rim goes on along the arm until it lies on the body; below it leaves room for the strap
+        while a[i, 0] > -.19 + low * smoothstep(.02, -.06, a[i, 2]) and clear(at(a[i] - (.002, 0, 0)))[0] > edge:
+            a[i, 0] -= .002
+    for i in rim if fillet else ():                             # where the body curves away from it, the rim comes to the skin
+        _, _, q, n = clear(at(a[i]))
+        a[i] = E.T @ (q + n * edge - wing.o)
+    for i, j in zip(fillet, rim):                               # a second ring close over the skin: from there the sleeve rises in a hollow curve
+        while a[i, 0] > a[j, 0] + .012 and clear(at(a[i] - (.002, 0, 0)))[0] > .015:
+            a[i, 0] -= .002
+    near = [f for f in F if (a[f, 0] < reach[1]).any() and np.isin(f, root).any()]
+    grid = [np.array((i, j, 5 - i - j)) / 5 for i in range(6) for j in range(6 - i) if max(i, j, 5 - i - j) < 5]
+    for _ in range(12):                                         # nor may the skin come through between the points
+        worst = 0
+        for f in near:
+            for b in grid:
+                d, _, _, n = clear(at(b @ a[f]))
+                if d < .004:
+                    worst += 1
+                    a[f] += E.T @ n * (.0045 - d) * .8
+        if not worst:
+            break
+    P, W = np.array([at(x) for x in a]), W.copy()
+    for i in root:                                              # as the skin under it
+        _, j, q, _ = clear(P[i])
+        A = np.column_stack([C[T[j]], np.ones(3)]).T
+        b = np.clip(np.linalg.lstsq(A, np.array([*q, 1.0]), rcond=None)[0], 0, 1)
+        k = float(smoothstep(reach[1], reach[0], a[i, 0]))
+        W[i] = W[i] * (1 - k) + (b / b.sum()) @ Ws[T[j]] * k
+    wing.seam = P[rim], np.array([clear(P[i])[3] for i in rim])         # where it ends on the skin, and the way out of the skin there
+    return P, W
