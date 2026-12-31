@@ -382,16 +382,17 @@ def edged(f, style):
     f.tone = np.where(inner < 0, np.minimum(f.tone, .52), f.tone)
 
 
-def stone(f, share, border, far):
+def stone(f, inner):
     """Cut stone in the colour of the cloth."""
-    inside = f.cover((border - share) * far)
+    inside = f.cover(inner)
+    share, _, _, far = gp.reach(f, np.asarray(f.cell['outline'], float))
     angle = np.degrees(np.arctan2(f.a, f.b)) % 360.0
     tone = np.array([.92, 1.0, .80, .66, .84, .60, .96, 1.0])[(angle // 45.0).astype(int)]
     table = f.cover((.42 - share) * far)
     tone = tone * (1 - table) + table * np.clip(.90 + 7.0 * (f.b - f.a), .74, 1.0)
     f.tone = f.tone * (1 - inside) + inside * tone
     f.dye(inside, 'cloth')
-    f.stroke(np.where(share < border, (share - .42) * far, 9.0), .0005, .72)
+    f.stroke(np.where(inner > 0, (share - .42) * far, 9.0), .0005, .72)
     spark = f.cover((.16 - np.hypot(f.a / np.maximum(far, 1e-6) + .16, f.b / np.maximum(far, 1e-6) - .20)) * far)
     f.dye(spark * .9, '#fff4ea')
     f.light(spark)

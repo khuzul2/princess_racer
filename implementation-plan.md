@@ -76,7 +76,8 @@ How they were built, their checks and which later milestone reuses each part of 
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
 * 2026-12-30: taken over by Claude. Order: the rejected griffin, dragon and wyvern, then Pegasus (7 mm at the wing, lance) and alicorn, each up to Gate B. After that the manes and fur with their own Gates A and B (alicorn: A is approved), then Gate C.
-* 2026-12-31: griffin, dragon and wyvern are rebuilt after the approved sheets with `tools/blender_mcp/build_sky_mounts.py`, with painted scales, feathers and tack. Strict audit: 0 errors each. All three wait for the turntable video, the Neon review, the Opus audit and the owner (Gate B). Next: Pegasus and alicorn.
+* 2026-12-31: all five are rebuilt after the approved sheets with `tools/blender_mcp/build_sky_mounts.py`, with painted feathers, scales, coat and tack. Pegasus and alicorn use the horse of the ground mounts' modules (`ground_*.py`). Strict audit: 0 errors each. Fit test: all gates pass, the 7 mm on Pegasus are solved.
+* Gate B: griffin, third version, 6.0 to 7.5 of 10 in the Neon review, a fourth is in work. Dragon and wyvern are in their first Neon review, Pegasus and alicorn wait for it. After that the Opus audit and the owner. Movement (Gate C) comes after the models.
 
 ##### Approvals by the owner (state of 2026-12-30)
 | Mount | A: references | B: model on video | C: animations on video |

@@ -23,7 +23,7 @@ DEFAULTS = dict(
     pitch=9.0, fast_pitch=-3.0,
     neck=('Neck_01', 'Neck_02', 'Neck_03'), neck_slow=(-3, -2, 0), neck_fast=(-18, -9, 6), head_slow=-2.0, head_fast=-6.0, hold=.45,
     tail=tuple('Tail_%02d' % (i + 1) for i in range(7)), tail_slow=(-44, -36, -27, -18, -10, -4, 2), tail_fast=(-28, -22, -16, -11, -7, -4, -2),
-    tail_wave=(9, 14), tail_idle=12.0,
+    tail_wave=(9, 14), tail_idle=12.0, tail_hangs=False,      # a tail of long hair hangs from its first joint: then the angles say how far each link is lifted
     front=('FrontThigh', 'FrontShin', 'FrontFetlock', 'FrontPastern'), rear=('RearThigh', 'RearShin', 'RearHock', 'RearPastern'),
     front_slow=(52, -34, -62, -70), rear_slow=(-6, -62, -34, -30), front_fast=(58, -52, -84, -92), rear_fast=(-48, -84, -86, -90),
     front_foot=('FrontFoot', None, 0), rear_foot=('RearFoot', None, 0), curl=(34, 48), grip=1.0,
@@ -88,6 +88,11 @@ class Flyer:
         if foot is not None:
             m.both(foot[0], x=np.broadcast_to(foot[1], (m.n,)) - 90 - last, lag=lag)
 
+    def foot(self, name, k, sway):
+        """Bone and angle of the foot in slow (1) or fast (2) flight. None: it goes with the pastern, as a hoof does."""
+        f = self.o[name]
+        return None if f[1] is None else (f[0], f[k] + sway)
+
     def curl(self, m, deg, lag=0.0):
         """Close the toes (degrees)."""
         for n, x in self.o.get('toes', ()):
@@ -97,6 +102,12 @@ class Flyer:
     def trail(self, m, base, amp, yaw, late=.07, k=1, phase=0.0, against=None, shape=1.0):
         """Tail that follows late: base angles per link plus a wave that runs to the tip."""
         T = self.o['tail']
+        if self.o['tail_hangs']:                                  # the hair has joints of its own that follow the first one
+            for i, name in enumerate(T):
+                w = 2 * np.pi * (k * m.t / m.L - late * i - phase)
+                g = 1.0 if i == 0 else .35
+                m.turn(name, x=-(np.asarray(base, float)[..., i] + .6 * amp * g * np.sin(w)), z=.5 * yaw * g * np.sin(w - 1.2))
+            return
         n = len(T)
         i = np.arange(n)
         w = 2 * np.pi * (k * m.t[:, None] / m.L - late * i - phase)
@@ -158,7 +169,7 @@ class Flyer:
         # the tail swings to both sides and hangs straight again before the next round
         T = o['tail']
         for k, n in enumerate(T):
-            g, l = (k + 1) / len(T), .05 * k
+            g, l = (k + 1) / len(T) if not o['tail_hangs'] else (1.0 if k == 0 else .3), .05 * k
             swing = m.keys([0, .10 + l, .45 + l, .95 + l, 1.38 + l, 1.90], [0, 0, 1, -1, .28, 0], soft=2.5)
             m.turn(n, x=-o['tail_idle'] * .10 * g * swing ** 2, z=o['tail_idle'] * .42 * g * swing)
         # the wings rise a little with every breath
@@ -179,8 +190,8 @@ class Flyer:
         s = lambda a, p: a * np.sin(2 * np.pi * (m.t - p))
         f, r = np.asarray(o['front_slow'], float), np.asarray(o['rear_slow'], float)
         if o['front']:
-            self.limb(m, o['front'], f + np.stack([s(3.0, .30 + .05 * k) * (1 + .5 * k) for k in range(len(f))], 1), lag=.05, foot=(o['front_foot'][0], o['front_foot'][1] + s(6, .5)))
-        self.limb(m, o['rear'], r + np.stack([s(3.0, .34 + .05 * k) * (1 + .5 * k) for k in range(len(r))], 1), lag=.06, foot=(o['rear_foot'][0], o['rear_foot'][1] + s(6, .55)))
+            self.limb(m, o['front'], f + np.stack([s(3.0, .30 + .05 * k) * (1 + .5 * k) for k in range(len(f))], 1), lag=.05, foot=self.foot('front_foot', 1, s(6, .5)))
+        self.limb(m, o['rear'], r + np.stack([s(3.0, .34 + .05 * k) * (1 + .5 * k) for k in range(len(r))], 1), lag=.06, foot=self.foot('rear_foot', 1, s(6, .55)))
         self.curl(m, o['curl'][0] + s(6, .4))
         self.trail(m, o['tail_slow'], *o['tail_wave'], phase=.30)
         self.air(m, .45)
@@ -201,8 +212,8 @@ class Flyer:
         s = lambda a, p, k=1: a * np.sin(2 * np.pi * (k * m.t / m.L - p))
         f, r = np.asarray(o['front_fast'], float), np.asarray(o['rear_fast'], float)
         if o['front']:
-            self.limb(m, o['front'], f + np.stack([s(1.6, .30 + .05 * k) * (1 + .5 * k) for k in range(len(f))], 1), lag=.07, foot=(o['front_foot'][0], o['front_foot'][2] + s(4, .5)))
-        self.limb(m, o['rear'], r + np.stack([s(2.0, .34 + .05 * k) * (1 + .5 * k) for k in range(len(r))], 1), lag=.09, foot=(o['rear_foot'][0], o['rear_foot'][2] + s(4, .55)))
+            self.limb(m, o['front'], f + np.stack([s(1.6, .30 + .05 * k) * (1 + .5 * k) for k in range(len(f))], 1), lag=.07, foot=self.foot('front_foot', 2, s(4, .5)))
+        self.limb(m, o['rear'], r + np.stack([s(2.0, .34 + .05 * k) * (1 + .5 * k) for k in range(len(r))], 1), lag=.09, foot=self.foot('rear_foot', 2, s(4, .55)))
         self.curl(m, o['curl'][1] + s(4, .4))
         self.trail(m, o['tail_fast'], .7 * o['tail_wave'][0], .8 * o['tail_wave'][1], phase=.20, late=.055)
         self.air(m, 1.0)
@@ -231,9 +242,11 @@ class Flyer:
         m.turn('Jaw', x=-o['jaw'] * call)
         if o['front']:
             f = [K([0, .22, .46, .82, 1.08, 1.45, 1.72], [a, a, b, b, c, c - 4, a], 2.5) for a, b, c in zip(o['front_slow'], o['front_fast'], o['front_call'])]
-            self.limb(m, o['front'], np.stack(f, 1), lag=.03, foot=(o['front_foot'][0], K([0, .3, .5, .85, 1.08, 1.5, 1.75], [o['front_foot'][1], o['front_foot'][1], o['front_foot'][2], o['front_foot'][2], o['foot_call'], o['foot_call'] - 6, o['front_foot'][1]])))
+            n, a, b = o['front_foot']
+            self.limb(m, o['front'], np.stack(f, 1), lag=.03, foot=a if a is None else (n, K([0, .3, .5, .85, 1.08, 1.5, 1.75], [a, a, b, b, o['foot_call'], o['foot_call'] - 6, a])))
         r = [K([0, .22, .46, .82, 1.10, 1.45, 1.75], [a, a, b, b, c, c, a], 2.5) for a, b, c in zip(o['rear_slow'], o['rear_fast'], o['rear_call'])]
-        self.limb(m, o['rear'], np.stack(r, 1), lag=.04, foot=(o['rear_foot'][0], K([0, .3, .5, .85, 1.12, 1.5], [o['rear_foot'][1], o['rear_foot'][1], o['rear_foot'][2], o['rear_foot'][2], o['rear_foot'][1], o['rear_foot'][1]])))
+        n, a, b = o['rear_foot']
+        self.limb(m, o['rear'], np.stack(r, 1), lag=.04, foot=a if a is None else (n, K([0, .3, .5, .85, 1.12, 1.5], [a, a, b, b, a, a])))
         self.curl(m, o['grip'] * K([0, .3, .5, .85, 1.02, 1.12, 1.45, 1.70], [34, 38, 52, 50, 4, -10, 2, 30], 1.6))
         T = len(o['tail'])
         lag = lambda k: .035 * k

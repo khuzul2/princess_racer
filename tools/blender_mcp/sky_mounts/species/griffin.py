@@ -148,9 +148,7 @@ STUMP = Loft([[*WING.at(-.10, .004, -.030), .120, .085, .095], [*WING.at(-.02, .
               [*WING.at(.053, .008, .003), .058, .038, .035]], side=(0, -1, 0), cap=(.02, .014))
 
 BROWN, CREAM, DARK = np.eye(3)
-_mix = lambda a, b, c=0.0: (a, b, c)
-_row = lambda at, w, l, base, tip, hint, phase, lean=0, **st: dict(at=at, width=w, length=l, base=base, tip=tip, hint=hint, phase=phase, lean=lean, turn=20, stray=.30,
-                                                                   style=dict(dict(tone=.84, vary=.08, dark=.34, splits=1), **st))
+_mix, _row = feathers.mix, feathers.row
 WING_LOOK = {
     'root': (BROWN, .16, .34),                          # near the shoulder both sides are brown like the body
     'top': dict(ground=BROWN, ground_tone=.50,

@@ -148,6 +148,8 @@ uniform float brow_pos_y : hint_range(-1.0, 1.0, 0.01) = 0.0;
 group_uniforms HairShading;
 uniform bool is_hair = false;
 uniform bool use_seamfree_fur_detail = false;
+uniform float painted_light : hint_range(0.0, 1.0) = 0.0; // strand picture with the tone in red, light in green above it, shade and ink in blue below it
+uniform float hair_aurora : hint_range(0.0, 1.0) = 0.0; // painted hair only: root and tip meet in violet, the light turns from cream to mint, the shade is violet
 uniform bool is_shaved_stubble = false;
 uniform bool is_bare_cranium = false;
 uniform vec4 stubble_skin_color : source_color = vec4(1.0, 0.94, 0.91, 1.0);
@@ -584,9 +586,11 @@ void vertex() {
 			wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a2, mount_env_b2, mount_env_r2 + toff);
-			wp_m = _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff);
+			wp_m = mix(_push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), wp_m, lat_gate);
 		}
-		VERTEX = (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz;
+		// What fits the body stays on it: trousers and a tucked blouse ignore the saddle, and only hanging cloth
+		// is held off the rider's own back (the fourth capsule). Pushed, they would open and show the skin
+		VERTEX = mix((inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, VERTEX, (garment_layer_tier <= 3) ? lat_gate : 0.0);
 	}
 	if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 		float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
@@ -777,6 +781,15 @@ void fragment() {
 			float dark_w = 1.0 - smoothstep(0.05, 0.22, tip_lum);
 			vec3 matte_ridge = hair_tip_color.rgb * 1.15 + vec3(0.04, 0.02, 0.01);
 			col = mix(col, matte_ridge, smoothstep(0.54, 0.88, det_r) * dark_w * 0.55);
+			if (painted_light > 0.0) {
+				float tone = smoothstep(0.18, 0.62, tex_albedo.r);
+				vec3 drawn = mix(hair_root_color.rgb, hair_tip_color.rgb, tone);
+				drawn.g *= 1.0 - hair_aurora * 0.42 * tone * (1.0 - tone);
+				vec3 lit_strand = mix(sqrt(drawn), vec3(1.0), 0.3) * mix(vec3(1.0), mix(vec3(1.04, 0.98, 0.82), vec3(0.88, 1.03, 0.98), tone), hair_aurora);
+				drawn = mix(drawn, lit_strand, clamp((tex_albedo.g - tex_albedo.r) / max(1.0 - tex_albedo.r, 0.02), 0.0, 1.0));
+				drawn *= pow(vec3(mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0))), mix(vec3(1.0), vec3(1.0, 1.10, 0.84), hair_aurora));
+				col = mix(col, drawn, painted_light);
+			}
 			if (use_hair_flow) {
 				vec4 hflow_sf = texture(hair_flow_tex, vec2(fract(UV.x * 0.55), clamp(UV.y, 0.0, 1.0)));
 				col *= mix(0.95, 1.03, hflow_sf.r) * mix(0.93, 1.0, hflow_sf.b);

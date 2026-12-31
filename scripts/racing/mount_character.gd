@@ -60,6 +60,22 @@ class RiderSeatedModifier3D:
 	var tread_up_extra: float = 0.0
 	var foot_lateral_bias: float = -0.006
 	var min_knee_lateral_m: float = 0.0
+	# The sole stays on the tread whatever the heel does, and a knee that has to clear the barrel turns about the line from hip to ankle.
+	var feet_stay_on_tread: bool = false
+	var heel_scale: float = 1.0
+	# Half-seat in the gallop: how far the hips rise off the saddle and at most, their own swing, how much of the mount's heave the
+	# knees take up, how far the hips move toward the pommel, how far the trunk leans and how much further per metre of heave.
+	var gallop_lift_m: float = 0.068
+	var gallop_lift_max_m: float = 0.165
+	var gallop_swing_m: float = 0.026
+	var gallop_absorb: float = 0.85
+	var gallop_forward_m: float = 0.042
+	var gallop_lean_deg: float = 12.5
+	var gallop_fold_deg_per_m: float = 0.0
+	# Trot and jump: share of the full rise out of the saddle, shift of the hips over a fence and how far the trunk folds there.
+	var rise_scale: float = 1.0
+	var jump_forward_m: float = 0.0
+	var jump_fold_deg: float = 11.5
 
 	# V10.1 4-Joint Equestrian Kinetic Suspension (Walk 3-Point Absorption -> Trot Posting -> Gallop/Combat Two-Point Half-Seat + Heels-Down Ankle Spring!)
 	var equestrian_active: bool = false
@@ -137,7 +153,8 @@ class RiderSeatedModifier3D:
 		target_skel: Vector3,
 		pole_skel: Vector3,
 		min_mid_lat_x: float = 0.0,
-		max_reach_ratio: float = 0.992
+		max_reach_ratio: float = 0.992,
+		keep_end: bool = false
 	) -> void:
 		if root_i < 0 or mid_i < 0 or end_i < 0:
 			return
@@ -173,11 +190,21 @@ class RiderSeatedModifier3D:
 			var sgn_x: float = -1.0 if (pole_skel.x < 0.0 or p_root.x < 0.0) else 1.0
 			if absf(pole_skel.x) > 0.05:
 				sgn_x = signf(pole_skel.x)
-			var req_dx: float = clampf(sgn_x * min_mid_lat_x - p_root.x, -len1 * 0.92, len1 * 0.92)
-			var rem_yz: float = sqrt(maxf(0.0004, len1 * len1 - req_dx * req_dx))
-			var cur_yz: Vector2 = Vector2(desired_mid.y - p_root.y, desired_mid.z - p_root.z)
-			var yz_dir: Vector2 = (cur_yz / cur_yz.length()) if cur_yz.length() > 1e-4 else Vector2(-0.707, -0.707)
-			desired_mid = Vector3(p_root.x + req_dx, p_root.y + yz_dir.x * rem_yz, p_root.z + yz_dir.y * rem_yz)
+			var outward: Vector3 = Vector3(sgn_x, 0.0, 0.0) - dir_t * (dir_t.x * sgn_x)
+			if keep_end and sin_a > 0.02 and outward.length_squared() > 0.01:
+				outward = outward.normalized()
+				var centre: Vector3 = p_root + dir_t * (cos_a * len1)
+				var share: float = clampf((min_mid_lat_x - centre.x * sgn_x) / (sin_a * len1 * outward.x * sgn_x), -1.0, 1.0)
+				var onward: Vector3 = outward.cross(dir_t).normalized()
+				if onward.dot(pole_perp) < 0.0:
+					onward = -onward
+				desired_mid = centre + (outward * share + onward * sqrt(1.0 - share * share)) * (sin_a * len1)
+			else:
+				var req_dx: float = clampf(sgn_x * min_mid_lat_x - p_root.x, -len1 * 0.92, len1 * 0.92)
+				var rem_yz: float = sqrt(maxf(0.0004, len1 * len1 - req_dx * req_dx))
+				var cur_yz: Vector2 = Vector2(desired_mid.y - p_root.y, desired_mid.z - p_root.z)
+				var yz_dir: Vector2 = (cur_yz / cur_yz.length()) if cur_yz.length() > 1e-4 else Vector2(-0.707, -0.707)
+				desired_mid = Vector3(p_root.x + req_dx, p_root.y + yz_dir.x * rem_yz, p_root.z + yz_dir.y * rem_yz)
 		var cur_u_dir: Vector3 = (p_mid - p_root).normalized()
 		var des_u_dir: Vector3 = (desired_mid - p_root).normalized()
 		var dq_root: Quaternion = _from_to_quat(cur_u_dir, des_u_dir)
@@ -206,10 +233,13 @@ class RiderSeatedModifier3D:
 		return d
 
 	## Skeleton-space ankle target so the ball of the foot lands flush ON TOP of the golden stirrup tread (0-1mm contact, zero under-sole air gap, locked in posed saddle/stirrup basis across +38 deg rears & jumps).
-	func _foot_target_skel(inv_skel: Transform3D, skel_up_ws: Vector3, stirrup_ws: Vector3, skel_back_ws: Vector3, ball_off: Vector3) -> Vector3:
+	func _foot_target_skel(inv_skel: Transform3D, skel_up_ws: Vector3, stirrup_ws: Vector3, skel_back_ws: Vector3, ball_off: Vector3, heel_deg: float) -> Vector3:
 		var lat_in_ws: Vector3 = Vector3(signf(stirrup_ws.x) * foot_lateral_bias, 0.0, 0.0) if absf(stirrup_ws.x) > 0.05 else Vector3.ZERO
 		if ball_align and ball_off.length() > 0.02:
 			var up_ws: Vector3 = skel_up_ws * (minf(0.134, 0.125 * rig_scale) + tread_up_extra)
+			if feet_stay_on_tread:
+				var tread_from_ankle: Vector3 = ball_off - ball_off.normalized() * ball_forward_bias - inv_skel.basis * up_ws
+				return inv_skel * (stirrup_ws + lat_in_ws) - Basis(Vector3.RIGHT, deg_to_rad(heel_deg) * (1.0 if ball_off.z < 0.0 else -1.0)) * tread_from_ankle
 			return inv_skel * (stirrup_ws + up_ws + lat_in_ws) - ball_off + ball_off.normalized() * ball_forward_bias
 		return inv_skel * (stirrup_ws + skel_up_ws * (minf(0.131, 0.122 * rig_scale) + tread_up_extra) + lat_in_ws + skel_back_ws * (0.010 * rig_scale))
 
@@ -307,9 +337,9 @@ class RiderSeatedModifier3D:
 				var ju: float = clampf(equestrian_jump_u, 0.0, 1.0)
 				var air_bell: float = sin(clampf((ju - 0.12) / 0.74, 0.0, 1.0) * PI)
 				var land_abs: float = sin(clampf((ju - 0.80) / 0.20, 0.0, 1.0) * PI)
-				target_lift_m = (0.045 + 0.058 * air_bell - 0.024 * land_abs) * rig_scale
-				target_fwd_m = (0.032 + 0.046 * air_bell) * rig_scale
-				target_hip_lean_extra_deg = 10.0 + 11.5 * air_bell + 4.0 * land_abs
+				target_lift_m = (0.045 + 0.058 * air_bell - 0.024 * land_abs) * rise_scale * rig_scale
+				target_fwd_m = (0.032 + 0.046 * air_bell + jump_forward_m) * rig_scale
+				target_hip_lean_extra_deg = 10.0 + jump_fold_deg * air_bell + 4.0 * land_abs
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.75, -18.0, 22.0)
 				target_heel_l_deg = 15.0 + 7.0 * (air_bell * 0.6 + land_abs)
 				target_heel_r_deg = target_heel_l_deg
@@ -318,11 +348,11 @@ class RiderSeatedModifier3D:
 				# Pelvis actively absorbs full 15-25cm mount gallop heave through hips & knees while boots stay locked on stirrups!
 				var fast_w: float = 1.0 if is_fast else brace_w
 				var stride_pump: float = sin(ph - 0.35)
-				var heave_cancel: float = clampf(-equestrian_barrel_heave_m * 0.85, -0.145, 0.145)
-				var dynamic_bob: float = (0.024 if equestrian_is_flying else 0.026) * stride_pump
-				target_lift_m = clampf((0.068 + 0.014 * brace_w) * fast_w + heave_cancel + dynamic_bob * fast_w, -0.065, 0.165) * rig_scale
-				target_fwd_m = (0.042 + 0.016 * brace_w - 0.032 * cos(ph)) * fast_w * rig_scale
-				target_hip_lean_extra_deg = (12.5 if not equestrian_is_flying else 9.0) * fast_w
+				var heave_cancel: float = clampf(-equestrian_barrel_heave_m * gallop_absorb, -0.145, 0.145)
+				var dynamic_bob: float = (0.024 if equestrian_is_flying else gallop_swing_m) * stride_pump
+				target_lift_m = clampf((gallop_lift_m + 0.014 * brace_w) * fast_w + heave_cancel + dynamic_bob * fast_w, -0.065, gallop_lift_max_m) * rig_scale
+				target_fwd_m = (gallop_forward_m + 0.016 * brace_w - 0.032 * cos(ph)) * fast_w * rig_scale
+				target_hip_lean_extra_deg = (gallop_lean_deg + gallop_fold_deg_per_m * equestrian_barrel_heave_m if not equestrian_is_flying else 9.0) * fast_w
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88 - 2.2 * cos(ph - 0.25) * fast_w, -24.0, 28.0)
 				target_pelvis_roll_deg = (3.4 * sin(ph) * fast_w) + (4.5 * equestrian_combat_brace_side * brace_w)
 				# Heels-down gastrocnemius shock-absorber spring (-12.5 deg base, flexing down to -24 deg under peak compression!)
@@ -335,7 +365,7 @@ class RiderSeatedModifier3D:
 				# Active Posting / Diagonal Trot Suspension (absorbs 5-9cm trot bounce cleanly through hips & knees!)
 				var post_u: float = 0.5 - 0.5 * cos(2.0 * ph - 0.30)
 				var trot_heave_cancel: float = clampf(-equestrian_barrel_heave_m * 0.72, -0.080, 0.080)
-				target_lift_m = clampf(0.012 + 0.044 * post_u + trot_heave_cancel, -0.055, 0.115) * rig_scale
+				target_lift_m = clampf(0.012 + 0.044 * post_u + trot_heave_cancel, -0.055, 0.115) * rise_scale * rig_scale
 				target_fwd_m = (0.026 * post_u) * rig_scale
 				target_hip_lean_extra_deg = 4.5 + 5.5 * post_u
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.80, -16.0, 20.0)
@@ -363,8 +393,8 @@ class RiderSeatedModifier3D:
 		var sm_k: float = minf(1.0, dt_eq * 36.0)
 		_smooth_pelvis_lift = lerpf(_smooth_pelvis_lift, target_lift_m, sm_k) if equestrian_active else 0.0
 		_smooth_pitch_comp = lerpf(_smooth_pitch_comp, target_pitch_comp_deg, sm_k) if equestrian_active else 0.0
-		_smooth_heel_l = lerpf(_smooth_heel_l, target_heel_l_deg, sm_k) if equestrian_active else 0.0
-		_smooth_heel_r = lerpf(_smooth_heel_r, target_heel_r_deg, sm_k) if equestrian_active else 0.0
+		_smooth_heel_l = lerpf(_smooth_heel_l, target_heel_l_deg * heel_scale, sm_k) if equestrian_active else 0.0
+		_smooth_heel_r = lerpf(_smooth_heel_r, target_heel_r_deg * heel_scale, sm_k) if equestrian_active else 0.0
 		_smooth_brace_x = lerpf(_smooth_brace_x, target_brace_x, sm_k) if equestrian_active else 0.0
 
 		# Couple Hips & Spine with active Two-Point elevation + lumbar horizon decoupling so rider actively rides with her legs!
@@ -459,14 +489,14 @@ class RiderSeatedModifier3D:
 			var skel_up_ws: Vector3 = skel.global_transform.basis.y.normalized()
 			var skel_back_ws: Vector3 = skel.global_transform.basis.z.normalized()
 			if stirrup_l_node != null and is_instance_valid(stirrup_l_node) and stirrup_l_node.is_inside_tree():
-				var st_l_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_l_node.global_position, skel_back_ws, _l_ball_off) + Vector3(0.0, 0.0, stirrup_pend_z)
+				var st_l_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_l_node.global_position, skel_back_ws, _l_ball_off, _smooth_heel_l) + Vector3(0.0, 0.0, stirrup_pend_z)
 				var kp_l: Vector3 = (inv_skel * knee_pole_l_node.global_position) if (knee_pole_l_node != null and is_instance_valid(knee_pole_l_node) and knee_pole_l_node.is_inside_tree()) else (st_l_t + Vector3(-0.28, 0.25, -0.35))
-				_solve_two_bone_ik(skel, _l_uleg, _l_lleg, _l_foot, st_l_t, kp_l, min_knee_lateral_m)
+				_solve_two_bone_ik(skel, _l_uleg, _l_lleg, _l_foot, st_l_t, kp_l, min_knee_lateral_m, 0.992, feet_stay_on_tread)
 				_level_foot_to_rest(skel, _l_foot, deg_to_rad(_smooth_heel_l), _l_ball_off)
 			if stirrup_r_node != null and is_instance_valid(stirrup_r_node) and stirrup_r_node.is_inside_tree():
-				var st_r_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_r_node.global_position, skel_back_ws, _r_ball_off) + Vector3(0.0, 0.0, stirrup_pend_z)
+				var st_r_t: Vector3 = _foot_target_skel(inv_skel, skel_up_ws, stirrup_r_node.global_position, skel_back_ws, _r_ball_off, _smooth_heel_r) + Vector3(0.0, 0.0, stirrup_pend_z)
 				var kp_r: Vector3 = (inv_skel * knee_pole_r_node.global_position) if (knee_pole_r_node != null and is_instance_valid(knee_pole_r_node) and knee_pole_r_node.is_inside_tree()) else (st_r_t + Vector3(0.28, 0.25, -0.35))
-				_solve_two_bone_ik(skel, _r_uleg, _r_lleg, _r_foot, st_r_t, kp_r, min_knee_lateral_m)
+				_solve_two_bone_ik(skel, _r_uleg, _r_lleg, _r_foot, st_r_t, kp_r, min_knee_lateral_m, 0.992, feet_stay_on_tread)
 				_level_foot_to_rest(skel, _r_foot, deg_to_rad(_smooth_heel_r), _r_ball_off)
 			if rein_grip_l_node != null and is_instance_valid(rein_grip_l_node) and rein_grip_l_node.is_inside_tree():
 				var rg_l_t: Vector3 = inv_skel * rein_grip_l_node.global_position
@@ -630,6 +660,7 @@ var _rein_verts_buf: PackedVector3Array = PackedVector3Array()
 var _rein_norms_buf: PackedVector3Array = PackedVector3Array()
 var _rein_indices_buf: PackedInt32Array = PackedInt32Array()
 var _rein_mat: ShaderMaterial = null
+var _alive_overlay: Dictionary[int, Array] = {}
 var _rein_outline_mat: ShaderMaterial = null
 
 var _mesh_instances: Array[MeshInstance3D] = []
@@ -730,6 +761,8 @@ func _process(delta: float) -> void:
 	if _rig_root == null:
 		return
 
+	if not _alive_overlay.is_empty():
+		_release_alive_overlay()
 	_step_mount_aerodynamics(delta, false)
 	_sync_mount_spring_guards()
 	_sync_rider_equestrian_suspension()
@@ -1191,6 +1224,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mane_tip_lum: float = mane_tip.r * 0.299 + mane_tip.g * 0.587 + mane_tip.b * 0.114
 	var is_cool_white_mane: bool = (mane_tip_lum > 0.78 and mane_tip.s < 0.16 and (mane_root.r - mane_root.b) <= 0.06)
 	var mane_outline_col: Color = Color(0.44, 0.48, 0.64, 1.0) if is_cool_white_mane else mane_root.lerp(mane_tip, 0.22).darkened(0.44)
+	if _mount_data != null and String(_mount_data.id) in ["mount_pegasus", "mount_alicorn"]:
+		mane_outline_col = mane_root.darkened(0.58) # the drawn contour of the approved sheets
 	for mm: ShaderMaterial in _mane_mats:
 		mm.set_shader_parameter("hair_root_color", mane_root)
 		mm.set_shader_parameter("hair_tip_color", mane_tip)
@@ -1209,9 +1244,12 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	for cm: ShaderMaterial in _collar_mats:
 		cm.set_shader_parameter("hair_root_color", collar_root_col)
 		cm.set_shader_parameter("hair_tip_color", collar_tip_col)
-	var fet_uses_mane_palette: bool = (mid_col_s == "mount_unicorn" or mid_col_s == "mount_kirin")
+	var fet_uses_mane_palette: bool = mid_col_s in ["mount_unicorn", "mount_kirin", "mount_alicorn"]
 	var fet_tip_col: Color = mane_tip if fet_uses_mane_palette else paw_tips_color.lerp(muzzle_color, 0.35)
 	var fet_root_col: Color = mane_root if fet_uses_mane_palette else Color(fet_tip_col.r * 0.93, fet_tip_col.g * 0.86, fet_tip_col.b * 0.76, fet_tip_col.a)
+	if mid_col_s == "mount_alicorn": # small wings, paler than the mane
+		fet_root_col = fet_root_col.lerp(Color.WHITE, 0.5)
+		fet_tip_col = fet_tip_col.lerp(Color.WHITE, 0.3)
 	var fet_outline_col: Color = mane_outline_col if fet_uses_mane_palette else body_outline_col.lerp(collar_outline_col, 0.45)
 	for fm: ShaderMaterial in _fetlock_mats:
 		fm.set_shader_parameter("hair_root_color", fet_root_col)
@@ -1368,7 +1406,7 @@ func refresh_mounted_rider_and_reins() -> void:
 		_skeleton.force_update_all_bone_transforms()
 	_sync_rider_equestrian_suspension()
 	if _alive_modifier != null and is_instance_valid(_alive_modifier) and _alive_modifier.active and _skeleton != null and _skeleton.is_inside_tree():
-		_alive_modifier._process_modification_with_delta(0.0)
+		_apply_alive_overlay()
 		_skeleton.force_update_all_bone_transforms()
 	_update_rider_rein_grips()
 	if _rider_char != null and _rider_char.appearance != null:
@@ -1387,6 +1425,29 @@ func refresh_mounted_rider_and_reins() -> void:
 	_update_catenary_reins()
 	if _rider_char != null and is_instance_valid(_rider_char) and _compute_gait_slipstream_local(_wind_time_acc).length() < 0.05 and _wind_gust_mps_world.length() < 0.05:
 		_rider_char.set_wind_vector(_steady_wind_mps, _steady_wind_horiz_deg, _steady_wind_vert_deg)
+
+
+## Runs the alive layer once outside the skeleton's own update and remembers what it changed.
+func _apply_alive_overlay() -> void:
+	_release_alive_overlay()
+	var before: Array[Quaternion] = []
+	for bi: int in range(_skeleton.get_bone_count()):
+		before.append(_skeleton.get_bone_pose_rotation(bi))
+	_alive_modifier._process_modification_with_delta(0.0)
+	for bi: int in range(before.size()):
+		var after: Quaternion = _skeleton.get_bone_pose_rotation(bi)
+		if after != before[bi]:
+			_alive_overlay[bi] = [before[bi], after]
+
+
+## Takes the overlay off again, except where a clip has moved the bone since. Otherwise bones without a track, such as the
+## jaw and the end of the tail, would turn further with every call.
+func _release_alive_overlay() -> void:
+	if _skeleton != null and is_instance_valid(_skeleton):
+		for bi: int in _alive_overlay:
+			if _skeleton.get_bone_pose_rotation(bi) == _alive_overlay[bi][1]:
+				_skeleton.set_bone_pose_rotation(bi, _alive_overlay[bi][0])
+	_alive_overlay.clear()
 
 
 func is_rider_visible() -> bool:
@@ -1931,6 +1992,7 @@ func _clear_current_mount() -> void:
 	_rein_array_mesh = null
 	_rein_mat = null
 	_rein_outline_mat = null
+	_alive_overlay.clear()
 	_skeleton = null
 	_anim_player = null
 	_saddle_anchor = null
@@ -2047,6 +2109,10 @@ func _apply_mount_materials() -> void:
 	)
 	var is_furry_species: bool = not (id_l.contains("wyvern") or id_l.contains("dragon"))
 	var body_sheen: float = 0.12 if (id_l.contains("wyvern") or id_l.contains("dragon")) else (0.12 if is_scaled_species else 0.06)
+	# Coats after the approved sheets: a deep coat would turn grey under the sheen and orange where the shade begins
+	var is_sheet_coat: bool = id_l in ["mount_pegasus", "mount_alicorn"]
+	if is_sheet_coat:
+		body_sheen = 0.03
 
 	for mi: MeshInstance3D in _mesh_instances:
 		if mi.mesh == null:
@@ -2063,7 +2129,9 @@ func _apply_mount_materials() -> void:
 		if is_mane_mesh and (not mi_name_l.contains("body")) and (not id_l.contains("wyvern")) and (not id_l.contains("dragon")):
 			var orig_am_mane: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_mane != null:
-				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh)
+				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life
+				var flutter: float = (0.15 if is_collar_mesh else 0.35) if (is_sheet_coat or own_mane_det != null) else 1.0
+				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter)
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
 			var mat_name_l: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
@@ -2081,7 +2149,8 @@ func _apply_mount_materials() -> void:
 				im.set_shader_parameter("left_iris_uv", LEFT_IRIS_UV)
 				im.set_shader_parameter("right_iris_uv", RIGHT_IRIS_UV)
 				im.set_shader_parameter("parallax_depth", 0.012)
-				var iris_rad_sc: float = 1.64 if id_l == "mount_horse" else (1.48 if (id_l == "mount_unicorn" or id_l == "mount_kirin") else 1.38)
+				# Pegasus and alicorn: iris and white of the eye are one dome, whose texture coordinates are laid out for 0.9.
+				var iris_rad_sc: float = 0.9 if is_sheet_coat else (1.64 if id_l == "mount_horse" else (1.48 if (id_l == "mount_unicorn" or id_l == "mount_kirin") else 1.38))
 				im.set_shader_parameter("iris_radius_scale", iris_rad_sc)
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
@@ -2120,6 +2189,8 @@ func _apply_mount_materials() -> void:
 			smat.shader = uber_shader
 			smat.set_shader_parameter("cel_threshold", 0.06)
 			smat.set_shader_parameter("cel_softness", 0.025)
+			if is_sheet_coat:
+				smat.set_shader_parameter("terminator_glow", 0.25)
 
 			var omat: ShaderMaterial = null
 			if outline_shader != null:
@@ -2140,7 +2211,7 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
 				if is_draconic_frill and own_mane_det != null:
 					smat.set_shader_parameter("albedo_tex", own_mane_det)
-				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null)
+				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null and not is_sheet_coat)
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
 				var sheen_val: float = 0.08
@@ -2151,7 +2222,9 @@ func _apply_mount_materials() -> void:
 				elif id_l == "mount_pony":
 					sheen_val = 0.14
 				elif own_mane_det != null:
-					sheen_val = 0.0 # the light is painted in
+					sheen_val = 0.0 # their strand texture has the light painted in; the band would cross every lock as a bar
+					smat.set_shader_parameter("painted_light", 1.0 if is_sheet_coat else 0.0)
+					smat.set_shader_parameter("hair_aurora", 1.0 if id_l == "mount_alicorn" else 0.0)
 				elif is_closed_fm2_mane:
 					sheen_val = 0.11
 				smat.set_shader_parameter("hair_sheen_intensity", sheen_val)
@@ -2188,7 +2261,9 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("use_vertex_color_normal", true)
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
-					omat.set_shader_parameter("outline_width", 0.0014 if is_closed_fm2_mane else 0.0012)
+					omat.set_shader_parameter("outline_width", (0.0022 if is_fetlock_mesh else 0.0036) if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
+					if is_sheet_coat:
+						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
 					if is_fetlock_mesh:
 						_fetlock_outline_mats.append(omat)
@@ -3662,8 +3737,9 @@ static func _append_oriented_quad(
 		out_tris.append(a); out_tris.append(d); out_tris.append(c)
 
 
-static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false) -> ArrayMesh:
-	var cache_key: String = "%s::fet=%d" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0]
+## `flutter` scales the waves that the shader adds to the hair on top of its spring bones. Short tufts need less of them.
+static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false, flutter: float = 1.0) -> ArrayMesh:
+	var cache_key: String = "%s::fet=%d:%.2f" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0, flutter]
 	if _fur_custom0_mesh_cache.has(cache_key):
 		var cached: Variant = _fur_custom0_mesh_cache[cache_key]
 		if cached is ArrayMesh and is_instance_valid(cached):
@@ -3902,7 +3978,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 			var wid_f: int = v_to_weld[vi]
 			var hw_v: float = clampf((p_hd.y + 0.24 - p.y) * 0.72 + ((p.z - p_hd.z) * (-fwd_s)) * 0.55, 0.0, 1.0)
 			custom0[vi * 4] = w_island_phi[wid_f]
-			custom0[vi * 4 + 1] = w_flex[wid_f]
+			custom0[vi * 4 + 1] = w_flex[wid_f] * flutter
 			custom0[vi * 4 + 2] = hw_v
 			custom0[vi * 4 + 3] = w_is_clump[wid_f]
 
@@ -4131,11 +4207,11 @@ func _update_rider_seat_offset() -> void:
 			seat_y_off = 0.072
 			seat_z_off = -0.062
 		elif mid_s == "mount_pegasus":
-			seat_y_off = 0.078
-			seat_z_off = -0.064
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_alicorn":
-			seat_y_off = 0.072
-			seat_z_off = -0.064
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_pony":
 			seat_y_off = 0.098
 			seat_z_off = -0.062
@@ -4247,8 +4323,16 @@ func _attach_rider_ik() -> void:
 	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else (maxf(0.60, stirrup_span * 1.12) if mid_s == "mount_wyvern" else maxf(0.76, stirrup_span * 1.28))
 	var knee_pole_y: float = -0.20 if is_ground_equine else -0.06
 	var knee_pole_z: float = -0.36 if is_ground_equine else -0.24
+	if mid_s in ["mount_pegasus", "mount_alicorn"]:  # as on the horse, whose saddle they share
+		knee_pole_x = 0.40
+		knee_pole_y = -0.20
+		knee_pole_z = -0.60
+		_rider_seated_mod.feet_stay_on_tread = true
+		_rider_seated_mod.heel_scale = 0.55
 	var min_knee_x_species: float = 0.340
-	if mid_s == "mount_horse":
+	if mid_s in ["mount_pegasus", "mount_alicorn"]:
+		min_knee_x_species = 0.348
+	elif mid_s == "mount_horse":
 		min_knee_x_species = 0.332
 	elif mid_s == "mount_unicorn":
 		min_knee_x_species = 0.296
@@ -4292,11 +4376,11 @@ func _attach_rider_ik() -> void:
 	# Wire analytical 2-bone leg-to-stirrup & arm-to-rein IK targets directly into RiderSeatedModifier3D
 	var rig_scale_ik: float = _rider_char.get_rig_root().scale.y if (_rider_char != null and _rider_char.get_rig_root() != null) else 1.0
 	_rider_seated_mod.rig_scale = rig_scale_ik
-	if mid_s == "mount_alicorn":
-		_rider_seated_mod.foot_lateral_bias = -0.002
-		_rider_seated_mod.ball_forward_bias = 0.040
-		_rider_seated_mod.tread_up_extra = 0.015
-	elif mid_s in ["mount_pegasus", "mount_wyvern", "mount_dragon"]:
+	if mid_s in ["mount_pegasus", "mount_alicorn"]:
+		_rider_seated_mod.foot_lateral_bias = -0.003
+		_rider_seated_mod.ball_forward_bias = 0.035
+		_rider_seated_mod.tread_up_extra = -0.015
+	elif mid_s in ["mount_wyvern", "mount_dragon"]:
 		_rider_seated_mod.foot_lateral_bias = -0.002
 		_rider_seated_mod.ball_forward_bias = 0.040
 		_rider_seated_mod.tread_up_extra = 0.015
@@ -4501,9 +4585,11 @@ func _sync_rider_collision_envelope() -> void:
 			var r_sc: float = _rider_char.get_rig_root().scale.y if _rider_char.get_rig_root() != null else 1.0
 			var p_rh: Vector3 = r_xf * r_skel_env.get_bone_global_pose(rh_i).origin
 			var p_rs: Vector3 = r_xf * r_skel_env.get_bone_global_pose(rs_i).origin
-			# Concentric dorsal lumbar core capsule: GPU tier offsets keep MID_TOP (+17.0mm) cleanly +4.5mm outside BOTTOM (+12.5mm) across seated hip flexion!
-			cap_lum_a = p_rh - fwd_ws * (0.024 * r_sc)
-			cap_lum_b = p_rs - fwd_ws * (0.020 * r_sc)
+			# Her own lower back keeps hanging coats and capes off her trousers; what fits the body ignores it (anime_toon_uber.gdshader).
+			# It lies behind her back, not towards the croup, also when she leans forward
+			var r_back: Vector3 = (p_rs - p_rh).cross(right_ws).normalized()
+			cap_lum_a = p_rh + r_back * (0.024 * r_sc)
+			cap_lum_b = p_rs + r_back * (0.020 * r_sc)
 			r_lum = 0.092 * r_sc
 	var caps_a: PackedVector3Array = PackedVector3Array([
 		cap0_a,
@@ -4630,6 +4716,10 @@ func _rein_tint() -> Color:
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
 
 
+func _has_leather_reins() -> bool:
+	return _mount_data != null and String(_mount_data.id) in ["mount_griffin", "mount_dragon", "mount_wyvern", "mount_pegasus", "mount_alicorn"]
+
+
 func _ensure_rein_mesh_node() -> void:
 	if _rein_mesh_inst != null and is_instance_valid(_rein_mesh_inst):
 		return
@@ -4640,12 +4730,16 @@ func _ensure_rein_mesh_node() -> void:
 	_rein_mat.set_shader_parameter("base_tint", _rein_tint())
 	_rein_mat.set_shader_parameter("use_palette_mask", false)
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
-	_rein_mat.set_shader_parameter("is_tack_gold_matcap", true)
+	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _has_leather_reins())
+	if _has_leather_reins():
+		_rein_mat.set_shader_parameter("velvet_sheen", 0.0)
+		_rein_mat.set_shader_parameter("terminator_glow", 0.0)
 	if out_sh != null:
 		_rein_outline_mat = ShaderMaterial.new()
 		_rein_outline_mat.shader = out_sh
 		_rein_outline_mat.set_shader_parameter("outline_color", Color(0.12, 0.06, 0.04, 1.0))
 		_rein_outline_mat.set_shader_parameter("outline_width", 0.0022)
+		_rein_outline_mat.set_shader_parameter("trace_lift", 0.0 if _has_leather_reins() else 1.0)
 		_rein_mat.next_pass = _rein_outline_mat
 	_rein_mesh_inst = MeshInstance3D.new()
 	_rein_mesh_inst.name = "MountCatenaryReins"
@@ -4830,8 +4924,8 @@ func _update_catenary_reins() -> void:
 					_rein_indices_buf[i_off + 4] = r_b + kn_r
 					_rein_indices_buf[i_off + 5] = r_b + k_r
 					i_off += 6
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag)
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag)
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _has_leather_reins())
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _has_leather_reins())
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	else:
@@ -4856,10 +4950,14 @@ static func _write_catenary_ribbon_buffers(
 	p2: Vector3,
 	p3: Vector3,
 	rad: float,
-	sag: float
+	sag: float,
+	on_edge: bool = false
 ) -> void:
 	const N_ST: int = 16
 	const N_SEG: int = 6
+	# A leather strap hangs on its edge and shows its broad side, a cord is a little wider than high
+	var wide: float = rad * (0.55 if on_edge else 1.25)
+	var high: float = rad * (1.60 if on_edge else 0.65)
 	for i: int in range(N_ST):
 		var t: float = float(i) / float(N_ST - 1)
 		var omt: float = 1.0 - t
@@ -4883,7 +4981,7 @@ static func _write_catenary_ribbon_buffers(
 			var ca: float = cos(ang)
 			var sa: float = sin(ang)
 			out_norms[row_base + k] = (side_v * ca + up_v * sa).normalized()
-			out_verts[row_base + k] = pt + side_v * (ca * rad * 1.25) + up_v * (sa * rad * 0.65)
+			out_verts[row_base + k] = pt + side_v * (ca * wide) + up_v * (sa * high)
 
 
 func _detect_mount_forward_sign() -> float:
@@ -4900,6 +4998,11 @@ func _detect_mount_forward_sign() -> float:
 func _sync_atmosphere_to_materials() -> void:
 	var all_groups: Array[Array] = [_body_mats, _mane_mats, _collar_mats, _fetlock_mats, _wing_mats, _accent_mats, _tack_mats, _teeth_mats, _oral_mats]
 	var mid_tack: String = String(_mount_data.id) if _mount_data != null else ""
+	# A white rim turns the edges of coloured hair chalky, so the rebuilt manes take the rim light in their own colour
+	var mane_rim_color: Color = _atmo_rim_color
+	if mid_tack in ["mount_pegasus", "mount_alicorn", "mount_griffin"]:
+		var root_c: Color = _current_config.get("mane_root", _atmo_rim_color) as Color
+		mane_rim_color = _atmo_rim_color * root_c.lerp(_current_config.get("mane_tip", _atmo_rim_color) as Color, 0.5)
 	var is_drawn_tack: bool = mid_tack in ["mount_horse", "mount_unicorn", "mount_kirin", "mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]
 	for g_idx: int in range(all_groups.size()):
 		var group: Array = all_groups[g_idx]
@@ -4912,7 +5015,7 @@ func _sync_atmosphere_to_materials() -> void:
 			if sm == null:
 				continue
 			sm.set_shader_parameter("backlight_rim_intensity", eff_rim)
-			sm.set_shader_parameter("backlight_rim_color", _atmo_rim_color)
+			sm.set_shader_parameter("backlight_rim_color", mane_rim_color if is_mane_group else _atmo_rim_color)
 			sm.set_shader_parameter("shadow_depth", _atmo_shadow_depth)
 			sm.set_shader_parameter("shadow_color", _atmo_shadow_color)
 			sm.set_shader_parameter("dapple_intensity", _atmo_dapple_intensity)

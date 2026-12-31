@@ -17,15 +17,16 @@ from mathutils.bvhtree import BVHTree
 
 import clean_and_decimate as cad
 
-STAMPS = 7  # strand texture: 4 columns by 2 rows, seven drawn locks and one plain cell (undersides, inner cap)
-PLAIN = 7
+# Cells of the strand picture, 8 columns by 2 rows: broad upper locks, long locks in their shade, outer and inner locks of
+# the tail, a rolled-up curl (kirin only) and a plain one for undersides and the inner cap
+OVER, UNDER, TAIL, DEEP, SCROLL, PLAIN = (0, 1, 2, 3, 4), (5, 6, 7), (8, 9, 10), (11, 12, 13), 14, 15
 
 
-def cell_uv(cell, u, v):
+def cell_uv(cell, u, v, cols=8):
     """Texture position of (u across, v from root to tip) inside a cell, V counted from the top."""
-    col, row = cell % 4, cell // 4
+    col, row = cell % cols, cell // cols
     pad = 0.02
-    return ((col + pad + (1.0 - 2.0 * pad) * u) / 4.0, (row + 0.004 + 0.992 * v) / 2.0)
+    return ((col + pad + (1.0 - 2.0 * pad) * u) / cols, (row + 0.004 + 0.992 * v) / 2.0)
 
 
 def smoothstep(a, b, x):
@@ -63,16 +64,20 @@ def curve(points, ts):
     return np.stack([np.interp(want, s, d[:, c]) for c in range(3)], axis=1)
 
 
-def rows_along(points, count, bends=0.55):
-    """`count` arc-length fractions of a line from root to tip. The share `bends` of them goes where the line turns."""
+def rows_along(points, count, bends=0.55, edges=None):
+    """`count` arc-length fractions of a line from root to tip. The share `bends` of them goes where the line turns, or
+    where its two `edges` turn: callable(points of the line, fractions) -> two lines beside it."""
     t = np.linspace(0.0, 1.0, 161)
     c = curve(points, t)
-    d = np.diff(c, axis=0)
-    d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
-    turn = np.arccos(np.clip((d[1:] * d[:-1]).sum(1), -1.0, 1.0))
-    turn = np.convolve(np.concatenate([[0.0], turn, [0.0]]), np.ones(9) / 9.0, mode="same")
+    turn = np.zeros(161)
+    for line in (c,) if edges is None else edges(c, t):
+        d = np.diff(line, axis=0)
+        d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
+        turn[1:-1] += np.arccos(np.clip((d[1:] * d[:-1]).sum(1), -1.0, 1.0))
+    turn = np.convolve(turn, np.ones(9) / 9.0, mode="same")
     cum = np.concatenate([[0.0], np.cumsum(0.5 * (turn[1:] + turn[:-1]))])
-    mix = (1.0 - bends) * t[:-1] + bends * np.interp(t[:-1], np.linspace(0, 1, len(cum)), cum) / max(1e-6, cum[-1])
+    even = t if edges is None else 0.6 * t + 0.4 * t**4  # some more toward the pointed tip
+    mix = (1.0 - bends) * even[:-1] + bends * np.interp(t[:-1], np.linspace(0, 1, len(cum)), cum) / max(1e-6, cum[-1])
     mix = np.append(mix, 1.0)
     return np.interp(np.linspace(0.0, 1.0, count), mix, t)
 
@@ -178,59 +183,79 @@ class RestSurface:
 
 
 class HairMesh:
-    """Collects locks and turns them into one skinned Blender mesh."""
+    """Collects locks and turns them into one skinned Blender mesh. `cols` is the number of columns of its picture; the
+    last cell of the picture is plain."""
 
-    def __init__(self):
+    def __init__(self, cols=8):
+        self.cols, self.plain = cols, 2 * cols - 1
         self.verts, self.faces, self.uvs = [], [], []  # uvs: (corners, share of the volume normal, underside?)
         self.proxy, self.alpha, self.weights = [], [], []
         self.locks = 0
 
+    def uv(self, cell, u, v):
+        return cell_uv(cell, u, v, self.cols)
+
     def tris(self):
         return sum(len(f) - 2 for f in self.faces)
 
-    def lock(self, points, width, height, normal, weight, *, rings=9, sides=4, stamp=0, root=0.55, belly=0.5,
-             power=1.7, cup=0.0, dome=None, twist=0.0, bury=1, v0=0.02, v1=0.98, soft=0.55, ts=None, surf=None, gap=0.006, free=0.12, bends=0.0):
+    def lock(self, points, width, height, normal, weight, *, rings=9, sides=3, stamp=0, root=0.55, belly=0.5,
+             power=1.7, blunt=1.0, cup=0.0, dome=None, twist=0.0, tile=0.0, flip=False, place=None, bury=1, v0=0.02, v1=0.98, soft=0.55, ts=None, surf=None, gap=0.006, free=0.12, bends=0.0):
         """Add one closed lock with a flat underside.
 
         points  centre line from root to tip          width, height  half width and ridge height in metres
         normal  callable(p) -> outward direction      weight         callable(t, p) -> {bone: weight}
         root    width at the root as a share          belly          where the taper to the tip starts (0..1)
+        power   how late the taper sets in            blunt          0.5 for a round end instead of a pointed one
         cup     how far the edges hug the body        dome           the same near the root, for a round crest
         twist   turn of the lock along its length (radians)
+        tile    slope across the lock that lifts one edge over the neighbour, as with roof tiles; ends toward the tip
+        flip    mirrored picture                      place          callable(p) -> 0..1, where along the picture a ring lies
+        sides   3 for a flat lock with one ridge, 6 for a round one
         bury    rings that stay hidden and unoutlined soft           share of the volume normal in the shading
         surf    keeps the lock `gap` metres off this surface beyond the share `free` of its length
         bends   share of the rings that goes where the line turns; `ts` places all of them by hand
         """
-        ts = np.asarray(ts, float) if ts is not None else rows_along(points, rings, bends)
-        c = curve(points, ts)
-        prof = (root + (1.0 - root) * smoothstep(0.0, 0.32, ts)) * (1.0 - np.clip((ts - belly) / (1.0 - belly), 0, 1) ** power)
+        def profile(t):
+            return (root + (1.0 - root) * smoothstep(0.0, 0.32, t)) * (1.0 - np.clip((t - belly) / (1.0 - belly), 0, 1) ** power) ** blunt
+
+        def edges(line, t):
+            tan = np.gradient(line, axis=0)
+            aside = np.cross(tan, [normal(q) for q in line])
+            aside *= (width * profile(t) / (np.linalg.norm(aside, axis=1) + 1e-12))[:, None]
+            return line + aside, line - aside
+
+        ts = np.asarray(ts, float) if ts is not None else rows_along(points, rings, bends, edges)
+        c, prof = curve(points, ts), profile(ts)
         sec = {3: [(-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)],
-               4: [(-1.0, 0.0), (-0.44, 0.94), (0.44, 0.94), (1.0, 0.0)],
-               5: [(-1.0, 0.0), (-0.62, 0.74), (0.0, 1.0), (0.62, 0.74), (1.0, 0.0)],
                6: [(-1.0, 0.0), (-0.5, 0.86), (0.5, 0.86), (1.0, 0.0), (0.5, -0.86), (-0.5, -0.86)]}[sides]
         m, n = len(sec), len(ts)
         top = 4 if sides == 6 else m  # points on the drawn side
 
         def frames(c):
-            tan = np.gradient(c, ts, axis=0, edge_order=2)
-            out, prev = [], None
-            for i in range(n):
-                T = unit(tan[i])
-                N = unit(normal(c[i]))
-                N = N - T * float(N @ T)
-                if np.linalg.norm(N) < 0.2 and prev is not None:
-                    N = prev - T * float(prev @ T)
-                N = prev = unit(N)
-                B = np.cross(T, N)
-                a = twist * (ts[i] - 0.25)
-                out.append((N * math.cos(a) + B * math.sin(a), B * math.cos(a) - N * math.sin(a), N))
+            """Outward, sideways and skin direction of every ring. Where the line runs along the outward direction, as in
+            hooked tips and at the roots, that one says nothing: the ring then takes its turn over from its neighbour."""
+            tan = [unit(q) for q in np.gradient(c, ts, axis=0, edge_order=2)]
+            want = [q - T * float(q @ T) for q, T in ((unit(normal(p)), T) for p, T in zip(c, tan))]
+            sure = [float(np.linalg.norm(q)) for q in want]
+            first = max((i for i in range(1, n - 1) if 0.15 < ts[i] < 0.75), key=lambda i: round(sure[i], 1), default=1)
+            out = [None] * n
+            for way in (range(first, n), range(first - 1, -1, -1)):
+                prev = unit(want[first])
+                for i in way:
+                    q, T = unit(want[i]), tan[i]
+                    prev = unit(prev - T * float(prev @ T))
+                    share = float(smoothstep(0.35, 0.90, sure[i]) * smoothstep(-0.2, 0.4, q @ prev))
+                    prev = N = unit(prev * (1.0 - share) + q * share)
+                    B, turn = np.cross(T, N), twist * (ts[i] - 0.25)
+                    out[i] = (N * math.cos(turn) + B * math.sin(turn), B * math.cos(turn) - N * math.sin(turn), q if sure[i] > 0.2 else N)
             return out
 
         def ring(c, fr, i):
             w, h = width * prof[i], height * (0.35 + 0.65 * prof[i])
             N, B, _ = fr[i]
             k = cup if dome is None else dome + (cup - dome) * float(smoothstep(0.10, 0.45, ts[i]))
-            return [c[i] + B * (sx * w) + N * (sy * h - k * (sx * w) ** 2 / max(1e-6, width)) for sx, sy in sec]
+            lean = tile * float(1.0 - smoothstep(0.55, 0.95, ts[i]))
+            return [c[i] + B * (sx * w) + N * (sy * h + lean * sx * w - k * (sx * w) ** 2 / max(1e-6, width)) for sx, sy in sec]
 
         if surf is not None:
             for turn in range(7):
@@ -267,23 +292,22 @@ class HairMesh:
         self.verts.append(c[-1])
         self._attr(c[-1], 1.0, normal, weight, bury, n - 1)
         tip = base + (n - 1) * m
-        cell = stamp % STAMPS
-        v = [v0 + (v1 - v0) * float(t) for t in ts]
-        frac = [0.5 * (sec[k][0] + 1.0) for k in range(m)]
+        v = [v0 + (v1 - v0) * float(t if place is None else place(p)) for t, p in zip(ts, c)]
+        frac = [0.5 * ((-1.0 if flip else 1.0) * sec[k][0] + 1.0) for k in range(m)]
         new, under = [], []
         for i in range(n - 1):
             for k in range(m):
                 k2 = (k + 1) % m
                 drawn = k < top - 1
                 under.append(not drawn)
-                q = cell if drawn else PLAIN
-                a0, a1 = cell_uv(q, frac[k], v[i]), cell_uv(q, frac[k2], v[i])
+                q = stamp if drawn else self.plain
+                a0, a1 = self.uv(q, frac[k], v[i]), self.uv(q, frac[k2], v[i])
                 r0, r1 = base + i * m + k, base + i * m + k2
                 if i < n - 2:
-                    new.append(((r0, r1, r1 + m, r0 + m), (a0, a1, cell_uv(q, frac[k2], v[i + 1]), cell_uv(q, frac[k], v[i + 1]))))
+                    new.append(((r0, r1, r1 + m, r0 + m), (a0, a1, self.uv(q, frac[k2], v[i + 1]), self.uv(q, frac[k], v[i + 1]))))
                 else:
-                    new.append(((r0, r1, tip), (a0, a1, cell_uv(q, 0.5, v[-1]))))
-        o = cell_uv(PLAIN, 0.5, 0.0)
+                    new.append(((r0, r1, tip), (a0, a1, self.uv(q, 0.5, v[-1]))))
+        o = self.uv(self.plain, 0.5, 0.0)
         for k in range(1, m - 1):
             new.append(((base, base + k + 1, base + k), (o, o, o)))
             under.append(True)
@@ -326,11 +350,11 @@ class HairMesh:
                 ua, ub = k / m, (k + 1) / m
                 va, vb = v0 + (v1 - v0) * i / (n - 1), v0 + (v1 - v0) * (i + 1) / (n - 1)
                 new.append(((base + i * m + k, base + i * m + k2, base + (i + 1) * m + k2, base + (i + 1) * m + k),
-                            (cell_uv(PLAIN, ua, va), cell_uv(PLAIN, ub, va), cell_uv(PLAIN, ub, vb), cell_uv(PLAIN, ua, vb))))
+                            (self.uv(self.plain, ua, va), self.uv(self.plain, ub, va), self.uv(self.plain, ub, vb), self.uv(self.plain, ua, vb))))
         e = base + (n - 1) * m
         for k in range(1, m - 1):
-            new.append(((base, base + k + 1, base + k), (cell_uv(PLAIN, 0.5, v0),) * 3))
-            new.append(((e, e + k, e + k + 1), (cell_uv(PLAIN, 0.5, v1),) * 3))
+            new.append(((base, base + k + 1, base + k), (self.uv(self.plain, 0.5, v0),) * 3))
+            new.append(((e, e + k, e + k + 1), (self.uv(self.plain, 0.5, v1),) * 3))
         self._add_closed(new, soft)
 
     def to_object(self, name, material, arm):
@@ -461,79 +485,125 @@ def along(nodes):
 # Strand texture
 # --------------------------------------------------------------------------------------------------
 
-def paint_strands(path, *, root, mid, tip, line, shine, seed, size=1024, wave=1.0, shine_v=0.30, edge=0.07, lines=2, gloss=0.72, streaks=15, scrolls=()):
-    """Draw seven painted locks with streaked light and a few flowing ink lines, plus one plain cell.
+def paint_strands(path, *, tones, light, shade, line, seed, soft=0.6, size=1024, lines=(1, 2, 2, 2), scroll=None):
+    """Draw the locks of OVER, UNDER, TAIL, DEEP and SCROLL, and one plain cell.
 
-    The shader reads the red channel: below 0.18 is the crevice colour, 0.18 to 0.62 runs from the root
-    colour to the tip colour. `root`, `mid`, `tip` set that tone along a lock, `line` the depth of the ink
-    lines, `shine` the strength of the painted light, `gloss` its brightest value, `edge` the darker sides. Fewer
-    `streaks` are broader ones. `scrolls` draws a rolled-up curl into cells: (cell, place v, height in v).
+    The shader reads three things from a pixel. Red is the tone: 0.18 to 0.62 runs from the root colour to the tip colour.
+    Green above red is painted light, blue below red is shade and ink. A lock's side u = 1 lies under its neighbour.
+    tones   red at the root, on the way and at the tip, for each of the four kinds of locks
+    light, shade, line  strength of the painted light, of the soft shade and of the drawn lines, 0..1
+    soft    how soft the edges of the light are, 0..1
+    lines   number of long lines on each kind                 scroll  (place v, height in v) of the rolled-up curl
     """
+    rng = np.random.default_rng(seed)
+    w, h = size // 8, size // 2
+    img = np.zeros((size, size, 3))
+    v = np.repeat((np.arange(h)[:, None] + 0.5) / h, w, axis=1)
+    u = np.repeat(np.clip(((np.arange(w)[None, :] + 0.5) / w - 0.02) / 0.96, 0.0, 1.0), h, axis=0)
+
+    def stroke(x, at, top, end, half, soft, blunt=0.75):
+        """A brush stroke along the lock: 1 inside, soft at the sides, pointed at both ends."""
+        s = np.clip((v - top) / (end - top), 0.0, 1.0)
+        wide = half * np.sin(math.pi * s) ** blunt + 1e-5
+        return np.where((s > 0.0) & (s < 1.0), 1.0 - smoothstep(wide * (1.0 - soft), wide * (1.0 + 0.6 * soft), np.abs(x - at)), 0.0)
+
+    for cell in range(16):
+        kind = next((i for i, cells in enumerate((OVER + (SCROLL,), UNDER, TAIL, DEEP)) if cell in cells), 0)
+        first, body, last = tones[kind]
+        turn = (0.70, 1.00) if kind == 0 else (0.42, 0.92)  # where the colour changes to that of the tips
+        t = np.where(v < 0.4, first + (body - first) * smoothstep(0.0, 0.25, v), body + (last - body) * smoothstep(*turn, v))
+        lit, dark = np.zeros_like(t), np.zeros_like(t)
+        if cell == PLAIN:
+            dark = dark + 0.8 * shade
+        else:
+            ph = rng.uniform(0, 2 * math.pi)
+            bend = 0.045 * np.sin(2 * math.pi * 0.8 * v + ph) + 0.014 * np.sin(2 * math.pi * 1.9 * v + 1.7 * ph)
+            x = u - bend
+            t = t + 0.5 * (last - body) * (smoothstep(*turn, v + 0.16 * (x - 0.5)) - smoothstep(*turn, v))
+            # shade: a clear band on the side that lies under the neighbour, softer toward the tip
+            band = 0.55 * smoothstep(0.66, 0.76, x) + 0.45 * smoothstep(0.80, 0.98, x)
+            if kind == 0:
+                dark = band * (1.0 - smoothstep(0.42, 0.80, v))
+            elif kind == 1:
+                reach = 0.30 + 0.10 * np.sin(2 * math.pi * (0.9 * x + rng.uniform()))
+                dark = np.maximum(1.0 - smoothstep(reach - 0.14, reach + 0.10, v), 0.7 * band * (1.0 - smoothstep(0.55, 0.95, v)))
+            elif kind == 2:
+                dark = 0.8 * band * (1.0 - smoothstep(0.70, 1.0, v))
+            else:
+                dark = np.maximum(0.95 - 0.55 * smoothstep(0.35, 0.95, v), band)
+            dark = dark * shade
+            # light: strokes that lie side by side and grow into one patch
+            for at, top, end, much in ([(0.30, 0.13, 0.46, 1.0), (0.62, 0.52, 0.80, 0.35)], [(0.40, 0.44, 0.76, 0.75)], [(0.34, 0.08, 0.36, 1.0), (0.42, 0.48, 0.74, 0.55)], [(0.36, 0.14, 0.34, 0.45), (0.40, 0.56, 0.80, 0.40)])[kind]:
+                patch = np.zeros_like(t)
+                for off, long in ((-0.13, 0.78), (0.0, 1.0), (0.13, 0.70)):
+                    mid = 0.5 * (top + end) + rng.uniform(-0.10, 0.10) * (end - top)
+                    half = 0.5 * long * (end - top)
+                    one = stroke(x, at + off + rng.uniform(-0.02, 0.02), mid - half, mid + half, rng.uniform(0.070, 0.095) * (1.0 + 0.5 * soft), soft, 0.60)
+                    patch = 1.0 - (1.0 - patch) * (1.0 - one)
+                lit = np.maximum(lit, much * patch)
+            # ink: long lines, and short ones that open the tip
+            for i in range(lines[kind]):
+                at = 0.22 + 0.60 * (i + 0.5) / lines[kind] + rng.uniform(-0.08, 0.08)
+                dark = np.maximum(dark, 0.62 * line * stroke(x, at, rng.uniform(0.03, 0.22), rng.uniform(0.66, 0.90), 0.016, 0.45))
+            dark = np.maximum(dark, 0.55 * line * stroke(x, rng.uniform(0.30, 0.70), rng.uniform(0.52, 0.64), 1.04, 0.018, 0.45))
+            if cell == SCROLL and scroll:
+                v0, high = scroll
+                a, b = (u - 0.50) / 0.42, (v - v0) / high
+                r, turns = np.sqrt(a * a + b * b), 1.55  # turns of the spiral from the rim to the middle
+                near = np.minimum.reduce([np.abs(r - np.clip(1.0 - (np.arctan2(b, a) / (2 * math.pi) + n) / turns, 0.0, 2.0)) for n in (0.0, 1.0)])
+                near = np.where(r < 0.16, np.abs(r - 0.16), near)
+                inside = 1.0 - smoothstep(0.92, 1.04, r)
+                lit = np.maximum(lit * (1.0 - inside), inside * 0.55 * (1.0 - r))
+                dark = np.maximum(dark * (1.0 - inside), 0.75 * line * (1.0 - smoothstep(0.035, 0.095, near)) * (1.0 - smoothstep(0.98, 1.10, r)))
+            dark = np.maximum(dark, line * (1.0 - smoothstep(0.020, 0.070, np.minimum(u, 1.0 - u))))
+        r, c = cell // 8, cell % 8
+        t = np.clip(t, 0.12, 0.90)
+        img[r * h : (r + 1) * h, c * w : (c + 1) * w] = np.stack([t, t + (1.0 - t) * np.clip(light * lit, 0, 1), t * (1.0 - np.clip(dark, 0, 0.96))], axis=2)
+    _save(img, path)
+
+
+def paint_fur(path, *, seed, size=1024, tone=0.66, line=0.50, shaded=(3, 4, 5, 6)):
+    """Draw seven tufts of short fur and a plain cell, 4 columns by 2 rows: inked edges and notches that open toward the tip,
+    so that one lock reads as several points of fur. The cells in `shaded` lie under other fur and have a dark root."""
     rng = np.random.default_rng(seed)
     w, h = size // 4, size // 2
     img = np.zeros((size, size))
     v = (np.arange(h)[:, None] + 0.5) / h
     u = np.clip(((np.arange(w)[None, :] + 0.5) / w - 0.02) / 0.96, 0.0, 1.0)
-    along_v = np.where(v < 0.45, root + (mid - root) * smoothstep(0.0, 0.40, v), mid + (tip - mid) * smoothstep(0.45, 1.0, v))
     for cell in range(8):
-        t = np.repeat(along_v, w, axis=1)
-        if cell == PLAIN:
-            t = t - 0.10 + 0.0 * u  # a shade darker than the outer side
+        t = np.full((h, w), tone)
+        if cell == 7:
+            t = t - 0.30
         else:
-            sway, ph = 0.060 * wave, rng.uniform(0, 2 * math.pi)
-            bend = sway * np.sin(2 * math.pi * 0.75 * v + ph) + 0.30 * sway * np.sin(2 * math.pi * 1.7 * v + 1.7 * ph)
-            t = t + edge * (0.40 - (2.0 * np.abs(u - 0.5)) ** 2.4)
-            # broad soft planes: some strands of the lock lie deeper than others
-            for _ in range(4):
-                x0, wid, amp = rng.uniform(0.1, 0.9), rng.uniform(0.07, 0.16), rng.uniform(-0.055, 0.025)
-                t = t + amp * np.exp(-((u - x0 - bend) / wid) ** 2) * smoothstep(0.05, 0.30, v)
-            # light on the raised part: tapered streaks that merge in the middle
-            light = np.zeros_like(t)
-            for _ in range(streaks):
-                x0 = 0.44 + 0.17 * rng.normal()
-                if not 0.12 < x0 < 0.86:
-                    continue
-                half = rng.uniform(0.07, 0.20) * (1.0 - 0.9 * abs(x0 - 0.44))
-                s0 = shine_v + rng.normal() * 0.045
-                on = np.clip(1.0 - np.abs(v - s0) / half, 0, 1)
-                sw = rng.uniform(0.012, 0.042) * (15.0 / streaks) ** 0.7 * on ** 0.6 + 1e-4
-                light = np.maximum(light, rng.uniform(0.55, 1.0) * on ** 0.55 * (1.0 - smoothstep(sw * 0.45, sw, np.abs(u - x0 - bend))))
-            for _ in range(5):  # a few thin glints further down
-                x0, s0 = rng.uniform(0.25, 0.75), rng.uniform(0.60, 0.82)
-                on = np.clip(1.0 - np.abs(v - s0) / rng.uniform(0.07, 0.14), 0, 1)
-                sw = rng.uniform(0.008, 0.020) * on ** 0.6 + 1e-4
-                light = np.maximum(light, 0.45 * on ** 0.6 * (1.0 - smoothstep(sw * 0.45, sw, np.abs(u - x0 - bend))))
-            t = t + shine * light * np.clip((gloss - t) / max(1e-3, gloss - mid), 0.0, 1.0)
-            # ink: a few long lines, and short ones that open the tip
-            cuts = (np.arange(lines) + 1.0) / (lines + 1.0) + rng.uniform(-0.08, 0.08, lines)
-            for c in cuts:
-                va, vb = rng.uniform(0.02, 0.22), rng.uniform(0.74, 0.96)
-                wid = 0.0125 * (0.35 + 0.65 * np.sin(math.pi * np.clip((v - va) / (vb - va), 0, 1)) ** 0.8)
-                on = smoothstep(va - 0.01, va + 0.08, v) * (1.0 - smoothstep(vb - 0.12, vb, v))
-                t = t - line * on * (1.0 - smoothstep(wid * 0.5, wid * 1.5, np.abs(u - c - bend)))
-            for _ in range(2):
-                x0, va = rng.uniform(0.18, 0.82), rng.uniform(0.45, 0.65)
-                wid = 0.010 * smoothstep(va, va + 0.25, v) + 1e-4
-                t = t - 0.8 * line * smoothstep(va, va + 0.10, v) * (1.0 - smoothstep(wid * 0.5, wid * 1.5, np.abs(u - x0 - bend)))
-            for at, v0, high in scrolls:
-                if at != cell:
-                    continue
-                x, y = (u - 0.50) / 0.40, (v - v0) / high
-                r, a = np.sqrt(x * x + y * y), np.arctan2(y, x)
-                turn = 1.55  # turns of the spiral from the rim to the middle
-                near = np.minimum.reduce([np.abs(r - np.clip(1.0 - (a / (2 * math.pi) + n) / turn, 0.0, 2.0)) for n in (0.0, 1.0)])
-                near = np.where(r < 0.16, np.abs(r - 0.16), near)
-                inside = 1.0 - smoothstep(0.92, 1.04, r)
-                t = np.where(inside > 0, t * (1 - inside) + inside * (mid + 0.30 * (gloss - mid) * (1.0 - 0.8 * r)), t)
-                t = t - line * 1.15 * (1.0 - smoothstep(0.050, 0.115, near)) * (1.0 - smoothstep(0.98, 1.10, r))
-            rim = np.minimum(u, 1.0 - u)
-            t = t - 0.5 * line * (1.0 - smoothstep(0.004, 0.034, rim))
+            t = t - (0.34 if cell in shaded else 0.12) * (1.0 - smoothstep(0.10, 0.62 if cell in shaded else 0.34, v + 0.10 * np.cos(9.0 * math.pi * u + cell)))
+            t = t - 0.12 * (2.0 * np.abs(u - 0.5)) ** 3 * smoothstep(0.1, 0.5, v)
+            for _ in range(5):  # strands that lie deeper
+                x0, wid = rng.uniform(0.12, 0.88), rng.uniform(0.035, 0.09)
+                t = t - rng.uniform(0.04, 0.13) * np.exp(-(((u - x0 - 0.03 * np.sin(5.0 * v + 9.0 * x0)) / wid) ** 2)) * smoothstep(0.0, 0.4, v)
+            ink = np.zeros_like(t)
+            for sgn in (-1.0, 1.0):  # notches: thin where they begin, wide where they reach the edge
+                for x0, x1, va, vb in ((0.13, 0.50, 0.24, 0.62), (0.04, 0.34, 0.44, 0.86)):
+                    va, vb = va + rng.uniform(-0.08, 0.08), vb + rng.uniform(-0.05, 0.05)
+                    s = np.clip((v - va) / (vb - va), 0.0, 1.0)
+                    at = 0.5 + sgn * (x0 + rng.uniform(0.0, 0.05) + (x1 - x0) * s**1.7)
+                    wide = 0.007 + 0.045 * s**1.3
+                    on = smoothstep(va - 0.01, va + 0.14, v) * (1.0 - smoothstep(vb - 0.02, vb + 0.03, v))
+                    ink = np.maximum(ink, on * (1.0 - smoothstep(wide * 0.6, wide * 1.3, np.abs(u - at))))
+            rim = 0.030 + 0.050 * smoothstep(0.3, 0.9, v)
+            ink = np.maximum(ink, (1.0 - smoothstep(rim * 0.55, rim, np.minimum(u, 1.0 - u))) * smoothstep(0.10, 0.34, v))
+            t = t - line * ink
         r, c = cell // 4, cell % 4
         img[r * h : (r + 1) * h, c * w : (c + 1) * w] = t
-    lin = np.clip(img, 0.02, 1.0)
+    _save(img, path)
+
+
+def _save(img, path):
+    """Writes a grey or coloured picture; the values are linear, the file is sRGB."""
+    size = len(img)
+    lin = np.clip(img, 0.004, 1.0) if img.ndim == 3 else np.clip(img, 0.02, 1.0)[:, :, None]
     srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
     px = np.ones((size, size, 4), np.float32)
-    px[:, :, :3] = srgb[::-1, :, None]
+    px[:, :, :3] = srgb[::-1]
     im = bpy.data.images.new("strands", size, size, alpha=True)
     im.colorspace_settings.name = "sRGB"
     im.pixels.foreach_set(px.ravel())

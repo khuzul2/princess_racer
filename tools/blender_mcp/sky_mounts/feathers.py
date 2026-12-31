@@ -15,6 +15,16 @@ SECONDARY = ((0, .55), (.30, .95), (.68, 1.0), (.89, .77), (.97, .42), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
 
 
+def mix(a, b, c=0.0):
+    """Shares of the three wing colours."""
+    return a, b, c
+
+
+def row(at, w, l, base, tip, hint, phase, lean=0, **st):
+    """One drawn row of coverts for `Wing.paint`."""
+    return dict(at=at, width=w, length=l, base=base, tip=tip, hint=hint, phase=phase, lean=lean, turn=20, stray=.30, style=dict(dict(tone=.84, vary=.08, dark=.34, splits=1), **st))
+
+
 class Wing:
     def __init__(self, root, dihedral, S, E, W, H, panel, flight, roll=(4.5, 8.0), thick=.0016, gap=.0118, stack=.0115, lift=.035, scallop=.036, res=2048):
         """panel: columns from the body to the hand: place on the arm, front edge (s, f), direction of the coverts,
@@ -22,6 +32,7 @@ class Wing:
         The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
         `gap` is the distance of both sheets from the plane there, `stack` how far the outer feathers lie below the inner ones.
         flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards."""
+        self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop)
         self.o = np.asarray(root, float)
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
@@ -38,6 +49,15 @@ class Wing:
         self.d = self.dir2(c[:, 3])
         self.V = self.A + self.d * c[:, 4:5]
         self.layout()
+
+    def larger(self, k, root, dihedral, primary=1.0):
+        """The same wing `k` times as large on another root; `primary` makes the feathers of the hand longer still."""
+        q = self.plan
+        plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop')}
+        plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
+        plan['panel'] = [tuple(x if i == 3 else x * k for i, x in enumerate(c)) for c in q['panel']]      # only the angles stay
+        plan['flight'] = [(kind, s * k, a, l * k * (primary if kind == 'primary' else 1), w * k) for kind, s, a, l, w in q['flight']]
+        return Wing(root, dihedral, roll=self.roll, res=self.res, **plan)
 
     # ------------------------------------------------------------ places
     def at(self, s, f, h=0.0):
@@ -448,7 +468,7 @@ class Field:
         self.S.T[y0:y1, x0:x1] = np.asarray(tone) * np.ones(3)
 
     def feather(self, root, e, l, w, outline, base, tip, seed=0, line=.0021, ink=INK, shadow=.011, dark=.45, tone=.84, rim=.13, root_dark=.34, vary=.10, barbs=.028, shaft=.26,
-                splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05):
+                splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05, shade=SHADE):
         """Paint one feather over what is there: soft shadow around it, gradient, light rim, drawn line."""
         r = self.S.res
         root, e = np.asarray(root, float), np.asarray(e, float)
@@ -478,7 +498,7 @@ class Field:
         ys, xs = slice(y0, y1), slice(x0, x1)
         # shadow on the feathers below
         k = (smoothstep(shadow, 0, out) * smoothstep(.25, .6, t) * ~inside * dark)[..., None]
-        S.T[ys, xs] *= 1 - k * (1 - SHADE)
+        S.T[ys, xs] *= 1 - k * (1 - np.asarray(shade, float))
         q = np.abs(a) / np.maximum(hw, 1e-4)
         tt = smoothstep(blend[0], blend[1], t + .06 * q * q + .05 * (rnd[1] - .5))[..., None]
         col = np.asarray(base, float) * (1 - tt) + np.asarray(tip, float) * tt

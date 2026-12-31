@@ -131,9 +131,12 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
 def finished(sp, cache=None, res=2048, maps=True, frames=12, log=None, run=map):
     """The whole mount: rig, groups of parts, painted maps and movements, with the tack clear of the moving skin."""
     from .fit import settle
-    shape, mesh = body_mesh(sp, cache)
-    rig = sp.skeleton()
-    groups, maps = assemble(sp, mesh, shape, rig, res, maps)
+    if hasattr(sp, 'make'):                              # the winged horses bring their body along
+        rig, groups, maps = sp.make(res, maps)
+    else:
+        shape, mesh = body_mesh(sp, cache)
+        rig = sp.skeleton()
+        groups, maps = assemble(sp, mesh, shape, rig, res, maps)
     moves = sp.motions(rig)
     B = [p for p in groups['Mount_Body'] if p.mat == 'body']
     n = np.cumsum([0] + [len(p.V) for p in B])
