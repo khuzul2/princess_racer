@@ -131,6 +131,18 @@ class Saddle(gt.Saddle):
         return h
 
 
+class Paper(gt.Paper):
+    """The gold edge of the pad gets a column of its own: in the metal column the checks take it for a stirrup iron."""
+    BANDS = dict(gt.Paper.BANDS, edge=(.646, .698))
+
+    def cell(self, name, band, a, b, look, scale=.5, **more):
+        edge = look == 'rim'
+        super().cell(name, 'edge' if edge else band, a, b, look, scale, **more)
+        if edge:
+            self.cells[name]['band'] = band
+        return name
+
+
 class Saddler(gt.Harness):
     """All tack of one mount. Every part is made on the right side and mirrored."""
 
@@ -141,6 +153,7 @@ class Saddler(gt.Harness):
         self.k, self.style = self.t.k, dict(style or {})
         self.style['seat'] = {n: self.t.ring(r) for n, r in gt.SEAT.items()}
         self.tack, self.saddle = gt.Tack(self.coat, self.k), None
+        self.tack.paper = Paper()
         fit.saddler = self
 
     # ---------------------------------------------------------- saddle

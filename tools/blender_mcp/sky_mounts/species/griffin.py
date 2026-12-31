@@ -12,7 +12,8 @@ ID = 'mount_griffin'
 
 EYE = np.array([.076, 1.260, 1.320])
 EYE_R = .041
-GAZE = unit([.62, .78, .02])
+GAZE = unit([.58, .81, .01])
+LOOKS_AT = unit([.42, .90, -.01])                     # the pupil looks further ahead than the lids open
 UP = np.array([0, 0, 1.0])
 FOOT = np.array([.21, .885, .05])
 TOES = ((-26, .20), (0, .22), (26, .195), (180, .145))  # inner, middle, outer, back
@@ -34,7 +35,7 @@ SKULL = Ellipsoid([0, 1.135, 1.318], [.132, .172, .130])
 FACE = Loft([[0, 1.18, 1.272, .10, .09, .085], [0, 1.275, 1.268, .066, .080, .078], [0, 1.338, 1.272, .040, .060, .064]], cap=(.05, .02))
 CHEEK = Ellipsoid([.080, 1.150, 1.232], [.068, .10, .074])
 # the brow is a shelf over the eye: its free edge falls in a straight line towards the beak and gives the stern look
-BROW = Loft([[.022, 1.322, 1.336, .022, .013, .012], [.051, 1.310, 1.349, .034, .019, .016], [.083, 1.270, 1.372, .043, .021, .018],
+BROW = Loft([[.022, 1.324, 1.331, .022, .013, .012], [.051, 1.312, 1.3435, .034, .019, .016], [.083, 1.272, 1.3675, .043, .021, .018],
              [.096, 1.215, 1.390, .038, .016, .014]], side=(-.86, 0, .5), cap=(.014, .02))
 TEMPLE = Loft([[.090, 1.235, 1.386, .038, .016, .016], [.098, 1.170, 1.390, .036, .014, .020], [.094, 1.110, 1.384, .028, .008, .016]], side=(-.86, 0, .5), cap=(.02, .03))
 SOCKET = Ellipsoid(EYE + GAZE * .024 + [0, 0, -.007], [.060, .042, .036], rot([0, 0, 1], -38))
@@ -85,10 +86,10 @@ def detail(P):
     t = .020 + np.maximum(np.linalg.norm((P - [.195, -.095, .036]) * [.6, 1, 1], axis=1) - .035, 0) * .6
     w = .046 + np.maximum(np.linalg.norm(P - WING.at(.03, 0), axis=1) - .09, 0) * .6
     m = .023 + np.maximum(np.linalg.norm(P - [.02, 1.275, 1.222], axis=1) - .05, 0) * .6
-    return np.minimum(np.minimum(np.minimum(h, m), w), np.minimum(f, t))
+    return 1.05 * np.minimum(np.minimum(np.minimum(h, m), w), np.minimum(f, t))
 
 
-MESH = dict(h0=.011, chord=.0068, lo=.0165, hi=.115, iters=7, pins=[[0, -.90, .25]] + [FOOT + toe_dir(a) * (l + .019) + [0, 0, -.021] for a, l in TOES])
+MESH = dict(h0=.011, chord=.0074, lo=.0165, hi=.118, iters=7, pins=[[0, -.90, .25]] + [FOOT + toe_dir(a) * (l + .019) + [0, 0, -.021] for a, l in TOES])
 
 
 # ---------------------------------------------------------------- skeleton
@@ -101,7 +102,7 @@ def skeleton():
     r.pair('Stirrup', 'Spine_02', [.357, .198, .694], (0, 0, 1), socket=True)
     r.bone('PassengerSnatchAnchor', 'Pelvis', [0, -.322, 1.072], (0, 0, 1), socket=True)
     r.bone('ChamfronSocket', 'Head', [0, 1.20, 1.44], (0, 0, 1), socket=True)
-    r.pair('ReinBit', 'Head', [.143, 1.222, 1.226], (0, 0, 1), socket=True)
+    r.pair('ReinBit', 'Head', [.127, 1.200, 1.217], (0, 0, 1), socket=True)
     r.bone('Jaw', 'Head', [0, 1.205, 1.236], (0, 1, -.06))
     r.pair('Ear', 'Head', [.092, 1.13, 1.40], (.45, -.55, .70), z=(0, .8, .6))
     r.pair('Eye', 'Head', EYE, GAZE, z=UP)
@@ -202,6 +203,10 @@ def special(V, W, g, rig):
     k = (smoothstep(-.05, .10, (V - WING.o) @ WING.ex) * g[:, 0])[:, None]
     W = W * (1 - k)
     W[:, rig.jidx['WingShoulder_R']] += k[:, 0]
+    # below the girth the belly keeps still while the hind legs swing
+    r, k = [rig.jidx['RearThigh_R'], rig.jidx['Spine_01']], smoothstep(.0, .13, V[:, 1])
+    W[:, r[1]] += W[:, r[0]] * k
+    W[:, r[0]] *= 1 - k
     j, h = rig.jidx['Jaw'], rig.jidx['Head']
     k = smoothstep(1.246, 1.284, V[:, 1]) * smoothstep(1.241, 1.220, V[:, 2]) * (np.abs(V[:, 0]) < .12)
     m = W[:, h] * k
@@ -223,7 +228,7 @@ def side_uv(p):
 
 
 def beak():
-    up = tube('accents', [[0, 1.235, 1.281, .046, .034, .038], [0, 1.300, 1.284, .0565, .051, .048], [0, 1.350, 1.285, .0535, .0565, .053], [0, 1.356, 1.284, .0495, .0515, .053],
+    up = tube('accents', [[0, 1.235, 1.281, .046, .034, .038], [0, 1.300, 1.284, .0565, .051, .048], [0, 1.361, 1.285, .0525, .0565, .053], [0, 1.367, 1.284, .0480, .0515, .053],
                           [0, 1.390, 1.280, .043, .052, .054], [0, 1.420, 1.266, .035, .049, .051], [0, 1.445, 1.244, .027, .041, .044], [0, 1.461, 1.214, .0185, .032, .033],
                           [0, 1.466, 1.181, .0105, .020, .019], [0, 1.456, 1.143, 0, 0, 0]],
               section=BEAK_SEC, crease=34, tag='beak_up')
@@ -235,17 +240,19 @@ def beak():
 
 def eyes():
     out = []
-    V, F, s, w = sphere_patch(EYE, EYE_R - .003, GAZE, UP, 58, 50, 4, 3)                              # hidden behind the iris: an eagle shows no white
+    V, F, s, w = sphere_patch(EYE, EYE_R - .003, GAZE, UP, 58, 50, 3, 2)                              # hidden behind the iris: an eagle shows no white
     out.append(Part('eye_sclera', V, F, crease=90, tag='sclera'))
-    V, F, q = disc_cap(EYE, EYE_R + .0016, unit(GAZE + [-.06, .03, 0]), UP, 80, 2, 14)      # looks a little more ahead than the eye itself
+    V, F, q = disc_cap(EYE, EYE_R + .0016, LOOKS_AT, UP, 80, 2, 12)
     p = Part('eye_iris', V, F, crease=90, tag='iris')
     p.uv = np.stack([.25 + q[:, 0] * .245, .5 - q[:, 1] * .441], 1)
     out.append(p)
     # stern: the rim falls towards the beak like the brow above it, and the lower lid is tight
     up_edge = lambda a: 33 + .27 * a - .0011 * a * a
     lo_edge = lambda a: -58 - .02 * a + .0046 * a * a
-    out.append(lid('body', EYE, EYE_R, GAZE, UP, up_edge, 95, 84, 7, 2, .0048, tag='lid_up'))
-    out.append(lid('body', EYE, EYE_R, GAZE, UP, lo_edge, -92, 84, 7, 2, .0040, tag='lid_low'))
+    out.append(lid('body', EYE, EYE_R, GAZE, UP, up_edge, 95, 84, 6, 2, .0048, tag='lid_up'))
+    out.append(lid('body', EYE, EYE_R, GAZE, UP, lo_edge, -92, 84, 6, 2, .0040, tag='lid_low'))
+    for p in out[-2:]:
+        p.ol[:] = 0.0                                             # no ink line on the dark skin
     return out
 
 
@@ -277,7 +284,7 @@ def bone_of(p):
 
 # ---------------------------------------------------------------- colours
 LIDS = ((0, 0, 0, 0), (0, 0, 0, 0))     # bare dark skin around the eye
-LID_TONE = ((128, 106, 100), (128, 106, 100))
+LID_TONE = ((84, 62, 60), (84, 62, 60))
 BEAK_END = np.array([0, 1.36, 1.285])
 
 
@@ -342,6 +349,7 @@ def paint_body(c, shape, half):
     R, N = scatter(half.V, half.F, spacing, seed=4)
     ok = ~((R[:, 1] > .5) & (R[:, 2] < .335)) & (R[:, 2] > .10) & (np.linalg.norm((R - EYE) * [1, 1, 1.15], axis=1) > EYE_R + .008) & (R[:, 1] < 1.285)
     ok &= (np.min([k.dist(R) for k in TOE], 0) > .01)
+    ok &= ~((R[:, 0] < .016) & (R[:, 1] > 1.20) & (R[:, 2] > 1.30))                     # calm middle of the forehead
     R, N = R[ok], N[ok]
     F = flow(R)
     F = unit(F - N * (F * N).sum(1, keepdims=True))
@@ -364,7 +372,7 @@ def paint_body(c, shape, half):
             return dict(tone=.90 + .055 * (r1[i] - .5), tip=.03, ink=.16 if r2[i] > .72 else .04, dark=.05, line=.0017, melt=(.05, .75), sharp=1.0, turn=14, warm=.03)
         cream = W[i, 0] > .5
         st = dict(tone=(.94 if cream else .90) + (.05 if cream else .075) * (r1[i] - .5), tip=.05, points=1 + int(r2[i] * 2.7), ink=.42 if cream else .34, dark=.24 if cream else .17,
-                  line=.0024, melt=(.06, .52), turn=11, warm=.05, inkc=(.62, .48, .40) if cream else (.50, .38, .34))
+                  line=.0024, melt=(.06, .52), turn=11, warm=.05, inkc=(.62, .51, .44) if cream else (.48, .40, .38))
         if head[i]:
             st.update(line=.0016, ink=st['ink'] * .62, dark=st['dark'] * .45, points=1 + int(r2[i] * 1.6))
         if hem[i]:
@@ -375,7 +383,7 @@ def paint_body(c, shape, half):
     Brush(c).lay(R, N, F, L, Wd, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=2)
 
     # --- soft hollows and muscles
-    c.draw(smoothstep(.95, .25, open_) * .75, (.66, .52, .48))
+    c.draw(smoothstep(.95, .25, open_) * .65, (.66, .57, .54))
     ridge = c.ridges(shape)
     c.tone *= 1 + (.055 * smoothstep(.25, .75, ridge) - .02)[:, None]
 
@@ -394,17 +402,17 @@ def paint_body(c, shape, half):
     on = gold & (d_shank < d_toe)
     k = sarc / .0235 + .0016 * np.abs(ang) ** 1.2 * .12
     plate, fr = np.mod(k, 1), np.abs(ang) < 60
-    c.draw(np.where(on & fr, np.maximum(smoothstep(.11, .03, plate), smoothstep(5, 1.5, np.abs(np.abs(ang) - 60))), 0) * .8, ink)
+    c.draw(np.where(on & fr, np.maximum(smoothstep(.11, .03, plate), smoothstep(5, 1.5, np.abs(np.abs(ang) - 60))), 0) * .46, ink)
     c.tone *= 1 + np.where(on & fr, .09 * smoothstep(.15, .5, plate) - .05 * smoothstep(.6, 1, plate), 0)[:, None]
     sc = Plumage_(SHANK, 6, P)
-    c.draw(np.where(on & ~fr, smoothstep(.0028, .0008, sc.rim), 0) * .62, ink)
+    c.draw(np.where(on & ~fr, smoothstep(.0028, .0008, sc.rim), 0) * .36, ink)
     for t_ in TOE:
         ta, tb, _, tR, tarc, _ = t_.local(P)
         d = t_.dist(P)
         k = gold & (d <= d_toe + 1e-9) & (d < d_shank)
         g = np.degrees(np.arctan2(ta / tR[:, 0], tb / tR[:, 1]))
         pl, top = np.mod(tarc / .0205, 1), np.abs(g) < 66
-        c.draw(np.where(k & top, np.maximum(smoothstep(.12, .03, pl), smoothstep(7, 2, np.abs(np.abs(g) - 66))), 0) * .8, ink)
+        c.draw(np.where(k & top, np.maximum(smoothstep(.12, .03, pl), smoothstep(7, 2, np.abs(np.abs(g) - 66))), 0) * .50, ink)
         c.tone *= 1 + np.where(k & top, .10 * smoothstep(.15, .5, pl) - .05 * smoothstep(.6, 1, pl), 0)[:, None]
         c.draw(np.where(k & (np.abs(g) > 118), .6, 0), (.80, .68, .60))
     c.draw(np.where(gold, smoothstep(.95, .35, open_), 0) * .6, (.70, .52, .44))
@@ -431,11 +439,12 @@ def paint_body(c, shape, half):
 
     # --- the hollow between the halves of the beak: dark red, almost black at the back
     m = np.where((y > 1.23) & (x < .10), MOUTH.dist(P), 1.0)
-    k = smoothstep(.0085, .0045, m)[:, None]
+    k = (smoothstep(.0085, .0045, m) * smoothstep(.050, .043, x))[:, None]                    # only between the halves of the beak
     c.mask[:] = c.mask * (1 - k)
     deep = smoothstep(.050, .006, x)[:, None] * smoothstep(1.325, 1.272, y)[:, None]
     c.tone[:] = c.tone * (1 - k) + (np.array([.80, .30, .28]) * (1 - deep) + np.array([.46, .15, .16]) * deep) * k
-    c.draw(np.where(m < 1, smoothstep(.0135, .0095, m) * smoothstep(.0065, .0090, m), 0) * .55, (.44, .24, .22))
+    c.draw(np.where(m < 1, smoothstep(.0135, .0095, m) * smoothstep(.0065, .0090, m) * smoothstep(.050, .043, x), 0) * .55, (.44, .24, .22))
+    c.draw(np.where((m < .0085) & (x >= .043), smoothstep(.043, .052, x), 0) * .55, (.62, .48, .42))
 
     # --- under the ruff: the same plumage in the shade of its feathers
     ta, tb, _, tR, arc, _ = TRUNK.local(P)
@@ -454,8 +463,8 @@ def paint_body(c, shape, half):
     up = (z - EYE[2]) / EYE_R
     dark = (.30, .20, .19)
     c.draw(np.where(near, smoothstep(1.62, 1.05, r) * smoothstep(-.35, .55, up), 0) * .50, (.52, .38, .33))           # shade below the brow
-    c.draw(np.where(near, smoothstep(1.27, 1.10, r), 0) * .86, dark)                                                  # bare dark skin
-    c.draw(np.where(near, smoothstep(.16, .04, np.abs(r - 1.36)) * smoothstep(.05, -.35, up), 0) * .30, (1.0, .94, .86))
+    c.draw(np.where(near, smoothstep(1.17, 1.05, r), 0) * .86, dark)                                                  # bare dark skin
+    c.draw(np.where(near, smoothstep(.16, .04, np.abs(r - 1.28)) * smoothstep(.05, -.35, up), 0) * .35, (1.0, .94, .86))
     side = np.where((x > .05) & (y > 1.08) & (y < 1.245), 1.0, 0)
     c.draw(side * smoothstep(.014, .003, np.abs(z - (1.312 - (1.24 - y) * .10))) * smoothstep(1.09, 1.225, y) * .42, (.46, .33, .29))   # streak behind the eye
     c.draw(np.where(near & (y > 1.27), smoothstep(.026, .006, np.abs(z - 1.312 - (y - 1.29) * -.35)), 0) * .40, (.54, .40, .35))   # lores
@@ -481,32 +490,32 @@ def paint_accents(res=1024):
     A[..., 3] = 1
     Y, Z = SIDE['y'] + (u - SIDE['u']) / SIDE['s'], SIDE['z'] - (v - SIDE['v']) / SIDE['s']
     horn = v < .5
-    A[..., 0], A[..., 1] = np.where(horn, 0, 1.0), np.where(horn, .34, 0)      # below .35 the horn takes no metal shine
+    A[..., 0], A[..., 1] = np.where(horn, 0, 1.0), np.where(horn, 1.0, 0)
     # outline of the upper half as it is seen from the side
     ys = [1.20, 1.235, 1.300, 1.350, 1.390, 1.420, 1.445, 1.461, 1.470]
     top, low = np.interp(Y, ys, [1.312, 1.315, 1.335, 1.3415, 1.332, 1.315, 1.285, 1.246, 1.20]), np.interp(Y, ys, [1.243, 1.243, 1.236, 1.232, 1.226, 1.215, 1.200, 1.181, 1.15])
     k = np.clip((Z - low) / np.maximum(top - low, .01), -1, 1.2)
     over = Z > low - .0005
     mix = lambda w, c: T * (1 - np.clip(w, 0, 1)[..., None]) + np.asarray(c, float) * np.clip(w, 0, 1)[..., None]
-    T[:] = [.97, .90, .78]
-    T = mix(smoothstep(.45, 1.0, k) * over * .9, [1, 1, .95])                                    # light on the ridge
-    T = mix(smoothstep(.42, .0, k) * over * .55, [.80, .66, .50])                                # rounder below
+    T[:] = [.96, .93, .90]
+    T = mix(smoothstep(.45, 1.0, k) * over * .9, [1.05, 1.07, 1.18])                             # light on the ridge
+    T = mix(smoothstep(.42, .0, k) * over * .70, [.86, .79, .72])                                # rounder below
     hook = smoothstep(1.262, 1.165, Z + (Y - 1.44) * .25) * (Y > 1.385) * over
-    T = mix(hook * .62, [.66, .48, .34])
+    T = mix(hook * .70, [.72, .60, .54])
     for c in (.018, .034, .052):                                                                 # rings of growth
         d = np.hypot(Y - 1.385, (Z - 1.205) * .9) - .060 - c
         T *= 1 - (.07 * np.exp(-(d / .0022) ** 2) * (Y > 1.375) * over)[..., None]
-    edge = 1.3535 + (Z - 1.285) * .06
+    edge = 1.3645 + (Z - 1.285) * .10
     cere = (Y < edge) & over
-    T = mix(cere * .85, [1, 1, .80])
-    T = mix(cere * smoothstep(.40, .05, k) * .45, [.84, .70, .46])
-    T = mix(cere * smoothstep(.022, .004, edge - Y) * .25, [1, 1, .92])
+    T = mix(cere * .85, [1.04, 1.10, .92])
+    T = mix(cere * smoothstep(.40, .05, k) * .45, [.90, .82, .70])
+    T = mix(cere * smoothstep(.022, .004, edge - Y) * .25, [1.06, 1.14, 1.15])
     T = mix(over * np.exp(-((Y - edge - .0010) / .0016) ** 2) * .80, [.50, .33, .22])            # the step where the horn begins
     T = mix(over * (Y > edge) * smoothstep(.016, .001, Y - edge) * .34, [.70, .52, .36])
     # nostril: a slanted slit in the cere
-    a, q = np.radians(-52), (Y - 1.3300, Z - 1.3055)
+    a, q = np.radians(-52), (Y - 1.3500, Z - 1.3020)
     e, f = q[0] * np.cos(a) + q[1] * np.sin(a), -q[0] * np.sin(a) + q[1] * np.cos(a)
-    r = np.hypot(e / .0118, f / (.0043 + .10 * e))
+    r = np.hypot(e / .0110, f / (.0046 + .12 * e))
     T = mix(np.exp(-((r - 1.45) / .30) ** 2) * (f > 0) * .7, [1, 1, .97])
     T = mix(smoothstep(1.55, 1.05, r) * .55, [.62, .42, .26])
     T = mix(smoothstep(1.08, .86, r), [.17, .10, .09])
@@ -515,7 +524,7 @@ def paint_accents(res=1024):
     low2 = np.interp(Y, [1.21, 1.30, 1.35, 1.393, 1.43], [1.194, 1.188, 1.190, 1.193, 1.204])
     g = np.clip((low - Z) / np.maximum(low - low2, .004), 0, 1)
     under = horn & ~over
-    T = np.where(under[..., None], np.array([.93, .84, .68]) * (1 - .34 * g[..., None] ** 1.3) * (1 - .10 * smoothstep(1.36, 1.42, Y))[..., None], T)
+    T = np.where(under[..., None], np.array([.93, .88, .84]) * (1 - np.array([.22, .28, .32]) * g[..., None] ** 1.3) * (1 - .10 * smoothstep(1.36, 1.42, Y))[..., None], T)
     # claws: dark horn with a light along the back
     c, l = np.clip((u - .56) / .14, 0, 1), np.clip((v - .62) / .34, 0, 1)
     claw_ = (.62 + .50 * np.exp(-((c - .72) / .20) ** 2)) * (1 - .22 * l)
@@ -532,6 +541,8 @@ STIRRUP = np.array([.357, .198, .694])
 SEAT = [(-.135, .022, .148, .080), (-.120, .050, .165, .088), (-.070, -.002, .188, .073), (.000, -.037, .206, .059), (.100, -.041, .208, .060),
         (.160, -.014, .180, .070), (.191, .036, .132, .080), (.206, .022, .118, .072)]
 BIT = np.array([.121, 1.206, 1.228])
+# breastplate: places and heights at the side, then angles (0 = middle of the breast) and heights in front; high enough for the forelegs to swing below it
+STRAP = ((.452, .955), (.54, .955), (.64, .960), (.72, .962)), (64, 48, 32, 16, 0), (.955, .921, .866, .811, .768)
 
 
 def tack(fit):
@@ -542,27 +553,27 @@ def tack(fit):
     t.stirrups(STIRRUP, .235)
     t.billet(.330, .270)
     # breastplate: from the pad under the wings to a medal on the breast
-    side = fit.cast([[0, y, z] for y, z in ((.452, .944), (.54, .930), (.64, .912), (.72, .893))], [1, 0, 0])[0]
-    b = np.radians([64, 48, 32, 16, 0])
-    front = fit.cast(np.stack([0 * b, 0 * b + .80, np.array([.866, .834, .800, .774, .762])], 1), np.stack([np.sin(b), np.cos(b), 0 * b], 1))[0]
+    side = fit.cast([[0, y, z] for y, z in STRAP[0]], [1, 0, 0])[0]
+    b, z = np.radians(STRAP[1]), np.array(STRAP[2])
+    front = fit.cast(np.stack([0 * b, 0 * b + .80, z], 1), np.stack([np.sin(b), np.cos(b), 0 * b], 1))[0]
     t.belt('breast', np.vstack([side, front]), .0235, look='edged', rows=12, thick=.0055, scale=.36, middle=(False, True), over=t.saddle.pads, floor=((0.0, .05, .11), (.0185, .0170, .004)))
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0046, look='gem')
     # bridle: over the crown and down behind the eye to the ring at the corner of the beak, with a stone on the forehead
-    a = np.radians([0, 22, 44, 66, 88])
+    a = np.radians([0, 18, 36, 54, 72, 88])
     top = fit.cast([0, 1.115, 1.30], np.stack([np.sin(a), 0 * a + .05, np.cos(a)], 1))[0]
-    low = fit.cast([[0, 1.14, 1.262], [0, 1.172, 1.243], [0, 1.196, 1.231]], [1, 0, 0])[0]
-    t.belt('crown', np.vstack([top, low]), .0088, look='cheek', rows=9, middle=(True, False), bone='Head')
+    low = fit.cast([[0, y, z] for y, z in ((1.127, 1.275), (1.140, 1.255), (1.158, 1.241), (1.178, 1.233), (1.196, 1.229))], [1, 0, 0])[0]
+    t.belt('crown', np.vstack([top, low]), .0088, look='cheek', rows=11, middle=(True, False), bone='Head')
     t.hoop('bit', BIT - [.008, 0, 0], .0175, .0040, off=.0075, bone='Head')
-    brow = fit.cast(np.column_stack([[0, .030, .062, .088], [1.186, 1.176, 1.150, 1.122], np.full(4, 1.25)]), [0, 0, 1])[0]
+    brow = fit.cast(np.column_stack([[0, .028, .056, .080, .098], [1.262, 1.240, 1.200, 1.158, 1.118], np.full(5, 1.25)]), [0, 0, 1])[0]
     t.belt('brow', brow, .0110, 'metal', 'brow', rows=5, middle=(True, False), bone='Head')
-    t.plate('jewel', brow[0] + [0, .003, 0], 'diadem', .0030, .008, up=(0, -.4, 1), bone='Head', look='gem')
+    t.plate('jewel', brow[0] + [0, .002, 0], 'diadem', .0030, .006, up=(0, -.4, 1), lift=.0030, bone='Head', look='gem')
     return t.parts({k: 'breast' for k in ('breast', 'medal')} | {k: 'bridle' for k in ('crown', 'bit', 'brow', 'jewel')})
 
 
 # ---------------------------------------------------------------- ruff, ear feathers and tail tuft
 RUFF_N = 10
 #        root and end along the neck (nape, throat), height of the points above the skin (nape, throat); each ring begins well above the notches of the one before
-RUFF = (((1.578, 1.592), (1.448, 1.487), (.018, .024)), ((1.500, 1.532), (1.368, 1.425), (.023, .029)), ((1.422, 1.470), (1.288, 1.362), (.026, .031)), ((1.342, 1.407), (1.205, 1.298), (.023, .028)))
+RUFF = (((1.578, 1.604), (1.448, 1.506), (.010, .024)), ((1.500, 1.556), (1.372, 1.460), (.010, .028)), ((1.422, 1.510), (1.300, 1.414), (.009, .029)), ((1.352, 1.462), (1.236, 1.366), (.007, .026)))
 STRIP = [(0, .170 * i, 1, .170 * (i + 1)) for i in range(len(RUFF))]
 EAR_OUT = ((0, .78), (.34, .97), (.66, .73), (1, .02))                 # outlines of these pieces in the texture
 TUFT_OUT = ((0, .53), (.22, .97), (.49, .90), (.76, .50), (1, .02))
@@ -575,8 +586,9 @@ def mane(fit, rig):
     skin, out, J = fit.skin, [], rig.jidx
     ease = lambda ab: lambda t: ab[0] + (ab[1] - ab[0]) * (1 - np.cos(np.radians(t))) / 2
     for i, (root, edge, up) in enumerate(RUFF):
-        end = lambda t, e=ease(edge), b=(0, .004, .030, .062)[i]: e(t) + b * np.exp(-((t - 66) / 24) ** 2)      # shorter where the shoulder of the wing stands out
-        p, t, k, foot = plumes.skirt(skin, TRUNK, ease(root), end, RUFF_N, ease(up), plumes.inner(STRIP[i]), seed=i)
+        shift = lambda e, b: lambda t: e(t) + b * np.exp(-((t - 66) / 24) ** 2)      # shorter where the shoulder of the wing stands out
+        end, start = shift(ease(edge), (0, .004, .030, .056)[i]), shift(ease(root), (0, 0, .006, .028)[i])
+        p, t, k, foot = plumes.skirt(skin, TRUNK, start, end, RUFF_N, ease(up), plumes.inner(STRIP[i]), seed=i)
         p.W = skin.weights(foot)
         nape, throat = smoothstep(62, 28, t), smoothstep(112, 142, t)
         q = .40 * k ** 1.6
@@ -592,7 +604,7 @@ def mane(fit, rig):
     d0, up = unit([.30, -.62, .72]), np.array([0, .10, 1.0])
     s = np.array([-.10, .16, .42, .70, .90, 1.0])
     line = np.array([.093, 1.082, 1.372]) + d0 * (s * .245)[:, None] + unit(up - d0 * (up @ d0)) * (.034 * np.maximum(s, 0) ** 2)[:, None]
-    wide, thick = np.interp(s, [-.10, .16, .42, .70, .90, 1.0], [[.040, .049, .042, .026, .011, 0], [.018, .021, .016, .010, .005, 0]][0]), np.interp(s, [-.10, .16, .42, .70, .90, 1.0], [.018, .021, .016, .010, .005, 0])
+    wide, thick = np.array([.040, .049, .042, .026, .011, 0]), np.array([.018, .021, .016, .010, .005, 0])
     flat = unit(np.array([.86, .42, .02]) - d0 * (np.array([.86, .42, .02]) @ d0))     # the broad side looks outward and a little ahead
     b = plumes.inner(STAMP[4])
     p = tube('mane', np.column_stack([line, wide, thick, thick]), 8, side=np.cross(flat, d0), uvbox=(b[0], b[1], b[2], b[3]), crease=80, tag='eartuft')
@@ -673,7 +685,7 @@ MOVE = dict(
     stoop=dict(E=(.660, .300, 1.262), W=(.655, -.230, 1.370), hand=(-.02, -.965, .26), arm_n=(-.36, .05, .93), fore_n=(-.42, .16, .89), hand_n=(-.42, .23, .87), bend=-3.0,
                fan=[(.315, .16, -.985, .02), (.51, .08, -.99, .06), (.57, .02, -.99, .10), (.80, -.03, -.98, .16), (1.05, -.05, -.97, .22), (1.10, -.05, -.97, .23), (1.20, -.04, -.965, .25), (1.285, -.02, -.96, .27)],
                feather_n=(-.42, .20, .88)),
-    front_foot=('FrontFoot', 30.0, -10.0), rear_foot=('RearFoot', 40.0, -60.0), front_fast=(52, -46, -75, -80),
+    front_foot=('FrontFoot', 30.0, -10.0), rear_foot=('RearFoot', 40.0, -60.0), front_fast=(45, -48, -77, -82),
     front_call=(50, 58, 58, 50), rear_call=(20, -40, -10, -6), foot_call=108.0,
     toes=[('Talon%d' % (i + 1), np.cross(toe_dir(a), UP)) for i, (a, l) in enumerate(TOES)])
 

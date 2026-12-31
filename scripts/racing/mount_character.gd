@@ -2260,6 +2260,7 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("scale_sheen_intensity", 0.10 if _mount_data.has_wings else 0.45)
 				if own_accent_det != null:
 					smat.set_shader_parameter("albedo_tex", own_accent_det)
+					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0020)
 					smat.next_pass = omat

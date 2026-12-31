@@ -62,6 +62,7 @@ class Brush:
         self.order = np.argsort(key, kind='stable')
         self.start = np.searchsorted(key[self.order], np.arange(self.dim.prod() + 1))
         self.P, self.N = canvas.P.astype(np.float32), canvas.N.astype(np.float32)
+        self.px = canvas.px                   # size of a texel: edges and lines get at least that soft
 
     def near(self, lo, hi):
         a = np.maximum(np.floor(lo / self.cell).astype(int) - self.lo, 0)
@@ -75,7 +76,7 @@ class Brush:
                     out.append(self.order[s:e])
         return np.concatenate(out) if out else np.zeros(0, int)
 
-    def stroke(self, root, normal, d, l, w, weights, seed=0, tone=1.0, tip=.05, line=.0024, ink=.40, inkc=(.52, .40, .36), shadow=.008, dark=.22, melt=(.10, .55), points=1, bend=0.0, sharp=1.5, warm=.04):
+    def stroke(self, root, normal, d, l, w, weights, seed=0, tone=1.0, tip=.05, line=.0024, ink=.40, inkc=(.50, .42, .40), shadow=.008, dark=.22, melt=(.10, .55), points=1, bend=0.0, sharp=1.5, warm=.04):
         """One feather or tuft of fur. weights = colour zones, tone = brightness, points = number of ends."""
         d = unit(d - normal * (d @ normal))
         s = np.cross(normal, d)
@@ -104,23 +105,25 @@ class Brush:
         side = hw - np.abs(a)
         tipd = (reach - t) * l * .55
         e = np.minimum(side * .9, tipd)                   # metres to the rim
-        inside = (e > 0) & (t > 0)
+        px = self.px[i]
+        inside = (e > -.5 * px) & (t > 0)
         C = self.c
         # small shadow on what lies below, only around the free end
         o = ~inside & (t > .35)
         if dark > 0 and o.any():
             k = smoothstep(shadow, 0, -e[o]) * smoothstep(.35, .75, t[o]) * dark
-            C.tone[i[o]] *= 1 - k[:, None] * np.array([.8, 1.0, 1.05])
-        i, t, e, a, hw = i[inside], t[inside], e[inside], a[inside], hw[inside]
+            C.tone[i[o]] *= 1 - k[:, None] * np.array([.92, 1.0, 1.0])
+        i, t, e, a, hw, px = i[inside], t[inside], e[inside], a[inside], hw[inside], px[inside]
         if not len(i):
             return
-        on = (smoothstep(melt[0], melt[1], t) * smoothstep(0, .0016, e))[:, None]
+        on = (smoothstep(melt[0], melt[1], t) * smoothstep(-.5 * px, np.maximum(.0014, 1.0 * px), e))[:, None]
         r = hash01(seed, 1), hash01(seed, 2)
         T = tone * (1 + tip * smoothstep(.45, 1.0, t) - .5 * tip * smoothstep(.75, .3, t))
         T = T * (1 + .045 * smoothstep(.010, .004, e) * smoothstep(.45, .8, t))
         T = T[:, None] * (1 + warm * (r[0] - .5) * np.array([.3, -.6, -1.4]))
         thick = line * (.6 + .8 * smoothstep(-1, 1, a / np.maximum(hw, 1e-4) * (1 if r[1] > .5 else -1)))
-        k = (smoothstep(thick, thick * .3, e) * smoothstep(.45, .85, t) * ink)[:, None]
+        thick = np.maximum(thick, 1.5 * px)
+        k = (smoothstep(thick, thick * .25, e) * smoothstep(.45, .85, t) * ink)[:, None]
         T = T * (1 - k * (1 - np.asarray(inkc)))
         C.tone[i] = C.tone[i] * (1 - on) + T * on
         if weights is not None:

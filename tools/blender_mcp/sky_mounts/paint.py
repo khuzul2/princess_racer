@@ -13,10 +13,15 @@ class Canvas:
     """
     def __init__(self, uv, F, V, N, res=2048, pad=16):
         self.res = res
-        at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N}, pad)
+        e, g = V[F[:, 1:]] - V[F[:, :1]], uv[F[:, 1:]] - uv[F[:, :1]]
+        a3, a2 = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1), np.abs(g[:, 0, 0] * g[:, 1, 1] - g[:, 0, 1] * g[:, 1, 0])
+        size = [np.bincount(F.ravel(), np.repeat(a, 3), len(V)) for a in (a3, a2)]
+        size = np.sqrt(size[0] / np.maximum(size[1], 1e-12)) / res
+        at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N, 'S': size}, pad)
         self.P = at['P']
         n = at['N']
         self.N = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        self.px = np.clip(at['S'][:, 0], .0004, .004)     # size of a texel on the model, in metres
         k = len(self.P)
         self.mask = np.zeros((k, 4))
         self.ilm = np.tile([1.0, 0.5, 0.22, 0.0], (k, 1))
