@@ -7,6 +7,7 @@ extends RefCounted
 const TEXTURES: String = "res://assets/tracks/textures/"
 const FLORA: String = "res://assets/tracks/flora/"
 const VINE_ATLAS: String = TEXTURES + "tex_canopy_foliage_atlas_rgba.png"
+const FLOATS: int = 16 # one copy of a mesh in many(): twelve for its place, row by row, and four for its own look
 
 static var _followers: Array[ShaderMaterial] = []
 static var _shared: Dictionary[StringName, Variant] = {}
@@ -46,6 +47,31 @@ static func share(key: StringName, value: Variant) -> void:
 	_shared[key] = value
 	for mat: ShaderMaterial in _followers:
 		mat.set_shader_parameter(key, value)
+
+
+## Draws one mesh many times without shadows. rows: FLOATS numbers for each copy.
+static func many(mesh: Mesh, rows: PackedFloat32Array, material: Material) -> MultiMeshInstance3D:
+	var copies: MultiMesh = MultiMesh.new()
+	copies.transform_format = MultiMesh.TRANSFORM_3D
+	copies.use_custom_data = true
+	copies.mesh = mesh
+	@warning_ignore("integer_division")
+	copies.instance_count = rows.size() / FLOATS
+	copies.buffer = rows
+	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	node.multimesh = copies
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return node
+
+
+## The first mesh in a model file.
+static func mesh_of(scene_path: String) -> Mesh:
+	var scene: Node = (load(scene_path) as PackedScene).instantiate()
+	var found: Array[Node] = scene.find_children("*", "MeshInstance3D", true, false)
+	var mesh: Mesh = (found[0] as MeshInstance3D).mesh
+	scene.free()
+	return mesh
 
 
 static func forget_all() -> void:

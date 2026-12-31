@@ -150,7 +150,7 @@ void fragment() {
 			rim *= 1.0 - smoothstep(9.0, 22.0, CAMERA_POSITION_WORLD.y - v_world_pos.y);
 		}
 	}
-	float far_shade = smoothstep(0.30, 0.55, leaves + (n_edge + 0.02) * 0.5) * smoothstep(52.0, 66.0, cam_dist) * step(27.0, r);
+	float far_shade = smoothstep(0.30, 0.55, leaves + (n_edge + 0.02) * 0.5) * smoothstep(TREE_SHADOWS_END_M - 20.0, TREE_SHADOWS_END_M, cam_dist) * step(27.0, r);
 	pic_light = vec3(dots * 0.85 * max(smoothstep(0.02, 0.25, leaves), step(0.01, rim)), 1.0 - b.z, max(max(rim, far_shade), clouds * mix(0.45, 0.86, b.x)));
 
 	// broad brush strokes on the slopes of the meadow

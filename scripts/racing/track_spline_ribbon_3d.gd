@@ -379,42 +379,16 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 		_road_mesh_inst = MeshInstance3D.new()
 		_road_mesh_inst.name = "SplineRoadMesh"
 		add_child(_road_mesh_inst)
-	var road_sh: Shader = ResourceLoader.load("res://shaders/anime_track_road.gdshader") as Shader
-	var road_mat: ShaderMaterial = ShaderMaterial.new()
-	road_mat.shader = road_sh
-	if ResourceLoader.exists("res://assets/tracks/textures/tex_cobble_village_road_albedo.png"):
-		road_mat.set_shader_parameter("cobble_albedo_tex", ResourceLoader.load("res://assets/tracks/textures/tex_cobble_village_road_albedo.png"))
-		road_mat.set_shader_parameter("cobble_normal_tex", ResourceLoader.load("res://assets/tracks/textures/tex_cobble_village_road_normal.png"))
-		road_mat.set_shader_parameter("cobble_hao_tex", ResourceLoader.load("res://assets/tracks/textures/tex_cobble_village_road_height_ao.png"))
-		road_mat.set_shader_parameter("dirt_albedo_tex", ResourceLoader.load("res://assets/tracks/textures/tex_golden_dirt_track_albedo.png"))
-		road_mat.set_shader_parameter("dirt_normal_tex", ResourceLoader.load("res://assets/tracks/textures/tex_golden_dirt_track_normal.png"))
-		road_mat.set_shader_parameter("dirt_hao_tex", ResourceLoader.load("res://assets/tracks/textures/tex_golden_dirt_track_height_ao.png"))
-		road_mat.set_shader_parameter("turf_albedo_tex", ResourceLoader.load("res://assets/tracks/textures/tex_meadow_clover_turf_albedo.png"))
-		road_mat.set_shader_parameter("turf_normal_tex", ResourceLoader.load("res://assets/tracks/textures/tex_meadow_clover_turf_normal.png"))
-		road_mat.set_shader_parameter("turf_hao_tex", ResourceLoader.load("res://assets/tracks/textures/tex_meadow_clover_turf_height_ao.png"))
-	if ResourceLoader.exists("res://assets/tracks/textures/tex_detail_stone_plaster_normal.png"):
-		road_mat.set_shader_parameter("detail_stone_normal_tex", ResourceLoader.load("res://assets/tracks/textures/tex_detail_stone_plaster_normal.png"))
-	if ResourceLoader.exists("res://assets/tracks/textures/tex_komorebi_canopy_gobo.png"):
-		road_mat.set_shader_parameter("use_komorebi_gobo", true)
-		road_mat.set_shader_parameter("komorebi_gobo_tex", ResourceLoader.load("res://assets/tracks/textures/tex_komorebi_canopy_gobo.png"))
 	_road_mesh_inst.mesh = st_road.commit()
-	_road_mesh_inst.material_override = road_mat
+	_road_mesh_inst.material_override = PaintedLook.make_ground("anime_track_road.gdshader", {"pom_depth_scale": 0.0})
 	_road_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	if _curb_mesh_inst == null:
 		_curb_mesh_inst = MeshInstance3D.new()
 		_curb_mesh_inst.name = "SplineDressedKerbMesh"
 		add_child(_curb_mesh_inst)
-	var curb_mat: ShaderMaterial = ShaderMaterial.new()
-	curb_mat.shader = road_sh
-	curb_mat.set_shader_parameter("is_segmented_curb", true)
-	if ResourceLoader.exists("res://assets/tracks/textures/tex_detail_stone_plaster_normal.png"):
-		curb_mat.set_shader_parameter("detail_stone_normal_tex", ResourceLoader.load("res://assets/tracks/textures/tex_detail_stone_plaster_normal.png"))
-	if ResourceLoader.exists("res://assets/tracks/textures/tex_komorebi_canopy_gobo.png"):
-		curb_mat.set_shader_parameter("use_komorebi_gobo", true)
-		curb_mat.set_shader_parameter("komorebi_gobo_tex", ResourceLoader.load("res://assets/tracks/textures/tex_komorebi_canopy_gobo.png"))
 	_curb_mesh_inst.mesh = st_curb.commit()
-	_curb_mesh_inst.material_override = curb_mat
+	_curb_mesh_inst.material_override = PaintedLook.make_ground("anime_track_road.gdshader", {"is_segmented_curb": true})
 
 	if _static_body == null:
 		_static_body = StaticBody3D.new()

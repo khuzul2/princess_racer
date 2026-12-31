@@ -24,8 +24,8 @@ const OAK_BECOMES: PackedStringArray = [
 ]
 
 var tree_crowns: Array[Vector3] = [] # x, z and radius of all crowns in the valley
+var grounds: RoyalProvingGrounds = null
 
-var _grounds: RoyalProvingGrounds = null
 var _valley: PaintedFlora = PaintedFlora.new(41)
 var _hills: PaintedFlora = PaintedFlora.new(43) # trees on the outer hills, which a setting can hide
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -45,9 +45,9 @@ var _small_places: PackedVector3Array = PackedVector3Array()
 var _small_looks: PackedVector2Array = PackedVector2Array() # size and petal colour
 
 
-func _init(grounds: RoyalProvingGrounds) -> void:
+func _init(owner_of_track: RoyalProvingGrounds) -> void:
 	name = "PaintedLandscape"
-	_grounds = grounds
+	grounds = owner_of_track
 	_rng.seed = 41
 	_trunk_shape.radius = 0.5
 	_trunk_shape.height = 1.0
@@ -71,7 +71,7 @@ func stand_in_for(glb_path: String) -> Node3D:
 			_tree_spots.append(spot)
 		TrackKitBuilder.KIT_SAKURA_TREE_GLB:
 			spot.name = "SakuraSpot"
-			spot.set_meta("sakura", true)
+			spot.set_meta(&"sakura", true)
 			_tree_spots.append(spot)
 		TrackKitBuilder.KIT_ROSE_HEDGEROW_GLB:
 			spot.name = "HedgeSpot"
@@ -123,7 +123,7 @@ func road_at(x: float, z: float) -> float:
 func _measure_road() -> void:
 	_road.resize(_road_side * _road_side)
 	_road.fill(ROAD_FAR_M)
-	var track: TrackSplineRibbon3D = _grounds.spline_track
+	var track: TrackSplineRibbon3D = grounds.spline_track
 	for i: int in range(track._sampled_points.size() - 1):
 		var a3: Vector3 = track.to_global(track._sampled_points[i])
 		var b3: Vector3 = track.to_global(track._sampled_points[i + 1])
@@ -172,6 +172,9 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 			_valley.add(_small_kinds[i], place, _small_looks[i].x, _small_looks[i].y)
 	await _valley.build(loader)
 	await _hills.build(loader)
+	var meadow: PaintedMeadow = PaintedMeadow.new(self)
+	add_child(meadow)
+	await meadow.build(loader)
 	for list: Variant in [_small_kinds, _small_places, _small_looks, _bushes, _props, _tree_spots, _hedge_spots]:
 		list.clear()
 	_build_mountains()
@@ -190,7 +193,7 @@ func _plant_single_trees() -> void:
 			var size: float = clampf(stretch * 4.0, 0.9, 1.7)
 			_valley.add("bush_round", was.origin + Vector3(0.0, stretch * 2.9 - 0.15, 0.0), size, _rng.randf())
 			continue
-		var is_sakura: bool = spot.has_meta("sakura")
+		var is_sakura: bool = spot.has_meta(&"sakura")
 		var tall: float = stretch * (OLD_SAKURA_TALL_M if is_sakura else OLD_OAK_TALL_M)
 		var kind: String = OAK_BECOMES[i % OAK_BECOMES.size()]
 		if is_sakura:
@@ -306,7 +309,8 @@ func _plant_hedges() -> void:
 		spot.add_child(body)
 
 
-## Flower beds in natural groups with calm grass between them: one kind and one or two colours in every group.
+## Flower beds in natural groups with calm grass between them: one kind and one or two colours in every group. Bushes
+## stand at walls, houses and trees and here and there along the road; open meadows have low flowers only.
 func _plant_beds(loader: RoyalLoadingScreen) -> void:
 	const STEP_M: float = 3.3
 	const HALF: int = 41
@@ -319,17 +323,20 @@ func _plant_beds(loader: RoyalLoadingScreen) -> void:
 			var field: float = 0.5 + 0.30 * sin(x * 0.115 + z * 0.075 + 0.7) * cos(x * 0.072 - z * 0.122 - 1.2) + 0.20 * sin(x * 0.21 - z * 0.17 + 2.1)
 			var by_the_road: bool = road_at(x, z) <= 9.5
 			if field >= (0.40 if by_the_road else 0.56) and is_free(x, z, 5.5):
-				_plant_bed(x, z, by_the_road)
+				var bushy: bool = in_prop(Vector3(x, height_at(x, z) + 0.5, z), 3.0) or _in_bush(x, z, 1.0, 4.0)
+				if by_the_road and sin(x * 0.061 + 1.9 * sin(z * 0.043)) * cos(z * 0.057 - 0.4) > 0.56:
+					bushy = true
+				_plant_bed(x, z, bushy)
 
 
-func _plant_bed(x: float, z: float, by_the_road: bool) -> void:
+func _plant_bed(x: float, z: float, bushy: bool) -> void:
 	var petal: float = _rng.randf()
-	var roll: float = _rng.randf()
+	var roll: float = _rng.randf() if bushy else 1.0
 	var turn: float = _rng.randf() * TAU
 	if roll < 0.10: # lupines with ferns at their feet
 		for k: int in range(_rng.randi_range(3, 6)):
 			_plant_in_bed("lupine" if k % 4 != 3 else "fern", x, z, k, 0.75, turn, petal, 0.95)
-	elif roll < (0.42 if by_the_road else 0.22): # roses of different height with small flowers around them
+	elif roll < 0.42: # roses of different height with small flowers around them
 		for k: int in range(_rng.randi_range(1, 3)):
 			var rose: String = ["rose_bush", "rose_wide", "rose_low"][(k + int(petal * 3.0)) % 3]
 			_plant_in_bed(rose, x, z, k, 0.95 * float(mini(k, 1)), turn, petal, 1.12)
@@ -387,7 +394,7 @@ func is_free(x: float, z: float, road_min_m: float) -> bool:
 	if p.length() < 26.4 or road_at(x, z) < road_min_m or on_eyrie(p, 40.5, 6.4):
 		return false
 	var y: float = height_at(x, z)
-	return not in_brook(x, z, y, 9.6) and not _in_prop(Vector3(x, y + 0.3, z))
+	return not in_brook(x, z, y, 9.6) and not in_prop(Vector3(x, y + 0.3, z))
 
 
 func on_eyrie(p: Vector2, hill_m: float, ramp_m: float) -> bool:
@@ -406,11 +413,13 @@ func in_brook(x: float, z: float, y: float, half_wide_m: float) -> bool:
 
 
 func _find_props() -> void:
-	for node: Node in _grounds._kit_container.find_children("*", "MeshInstance3D", true, false):
+	for node: Node in grounds._kit_container.find_children("*", "MeshInstance3D", true, false):
 		var part: MeshInstance3D = node as MeshInstance3D
 		var box: AABB = part.global_transform * part.get_aabb()
 		var middle: Vector3 = box.get_center()
 		if box.size.y < 0.4 or absf(middle.x) > 150.0 or absf(middle.z) > 150.0:
+			continue
+		if maxf(box.size.x, box.size.z) > 20.0: # road, kerbs and viaducts, whose boxes hold much open ground
 			continue
 		if box.position.y > height_at(middle.x, middle.z) + 3.0: # rings and drones in the sky
 			continue
@@ -423,10 +432,13 @@ func _find_props() -> void:
 				_props[cell].append(entry)
 
 
-func _in_prop(p: Vector3) -> bool:
-	for entry: Array in _props.get(Vector2i(floori(p.x / PROP_CELL_M), floori(p.z / PROP_CELL_M)), []):
-		if (entry[1] as AABB).has_point((entry[0] as Transform3D) * p):
-			return true
+## reach_m: also true when the prop is that near
+func in_prop(p: Vector3, reach_m: float = 0.0) -> bool:
+	for cz: int in range(floori((p.z - reach_m) / PROP_CELL_M), floori((p.z + reach_m) / PROP_CELL_M) + 1):
+		for cx: int in range(floori((p.x - reach_m) / PROP_CELL_M), floori((p.x + reach_m) / PROP_CELL_M) + 1):
+			for entry: Array in _props.get(Vector2i(cx, cz), []):
+				if (entry[1] as AABB).grow(reach_m).has_point((entry[0] as Transform3D) * p):
+					return true
 	return false
 
 
@@ -440,8 +452,9 @@ func _note_bush(x: float, z: float, radius: float) -> void:
 ## part: which part of a bush's radius counts; own: radius of the new plant
 func _in_bush(x: float, z: float, part: float, own: float) -> bool:
 	var cell: Vector2i = Vector2i(floori(x / BUSH_CELL_M), floori(z / BUSH_CELL_M))
-	for dz: int in range(-1, 2):
-		for dx: int in range(-1, 2):
+	var reach: int = maxi(1, ceili((own + 1.5) / BUSH_CELL_M))
+	for dz: int in range(-reach, reach + 1):
+		for dx: int in range(-reach, reach + 1):
 			for bush: Vector3 in _bushes.get(cell + Vector2i(dx, dz), PackedVector3Array()):
 				if Vector2(bush.x - x, bush.y - z).length() < bush.z * part + own:
 					return true
@@ -504,6 +517,19 @@ func _ring_mesh(radius: float, foot_y: float, top_y: float) -> ArrayMesh:
 
 
 # --- settings and light moods
+
+
+## The painted look for a light mood. By day the paint keeps its own colours; the later the hour, the more the colours
+## of the mood take over. Call it after the settings for haze and glow, which write the same values.
+func apply_mood(_mood: String, env: Environment, sky: ShaderMaterial, clouds: StylizedGaussianCloudField3D, sun_dir: Vector3) -> void:
+	var by_day: float = 1.0 - float(sky.get_shader_parameter("mood_grade_strength"))
+	env.glow_hdr_threshold = lerpf(env.glow_hdr_threshold, 6.0, by_day)
+	env.fog_sky_affect = lerpf(env.fog_sky_affect, 0.0, by_day)
+	env.fog_density = lerpf(env.fog_density, 0.32, by_day)
+	env.fog_light_color = env.fog_light_color.lerp(Color(0.70, 0.86, 1.0), by_day)
+	if clouds != null and clouds._cloud_mat != null:
+		clouds._cloud_mat.set_shader_parameter("painted", by_day)
+	PaintedLook.share(&"sun_dir_ws", sun_dir)
 
 
 ## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. preset: 0 low to 3 ultra

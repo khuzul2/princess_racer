@@ -46,7 +46,7 @@ void vertex() {
 	UV = (vec2(mod(cell, 2.0), floor(cell / 2.0)) + UV) / vec2(2.0, 8.0);
 	vec2 strokes = meadow_strokes(low, up, cam, right, vec3(0.0), vec3(0.0));
 	v_ground = paint_meadow(low, up, cam, strokes);
-	float trees = smoothstep(0.30, 0.55, tree_shade(low.xz)) * smoothstep(52.0, 66.0, cam_dist);
+	float trees = smoothstep(0.30, 0.55, tree_shade(low.xz)) * smoothstep(TREE_SHADOWS_END_M - 20.0, TREE_SHADOWS_END_M, cam_dist);
 	v_card = vec2(at.y, max(cloud_shade(low.xz, strokes) * 0.86, trees));
 	COLOR = INSTANCE_CUSTOM;
 }

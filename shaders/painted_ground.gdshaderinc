@@ -13,6 +13,8 @@ uniform sampler2D real_canopy_mask_tex : filter_linear, repeat_disable, hint_def
 uniform vec3 sun_dir_ws = vec3(-0.42, -0.56, -0.71);
 uniform vec2 cloud_start = vec2(2.22, 0.61); // where the shadows of the clouds lie at the start
 
+const float TREE_SHADOWS_END_M = 150.0; // the light tree models cast shadows up to here, see PaintedFlora.LAYERS
+
 const vec3 STONE_MEAN = vec3(0.610, 0.505, 0.360);
 const vec3 STONE_SHADE = vec3(0.225, 0.320, 0.620);
 const vec3 MEADOW_SHADE = vec3(0.200, 0.360, 0.520);

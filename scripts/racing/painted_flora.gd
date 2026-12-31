@@ -8,13 +8,12 @@ extends Node3D
 ## Layers in which a sort of plants is drawn: ending of the model's name, first and last distance in metres (0 = no
 ## end), width of a field in metres, distance up to which the plants cast shadows, share of the plants in this layer.
 const LAYERS: Dictionary = {
-	"tree": [["", 0.0, 58.0, 40.0, 66.0, 1.0], ["_far", 58.0, 0.0, 130.0, 0.0, 1.0]],
+	"tree": [["", 0.0, 58.0, 40.0, 66.0, 1.0], ["_far", 58.0, 0.0, 130.0, 150.0, 1.0]],
 	"bush": [["", 0.0, 45.0, 40.0, 45.0, 1.0], ["_far", 45.0, 300.0, 100.0, 0.0, 1.0]],
 	"flowers": [["", 0.0, 28.0, 30.0, 26.0, 1.0], ["_far", 28.0, 125.0, 60.0, 0.0, 1.0]],
 	"small": [["", 0.0, 46.0, 30.0, 22.0, 0.66], ["", 0.0, 74.0, 30.0, 22.0, 0.34]],
 }
 const CHANGE_M: float = 7.0
-const FLOATS: int = 16 # one plant in the buffer of a MultiMesh: twelve for the place, four for its own look
 
 ## Rows of the palette for leaves, leaves towards the top, petals and bark; petal_rows: how many petal rows follow each
 ## other; tone_shift: darker or lighter. wide: half the width in metres. crown: height of its middle and radius in
@@ -97,23 +96,14 @@ func build(loader: RoyalLoadingScreen = null) -> void:
 		for i: int in range(layers.size()):
 			var layer: Layer = layers[i] as Layer
 			var how: Array = LAYERS[String(spec["sort"])][i]
-			var mesh: Mesh = _mesh_of(kind + String(how[0]))
+			var mesh: Mesh = PaintedLook.mesh_of(PaintedLook.FLORA + kind + String(how[0]) + ".glb")
 			layer.material = _material_of(spec, layer, float(how[4]))
 			for field: Vector2i in layer.fields:
-				var buffer: PackedFloat32Array = layer.fields[field]
-				var plants: MultiMesh = MultiMesh.new()
-				plants.transform_format = MultiMesh.TRANSFORM_3D
-				plants.use_custom_data = true
-				plants.mesh = mesh
-				plants.instance_count = buffer.size() / FLOATS
-				plants.buffer = buffer
-				var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+				var node: MultiMeshInstance3D = PaintedLook.many(mesh, layer.fields[field], layer.material)
 				node.name = "%s_%d_%d_%d" % [kind, i, field.x, field.y]
-				node.multimesh = plants
-				node.material_override = layer.material
 				node.extra_cull_margin = 2.0 # leaves turn to the camera and reach out of the box
-				if float(how[4]) <= 0.0:
-					node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if float(how[4]) > 0.0:
+					node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				add_child(node)
 				layer.nodes.append(node)
 				if loader != null and loader.should_yield():
@@ -151,14 +141,6 @@ func _layers_of(kind: String) -> Array:
 			made.append(layer)
 		_layers[kind] = made
 	return _layers[kind]
-
-
-func _mesh_of(model: String) -> Mesh:
-	var scene: Node = (load(PaintedLook.FLORA + model + ".glb") as PackedScene).instantiate()
-	var found: Array[Node] = scene.find_children("*", "MeshInstance3D", true, false)
-	var mesh: Mesh = (found[0] as MeshInstance3D).mesh
-	scene.free()
-	return mesh
 
 
 func _material_of(spec: Dictionary, layer: Layer, cast_to: float) -> ShaderMaterial:

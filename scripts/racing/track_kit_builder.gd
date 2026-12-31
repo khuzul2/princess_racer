@@ -97,6 +97,7 @@ static var _world_pbr_mats: Array[ShaderMaterial] = []
 static var _impostor_mats: Array[ShaderMaterial] = []
 static var _forest_lod_mats: Array[ShaderMaterial] = []
 static var _impostor_meta_cache: Dictionary = {}
+static var painted_landscape: PaintedLandscape = null # plants its own trees and hedges instead of those of the kit
 
 
 static func clear_caches() -> void:
@@ -108,6 +109,8 @@ static func clear_caches() -> void:
 	_impostor_mats.clear()
 	_forest_lod_mats.clear()
 	_impostor_meta_cache.clear()
+	painted_landscape = null
+	PaintedLook.forget_all()
 
 
 static func load_cached_glb(glb_path: String) -> PackedScene:
@@ -136,6 +139,14 @@ static func instantiate_glb_prop(
 	lod_end_m: float = 290.0,
 	add_collision: bool = true
 ) -> Node3D:
+	var stand_in: Node3D = painted_landscape.stand_in_for(glb_path) if painted_landscape != null else null
+	if stand_in != null:
+		stand_in.position = pos
+		stand_in.rotation_degrees = rot_deg
+		stand_in.scale = scale_vec
+		if parent != null:
+			parent.add_child(stand_in)
+		return stand_in
 	var ps: PackedScene = load_cached_glb(glb_path)
 	if ps == null:
 		return null
@@ -387,6 +398,8 @@ static func get_sakura_blossom_crown_material() -> ShaderMaterial:
 
 
 static func get_pergola_wisteria_garland_material() -> ShaderMaterial:
+	if painted_landscape != null:
+		return PaintedLook.vines()
 	var key: String = "pergola_wisteria_garland_2k_cutout"
 	if _mat_cache.has(key):
 		var cached: Variant = _mat_cache[key]
@@ -416,30 +429,7 @@ static func get_bridge_cobblestone_deck_material() -> ShaderMaterial:
 		var cached: Variant = _mat_cache[key]
 		if cached is ShaderMaterial and is_instance_valid(cached):
 			return cached as ShaderMaterial
-	var sh: Shader = ResourceLoader.load(ROAD_SHADER_PATH) as Shader
-	var sm: ShaderMaterial = ShaderMaterial.new()
-	sm.shader = sh
-	sm.set_shader_parameter("is_bridge_cobble_deck", true)
-	sm.set_shader_parameter("pom_depth_scale", 0.0)
-	# Option R1: Pave Stone Arch Bridge in Screenshot 3's warm cream-honey ashlar limestone flagstones matching the bridge's own carved stone parapets!
-	var b_alb: String = TEX_BRIDGE_ASHLAR_ALB if ResourceLoader.exists(TEX_BRIDGE_ASHLAR_ALB) else TEX_COBBLE_ALB
-	var b_nrm: String = TEX_BRIDGE_ASHLAR_NRM if ResourceLoader.exists(TEX_BRIDGE_ASHLAR_NRM) else TEX_COBBLE_NRM
-	var b_hao: String = TEX_BRIDGE_ASHLAR_HAO if ResourceLoader.exists(TEX_BRIDGE_ASHLAR_HAO) else TEX_COBBLE_HAO
-	if ResourceLoader.exists(b_alb):
-		sm.set_shader_parameter("cobble_albedo_tex", ResourceLoader.load(b_alb))
-		sm.set_shader_parameter("cobble_normal_tex", ResourceLoader.load(b_nrm))
-		sm.set_shader_parameter("cobble_hao_tex", ResourceLoader.load(b_hao))
-		sm.set_shader_parameter("dirt_albedo_tex", ResourceLoader.load(TEX_DIRT_ALB))
-		sm.set_shader_parameter("dirt_normal_tex", ResourceLoader.load(TEX_DIRT_NRM))
-		sm.set_shader_parameter("dirt_hao_tex", ResourceLoader.load(TEX_DIRT_HAO))
-		sm.set_shader_parameter("turf_albedo_tex", ResourceLoader.load(TEX_TURF_ALB))
-		sm.set_shader_parameter("turf_normal_tex", ResourceLoader.load(TEX_TURF_NRM))
-		sm.set_shader_parameter("turf_hao_tex", ResourceLoader.load(TEX_TURF_HAO))
-	if ResourceLoader.exists(TEX_DETAIL_STONE_NRM):
-		sm.set_shader_parameter("detail_stone_normal_tex", ResourceLoader.load(TEX_DETAIL_STONE_NRM))
-	if ResourceLoader.exists(TEX_KOMOREBI_GOBO):
-		sm.set_shader_parameter("use_komorebi_gobo", true)
-		sm.set_shader_parameter("komorebi_gobo_tex", ResourceLoader.load(TEX_KOMOREBI_GOBO))
+	var sm: ShaderMaterial = PaintedLook.make_ground("anime_track_road.gdshader", {"is_bridge_cobble_deck": true, "pom_depth_scale": 0.0})
 	_mat_cache[key] = sm
 	return sm
 
