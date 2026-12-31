@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_k2nyf"]
+
+[resource]
+script = ExtResource("1_k2nyf")
+id = &"dress_03a_midnight_star_gown"
+display_name = "Midnight Star Gown"
+slot = 3
+one_piece = true
+quiver_skirt_radius = 0.39
+sort_order = 230
+scene_path = "res://assets/characters/garments/layer4_dresses/dress_03a_midnight_star_gown.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/dress_03a_midnight_star_gown.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+fabric_class = 2
+layer_tier = 3
+skirt_shell_radii = Vector4(0.211, 0.3067, 0.4932, 0.5985)
+rear_bustle_pad = 0.12
+wind_flutter_strength = 0.3
+default_palette = PackedColorArray(0.18039216, 0.20392157, 0.5019608, 1, 0.7411765, 0.7137255, 0.9490196, 1, 0.9529412, 0.87058824, 0.60784316, 1)

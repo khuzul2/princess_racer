@@ -15,6 +15,7 @@ const SLOT_SILHOUETTE_FILENAMES: Dictionary = {
 	"MID_TOP": "icon_slot_mid_top.png",
 	"INNER_TOP": "icon_slot_inner_top.png",
 	"BOTTOM": "icon_slot_bottom.png",
+	"DRESS": "icon_slot_dress.png",
 	"LEGWEAR": "icon_slot_legwear.png",
 	"SHOES": "icon_slot_shoes.png",
 	"GLOVES": "icon_slot_gloves.png",
@@ -56,11 +57,13 @@ const PERSONA_SECTIONS: Array[Dictionary] = [
 	{"name": "Hair & Makeup", "subs": ["Crown", "Bangs", "Back", "Makeup & Marks"]},
 ]
 
-# 15-Tile Visual Paperdoll Matrix (5x3): 14 modular garment/accessory slots + Base Undergarment layer
+# 16-Tile Visual Paperdoll Matrix (4x4): 14 modular garment/accessory slots + Dresses + Base Undergarment layer.
+# Dresses share the BOTTOM slot; "one_piece" and "tile" keep the two tiles apart.
 const PAPERDOLL_SLOTS: Array[Dictionary] = [
 	{"short": "Coat", "title": "Coats & Mantles", "slot_key": "OUTER_COAT", "slot": GarmentData.GarmentSlot.OUTER_COAT, "cam": "full"},
 	{"short": "Corset", "title": "Corsets & Vests", "slot_key": "MID_TOP", "slot": GarmentData.GarmentSlot.MID_TOP, "cam": "upper"},
 	{"short": "Top", "title": "Inner Tops", "slot_key": "INNER_TOP", "slot": GarmentData.GarmentSlot.INNER_TOP, "cam": "upper"},
+	{"short": "Dress", "title": "Dresses", "slot_key": "BOTTOM", "slot": GarmentData.GarmentSlot.BOTTOM, "cam": "full", "tile": "DRESS", "one_piece": true},
 	{"short": "Skirt", "title": "Skirts & Breeches", "slot_key": "BOTTOM", "slot": GarmentData.GarmentSlot.BOTTOM, "cam": "full"},
 	{"short": "Base", "title": "Base Layer & Lace", "slot_key": "__BASE__", "slot": -1, "cam": "full"},
 	{"short": "Legs", "title": "Legwear", "slot_key": "LEGWEAR", "slot": GarmentData.GarmentSlot.LEGWEAR, "cam": "full"},
@@ -755,8 +758,9 @@ func _apply_updated_card_tex_to_ui(gd: GarmentData, tex: Texture2D) -> void:
 		if is_instance_valid(tr_c):
 			tr_c.texture = tex
 	var skey: String = GarmentData.slot_to_key(gd.slot)
-	if profile != null and profile.get_equipped_item(skey) == gd.id and _paperdoll_tile_tex_rects.has(skey):
-		var tr_s: TextureRect = _paperdoll_tile_tex_rects[skey] as TextureRect
+	var tile_key: String = "DRESS" if gd.one_piece else skey
+	if profile != null and profile.get_equipped_item(skey) == gd.id and _paperdoll_tile_tex_rects.has(tile_key):
+		var tr_s: TextureRect = _paperdoll_tile_tex_rects[tile_key] as TextureRect
 		if is_instance_valid(tr_s):
 			tr_s.texture = tex
 			tr_s.modulate = Color.WHITE
@@ -1295,9 +1299,28 @@ func select_paperdoll_tile(tile_idx: int) -> void:
 	_refresh_sculpt_3d_visibility()
 
 
+## The piece a paperdoll tile stands for: the Skirt and Dress tiles share the BOTTOM slot.
+func _tile_equipped_id(meta: Dictionary) -> StringName:
+	var skey: String = String(meta["slot_key"])
+	var eq_id: StringName = profile.get_equipped_item(skey)
+	if skey == "BOTTOM" and GarmentData.is_one_piece_id(eq_id) != bool(meta.get("one_piece", false)):
+		return &""
+	return eq_id
+
+
+func _tile_items(meta: Dictionary, wdb: Node) -> Array[GarmentData]:
+	var out: Array[GarmentData] = []
+	if wdb == null or not wdb.has_method("get_garments_by_slot"):
+		return out
+	for gd: GarmentData in wdb.call("get_garments_by_slot", int(meta["slot"])) as Array[GarmentData]:
+		if gd.one_piece == bool(meta.get("one_piece", false)):
+			out.append(gd)
+	return out
+
+
 func _find_paperdoll_idx_for_slot(slot_enum: int) -> int:
 	for i: int in range(PAPERDOLL_SLOTS.size()):
-		if int(PAPERDOLL_SLOTS[i]["slot"]) == slot_enum:
+		if int(PAPERDOLL_SLOTS[i]["slot"]) == slot_enum and not bool(PAPERDOLL_SLOTS[i].get("one_piece", false)):
 			return i
 	return 0
 
@@ -2524,7 +2547,7 @@ func _sync_restyle_paintbox_visibility() -> void:
 		if skey == "__BASE__":
 			can_show = false
 		else:
-			var eq_id: StringName = profile.get_equipped_item(skey)
+			var eq_id: StringName = _tile_equipped_id(PAPERDOLL_SLOTS[_paperdoll_idx]) if skey != "__BASE__" else &""
 			can_show = (not eq_id.is_empty() and eq_id != &"none")
 	else:
 		can_show = false
@@ -2689,7 +2712,7 @@ func _jump_cloth_lab_to_equipped_slot(is_skirt_slot: bool) -> void:
 			ClothMaterialPhysicsConfig.CLASS_DISPLAY_NAMES[fc]
 		])
 	else:
-		select_paperdoll_tile(3 if is_skirt_slot else 0)
+		select_paperdoll_tile(_find_paperdoll_idx_for_slot(int(GarmentData.GarmentSlot.BOTTOM)) if is_skirt_slot else 0)
 		_set_toast("Choose a %s on the left to test live cloth!" % ("Skirt / Gown" if is_skirt_slot else "Coat / Mantle"))
 
 
@@ -3160,9 +3183,9 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 		top_hb.add_child(qb)
 
-	# 2. 5x3 Visual Paperdoll Matrix (15 tiles with Golden Silhouette Icons for empty slots!)
+	# 2. 4x4 Visual Paperdoll Matrix (16 tiles with Golden Silhouette Icons for empty slots!)
 	var pd_grid: GridContainer = GridContainer.new()
-	pd_grid.columns = 5
+	pd_grid.columns = 4
 	pd_grid.add_theme_constant_override("h_separation", 5)
 	pd_grid.add_theme_constant_override("v_separation", 5)
 	_wardrobe_Host.add_child(pd_grid)
@@ -3173,7 +3196,8 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		var skey: String = String(tmeta["slot_key"])
 		var is_sel_tile: bool = (ti == _paperdoll_idx)
 		var is_base_tile: bool = (skey == "__BASE__")
-		var eq_id: StringName = &"" if is_base_tile else profile.get_equipped_item(skey)
+		var eq_id: StringName = &"" if is_base_tile else _tile_equipped_id(tmeta)
+		var tile_key: String = String(tmeta.get("tile", skey))
 		var has_eq: bool = (profile.under_top_style >= 0 or profile.under_bottom_style >= 0) if is_base_tile else (not eq_id.is_empty() and eq_id != &"none")
 		var thumb_tex: Texture2D = null
 		var tip_str: String = String(tmeta["title"])
@@ -3189,7 +3213,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 				thumb_tex = _resolve_garment_card_tex(gd_eq)
 				tip_str = "%s: %s" % [String(tmeta["title"]), gd_eq.display_name]
 		if thumb_tex == null:
-			thumb_tex = _slot_silhouette_tex(skey)
+			thumb_tex = _slot_silhouette_tex(tile_key)
 
 		pd_grid.add_child(_make_paperdoll_tile(
 			String(tmeta["short"]),
@@ -3197,7 +3221,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 			has_eq,
 			is_sel_tile,
 			tip_str,
-			skey,
+			tile_key,
 			func() -> void: select_paperdoll_tile(cap_ti)
 		))
 
@@ -3211,10 +3235,10 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		return
 
 	var slot_enum: GarmentData.GarmentSlot = int(active_meta["slot"]) as GarmentData.GarmentSlot
-	var equipped_id: StringName = profile.get_equipped_item(active_skey)
+	var equipped_id: StringName = _tile_equipped_id(active_meta)
 	var has_equipped: bool = (not equipped_id.is_empty() and equipped_id != &"none")
 	var equipped_gdata: GarmentData = (wdb.call("get_garment", equipped_id) as GarmentData) if (wdb != null and has_equipped) else null
-	var items: Array[GarmentData] = (wdb.call("get_garments_by_slot", slot_enum) as Array[GarmentData]) if (wdb != null and wdb.has_method("get_garments_by_slot")) else []
+	var items: Array[GarmentData] = _tile_items(active_meta, wdb)
 
 	# 3. Active Slot Header + [ ✨ Style Piece ] (when paintbox closed) + [ Unequip ]
 	var slot_hdr_hb: HBoxContainer = HBoxContainer.new()
@@ -5456,8 +5480,7 @@ func _randomize_scoped(scope_id: String) -> void:
 				profile.under_bottom_primary = profile.under_top_primary
 				profile.under_bottom_trim = profile.under_top_trim
 			elif wdb != null:
-				var slot_e: GarmentData.GarmentSlot = int(tmeta["slot"]) as GarmentData.GarmentSlot
-				var items: Array[GarmentData] = wdb.call("get_garments_by_slot", slot_e) as Array[GarmentData]
+				var items: Array[GarmentData] = _tile_items(tmeta, wdb)
 				if not items.is_empty():
 					var pick_gd: GarmentData = items[rng.randi_range(0, items.size() - 1)]
 					profile.set_equipped_item(skey, pick_gd.id)
@@ -5597,7 +5620,7 @@ func _reset_scoped(scope_id: String) -> void:
 				profile.under_top_trim = def_p.under_top_trim
 				profile.under_bottom_primary = def_p.under_bottom_primary
 				profile.under_bottom_trim = def_p.under_bottom_trim
-			else:
+			elif not _tile_equipped_id(tmeta).is_empty():
 				profile.set_equipped_item(skey, &"")
 			_mark_dirty(true)
 			_apply_profile_to_princess(false)

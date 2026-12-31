@@ -67,6 +67,8 @@ Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part 
 
 Fixed between the steps: the quiver lies on her right hip, on foot and in the saddle, and no longer floats behind her back (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`).
 
+Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). Open: body sliders below zero are not fitted (a slit in the court ballgown at very narrow hips, skin spots in the star gown at a very small bust).
+
 ---
 
 ## Finished: Milestones 0–2, Sprints 3.1–3.4 and the Royal Proving Grounds

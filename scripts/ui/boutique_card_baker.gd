@@ -320,7 +320,7 @@ func render_garment_sticker_image(
 			GarmentData.GarmentSlot.BOTTOM:
 				fy_min = maxf(local_y_min + 0.12, 0.68)
 				fy_max = local_y_max - 0.008
-				fx_max = 0.172
+				fx_max = 0.106 if gd.one_piece else 0.172
 		_mannequin_mat.set_shader_parameter("y_min", fy_min)
 		_mannequin_mat.set_shader_parameter("y_max", fy_max)
 		_mannequin_mat.set_shader_parameter("x_max", fx_max)

@@ -39,6 +39,10 @@ const WIDE_SKIRTS: Array[Array] = [
 	["armored skirt", {"BOTTOM": &"bottom_06a_armored_tasset_skirt"}, {}],
 	["handkerchief skirt", {"BOTTOM": &"bottom_07b_arcane_ombre_handkerchief"}, {}],
 	["split skirt", {"BOTTOM": &"bottom_03a_centersplit_riding_skirt"}, {}],
+	["court ballgown", {"BOTTOM": &"dress_01a_rose_court_ballgown"}, {}],
+	["sundress", {"BOTTOM": &"dress_02a_meadow_sundress"}, {}],
+	["star gown", {"BOTTOM": &"dress_03a_midnight_star_gown"}, {}],
+	["riding dress", {"BOTTOM": &"dress_04a_ranger_riding_dress"}, {}],
 ]
 const ANGLES: int = 72
 const HEIGHTS: int = 45
