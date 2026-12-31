@@ -3181,6 +3181,7 @@ def build_acc_leather_practice_quiver(b: SocketMeshBuilder):
               rot_euler=(0.0, math.radians(90.0), 0.0), mat_idx=MAT_METAL, gem_pal=PAL_SECONDARY, bezel_pal=PAL_TRIM)
 
     # 4 Stocked Blunt Practice Arrows protruding cleanly from quiver mouth (nocks & fletchings at top z = +0.24..+0.42 m!)
+    # The third angle is applied last: it also turns the direction in which the other two lean the arrow.
     arrow_slots = [
         (-0.026, -0.010, 0.415, (math.radians(3.5), math.radians(-4.0), 0.2)),
         (-0.006, 0.014, 0.435, (math.radians(-2.5), math.radians(-1.5), 1.1)),
@@ -3190,7 +3191,6 @@ def build_acc_leather_practice_quiver(b: SocketMeshBuilder):
     for ax, ay, top_z, rot_e in arrow_slots:
         vs = len(b.bm.verts)
         # Build exposed upper half of arrow (nock at top_z pointing UP, shaft diving 26 cm down into quiver!)
-        # Flip arrow 180 deg around X so feathered nock points UP (+Z) out of the quiver!
         b.add_lathe(
             [(0.0030, 0.000), (0.0054, -0.008), (0.0050, -0.022)],
             segs=7, mat_idx=MAT_METAL, pal_uv2=PAL_TRIM, cap_ends=True,

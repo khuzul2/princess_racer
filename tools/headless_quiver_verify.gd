@@ -102,7 +102,11 @@ func _check_without_aiming(errors: PackedStringArray) -> void:
 	var ground: Node3D = Node3D.new()
 	get_root().add_child(ground)
 	var before: Transform3D = Transform3D.IDENTITY
-	for step: String in ["with the bow just taken", "after a change of clothes", "after a change of her body", "after mounting", "after getting off"]:
+	var is_mounted: bool = false
+	for step: String in [
+		"with the bow just taken", "after a change of clothes", "after a change of her body", "after mounting",
+		"after a change of clothes in the saddle", "with the bow taken in the saddle", "after getting off",
+	]:
 		match step:
 			"after a change of clothes":
 				pc.apply_profile(_profile(TROUSERS, {}))
@@ -110,12 +114,22 @@ func _check_without_aiming(errors: PackedStringArray) -> void:
 				pc.apply_profile(_profile(TROUSERS, WIDE_HIPS))
 			"after mounting":
 				mount.attach_live_rider(pc)
+				is_mounted = true
+			"after a change of clothes in the saddle":
+				pc.apply_profile(_profile(BALL_GOWN, {}))
+			"with the bow taken in the saddle":
+				pc.clear_training_weapon()
+				pc.equip_training_weapon(&"wooden_bow")
+				quiver = pc.get("_equipped_quiver_node") as Node3D
+				# The new quiver has the same place as the one before
+				before = Transform3D.IDENTITY
 			"after getting off":
 				mount.detach_live_rider(ground)
+				is_mounted = false
 		for _i: int in range(4):
 			await process_frame
 		var now: Transform3D = quiver.transform
-		pc.set_quiver_mounted_posture(step == "after mounting")
+		pc.set_quiver_mounted_posture(is_mounted)
 		var is_good: bool = now.is_equal_approx(quiver.transform) and not now.is_equal_approx(before)
 		print("[headless_quiver_verify] %s: in its place %s" % ["PASS" if is_good else "FAIL", step])
 		if not is_good:
@@ -163,10 +177,18 @@ func _get_place_fault(pc: PrincessCharacter, skel: Skeleton3D) -> String:
 	var around_deg: float = rad_to_deg(atan2(lying.origin.x, lying.origin.z))
 	if around_deg < RIGHT_HIP_DEG.x or around_deg > RIGHT_HIP_DEG.y or lying.origin.y < HEIGHT_M.x or lying.origin.y > HEIGHT_M.y:
 		return "it isn't on her right hip"
-	if lying.basis.y.normalized().y < 0.75:
+	if lying.basis.determinant() < 0.0:
+		return "it is mirrored"
+	var up: Vector3 = lying.basis.y.normalized()
+	var outwards: Vector3 = Vector3(lying.origin.x, 0.0, lying.origin.z).normalized()
+	if up.y < 0.75:
 		return "it doesn't hang upright"
+	if up.dot(outwards) > 0.0:
+		return "the lower end lies nearer to her than the opening"
+	if up.dot(outwards.cross(Vector3.UP)) < 0.0:
+		return "the arrows lean to the front"
 	# The strap is on the -X side of the model.
-	if lying.basis.x.normalized().dot(Vector3(lying.origin.x, 0.0, lying.origin.z).normalized()) < 0.75:
+	if lying.basis.x.normalized().dot(outwards) < 0.75:
 		return "the strap doesn't face her belt"
 	return ""
 
