@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Uses every shader in res://shaders/ on a surface or as a sky and fails if one of them has an error.
+## Uses every shader in res://shaders/ on a surface, on the screen or as a sky and fails if one of them has an error.
 ## Without a window (--headless) the shaders are compiled but not drawn.
 
 const SHADER_DIR: String = "res://shaders/"
@@ -78,6 +78,11 @@ func _verify() -> void:
 			var cell: Vector2 = Vector2(float(i % columns), floorf(float(i) / float(columns))) - Vector2.ONE * float(columns - 1) * 0.5
 			mi.position = Vector3(cell.x, -cell.y, 0.0) * (3.6 / float(columns))
 			vp.add_child(mi)
+		elif shader.get_mode() == Shader.MODE_CANVAS_ITEM:
+			var panel: ColorRect = ColorRect.new()
+			panel.size = Vector2(16.0, 16.0)
+			panel.material = mat
+			vp.add_child(panel)
 		else:
 			printerr("[verify_shaders] FAIL: This check can't use the shader type of %s yet" % paths[i])
 			failed.append(paths[i])

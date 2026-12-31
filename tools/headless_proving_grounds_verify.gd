@@ -712,6 +712,11 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 	# -------------------------------------------------------------------------
 	# Gate L1: Dynamic Patrol Knights & Aerial Drones Movement + Hard Target-Lock
 	# -------------------------------------------------------------------------
+	# The full draw at the drone has slowed the time for a moment. Knights and drones are measured at their normal speed.
+	var slow_from_ms: int = Time.get_ticks_msec()
+	while not is_equal_approx(Engine.time_scale, 1.0) and Time.get_ticks_msec() - slow_from_ms < 3000:
+		await process_frame
+	_assert(is_equal_approx(Engine.time_scale, 1.0), "Gate A1.f Time runs at its normal speed again after the full draw (%.2f)" % Engine.time_scale)
 	var patrol_p0: Array[Vector3] = []
 	for pd: DynamicPatrolDummy3D in pg.patrol_dummies:
 		patrol_p0.append(pd.global_position)
