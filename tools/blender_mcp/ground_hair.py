@@ -212,18 +212,22 @@ class HairMesh:
         top = 4 if sides == 6 else m  # points on the drawn side
 
         def frames(c):
-            tan = np.gradient(c, ts, axis=0, edge_order=2)
-            out, prev = [], None
-            for i in range(n):
-                T = unit(tan[i])
-                N = unit(normal(c[i]))
-                N = N - T * float(N @ T)
-                if np.linalg.norm(N) < 0.2 and prev is not None:
-                    N = prev - T * float(prev @ T)
-                N = prev = unit(N)
-                B = np.cross(T, N)
-                a = twist * (ts[i] - 0.25)
-                out.append((N * math.cos(a) + B * math.sin(a), B * math.cos(a) - N * math.sin(a), N))
+            """Outward, sideways and skin direction of every ring. Where the line runs along the outward direction, as in
+            hooked tips and at the roots, that one says nothing: the ring then takes its turn over from its neighbour."""
+            tan = [unit(q) for q in np.gradient(c, ts, axis=0, edge_order=2)]
+            want = [q - T * float(q @ T) for q, T in ((unit(normal(p)), T) for p, T in zip(c, tan))]
+            sure = [float(np.linalg.norm(q)) for q in want]
+            first = max((i for i in range(1, n - 1) if 0.15 < ts[i] < 0.75), key=lambda i: round(sure[i], 1), default=1)
+            out = [None] * n
+            for way in (range(first, n), range(first - 1, -1, -1)):
+                prev = unit(want[first])
+                for i in way:
+                    q, T = unit(want[i]), tan[i]
+                    prev = unit(prev - T * float(prev @ T))
+                    share = float(smoothstep(0.35, 0.90, sure[i]) * smoothstep(-0.2, 0.4, q @ prev))
+                    prev = N = unit(prev * (1.0 - share) + q * share)
+                    B, turn = np.cross(T, N), twist * (ts[i] - 0.25)
+                    out[i] = (N * math.cos(turn) + B * math.sin(turn), B * math.cos(turn) - N * math.sin(turn), q if sure[i] > 0.2 else N)
             return out
 
         def ring(c, fr, i):

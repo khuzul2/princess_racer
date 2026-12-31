@@ -72,7 +72,10 @@ How they were built, their checks and which later milestone reuses each part of 
 #### `[~]` Sprints 3.5–3.7 — Mount, Mane & Hair Rework (Gates A, B & C)
 
 ##### Status: ground mounts (pony, horse, unicorn, kirin; lion is approved and locked)
-* 2026-12-30: taken over by Claude. Next: the `G1–G35` findings on horse and unicorn, then the new gaits (Priority 1 in the notes), then Gate B for horse, unicorn and kirin and Gate C for all four.
+* 2026-12-31: built by Claude on the branch `claude/ground-mounts`, not on `main` yet. Horse, unicorn and kirin have new bodies, hair and tack after their approved sheets. All four have new joints, weights and gaits, and the rider sits in the saddle. The pony keeps its approved model.
+* Checks: `headless_mount_audit.gd --v6-strict` exits `0` with `0` errors on all ten mounts. `headless_fit_test.gd` still fails on Pegasus alone (`P6d`, `P6f`).
+* How they are built: `tools/blender_mcp/build_ground_mounts.py -- --mount=<id>` with its `ground_*.py` helpers, also over an already built model. `bootstrap_canonical_mounts.py` leaves these four alone unless `--only` names them. `mount_base.glb` is a copy of the horse.
+* Next: Neon review, Opus audit, then the owner's Gate B for horse, unicorn and kirin and Gate C for all four.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
 * 2026-12-30: taken over by Claude. Next: the 7 mm on Pegasus and the rejected griffin, wyvern and dragon (Priority 2 in the notes), then Gate B. After that the manes and fur with their own Gates A and B (alicorn: A is approved), then Gate C.

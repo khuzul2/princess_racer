@@ -113,16 +113,35 @@ class Rig:
         near = (np.abs(off) < 0.42 * k) & (q[:, 2] < self.withers[1])
         return leg * near, blade * (1 - leg)
 
+    # Where the hind leg takes over the skin; lengths are for a horse and scale with the mount. Around the thigh: `ahead` of
+    # the stifle and `low`, how much farther that reaches on the belly; `buttock`, in degrees about the hip; `hip`, above and
+    # below that joint; `inner`, the share between the thighs; `below`, the way from the belly to the free leg; `stifle`, the
+    # half width of that bend. The hamstrings: `ham`, where they start and end behind the thigh bone; `web`, from above the
+    # hip to below the stifle; `full`, their greatest share. Fitted so that the skin stretches and folds least in all gaits.
+    HAUNCH = dict(
+        ahead=(-0.10, 0.25), low=0.08, buttock=(-135.0, -60.0), hip=(-0.20, 0.12), inner=0.93, below=0.14, stifle=0.10,
+        ham=(-0.12, 0.10), web=(0.15, -0.32), full=0.82,
+    )
+
     def rear_leg(self, q):
         """Share of the hind legs."""
-        q, k = np.atleast_2d(q), self.scale
+        q, k, h = np.atleast_2d(q), self.scale, self.HAUNCH
         y, down, ax = q[:, 1] - self.hip[0], self.hip[1] - q[:, 2], np.abs(q[:, 0])
-        flank = 1 - smooth(self.stifle[0] + 0.02 * k, self.stifle[0] + 0.25 * k, q[:, 1])
-        behind = smooth(-112.0, -38.0, np.degrees(np.arctan2(y, np.maximum(down, 1e-4))))  # the buttock stretches
+        ahead = (h["ahead"][1] + h["low"] * smooth(self.stifle[1] + 0.16 * k, self.stifle[1], q[:, 2])) * k  # farther on the belly than under the pad
+        flank = 1 - smooth(self.stifle[0] + h["ahead"][0] * k, self.stifle[0] + ahead, q[:, 1])
+        behind = smooth(*h["buttock"], np.degrees(np.arctan2(y, np.maximum(down, 1e-4))))  # the buttock stretches
         z0 = min(self.stifle[1] - 0.04 * k, self.belly - 0.004)
-        below = smooth(z0, z0 - 0.06 * k, q[:, 2])
-        w = smooth(-0.08 * k, 0.29 * k, down) * np.maximum(flank * behind * (0.72 + 0.28 * smooth(0.02 * k, 0.09 * k, ax)), below)
-        return w * (q[:, 1] < self.stifle[0] + 0.40 * k)
+        below = smooth(z0, z0 - h["below"] * k, q[:, 2]) * (q[:, 1] < self.stifle[0] + 0.40 * k)
+        w = smooth(h["hip"][0] * k, h["hip"][1] * k, down) * np.maximum(flank * behind * (h["inner"] + (1 - h["inner"]) * smooth(0.02 * k, 0.09 * k, ax)), below)
+        ham, low = self.hamstring(q)
+        return w * (1 - ham) + low * ham
+
+    def hamstring(self, q):
+        """How much of the skin at the back of the thigh hangs between buttock and gaskin instead of following the thigh
+        bone, and how far down it is: 0 at the buttock, 1 at the gaskin."""
+        k, h, hock = self.scale, self.HAUNCH, self.legs["rear", 1]["hock"]
+        back = np.interp(q[:, 2], (hock[2], self.stifle[1], self.hip[1]), (hock[1], self.stifle[0], self.hip[0])) - q[:, 1]
+        return h["full"] * smooth(h["ham"][0] * k, h["ham"][1] * k, back), smooth(self.hip[1] + h["web"][0] * k, self.stifle[1] + h["web"][1] * k, q[:, 2])
 
     def right(self, q):
         """Share of the right one of two legs; skin in the middle follows both."""
@@ -136,13 +155,15 @@ class Rig:
             bones, widths = ("FrontThigh", "FrontShin", "FrontFetlock"), (0.090 * k, 0.050 * k)
         else:
             chain = [self.hip, self.stifle, np.array(j["hock"][1:]), np.array(j["fetlock"][1:]), np.array(j["hoof"][1:])]
-            bones, widths = ("RearThigh", "RearShin", "RearHock", "RearPastern"), (0.115 * k, 0.078 * k, 0.050 * k)
+            bones, widths = ("RearThigh", "RearShin", "RearHock", "RearPastern"), (self.HAUNCH["stifle"] * k, 0.078 * k, 0.050 * k)
         rest, out = np.ones(len(q)), {}
         for i, (name, wd) in enumerate(zip(bones[:-1], widths)):
             a, b, c = chain[i], chain[i + 1], chain[i + 2]
             n = (b - a) / np.linalg.norm(b - a) + (c - b) / np.linalg.norm(c - b)
             n /= np.linalg.norm(n)
             past = smooth(-wd, wd, (q[:, 1:] - b) @ n)
+            if name == "RearThigh":
+                past = past + (1 - past) * self.hamstring(q)[0]
             out[name] = rest * (1 - past)
             rest = rest * past
         out[bones[-1]] = rest
