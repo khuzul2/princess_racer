@@ -654,18 +654,19 @@ func _gate_saddle_timing() -> void:
 	var second: Node3D = hidden.filter(func(d: Node3D) -> bool: return d is TrainingDummyTarget3D and not d is DynamicPatrolDummy3D)[0]
 	var second_home: Vector3 = second.global_position
 	var needed: Dictionary = {}
+	var saddle_m: float = (racer.mount_character.get_saddle_anchor_world_position() - racer.global_position).dot(ahead)
 	var own_pace: Vector2 = Vector2.ONE
 	var fast: Vector2 = Vector2(2.0, 2.3)
-	# Case, weapon, speed at the click, place of the target then (to her right, ahead of her saddle), whether the blow hits,
-	# and the least and the highest pace that it may reach
+	# Case, weapon, speed at the click, place of the target then (to her right, ahead of her), whether the blow hits, and
+	# the least and the highest pace that it may reach
 	for row: Array in [
-		["alone", &"wooden_sword", 12.0, Vector2.INF, false, own_pace], ["behind her", &"wooden_sword", 12.0, Vector2(1.55, -12.5), false, own_pace],
-		["behind her, out of a walk", &"wooden_sword", 3.0, Vector2(1.55, -4.5), false, own_pace],
-		["stays ahead", &"wooden_sword", 12.0, Vector2(1.55, 6.5), false, own_pace], ["stays ahead, second cut", &"wooden_sword", 12.0, Vector2(1.55, 6.5), false, own_pace],
-		["gets away", &"wooden_sword", 12.0, Vector2(1.55, 6.5), false, own_pace], ["level with her", &"wooden_sword", 15.0, Vector2(1.55, 0.0), true, fast],
-		["level with her, thrust", &"wooden_lance", 15.0, Vector2(1.20, 0.0), false, own_pace],
-		["one too close and one ahead, thrust", &"wooden_lance", 15.0, Vector2(1.20, 1.2), true, Vector2(1.0, 1.8)],
-		["close ahead at a trot, thrust", &"wooden_lance", 5.0, Vector2(1.20, 0.7), true, fast],
+		["alone", &"wooden_sword", 12.0, Vector2.INF, false, own_pace], ["behind her", &"wooden_sword", 12.0, Vector2(1.55, -12.0), false, own_pace],
+		["behind her, out of a walk", &"wooden_sword", 3.0, Vector2(1.55, -4.0), false, own_pace],
+		["stays ahead", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace], ["stays ahead, second cut", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace],
+		["gets away", &"wooden_sword", 12.0, Vector2(1.55, 7.0), false, own_pace], ["level with her", &"wooden_sword", 15.0, Vector2(1.55, 0.5), true, fast],
+		["level with her, thrust", &"wooden_lance", 15.0, Vector2(1.20, 0.5), false, own_pace],
+		["one too close and one ahead, thrust", &"wooden_lance", 15.0, Vector2(1.20, 1.7), true, Vector2(1.0, 1.8)],
+		["close ahead at a trot, thrust", &"wooden_lance", 5.0, Vector2(1.20, 1.2), true, fast],
 	]:
 		var case: String = row[0]
 		var at: Vector2 = row[3]
@@ -687,18 +688,17 @@ func _gate_saddle_timing() -> void:
 		var pace: float = 1.0
 		var kept: bool = true
 		while _hit_frames == 0 and frames < 120:
-			var saddle: Vector3 = racer.global_position + ahead * (_cc.get_active_princess().global_position - racer.global_position).dot(ahead)
 			if case.begins_with("stays ahead") or (case == "gets away" and frames < 14):
-				at.y = 0.55 + racer.velocity.length() * 0.50
-				_dummy.global_position = saddle + side * at.x + ahead * at.y
+				at.y = saddle_m + 0.55 + racer.velocity.length() * 0.50
+				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
 			elif case == "gets away":
 				_dummy.global_position = far_away
 			elif frames == 0 and at != Vector2.INF:
-				_dummy.global_position = saddle + side * at.x + ahead * at.y
+				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
 			if frames == 0:
 				_cc._locked_target = null if at == Vector2.INF or has_second else _dummy
 				second.visible = has_second
-				second.global_position = saddle + side * at.x + ahead * (2.8 + racer.velocity.length() * 0.50)
+				second.global_position = racer.global_position + side * at.x + ahead * (3.3 + racer.velocity.length() * 0.50)
 				Input.action_press(PRIMARY)
 			elif frames == 3:
 				Input.action_release(PRIMARY)
@@ -755,6 +755,13 @@ func _gate_saddle_timing() -> void:
 	var dive_sec: float = _cc._get_sec_to_pass(_dummy, 1.75)
 	_assert(absf(dive_sec - 0.5) < 0.01, "In a dive a blow is timed for a target far below (%.2f s of 0.50 s)" % dive_sec)
 	racer.velocity = Vector3.ZERO
+	# A mount that tips over carries saddle, rider and sword forward or back.
+	var skel: Skeleton3D = ac.get_skeleton()
+	for tip_deg: float in [-35.0, 0.0, 35.0]:
+		racer._visual_pivot.rotation.x = deg_to_rad(tip_deg)
+		var hips_m: float = (skel.global_transform * skel.get_bone_global_pose(skel.find_bone("Hips")).origin - racer.global_position).dot(ahead)
+		var counted_m: float = _cc._get_saddle_ahead_m()
+		_assert(absf(counted_m - hips_m) < 0.12, "A blow counts from where she sits, also with the mount at %.0f degrees (%.2f m ahead of its middle, her hips %.2f m)" % [tip_deg, counted_m, hips_m])
 	_dummy.global_position = home
 	ac.melee_hit_frame_reached.disconnect(counter)
 	for d: Node3D in hidden:

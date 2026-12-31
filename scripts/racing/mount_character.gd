@@ -355,7 +355,8 @@ class RiderSeatedModifier3D:
 			var brace_w: float = clampf(equestrian_combat_brace_w, 0.0, 1.0)
 			var heave_m: float = equestrian_barrel_heave_m
 			if steady_trunk: # she takes up the movement, not the lower carriage of the gait
-				_heave_mean = lerpf(_heave_mean, heave_m, minf(1.0, dt_eq * 1.5))
+				if not is_sig and not equestrian_jump_active:
+					_heave_mean = lerpf(_heave_mean, heave_m, minf(1.0, dt_eq * 1.5))
 				heave_m -= _heave_mean
 			if equestrian_jump_active:
 				# Show-jumper Two-Point Crest-Release Fold over the jump arc (crouch gather -> buoyant apex fold -> landing shock absorption!)
@@ -4889,14 +4890,16 @@ func _is_sheet_mount() -> bool:
 	return _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
 
 
-## Without a rider the reins of the four ground mounts lie on the saddle.
+## Without a rider the reins of the four ground mounts lie on the saddle, as long as it is to be seen.
 func _reins_rest() -> bool:
-	return not is_rider_visible() and _mount_data != null and MountRestingReins.fits(String(_mount_data.id)) and _saddle_anchor != null and _saddle_anchor.is_inside_tree()
+	if is_rider_visible() or _tack_nodes.is_empty() or not _tack_nodes[0].visible or _saddle_anchor == null or not _saddle_anchor.is_inside_tree():
+		return false
+	return _mount_data != null and MountRestingReins.fits(String(_mount_data.id))
 
 
 func _on_mount_skeleton_updated() -> void:
 	if _reins_rest():
-		_update_catenary_reins()
+		_update_catenary_reins(get_process_delta_time())
 
 
 func _ensure_rein_mesh_node() -> void:
@@ -4929,7 +4932,8 @@ func _ensure_rein_mesh_node() -> void:
 	_sync_atmosphere_to_materials() # the reins come after the light has been set
 
 
-func _update_catenary_reins() -> void:
+## `sec` is the time since the last call while the mount moves on; without it the reins lie at once where they belong.
+func _update_catenary_reins(sec: float = INF) -> void:
 	if _rig_root == null or not is_inside_tree():
 		return
 	var show_tack: bool = bool(_current_config.get("show_tack", true))
@@ -4953,7 +4957,7 @@ func _update_catenary_reins() -> void:
 			_rein_array_mesh = ArrayMesh.new()
 		if _resting_reins == null:
 			_resting_reins = MountRestingReins.new(String(_mount_data.id), _skeleton, _mesh_instances, _saddle_anchor, _rein_bit_l, _rein_bit_r)
-		_resting_reins.lay(_rein_array_mesh, inv_self * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052)
+		_resting_reins.lay(_rein_array_mesh, inv_self * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052, sec)
 		_rein_mesh_inst.mesh = _rein_array_mesh
 		_prev_rein_bl = Vector3(999.0, 999.0, 999.0)
 		return

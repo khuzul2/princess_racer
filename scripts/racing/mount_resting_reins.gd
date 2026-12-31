@@ -19,6 +19,7 @@ const SEG: int = 4 ## corners of the strap
 const JOINTS: Array[String] = ["Spine_02", "Spine_03", "Chest", "Neck_01", "Neck_02", "Neck_03", "Head"]
 const GAP: float = 0.007 ## from the middle of the strap to whatever it lies on
 const HAIR: float = 0.004 ## more for hair
+const SLIDE_PER_SEC: float = 10.0 ## so fast the strap slides over an edge under it, instead of jumping
 
 static var _reliefs: Dictionary[String, Array] = {} # of skin and tack, and of the hair, by mount
 static var _index: PackedInt32Array = PackedInt32Array() # the same for every loop
@@ -36,6 +37,7 @@ var _moves: Array[Transform3D] = [] # from rest to the pose, for every bone
 var _loop: PackedVector3Array = PackedVector3Array() # on the resting saddle from `leave` to the middle, right side
 var _loop_grip: Array[Dictionary] = [] # share of every bone in the leather under it
 var _relief: Array = []
+var _pushed: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()] # how far out every row lies, left and right
 
 var _points: PackedVector3Array = PackedVector3Array()
 var _faces: PackedVector3Array = PackedVector3Array() # where the broad side of the strap looks
@@ -120,6 +122,17 @@ class Relief:
 								place[side][at] = old[other]
 								owner[side][at] = old_owner[other]
 
+	## Where this one has nothing, the one below it lies open, as if it were `lower` than it is.
+	func lay_over(below: Relief, lower: float) -> void:
+		var first: int = bones.size() / stride
+		bones.append_array(below.bones)
+		weights.append_array(below.weights)
+		for side: int in range(2):
+			for at: int in range(size.x * size.y):
+				if place[side][at].x == 0.0 and below.place[side][at].x != 0.0:
+					place[side][at] = below.place[side][at] + Vector3(lower if side == 0 else -lower, 0.0, 0.0)
+					owner[side][at] = first + below.owner[side][at]
+
 	func _moved(side: int, at: int, moves: Array[Transform3D]) -> Vector3:
 		var p: Vector3 = place[side][at]
 		var out: Vector3 = Vector3.ZERO
@@ -128,15 +141,18 @@ class Relief:
 				out += moves[bones[k]] * p * weights[k]
 		return out
 
-	## How far out to that side something lies beside `p` now, negative when the head has turned it past the middle, and -INF
-	## where there is nothing. `rest` is about where that place is on the resting mount.
-	func reach(side: int, p: Vector3, rest: Vector3, moves: Array[Transform3D]) -> float:
+	## How far out to that side something lies beside `p` now, negative when the head has turned it past the middle, and
+	## `none` where there is nothing. At an edge it runs out within one cell, so that the strap doesn't jump. `rest` is about
+	## where that place is on the resting mount.
+	func reach(side: int, p: Vector3, rest: Vector3, moves: Array[Transform3D], none: float) -> float:
 		var q: Vector2 = Vector2(rest.z, rest.y)
 		for turn: int in range(4):
 			var u: Vector2i = Vector2i(((q - low) / CELL).round())
-			if u.x < 0 or u.y < 0 or u.x >= size.x or u.y >= size.y or place[side][u.y * size.x + u.x].x == 0.0:
-				return -INF
+			if u.x < 0 or u.y < 0 or u.x >= size.x or u.y >= size.y:
+				return none
 			var at: int = u.y * size.x + u.x
+			if place[side][at].x == 0.0:
+				break
 			var off: Vector3 = (p - _moved(side, at, moves)) * Vector3(0.0, 1.0, 1.0)
 			var main: int = owner[side][at] * stride
 			for k: int in range(main + 1, (owner[side][at] + 1) * stride):
@@ -149,14 +165,11 @@ class Relief:
 		var y: int = clampi(floori(f.y), 0, size.y - 2)
 		f = (f - Vector2(x, y)).clampf(0.0, 1.0)
 		var far: float = 0.0
-		var total: float = 0.0
 		for k: int in range(4):
 			var at: int = (y + k / 2) * size.x + x + k % 2
-			if place[side][at].x != 0.0:
-				var w: float = (f.x if k % 2 == 1 else 1.0 - f.x) * (f.y if k > 1 else 1.0 - f.y)
-				far += _moved(side, at, moves).x * w
-				total += w
-		return far / total * (1.0 if side == 1 else -1.0) if total > 0.01 else -INF
+			var here: float = none if place[side][at].x == 0.0 else _moved(side, at, moves).x * (1.0 if side == 1 else -1.0)
+			far += here * (f.x if k % 2 == 1 else 1.0 - f.x) * (f.y if k > 1 else 1.0 - f.y)
+		return far
 
 
 static func fits(mount_id: String) -> bool:
@@ -196,6 +209,7 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 		firm.widen()
 		hair.widen()
 		hair.widen() # the tip of a lock fits between two rows
+		hair.lay_over(firm, HAIR)
 		_reliefs[mount_id] = [firm, hair]
 	_relief = _reliefs[mount_id]
 	_hold_to_leather(meshes)
@@ -263,14 +277,16 @@ func forget() -> void:
 	_drawn.clear()
 
 
-## Draws the loop into `mesh`, in the space of the mount. `half` holds half the strap's thickness and width.
-func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2) -> void:
+## Draws the loop into `mesh`, in the space of the mount. `half` holds half the strap's thickness and width, `sec` the time
+## since the last call: without it the strap lies at once where it belongs.
+func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF) -> void:
 	for bone: int in range(_moves.size()):
 		_moves[bone] = _skel.get_bone_global_pose(bone) * _skel.get_bone_global_rest(bone).affine_inverse()
 	for i: int in range(_bones.size()):
 		_to_rest[i] = _moves[_bones[i]].affine_inverse()
-	_lay_side(1.0)
-	_lay_side(-1.0)
+	var share: float = 1.0 - exp(-SLIDE_PER_SEC * sec)
+	_lay_side(1.0, share)
+	_lay_side(-1.0, share)
 	var rows: int = _points.size()
 	var still: bool = _drawn.size() == rows and mesh.get_surface_count() > 0
 	for i: int in range(rows):
@@ -306,7 +322,7 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2) -> void:
 
 ## One side from the bit ring to the middle of the loop. The strap keeps its length, so it hangs lower when the head comes
 ## closer. Seen from above it runs straight, except where neck, mane or shoulder push it outward.
-func _lay_side(side: float) -> void:
+func _lay_side(side: float, share: float) -> void:
 	var number: int = 1 if side > 0.0 else 0
 	var leave: Vector3 = _on_leather(0, side)
 	var socket: Transform3D = _skel.global_transform.affine_inverse() * _bits[number].global_transform
@@ -318,19 +334,21 @@ func _lay_side(side: float) -> void:
 	var bit: Vector3 = socket * (middle + pull) # the strap slides along the ring
 	sag = _sag(bit, leave)
 	var spots: PackedVector3Array = PackedVector3Array()
-	var ways: PackedVector3Array = PackedVector3Array()
 	var least: PackedFloat32Array = PackedFloat32Array()
 	for i: int in range(HANG):
 		var t: float = _share(i)
 		var p: Vector3 = bit.lerp(leave, t) - Vector3(0.0, sag * 4.0 * t * (1.0 - t), 0.0)
 		spots.append(p)
-		ways.append(Vector3(side, 0.0, 0.0))
 		var rest: Vector3 = _back_to_rest(p)
-		var far: float = maxf((_relief[0] as Relief).reach(number, p, rest, _moves), (_relief[1] as Relief).reach(number, p, rest, _moves) + HAIR)
+		var none: float = side * p.x - GAP
+		var far: float = maxf((_relief[0] as Relief).reach(number, p, rest, _moves, none), (_relief[1] as Relief).reach(number, p, rest, _moves, none - HAIR) + HAIR)
 		least.append(maxf(0.0, far + GAP - side * p.x) * smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0)
 	var out: PackedFloat32Array = _stretch(least)
 	for i: int in range(HANG):
-		_set_row(side, i, spots[i] + ways[i] * out[i], 1.1 * smoothstep(0.78, 1.0, _share(i)))
+		if _pushed[number].size() == HANG:
+			out[i] = lerpf(_pushed[number][i], out[i], share)
+		_set_row(side, i, spots[i] + Vector3(side * out[i], 0.0, 0.0), 1.1 * smoothstep(0.78, 1.0, _share(i)))
+	_pushed[number] = out
 	for i: int in range(1, HOOK + 1):
 		_set_row(side, HANG - 1 + i, _on_leather(i, side), lerpf(1.1, PI * 0.5, float(i) / float(HOOK)))
 

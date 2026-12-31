@@ -658,7 +658,10 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         shade = np.maximum(shade, hip.at(sx, sy) * side * is_trunk)
     # the inner side of the legs and the groin are one flat tone darker, as on all three sheets (low red in the ILM picture)
     groin = is_trunk * smooth(602.0, 608.0, sx) * smooth(30.0, 18.0, np.abs(w)) * smooth(0.10, 0.35, -nrm[:, 2])
-    within = np.maximum(smooth(0.06, -0.26, nrm[:, 0]) * (leg | (is_trunk & (sx > 600))), groin)
+    # and so are the buttocks beside the tail: there the far leg shows its back while the near one swings forward
+    half = np.interp(sy, (396.0, 408.0, 428.0, 452.0, 480.0), (0.0, 9.0, 18.0, 24.0, 28.0))
+    cleft = (leg | is_trunk) * (sx > 600) * smooth(5.0, -5.0, np.abs(w) - half) * smooth(0.45, 0.80, -nrm[:, 1]) * smooth(396.0, 408.0, sy)
+    within = np.maximum.reduce([smooth(0.06, -0.26, nrm[:, 0]) * (leg | (is_trunk & (sx > 600))), groin, cleft])
     # lips: dark line on both sides of the gap
     lip = Canvas(*SIDE)
     lip.line(3.4, 1.0, (337.6, 340.0), (336.7, 341.6), (334.3, 346.2), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366), blur=0.5)
