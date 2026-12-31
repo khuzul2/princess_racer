@@ -71,11 +71,13 @@ Work happens on the owner's PC, so that he can try every change at once. There a
 | `C:\dev\princess_racer_claude` | Workshop for graphics and animation steps. |
 | `C:\dev\princess_racer_ground` | Workshop for the ground mounts. |
 | `C:\dev\princess_racer_sky` | Workshop for the flying mounts. |
+| `C:\dev\princess_racer_setup` | Workshop for the project setup: rules, plan and checks. |
 
 Claude and Neon build in a workshop, on a `claude/<topic>` branch. Unfinished work and experiments stay there. Each workshop is a clone of its own and belongs to one conversation at a time.
 
 - **When work is finished:** the checks that cover it are no worse than before, the reviews and audits in the table above are done, and the owner has approved what he has to judge by eye.
 - **Bring it over.** First merge the newest `main` into your branch in the workshop and run the checks again. Then, in the real folder: `git pull --ff-only`, `git fetch <workshop folder> claude/<topic>`, `git merge --ff-only FETCH_HEAD`, `git push`. If a step refuses because `main` has moved, start again from the first merge. Include the topic's line in the plan.
+- **Then make sure the real game starts.** A new script with a `class_name`, or a new or changed `.glb`, texture or shader, needs one import, or the game stops with errors such as "Could not find type". In the real folder, run `godot --headless --import` with `APPDATA` and `LOCALAPPDATA` set to a temporary folder for that command, so that the owner's savegame stays untouched. Restore the `.import` files that changed only in their line endings, check that `git status` is clean, and start the game once with `godot --headless --quit` in the same way. It has to exit with 0 and print no errors.
 - **One writer at a time in the real folder.** Before you change anything in the real folder, run `git status` and look for recent changes that are not yours. If someone else is working there, wait. Never commit, stash, reset or overwrite changes that are not yours. Two topics that need the same file run one after the other.
 - **Small fixes** that need no experiment can be made directly in the real folder.
 - **Backup.** Push an unfinished branch to GitHub at the end of a work session, by naming the repository address.
@@ -112,7 +114,7 @@ godot --headless --quit
 godot --headless --script res://tools/<name>.gd
 ```
 
-`python tools/run_checks.py --scope all` runs all checks and prints one line for each. `--scope fast`, `character`, `mounts`, `world` or `shaders` runs a part, `--only <name>` a single one. The full output is in `test_output/check_logs/`. Prefer it to single calls: it runs the mount audit in strict mode and the wardrobe check at a fixed frame rate, and it notices errors that Godot reports with exit code 0.
+`python tools/run_checks.py --scope all` runs all checks and prints one line for each. `--scope <part>` runs a part, such as `fast` or `mounts` (`--help` lists them), and `--only <name>` a single one. The full output is in `test_output/check_logs/`. Prefer it to single calls: it runs the mount audit in strict mode and the wardrobe check at a fixed frame rate, and it notices errors that Godot reports with exit code 0.
 
 The first import of a fresh clone can crash inside Godot (signal 11). Run it again, and check that it exits with 0 before running anything else.
 

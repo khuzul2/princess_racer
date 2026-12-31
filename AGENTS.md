@@ -10,7 +10,7 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 
 1. Read `implementation-plan.md` for the current state and the next step.
 2. **New visual designs:** first study how good anime and stylized 3D games solve it. Then show the owner several concrete alternatives as pictures (concept sheets or engine renders), and build only what they chose. This covers new designs and undecided art direction. It does not cover repairs, or work towards a design the owner has already approved.
-3. Build it, then run the checks that cover the change: `python tools/run_checks.py --scope fast|character|mounts|world|shaders|all`, or `--only <name>`. The Godot and Blender commands are in `.agents/plugins/princess-studio/skills/blender-godot-pipeline/SKILL.md`.
+3. Build it, then run the checks that cover the change: `python tools/run_checks.py --scope <part>` (`--help` lists the parts, `all` runs everything), or `--only <name>`. The Godot and Blender commands are in `.agents/plugins/princess-studio/skills/blender-godot-pipeline/SKILL.md`.
 4. Render every visual change in Vulkan Forward+ and compare it side by side with the approved reference before you call it done.
 
 ## 2. Where things live
