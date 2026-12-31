@@ -718,6 +718,7 @@ var _frozen_for_turntable: bool = false
 var _gait_slipstream_enabled: bool = true
 var _rein_mesh_inst: MeshInstance3D = null
 var _rein_array_mesh: ArrayMesh = null
+var _resting_reins: MountRestingReins = null
 var _rein_verts_buf: PackedVector3Array = PackedVector3Array()
 var _rein_norms_buf: PackedVector3Array = PackedVector3Array()
 var _rein_indices_buf: PackedInt32Array = PackedInt32Array()
@@ -2053,6 +2054,7 @@ func _clear_current_mount() -> void:
 		_rein_mesh_inst.queue_free()
 	_rein_mesh_inst = null
 	_rein_array_mesh = null
+	_resting_reins = null
 	_rein_mat = null
 	_rein_outline_mat = null
 	_alive_overlay.clear()
@@ -4846,8 +4848,9 @@ func _update_catenary_reins() -> void:
 	if at_rest:
 		if _rein_array_mesh == null:
 			_rein_array_mesh = ArrayMesh.new()
-		var strap: Vector2 = Vector2(0.55, 1.60) * 0.0052
-		MountRestingReins.lay(_rein_array_mesh, String(_mount_data.id), bit_l, bit_r, inv_self * _saddle_anchor.global_transform, strap.x, strap.y)
+		if _resting_reins == null:
+			_resting_reins = MountRestingReins.new(String(_mount_data.id), _skeleton, _mesh_instances, _saddle_anchor, _rein_bit_l, _rein_bit_r)
+		_resting_reins.lay(_rein_array_mesh, inv_self * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052)
 		_rein_mesh_inst.mesh = _rein_array_mesh
 		_prev_rein_bl = Vector3(999.0, 999.0, 999.0)
 		return

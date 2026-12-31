@@ -1,57 +1,283 @@
 class_name MountRestingReins
 extends RefCounted
 ## Reins of a ground mount while nobody rides, as the approved sheets show them: one closed loop that hangs from both bit
-## rings, runs along the neck and lies on the saddle, in front of the pommel or behind its horn.
+## rings, lies over mane and shoulder and ends on the saddle, in front of the pommel or behind its horn.
 
-## loop, leave      middle of the loop and the point on the right where it leaves the saddle, from SaddleAnchor (metres)
-## length           strap from the bit ring to `leave`
-## low, wide        height of its hanging part over SaddleAnchor when the mount stands, and how far it stands out there
-## rise, turn, bend share of the strap where it has reached the neck, where it turns in to the saddle, and how sharply
+## loop, leave  middle of the loop and the point on the right where it leaves the saddle, from SaddleAnchor (metres)
+## length       strap from the bit ring to `leave`
+## ring         radius of the bit ring; the socket ReinBit_* is its point at the lower back
 const SPEC: Dictionary = {
-	"mount_horse": {"loop": Vector3(0.0, -0.0026, -0.2235), "leave": Vector3(0.085, -0.0266, -0.231), "length": 0.87, "low": -0.17, "wide": 0.204, "rise": 0.46, "turn": 0.76, "bend": 6.0},
-	"mount_unicorn": {"loop": Vector3(0.0, 0.0479, -0.1309), "leave": Vector3(0.062, 0.0379, -0.1809), "length": 0.85, "low": -0.162, "wide": 0.173, "rise": 0.46, "turn": 0.7, "bend": 2.0},
-	"mount_kirin": {"loop": Vector3(0.0, 0.0455, -0.1179), "leave": Vector3(0.06, 0.031, -0.1599), "length": 0.765, "low": -0.15, "wide": 0.192, "rise": 0.44, "turn": 0.58, "bend": 2.6},
-	"mount_pony": {"loop": Vector3(0.0, 0.04, -0.0919), "leave": Vector3(0.062, 0.0155, -0.1299), "length": 0.581, "low": -0.124, "wide": 0.16, "rise": 0.5, "turn": 0.66, "bend": 2.0},
+	"mount_horse": {"loop": Vector3(0.0, -0.0026, -0.2235), "leave": Vector3(0.085, -0.0266, -0.231), "length": 0.87, "ring": 0.0369},
+	"mount_unicorn": {"loop": Vector3(0.0, 0.0479, -0.1309), "leave": Vector3(0.062, 0.0379, -0.1809), "length": 0.85, "ring": 0.0363},
+	"mount_kirin": {"loop": Vector3(0.0, 0.0455, -0.1179), "leave": Vector3(0.06, 0.031, -0.1599), "length": 0.765, "ring": 0.0328},
+	"mount_pony": {"loop": Vector3(0.0, 0.04, -0.0919), "leave": Vector3(0.062, 0.0155, -0.1299), "length": 0.581, "ring": 0.0231},
 }
 
-const HANG: int = 18 ## rows from the bit to `leave`, closer together toward the saddle
+const HANG: int = 18 ## rows from the bit to `leave`, closer together at both ends
 const HOOK: int = 5 ## rows from there to the middle of the loop
-const SEG: int = 4 ## corners of the strap, so that the loop has no more triangles than the two reins in the rider's hands
+const SEG: int = 4 ## corners of the strap
+const JOINTS: Array[String] = ["Spine_02", "Spine_03", "Chest", "Neck_01", "Neck_02", "Neck_03", "Head"]
+const GAP: float = 0.007 ## from the middle of the strap to whatever it lies on
+const HAIR: float = 0.004 ## more for hair
 
+static var _reliefs: Dictionary[String, Array] = {} # of skin and tack, and of the hair, by mount
 static var _index: PackedInt32Array = PackedInt32Array() # the same for every loop
+
+var _skel: Skeleton3D
+var _bits: Array[Node3D] # left, right
+var _length: float
+var _ring: float
+var _ring_middle: Vector3 # of the right one, from its socket
+var _ring_slope: Vector2 # way outward per metre up and back
+var _bones: PackedInt32Array = PackedInt32Array()
+var _joints: PackedVector3Array = PackedVector3Array() # where they rest, and the end of the head
+var _to_rest: Array[Transform3D] = []
+var _moves: Array[Transform3D] = [] # from rest to the pose, for every bone
+var _loop: PackedVector3Array = PackedVector3Array() # on the resting saddle from `leave` to the middle, right side
+var _loop_grip: Array[Dictionary] = [] # share of every bone in the leather under it
+var _relief: Array = []
+
+var _points: PackedVector3Array = PackedVector3Array()
+var _faces: PackedVector3Array = PackedVector3Array() # where the broad side of the strap looks
+var _drawn: PackedVector3Array = PackedVector3Array()
+var _verts: PackedVector3Array = PackedVector3Array()
+var _norms: PackedVector3Array = PackedVector3Array()
+
+
+## The farthest points of some meshes to either side of the resting mount, on a grid over its side view. Every node knows
+## the farthest one within a cell, so that nothing thin slips through, and the bones that carry it.
+class Relief:
+	const CELL: float = 0.02
+
+	var low: Vector2 # z and y of the first node
+	var size: Vector2i
+	var place: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()] # left, right
+	var owner: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()] # vertex, counted over all surfaces
+	var bones: PackedInt32Array = PackedInt32Array() # of every vertex
+	var weights: PackedFloat32Array = PackedFloat32Array()
+	var stride: int = 4
+
+	func _init(corner: Vector2, far_corner: Vector2) -> void:
+		low = corner
+		size = Vector2i(((far_corner - corner) / CELL).ceil()) + Vector2i.ONE
+		for side: int in range(2):
+			place[side].resize(size.x * size.y)
+			owner[side].resize(size.x * size.y)
+
+	## `wanted` decides by the middle of a face, mirrored to the right side, if it counts.
+	func add(mi: MeshInstance3D, skel: Skeleton3D, wanted: Callable = func(_middle: Vector3) -> bool: return true) -> void:
+		var left: PackedVector3Array = place[0]
+		var right: PackedVector3Array = place[1]
+		var left_owner: PackedInt32Array = owner[0]
+		var right_owner: PackedInt32Array = owner[1]
+		for s: int in range(mi.mesh.get_surface_count()):
+			var arrays: Array = mi.mesh.surface_get_arrays(s)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var first: int = bones.size() / stride
+			var own: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var names: PackedInt32Array = PackedInt32Array()
+			for bind: int in range(mi.skin.get_bind_count()):
+				names.append(mi.skin.get_bind_bone(bind) if mi.skin.get_bind_bone(bind) >= 0 else skel.find_bone(mi.skin.get_bind_name(bind)))
+			for k: int in range(own.size()):
+				own[k] = names[own[k]]
+			bones.append_array(own)
+			weights.append_array(arrays[Mesh.ARRAY_WEIGHTS] as PackedFloat32Array)
+			for f: int in range(0, index.size(), 3):
+				var a: Vector3 = verts[index[f]]
+				var b: Vector3 = verts[index[f + 1]]
+				var c: Vector3 = verts[index[f + 2]]
+				var mid: Vector3 = (a + b + c) / 3.0
+				var u: Vector2 = (Vector2(mid.z, mid.y) - low) / CELL
+				if u.x < 0.0 or u.y < 0.0 or u.x > size.x or u.y > size.y or not wanted.call(Vector3(absf(mid.x), mid.y, mid.z)):
+					continue
+				var n: int = ceili(sqrt(maxf(a.distance_squared_to(b), maxf(b.distance_squared_to(c), c.distance_squared_to(a)))) / CELL)
+				for i: int in range(n + 1):
+					for k: int in range(n + 1 - i):
+						var p: Vector3 = a + (b - a) * (float(i) / n) + (c - a) * (float(k) / n)
+						var x: int = roundi((p.z - low.x) / CELL)
+						var y: int = roundi((p.y - low.y) / CELL)
+						if x < 0 or y < 0 or x >= size.x or y >= size.y:
+							continue
+						var at: int = y * size.x + x
+						if p.x > right[at].x:
+							right[at] = p
+							right_owner[at] = first + index[f + (1 if 2 * i > n else (2 if 2 * k > n else 0))]
+						elif p.x < left[at].x:
+							left[at] = p
+							left_owner[at] = first + index[f + (1 if 2 * i > n else (2 if 2 * k > n else 0))]
+
+	func widen() -> void:
+		for side: int in range(2):
+			for step: int in [1, size.x]:
+				var old: PackedVector3Array = place[side].duplicate()
+				var old_owner: PackedInt32Array = owner[side].duplicate()
+				for at: int in range(size.x, old.size() - size.x):
+					for other: int in [at - step, at + step]:
+						if absf(old[other].x) > absf(place[side][at].x):
+							place[side][at] = old[other]
+							owner[side][at] = old_owner[other]
+
+	func _moved(side: int, at: int, moves: Array[Transform3D]) -> Vector3:
+		var p: Vector3 = place[side][at]
+		var out: Vector3 = Vector3.ZERO
+		for k: int in range(owner[side][at] * stride, (owner[side][at] + 1) * stride):
+			if weights[k] > 0.0:
+				out += moves[bones[k]] * p * weights[k]
+		return out
+
+	## How far out from the middle something lies beside `p` now; `rest` is about where that place is on the resting mount.
+	func reach(side: int, p: Vector3, rest: Vector3, moves: Array[Transform3D]) -> float:
+		var q: Vector2 = Vector2(rest.z, rest.y)
+		for turn: int in range(4):
+			var u: Vector2i = Vector2i(((q - low) / CELL).round())
+			if u.x < 0 or u.y < 0 or u.x >= size.x or u.y >= size.y or place[side][u.y * size.x + u.x].x == 0.0:
+				return 0.0
+			var at: int = u.y * size.x + u.x
+			var off: Vector3 = (p - _moved(side, at, moves)) * Vector3(0.0, 1.0, 1.0)
+			var main: int = owner[side][at] * stride
+			for k: int in range(main + 1, (owner[side][at] + 1) * stride):
+				if weights[k] > weights[main]:
+					main = k
+			var back: Vector3 = moves[bones[main]].basis.inverse() * off
+			q = Vector2(place[side][at].z + back.z, place[side][at].y + back.y)
+		var f: Vector2 = (q - low) / CELL
+		var x: int = clampi(floori(f.x), 0, size.x - 2)
+		var y: int = clampi(floori(f.y), 0, size.y - 2)
+		f = (f - Vector2(x, y)).clampf(0.0, 1.0)
+		var far: float = 0.0
+		for k: int in range(4):
+			var at: int = (y + k / 2) * size.x + x + k % 2
+			if place[side][at].x != 0.0:
+				far += absf(_moved(side, at, moves).x) * (f.x if k % 2 == 1 else 1.0 - f.x) * (f.y if k > 1 else 1.0 - f.y)
+		return far
 
 
 static func fits(mount_id: String) -> bool:
 	return SPEC.has(mount_id)
 
 
-## Draws the loop into `mesh`. All places are in the space of the mount; `thick` and `broad` are half the strap's size.
-static func lay(mesh: ArrayMesh, mount_id: String, bit_l: Vector3, bit_r: Vector3, saddle: Transform3D, thick: float, broad: float) -> void:
-	var points: PackedVector3Array = PackedVector3Array()
-	var faces: PackedVector3Array = PackedVector3Array() # where the broad side of the strap looks
-	var head_x: float = (bit_l.x + bit_r.x) * 0.5
-	_side(points, faces, SPEC[mount_id], 1.0, bit_r, head_x, saddle)
-	var left: PackedVector3Array = PackedVector3Array()
-	var left_faces: PackedVector3Array = PackedVector3Array()
-	_side(left, left_faces, SPEC[mount_id], -1.0, bit_l, head_x, saddle)
-	for i: int in range(left.size() - 2, -1, -1): # both sides end in the same middle point
-		points.append(left[i])
-		faces.append(left_faces[i])
+func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], saddle: Node3D, bit_l: Node3D, bit_r: Node3D) -> void:
+	_skel = skel
+	_bits = [bit_l, bit_r]
+	_length = float(SPEC[mount_id]["length"])
+	_ring = float(SPEC[mount_id]["ring"])
+	var bit: Vector3 = _at_rest(bit_r).origin
+	for joint: String in JOINTS:
+		_bones.append(skel.find_bone(joint))
+		_joints.append(skel.get_bone_global_rest(_bones[-1]).origin)
+	_joints.append(bit * Vector3(0.0, 1.0, 1.0))
+	_to_rest.resize(_bones.size())
+	_moves.resize(skel.get_bone_count())
+	var anchor: Transform3D = _at_rest(saddle)
+	var leave: Vector3 = anchor * (SPEC[mount_id]["leave"] as Vector3)
+	var middle: Vector3 = anchor * (SPEC[mount_id]["loop"] as Vector3)
+	for i: int in range(HOOK + 1):
+		var c: float = cos(float(i) / float(HOOK) * PI * 0.5)
+		_loop.append(middle + (leave - middle) * Vector3(c, c * c, c * c))
+	if not _reliefs.has(mount_id):
+		var low: Vector2 = Vector2(minf(bit.z, leave.z) - 0.05, minf(bit.y, leave.y) - 0.45)
+		var high: Vector2 = Vector2(maxf(bit.z, leave.z) + 0.35, maxf(bit.y, leave.y) + 0.25)
+		var firm: Relief = Relief.new(low, high)
+		var hair: Relief = Relief.new(low, high)
+		for mi: MeshInstance3D in meshes:
+			if String(mi.name).contains("Body"):
+				firm.add(mi, skel)
+			elif String(mi.name).contains("Tack"):
+				firm.add(mi, skel, func(middle: Vector3) -> bool: return middle.distance_to(bit) > 2.2 * _ring)
+			elif String(mi.name).contains("Mane") or String(mi.name).contains("Collar"):
+				hair.add(mi, skel)
+		firm.widen()
+		hair.widen()
+		hair.widen() # the tip of a lock fits between two rows
+		_reliefs[mount_id] = [firm, hair]
+	_relief = _reliefs[mount_id]
+	_hold_to_leather(meshes)
+	_find_ring(meshes, _at_rest(bit_r).affine_inverse())
+	_points.resize(2 * (HANG + HOOK) - 1)
+	_faces.resize(_points.size())
+	_verts.resize(_points.size() * SEG)
+	_norms.resize(_verts.size())
 
-	var rows: int = points.size()
-	var verts: PackedVector3Array = PackedVector3Array()
-	var norms: PackedVector3Array = PackedVector3Array()
-	verts.resize(rows * SEG)
-	norms.resize(rows * SEG)
+
+func _at_rest(node: Node3D) -> Transform3D:
+	return _skel.get_bone_global_rest((node.get_parent() as BoneAttachment3D).bone_idx) * node.transform
+
+
+## Bones and weights of the leather next to every point of the loop, so that both move together.
+func _hold_to_leather(meshes: Array[MeshInstance3D]) -> void:
+	var near: PackedFloat32Array = PackedFloat32Array()
+	near.resize(_loop.size())
+	near.fill(INF)
+	_loop_grip.resize(_loop.size())
+	for mi: MeshInstance3D in meshes:
+		if not String(mi.name).contains("Tack"):
+			continue
+		var arrays: Array = mi.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var stride: int = bones.size() / verts.size()
+		for v: int in range(verts.size()):
+			if verts[v].distance_squared_to(_loop[0]) > 0.04:
+				continue
+			for i: int in range(_loop.size()):
+				if verts[v].distance_squared_to(_loop[i]) < near[i]:
+					near[i] = verts[v].distance_squared_to(_loop[i])
+					_loop_grip[i] = {}
+					for k: int in range(v * stride, (v + 1) * stride):
+						if weights[k] > 0.0:
+							var bone: int = mi.skin.get_bind_bone(bones[k])
+							_loop_grip[i][bone if bone >= 0 else _skel.find_bone(mi.skin.get_bind_name(bones[k]))] = weights[k]
+
+
+## The bit ring leans with the horse's jaw. Its socket is the point at the lower back, where the reins hang while the mount stands.
+func _find_ring(meshes: Array[MeshInstance3D], to_socket: Transform3D) -> void:
+	_ring_middle = Vector3(0.0, 0.50, -0.86) * _ring
+	var wire: PackedVector3Array = PackedVector3Array()
+	for mi: MeshInstance3D in meshes:
+		if String(mi.name).contains("Tack"):
+			for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+				var p: Vector3 = to_socket * v - _ring_middle
+				if absf(p.x) < _ring and absf(Vector2(p.y, p.z).length() / _ring - 1.0) < 0.25:
+					wire.append(p)
+	var sums: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
+	for p: Vector3 in wire:
+		sums[0] += p.x / wire.size()
+		sums[1] += p.x * p.y
+		sums[2] += p.y * p.y
+		sums[3] += p.x * p.z
+		sums[4] += p.z * p.z
+	_ring_middle.x = sums[0]
+	_ring_slope = Vector2(sums[1] / sums[2], sums[3] / sums[4])
+
+
+## Draws the loop into `mesh`, in the space of the mount. `half` holds half the strap's thickness and width.
+func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2) -> void:
+	for bone: int in range(_moves.size()):
+		_moves[bone] = _skel.get_bone_global_pose(bone) * _skel.get_bone_global_rest(bone).affine_inverse()
+	for i: int in range(_bones.size()):
+		_to_rest[i] = _moves[_bones[i]].affine_inverse()
+	_lay_side(1.0)
+	_lay_side(-1.0)
+	var rows: int = _points.size()
+	var still: bool = _drawn.size() == rows and mesh.get_surface_count() > 0
 	for i: int in range(rows):
-		var along: Vector3 = (points[mini(i + 1, rows - 1)] - points[maxi(i - 1, 0)]).normalized()
-		var out: Vector3 = (faces[i] - along * faces[i].dot(along)).normalized()
+		_points[i] = to_mount * _points[i]
+		still = still and _points[i].distance_squared_to(_drawn[i]) < 1.0e-6
+	if still:
+		return
+	_drawn = _points.duplicate()
+	for i: int in range(rows):
+		var along: Vector3 = (_points[mini(i + 1, rows - 1)] - _points[maxi(i - 1, 0)]).normalized()
+		var out: Vector3 = to_mount.basis * _faces[i]
+		out = (out - along * out.dot(along)).normalized()
 		var edge: Vector3 = out.cross(along)
 		for k: int in range(SEG):
 			var to_out: float = 1.0 if k == 0 or k == 3 else -1.0
 			var to_edge: float = 1.0 if k < 2 else -1.0
-			norms[i * SEG + k] = (out * to_out + edge * to_edge) * sqrt(0.5)
-			verts[i * SEG + k] = points[i] + out * (to_out * thick) + edge * (to_edge * broad)
+			_norms[i * SEG + k] = (out * to_out + edge * to_edge) * sqrt(0.5)
+			_verts[i * SEG + k] = _points[i] + out * (to_out * half.x) + edge * (to_edge * half.y)
 	if _index.is_empty():
 		for i: int in range(rows - 1):
 			for k: int in range(SEG):
@@ -60,49 +286,106 @@ static func lay(mesh: ArrayMesh, mount_id: String, bit_l: Vector3, bit_r: Vector
 				_index.append_array(PackedInt32Array([a, b, b + SEG, a, b + SEG, a + SEG]))
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_VERTEX] = _verts
+	arrays[Mesh.ARRAY_NORMAL] = _norms
 	arrays[Mesh.ARRAY_INDEX] = _index
 	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
 ## One side from the bit ring to the middle of the loop. The strap keeps its length, so it hangs lower when the head comes
-## closer. The lower it hangs and the more the mount rears, the wider the part of the neck and shoulder that it must clear.
-static func _side(points: PackedVector3Array, faces: PackedVector3Array, spec: Dictionary, side: float, bit: Vector3, head_x: float, saddle: Transform3D) -> void:
-	var size: float = saddle.basis.y.length()
-	var ahead: Vector3 = -saddle.basis.z.normalized()
-	var tilt: float = absf(atan2(ahead.y, Vector2(ahead.x, ahead.z).length()))
-	var middle: Vector3 = saddle * (spec["loop"] as Vector3)
-	var leave: Vector3 = saddle * ((spec["leave"] as Vector3) * Vector3(side, 1.0, 1.0))
-	var chord: float = bit.distance_to(leave)
-	var sag: float = sqrt(maxf(0.0, 0.375 * chord * (float(spec["length"]) * size - chord))) # parabola of that length
-
-	var low_t: float = _share(8)
-	var low_point: Vector3 = bit.lerp(leave, low_t) - Vector3(0.0, sag * 4.0 * low_t * (1.0 - low_t), 0.0)
-	var lower: float = float(spec["low"]) * size - (low_point - saddle.origin).dot(saddle.basis.y.normalized())
-	var stand_out: float = (float(spec["wide"]) + 0.05 * tilt) * size + 0.45 * maxf(0.0, lower)
-	var out_x: float = lerpf(saddle.origin.x, head_x, 0.35) + side * stand_out
-	var rise: float = maxf(0.1, float(spec["rise"]) - 0.30 * tilt)
+## closer. Seen from above it runs straight, except where neck, mane or shoulder push it outward.
+func _lay_side(side: float) -> void:
+	var number: int = 1 if side > 0.0 else 0
+	var leave: Vector3 = _on_leather(0, side)
+	var socket: Transform3D = _skel.global_transform.affine_inverse() * _bits[number].global_transform
+	var middle: Vector3 = _ring_middle * Vector3(side, 1.0, 1.0)
+	var sag: float = _sag(socket * middle, leave)
+	var pull: Vector3 = socket.basis.inverse() * (leave - socket * middle + Vector3(0.0, -4.0 * sag, 0.0))
+	pull = Vector3(0.0, pull.y, pull.z).normalized() * _ring
+	pull.x = side * (pull.y * _ring_slope.x + pull.z * _ring_slope.y)
+	var bit: Vector3 = socket * (middle + pull) # the strap slides along the ring
+	sag = _sag(bit, leave)
+	var spots: PackedVector3Array = PackedVector3Array()
+	var ways: PackedVector3Array = PackedVector3Array()
+	var least: PackedFloat32Array = PackedFloat32Array()
 	for i: int in range(HANG):
 		var t: float = _share(i)
-		var p: Vector3 = bit.lerp(leave, t)
-		p.y -= sag * 4.0 * t * (1.0 - t)
-		p.x = lerpf(bit.x, out_x, smoothstep(0.0, rise, t))
-		p.x = lerpf(p.x, leave.x, pow(clampf((t - float(spec["turn"])) / (1.0 - float(spec["turn"])), 0.0, 1.0), float(spec["bend"])))
-		points.append(p)
-		faces.append(_facing(side, 1.1 * smoothstep(0.78, 1.0, t)))
+		var p: Vector3 = bit.lerp(leave, t) - Vector3(0.0, sag * 4.0 * t * (1.0 - t), 0.0)
+		spots.append(p)
+		ways.append(Vector3(side, 0.0, 0.0))
+		var rest: Vector3 = _back_to_rest(p)
+		var far: float = maxf((_relief[0] as Relief).reach(number, p, rest, _moves), (_relief[1] as Relief).reach(number, p, rest, _moves) + HAIR)
+		least.append((far + GAP - side * p.x) * smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 and far > HAIR else 0.0)
+	var out: PackedFloat32Array = _stretch(least)
+	for i: int in range(HANG):
+		_set_row(side, i, spots[i] + ways[i] * out[i], 1.1 * smoothstep(0.78, 1.0, _share(i)))
 	for i: int in range(1, HOOK + 1):
-		var u: float = float(i) / float(HOOK)
-		var c: float = cos(u * PI * 0.5)
-		points.append(middle + (leave - middle) * Vector3(c, c * c, c * c))
-		faces.append(_facing(side, lerpf(1.1, PI * 0.5, u)))
+		_set_row(side, HANG - 1 + i, _on_leather(i, side), lerpf(1.1, PI * 0.5, float(i) / float(HOOK)))
+
+
+## Depth of the parabola from `bit` to `leave` that is as long as the strap.
+func _sag(bit: Vector3, leave: Vector3) -> float:
+	var chord: float = bit.distance_to(leave)
+	return sqrt(maxf(0.0, 0.375 * chord * (_length - chord)))
+
+
+## Row `i` counted from the bit of that side. The broad side looks outward along the neck and up on the saddle.
+func _set_row(side: float, i: int, p: Vector3, up: float) -> void:
+	var row: int = i if side > 0.0 else _points.size() - 1 - i
+	_points[row] = p
+	_faces[row] = Vector3(side * cos(up), sin(up), 0.0)
 
 
 static func _share(row: int) -> float:
-	return 1.0 - pow(1.0 - float(row) / float(HANG - 1), 1.35)
+	var t: float = 2.0 * float(row) / float(HANG - 1) - 1.0
+	return 0.5 + 0.5 * (1.15 * t - 0.15 * pow(t, 5.0))
 
 
-## The broad side looks outward along the neck and up where the strap lies on the saddle.
-static func _facing(side: float, up: float) -> Vector3:
-	return Vector3(side * cos(up), sin(up), 0.0)
+## The shortest way past all points that lie at least so far out; both ends are held at 0.
+static func _stretch(least: PackedFloat32Array) -> PackedFloat32Array:
+	var last: int = least.size() - 1
+	var held: PackedInt32Array = PackedInt32Array([0])
+	for i: int in range(1, last + 1):
+		if i < last and least[i] <= 0.0:
+			continue
+		while held.size() > 1:
+			var a: int = held[-2]
+			var b: int = held[-1]
+			if least[b] > lerpf(least[a], least[i], (_share(b) - _share(a)) / (_share(i) - _share(a))):
+				break
+			held.remove_at(held.size() - 1)
+		held.append(i)
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(last + 1)
+	for k: int in range(1, held.size()):
+		var a: int = held[k - 1]
+		var b: int = held[k]
+		for i: int in range(a, b + 1):
+			out[i] = lerpf(least[a], least[b], (_share(i) - _share(a)) / (_share(b) - _share(a)))
+	for turn: int in range(3): # leather doesn't bend sharply
+		var old: PackedFloat32Array = out.duplicate()
+		for i: int in range(1, last):
+			out[i] = maxf(least[i], 0.25 * old[i - 1] + 0.5 * old[i] + 0.25 * old[i + 1])
+	return out
+
+
+## About where a point beside neck or trunk would be on the resting mount.
+func _back_to_rest(p: Vector3) -> Vector3:
+	var place: Vector3 = Vector3.ZERO
+	var total: float = 0.0
+	for i: int in range(_bones.size()):
+		var q: Vector3 = _to_rest[i] * p
+		var d: float = q.distance_squared_to(Geometry3D.get_closest_point_to_segment(q, _joints[i], _joints[i + 1]))
+		var w: float = 1.0 / (d * d + 1.0e-7)
+		place += q * w
+		total += w
+	return place / total
+
+
+func _on_leather(i: int, side: float) -> Vector3:
+	var p: Vector3 = _loop[i] * Vector3(side, 1.0, 1.0)
+	var out: Vector3 = Vector3.ZERO
+	for bone: int in _loop_grip[i]:
+		out += _moves[bone] * p * float(_loop_grip[i][bone])
+	return out

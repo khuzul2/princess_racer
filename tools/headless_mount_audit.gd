@@ -970,6 +970,13 @@ func _audit_v5_hard_gates(mc: MountCharacter, md: MountData, wdb: Node, errors: 
 			if not rv.is_finite():
 				errors.append("G16 FAIL: %s resting reins contain NaN/Inf." % id_str)
 				break
+		cfg_no_tack["show_tack"] = false
+		mc.apply_mount_config(cfg_no_tack)
+		await process_frame
+		if reins_off.visible:
+			errors.append("G16 FAIL: %s resting reins still visible when show_tack=false." % id_str)
+		cfg_no_tack["show_tack"] = true
+		mc.apply_mount_config(cfg_no_tack)
 
 
 func _find_cloth_modifier(node: Node) -> LayeredClothPhysicsModifier3D:
@@ -1503,35 +1510,38 @@ static func _pack_grid_key(cx: int, cy: int, cz: int) -> int:
 	return (cx + 512) | ((cy + 512) << 10) | ((cz + 512) << 20)
 
 
-## G32e for the reins that rest on the saddle: they may touch nothing but the bit rings, in the rest pose and while the mount stands.
+## G32e for the reins that rest on the saddle. In the rest pose and while the mount stands they touch nothing but the bit
+## rings. In the gaits they may graze the cheek beside the ring, the pommel or a raised foreleg (at most 40 pairs of triangles).
 func _audit_resting_reins(mc: MountCharacter, skel: Skeleton3D, ap: AnimationPlayer, inv_mc: Transform3D, parts: Dictionary, id_str: String, findings: Array[String]) -> void:
-	var bits: PackedVector3Array = PackedVector3Array()
-	for bit_name: String in ["ReinBit_L", "ReinBit_R"]:
-		var bit: Node3D = mc.find_child(bit_name, true, false) as Node3D
-		if bit != null:
-			bits.append(inv_mc * bit.global_position)
-	for u: float in [-1.0, 0.0, 0.25, 0.5, 0.75]:
-		if u >= 0.0:
-			if ap == null or not ap.has_animation(&"anim_idle"):
+	for clip: StringName in [&"", &"anim_idle", &"anim_move_slow", &"anim_move_fast", &"anim_signature"]:
+		if not clip.is_empty() and (ap == null or not ap.has_animation(clip)):
+			findings.append("G32e FAIL: %s has no %s to check the resting reins in." % [id_str, clip])
+			continue
+		var allowed: int = 0 if clip in [&"", &"anim_idle"] else 40
+		for u: float in [0.0] if clip.is_empty() else [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]:
+			if not clip.is_empty():
+				ap.play(clip)
+				ap.seek(u * ap.get_animation(clip).length, true)
+				skel.force_update_all_bone_transforms()
+			mc.call("_update_catenary_reins")
+			var reins: MeshInstance3D = mc.find_child("MountCatenaryReins", true, false) as MeshInstance3D
+			if reins == null or not reins.visible or reins.mesh == null:
+				findings.append("G32e FAIL: %s shows no resting reins without a rider (%s %.3f)." % [id_str, clip, u])
 				return
-			ap.play(&"anim_idle")
-			ap.seek(u * ap.get_animation(&"anim_idle").length, true)
-			skel.force_update_all_bone_transforms()
-		mc.call("_update_catenary_reins")
-		var reins: MeshInstance3D = mc.find_child("MountCatenaryReins", true, false) as MeshInstance3D
-		if reins == null or reins.mesh == null:
-			break
-		var tris: PackedVector3Array = PackedVector3Array()
-		for v: Vector3 in reins.mesh.get_faces():
-			tris.append(inv_mc * reins.global_transform * v)
-		var grid: Dictionary = _build_tri_grid(tris, 0.06)
-		for part: String in parts:
-			var surfs: Array[Dictionary] = []
-			surfs.assign(parts[part] as Array)
-			var hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
-			var count: int = _count_tri_grid_intersections(_collect_skinned_tris(surfs, skel, inv_mc, bits, 0.055), grid, 4, hit)
-			if count > 0:
-				findings.append("G32e FAIL: %s resting reins pierce %s (%d hits; 0 allowed, %s) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, part, count, "rest pose" if u < 0.0 else "idle %.2f" % u, hit[0].x, -hit[0].z, hit[0].y])
+			var bits: PackedVector3Array = PackedVector3Array()
+			for bit_name: String in ["ReinBit_L", "ReinBit_R"]:
+				bits.append(inv_mc * (mc.find_child(bit_name, true, false) as Node3D).global_position)
+			var tris: PackedVector3Array = PackedVector3Array()
+			for v: Vector3 in reins.mesh.get_faces():
+				tris.append(inv_mc * reins.global_transform * v)
+			var grid: Dictionary = _build_tri_grid(tris, 0.06)
+			for part: String in parts:
+				var surfs: Array[Dictionary] = []
+				surfs.assign(parts[part] as Array)
+				var hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+				var count: int = _count_tri_grid_intersections(_collect_skinned_tris(surfs, skel, inv_mc, bits, 0.055), grid, allowed + 1, hit)
+				if count > allowed:
+					findings.append("G32e FAIL: %s resting reins cut the %s in %s at %.3f (more than %d pairs of triangles) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, part, clip if not clip.is_empty() else &"the rest pose", u, allowed, hit[0].x, -hit[0].z, hit[0].y])
 	if ap != null:
 		ap.stop()
 
@@ -3673,10 +3683,10 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				mc.set_rider_visible(false)
 				skel.reset_bone_poses()
 				skel.force_update_all_bone_transforms()
-				if MountRestingReins.fits(id_str):
-					_audit_resting_reins(mc, skel, ap, inv_mc, {"skin": body_surfs, "hair": mane_surfs, "tack": tack_surfs}, id_str, findings)
-					skel.reset_bone_poses()
-					skel.force_update_all_bone_transforms()
+			if MountRestingReins.fits(id_str):
+				_audit_resting_reins(mc, skel, ap, inv_mc, {"skin": body_surfs, "hair": mane_surfs, "tack": tack_surfs}, id_str, findings)
+				skel.reset_bone_poses()
+				skel.force_update_all_bone_transforms()
 
 	# G33: Bind-Pose Seamless UV2 + Zero Dynamic Limb Jackknife Creases (G33a) & Zero Limb Edge Crush/Taffy Stretch (G33b)
 	var body_uv2_ok: bool = false
