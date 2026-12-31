@@ -38,6 +38,7 @@ default_config = {
 "mane_root": Color(0.4, 0.365, 0.36, 1),
 "mane_tip": Color(0.56, 0.525, 0.515, 1),
 "muzzle_color": Color(0.47, 0.40, 0.365, 1),
+"palette": 2,
 "pattern_color": Color(0.92, 0.68, 0.48, 1),
 "pattern_intensity": 0.0,
 "pattern_scale": 1.0,

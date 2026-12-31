@@ -786,6 +786,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         belly = np.maximum(belly, sign.at(np.abs(w), sy) * ahead_face)
         socks = np.maximum(socks, core.at(np.abs(w), sy) * ahead_face)
         muzzle = 0.95 * smooth(-7.0, 9.0, snout) * is_head
+        lower = lower * (1.0 - smooth(-2.0, 6.0, -above))  # the golden stockings stay bright
         faces, lines = (c.at(sx, sy) * side * (is_trunk | leg) for c in scales())
         belly, shade = np.maximum(belly, 0.42 * faces), np.maximum(shade, np.maximum(lines, 0.40 * lower))
         belly = np.maximum(belly, hollow)
@@ -810,7 +811,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     ao = np.minimum(np.clip(clear + 1.02 * ao, 0.12, 1.0), 1.0 - 0.85 * within)
     ao = np.minimum(ao, 1.0 - 0.6 * rooted[1])
     if mount_id == "mount_kirin":
-        ao = np.minimum(ao, 1.0 - 0.44 * lower * (1.0 - smooth(-2.0, 6.0, -above)))
+        ao = np.minimum(ao, 1.0 - 0.44 * lower)
     ao = np.minimum(ao, 1.0 - leg * smooth(588.0, 604.0, sy) * np.maximum(0.80 * ink, 0.95 * shade))  # on the pale stockings the drawing alone would be too faint
     ao = np.where(np.isin(region, ("mouth", "pit")), 0.2, np.where(region == "ear_in", np.minimum(ao, 0.62), ao))
 

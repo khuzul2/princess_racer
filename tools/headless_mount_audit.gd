@@ -301,6 +301,18 @@ func _run_audit() -> void:
 		if FileAccess.file_exists(abs_test):
 			DirAccess.remove_absolute(abs_test)
 
+		# Colours saved before a mount got its new model stay away from it, colours saved since then stay on it.
+		for md_p: MountData in (wdb.call("get_mounts_by_domain", 0) as Array) + (wdb.call("get_mounts_by_domain", 1) as Array):
+			var palette: int = int(md_p.default_config.get("palette", 1))
+			var worn: MountsProfile = MountsProfile.new()
+			worn.set_mount_config(md_p.id, {"body_primary": Color(0.15, 0.45, 0.85, 1.0), "palette": palette})
+			var reloaded: MountsProfile = MountsProfile.from_dict(JSON.parse_string(JSON.stringify(worn.to_dict())) as Dictionary)
+			if absf((reloaded.get_mount_config(md_p.id, md_p.default_config)["body_primary"] as Color).b - 0.85) > 0.02:
+				errors.append("%s loses its saved colours (palette %d)." % [md_p.id, palette])
+			worn.set_mount_config(md_p.id, {"body_primary": Color(0.15, 0.45, 0.85, 1.0)})
+			if palette > 1 and worn.get_mount_config(md_p.id, md_p.default_config)["body_primary"] != md_p.default_config["body_primary"]:
+				errors.append("%s wears colours that were saved for its old model." % md_p.id)
+
 	root_node.free()
 
 	if g23_g26_findings.is_empty():
