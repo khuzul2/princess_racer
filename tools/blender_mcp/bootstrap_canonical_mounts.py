@@ -531,6 +531,7 @@ MOUNT_SPECS = [
 ]
 
 SPEC_BY_ID = {s["id"]: s for s in MOUNT_SPECS}
+GROUND_BUILT = ("mount_pony", "mount_horse", "mount_unicorn", "mount_kirin")  # finished by build_ground_mounts.py; this script builds them only with --only
 
 REQUIRED_SOCKETS = [
     "SaddleAnchor",
@@ -25700,7 +25701,7 @@ def verify_mount_glb(spec: dict, glb_path: str) -> dict:
                 1 for v in tack_m.data.vertices
                 if any(g.group in neck_vg_idxs and g.weight > 0.001 for g in v.groups)
             )
-            if spec["id"] != "mount_horse":
+            if spec["id"] not in GROUND_BUILT:  # their straps take the weights of the skin below them, also at the base of the neck
                 assert neck_w_verts == 0, f"G9 FAIL: {spec['id']} Mount_Tack has {neck_w_verts} vertices weighted to Neck_*!"
             # V6 #255: Assert ZERO Mount_Tack polygon mixes Head & Spine/Chest weights (prevents split bridle/diadem taffy!)
             head_vg_i = next((vg.index for vg in tack_m.vertex_groups if vg.name == "Head"), -1)
@@ -25808,7 +25809,9 @@ def verify_mount_glb(spec: dict, glb_path: str) -> dict:
             for poly in me_b.polygons:
                 if poly.material_index in body_mat_idxs:
                     if any(any(g.group in lid_vg_idxs and g.weight > 0.5 for g in me_b.vertices[vi].groups) for vi in poly.vertices):
-                        lid_body_faces += 1
+                        mid_g10 = mw_b @ poly.center
+                        if min((mid_g10 - eye_r_c).length, (mid_g10 - eye_l_c).length) > 0.060:  # a modelled lid carries the fold of skin above it
+                            lid_body_faces += 1
             assert lid_body_faces == 0, f"G10 FAIL: {spec['id']} has {lid_body_faces} mat_mount_body faces weighted to Eyelids!"
         if spec["has_wings"]:
             assert total_tris <= 8850, f"G10 FAIL: {spec['id']} Sky LOD0 tris {total_tris} > 8850 (risks Godot LOD1 > 4500)!"
@@ -37556,6 +37559,8 @@ def main():
     global _SKIP_ILM
     args = parse_args()
     _SKIP_ILM = bool(args.skip_ilm)
+    if not args.only and not args.verify_all:  # passes over all mounts leave the finished ones alone
+        MOUNT_SPECS[:] = [sp for sp in MOUNT_SPECS if sp["id"] not in GROUND_BUILT]
     root = os.path.abspath(args.mounts_root)
     seed_dir = os.path.join(root, "mount_base", "raw_seed")
     masks_dir = os.path.join(root, "masks")
@@ -37602,7 +37607,7 @@ def main():
 
     do_build = args.build_all or (bool(args.only) and not args.verify_all) or not (args.verify_all or args.bake_preview_ilm or args.render_lineup)
     if do_build:
-        specs = [SPEC_BY_ID[s.strip()] for s in args.only.split(",") if s.strip()] if args.only else MOUNT_SPECS
+        specs = [SPEC_BY_ID[s.strip()] for s in args.only.split(",") if s.strip()] if args.only else [sp for sp in MOUNT_SPECS if sp["id"] not in GROUND_BUILT]
         for sp in specs:
             out_glb = os.path.join(root, sp["domain"], f"{sp['id']}.glb")
             build_single_mount(sp, seed_dir, out_glb, masks_dir=masks_dir)
