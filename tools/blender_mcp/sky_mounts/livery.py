@@ -234,6 +234,17 @@ def accents(cells, horn=False, res=1024):
     return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (A, np.dstack([T, np.ones((res, res))]))]
 
 
+def linear(a):
+    """The tones in a picture of strands, whose file is written for a reader that turns sRGB into light."""
+    a = np.asarray(a, float) / 255.0
+    return np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
+
+
+def encoded(a):
+    a = np.clip(a, 0, 1)
+    return np.round(np.where(a <= .0031308, a * 12.92, 1.055 * a ** (1 / 2.4) - .055) * 255).astype(np.uint8)
+
+
 def fade(strands, cells, at, red):
     """Another run of the colour along the strands of `cells`: `red` at the places `at` from root to tip. Light, shade and lines of the picture
     of `ground_hair.paint_strands` stay."""
@@ -241,11 +252,11 @@ def fade(strands, cells, at, red):
     v = (np.arange(H) + .5) / H
     for cell in cells:
         part = strands[cell // 8 * H:cell // 8 * H + H, cell % 8 * W:cell % 8 * W + W]
-        r, g, b = np.moveaxis(part[..., :3] / 255.0, -1, 0)
+        r, g, b = np.moveaxis(linear(part[..., :3]), -1, 0)
         light, dark = np.clip((g - r) / np.maximum(1 - r, .02), 0, 1), np.clip(1 - b / np.maximum(r, .02), 0, 1)
         lean = r - np.median(r, 1)[:, None]                       # the colour runs a little further down on one side
         new = np.clip(np.interp(v, at, red)[:, None] + lean, .12, .90)
-        part[..., :3] = np.round(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1) * 255).astype(np.uint8)
+        part[..., :3] = encoded(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1))
 
 
 PLUMES = (((1.6, -.2), (13.2, 4.8), 4.2, -.05), ((1.0, .6), (15.6, 10.6), 4.7, -.03), ((.5, 1.2), (15.0, 16.2), 4.9, .02), ((-.1, 1.8), (11.5, 21.0), 5.2, .08))      # feathers of a tuft from the lowest to the front one, as FEATHERS
@@ -280,7 +291,7 @@ def tuft(strands, cell, seed=5):
         dark = dark * (1 - on) + on * np.maximum(.62 * ink, .20 * smoothstep(.55, .05, t) + .10 * (a < 0))
     r0, c0 = cell // 8 * H, cell % 8 * W
     picture = np.stack([red, red + (1 - red) * light, red * (1 - np.clip(dark, 0, .9))], -1)
-    strands[r0:r0 + H, c0:c0 + W, :3] = np.round(np.clip(picture, 0, 1) * 255).astype(np.uint8)
+    strands[r0:r0 + H, c0:c0 + W, :3] = encoded(picture)
 
 
 class _Plane(gp.Field):
