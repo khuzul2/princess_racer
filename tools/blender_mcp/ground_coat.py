@@ -104,8 +104,9 @@ def unwrap(t, part):
                 seam.add(frozenset((v, w)))
     owner = {}
     for f, p in zip(t.faces, part):
+        chin = any(t.tag[v] == "chin" for v in f)  # an island of its own: joined at the corners of the mouth it would lie over the upper lip
         for a, b in zip(f, f[1:] + f[:1]):
-            owner.setdefault(frozenset((a, b)), set()).add(p)
+            owner.setdefault(frozenset((a, b)), set()).add((p, chin))
     for e in me.edges:
         k = frozenset(e.vertices)
         e.use_seam = k in seam or len(owner.get(k, ())) > 1
@@ -490,7 +491,7 @@ def scales():
                 p, q = (dx * over[0] + dy * over[1]) / (half * rng.uniform(0.95, 1.05)), (dx * down[0] + dy * down[1]) / (0.62 * length)
                 edge = np.maximum(np.abs(p) ** power + np.clip(q, 0.0, None) ** power, 1e-6) ** (1.0 / power)  # 1 on the outline
                 gap = (edge - 1.0) * half  # pixels outside the outline
-                inside = smooth(0.35, -0.35, gap) * (q > -1.3)
+                inside = smooth(0.35, -0.35, gap) * smooth(-1.3, -0.3, q)  # the row above lies over it, and the first row fades out
                 below = smooth(0.0, 0.35, q)  # only the free end has a line
                 f, l = faces.a[box], lines.a[box]
                 line = below * np.exp(-(((gap + 0.1) / 0.55) ** 2)) * dark * share
@@ -647,7 +648,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     def views(kind):
         c = draw(kind)
         a = c["side"].at(sx, sy) * (smooth(0.44, 0.70, np.abs(nrm[:, 0])) if kind == "ink" else side) * np.where(inner & leg, 0.6, 1.0)
-        return np.maximum(np.maximum(a, c["front"].at(np.abs(w), sy) * ahead * (sx < 480)), c["back"].at(np.abs(w), sy) * behind * (sx > 560)) * skin
+        seen = ahead * (sx < 480) * (1.0 if kind == "ink" else 1.0 - is_head)  # shade and light of the front view lie on neck and chest, behind the head
+        return np.maximum(np.maximum(a, c["front"].at(np.abs(w), sy) * seen), c["back"].at(np.abs(w), sy) * behind * (sx > 560)) * skin
 
     ink, shade, light = views("ink"), views("shade"), views("light")
     if mount_id == "mount_horse":
@@ -659,8 +661,9 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     within = np.maximum(smooth(0.06, -0.26, nrm[:, 0]) * (leg | (is_trunk & (sx > 600))), groin)
     # lips: dark line on both sides of the gap
     lip = Canvas(*SIDE)
-    lip.line(2.2, 1.0, (341, 340), (336, 345.6), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366))
-    ink = np.maximum(ink, lip.at(sx, sy) * is_head)
+    lip.line(3.4, 1.0, (337.6, 340.0), (336.7, 341.6), (334.3, 346.2), (331.7, 350.4), (327.5, 356.3), (323.3, 360.9), (319, 364.2), (314, 365.8), (309, 366.2), (304, 366), blur=0.5)
+    lips = lip.at(sx, sy) * is_head
+    ink = np.maximum(ink, lips)
     # skin around the eye: a soft dark rim, the fold of the lid above it and the tear line toward the nose
     ex, ey = t.head.look["at"]
     rim = np.array(t.head.look["rim"]) + (ex, ey)
@@ -692,7 +695,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     near = is_head * smooth(-5.0, -2.5, c)
     nostril = near * smooth(1.08, 0.94, r)
     pale = near * smooth(1.10, 1.22, r) * smooth(1.66, 1.34, r)
-    light = np.maximum(light, 0.85 * pale)
+    light = np.maximum(light, (0.45 if mount_id == "mount_horse" else 0.85) * pale)
     ink = np.maximum(ink * (1.0 - near * smooth(1.7, 1.4, r)), nostril)
     shade = np.maximum(shade * (1.0 - near * smooth(1.7, 1.4, r)), 0.42 * near * smooth(1.45, 1.62, r) * smooth(2.1, 1.7, r) * (b > 0))
 
@@ -712,7 +715,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     socks = np.clip(cut - slope, 0.02, 1.0) * leg
 
     if mount_id == "mount_horse":
-        muzzle = 0.92 * smooth(0.0, 15.0, snout) * is_head
+        muzzle = 0.92 * smooth(-4.0, 12.0, snout) * is_head
         dark = smooth(538.0, 574.0, sy) * leg
         trim = np.maximum(dark, 0.62 * ink * skin)
         trim = np.maximum(trim, 0.86 * hollow)
@@ -737,9 +740,10 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         muzzle, belly = muzzle * (1.0 - 0.55 * inside), belly * (1.0 - inside)
         shade, ink = shade * (1.0 - 0.35 * inside), ink * (1.0 - 0.6 * inside)
     elif mount_id == "mount_unicorn":
-        muzzle = 0.95 * smooth(-10.0, 12.0, snout) * is_head
+        muzzle = 0.95 * smooth(-20.0, 16.0, snout) * is_head
         muzzle = np.maximum(muzzle, 0.85 * hollow)
-        belly = np.maximum(0.85 * smooth(478.0, 500.0, sy) * is_trunk, 0.85 * np.maximum(shade, 0.8 * within))
+        below = smooth(478.0, 500.0, sy) * is_trunk * (1.0 - side * smooth(592.0, 606.0, sx))  # under the belly, not on the thigh
+        belly = 0.85 * np.maximum(below, np.maximum(shade, 0.8 * within))
         trim = np.maximum(0.34 * ink * skin, np.where(np.isin(region, ("mouth", "pit")), 1.0, 0.0))
     else:
         cream = Canvas(*SIDE)
@@ -769,7 +773,8 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         under = belly * is_trunk * smooth(476.0, 492.0, sy) * smooth(440.0, 470.0, sx)  # the belly lies in the shade of the trunk
         trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum(0.62 * hollow, 0.40 * under))
 
-    trim, muzzle, belly = np.maximum(trim, nostril), muzzle * (1.0 - nostril) * (1.0 - (0.75 if mount_id == "mount_unicorn" else 0.0) * pale), belly * (1.0 - nostril)
+    black = np.maximum(nostril, 0.85 * lips)  # the shader puts muzzle and belly over the dark colour
+    trim, muzzle, belly = np.maximum(trim, black), muzzle * (1.0 - black) * (1.0 - (0.75 if mount_id == "mount_unicorn" else 0.0) * pale), belly * (1.0 - black)
     verts, polys = [], []
     for sgn in (1, -1):
         at = len(verts)
@@ -781,10 +786,11 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
             verts += [q * (sgn, 1, 1) for q in lf.co]
             polys += [tuple(at + v for v in f) for f in lf.faces]
     ao = occlusion(tx, pos, nrm, (verts, polys), 0.55 * t.k / 0.00506)
-    ao = np.minimum(np.clip(0.10 + 1.02 * ao, 0.12, 1.0), 1.0 - 0.85 * within)
+    clear = 0.10 + (0.14 * side if mount_id == "mount_unicorn" else 0.0)  # small hollows on the outside would be brown spots on white
+    ao = np.minimum(np.clip(clear + 1.02 * ao, 0.12, 1.0), 1.0 - 0.85 * within)
     ao = np.where(np.isin(region, ("mouth", "pit")), 0.2, np.where(region == "ear_in", np.minimum(ao, 0.62), ao))
 
-    klass = np.where(muzzle > 0.5, 25 / 255, 56 / 255)
+    klass = np.where((muzzle > 0.5) & (mount_id != "mount_unicorn"), 25 / 255, 56 / 255)  # on white the change of class shows as an edge
     lines = np.clip(np.maximum(ink, 0.0), 0, 1)
     dark = np.clip(np.maximum(lines, shade), 0, 1)
     write_png(body_path, tx.picture([belly, muzzle, socks, trim]))
