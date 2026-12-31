@@ -102,8 +102,9 @@ class Rig:
         off = q[:, 1] - axis
         ax = np.abs(q[:, 0])
         belly = smooth(self.belly - 0.004, self.belly - 0.05, q[:, 2])  # below the trunk everything belongs to the leg
-        ribs = (0.55 + 0.45 * smooth(0.02 * k, 0.10 * k, ax)) * (1 - smooth(0.07 * k, 0.34 * k, off)) * smooth(-0.27 * k, -0.10 * k, off)
-        leg = smooth(0.0, 0.46, u) * np.maximum(belly, ribs)
+        # the breastbone stays with the trunk, and so does the belly behind the elbow, where the girth lies
+        ribs = (0.20 + 0.80 * smooth(0.02 * k, 0.10 * k, ax)) * (1 - smooth(0.07 * k, 0.34 * k, off)) * smooth(-0.18 * k, -0.05 * k, off)
+        leg = smooth(0.0, 0.95, u) * np.maximum(belly, ribs)
         c = 0.52 * S + 0.48 * self.withers
         r2 = ((q[:, 1] - c[0]) / (0.23 * k)) ** 2 + ((q[:, 2] - c[1]) / (0.33 * k)) ** 2
         blade = 0.85 * np.clip(1 - r2, 0, 1) ** 1.2 * smooth(0.04 * k, 0.14 * k, ax)

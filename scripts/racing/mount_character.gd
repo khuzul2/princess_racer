@@ -2318,9 +2318,9 @@ func _apply_mount_materials() -> void:
 				if tack_mask != null:
 					smat.set_shader_parameter("palette_mask_tex", tack_mask)
 				smat.set_shader_parameter("is_tack_gold_matcap", true)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.32)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.08 if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"] else 0.32)
 				if omat != null:
-					omat.set_shader_parameter("outline_width", 0.0018)
+					omat.set_shader_parameter("outline_width", 0.0030 if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"] else 0.0018)
 					smat.next_pass = omat
 					_tack_outline_mats.append(omat)
 				_tack_mats.append(smat)
