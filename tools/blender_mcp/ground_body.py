@@ -389,7 +389,7 @@ def new_eyes(shape, arm, t):
 
 ANTLER = (  # beam and tines of one antler: pixels of the kirin's sheet (side view) with the distance from the middle, then the radius
     (((357.0, 301, 11.5), (358.7, 285, 18.2), (362.5, 272, 21.5), (371, 264.5, 27), (391, 254.5, 39.5), (401, 249.5, 43.5), (409, 242.5, 46), (414.8, 232.5, 47), (417.6, 220, 47.2),
-      (416.2, 203, 42.4)), (6.8, 6.2, 5.8, 5.2, 4.9, 4.9, 4.5, 3.8, 2.9, 0.0), 6),
+      (416.2, 203, 42.4)), (7.6, 5.7, 5.7, 5.2, 4.9, 4.9, 4.5, 3.8, 2.9, 0.0), 6),
     (((363.5, 273, 21), (360.8, 260, 22.6), (361.6, 251, 22.2), (364.6, 244, 21.3), (365.9, 241.8, 21)), (5.4, 4.2, 2.9, 1.5, 0.0), 5),
     (((393.5, 254, 41), (395.3, 242, 37.8), (396, 232, 35.6), (394.8, 224.6, 33.9), (394.3, 222.4, 33.4)), (4.5, 3.8, 2.8, 1.5, 0.0), 5),
 )
@@ -400,6 +400,8 @@ def new_antlers(shape, t):
     horn = shape.index("mat_mount_accents")
     shape.drop([i for i in shape.of("mat_mount_accents") if min(shape.co[v][2] for v in shape.faces[i]) > 0.5])
     (u0, u1), beam = ground_coat.HORN, np.array([q for q in ANTLER[0][0]], float)
+    ends = [t.at(*q) for q in ANTLER[0][0][:3]]
+    t.roots = [(ends[0], ends[1], 7.6 * t.k, 5.7 * t.k), (ends[1], ends[2], 5.7 * t.k, 5.7 * t.k)]
     along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(beam, axis=0), axis=1))]
     for sgn in (1, -1):
         lf, place = Loft(), []  # place of every point in the picture: around, along; a tine goes on where it leaves the beam
@@ -427,6 +429,7 @@ def new_horn(shape, t):
     horn, sides = shape.index("mat_mount_accents"), 12
     shape.drop([i for i in shape.of("mat_mount_accents") if min(shape.co[v][2] for v in shape.faces[i]) > 0.5])
     tip, foot = t.at(279.0, 226.0), t.at(333.5, 287.5)
+    t.roots = [(foot, 0.9 * foot + 0.1 * tip, 7.5 * t.k, 6.9 * t.k)]
     x, z = np.array([1.0, 0.0, 0.0]), (tip - foot) / np.linalg.norm(tip - foot)
     y = np.cross(z, x)
     lf, rows = Loft(), []

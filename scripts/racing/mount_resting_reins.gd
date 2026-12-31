@@ -91,7 +91,7 @@ class Relief:
 				var u: Vector2 = (Vector2(mid.z, mid.y) - low) / CELL
 				if u.x < 0.0 or u.y < 0.0 or u.x > size.x or u.y > size.y or not wanted.call(Vector3(absf(mid.x), mid.y, mid.z)):
 					continue
-				var n: int = ceili(sqrt(maxf(a.distance_squared_to(b), maxf(b.distance_squared_to(c), c.distance_squared_to(a)))) / CELL)
+				var n: int = maxi(1, ceili(sqrt(maxf(a.distance_squared_to(b), maxf(b.distance_squared_to(c), c.distance_squared_to(a)))) / CELL))
 				for i: int in range(n + 1):
 					for k: int in range(n + 1 - i):
 						var p: Vector3 = a + (b - a) * (float(i) / n) + (c - a) * (float(k) / n)
@@ -109,14 +109,16 @@ class Relief:
 
 	func widen() -> void:
 		for side: int in range(2):
-			for step: int in [1, size.x]:
+			for step: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
 				var old: PackedVector3Array = place[side].duplicate()
 				var old_owner: PackedInt32Array = owner[side].duplicate()
-				for at: int in range(size.x, old.size() - size.x):
-					for other: int in [at - step, at + step]:
-						if absf(old[other].x) > absf(place[side][at].x):
-							place[side][at] = old[other]
-							owner[side][at] = old_owner[other]
+				for y: int in range(step.y, size.y - step.y):
+					for x: int in range(step.x, size.x - step.x):
+						var at: int = y * size.x + x
+						for other: int in [at - step.y * size.x - step.x, at + step.y * size.x + step.x]:
+							if absf(old[other].x) > absf(place[side][at].x):
+								place[side][at] = old[other]
+								owner[side][at] = old_owner[other]
 
 	func _moved(side: int, at: int, moves: Array[Transform3D]) -> Vector3:
 		var p: Vector3 = place[side][at]
@@ -126,13 +128,14 @@ class Relief:
 				out += moves[bones[k]] * p * weights[k]
 		return out
 
-	## How far out from the middle something lies beside `p` now; `rest` is about where that place is on the resting mount.
+	## How far out to that side something lies beside `p` now, negative when the head has turned it past the middle, and -INF
+	## where there is nothing. `rest` is about where that place is on the resting mount.
 	func reach(side: int, p: Vector3, rest: Vector3, moves: Array[Transform3D]) -> float:
 		var q: Vector2 = Vector2(rest.z, rest.y)
 		for turn: int in range(4):
 			var u: Vector2i = Vector2i(((q - low) / CELL).round())
 			if u.x < 0 or u.y < 0 or u.x >= size.x or u.y >= size.y or place[side][u.y * size.x + u.x].x == 0.0:
-				return 0.0
+				return -INF
 			var at: int = u.y * size.x + u.x
 			var off: Vector3 = (p - _moved(side, at, moves)) * Vector3(0.0, 1.0, 1.0)
 			var main: int = owner[side][at] * stride
@@ -146,11 +149,14 @@ class Relief:
 		var y: int = clampi(floori(f.y), 0, size.y - 2)
 		f = (f - Vector2(x, y)).clampf(0.0, 1.0)
 		var far: float = 0.0
+		var total: float = 0.0
 		for k: int in range(4):
 			var at: int = (y + k / 2) * size.x + x + k % 2
 			if place[side][at].x != 0.0:
-				far += absf(_moved(side, at, moves).x) * (f.x if k % 2 == 1 else 1.0 - f.x) * (f.y if k > 1 else 1.0 - f.y)
-		return far
+				var w: float = (f.x if k % 2 == 1 else 1.0 - f.x) * (f.y if k > 1 else 1.0 - f.y)
+				far += _moved(side, at, moves).x * w
+				total += w
+		return far / total * (1.0 if side == 1 else -1.0) if total > 0.01 else -INF
 
 
 static func fits(mount_id: String) -> bool:
@@ -252,6 +258,11 @@ func _find_ring(meshes: Array[MeshInstance3D], to_socket: Transform3D) -> void:
 	_ring_slope = Vector2(sums[1] / sums[2], sums[3] / sums[4])
 
 
+## To call when something else has been drawn into the mesh: the loop is then laid anew, also while the mount stands still.
+func forget() -> void:
+	_drawn.clear()
+
+
 ## Draws the loop into `mesh`, in the space of the mount. `half` holds half the strap's thickness and width.
 func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2) -> void:
 	for bone: int in range(_moves.size()):
@@ -316,7 +327,7 @@ func _lay_side(side: float) -> void:
 		ways.append(Vector3(side, 0.0, 0.0))
 		var rest: Vector3 = _back_to_rest(p)
 		var far: float = maxf((_relief[0] as Relief).reach(number, p, rest, _moves), (_relief[1] as Relief).reach(number, p, rest, _moves) + HAIR)
-		least.append((far + GAP - side * p.x) * smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 and far > HAIR else 0.0)
+		least.append(maxf(0.0, far + GAP - side * p.x) * smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0)
 	var out: PackedFloat32Array = _stretch(least)
 	for i: int in range(HANG):
 		_set_row(side, i, spots[i] + ways[i] * out[i], 1.1 * smoothstep(0.78, 1.0, _share(i)))

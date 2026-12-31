@@ -12,6 +12,7 @@ const LEAP_M: float = 1.5 ## a saddle that is this much further on after one ste
 
 var is_ridden: Callable = func() -> bool: return false
 var manual_step_mode: bool = false ## the film tools call `step` themselves
+var frozen: bool = false ## on a turntable they hang still
 
 var _pendulums: Dictionary = {"L": Pendulum.new(), "R": Pendulum.new()}
 
@@ -46,7 +47,7 @@ static func fits(skel: Skeleton3D) -> bool:
 
 func step(delta: float) -> void:
 	var skel: Skeleton3D = get_skeleton()
-	if skel == null or delta <= 0.0:
+	if skel == null or delta <= 0.0 or frozen:
 		return
 	var turn: Basis = skel.global_basis.orthonormalized()
 	for side: String in _pendulums:
@@ -63,10 +64,12 @@ func _process_modification_with_delta(delta: float) -> void:
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null:
 		return
-	if bool(is_ridden.call()):
+	var ridden: bool = is_ridden.call()
+	if ridden or frozen:
 		for side: String in _pendulums:
 			(_pendulums[side] as Pendulum).reset()
-		return
+	if ridden:
+		return # the skeleton has taken off the pose of the last frame
 	if not manual_step_mode:
 		step(delta)
 	for side: String in _pendulums:

@@ -368,7 +368,7 @@ class RiderSeatedModifier3D:
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.75, -18.0, 22.0)
 				target_heel_l_deg = 15.0 + 7.0 * (air_bell * 0.6 + land_abs)
 				target_heel_r_deg = target_heel_l_deg
-			elif is_fast or brace_w > 0.10:
+			elif is_fast or (brace_w > 0.10 and not (is_sig and steady_trunk)): # a rearing mount needs her weight ahead, also for a blow
 				# Two-Point / Half-Seat Cavalry & Yabusame Suspension!
 				# Pelvis actively absorbs full 15-25cm mount gallop heave through hips & knees while boots stay locked on stirrups!
 				var fast_w: float = 1.0 if is_fast else brace_w
@@ -406,6 +406,8 @@ class RiderSeatedModifier3D:
 				target_fwd_m = (rear_forward_m * rear_up_u) * rig_scale
 				target_hip_lean_extra_deg = rear_fold_deg * rear_up_u
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88, -24.0, 38.0)
+				target_pelvis_roll_deg = 4.5 * equestrian_combat_brace_side * brace_w
+				target_brace_x = (0.028 * equestrian_combat_brace_side * brace_w) * rig_scale
 				target_heel_l_deg = 11.0 + 5.0 * rear_up_u
 				target_heel_r_deg = 11.0 + 5.0 * rear_up_u
 			else:
@@ -419,7 +421,7 @@ class RiderSeatedModifier3D:
 		var sm_k: float = minf(1.0, dt_eq * 36.0)
 		var body_k: float = sm_k
 		if steady_trunk:
-			var way: int = 4 if equestrian_jump_active else (2 if equestrian_combat_brace_w > 0.10 else equestrian_gait_mode)
+			var way: int = 4 if equestrian_jump_active else (2 if equestrian_combat_brace_w > 0.10 and equestrian_gait_mode != 3 else equestrian_gait_mode)
 			_way_time = _way_time + dt_eq if way == _last_way else 0.0
 			_last_way = way
 			body_k = minf(1.0, dt_eq * lerpf(5.0, 240.0, smoothstep(0.15, 0.70, _way_time)))
@@ -428,7 +430,7 @@ class RiderSeatedModifier3D:
 			target_hip_lean_extra_deg = _smooth_lean
 			target_fwd_m = _smooth_fwd
 		_smooth_pelvis_lift = lerpf(_smooth_pelvis_lift, target_lift_m, body_k) if equestrian_active else 0.0
-		_smooth_pitch_comp = lerpf(_smooth_pitch_comp, target_pitch_comp_deg, body_k) if equestrian_active else 0.0
+		_smooth_pitch_comp = lerpf(_smooth_pitch_comp, target_pitch_comp_deg, maxf(sm_k, body_k)) if equestrian_active else 0.0 # never late, or she nods when a rearing breaks off
 		_smooth_heel_l = lerpf(_smooth_heel_l, target_heel_l_deg * heel_scale, sm_k) if equestrian_active else 0.0
 		_smooth_heel_r = lerpf(_smooth_heel_r, target_heel_r_deg * heel_scale, sm_k) if equestrian_active else 0.0
 		_smooth_brace_x = lerpf(_smooth_brace_x, target_brace_x, sm_k) if equestrian_active else 0.0
@@ -2081,6 +2083,8 @@ func set_frozen_for_turntable(frozen: bool) -> void:
 			_fur_modifier.reset_simulation()
 	if _spring_sim != null and is_instance_valid(_spring_sim):
 		_spring_sim.active = not frozen
+	if _resting_stirrups != null:
+		_resting_stirrups.frozen = frozen
 
 
 func get_active_spring_bone_count() -> int:
@@ -2095,6 +2099,7 @@ func _clear_current_mount() -> void:
 	_fur_gpu_mats.clear()
 	_mount_spring_guards.clear()
 	_alive_modifier = null
+	_resting_stirrups = null
 	_jump_bascule_modifier = null
 	_active_spring_bones = 0
 	_jump_active = false
@@ -5122,6 +5127,8 @@ func _update_catenary_reins() -> void:
 	rein_arrs[Mesh.ARRAY_NORMAL] = _rein_norms_buf
 	rein_arrs[Mesh.ARRAY_INDEX] = _rein_indices_buf
 	_rein_array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rein_arrs)
+	if _resting_reins != null:
+		_resting_reins.forget()
 	if _rein_mat != null:
 		_rein_array_mesh.surface_set_material(0, _rein_mat)
 	_rein_mesh_inst.mesh = _rein_array_mesh
@@ -5223,7 +5230,7 @@ func _sync_atmosphere_to_materials() -> void:
 	if _rein_mat != null:
 		_rein_mat.set_shader_parameter("backlight_rim_intensity", 0.0 if is_drawn_tack else _atmo_rim_intensity)
 		_rein_mat.set_shader_parameter("backlight_rim_color", _atmo_rim_color)
-		_rein_mat.set_shader_parameter("shadow_depth", _atmo_shadow_depth)
+		_rein_mat.set_shader_parameter("shadow_depth", metal_depth) # like the bridle
 		_rein_mat.set_shader_parameter("shadow_color", _atmo_shadow_color)
 		_rein_mat.set_shader_parameter("theatrical_twilight_mode", _atmo_theatrical_twilight)
 		_rein_mat.set_shader_parameter("hemi_sky_color", _atmo_hemi_sky)

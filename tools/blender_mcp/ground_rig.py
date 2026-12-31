@@ -28,7 +28,7 @@ def strongest(weights, bones):
     where the fourth place would go to one of such a pair, both stay out."""
     top = sorted(((n, x) for n, x in weights.items() if x > 1e-3 and n in bones), key=lambda t: -t[1])
     end = 4
-    if len(top) > 4 and top[3][0][:-2] == top[4][0][:-2] and top[4][1] > 0.98 * top[3][1]:
+    if len(top) > 4 and {top[3][0], top[4][0]} == {top[3][0][:-2] + "_L", top[3][0][:-2] + "_R"} and top[4][1] > 0.98 * top[3][1]:
         end = 3
     s = sum(x for _, x in top[:end])
     return [(n, x / s) for n, x in top[:end]]

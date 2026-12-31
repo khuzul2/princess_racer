@@ -166,6 +166,7 @@ class Template(Loft):
         self.spec = MOUNTS[mount_id]
         self.id, self.k, self.seven = mount_id, self.spec["k"], int(self.spec["sheet"] == 7)
         self.rows, self.hooves = {}, []
+        self.roots = []  # where horn or antlers stand in the skin: two points of the axis and the radius at each
         self.trunk()
         self.leg("front")
         self.leg("rear")

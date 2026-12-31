@@ -1523,8 +1523,8 @@ func _audit_resting_reins(mc: MountCharacter, skel: Skeleton3D, ap: AnimationPla
 				ap.play(clip)
 				ap.seek(u * ap.get_animation(clip).length, true)
 				skel.force_update_all_bone_transforms()
-				for socket: Node in skel.find_children("*", "BoneAttachment3D", false, false):
-					(socket as BoneAttachment3D).on_skeleton_update() # else the bit still hangs where the head was before
+			for socket: Node in skel.find_children("*", "BoneAttachment3D", false, false):
+				(socket as BoneAttachment3D).on_skeleton_update() # else the bit still hangs where the head was before
 			mc.call("_update_catenary_reins")
 			var reins: MeshInstance3D = mc.find_child("MountCatenaryReins", true, false) as MeshInstance3D
 			if reins == null or not reins.visible or reins.mesh == null:

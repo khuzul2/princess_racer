@@ -16,6 +16,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 import clean_and_decimate as cad
+from ground_rig import strongest
 
 # Cells of the strand picture, 8 columns by 2 rows: broad upper locks, long locks in their shade, outer and inner locks of
 # the tail, a rolled-up curl (kirin only) and a plain one for undersides and the inner cap
@@ -510,10 +511,8 @@ class HairMesh:
             col.data[l.index].color = (c[0], c[1], c[2], self.alpha[l.vertex_index])
         groups = {b.name: obj.vertex_groups.new(name=b.name) for b in arm.data.bones if b.name != "Root"}
         for i, w in enumerate(self.weights):
-            top = sorted(((k, x) for k, x in w.items() if x > 1e-4), key=lambda kv: -kv[1])[:4]
-            s = sum(x for _, x in top)
-            for k, x in top:
-                groups[k].add([i], x / s, "REPLACE")
+            for k, x in strongest(w, groups):
+                groups[k].add([i], x, "REPLACE")
         obj.parent = arm
         obj.modifiers.new(name="Armature", type="ARMATURE").object = arm
         return obj

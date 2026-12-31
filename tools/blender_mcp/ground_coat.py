@@ -699,6 +699,15 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     ink = np.maximum(ink * (1.0 - near * smooth(1.7, 1.4, r)), nostril)
     shade = np.maximum(shade * (1.0 - near * smooth(1.7, 1.4, r)), 0.42 * near * smooth(1.45, 1.62, r) * smooth(2.1, 1.7, r) * (b > 0))
 
+    # where the horn or an antler leaves the skin: a drawn line around its foot and a soft shade beside it
+    rooted = np.zeros((2, len(sx)))
+    for a, b, ra, rb in t.roots:
+        way = b - a
+        s = np.clip((pos - a) @ way / (way @ way), 0.0, 1.0)
+        off = (np.linalg.norm(pos - (a + s[:, None] * way), axis=1) - ra - (rb - ra) * s) / t.k
+        rooted = np.maximum(rooted, np.stack([smooth(1.7, 0.9, off), smooth(7.0, 1.0, off)]) * is_head)
+    ink, shade = np.maximum(ink, 0.85 * rooted[0]), np.maximum(shade, 0.5 * rooted[1])
+
     # brush strokes at the edge of the stockings: one long tongue, at the fore leg in front and at the hind leg behind, and small ones
     turn = np.arctan2(nrm[:, 0], nrm[:, 1])
     tongue = 0.5 + 0.5 * np.cos(turn - np.where(region == "leg_f", 0.5, 2.5))
@@ -771,10 +780,11 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
         belly, shade = np.maximum(belly, 0.42 * faces), np.maximum(shade, lines)
         belly = np.maximum(belly, hollow)
         under = belly * is_trunk * smooth(476.0, 492.0, sy) * smooth(440.0, 470.0, sx)  # the belly lies in the shade of the trunk
-        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum(0.62 * hollow, 0.40 * under))
+        trim = np.where(np.isin(region, ("mouth", "pit")), 1.0, np.maximum.reduce([0.62 * hollow, 0.40 * under, 0.6 * rooted[0]]))
 
     black = np.maximum(nostril, 0.85 * lips)  # the shader puts muzzle and belly over the dark colour
-    trim, muzzle, belly = np.maximum(trim, black), muzzle * (1.0 - black) * (1.0 - (0.75 if mount_id == "mount_unicorn" else 0.0) * pale), belly * (1.0 - black)
+    trim = np.maximum(trim, smooth(0.0, 0.25, black))  # full where the muzzle fades, or the coat's colour would show between them
+    muzzle, belly = muzzle * (1.0 - black) * (1.0 - (0.75 if mount_id == "mount_unicorn" else 0.0) * pale), belly * (1.0 - black)
     verts, polys = [], []
     for sgn in (1, -1):
         at = len(verts)
@@ -788,6 +798,7 @@ def paint(mount_id, t, paper, uv, part, body_path, ilm_path):
     ao = occlusion(tx, pos, nrm, (verts, polys), 0.55 * t.k / 0.00506)
     clear = 0.10 + (0.14 * side if mount_id == "mount_unicorn" else 0.0)  # small hollows on the outside would be brown spots on white
     ao = np.minimum(np.clip(clear + 1.02 * ao, 0.12, 1.0), 1.0 - 0.85 * within)
+    ao = np.minimum(ao, 1.0 - 0.6 * rooted[1])
     ao = np.where(np.isin(region, ("mouth", "pit")), 0.2, np.where(region == "ear_in", np.minimum(ao, 0.62), ao))
 
     klass = np.where((muzzle > 0.5) & (mount_id != "mount_unicorn"), 25 / 255, 56 / 255)  # on white the change of class shows as an edge
