@@ -26,7 +26,7 @@ DEFAULTS = dict(
     tail_wave=(9, 14), tail_idle=12.0,
     front=('FrontThigh', 'FrontShin', 'FrontFetlock', 'FrontPastern'), rear=('RearThigh', 'RearShin', 'RearHock', 'RearPastern'),
     front_slow=(52, -34, -62, -70), rear_slow=(-6, -62, -34, -30), front_fast=(58, -52, -84, -92), rear_fast=(-48, -84, -86, -90),
-    front_foot=('FrontFoot', None, 0), rear_foot=('RearFoot', None, 0), curl=(34, 48),
+    front_foot=('FrontFoot', None, 0), rear_foot=('RearFoot', None, 0), curl=(34, 48), grip=1.0,
     ears=8.0, wind=1.6, jaw=26.0, dive=26.0, rear_up=26.0)
 
 
@@ -234,7 +234,7 @@ class Flyer:
             self.limb(m, o['front'], np.stack(f, 1), lag=.03, foot=(o['front_foot'][0], K([0, .3, .5, .85, 1.08, 1.5, 1.75], [o['front_foot'][1], o['front_foot'][1], o['front_foot'][2], o['front_foot'][2], o['foot_call'], o['foot_call'] - 6, o['front_foot'][1]])))
         r = [K([0, .22, .46, .82, 1.10, 1.45, 1.75], [a, a, b, b, c, c, a], 2.5) for a, b, c in zip(o['rear_slow'], o['rear_fast'], o['rear_call'])]
         self.limb(m, o['rear'], np.stack(r, 1), lag=.04, foot=(o['rear_foot'][0], K([0, .3, .5, .85, 1.12, 1.5], [o['rear_foot'][1], o['rear_foot'][1], o['rear_foot'][2], o['rear_foot'][2], o['rear_foot'][1], o['rear_foot'][1]])))
-        self.curl(m, K([0, .3, .5, .85, 1.02, 1.12, 1.45, 1.70], [34, 38, 52, 50, 4, -10, 2, 30], 1.6))
+        self.curl(m, o['grip'] * K([0, .3, .5, .85, 1.02, 1.12, 1.45, 1.70], [34, 38, 52, 50, 4, -10, 2, 30], 1.6))
         T = len(o['tail'])
         lag = lambda k: .035 * k
         base = np.stack([m.keys([0, .22, .52, .88, 1.16, 1.5, 1.8], [a, a - 6, b + dive * .55, b + dive * .4, a - 14, a - 10, a], lag(k), 3) for k, (a, b) in enumerate(zip(o['tail_slow'], o['tail_fast']))], 1)

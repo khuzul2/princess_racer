@@ -5,7 +5,7 @@ from ..rig import Rig
 from ..skin import HalfTube, Tube
 from ..uvpaint import smoothstep
 from .. import batwing, scales, drake
-from ..drake import spike, PLATE_BOX, HORN_BOX, CLAW_BOX, FIN_BOX, SPIKE_BOX
+from ..drake import spike, toe, toe_dir, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, FIN_BOX, SPIKE_BOX
 
 ID = 'mount_dragon'
 UP = np.array([0, 0, 1.0])
@@ -34,18 +34,7 @@ FTOES = ((-34, .185), (-10, .225), (14, .220), (40, .178))         # direction (
 HTOES = ((-32, .165), (-9, .205), (14, .200), (38, .162))
 
 
-def toe_dir(a):
-    return rot([0, 0, 1], -a) @ np.array([0, 1.0, 0])
-
-
-def _toe(root, a, l):
-    d = toe_dir(a)
-    side = np.cross(d, UP) * a / 40 * .036                                    # outer toes start further apart
-    at = lambda k, z: root + side * (1 - .3 * k) + d * l * k + [0, 0, z - root[2]]
-    return Loft([[*at(.18, .054), .034, .036], [*at(.42, .062), .035, .036], [*at(.66, .049), .031, .031], [*at(.92, .032), .0275, .0275]], cap=(.02, .022)), at(.92, .032), d
-
-
-FTOE, HTOE = [_toe(FROOT, a, l) for a, l in FTOES], [_toe(HROOT, a, l) for a, l in HTOES]
+FTOE, HTOE = [toe(FROOT, a, l) for a, l in FTOES], [toe(HROOT, a, l) for a, l in HTOES]
 TAILP = np.array([[0, -.40, .84, .140], [0, -.58, .800, .118], [0, -.78, .705, .098], [0, -1.00, .590, .080], [0, -1.24, .480, .064], [0, -1.48, .405, .050], [0, -1.70, .385, .038], [0, -1.90, .405, .026], [0, -2.05, .448, .014]])
 TAIL = Loft(TAILP, cap=(.05, .012))
 
@@ -145,15 +134,7 @@ close = HEAD.close
 
 
 # ---------------------------------------------------------------- hard parts
-_skin = {}
-
-
-def on_skin(p):
-    """Nearest place on the body and the way out of it."""
-    if 's' not in _skin:
-        _skin['s'] = body()
-    p = _skin['s'].project(np.atleast_2d(p))
-    return p[0], _skin['s'].normal(p)[0]
+on_skin = drake.Hide(body)
 
 
 def claws():
@@ -170,7 +151,7 @@ def claws():
 
 
 def solids():
-    return HEAD.horns(on_skin) + HEAD.teeth() + [HEAD.tongue()] + HEAD.eyes() + claws()
+    return HEAD.horns(on_skin) + HEAD.teeth() + HEAD.tongue() + HEAD.eyes() + claws()
 
 
 def bone_of(p):
@@ -187,11 +168,10 @@ def bone_of(p):
 LIDS = ((0, 0, 0, 0), (0, 0, 0, 0))
 LID_TONE = ((150, 128, 130), (150, 128, 130))
 SPLIT = -.45                                              # the plates of belly and tail meet here
-_arc = lambda line, y: float(np.interp(y, line.C[:, 1], line.arc)) if line.C[-1, 1] > line.C[0, 1] else float(np.interp(-y, -line.C[:, 1], line.arc))
 _T, _L = TRUNK.arc[-1], TAIL.arc[-1]
 BELLY = scales.Belly(TRUNK, 1, wide=((0, 50), (_T - 1.25, 56), (_T - .80, 47), (_T - .40, 46), (_T, 52)), step=((0, .062), (_T - .95, .076), (_T - .60, .074), (_T - .10, .050), (_T, .046)),
-                     vee=((0, .016), (_T - 1.0, .022), (_T - .70, .046), (_T - .30, .036), (_T, .018)), zero=_arc(TRUNK, SPLIT))
-UNDER = scales.Belly(TAIL, -1, wide=((0, 50), (.5, 50), (_L - .25, 44), (_L, 30)), step=((0, .060), (.7, .048), (_L, .030)), vee=((0, .016), (_L, .008)), zero=_arc(TAIL, SPLIT), down=1)
+                     vee=((0, .016), (_T - 1.0, .022), (_T - .70, .046), (_T - .30, .036), (_T, .018)), zero=arc_at(TRUNK, SPLIT))
+UNDER = scales.Belly(TAIL, -1, wide=((0, 50), (.5, 50), (_L - .25, 44), (_L, 30)), step=((0, .060), (.7, .048), (_L, .030)), vee=((0, .016), (_L, .008)), zero=arc_at(TAIL, SPLIT), down=1)
 
 
 def zone(P):
@@ -217,67 +197,28 @@ def flow(P):
     return scales.flow(P, [(TRUNK, -1, (0, 0, -.10)), (FLEG, 1, (0, 0, 0)), (HLEG, 1, (0, 0, 0)), (TAIL, 1, (0, 0, 0)), (STUMP, 1, (0, -.45, 0))], hp(.40, -.02), hp(.10, 0), (.17, .30))
 
 
-def paint_body(c, shape, half):
-    P, N = c.P, c.N
-    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
-    D = lambda *k: c.coarse(lambda Q, _: np.min([s.dist(Q) for s in k], 0))
-    d_leg, d_trunk = D(FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), np.minimum(D(TRUNK, BREAST), D(TAIL))
-    d_toe, d_hand = D(*[t[0] for t in FTOE + HTOE]), D(FHAND, HFOOT)
-    open_ = c.occlusion(shape, lo=.72)
-    c.ilm[:, 2] = .45
-    c.mask[:] = c.coarse(lambda Q, _: zone(Q))
-    pale = c.coarse(lambda Q, _: HEAD.chin(Q))
-    c.tone[:] = .86
+def spacing(P):
+    """Distance of the scales: large on neck, shoulders and thighs, small on the face and towards feet and tail."""
+    f, u, h = hq(P)
+    s = np.full(len(P), .044)
+    s = np.where(P[:, 1] < SPLIT, np.interp(-P[:, 1], [.45, 1.0, 2.0], [.044, .034, .018]), s)
+    s = np.minimum(s, .0175 + .055 * np.maximum(P[:, 2] - .16, 0) + 9 * (np.abs(P[:, 0]) < .09))
+    s = np.minimum(s, .026 + .20 * np.maximum(STUMP.dist(P), 0))
+    head = np.linalg.norm(P - hp(.10, 0), axis=1)
+    s = np.minimum(s, .0150 + .110 * np.maximum(HEAD.away(P) - .115, 0))
+    return np.where((f > .16) & (u > -.045) & (head < .3), .0125, s)
 
-    # --- scales: large on neck, shoulders and thighs, small on the face and towards feet and tail
-    def spacing(Q):
-        f, u, h = hq(Q)
-        s = np.full(len(Q), .044)
-        s = np.where(Q[:, 1] < SPLIT, np.interp(-Q[:, 1], [.45, 1.0, 2.0], [.044, .034, .018]), s)
-        s = np.minimum(s, .0175 + .055 * np.maximum(Q[:, 2] - .16, 0) + 9 * (np.abs(Q[:, 0]) < .09))
-        s = np.minimum(s, .026 + .20 * np.maximum(STUMP.dist(Q), 0))
-        head = np.linalg.norm(Q - hp(.10, 0), axis=1)
-        s = np.minimum(s, .0150 + .110 * np.maximum(head - .15, 0))
-        return np.where((f > .16) & (head < .3), .0125, s)
 
-    def keep(R, M):
-        return ~HEAD.no_scales(R) & (np.min([t[0].dist(R) for t in FTOE + HTOE], 0) > .004)
-
-    def bold(R):
-        f, u, h = hq(R)
-        head = np.linalg.norm(R - hp(.10, 0), axis=1)
-        b = np.where(head < .22, .62, 1.0) * np.where((f > .17) & (head < .3), .55, 1)
-        return b * np.where(HEAD.chin(R) > .5, .75, 1)
-    scales.lay(c, half, spacing, flow, keep, zone, bold=bold)
-
-    # --- belly plates from the throat to the end of the tail
-    side = d_trunk - d_leg < .014
-    low = c.coarse(lambda Q, _: hq(Q)[1]) < -.03
-    scales.belly(c, BELLY, (y > SPLIT) & side & low & (pale < .5))
+def plates(c, side):
+    """Belly plates from the throat to the end of the tail."""
+    y = c.P[:, 1]
+    free = c.coarse(lambda Q, _: HEAD.below(Q))
+    scales.belly(c, BELLY, (y > SPLIT) & side & free & (c.coarse(lambda Q, _: HEAD.chin(Q)) < .5))
     scales.belly(c, UNDER, (y <= SPLIT) & side)
 
-    # --- soft hollows, light on the ridges
-    c.draw(smoothstep(.95, .25, open_) * .60, (.60, .46, .48))
-    ridge = c.ridges(shape)
-    c.tone *= 1 + (.075 * smoothstep(.25, .75, ridge) - .02)[:, None]
 
-    # --- feet: plates across the toes, dark between them
-    at = np.flatnonzero((d_toe < .012) & (z < .13))
-    dist = np.array([t_.dist(P[at]) for t_, _, _ in FTOE + HTOE])
-    for n, (t_, _, _) in enumerate(FTOE + HTOE):
-        i = at[(dist.argmin(0) == n)]
-        ta, tb, _, tR, tarc, _ = t_.local(P[i])
-        g = np.degrees(np.arctan2(ta / tR[:, 0], tb / tR[:, 1]))
-        pl, top = np.mod(tarc / .026, 1), np.abs(g) < 72
-        k = np.zeros(len(P))
-        k[i] = np.where(top, np.maximum(smoothstep(.12, .03, pl), smoothstep(7, 2, np.abs(np.abs(g) - 72)) * .6), 0) * .55
-        c.draw(k, scales.DARK)
-        c.tone[i] *= 1 + np.where(top, .09 * smoothstep(.15, .5, pl) - .05 * smoothstep(.6, 1, pl), 0)[:, None]
-    foot = np.minimum(d_toe, d_hand) < .02
-    c.draw(np.where(foot & (z < .12), smoothstep(.85, .30, open_), 0) * .55, (.50, .38, .40))
-
-    HEAD.paint(c, shape)
-    c.tone[:] = np.clip(c.tone, 0, 1)
+def paint_body(c, shape, half):
+    drake.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, plates)
 
 
 def paint_accents(res=1024):
@@ -321,18 +262,11 @@ def tack(fit):
 def crest(rig):
     """Spikes from the nape to the tip of the tail; the saddle's place stays free."""
     out = []
-
-    def place(line, arc):
-        i = np.interp(arc, line.arc, np.arange(len(line.arc)))
-        at = lambda A: np.array([np.interp(i, np.arange(len(A)), A[:, k]) for k in range(A.shape[1])])
-        u, r = unit(at(line.U)), at(line.rad)
-        return at(line.C), unit(at(line.T)), *((u, r[1]) if u[2] > 0 or u[1] < -.5 else (-u, r[2]))
-    y_arc = lambda line, y: float(np.interp(y, line.C[:, 1], line.arc)) if line.C[-1, 1] > line.C[0, 1] else float(np.interp(-y, -line.C[:, 1], line.arc))
     neck = [(TRUNK, a, h, 1) for a, h in zip(np.linspace(TRUNK.arc[-1] - .03, TRUNK.arc[-1] - .70, 7), (.085, .100, .112, .118, .112, .098, .078))]
-    back = [(TRUNK, y_arc(TRUNK, y), h, 1) for y, h in ((-.16, .060), (-.27, .082), (-.38, .098))]
+    back = [(TRUNK, arc_at(TRUNK, y), h, 1) for y, h in ((-.16, .060), (-.27, .082), (-.38, .098))]
     tail = [(TAIL, a, h, -1) for a, h in zip(np.linspace(.10, TAIL.arc[-1] - .20, 11), (.108, .112, .110, .104, .096, .088, .080, .074, .070, .070, .074))]
     for line, arc, h, sg in neck + back + tail:
-        c, t, u, r = place(line, arc)
+        c, t, u, r = ridge(line, arc)
         t = t * sg
         out.append(spike(c + u * (r - .016), unit(u * .80 - t * .60), h + .016, .016 + .17 * h, -t, .24, .34, 4, 2, SPIKE_BOX, 'mane', 'crest'))
     return out

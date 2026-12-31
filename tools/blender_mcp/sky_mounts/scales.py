@@ -48,9 +48,10 @@ class Belly:
 
     ahead: +1 when the line runs towards the head, -1 towards the tail. wide: half width in degrees around the line, step: length
     of a plate, vee: how far its middle reaches further back than its ends, all as (arc, value) tables; zero: arc of one edge.
-    down: +1 when the `up` side of the line looks to the ground."""
-    def __init__(self, line, ahead, wide, step, vee, zero, down=-1):
-        self.line, self.ahead, self.down = line, ahead, down
+    down: +1 when the `up` side of the line looks to the ground; turn: middle of the plates on a leg, in degrees from its `up` side
+    outwards (None: they lie across the middle of the body)."""
+    def __init__(self, line, ahead, wide, step, vee, zero, down=-1, turn=None):
+        self.line, self.ahead, self.down, self.turn = line, ahead, down, turn
         self.wide, self.vee, self.step = (np.array(t, float).T for t in (wide, vee, step))
         a = np.linspace(line.arc[0] - .3, line.arc[-1] + .3, 600)
         s = 1 / np.interp(a, *self.step)
@@ -60,7 +61,9 @@ class Belly:
     def place(self, P):
         """Across the plate (0 middle, 1 border), its number, place in it (0 free edge, 1 below the next one), its length, metres to the border."""
         a, b, _, R, arc, _ = self.line.local(P)
-        t = np.degrees(np.arctan2(np.abs(a) / R[:, 0], self.down * b / np.where(b >= 0, R[:, 1], R[:, 2])))
+        t = np.degrees(np.arctan2((np.abs(a) if self.turn is None else a) / R[:, 0], self.down * b / np.where(b >= 0, R[:, 1], R[:, 2])))
+        if self.turn is not None:
+            t = np.abs(np.mod(t - self.turn + 180, 360) - 180)
         w = np.maximum(np.interp(arc, *self.wide), 1e-3)
         x = t / w
         s = arc - self.ahead * np.interp(arc, *self.vee) * np.clip(x, 0, 1.3) ** 1.25
@@ -69,7 +72,7 @@ class Belly:
         return x, k, n - k, np.interp(arc, *self.step), (1 - x) * np.radians(w) * R[:, 0]
 
 
-def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), seed=3):
+def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), side=(.62, .50, .50), seed=3):
     """Draw belly plates where `on` is true. Returns how much of a texel belongs to them."""
     i = np.flatnonzero(on)
     x, k, f, step, rim = B.place(c.P[i])
@@ -91,7 +94,7 @@ def belly(c, B, on, weights=(1.0, 0, 0, 0), tone=.93, ink=(.56, .44, .40), seed=
     c.mask[i] = c.mask[i] * (1 - w[:, None]) + np.asarray(weights, float) * w[:, None]
     full = np.zeros(len(on))
     full[i] = smoothstep(-.012, -.001, rim) * (1 - w) * .35       # shade on the scales beside the plates
-    c.draw(full, (.62, .50, .50))
+    c.draw(full, side)
     full[i] = w
     return full
 
@@ -113,8 +116,8 @@ def _box(res, b):
     return (x > -.06) & (x < 1.06) & (y > -.02) & (y < 1.02), np.clip(x, 0, 1), np.clip(y, 0, 1)
 
 
-def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50)):
-    """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip."""
+def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41)):
+    """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip. line: rings of the horns; dark: roots of plates and claws."""
     A, T = np.zeros((res, res, 4)), np.full((res, res, 3), .92)
     A[..., 1], A[..., 3] = 1, 1
     mix = lambda T, k, c: T * (1 - k[..., None]) + np.asarray(c, float) * k[..., None]
@@ -125,21 +128,21 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     f, fade = np.mod(n, 1), smoothstep(1.0, .70, y)
     t = .90 + .10 * smoothstep(.0, .35, f) * smoothstep(1.0, .55, f) * fade
     H = t[..., None] * (np.array(root) * (1 - smoothstep(-.05, .55, y))[..., None] + np.array(tip) * smoothstep(-.05, .55, y)[..., None])
-    H = mix(H, .72 * fade * np.maximum(smoothstep(.13, .02, f), smoothstep(.93, 1.0, f)) * (.75 + .25 * np.sin(2 * np.pi * x)), [.50, .37, .32])
+    H = mix(H, .72 * fade * np.maximum(smoothstep(.13, .02, f), smoothstep(.93, 1.0, f)) * (.75 + .25 * np.sin(2 * np.pi * x)), line)
     H = H * (1 - .07 * smoothstep(.6, .95, np.abs(np.mod(x * 9 + .3 * np.sin(y * 14), 1) - .5) * 2))[..., None]        # fine grain along the horn
     T = np.where(on[..., None], H, T)
     # plates and short spikes: lighter keel in the middle, dark root and rim
     on, x, y = _box(res, plate)
     keel = np.exp(-((np.mod(x * 2, 1) - .5) / .16) ** 2)
     H = (.88 + .10 * keel * smoothstep(.05, .4, y) - .06 * smoothstep(.35, .0, y))[..., None] * np.ones(3)
-    H = mix(H, smoothstep(.42, .0, y) * .62, [.62, .46, .42])
+    H = mix(H, smoothstep(.42, .0, y) * .62, dark)
     H = H * (1 - .08 * smoothstep(.5, .95, np.abs(np.mod(y * 5 + .25 * np.sin(np.pi * 2 * x), 1) - .5) * 2) * smoothstep(1, .6, y))[..., None]
     H = mix(H, smoothstep(.62, 1.0, y) * .55, [1.0, .99, .94])
     T = np.where(on[..., None], H, T)
     # claws: pale at the root, darker towards the point, a soft light along the back
     on, x, y = _box(res, claw_)
     H = (.90 + .10 * np.exp(-((x - .5) / .22) ** 2))[..., None] * (np.array([1, .98, .95]) * (1 - smoothstep(.30, 1.0, y))[..., None] + np.array(claw_tip) * smoothstep(.30, 1.0, y)[..., None])
-    H = mix(H, smoothstep(.16, .0, y) * .70, [.58, .44, .40])
+    H = mix(H, smoothstep(.16, .0, y) * .70, dark)
     H = H * (1 - .06 * smoothstep(.55, .95, np.abs(np.mod(y * 6, 1) - .5) * 2) * smoothstep(.7, .3, y))[..., None]
     T = np.where(on[..., None], H, T)
     A[on] = [1, 0, 0, 1]

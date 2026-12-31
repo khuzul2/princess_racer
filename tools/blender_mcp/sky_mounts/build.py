@@ -1,4 +1,5 @@
 """Builds one flying mount from its species module: model, textures and animation."""
+import copy
 import hashlib
 import os
 import pickle
@@ -102,7 +103,9 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     if not maps:
         return groups, {}
     c = paint.Canvas(half.uv, half.F, *drawn, res)
-    sp.paint_body(c, shape, half)
+    skin_ = copy.copy(half)
+    skin_.V, skin_.N = drawn
+    sp.paint_body(c, shape, skin_)
     body_mask, ilm, tone = c.images(getattr(sp, 'EMPTY', (0, 0, 0, 0)))
     # the lids have patches of their own; their rim is dark
     for k, (pos, size) in enumerate(ex):

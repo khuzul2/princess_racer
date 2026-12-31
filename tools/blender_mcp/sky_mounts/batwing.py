@@ -394,7 +394,8 @@ class BatWing:
     def paint(self, look):
         """Colour weights (R, G, B of the three wing colours, A light through the skin) and a tone map.
 
-        look: 'top' and 'low' with warm = how much of the second and third colour the skin shows, glow = light through it."""
+        look: 'top' and 'low' with warm = how much of the second and third colour the skin shows, least = how much of it even at the bones,
+        gold = share of the third colour, glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
         r, q = self.res, 4
         S = Sheet(r)
         w = int((self.low[0] - .0013) * r)
@@ -420,20 +421,21 @@ class BatWing:
             n2 = noise(uu * 47 + col, vv * 3.2, 8)
             rel = np.clip(gap / np.maximum(ww * .5, .05), 0, 1)
             k = L['warm'] * smoothstep(.02, .62, rel + .10 * (n1 - .5)) * (.42 + .58 * smoothstep(.05, .75, vv)) + .30 * L['warm'] * (n1 - .5) * smoothstep(.0, .3, rel)
-            k = np.clip(k, 0, 1)
+            k = L.get('least', 0) + (1 - L.get('least', 0)) * np.clip(k, 0, 1)
             gold = smoothstep(.62, 1.0, k) * L.get('gold', .7)
             C = np.stack([1 - k, k * (1 - gold), k * gold], -1)
             T = L.get('tone', .92) * (1 + .10 * (n1 - .5) + .07 * (n2 - .5))
             T = T * (1 - .30 * smoothstep(.055, 0, gap)) * (1 - .10 * smoothstep(.30, .02, vv))
             T = T * (1 + .05 * smoothstep(.45, .9, rel))
             crease = np.abs(np.mod(uu * 4 + .04 * np.sin(vv * 9 + col), 1) - .5) * ww / 4            # folds of the skin when it closes
-            T = T * (1 - .16 * smoothstep(.007, .001, np.abs(crease - .5 * ww / 4)) * smoothstep(.10, .35, vv) * smoothstep(1.0, .80, vv) * (n1 > .42))
-            vein = np.abs(uu - .5 - .22 * np.sin(vv * 5.1 + col) - .06 * np.sin(vv * 17 + 2 * col)) * ww
-            vein2 = np.abs(uu - .30 - .15 * vv + .05 * np.sin(vv * 13 + col)) * ww
-            for d, a in ((vein, .5), (vein2, .35)):
-                j = (smoothstep(.0042, .0010, d) * smoothstep(.12, .35, vv) * smoothstep(.98, .6, vv) * a * L.get('veins', 1.0))[..., None]
-                T = T if np.ndim(T) == 3 else T[..., None] * np.ones(3)
-                T = T * (1 - j * (1 - np.array([.80, .52, .50])))
+            T = T * (1 - .13 * smoothstep(.007, .001, np.abs(crease - .5 * ww / 4)) * smoothstep(.10, .35, vv) * smoothstep(1.0, .80, vv) * smoothstep(.38, .56, n1))
+            T = T[..., None] * np.ones(3)                   # veins: long quiet lines from the bones to the edge, each with a side branch
+            for u1, bow, v1, dark in ((.24, .05, .10, .40), (.50, -.06, .04, .55), (.74, .05, .16, .40)):
+                at = u1 + bow * np.sin(vv * 2.6 + col + 9 * u1)
+                broad = .0046 * (1 - .55 * vv)
+                branch = np.where(vv > .46, np.abs(uu - at - np.sign(bow) * .22 * (vv - .46)) * ww, 9)
+                j = np.maximum(smoothstep(broad, .25 * broad, np.abs(uu - at) * ww) * smoothstep(v1, v1 + .20, vv), .7 * smoothstep(.8 * broad, .2 * broad, branch)) * smoothstep(.97, .62, vv) * dark * L.get('veins', 1.0)
+                T = T * (1 - j[..., None] * (1 - np.array(L.get('vein', (.80, .52, .50)))))
             ink = .92 * smoothstep(.0042, .0018, edge)
             T = T * (1 + .10 * smoothstep(.0145, .0075, edge) * smoothstep(.0035, .0060, edge))[..., None]
             glow = L.get('glow', .8) * smoothstep(.004, .06, gap) * smoothstep(.002, .012, edge)
@@ -466,7 +468,7 @@ class BatWing:
             T = T * (1 - kk) + (.94 - .22 * np.clip(d, 0, 1) ** 2)[..., None] * kk
             C = C * (1 - kk) + np.array(L.get('bone', (1.0, 0, 0))) * kk
             ink = np.maximum(ink * (1 - kk[..., 0]), .5 * smoothstep(.07, .02, np.abs(d - 1)))
-            S.put(slice(0, r), slice(x0, x1), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), INK)
+            S.put(slice(0, r), slice(x0, x1), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), look.get('ink', INK))
         return S.maps()
 
     def flap(self, m):

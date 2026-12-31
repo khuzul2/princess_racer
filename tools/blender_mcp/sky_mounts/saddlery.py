@@ -288,7 +288,7 @@ class Saddler(gt.Harness):
         joint = {self.rig.names[j]: i for i, j in enumerate(self.rig.joints)}
         where = lambda n: 'iron' if n == 'iron' else groups.get(n, 'saddle')
         out = []
-        for g in sorted({where(n) for n in t.part}, key=lambda g: g != 'saddle'):
+        for g in sorted({where(n) for n in t.part}, key=lambda g: (g != 'saddle', g)):
             pick = [i for i, n in enumerate(t.part) if where(n) == g]
             out.append(_piece(t, pick, joint, g))
         return out
@@ -402,4 +402,5 @@ STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'n
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
     'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
     'mount_dragon': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
+    'mount_wyvern': dict(diamond=.060, tones={n: .86 for n in STRAPS}),
 }
