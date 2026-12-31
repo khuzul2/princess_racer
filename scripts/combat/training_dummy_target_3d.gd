@@ -14,7 +14,6 @@ const SPRING_STEP_SEC: float = 1.0 / 240.0
 var _spring_pivot: Node3D = null
 var _tilt_vec: Vector3 = Vector3.ZERO
 var _tilt_vec_vel: Vector3 = Vector3.ZERO
-var _tilt_axis: Vector3 = Vector3.RIGHT
 var _tilt_angle_rad: float = 0.0
 var _tilt_vel_rad_s: float = 0.0
 var _hit_cooldown: float = 0.0
@@ -67,8 +66,6 @@ func _process(delta: float) -> void:
 				_spring_pivot.basis = Basis.IDENTITY
 			return
 		_tilt_angle_rad = tilt_xz_len
-		if tilt_xz_len > 0.0001:
-			_tilt_axis = Vector3(tilt_xz.x / tilt_xz_len, 0.0, tilt_xz.y / tilt_xz_len)
 		_tilt_vel_rad_s = Vector2(_tilt_vec_vel.x, _tilt_vec_vel.z).length()
 		if _spring_pivot != null:
 			var full_angle: float = _tilt_vec.length()
@@ -93,14 +90,8 @@ func _add_strike_impulse(push_dir_ws: Vector3, tilt_speed_rad_s: float, twist_sp
 	var vel_len: float = _tilt_vec_vel.length()
 	if vel_len > 16.0:
 		_tilt_vec_vel *= (16.0 / vel_len)
-	var tilt_xz: Vector2 = Vector2(_tilt_vec.x, _tilt_vec.z)
-	_tilt_angle_rad = tilt_xz.length()
-	var vel_xz: Vector2 = Vector2(_tilt_vec_vel.x, _tilt_vec_vel.z)
-	_tilt_vel_rad_s = vel_xz.length()
-	if _tilt_angle_rad > 0.0001:
-		_tilt_axis = Vector3(tilt_xz.x / _tilt_angle_rad, 0.0, tilt_xz.y / _tilt_angle_rad)
-	elif _tilt_vel_rad_s > 0.0001:
-		_tilt_axis = Vector3(vel_xz.x / _tilt_vel_rad_s, 0.0, vel_xz.y / _tilt_vel_rad_s)
+	_tilt_angle_rad = Vector2(_tilt_vec.x, _tilt_vec.z).length()
+	_tilt_vel_rad_s = Vector2(_tilt_vec_vel.x, _tilt_vec_vel.z).length()
 
 
 func strike_from_direction(push_dir_ws: Vector3, speed_mps: float) -> void:
@@ -127,7 +118,7 @@ func receive_weapon_strike(
 	weapon_label: String,
 	with_puff: bool = true
 ) -> void:
-	var tilt_speed: float = clampf(3.3 + (damage - 22.0) * 0.215, 2.8, 15.0)
+	var tilt_speed: float = clampf(4.6 + damage * 0.10 + impact_speed_mps * 0.35, 6.0, 15.0)
 	var lever: Vector3 = hit_pos_ws - global_position
 	lever.y = 0.0
 	var flat_push: Vector3 = Vector3(push_dir_ws.x, 0.0, push_dir_ws.z)

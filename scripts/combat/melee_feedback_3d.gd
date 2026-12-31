@@ -20,6 +20,7 @@ const SLASH_WINDOWS: Dictionary = {
 	&"anim_sword_slash_3": Vector2(0.31, 0.505),
 	&"anim_lance_sweep": Vector2(0.25, 0.66),
 	&"anim_lance_tempest_wheel": Vector2(0.24, 0.95),
+	&"anim_sword_whirl": Vector2(0.24, 0.95),
 	&"anim_mount_sword_sweep_R": Vector2(0.24, 0.60),
 	&"anim_mount_sword_sweep_L": Vector2(0.25, 0.60),
 	&"anim_sky_mount_sword_strike_R": Vector2(0.30, 0.62),
@@ -40,13 +41,15 @@ const BODY_COLORS: Array[Color] = [
 	Color(1.0, 0.26, 0.48),
 ]
 const TRAIL_LIFE_SEC: Array[float] = [0.15, 0.19, 0.24]
+const NARROWEST_ARC_M: float = 0.45
+const SWEEP_TAIL_M: float = 2.0
 const WHIRL_SEC: float = 0.20
 const THRUST_FADE_SEC: float = 0.13
 const SPIRAL_SEC: float = 0.13
 const MAX_IMPACTS_PER_BLOW: int = 4
 
-## The light of the full-charge whirl, a band that leans outwards like the rim of a bowl and is higher in front of her
-## than behind her. So the camera sees a wide arc and not only its edge.
+## The light of a full charge in the saddle, a band that leans outwards like the rim of a bowl and is higher in front of
+## her than behind her. So the camera sees a wide arc and not only its edge.
 const WHIRL_BAND_M: float = 0.85
 const WHIRL_RISE_M: float = 0.70
 const WHIRL_TILT: Vector2 = Vector2(0.14, -0.52)
@@ -154,6 +157,7 @@ func _ready() -> void:
 		_trails.append(trail)
 	_whirl_trail = WeaponTrail3D.new()
 	_whirl_trail.name = "WhirlTrail"
+	_whirl_trail.nose = 0.10
 	add_child(_whirl_trail)
 	_spiral_trail = WeaponTrail3D.new()
 	_spiral_trail.name = "SpiralTrail"
@@ -275,12 +279,15 @@ func is_showing() -> bool:
 	return _whirl_trail.is_alive() or _spiral_trail.is_alive()
 
 
-func get_impact_vfx() -> MeleeImpactVfx3D:
-	return _impact
-
-
 func get_active_trail() -> WeaponTrail3D:
 	return _blade_trail
+
+
+## Where the weapon ends now. The pose is the one of the last frame, carried on with the mount.
+func get_weapon_tip_ws(fallback_ws: Vector3) -> Vector3:
+	if not _has_pose or _princess == null or not is_instance_valid(_princess):
+		return fallback_ws
+	return Transform3D(_princess.global_basis.orthonormalized(), _princess.global_position) * (_grip + _dir * _get_blade_span().y)
 
 
 ## Size of the weapon in her hand. It grows and shrinks with her body height.
@@ -438,8 +445,12 @@ func _finish_swing() -> void:
 func _begin_blade_trail(span: Vector2) -> void:
 	_blade_trail = _trails[_next_trail]
 	_next_trail = (_next_trail + 1) % _trails.size()
+	# The camera looks into the wide circle of a sweep anyway.
+	var is_sweep: bool = LanceAttackPose.is_sweep(_swing_clip)
+	_blade_trail.narrowest_m = 0.0 if is_sweep else NARROWEST_ARC_M
+	_blade_trail.tail_m = SWEEP_TAIL_M if is_sweep else 0.0
 	var extra_m: float = [0.30, 0.55, 0.90][_swing_tier]
-	if LanceAttackPose.is_sweep(_swing_clip):
+	if is_sweep:
 		extra_m += 0.45
 	if _controller.is_currently_mounted():
 		extra_m += 0.85
@@ -454,12 +465,12 @@ func _begin_blade_trail(span: Vector2) -> void:
 		0.84,
 		(span.y - span.x) / (span.y + extra_m - span.x)
 	)
-	# The sword needs a light of its own for a blow all around her. The lance goes round itself.
-	if _controller.is_whirl_attack(_swing_tier, _anim.last_melee_is_secondary) and _swing_clip != LanceAttackPose.WHEEL_CLIP:
+	# On foot she goes round with her weapon. In the saddle she can't, so the light does it alone.
+	if _controller.is_whirl_attack(_swing_tier, _anim.last_melee_is_secondary) and not LanceAttackPose.is_full_turn(_swing_clip):
 		_begin_whirl()
 
 
-## The full-charge whirl hits all around her, so its light runs once around at the real reach.
+## The full charge in the saddle hits all around her, so its light runs once around at the real reach.
 func _begin_whirl() -> void:
 	var reach: float = _controller.get_melee_reach_m(_controller.active_weapon_id == &"wooden_lance", _anim.last_melee_is_secondary, true, _swing_tier)
 	_whirl_age = 0.0
@@ -553,17 +564,15 @@ func _find_contact(target: Node3D, grip: Vector3, dir: Vector3) -> Vector3:
 	var blade_b: Vector3 = _wielder_xf * (grip + dir * span.y)
 	var core_a: Vector3 = target.global_position + Vector3(0.0, 0.50, 0.0)
 	var core_b: Vector3 = target.global_position + Vector3(0.0, 1.70, 0.0)
-	var radius: float = 0.30
+	var radius: float = get_target_radius_m(target)
 	if target.has_method("is_aerial_target") and target.has_method("get_target_lock_world_position"):
 		var c: Vector3 = target.call("get_target_lock_world_position") as Vector3
 		core_a = c - Vector3(0.0, 0.30, 0.0)
 		core_b = c + Vector3(0.0, 0.30, 0.0)
-		radius = 0.55
 	elif target is ArcheryBullseyeTarget3D:
 		var b: Vector3 = (target as ArcheryBullseyeTarget3D).get_bullseye_center_world()
 		core_a = b - Vector3(0.0, 0.35, 0.0)
 		core_b = b + Vector3(0.0, 0.35, 0.0)
-		radius = 0.22
 	var pair: PackedVector3Array = Geometry3D.get_closest_points_between_segments(blade_a, blade_b, core_a, core_b)
 	var on_blade: Vector3 = pair[0]
 	var on_core: Vector3 = pair[1]
@@ -577,6 +586,13 @@ func _find_contact(target: Node3D, grip: Vector3, dir: Vector3) -> Vector3:
 	var contact: Vector3 = on_core + side * radius
 	contact.y = clampf(lerpf(on_core.y, on_blade.y, 0.6), core_a.y - 0.1, core_b.y + 0.1)
 	return contact
+
+
+## Distance from the middle of a target to its surface.
+static func get_target_radius_m(target: Node3D) -> float:
+	if target.has_method("is_aerial_target"):
+		return 0.55
+	return 0.22 if target is ArcheryBullseyeTarget3D else 0.30
 
 
 static func _get_target_kind(target: Node3D) -> int:
@@ -679,11 +695,11 @@ func _end_all_reactions() -> void:
 # Drawing
 # =============================================================================
 func _rebuild_effects() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	for trail: WeaponTrail3D in _trails:
-		trail.rebuild(_wielder_xf)
+		trail.rebuild(_wielder_xf, cam)
 	_whirl_trail.rebuild(_wielder_xf)
 	_spiral_trail.rebuild(_wielder_xf)
-	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	_impact.rebuild(cam)
 	_rebuild_thrust(cam)
 

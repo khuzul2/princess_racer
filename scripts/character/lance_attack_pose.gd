@@ -1,22 +1,26 @@
 class_name LanceAttackPose
 extends RefCounted
 
-## Pose layer for lance attacks on foot, on top of the authored clips.
+## Pose layer for lance attacks on foot, and for the whirl with the sword, on top of the authored clips.
 ## In the hand the lance sits tilted, so that its butt clears capes. That tilt turns the point 16 degrees away from
-## where the clips aim it. During an attack this layer owns the lance: a thrust draws it back beside the hip and drives
-## it along one line until the point meets the target, a sweep swings it once across the front, and the wheel turns the
-## whole body around with it. Then it returns to the carry pose on the short way. It runs after the clip, once per frame.
+## where the clips aim it. During an attack this layer owns the weapon: a thrust draws it back beside the hip and drives
+## it along one line until the point meets the target, a sweep swings it once across the front, and in the wheel and the
+## whirl the whole body goes round with it. Then it returns to the carry pose on the short way. It runs after the clip,
+## once per frame.
 
 const TAP_CLIP: StringName = &"anim_lance_thrust_combo"
 const HEAVY_CLIP: StringName = &"anim_lance_charge_thrust"
 const FENCING_CLIP: StringName = &"anim_sword_heavy_lunge"
 const SWEEP_CLIP: StringName = &"anim_lance_sweep"
 const WHEEL_CLIP: StringName = &"anim_lance_tempest_wheel"
+const WHIRL_CLIP: StringName = &"anim_sword_whirl"
+const AIR_CLIP: StringName = &"anim_jump_takeoff_apex"
 
 ## Attacks that have no authored clip, with their length in seconds.
 const BUILT_CLIPS: Dictionary = {
 	SWEEP_CLIP: 0.72,
 	WHEEL_CLIP: 0.86,
+	WHIRL_CLIP: 0.86,
 }
 
 ## End of the wind-up as a fraction of each clip. A charged attack waits at this moment.
@@ -25,6 +29,7 @@ const WOUND_AT: Dictionary = {
 	HEAVY_CLIP: 0.22,
 	SWEEP_CLIP: 0.22,
 	WHEEL_CLIP: 0.22,
+	WHIRL_CLIP: 0.22,
 }
 
 ## Where the clips reach the end of the wind-up and the full lunge, as fractions of their length.
@@ -41,13 +46,22 @@ const AIM_YAW_LIMIT_RAD: float = 0.62
 const AIM_PITCH_UP_RAD: float = 0.70
 const AIM_PITCH_DOWN_RAD: float = 0.45
 
-## Direction of the lance in a sweep, seen from above and counted from the target. It strikes the flank of the target
-## a little before it points at its middle.
+## Direction of the weapon in a sweep, seen from above and counted from the target. It strikes the flank of the target
+## a little before it points at its middle. A full turn stops beside the target, not inside it.
 const SWEEP_FROM_RAD: float = -2.20
 const SWEEP_CONTACT_RAD: float = -0.11
 const SWEEP_TO_RAD: float = 1.70
+const TURN_TO_RAD: float = TAU - 0.45
 const SWEEP_END: float = 0.66
-const WHEEL_END: float = 0.95
+const TURN_END: float = 0.95
+
+## In a full turn both feet leave the ground for this part of the way, or they would slide around under her.
+const TURN_IN_AIR: float = 0.85
+const TURN_HOP_M: float = 0.09
+const TURN_LEGS_IN_AIR: float = 0.70
+
+## The circle of the sword leans, high in front of her and low behind her, so that the camera looks into it.
+const WHIRL_LEAN: float = 0.20
 
 const RETURN_SEC: float = 0.22
 const FADE_SEC: float = 0.16
@@ -103,7 +117,11 @@ static func handles(clip: StringName) -> bool:
 
 
 static func is_sweep(clip: StringName) -> bool:
-	return clip == SWEEP_CLIP or clip == WHEEL_CLIP
+	return clip == SWEEP_CLIP or is_full_turn(clip)
+
+
+static func is_full_turn(clip: StringName) -> bool:
+	return clip == WHEEL_CLIP or clip == WHIRL_CLIP
 
 
 ## End of the wind-up of any swing on foot, as a fraction of its clip.
@@ -155,13 +173,13 @@ func _step_timeline(f: float, contact: float, wound_at: float) -> void:
 	_time.wind = smoothstep(0.0, wound_at, f)
 	var x: float = clampf((f - wound_at) / maxf(0.01, contact - wound_at), 0.0, 1.0)
 	if is_sweep(_clip):
-		var is_wheel: bool = _clip == WHEEL_CLIP
-		var end: float = WHEEL_END if is_wheel else SWEEP_END
+		var is_turn: bool = is_full_turn(_clip)
+		var end: float = TURN_END if is_turn else SWEEP_END
 		var rest: float = 1.0 - clampf((f - contact) / (end - contact), 0.0, 1.0)
 		_time.drive = x
 		_time.turn = lerpf(SWEEP_FROM_RAD, SWEEP_CONTACT_RAD, pow(x, 1.4))
-		_time.turn += ((TAU if is_wheel else SWEEP_TO_RAD) - SWEEP_CONTACT_RAD) * (1.0 - pow(rest, 1.5 if is_wheel else 1.65))
-		_time.back = 0.0 if is_wheel else smoothstep(end, 0.97, f)
+		_time.turn += ((TURN_TO_RAD if is_turn else SWEEP_TO_RAD) - SWEEP_CONTACT_RAD) * (1.0 - pow(rest, 1.5 if is_turn else 1.65))
+		_time.back = 0.0 if is_turn else smoothstep(end, 0.97, f)
 		_time.body = BODY_WOUND * _time.wind + (BODY_SWEPT - BODY_WOUND) * pow(x, 0.70)
 		_time.body += (1.0 - BODY_SWEPT) * smoothstep(end - 0.06, 0.99, f)
 		return
@@ -194,7 +212,23 @@ func sample_body(anim: PrincessAnimationController, skel: Skeleton3D, out_rot: D
 	for bi: int in _left_arm:
 		if out_rot.has(bi) and fencing.has(bi):
 			out_rot[bi] = (out_rot[bi] as Quaternion).slerp(fencing[bi] as Quaternion, arm_back).normalized()
+	if is_full_turn(_clip):
+		_leap_around(anim, skel, out_rot, out_hips)
 	return true
+
+
+func _leap_around(anim: PrincessAnimationController, skel: Skeleton3D, out_rot: Dictionary, out_hips: Array[Vector3]) -> void:
+	var turned: float = (_time.turn - SWEEP_CONTACT_RAD) / (TURN_TO_RAD - SWEEP_CONTACT_RAD)
+	var air: float = sin(PI * clampf(turned / TURN_IN_AIR, 0.0, 1.0))
+	var jump: Dictionary = {}
+	var jump_hips: Array[Vector3] = [Vector3.ZERO]
+	if air <= 0.001 or not anim._sample_clip_pose(skel, String(AIR_CLIP), 0.5 * anim.get_clip_length(AIR_CLIP), jump, jump_hips):
+		return
+	for bone: StringName in CombatFootworkPose.LEGS:
+		var bi: int = _bone(bone)
+		if out_rot.has(bi) and jump.has(bi):
+			out_rot[bi] = (out_rot[bi] as Quaternion).slerp(jump[bi] as Quaternion, air * TURN_LEGS_IN_AIR).normalized()
+	out_hips[0].y += TURN_HOP_M * air
 
 
 ## Remembers where the lance would be without an attack. The way back ends there.
@@ -268,25 +302,33 @@ func _pose_thrust(
 
 func _pose_sweep(skel: Skeleton3D, aim: Vector3) -> Vector3:
 	var hold: float = 1.0 - _time.back
-	var is_wheel: bool = _clip == WHEEL_CLIP
+	var is_turn: bool = is_full_turn(_clip)
 	var hips: Vector3 = skel.get_bone_global_pose(_bone(&"Hips")).origin
 	var to_aim: Vector3 = aim - hips
 	var aim_yaw: float = clampf(atan2(-to_aim.x, -to_aim.z), -AIM_YAW_LIMIT_RAD, AIM_YAW_LIMIT_RAD)
-	# The hips run ahead of the lance and pull it along. In the wheel they go all the way round.
+	# The hips run ahead of the weapon and pull it along. In a full turn they go all the way round.
 	var past: float = maxf(0.0, _time.turn - SWEEP_CONTACT_RAD)
 	var hips_yaw: float = lerpf(-0.45 * _time.wind, 0.18, _time.drive)
-	hips_yaw += past * ((TAU - 0.18) / (TAU - SWEEP_CONTACT_RAD) if is_wheel else 0.30 / (SWEEP_TO_RAD - SWEEP_CONTACT_RAD))
+	hips_yaw += past * ((TAU - 0.18) / (TURN_TO_RAD - SWEEP_CONTACT_RAD) if is_turn else 0.30 / (SWEEP_TO_RAD - SWEEP_CONTACT_RAD))
 	_turn_bone(skel, _bone(&"Hips"), Basis(Vector3.UP, hips_yaw * hold))
-	hold *= 1.0 - (smoothstep(WHEEL_END - 0.12, WHEEL_END, _fraction) if is_wheel else 0.0)
-	var chest_yaw: float = lerpf(-0.55 * _time.wind, 0.05, _time.drive) + (0.10 if is_wheel else 0.30) * minf(past, 1.0)
+	hold *= 1.0 - (smoothstep(TURN_END - 0.12, TURN_END, _fraction) if is_turn else 0.0)
+	var chest_yaw: float = lerpf(-0.55 * _time.wind, 0.05, _time.drive) + (0.10 if is_turn else 0.30) * minf(past, 1.0)
 	_turn_torso(skel, chest_yaw * hold, -0.12 * _time.drive * hold)
 	var faces: Vector3 = _get_turn(skel, &"UpperChest") * Vector3.FORWARD
 	var body_yaw: float = atan2(-faces.x, -faces.z)
 	var yaw: float = aim_yaw + _time.turn
 	# Across the body the arm is shorter than straight to the side.
 	var reach: float = lerpf(0.42, 0.52, _time.drive) - 0.13 * smoothstep(0.0, 1.1, angle_difference(body_yaw, yaw))
-	var at: Vector3 = Vector3(hips.x, 0.0, hips.z) + Basis(Vector3.UP, yaw + 0.10) * Vector3(0.0, hips.y + 0.17, -reach)
-	var rise: float = -0.16 * (1.0 - _time.drive) + (0.05 * sin(past) if is_wheel else 0.10 * minf(past, 1.2))
+	var rise: float = -0.16 * (1.0 - _time.drive) + (0.05 * sin(past) if is_turn else 0.10 * minf(past, 1.2))
+	var height: float = 0.17
+	var lead: float = 0.10
+	if _clip == WHIRL_CLIP:
+		# The hand goes ahead with a long arm, and the light sword follows it.
+		reach += 0.10
+		rise = WHIRL_LEAN * cos(_time.turn)
+		height = 0.20 + reach * rise
+		lead += 0.40 * (1.0 - _time.drive)
+	var at: Vector3 = Vector3(hips.x, 0.0, hips.z) + Basis(Vector3.UP, yaw + lead) * Vector3(0.0, hips.y + height, -reach)
 	var points: Vector3 = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, rise) * Vector3.FORWARD
 	_palm = at if _time.drive > 0.0 else _from_palm.lerp(at, _time.wind)
 	_palm = _palm.lerp(_carry_palm, _time.back)

@@ -139,7 +139,8 @@ func apply_combat_lunge(dir_ws: Vector3, speed_mps: float, duration_sec: float =
 
 
 ## Carries her over an exact distance towards the target, fast at first and slower at the end. A negative distance
-## is a step back. She faces the target in both cases, and stands still for `wait_sec` before she starts.
+## is a step back, and without a distance she stops where she is. She faces the target in all cases, and stands still for
+## `wait_sec` before she starts.
 func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: float, wait_sec: float = 0.0) -> void:
 	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
 	if flat_d.length_squared() < 0.0001:
@@ -148,8 +149,24 @@ func apply_combat_step(to_target_ws: Vector3, distance_m: float, duration_sec: f
 	face_combat_direction(flat_d)
 	_lunge_dir_ws = flat_d * signf(distance_m)
 	_lunge_distance_m = absf(distance_m)
+	_lunge_speed_mps = 0.0
 	_lunge_duration = clampf(duration_sec, 0.05, 0.40)
-	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec) if _lunge_distance_m > 0.01 else 0.0
+	_lunge_timer = _lunge_duration + maxf(0.0, wait_sec)
+
+
+## Bends the rest of an exact step, because its target walks on: she turns to it and ends `distance_m` from where she
+## is now.
+func bend_combat_step(to_target_ws: Vector3, distance_m: float, max_turn_rad: float) -> void:
+	var flat_d: Vector3 = Vector3(to_target_ws.x, 0.0, to_target_ws.z)
+	var left: float = 1.0 - _get_step_progress(_lunge_timer)
+	if _lunge_timer <= 0.0 or _lunge_speed_mps > 0.0 or left < 0.01 or flat_d.length_squared() < 0.0001:
+		return
+	flat_d = flat_d.normalized()
+	_lunge_dir_ws = flat_d * signf(distance_m)
+	_lunge_distance_m = absf(distance_m) / left
+	var turn: float = angle_difference(global_rotation.y, atan2(-flat_d.x, -flat_d.z))
+	global_rotation.y += clampf(turn, -max_turn_rad, max_turn_rad)
+	_prev_yaw = global_rotation.y
 
 
 ## Ends a lunge or step at once. She keeps no more speed from it than she can run.

@@ -16,8 +16,6 @@ uniform float opacity : hint_range(0.0, 1.0, 0.01) = 1.0;
 uniform float cover : hint_range(0.0, 1.0, 0.01) = 0.86;
 // Widest point of the crescent: how far down the blade it reaches there.
 uniform float inner_reach : hint_range(0.0, 0.95, 0.01) = 0.20;
-// Where the real blade ends. The light starts there and spreads outwards behind the blade.
-uniform float blade_end : hint_range(0.1, 1.0, 0.01) = 1.0;
 // Where the white edge begins.
 uniform float rim_start : hint_range(0.5, 0.99, 0.005) = 0.84;
 uniform float seed = 0.0;
@@ -43,7 +41,7 @@ float value_noise(vec2 p) {
 
 void fragment() {
 	float age = clamp(UV.x, 0.0, 1.0);
-	float v = UV.y / mix(blade_end, 1.0, smoothstep(0.0, 0.30, age));
+	float v = UV.y;
 
 	// Crescent: pointed at the blade, widest just behind it, then only the path of the tip.
 	float swell = mix(0.38, 1.0, smoothstep(0.0, 0.20, age));

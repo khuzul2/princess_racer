@@ -46,6 +46,7 @@ const MELEE_CONTACT_FRACTIONS: Dictionary = {
 	&"anim_lance_charge_thrust": 0.50,
 	&"anim_lance_sweep": 0.44,
 	&"anim_lance_tempest_wheel": 0.40,
+	&"anim_sword_whirl": 0.40,
 	&"anim_mount_sword_sweep_R": 0.38,
 	&"anim_mount_sword_sweep_L": 0.47,
 	&"anim_sky_mount_sword_strike_R": 0.43,
@@ -62,7 +63,13 @@ const MELEE_CHAIN_FRACTIONS: Dictionary = {
 	&"anim_lance_charge_thrust": 0.68,
 	&"anim_lance_sweep": 0.72,
 	&"anim_lance_tempest_wheel": 0.92,
+	&"anim_sword_whirl": 0.92,
 }
+
+## A mounted swing can wait for its target here, at the end of its wind-up, or run faster up to this rate.
+const MOUNTED_WOUND_FRACTION: float = 0.22
+const MOUNTED_LONGEST_WAIT_SEC: float = 0.45
+const MOUNTED_FASTEST_RATE: float = 2.2
 
 ## From this turn on a body that breaks off a spin finishes it forwards.
 const BODY_SPIN_MIN_RAD: float = 1.9
@@ -125,6 +132,8 @@ var has_melee_aim_target: bool = false
 var _lance_pose: LanceAttackPose = LanceAttackPose.new()
 var _footwork: CombatFootworkPose = CombatFootworkPose.new()
 var _melee_wait_sec: float = 0.0
+var _mounted_wait_sec: float = 0.0
+var _mounted_rate: float = 1.0
 
 # Direct deterministic clip preview override (used by headless Gate C audits & fixed-dt 60 FPS video capture)
 var deterministic_clip_override: StringName = &""
@@ -362,6 +371,19 @@ func begin_combat_step(distance_m: float, duration_sec: float, wait_sec: float) 
 ## Lets the swing wait at the end of its wind-up, so that it lands when she has come into reach.
 func delay_melee_strike(wait_sec: float) -> void:
 	_melee_wait_sec = clampf(wait_sec, 0.0, 0.40)
+
+
+## Lets a mounted swing land after `sec`, when the mount has carried her to the target. A target that is too far away
+## changes nothing.
+func meet_mounted_target_in(sec: float) -> void:
+	if get_active_melee_clip().is_empty() or not is_mounted_mode or _mounted_hit_emitted:
+		return
+	var contact_sec: float = get_clip_length(_mounted_clip) * get_melee_contact_fraction(_mounted_clip)
+	var left_sec: float = maxf(0.0, contact_sec - _mounted_time_sec) / (1.24 if last_melee_charge_tier >= 1 else 1.0)
+	if sec - left_sec > MOUNTED_LONGEST_WAIT_SEC:
+		return
+	_mounted_wait_sec = maxf(0.0, sec - left_sec)
+	_mounted_rate = clampf(left_sec / maxf(sec, 0.001), 1.0, MOUNTED_FASTEST_RATE)
 
 
 func can_start_melee_attack() -> bool:
@@ -651,6 +673,8 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 	if is_mounted_mode:
 		_mounted_clip = clip_n
 		_mounted_time_sec = 0.0
+		_mounted_wait_sec = 0.0
+		_mounted_rate = 1.0
 		_mounted_looping = false
 		_mounted_two_handed = false
 		_mounted_hit_emitted = false
@@ -669,6 +693,17 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 func update_melee_charge(charge_ratio: float, charge_tier: int) -> void:
 	_melee_charge_ratio = clampf(charge_ratio, 0.0, 1.0)
 	_melee_charge_tier = clampi(charge_tier, 0, 2)
+	if _melee_charge_active and _melee_charge_tier >= 2:
+		_wind_up_whirl()
+
+
+## The full charge of the sword is a whirl. As soon as she has it, she lowers the raised sword and winds up for the turn.
+func _wind_up_whirl() -> void:
+	if is_mounted_mode or _state_clip != &"anim_sword_slash_3":
+		return
+	_trigger_inertialize(0.110)
+	_state_clip = LanceAttackPose.WHIRL_CLIP
+	_state_time_sec = 0.0
 
 
 func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
@@ -682,6 +717,8 @@ func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
 		var wound: float = _state_time_sec / get_clip_length(_state_clip)
 		_state_clip = LanceAttackPose.WHEEL_CLIP
 		_state_time_sec = wound * get_clip_length(_state_clip)
+	elif charge_tier >= 2:
+		_wind_up_whirl()
 	if is_mounted_mode and is_winged_mount and String(_mounted_clip).contains("sword"):
 		var s_f: float = -1.0 if String(_mounted_clip).ends_with("_L") else 1.0
 		strike_wing_bank_requested.emit(s_f, 0.42)
@@ -836,6 +873,8 @@ func _start_mounted_action(clip_n: StringName, looping: bool, two_handed: bool, 
 		return false
 	_mounted_clip = clip_n
 	_mounted_time_sec = 0.0
+	_mounted_wait_sec = 0.0
+	_mounted_rate = 1.0
 	_mounted_looping = looping
 	_mounted_two_handed = two_handed
 	_mounted_hit_emitted = false
@@ -958,18 +997,22 @@ func _process_modification_with_delta(delta: float) -> void:
 			if _melee_charge_active:
 				# Hold heroic coiled anticipation apex while charging mounted Sword/Lance!
 				_melee_charge_time_acc += dt
-				var hold_t_m: float = m_len * 0.22
+				var hold_t_m: float = m_len * MOUNTED_WOUND_FRACTION
 				_mounted_time_sec = minf(hold_t_m, _mounted_time_sec + dt * 1.15)
 				_mounted_blend_w = move_toward(_mounted_blend_w, 1.0, dt * 11.0)
 			elif not attack_hitstop_active:
-				var m_speed: float = 1.24 if last_melee_charge_tier >= 1 else 1.0
-				_mounted_time_sec += dt * m_speed
+				var m_speed: float = (1.24 if last_melee_charge_tier >= 1 else 1.0) * _mounted_rate
+				if _mounted_wait_sec > 0.0 and _mounted_time_sec >= m_len * MOUNTED_WOUND_FRACTION - 0.001:
+					_mounted_wait_sec = maxf(0.0, _mounted_wait_sec - dt)
+				else:
+					_mounted_time_sec += dt * m_speed
 				if _mounted_looping:
 					_mounted_blend_w = move_toward(_mounted_blend_w, 1.0, dt * 8.5)
 				else:
 					var rem: float = m_len - _mounted_time_sec
 					if not _mounted_hit_emitted and _mounted_time_sec >= m_len * get_melee_contact_fraction(_mounted_clip):
 						_mounted_hit_emitted = true
+						_mounted_rate = 1.0
 						melee_hit_frame_reached.emit(_mounted_clip, _melee_is_heavy)
 					if rem <= 0.14:
 						_mounted_blend_w = clampf(rem / 0.14, 0.0, 1.0)
@@ -1103,7 +1146,7 @@ func _process_modification_with_delta(delta: float) -> void:
 					_melee_hit_emitted = true
 					melee_hit_frame_reached.emit(_state_clip, _melee_is_heavy)
 				var rem_m: float = s_len - _state_time_sec
-				if _state_time_sec < 0.07:
+				if _state_time_sec < 0.07 and last_melee_charge_tier == 0:
 					_state_blend_w = clampf(_state_time_sec / 0.07, 0.25, 1.0)
 				elif rem_m < 0.14:
 					_state_blend_w = clampf(rem_m / 0.14, 0.0, 1.0)
@@ -1169,7 +1212,7 @@ func _process_modification_with_delta(delta: float) -> void:
 
 ## Hands the running lance attack over to its pose layer. `rot` and `hips` are the pose without the attack.
 func _step_lance_pose(skel: Skeleton3D, dt: float, rot: Dictionary, hips: Vector3) -> void:
-	var weapon: Node3D = _get_lance_node()
+	var weapon: Node3D = _get_posed_weapon()
 	if weapon == null:
 		_lance_pose.reset()
 		return
@@ -1181,11 +1224,11 @@ func _step_lance_pose(skel: Skeleton3D, dt: float, rot: Dictionary, hips: Vector
 		_lance_pose.capture_carry(skel, rot, hips, weapon.transform, princess_owner._get_socket_transform("weapon_grip_r").origin)
 
 
-## The lance moves her body after the inertializer has smoothed the pose. `last_rot` is the final pose of the last frame.
+## The weapon moves her body after the inertializer has smoothed the pose. `last_rot` is the final pose of the last frame.
 ## The inertializer then takes the result over as its own. Otherwise the turn of her body would vanish in a single frame
 ## when another movement starts in the middle of an attack.
 func _apply_lance_pose(skel: Skeleton3D, last_rot: Dictionary, dt: float) -> void:
-	var weapon: Node3D = _get_lance_node()
+	var weapon: Node3D = _get_posed_weapon()
 	if weapon == null:
 		_lance_pose.reset()
 		return
@@ -1204,8 +1247,10 @@ func _apply_lance_pose(skel: Skeleton3D, last_rot: Dictionary, dt: float) -> voi
 		_prev_out_angvel[bi] = (_quat_to_rotvec((final * last.inverse()).normalized()) / maxf(0.004, dt)).limit_length(18.0)
 
 
-func _get_lance_node() -> Node3D:
-	if princess_owner == null or not is_instance_valid(princess_owner) or princess_owner.get_equipped_training_weapon_id() != &"wooden_lance":
+func _get_posed_weapon() -> Node3D:
+	if princess_owner == null or not is_instance_valid(princess_owner):
+		return null
+	if not princess_owner.get_equipped_training_weapon_id() in [&"wooden_lance", &"wooden_sword"]:
 		return null
 	return princess_owner.get_equipped_training_weapon_node()
 

@@ -9,14 +9,25 @@ const TRAIL_SHADER: Shader = preload("res://shaders/anime_weapon_trail.gdshader"
 ## The curve between two samples gets one ring for every four degrees that the blade turned.
 const TURN_PER_RING_RAD: float = 0.07
 const MAX_RINGS_PER_SAMPLE: int = 12
+## Part of its life in which the light spreads from the end of the blade to its full length.
+const SPREAD_AGE: float = 0.30
 const MAX_SAMPLES: int = 96
+
+## An arc that the camera sees from its edge opens to one side until it looks this wide.
+var narrowest_m: float = 0.0
+## Part of its life in which an arc fades in, for one that has no blade at its head.
+var nose: float = 0.0
+## Way of the tip over which an arc begins, for a swing that is fast from the start.
+var tail_m: float = 0.0
 
 var _mat: ShaderMaterial = null
 var _array_mesh: ArrayMesh = null
+var _open_side: float = 0.0
 var _clock_sec: float = 0.0
 var _life_sec: float = 0.18
 var _inner_m: float = 0.10
 var _outer_m: float = 0.80
+var _blade_end: float = 1.0
 var _sample_time: PackedFloat32Array = PackedFloat32Array()
 var _sample_hub: PackedVector3Array = PackedVector3Array()
 var _sample_dir: PackedVector3Array = PackedVector3Array()
@@ -36,7 +47,7 @@ func _init() -> void:
 
 
 ## Starts a new arc. `inner_m` and `outer_m` are distances from the grip along the blade. `blade_end` tells which
-## part of that length is the real blade, the rest is light only.
+## part of that length is the real blade. The light starts there and spreads outwards behind the blade.
 func begin_stroke(inner_m: float, outer_m: float, life_sec: float, body: Color, body_energy: float, core_energy: float, inner_reach: float, rim_start: float = 0.84, blade_end: float = 1.0) -> void:
 	_sample_time.clear()
 	_sample_hub.clear()
@@ -45,15 +56,16 @@ func begin_stroke(inner_m: float, outer_m: float, life_sec: float, body: Color, 
 	_sample_strength.clear()
 	_array_mesh.clear_surfaces()
 	_clock_sec = 0.0
+	_open_side = 0.0
 	_inner_m = inner_m
 	_outer_m = outer_m
+	_blade_end = blade_end
 	_life_sec = maxf(0.02, life_sec)
 	_mat.set_shader_parameter("body_color", body)
 	_mat.set_shader_parameter("body_energy", body_energy)
 	_mat.set_shader_parameter("core_energy", core_energy)
 	_mat.set_shader_parameter("inner_reach", inner_reach)
 	_mat.set_shader_parameter("rim_start", rim_start)
-	_mat.set_shader_parameter("blade_end", blade_end)
 	_mat.set_shader_parameter("seed", randf() * 40.0)
 
 
@@ -108,7 +120,7 @@ func clear_stroke() -> void:
 	visible = false
 
 
-func rebuild(wielder_xf: Transform3D) -> void:
+func rebuild(wielder_xf: Transform3D, cam: Camera3D = null) -> void:
 	var n: int = _sample_time.size()
 	if n < 2 or not is_alive():
 		if visible:
@@ -155,12 +167,18 @@ func rebuild(wielder_xf: Transform3D) -> void:
 			lerpf(_sample_travel[i1], _sample_travel[i2], u),
 			lerpf(_sample_strength[i1], _sample_strength[i2], u)
 		)
+		if nose > 0.0:
+			info.y *= smoothstep(0.0, nose, age)
+		if tail_m > 0.0:
+			info.y *= smoothstep(0.0, tail_m, info.x)
 		verts[r * 2] = hub + dir * _inner_m
-		verts[r * 2 + 1] = hub + dir * _outer_m
+		verts[r * 2 + 1] = hub + dir * lerpf(_inner_m, _outer_m, lerpf(_blade_end, 1.0, smoothstep(0.0, SPREAD_AGE, age)))
 		uvs[r * 2] = Vector2(age, 0.0)
 		uvs[r * 2 + 1] = Vector2(age, 1.0)
 		uv2s[r * 2] = info
 		uv2s[r * 2 + 1] = info
+	if narrowest_m > 0.0 and cam != null:
+		_open_towards(wielder_xf.affine_inverse() * cam.global_position, verts, uvs)
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -171,3 +189,20 @@ func rebuild(wielder_xf: Transform3D) -> void:
 	_array_mesh.surface_set_material(0, _mat)
 	global_transform = wielder_xf
 	visible = true
+
+
+## Moves the inner edge sideways where the arc is too narrow for the camera. The whole stroke opens in one direction,
+## across the line from its first to its last point.
+func _open_towards(eye: Vector3, verts: PackedVector3Array, uvs: PackedVector2Array) -> void:
+	var rings: int = verts.size() / 2
+	var along: Vector3 = verts[rings * 2 - 1] - verts[1]
+	var across: Vector3 = along.cross((verts[rings * 2 - 1] + verts[1]) * 0.5 - eye).normalized()
+	var sum: float = 0.0
+	for r: int in range(rings):
+		sum += (verts[r * 2] - verts[r * 2 + 1]).dot(across)
+	if _open_side == 0.0 or _sample_time.size() <= 3:
+		_open_side = 1.0 if sum >= 0.0 else -1.0
+	across *= _open_side
+	for r: int in range(rings):
+		var missing: float = narrowest_m - (verts[r * 2] - verts[r * 2 + 1]).dot(across)
+		verts[r * 2] += across * maxf(0.0, missing) * smoothstep(0.0, 0.25, uvs[r * 2].x)
