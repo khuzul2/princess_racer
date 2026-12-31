@@ -1576,7 +1576,6 @@ func _load_socket_transforms() -> void:
 		"neck_pendant": {"pos": [0.0, 0.073, 0.017], "rot_deg": [0.0, 0.0, 0.0]},
 		"weapon_grip_r": {"pos": [0.0, 0.065, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
 		"weapon_grip_l": {"pos": [0.0, 0.065, 0.0], "rot_deg": [0.0, 0.0, 0.0]},
-		"quiver_hip_r": {"pos": [-0.175, 0.02, 0.14], "rot_deg": [-30.0, 14.0, 0.0]},
 		"back_holster": {"pos": [0.0, 0.045, 0.14], "rot_deg": [-8.0, 0.0, 26.0]},
 	}
 	if FileAccess.file_exists(SOCKET_TRANSFORMS_JSON):

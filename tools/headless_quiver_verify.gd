@@ -1,27 +1,44 @@
 extends SceneTree
 
-# The quiver has to lie on her right hip. It must not float behind her, and it must not sink into her or her clothes.
-# Measured on the finished pose with different clothes and bodies, on foot and in the saddle, while she draws the bow.
-# The clothes are measured without wind and cloth simulation. A ball gown billows up in the saddle, so it is only
-# measured on foot.
+# The quiver has to lie on her right hip with its strap to her belt. It must not float behind her, and it must not sink
+# into her or her clothes. Measured on the finished pose with different clothes and bodies, on foot and in the saddle,
+# while she draws the bow. The clothes are measured without wind and cloth simulation. Wide skirts billow up in the
+# saddle, so they are only measured on foot.
+# The last part is about the time in which she doesn't aim: the place has to follow her clothes and the mount by itself.
 
-## At the strap, between the tube and her clothes.
+## Between the strap and her clothes. The strap itself is 1 cm thick.
 const MAX_GAP_M: float = 0.07
-const MAX_SINK_M: float = 0.04
+const MAX_SINK_M: float = 0.05
+## Counted from straight behind her over her right side, and the height above the middle of her hips.
+const RIGHT_HIP_DEG: Vector2 = Vector2(40.0, 80.0)
+const HEIGHT_M: Vector2 = Vector2(-0.20, 0.0)
 const HABIT: Dictionary = {
 	"INNER_TOP": &"inner_01a_royal_jabot_poet", "MID_TOP": &"mid_01a_royal_brocade_corset", "OUTER_COAT": &"outer_03b_cropped_matador_bolero",
 	"BOTTOM": &"bottom_02b_boxpleat_laced_skort", "LEGWEAR": &"leg_01b_twinbow_thigh_highs", "SHOES": &"shoe_01a_courser_buckled_boots",
 }
+const TROUSERS: Dictionary = {"BOTTOM": &"bottom_08a_swashbuckler_sash_trousers"}
+const BALL_GOWN: Dictionary = {"BOTTOM": &"bottom_01a_highlow_ballgown_skirt"}
+const NARROW_HIPS: Dictionary = {"Body_Hip_Width": -0.40, "Body_Glute_Volume": -0.30, "Body_Thigh_Fullness": -0.35}
+const WIDE_HIPS: Dictionary = {"Body_Hip_Width": 1.0, "Body_Glute_Volume": 1.0, "Body_Thigh_Fullness": 1.0}
 # Name, other clothes than the riding habit, body
 const CASES: Array[Array] = [
 	["riding habit", {}, {}],
 	["no jacket", {"OUTER_COAT": &"none"}, {}],
 	["long coat", {"OUTER_COAT": &"outer_01a_open_cavalier_longcoat"}, {}],
-	["trousers", {"BOTTOM": &"bottom_08a_swashbuckler_sash_trousers"}, {}],
-	["ball gown", {"BOTTOM": &"bottom_01a_highlow_ballgown_skirt"}, {}],
+	["trousers", TROUSERS, {}],
+	["bloomers", {"BOTTOM": &"bottom_05b_lace_pumpkin_bloomers"}, {}],
 	["curvy", {}, {"height_meters": 1.62, "stocky_slender": 0.15, "fat_mass": 0.92}],
 	["strong and tall", {}, {"height_meters": 1.78, "muscle_mass": 0.92}],
 	["small and slender", {}, {"height_meters": 1.48, "stocky_slender": -0.8}],
+	["narrow hips", {}, NARROW_HIPS],
+	["narrow hips in trousers", TROUSERS, NARROW_HIPS],
+	["wide hips", {}, WIDE_HIPS],
+]
+const WIDE_SKIRTS: Array[Array] = [
+	["ball gown", BALL_GOWN, {}],
+	["armored skirt", {"BOTTOM": &"bottom_06a_armored_tasset_skirt"}, {}],
+	["handkerchief skirt", {"BOTTOM": &"bottom_07b_arcane_ombre_handkerchief"}, {}],
+	["split skirt", {"BOTTOM": &"bottom_03a_centersplit_riding_skirt"}, {}],
 ]
 const ANGLES: int = 72
 const HEIGHTS: int = 45
@@ -42,31 +59,71 @@ func _run() -> void:
 		pc.ensure_initialized()
 		pc.apply_profile(_profile({}, {}))
 		if not mount_id.is_empty():
-			var mount: MountCharacter = (load("res://scenes/entities/mount_character.tscn") as PackedScene).instantiate() as MountCharacter
-			get_root().add_child(mount)
-			mount.load_mount(load("res://data/mounts/%s.tres" % mount_id) as MountData)
-			mount.attach_live_rider(pc)
+			_add_mount(mount_id).attach_live_rider(pc)
 		pc.equip_training_weapon(&"wooden_bow")
 		var anim: PrincessAnimationController = pc.ensure_animation_controller()
 		anim.is_mounted_mode = not mount_id.is_empty()
 		anim.deterministic_clip_override = &"anim_mount_bow_parthian_aim_release" if anim.is_mounted_mode else &"anim_bow_aim_hold"
 		anim.deterministic_clip_time_sec = anim.get_clip_length(anim.deterministic_clip_override) * 0.45
-		for row: Array in CASES:
-			if anim.is_mounted_mode and row[0] == "ball gown":
-				continue
+		for row: Array in CASES if anim.is_mounted_mode else CASES + WIDE_SKIRTS:
 			var label: String = "%s, %s" % [row[0], "on foot" if mount_id.is_empty() else "in the saddle"]
 			pc.apply_profile(_profile(row[1] as Dictionary, row[2] as Dictionary))
 			for _i: int in range(12):
 				await process_frame
-			var gap: float = await _gap_at_the_strap(pc)
-			var is_good: bool = gap <= MAX_GAP_M and gap >= -MAX_SINK_M
-			print("[headless_quiver_verify] %s: %s, %.1f cm %s" % [
-				"PASS" if is_good else "FAIL", label, absf(gap) * 100.0, "off her clothes" if gap >= 0.0 else "inside her clothes"
+			var found: Array = await _look_at_quiver(pc)
+			var gap: float = found[0]
+			var fault: String = found[1]
+			if fault.is_empty() and (gap > MAX_GAP_M or gap < -MAX_SINK_M):
+				fault = "it floats" if gap > 0.0 else "it sinks in"
+			print("[headless_quiver_verify] %s: %s, %.1f cm %s%s" % [
+				"PASS" if fault.is_empty() else "FAIL", label, absf(gap) * 100.0, "off her clothes" if gap >= 0.0 else "inside her clothes",
+				"" if fault.is_empty() else ": " + fault,
 			])
-			if not is_good:
-				errors.append(label)
+			if not fault.is_empty():
+				errors.append("%s: %s" % [label, fault])
+	await _check_without_aiming(errors)
 	print("[headless_quiver_verify] %s" % ("PASS: the quiver lies on her hip in all cases" if errors.is_empty() else "FAIL: " + "; ".join(errors)))
 	quit(0 if errors.is_empty() else 1)
+
+
+## While she aims, the pose sets the place in every frame. Otherwise every change has to set it.
+func _check_without_aiming(errors: PackedStringArray) -> void:
+	var pc: PrincessCharacter = PrincessCharacter.new()
+	get_root().add_child(pc)
+	pc.ensure_initialized()
+	pc.apply_profile(_profile(BALL_GOWN, {}))
+	pc.equip_training_weapon(&"wooden_bow")
+	var quiver: Node3D = pc.get("_equipped_quiver_node") as Node3D
+	var mount: MountCharacter = _add_mount("mount_horse")
+	var ground: Node3D = Node3D.new()
+	get_root().add_child(ground)
+	var before: Transform3D = Transform3D.IDENTITY
+	for step: String in ["with the bow just taken", "after a change of clothes", "after a change of her body", "after mounting", "after getting off"]:
+		match step:
+			"after a change of clothes":
+				pc.apply_profile(_profile(TROUSERS, {}))
+			"after a change of her body":
+				pc.apply_profile(_profile(TROUSERS, WIDE_HIPS))
+			"after mounting":
+				mount.attach_live_rider(pc)
+			"after getting off":
+				mount.detach_live_rider(ground)
+		for _i: int in range(4):
+			await process_frame
+		var now: Transform3D = quiver.transform
+		pc.set_quiver_mounted_posture(step == "after mounting")
+		var is_good: bool = now.is_equal_approx(quiver.transform) and not now.is_equal_approx(before)
+		print("[headless_quiver_verify] %s: in its place %s" % ["PASS" if is_good else "FAIL", step])
+		if not is_good:
+			errors.append("not in its place " + step)
+		before = now
+
+
+func _add_mount(mount_id: String) -> MountCharacter:
+	var mount: MountCharacter = (load("res://scenes/entities/mount_character.tscn") as PackedScene).instantiate() as MountCharacter
+	get_root().add_child(mount)
+	mount.load_mount(load("res://data/mounts/%s.tres" % mount_id) as MountData)
+	return mount
 
 
 func _profile(clothes: Dictionary, body: Dictionary) -> PrincessProfile:
@@ -74,25 +131,43 @@ func _profile(clothes: Dictionary, body: Dictionary) -> PrincessProfile:
 	for slot: String in HABIT:
 		prof.set_equipped_item(slot, clothes.get(slot, HABIT[slot]) as StringName)
 	for key: String in body:
-		prof.set(key, body[key])
+		if key.begins_with("Body_"):
+			prof.set_morph(key, float(body[key]))
+		else:
+			prof.set(key, body[key])
 	return prof
 
 
-## The finished pose can only be read while the skeleton reports it.
-func _gap_at_the_strap(pc: PrincessCharacter) -> float:
+## The gap at the strap and what is wrong with the place. The finished pose can only be read while the skeleton reports it.
+func _look_at_quiver(pc: PrincessCharacter) -> Array:
 	var skel: Skeleton3D = pc.appearance.get_skeleton()
-	var found: Array[float] = []
+	var found: Array = []
 	var on_pose: Callable = func() -> void:
 		if found.is_empty():
-			found.append(_measure(pc, skel))
+			found.append(_measure_gap(pc, skel))
+			found.append(_get_place_fault(pc, skel))
 	skel.skeleton_updated.connect(on_pose)
 	while found.is_empty():
 		await process_frame
 	skel.skeleton_updated.disconnect(on_pose)
-	return found[0]
+	return found
 
 
-func _measure(pc: PrincessCharacter, skel: Skeleton3D) -> float:
+func _get_place_fault(pc: PrincessCharacter, skel: Skeleton3D) -> String:
+	var hips: Transform3D = skel.global_transform * skel.get_bone_global_pose(skel.find_bone("Hips"))
+	var lying: Transform3D = hips.affine_inverse() * (pc.get("_equipped_quiver_node") as Node3D).global_transform
+	var around_deg: float = rad_to_deg(atan2(lying.origin.x, lying.origin.z))
+	if around_deg < RIGHT_HIP_DEG.x or around_deg > RIGHT_HIP_DEG.y or lying.origin.y < HEIGHT_M.x or lying.origin.y > HEIGHT_M.y:
+		return "it isn't on her right hip"
+	if lying.basis.y.normalized().y < 0.75:
+		return "it doesn't hang upright"
+	# The strap is on the -X side of the model.
+	if lying.basis.x.normalized().dot(Vector3(lying.origin.x, 0.0, lying.origin.z).normalized()) < 0.75:
+		return "the strap doesn't face her belt"
+	return ""
+
+
+func _measure_gap(pc: PrincessCharacter, skel: Skeleton3D) -> float:
 	var quiver: Node3D = pc.get("_equipped_quiver_node") as Node3D
 	var hips_inv: Transform3D = (skel.global_transform * skel.get_bone_global_pose(skel.find_bone("Hips"))).affine_inverse()
 	var outline: PackedFloat32Array = PackedFloat32Array()

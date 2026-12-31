@@ -3185,7 +3185,7 @@ def build_acc_leather_practice_quiver(b: SocketMeshBuilder):
         (-0.026, -0.010, 0.415, (math.radians(3.5), math.radians(-4.0), 0.2)),
         (-0.006, 0.014, 0.435, (math.radians(-2.5), math.radians(-1.5), 1.1)),
         (0.016, -0.008, 0.425, (math.radians(2.0), math.radians(3.0), 2.2)),
-        (0.032, 0.010, 0.402, (math.radians(-3.0), math.radians(4.5), 3.0)),
+        (0.032, 0.010, 0.402, (math.radians(3.0), math.radians(-4.5), 3.0)),
     ]
     for ax, ay, top_z, rot_e in arrow_slots:
         vs = len(b.bm.verts)
