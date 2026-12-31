@@ -71,6 +71,7 @@ var camera_rig: RacerChaseCamera3D = null
 var hud: TrainingGroundHud = null
 var spline_track: TrackSplineRibbon3D = null
 var combat_controller: PrincessCombatController = null
+var charged_moves: ChargedMoves3D = null
 var courtyard_sky_lift: ThermalUpdraftColumn3D = null
 var world_boundary_guard: WorldBoundaryWindGuard3D = null
 var _alpine_horizon_ring_mi: MeshInstance3D = null
@@ -162,6 +163,8 @@ func _begin_8azimuth_gpu_warmup() -> void:
 	if combat_controller != null:
 		combat_controller.input_blocked = true
 		combat_controller.warm_up_melee_feedback()
+	if charged_moves != null:
+		charged_moves.warm_up()
 
 
 func _is_ui_menu_blocking_input() -> bool:
@@ -3844,6 +3847,10 @@ func _spawn_player_and_camera() -> void:
 			combat_controller.switch_locked_target(dir_s)
 	)
 	combat_controller.equip_weapon(&"wooden_sword")
+	charged_moves = ChargedMoves3D.new()
+	charged_moves.name = "ChargedMoves"
+	add_child(charged_moves)
+	charged_moves.setup(combat_controller, camera_rig, dummy_targets, Callable(RoyalProvingGrounds, "sample_terrain_height"))
 
 
 func _build_hud_layer() -> void:
@@ -4220,6 +4227,8 @@ func _on_return_to_menu() -> void:
 		camera_rig.mouse_look_blocked = true
 	if combat_controller != null:
 		combat_controller.input_blocked = true
+	if charged_moves != null:
+		charged_moves.stop()
 	# Gate R12: Deactivate Jolt physics space before scene free so 350+ static trimesh colliders release instantly without BVH rebalance stalls!
 	if is_inside_tree() and get_world_3d() != null and get_world_3d().space.is_valid():
 		PhysicsServer3D.space_set_active(get_world_3d().space, false)
