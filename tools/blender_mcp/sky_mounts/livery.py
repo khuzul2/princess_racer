@@ -19,6 +19,7 @@ from .uvpaint import smoothstep, hash01
 STUMP = {'stump_up': 1.2, 'stump_low': 1.2}       # size of the new skin on the texture, compared with the trunk
 LINE, SOFT = np.array([.66, .63, .68]), np.array([.87, .86, .92])       # drawn line and soft shade on white
 HOLLOW = np.array([.75, .72, .80])                # brushed shade of the coat
+DOWN = np.array([.74, .72, .81])                  # drawn line of the small feathers on the shoulder
 
 
 # ---------------------------------------------------------------- coat
@@ -30,6 +31,16 @@ def caught(pictures):
         yield
     finally:
         gc.write_png = kept
+
+
+@contextlib.contextmanager
+def calmer(share=.45):
+    """The drawn lines of the muscles, which look like cracks on a white coat, at this share of their strength; those of the head stay."""
+    kept, gc.INK = gc.INK, {view: tuple((q[0], q[1] * (1 if min(p[0] for p in q[2:]) < 382 and view == 'side' else share), *q[2:]) for q in lines) for view, lines in gc.INK.items()}
+    try:
+        yield
+    finally:
+        gc.INK = kept
 
 
 def regions(paper, new):
@@ -53,7 +64,7 @@ def layout(paper, part):
 def coat(h, res=2048, body=None):
     """Zones, light and colour map of the horse `h`. body(canvas, h): what this mount adds to the colour map."""
     pictures = []
-    with caught(pictures):
+    with caught(pictures), calmer():
         gc.paint('mount_unicorn', h.t, h.paper, h.uv, h.regions, 'mask', 'ilm')
     F = np.array(h.t.faces)
     V, S = np.array(h.t.co), h.shape
@@ -94,7 +105,7 @@ def hollows(c, V, F, N, reach=.45, rays=72):
     c.draw(.85 * np.clip(k, 0, 1), HOLLOW)
 
 
-def plumage(c, wing, size=(.084, .044), seed=11):
+def plumage(c, wing, size=(.098, .044), seed=11):
     """Small feathers over the shoulder and the root of the wing. Each is drawn onto the skin around its own place, the
     front ones over those behind, and toward the coat they get fainter."""
     q = c.P - wing.o
@@ -107,7 +118,7 @@ def plumage(c, wing, size=(.084, .044), seed=11):
     at = []
     for i in order:
         if far[i] < 1.02:
-            gap = .023 + .007 * far[i]
+            gap = .025 + .007 * far[i]
             if all(np.dot(P[i] - P[j], P[i] - P[j]) > gap * gap for j in at):
                 at.append(i)
     at.sort(key=lambda i: front[i])
@@ -126,14 +137,14 @@ def plumage(c, wing, size=(.084, .044), seed=11):
         hw = np.interp(t, o[:, 0], o[:, 1]) * w * .5
         rim = (hw - np.abs(a)) / np.sqrt(1 + np.interp(t, .5 * (o[1:, 0] + o[:-1, 0]), np.diff(o[:, 1]) * w * .5 / (np.diff(o[:, 0]) * l)) ** 2)
         inside = (t > 0) & (t < 1) & (rim > 0)
-        k = float(smoothstep(1.08, .74, far[i]))
-        drawn = r[4] > .45                                         # the others are only a soft change of tone, as in down
-        k *= .95 if drawn else .60
+        k = float(smoothstep(1.08, .45, far[i]))
+        drawn = r[4] > .20 + .85 * far[i] ** 2                     # the others are only a soft change of tone, as in down
+        k *= .95 if drawn else .50
         out = np.where(t > 1, np.hypot(a, (t - 1) * l), -rim)
-        T[on] *= 1 - (k * (.55 if drawn else .25) * smoothstep(.013, 0, out) * smoothstep(.3, .65, t) * ~inside)[:, None] * (1 - SOFT)
+        T[on] *= 1 - (k * (.42 if drawn else .18) * smoothstep(.013, 0, out) * smoothstep(.3, .65, t) * ~inside)[:, None] * (1 - SOFT)
         tone = 1 - (1 - SOFT) * (.75 * smoothstep(.85, .25, t) + .12 * r[5])[:, None]
         line = np.maximum(smoothstep(.0030, .0010, rim) * smoothstep(.38, .75, t), .30 * smoothstep(.0014, .0005, np.abs(a)) * smoothstep(.45, .6, t) * smoothstep(.95, .8, t))
-        tone = tone * (1 - drawn * line[:, None] * (1 - LINE))
+        tone = tone * (1 - drawn * line[:, None] * (1 - DOWN))
         w_ = (k * inside * smoothstep(.02, .30, t))[:, None]
         T[on] = T[on] * (1 - w_) + tone * w_
     c.tone[near] = T
@@ -221,6 +232,55 @@ def accents(cells, horn=False, res=1024):
         T[on] = pictures[0][on] / 255
         A[on, :3] = (0, 1, 0)
     return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (A, np.dstack([T, np.ones((res, res))]))]
+
+
+def fade(strands, cells, at, red):
+    """Another run of the colour along the strands of `cells`: `red` at the places `at` from root to tip. Light, shade and lines of the picture
+    of `ground_hair.paint_strands` stay."""
+    H, W = strands.shape[0] // 2, strands.shape[1] // 8
+    v = (np.arange(H) + .5) / H
+    for cell in cells:
+        part = strands[cell // 8 * H:cell // 8 * H + H, cell % 8 * W:cell % 8 * W + W]
+        r, g, b = np.moveaxis(part[..., :3] / 255.0, -1, 0)
+        light, dark = np.clip((g - r) / np.maximum(1 - r, .02), 0, 1), np.clip(1 - b / np.maximum(r, .02), 0, 1)
+        lean = r - np.median(r, 1)[:, None]                       # the colour runs a little further down on one side
+        new = np.clip(np.interp(v, at, red)[:, None] + lean, .12, .90)
+        part[..., :3] = np.round(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1) * 255).astype(np.uint8)
+
+
+PLUMES = (((1.6, -.2), (13.2, 4.8), 4.2, -.05), ((1.0, .6), (15.6, 10.6), 4.7, -.03), ((.5, 1.2), (15.0, 16.2), 4.9, .02), ((-.1, 1.8), (11.5, 21.0), 5.2, .08))      # feathers of a tuft from the lowest to the front one, as FEATHERS
+
+
+def tuft(strands, cell, seed=5):
+    """Draws the small feathers of the fetlock tufts into a cell of the picture of the strands (see `ground_hair.paint_strands`): pearly white,
+    with the colour of the tips at their ends."""
+    H, W = strands.shape[0] // 2, strands.shape[1] // 8
+    y, x = np.indices((H, W)) + .5
+    p, q = ((x / W - .02) / .96 - .5) * 19.0 - 1.8, y / H * 27.0 - 1.5                  # back from `equine.tuft_uv`
+    b, h = .5 * q - .866 * p, .866 * q + .5 * p
+    far = np.hypot(b, h)
+    red, light, dark = .42 + .06 * smoothstep(4, 16, far), .84 * np.ones((H, W)), .22 * smoothstep(9, 2, far)
+    for i, (root, tip, wide, bend) in enumerate(PLUMES):
+        root, tip = np.array(root), np.array(tip)
+        l = np.linalg.norm(tip - root)
+        e = (tip - root) / l
+        t, a = ((b - root[0]) * e[0] + (h - root[1]) * e[1]) / l, (b - root[0]) * e[1] - (h - root[1]) * e[0]
+        a = a + bend * l * 4 * t * (1 - t) * .5
+        rim = np.where((t > 0) & (t < 1.03), np.interp(t, (0, .3, .60, .82, .95, 1.03), (.50, .90, 1, .80, .42, .05)) * wide * .5 - np.abs(a), -9)
+        on = smoothstep(0, .10, rim)
+        shadow = smoothstep(-.9, 0, rim) * (rim <= 0) * smoothstep(.15, .45, t)
+        dark = np.maximum(dark, .30 * shadow)
+        ink = np.maximum(smoothstep(.34, .12, rim) * smoothstep(.12, .35, t), .55 * smoothstep(.16, .05, np.abs(a - .15)) * smoothstep(.2, .4, t) * smoothstep(1, .85, t))
+        for k in range(4):                                       # barbs that part at the edge
+            r = [hash01(k + 7 * i, seed, n) for n in range(3)]
+            at = (.42 + .13 * k + .06 * r[0]) - np.abs(a) / l * .9
+            ink = np.maximum(ink, .42 * smoothstep(.012, .004, np.abs(t - at)) * smoothstep(.45, .95, np.abs(a) / (wide * .5)) * (r[1] > .25))
+        red = red * (1 - on) + on * (.42 + .20 * smoothstep(.50, .95, t + .05 * np.sign(a)))
+        light = light * (1 - on) + on * (.97 - .60 * smoothstep(.58, 1.0, t))
+        dark = dark * (1 - on) + on * np.maximum(.62 * ink, .20 * smoothstep(.55, .05, t) + .10 * (a < 0))
+    r0, c0 = cell // 8 * H, cell % 8 * W
+    picture = np.stack([red, red + (1 - red) * light, red * (1 - np.clip(dark, 0, .9))], -1)
+    strands[r0:r0 + H, c0:c0 + W, :3] = np.round(np.clip(picture, 0, 1) * 255).astype(np.uint8)
 
 
 class _Plane(gp.Field):
@@ -348,13 +408,60 @@ def gold_horn(f, style):
     f.dye(1.0, 'metal')
 
 
-PALE, DEEP = '#d8fbf6', '#5fb6cc'                 # the stones of the alicorn, before the game darkens them
+def crowned_seat(f, style):
+    """The seat with a gold rim, a gold pommel (`pommel dye` in the style) and a gold edge along the top of the cantle."""
+    gilded_seat(f, style)
+    rings = f.cell['rings']
+    share = np.clip(f.b[:, 0] / f.cell['b'][1], 0, 1)
+    lines = [np.interp(share, s, q[:, 0]) for _, s, q in rings]
+    at = np.interp(f.a[0], [r[0] for r in rings], np.arange(len(rings)))
+    i = np.minimum(at.astype(int), len(rings) - 2)
+    sx = np.stack([lines[j] + (lines[j + 1] - lines[j]) * (x - j) for j, x in zip(i, at)], 1)
+    roll, top = rings[2][0], rings[3][0]
+    wide = .0130 * gp.smooth(566.0, 576.0, sx)
+    d = np.abs(f.a - (.35 * roll + .65 * top)) - wide
+    w = f.cover(-d) * (wide > .002)
+    f.stroke(np.where(wide > .002, np.maximum(d, 0), 9.0), .0011, .42, .0018)
+    f.dye(w, 'metal')
+    f.tone = f.tone * (1 - w) + w * (.84 + .16 * gp.bump(d / .013 + .75, .5))
+
+
+def scroll_band(f, style):
+    """Gold band between two raised rims, with a vine that runs along it and throws a curl into every bend."""
+    gp.band(f, style)
+    c = f.cell
+    half = np.interp(f.b, c['run'], c['half']) if 'run' in c else np.full(f.a.shape, c['half'])
+    border = np.minimum(.0050, .26 * half)
+    room = float(np.median(half - border)) * .82
+    n = max(2, int(round((c['b'][1] - c['b'][0]) / (room * 2.6))))
+    step = (c['b'][1] - c['b'][0]) / n
+    b = (f.b - c['b'][0]) / step
+    gap = np.abs(f.a - .72 * room * np.sin(np.pi * b)) / np.hypot(1, .72 * room * np.pi / step * np.cos(np.pi * b)) - .0014
+    for i in range(n):
+        way = 1 if i % 2 == 0 else -1                             # the bend goes to this side, its curl fills the other
+        x, y = (f.a + way * .30 * room) / (.50 * room), (b - i - .5) * step / (.50 * room)
+        r = np.hypot(x, y)
+        gap = np.minimum(gap, np.where(np.abs(b - i - .5) < .55, np.minimum(np.abs(r - 1) * .50 * room - .0011, r * .50 * room - .0026), 9.0))
+    relief(f, np.where(half - np.abs(f.a) > border + .0015, gap, 9.0), .0014)
+
+
+def pendant(f, style):
+    """Gold tag with a border and a long drop in it."""
+    def core(f, inner):
+        out = np.asarray(f.cell['outline'], float)
+        mid, tall = .5 * (out[:, 1].max() + out[:, 1].min()), np.ptp(out[:, 1])
+        d = np.hypot(f.a, np.maximum(np.abs(f.b - mid - .06 * tall) - .16 * tall, 0)) - .0030
+        relief(f, np.where(inner > .001, d, 9.0), .0012)
+    gp.plate(f, style, border=.74, core=core, sharp=(3,))
+
+
+PALE, DEEP = '#b9def7', '#4a80c6'                 # the sapphires of the alicorn, before the game darkens them
 
 
 def polished(f, inside, x, y):
     """Fills the share `inside` with a polished stone: x and y run from -1 to 1 over it, to the right and up."""
     pale, deep = gp.colour(PALE), gp.colour(DEEP)
-    t = np.clip(.42 + .55 * (.8 * y - .55 * x), 0, 1) + .35 * np.exp(-((x - .35) ** 2 + (y + .50) ** 2) / .10)      # lit from the upper left, shining through below
+    t = np.clip(.20 + .45 * (.8 * y - .55 * x), 0, 1) + .50 * np.exp(-((x - .35) ** 2 + (y + .50) ** 2) / .10)      # lit from the upper left, shining through below
     stone = deep + (pale - deep) * np.clip(t, 0, 1)[..., None]
     shine = np.exp(-(((x + .34) / .24) ** 2 + ((y - .42) / .15) ** 2) ** 2)[..., None]
     w = np.asarray(inside, float)[..., None]
@@ -404,7 +511,7 @@ def jewel_band(f, style):
 
 LOOKS = {
     'jewel band': jewel_band, 'heart gem': gem(.76, sharp=(0, 5)), 'drop gem': gem(.70),
-    'breastplate': breastplate, 'vee': brow_plate, 'gilded flaps': gilded_flaps, 'gilded seat': gilded_seat, 'gold horn': gold_horn,
+    'breastplate': breastplate, 'vee': brow_plate, 'gilded flaps': gilded_flaps, 'gilded seat': gilded_seat, 'gold horn': gold_horn, 'crowned seat': crowned_seat, 'hip band': scroll_band, 'pendant': pendant,
     'girth': lambda f, s: gp.strap(f, s, line=.0060, hem=True, keepers=((.34, .026),)), 'leathers': lambda f, s: gp.strap(f, s, line=.0042, shadow=.018, keepers=((.90, .014),)),
     'breast strap': lambda f, s: gp.strap(f, s, line=.0036, keepers=((.90, .009),), holes=(.42, .47, .52)),
 }

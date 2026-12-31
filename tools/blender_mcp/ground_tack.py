@@ -1,4 +1,4 @@
-"""Saddle, pad, girth, stirrups, breastplate and bridle of horse, unicorn and kirin, after the approved Gate A sheets.
+"""Saddle, pad, girth, stirrups, breastplate and bridle of the ground mounts, after the approved Gate A sheets.
 
 Pad, flaps, cushion and skirt are regions of one flat chart of the barrel. Every region lies at its own height above the
 coat and low walls join them, so that the saddle is one closed skin without hidden layers that could cut each other.
@@ -6,7 +6,7 @@ The seat is a loft on top of it. Straps are ribbons laid along lines on the coat
 coat right below, so that no part can slide or sink in while the mount moves.
 
 Lines are drawn in pixels of the mount's own sheet: `sx` runs from head to tail, `sy` down, `w` is the distance from the
-middle. The saddle itself has one drawing for all three, in pixels of the horse's sheet 6. Every part gets a field on the
+middle. The saddle itself has one drawing for all four, in pixels of the horse's sheet 6. Every part gets a field on the
 mount's own tack texture (`Paper`), which `ground_tack_paint.py` fills.
 """
 import math
@@ -19,6 +19,7 @@ from mathutils.geometry import delaunay_2d_cdt
 
 import clean_and_decimate as cad
 from ground_hair import curve, rows_along, smoothstep, unit
+from ground_rig import strongest
 
 
 class Paper:
@@ -139,6 +140,7 @@ class Tack:
         self.coat, self.k = coat, k
         self.co, self.w, self.faces, self.uv, self.crease = [], [], [], [], []
         self.now, self.part = "", []  # name of the part that is being made, and of every face
+        self.joints = {}  # head and tail of the right stirrup's bones
         self.paper = Paper()
 
     def tris(self):
@@ -404,10 +406,11 @@ class Tack:
             c.color = (*c.color[:3], 0.80)
         groups = {b.name: obj.vertex_groups.new(name=b.name) for b in arm.data.bones if b.name != "Root"}
         for v in used:
-            top = sorted(((n, x) for n, x in self.w[v].items() if x > 1e-3 and n in groups), key=lambda t: -t[1])[:4]
-            s = sum(x for _, x in top)
-            for n, x in top:
-                groups[n].add([new[v]], x / s, "REPLACE")
+            w = self.w[v]
+            if any(n not in groups for n in w):  # a rig without bones for the stirrups
+                w = {"Spine_02": 1.0}
+            for n, x in strongest(w, groups):
+                groups[n].add([new[v]], x, "REPLACE")
         obj.parent = arm
         obj.modifiers.new(name="Armature", type="ARMATURE").object = arm
         return obj
@@ -507,7 +510,7 @@ class Saddle:
         return out
 
     def skirt_lift(self, sx):
-        return float(np.interp(sx, *SKIRT_LIFT))
+        return float(np.interp(sx, *self.style.get("skirt lift", SKIRT_LIFT)))
 
     def lines(self):
         s = self.style
@@ -778,7 +781,18 @@ class Saddle:
 # Styles
 # --------------------------------------------------------------------------------------------------
 
-STYLES = {  # places in pixels of the mount's own sheet; a word names the view for the places after it
+STYLES = {  # places in pixels of the mount's own sheet; a word names the view for the places after it; `bands` is the material of breastplate and browband
+    "mount_pony": dict(
+        seat=HORNED,
+        stirrup=(0.290, -0.590), rosette=(367.8, 295, 4.7), bit=(329.0, 359.2, 6.6), billet=((532, 387), (544.5, 400), (556.5, 412.5)),
+        breast=("flank", (461, 397), (450, 406), (437, 415), (424, 425), "front", (38, 432), (26, 443), (14, 451), (0, 456)),
+        band=((0.0, 0.6, 1.0), (4.8, 5.4, 5.8)), bands="leather", medal=(455.5, "heart"), chest=("leather", 464), studs=((444.5, 412.5, 6.0),),
+        brow=("flank", (367.8, 295), (359, 289.5), (350, 284), (342.5, 280), "middle", (337.5, 276.5)), nose_band="leather",
+        crown=("flank", (367.8, 294), (369.5, 281), (370, 270), "top", (370.5,)),
+        cheek=("flank", (366.6, 297.5), (360.5, 311), (350, 328), (340.5, 342), (331.5, 354)),
+        throat=("flank", (368.6, 298), (371.5, 313), (373.3, 330), (371.5, 345), "low", (369.5,)),
+        nose=("middle", (305, 332.5), "flank", (315, 336), (324.5, 343), (331.5, 351.5)),
+        **{"skirt lift": ((494, 505, 525, 545, 560, 575, 586), (0.030, 0.030, 0.029, 0.030, 0.032, 0.034, 0.035))}),
     "mount_horse": dict(
         stirrup=(0.352, -0.62), rosette=(374.5, 278.5, 4.6), bit=(336.4, 342.0, 7.3), billet=((527, 386.5), (538, 401), (547.5, 412)),
         breast=("flank", (462.5, 395), (446, 404), (431, 413.5), "front", (33, 420), (25, 427), (15, 434.5), (0, 441)), hang=(496, 376), join=(462.5, 395, 6.0),
@@ -893,7 +907,9 @@ class Harness:
         self.pair(make)
 
     def stirrups(self):
-        """Leathers over the flaps, then hanging free, and the irons. Returns the place of the right tread."""
+        """Leathers over the flaps, then hanging free, and the irons. Returns the place of the right tread.
+
+        They stand out as they do on a boot. While nobody rides, the game lets them hang by the bones of `hang_stirrups`."""
         k, s, t = self.k, self.saddle, self.t
         out, drop = self.style["stirrup"]
         seat = t.at(t.spec["saddle"][0], 357.0)
@@ -901,17 +917,15 @@ class Harness:
         a = math.radians(20.0)  # turned a little to the horse's side: it shows its shape from there and still takes a boot, 100 mm wide
         wide, ahead = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0])
         up = np.array([0.0, 0.0, 1.0])
-        iron = {"Spine_02": 1.0}
 
         def make():
             rows = self.tack.lay(s.path((517, "skirt"), (517, 410), (517, 442)), 4.0 * k, ts=(0.0, 0.33, 0.66, 1.0), over=s.flat)
             last, eye = rows[-1], tread + up * 0.146
             way = np.array([0.0, math.copysign(1.0, last["side"][1]), 0.0])
             for f in (0.34, 1.0):
-                skin = self.coat.weights(last["base"])
-                w = {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in sorted(set(skin) | set(iron))}
                 rows.append(dict(mid=last["mid"] + (eye - last["mid"]) * f, side=unit(last["side"] * (1 - f) + way * f), out=unit(last["out"] * (1 - f) + np.array([1.0, 0.0, 0.0]) * f),
-                                 half=4.0 * k * (1 - 0.12 * f), base=last["base"], w=w))
+                                 half=4.0 * k * (1 - 0.12 * f), base=last["base"], w={"Leather_R": 1.0}))
+            self.tack.joints = {"Leather": (last["mid"], eye), "Iron": (eye, tread)}
             self.tack.ribbon(rows, 0.0055, "leather", "leathers", slope=0.0035)
             loop = [(x, y) for x, y in IRON] + [(-x, y) for x, y in IRON[:0:-1]]
             n, points, away, size = len(loop), [], [], []
@@ -922,7 +936,7 @@ class Harness:
                 points.append(tread + wide * x + up * y)
                 away.append(wide * d[0] + up * d[1])
                 size.append((0.0072, 0.0105) if y < 0.01 else (0.0045, 0.0055))
-            self.tack.wire(points, away, [ahead] * n, size, iron, "stirrup")
+            self.tack.wire(points, away, [ahead] * n, size, {"Iron_R": 1.0}, "stirrup")
 
         self.pair(make)
         return tread
@@ -965,7 +979,7 @@ class Harness:
             q, n = self.coat.near(band[0])
             self.pair(lambda: tack.ring(q + n * 0.0085, n, r * k, 0.0034, self.coat.weights(q)))
         shares, half = style["band"]
-        self.pair(lambda: self.strap(band, (shares, tuple(w * k for w in half)), "metal", "band", 10, 0.0048, floor=((0.0, 0.05), (0.004, 0.003)), ends=(True, False), box=False))
+        self.pair(lambda: self.strap(band, (shares, tuple(w * k for w in half)), style.get("bands", "metal"), "band", 10, 0.0048, floor=((0.0, 0.05), (0.004, 0.003)), ends=(True, False), box=False))
         for sx, sy, r in style.get("studs", ()):
             q, n = self.coat.near(self.spot("flank", sx, sy))
             self.pair(lambda: tack.badge(q, n, (0, 0, 1), circle(r * k, 8), 0.0075, self.coat.weights(q), lift=0.0045, bevel=False, look="rosette"))
@@ -1023,7 +1037,7 @@ class Harness:
         tack.now = "nose"
         self.pair(lambda: self.strap(s["nose"], 3.0, s["nose_band"], "nose", 5, ends=(False, True)))
         tack.now = "brow"
-        self.pair(lambda: self.strap(s["brow"], ((0.0, 0.6, 1.0), (2.6 * k, 3.0 * k, 3.4 * k)), "metal", "brow", 7, ends=(True, False)))
+        self.pair(lambda: self.strap(s["brow"], ((0.0, 0.6, 1.0), (2.6 * k, 3.0 * k, 3.4 * k)), s.get("bands", "metal"), "brow", 7, ends=(True, False)))
         tack.now = "rosette"
         sx, sy, r = s["rosette"]
         q, n = self.coat.near(self.spot("flank", sx, sy))
@@ -1061,6 +1075,21 @@ class Harness:
         far = max(float(np.linalg.norm(q - self.coat.near(q)[0])) for q in (p + np.array([lift + clear - y * back - z * down, y, z]) for y, z in d))
         print(f"[tack] bit ring {1000 * (lift + clear):.0f} mm out, slopes {back:.2f} {down:.2f}, at most {1000 * far:.0f} mm from the jaw")
         return unit((1.0, back, down)), lift + clear
+
+
+def hang_stirrups(arm, tack):
+    """Two bones for each stirrup, the leather's and the iron's."""
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    bones = arm.data.edit_bones
+    for s, x in (("R", 1), ("L", -1)):
+        parent = bones["Spine_02"]
+        for name, ends in tack.joints.items():
+            b = bones.get(f"{name}_{s}") or bones.new(f"{name}_{s}")
+            b.head, b.tail = (Vector(q * (x, 1, 1)) for q in ends)
+            b.roll, b.use_connect, b.use_deform, b.parent = 0.0, False, True, parent
+            parent = b
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def build(t, shape, mount_id):

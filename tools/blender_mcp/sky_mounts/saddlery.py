@@ -369,7 +369,7 @@ def _piece(t, pick, joint, tag):
             if key not in index:
                 index[key] = len(V)
                 w = np.zeros(len(joint))
-                for name, x in t.w[v].items():
+                for name, x in (t.w[v] if all(b in joint for b in t.w[v]) else {'Spine_02': 1.0}).items():      # the leathers have no bones of their own here
                     w[joint[name]] += x
                 V.append(co[v]); N.append(n); U.append(u); W.append(w / w.sum())
             ids.append(index[key])

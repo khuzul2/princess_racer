@@ -1,5 +1,4 @@
-"""Joints and skin weights of the ground mounts. Horse, unicorn and kirin take theirs from the shared body, the pony
-has its own table in `ground_pony.py`.
+"""Joints and skin weights of the ground mounts pony, horse, unicorn and kirin, taken from their shared body.
 
 The trunk and neck bend along one smooth parameter that runs from the pelvis to the head. Skin, tack and hair roots
 take their weights from the same functions here, so that parts lying on each other move together.
@@ -22,6 +21,17 @@ def smooth(a, b, x):
     """0 at `a`, 1 at `b`; the two may come in either order."""
     t = np.clip((np.asarray(x, float) - a) / (b - a), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
+
+
+def strongest(weights, bones):
+    """The four strongest joints of a point with shares that add up to 1. On the middle line right and left pull equally:
+    where the fourth place would go to one of such a pair, both stay out."""
+    top = sorted(((n, x) for n, x in weights.items() if x > 1e-3 and n in bones), key=lambda t: -t[1])
+    end = 4
+    if len(top) > 4 and top[3][0][:-2] == top[4][0][:-2] and top[4][1] > 0.98 * top[3][1]:
+        end = 3
+    s = sum(x for _, x in top[:end])
+    return [(n, x / s) for n, x in top[:end]]
 
 
 class Rig:

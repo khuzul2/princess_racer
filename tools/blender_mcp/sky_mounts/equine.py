@@ -30,17 +30,26 @@ from .skin import body_uv2
 from .uvpaint import smoothstep
 
 MATERIALS = ('body', 'accents', 'eye_sclera', 'eye_iris', 'eyelash')
-HOLE = (451.0, 356.0, 35.0, 28.0)            # sheet 6: where the wing leaves the shoulder, half length and half height of the opening
-SKIN_RING = (.146, .112)                     # first ring around the root, on the skin: half length and half height in metres
-RINGS = ((-.055, .122, .075, .094, .096), (.000, .090, .052, .066, .052), (.050, .057, .037, .036, .050))      # place along the arm; length to the back, height above and below, length to the front, where the guard of a sword passes
+HOLE = (455.0, 372.0, 36.0, 27.0)            # sheet 6: where the wing leaves the shoulder, half length and half height of the opening
+SKIN_RING = (.150, .120)                     # first ring around the root, on the skin: half length and half height in metres
+RINGS = ((-.060, .124, .085, .090, .108), (.000, .092, .060, .062, .078), (.050, .058, .040, .036, .060))      # place along the arm; length to the back, height above and below, length to the front
 SIDES = 12
 BLEND = (-.05, .10)                          # place along the arm where the skin goes over from the chest to the wing
 SIDE = np.array([-1.0, 1, 1])
 FAN = ((-1.3, 1.6), (-.2, 6.2), (2.2, 10.9), (5.8, 14.6), (5.1, 10.9), (8.0, 11.6), (6.3, 8.1), (9.0, 8.2), (6.8, 5.5), (8.8, 5.0), (5.6, 2.9), (1.6, .3))      # outline of a fetlock wing in cm: back, up
 HUB = (2.6, 5.2)                             # sees every corner of the outline
+TUFT = ((-1.2, .5), (-.9, 6.0), (1.6, 12.0), (6.0, 17.5), (11.5, 21.0), (11.2, 16.6), (15.0, 16.2), (12.6, 11.6), (15.6, 10.6), (12.0, 7.0), (13.2, 4.8), (7.5, 1.6), (2.5, -.6))      # the same of down
+TUFT_HUB = (4.2, 6.2)
+FAN_SIZE = 1.5                               # how many times larger the wings at the fetlocks are than their drawing
 CELLS = {'hoof': (.02, .02, .32, .42), 'fan': (.69, .02, .97, .58), 'disc': (.70, .64, .94, .88)}      # places on the texture of the hard parts: u0, v0, u1, v1; the horn keeps its column
-PIECES = {'iron': 'iron', 'breast': 'breastplate plate buckle chest medal', 'bridle': 'crown throat cheek nose brow rosette bit jewel'}      # parts of the harness; the rest is the saddle
+PIECES = {'iron': 'iron', 'breast': 'breastplate plate buckle chest medal hips pendant', 'bridle': 'crown throat cheek nose brow rosette bit jewel'}      # parts of the harness; the rest is the saddle
 gk.PLATES['vee'] = ((0, 6.2), (6.5, 5.9), (12.8, 4.4), (12.0, -.8), (5.4, -5.8), (0, -14.5), (-5.4, -5.8), (-12.0, -.8), (-12.8, 4.4), (-6.5, 5.9))      # brow plate, as in ground_tack.PLATES
+
+
+def tuft_uv(b, h):
+    """Place of a point of a fetlock tuft, in cm behind and above its root, in its cell of the strands: v runs from the root to the longest tip."""
+    e = np.array([.50, .866])
+    return np.clip(.5 + (h * e[0] - b * e[1] + 1.8) / 19.0, .02, .98), np.clip((b * e[0] + h * e[1] + 1.5) / 27.0, .01, .99)
 
 
 # ---------------------------------------------------------------- the opened shoulder
@@ -135,6 +144,14 @@ class Saddle(gk.Saddle):
         """`pad room` in the style of the harness lifts the pad off a back that is uneven beside the root of the wing."""
         return super().pad_lift(q) + self.style.get('pad room', 0.0)
 
+    def horn(self):
+        """The knob on the pommel, in a shape of its own if the harness gives one."""
+        kept, gk.HORN = gk.HORN, self.style.get('horn', gk.HORN)
+        try:
+            super().horn()
+        finally:
+            gk.HORN = kept
+
 
 class Harness(gk.Harness):
     """The harness of the ground mounts. With `plate` in its style a large worked plate lies over the breast, held by two straps."""
@@ -145,7 +162,16 @@ class Harness(gk.Harness):
     def billets(self):
         """Without the small stud below the pommel, which would lie under the wing."""
         self.stud = lambda *a: None
-        super().billets()
+        if self.style.get('billet'):
+            super().billets()
+
+    def bridle(self):
+        ring = self.tack.ring
+        self.tack.ring = lambda *a, count=8, **more: ring(*a, count=8, **more)
+        try:
+            super().bridle()
+        finally:
+            del self.tack.ring
 
     def breastplate(self):
         style, k, tack = self.style, self.k, self.tack
@@ -168,6 +194,51 @@ class Harness(gk.Harness):
         tack.now = 'chest strap'
         material, sy = style['chest']
         self.pair(lambda: self.chest_strap(sy, 503 + self.saddle.shift, 4.2 * k, material))
+
+    def hips(self):
+        """A broad band from the edge of the pad round the hip to below the tail, as one ring over the cleft of the thighs, with pendants.
+        `hips` in the style: `line` as (degrees from the front, height on the sheet), seen from an upright line in the pelvis at `axis`."""
+        spec, k, tack = self.style['hips'], self.k, self.tack
+        axis = np.array([0, self.t.at(spec['axis'], 0)[1], 0])
+        fine = np.radians(np.arange(40, 181, 2.0))
+        z = np.interp(np.degrees(fine), *zip(*[(a, self.t.at(0, sy)[2]) for a, sy in spec['line']]))
+        ring = lambda dz: np.array([np.linalg.norm(self.coat.ray(axis + (0, 0, h + dz), (np.sin(a), np.cos(a), 0)) - axis - (0, 0, h + dz)) for a, h in zip(fine, z)])
+        half = spec['half'] * k
+        bare = low, high = ring(-half), ring(half)
+        for _ in range(3):                                          # bridges the hollows
+            low, high = (np.maximum(q, np.convolve(np.concatenate([q[8:0:-1], q, q[-2:-10:-1]]), np.full(17, 1 / 17), 'valid')) for q in (low, high))
+        tack.now, rows = 'hips', []
+        turns = np.radians(np.linspace(spec['line'][0][0], 180, spec.get('rows', 8)))
+        inside = fine[(fine > turns[0]) & (fine < turns[-1])]
+        lifted = []
+        for q in (low, high):                                       # the straight pieces between two rows clear the round of the thigh
+            r = np.interp(turns, fine, q)
+            for _ in range(12):
+                x, y = (np.interp(inside, turns, r * f(turns)) for f in (np.sin, np.cos))
+                short = np.interp(inside, fine, q) + .0010 - (x * np.sin(inside) + y * np.cos(inside))
+                i = np.searchsorted(turns, inside) - 1
+                need = np.zeros(len(turns))
+                np.maximum.at(need, i, short), np.maximum.at(need, i + 1, short)
+                r = r + need * .7
+            lifted.append(r)
+        for q, skin in zip(lifted, bare):
+            q[0] = np.interp(turns[0], fine, skin) - .0045          # its front end lies on the skin, under the edge of the pad
+        for a, r0, r1 in zip(turns, *lifted):
+            h = np.interp(a, fine, z)
+            way = np.array([np.sin(a), np.cos(a), 0])
+            p, q = (axis + (0, 0, h + d) + way * (r + .0045) for d, r in ((-half, r0), (half, r1)))
+            along = np.array([np.cos(a), -np.sin(a), 0])
+            side = unit(q - p)
+            base = self.coat.near(.5 * (p + q))[0]
+            rows.append(dict(mid=.5 * (p + q), side=side, out=unit(np.cross(along, side)) * np.sign(np.cross(along, side) @ way), half=half, base=base, w=self.coat.weights(base)))
+        self.pair(lambda: tack.ribbon(rows, .0050, 'metal', 'hip band', box=False, ends=(False, False), slope=.0012))
+        tack.now = 'pendant'
+        for a in spec.get('drops', ()):
+            a = math.radians(a)
+            h, r0 = np.interp(a, fine, z) - half * .8, np.interp(a, fine, low)
+            q = axis + (0, 0, h) + np.array([np.sin(a), np.cos(a), 0]) * r0
+            n = self.coat.near(q)[1]
+            self.pair(lambda: tack.badge(q, unit((n[0], n[1], 0)), (0, 0, 1), [(x * k, y * k) for x, y in ((-2.6, 1.0), (2.6, 1.0), (3.0, -8.5), (0, -14.0), (-3.0, -8.5))], .0045, self.coat.weights(q), lift=.0045, bend=0.0, bevel=False, look='pendant'))
 
     def around(self, a, z):
         """Point of the skin seen from the line in the chest, `a` in radians from the front, at the height z."""
@@ -229,21 +300,48 @@ class Comb(gs.Comb):
     def forelock(self, mesh, locks, **shape):
         """As on the ground mounts, but `shape` says how the locks taper."""
         for i, (width, line, stamp, twist, *wrap) in enumerate(locks):
+            own = wrap.pop() if wrap and isinstance(wrap[-1], dict) else {}
             weight = chain_weight(lambda p: {'Head': 1.0}, 'ManeDynCrown', 2, start=.20, gain=.46 if i < len(locks) - 1 else .10)      # the last one lies on top of the head
             mesh.lock(self.free(line), width * self.k, 3.8 * self.k, lambda p, wrap=wrap: self.head(p, *wrap), weight,
-                      **dict(dict(sides=3, rings=12, bends=.5, stamp=gs.OVER[stamp], v0=.08, v1=.90, root=.55, belly=.46, power=1.9, cup=.10, twist=twist, surf=self.surf, gap=1.0 * self.k, free=.2, soft=.80), **shape))
+                      **dict(dict(sides=3, rings=12, bends=.5, stamp=gs.OVER[stamp], v0=.08, v1=.90, root=.55, belly=.46, power=1.9, cup=.10, twist=twist, surf=self.surf, gap=own.pop('gap', 1.0) * self.k, free=.2, soft=.80), **dict(shape, **own)))
 
-    def tufts(self, mesh, wing, height=2.4):
-        """`ground_styles.fetlocks` with one small wing on the outer side of every leg."""
-        for side in ('front', 'rear'):
-            fet, home = self.rig.legs[side, 1]['fetlock'], self.rig.legs['front', 1]['fetlock']
-            px, at = self.t.pixel(np.array([home, fet]))
-            for sgn, s in ((1, 'R'), (-1, 'L')):
-                weight = lambda _, p, s=s, side=side: {'%s_%s' % (n, s): float(v[0]) for n, v in self.rig.along(side, np.array([[abs(p[0]), p[1], p[2]]])).items()}
-                outer = lambda p, sgn=sgn: unit((p[0] - fet[0] * sgn + .004 * sgn, (p[1] - fet[1]) * .45 - .01, 0.0))
-                for i, (width, line) in enumerate(wing):
-                    path = [self.t.at(sx - px[0] + at[0], sy - px[1] + at[1]) + np.array([sgn * (fet[0] + w * self.k), 0, 0]) for sx, sy, w in line]
-                    mesh.lock(path, width * self.k, height * self.k, outer, weight, ts=(0.0, .30, .58, .82, 1.0), sides=3, stamp=gs.TAIL[i % 3], v0=.36, v1=.99, root=.50, belly=.42, power=1.8, cup=.05, flip=sgn > 0)
+    def strays(self, mesh, locks, **shape):
+        """Locks that run along the crest and flick up: half width, line of (sx, sy, w), stamp."""
+        for width, line, stamp in locks:
+            side = gs.LEFT if self.free([line[-1]])[0][0] * gs.LEFT > 0 else gs.RIGHT
+            mesh.lock(self.free(line), width * self.k, 4.2 * self.k, self.out, self.hang(side, line[0][0], start=.2, full=.95, gain=.6, reach=.85), stamp=gs.OVER[stamp],
+                      **dict(dict(rings=9, sides=3, bends=.6, v0=.05, v1=.75, root=.5, belly=.40, power=1.6, blunt=1.15, cup=.12, surf=self.surf, gap=1.5 * self.k, free=.1, soft=.80), **shape))
+
+    def tufts(self, mesh, cell):
+        """A small wing of down, swept back and up, on the outer side of every fetlock; its feathers are drawn in the cell `cell` of the strands."""
+        rim = np.array(TUFT) * .01
+        n, hub = len(rim), np.array(TUFT_HUB) * .01
+        for foot, bone in (('front', 'FrontShin'), ('rear', 'RearHock')):
+            j = self.rig.legs[foot, 1]
+            up = unit(j['knee' if foot == 'front' else 'hock'] - j['fetlock'])
+            back = unit(np.array([.16, -.99, 0]) - up * (np.array([.16, -.99, 0]) @ up))
+            out = np.cross(back, up) * np.sign(np.cross(back, up)[0])
+            hit = j['fetlock'] + up * .020 + out * .032 + back * .010
+            place = lambda b, h, o: hit + back * b + up * h + out * o
+            flare = lambda b, h: .002 + .30 * np.clip(b, 0, 1) ** 1.2 * .9 + .06 * max(h, 0)
+            P = [place(b, h, flare(b, h)) for b, h in rim] + [place(*hub, flare(*hub) + o) for o in (.008, -.007)]
+            uv = [mesh.uv(cell, *tuft_uv(b * 100, h * 100)) for b, h in [*rim, hub, hub]]
+            for sgn, x in ((1, 'R'), (-1, 'L')):
+                at, side = len(mesh.verts), np.array([sgn, 1, 1])
+                for i, p in enumerate(P):
+                    mesh.verts.append(p * side)
+                    mesh.proxy.append(out * side)
+                    mesh.alpha.append(.45)
+                    mesh.weights.append({'%s_%s' % (bone, x): 1.0})
+                for i in range(n):
+                    a, b = i, (i + 1) % n
+                    for f, under in (((a, b, n), False), ((b, a, n + 1), True)):
+                        q = [P[v] for v in f]
+                        if (np.cross(q[1] - q[0], q[2] - q[0]) @ out > 0) == under:
+                            f = f[::-1]
+                        f = f if sgn > 0 else f[::-1]
+                        mesh.faces.append(tuple(at + v for v in f))
+                        mesh.uvs.append((tuple(uv[v] for v in f), .5, False))
 
 
 class Horse:
@@ -277,10 +375,10 @@ class Horse:
         if self.horn:
             at = len(s.co)
             gb.new_horn(s, t)
-            wall = np.array(s.co[at:])                            # drawn in toward its axis: `horn` is the share of the usual width
+            wall = np.array(s.co[at:])                            # `horn` is (width, length) as shares of the usual ones
             foot, tip = wall[:12].mean(0), max(wall, key=lambda p: np.linalg.norm(p - wall[0]))
-            along = np.outer((wall - foot) @ unit(tip - foot), unit(tip - foot)) + foot
-            s.co[at:] = list(along + (wall - along) * float(self.horn))
+            along = np.outer((wall - foot) @ unit(tip - foot), unit(tip - foot))
+            s.co[at:] = list(foot + along * self.horn[1] + (wall - foot - along) * self.horn[0])
         arm = skull()
         gb.new_eyes(s, arm, t)
         self.eye, self.lid = (np.array(arm.data.bones[n + '_R'].head_local[:]) for n in ('Eye', 'EyelidUpper'))
@@ -338,6 +436,8 @@ class Horse:
         for k.now in ('girth', 'stirrups', 'billets', 'breastplate', 'bridle'):
             got = getattr(h, k.now)()
             self.stirrup = got if k.now == 'stirrups' else self.stirrup
+        if 'hips' in style:
+            h.hips()
         self.bit = h.bit
         for i, n in enumerate(k.part):                            # the irons hang free and move as one piece
             if n == 'stirrups' and np.mean([u for u, _ in k.uv[i]]) > .7:
@@ -371,6 +471,7 @@ class Horse:
             z = j['fetlock'] + up * .030 + back * .006
             hit = coat.ray(z + out * .3, -out)
             place = lambda b, h, o: hit + back * b + up * h + out * o
+            big = lambda b, h, o: place(b * FAN_SIZE, h * FAN_SIZE, o)
             w = np.zeros(len(rig.joints))
             w[rig.jidx[bone]] = 1
 
@@ -383,15 +484,15 @@ class Horse:
             rim = np.array(FAN) * .01
             flare = lambda b, h: .006 + .9 * np.clip(b, 0, 1) ** 1.35 * .32 + .05 * max(h, 0)
             n, hub = len(rim), np.array(HUB) * .01
-            points = [place(b, h, flare(b, h)) for b, h in rim] + [place(*hub, flare(*hub) + .0050), place(*hub, flare(*hub) - .0045)]
+            points = [big(b, h, flare(b * FAN_SIZE, h * FAN_SIZE)) for b, h in rim] + [big(*hub, flare(*(hub * FAN_SIZE)) + o) for o in (.0060, -.0055)]
             add(points, [f for i in range(n) for f in ((i, (i + 1) % n, n), ((i + 1) % n, i, n + 1))], [uv(b, h) for b, h in rim] + [uv(*hub)] * 2)
             # the disc: its edge sinks into the coat, a low dome with a rim
             u0, v0, u1, v1 = CELLS['disc']
             turn = 2 * np.pi * np.arange(7) / 7 + .2
-            low, high = ([place(r * np.cos(a), r * np.sin(a) + .004, o) for a in turn] for r, o in ((.0225, -.006), (.0195, .0145)))
+            low, high = ([place(r * np.cos(a), r * np.sin(a) + .004, o) for a in turn] for r, o in ((.0280, -.006), (.0245, .0150)))
             face = [f for i in range(7) for f in ((i, (i + 1) % 7, 7 + (i + 1) % 7), (i, 7 + (i + 1) % 7, 7 + i), (7 + i, 7 + (i + 1) % 7, 14))]
             uv = lambda r, a: (u0 + (u1 - u0) * (.5 + .5 * r * np.cos(a)), v0 + (v1 - v0) * (.5 - .5 * r * np.sin(a)))
-            add(low + high + [place(0, .004, .0185)], face, [uv(1, a) for a in turn] + [uv(.87, a) for a in turn] + [uv(0, 0)])
+            add(low + high + [place(0, .004, .0195)], face, [uv(1, a) for a in turn] + [uv(.87, a) for a in turn] + [uv(0, 0)])
         V = np.array(V)
         F = self.outward(V, np.array(F))
         return feathers.corner_part('accents', V, F, np.array(U)[F], np.array(W), 50, 'fans')
@@ -558,4 +659,8 @@ class Horse:
             image.pixels.foreach_get(a)
             out['mane_detail'] = np.round(a.reshape(h, w, -1)[::-1] * 255).astype(np.uint8)
             bpy.data.images.remove(image)
+        if 'fade' in look:
+            livery.fade(out['mane_detail'], **look['fade'])
+        if 'tuft' in look:
+            livery.tuft(out['mane_detail'], look['tuft'])
         return out

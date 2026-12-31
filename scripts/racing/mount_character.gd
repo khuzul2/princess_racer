@@ -2191,7 +2191,7 @@ func _apply_mount_materials() -> void:
 			smat.set_shader_parameter("cel_softness", 0.025)
 			if own_body_det != null:
 				smat.set_shader_parameter("terminator_glow", 0.25) # painted coats turn brick-red where the shade begins
-				smat.set_shader_parameter("shade_tint", 1.0 if is_sheet_coat else 0.35)
+				smat.set_shader_parameter("shade_tint", 0.5 if is_sheet_coat else 0.35)
 
 			var omat: ShaderMaterial = null
 			if outline_shader != null:
@@ -2305,6 +2305,7 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("scale_sheen_intensity", 0.05 if is_feathered_wing else (0.0 if own_wing_det != null else 0.35))
 				if own_wing_det != null:
 					smat.set_shader_parameter("albedo_tex", own_wing_det)
+					smat.set_shader_parameter("shade_tint", 0.35) # white feathers turn beige with the full tint
 				# Thin multi-layered 3D feather cards expose opposite-side `cull_front` hulls through concave inner wing bends;
 				# attach inverted-hull outline pass strictly to thick closed draconic wing limbs (feathered wings use screen-space crease calligraphy).
 				if omat != null and (not is_feathered_wing):
@@ -2339,6 +2340,7 @@ func _apply_mount_materials() -> void:
 				if own_accent_det != null:
 					smat.set_shader_parameter("albedo_tex", own_accent_det)
 					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
+					smat.set_shader_parameter("shade_tint", 0.35 if _mount_data.has_wings else 1.0)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0020)
 					smat.next_pass = omat
@@ -2355,6 +2357,7 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("velvet_sheen", 0.0)
 					smat.set_shader_parameter("terminator_glow", 0.0)
 					smat.set_shader_parameter("gold_gleam", 0.35 if _mount_data.has_wings else 1.0)
+					smat.set_shader_parameter("shade_tint", 0.35 if _mount_data.has_wings else 1.0) # leather and gold turn brick-red with the full tint
 				smat.set_shader_parameter("use_palette_mask", tack_mask != null)
 				if tack_mask != null:
 					smat.set_shader_parameter("palette_mask_tex", tack_mask)

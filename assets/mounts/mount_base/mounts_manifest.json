@@ -59,7 +59,7 @@
       "id": "mount_pegasus",
       "seed": "tools/blender_mcp/sky_mounts/species/pegasus.py",
       "domain": "sky",
-      "tris": 8902,
+      "tris": 8910,
       "budget": 11000,
       "bones": 107,
       "sockets": 7,
