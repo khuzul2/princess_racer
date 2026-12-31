@@ -55,8 +55,11 @@ func _verify() -> void:
 		if file_name.ends_with(".gdshader"):
 			paths.append(SHADER_DIR + file_name)
 
+	# A grid that fits into the picture, because the graphics card only draws what can be seen
 	var failed: PackedStringArray = PackedStringArray()
 	var box: BoxMesh = BoxMesh.new()
+	box.size = Vector3.ONE * 0.4
+	var columns: int = maxi(1, ceili(sqrt(float(paths.size()))))
 	for i: int in range(paths.size()):
 		var errors_before: int = errors.get_count()
 		var shader: Shader = ResourceLoader.load(paths[i]) as Shader
@@ -72,7 +75,8 @@ func _verify() -> void:
 			var mi: MeshInstance3D = MeshInstance3D.new()
 			mi.mesh = box
 			mi.material_override = mat
-			mi.position = Vector3(float(i) * 1.2 - 1.8, 0.0, 0.0)
+			var cell: Vector2 = Vector2(float(i % columns), floorf(float(i) / float(columns))) - Vector2.ONE * float(columns - 1) * 0.5
+			mi.position = Vector3(cell.x, -cell.y, 0.0) * (3.6 / float(columns))
 			vp.add_child(mi)
 		else:
 			printerr("[verify_shaders] FAIL: This check can't use the shader type of %s yet" % paths[i])

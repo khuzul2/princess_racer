@@ -6,8 +6,10 @@ extends MeshInstance3D
 ## `MeleeFeedback3D` adds one sample per frame and stops the clock while a hit is frozen.
 
 const TRAIL_SHADER: Shader = preload("res://shaders/anime_weapon_trail.gdshader")
-const STEPS_PER_SAMPLE: int = 6
-const MAX_SAMPLES: int = 48
+## The curve between two samples gets one ring for every four degrees that the blade turned.
+const TURN_PER_RING_RAD: float = 0.07
+const MAX_RINGS_PER_SAMPLE: int = 12
+const MAX_SAMPLES: int = 96
 
 var _mat: ShaderMaterial = null
 var _array_mesh: ArrayMesh = null
@@ -60,9 +62,10 @@ func begin_stroke(inner_m: float, outer_m: float, life_sec: float, body: Color, 
 func add_sample(hub: Vector3, dir: Vector3, strength: float, back_sec: float = 0.0) -> void:
 	if dir.length_squared() < 1e-6:
 		return
+	# At a high frame rate the samples come so fast that the oldest have to make room.
+	while _sample_time.size() > 2 and (_sample_time.size() >= MAX_SAMPLES or _clock_sec - _sample_time[1] >= _life_sec):
+		_drop_oldest_sample()
 	var n: int = _sample_time.size()
-	if n >= MAX_SAMPLES:
-		return
 	var d: Vector3 = dir.normalized()
 	var travel: float = 0.0
 	if n > 0:
@@ -73,6 +76,14 @@ func add_sample(hub: Vector3, dir: Vector3, strength: float, back_sec: float = 0
 	_sample_dir.append(d)
 	_sample_travel.append(travel)
 	_sample_strength.append(clampf(strength, 0.0, 1.0))
+
+
+func _drop_oldest_sample() -> void:
+	_sample_time.remove_at(0)
+	_sample_hub.remove_at(0)
+	_sample_dir.remove_at(0)
+	_sample_travel.remove_at(0)
+	_sample_strength.remove_at(0)
 
 
 func advance(delta: float) -> void:
@@ -108,16 +119,32 @@ func rebuild(wielder_xf: Transform3D) -> void:
 	var first: int = 0
 	while first < n - 2 and _clock_sec - _sample_time[first + 1] >= _life_sec:
 		first += 1
-	var rings: int = (n - 1 - first) * STEPS_PER_SAMPLE + 1
+	var turns: PackedFloat32Array = PackedFloat32Array([0.0])
+	for i: int in range(first, n - 1):
+		turns.append(_sample_dir[i].angle_to(_sample_dir[i + 1]))
+	turns.append(0.0)
+	var steps: PackedInt32Array = PackedInt32Array()
+	var rings: int = 1
+	for i: int in range(first, n - 1):
+		# Next to a fast turn a slow one needs as many rings, or a corner stays between them.
+		var s: int = i - first + 1
+		var turn: float = maxf(turns[s], maxf(turns[s - 1], turns[s + 1]))
+		steps.append(clampi(ceili(turn / TURN_PER_RING_RAD), 1, MAX_RINGS_PER_SAMPLE))
+		rings += steps[s - 1]
 	var verts: PackedVector3Array = PackedVector3Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var uv2s: PackedVector2Array = PackedVector2Array()
 	verts.resize(rings * 2)
 	uvs.resize(rings * 2)
 	uv2s.resize(rings * 2)
+	var i1: int = first
+	var step: int = 0
 	for r: int in range(rings):
-		var i1: int = mini(first + int(float(r) / float(STEPS_PER_SAMPLE)), n - 2)
-		var u: float = float(r - (i1 - first) * STEPS_PER_SAMPLE) / float(STEPS_PER_SAMPLE)
+		if step > steps[i1 - first] or (step == steps[i1 - first] and i1 < n - 2):
+			i1 += 1
+			step = 0
+		var u: float = float(step) / float(steps[i1 - first])
+		step += 1
 		var i2: int = i1 + 1
 		var i0: int = maxi(i1 - 1, 0)
 		var i3: int = mini(i2 + 1, n - 1)

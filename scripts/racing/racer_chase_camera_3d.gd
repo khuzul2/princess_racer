@@ -238,13 +238,13 @@ func trigger_hit_kick(strike_dir_ws: Vector3, strength: float) -> void:
 	var dir_ws: Vector3 = strike_dir_ws.normalized() if strike_dir_ws.length_squared() > 0.0001 else -global_transform.basis.z.normalized()
 	var cam_basis: Basis = camera.global_transform.basis if camera != null else global_transform.basis
 	var d: Vector3 = (cam_basis.inverse() * dir_ws).normalized()
-	var a: float = deg_to_rad(lerpf(0.10, 0.90, s))
+	var a: float = deg_to_rad(lerpf(0.10, 0.60, s))
 	var wanted_rot: Vector3 = Vector3(
 		a * (0.55 * d.y + 0.45),
 		-a * d.x,
 		-0.45 * a * d.x
 	)
-	var wanted_pos: Vector3 = dir_ws * lerpf(0.004, 0.050, s)
+	var wanted_pos: Vector3 = dir_ws * lerpf(0.004, 0.030, s)
 	var rot_vel: Vector3 = wanted_rot * (44.0 / 0.546)
 	var pos_vel: Vector3 = wanted_pos * (44.0 / 0.546)
 	if rot_vel.length_squared() > _hit_kick_rot_vel.length_squared():
@@ -565,8 +565,6 @@ func _physics_process(delta: float) -> void:
 		safe_cam_pos += rot_basis.x * sin(_shake_time * 1.3) * mag + rot_basis.y * cos(_shake_time * 1.9) * mag
 
 	_step_hit_kick_springs(delta)
-	safe_cam_pos += _hit_kick_pos_ws
-
 	global_position = safe_cam_pos
 	if safe_cam_pos.distance_squared_to(look_focus) > 0.001:
 		look_at(look_focus, Vector3.UP)
@@ -576,6 +574,8 @@ func _physics_process(delta: float) -> void:
 			rotate_object_local(Vector3.UP, _hit_kick_rot.y)
 			rotate_object_local(Vector3.RIGHT, _hit_kick_rot.x)
 			rotate_object_local(Vector3.BACK, _hit_kick_rot.z)
+	# After the camera has turned to its focus, or the turn would take a part of the push back.
+	global_position += _hit_kick_pos_ws
 
 	camera.fov = _smoothed_fov_deg
 	# V5.1 Live-Tunable Ultra-Gradual Circular Bokeh Depth-of-Field (synced 1:1 with GraphicsManager + gentle speed lookahead!)

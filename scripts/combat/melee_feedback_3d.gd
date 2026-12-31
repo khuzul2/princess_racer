@@ -15,9 +15,9 @@ const BLADE_SPANS: Dictionary = {
 
 ## Part of each clip in which the edge cuts, as fractions of the clip.
 const SLASH_WINDOWS: Dictionary = {
-	&"anim_sword_slash_1": Vector2(0.27, 0.54),
+	&"anim_sword_slash_1": Vector2(0.34, 0.54),
 	&"anim_sword_slash_2": Vector2(0.26, 0.54),
-	&"anim_sword_slash_3": Vector2(0.28, 0.505),
+	&"anim_sword_slash_3": Vector2(0.31, 0.505),
 	&"anim_lance_sweep": Vector2(0.25, 0.66),
 	&"anim_lance_tempest_wheel": Vector2(0.24, 0.95),
 	&"anim_mount_sword_sweep_R": Vector2(0.24, 0.60),
@@ -44,7 +44,22 @@ const WHIRL_SEC: float = 0.20
 const THRUST_FADE_SEC: float = 0.13
 const SPIRAL_SEC: float = 0.13
 const MAX_IMPACTS_PER_BLOW: int = 4
-const WARM_UP_FRAMES: int = 3
+
+## The light of the full-charge whirl, a band that leans outwards like the rim of a bowl and is higher in front of her
+## than behind her. So the camera sees a wide arc and not only its edge.
+const WHIRL_BAND_M: float = 0.85
+const WHIRL_RISE_M: float = 0.70
+const WHIRL_TILT: Vector2 = Vector2(0.14, -0.52)
+
+## Time between two samples of the lights that are not drawn by the blade itself.
+const WHIRL_SAMPLE_SEC: float = 0.0055
+const SPIRAL_SAMPLE_SEC: float = 0.0033
+
+## A target that is frozen jumps to the other side after this time, but not more often than once per frame.
+const SHIVER_STEP_SEC: float = 0.0125
+
+const WARM_UP_FRAMES: int = 8
+const WARM_UP_DISTANCE_M: float = 3.0
 
 
 class Reaction:
@@ -61,6 +76,7 @@ class Reaction:
 	var previous_overlays: Array[Material] = []
 	var energy: float = 1.0
 	var side: float = 1.0
+	var hold_sec: float = 0.0
 
 
 class PendingImpact:
@@ -86,6 +102,7 @@ var _grip: Vector3 = Vector3.ZERO
 var _dir: Vector3 = Vector3.FORWARD
 var _grip_before: Vector3 = Vector3.ZERO
 var _dir_before: Vector3 = Vector3.FORWARD
+var _weapon_scale: float = 1.0
 var _wielder_xf: Transform3D = Transform3D.IDENTITY
 var _frame_delta: float = 1.0 / 60.0
 var _idle_frames: int = 0
@@ -97,7 +114,7 @@ var _whirl_trail: WeaponTrail3D = null
 var _whirl_age: float = -1.0
 var _whirl_start_yaw: float = 0.0
 var _whirl_sign: float = 1.0
-var _whirl_height: float = 1.0
+var _whirl_reach: float = 3.0
 var _spiral_trail: WeaponTrail3D = null
 var _spiral_age: float = -1.0
 
@@ -215,20 +232,33 @@ func flash_thrust(tier: int) -> void:
 	_thrust_dir = _dir
 
 
-## Draws every effect once, so that the first blow does not have to wait until the graphics card has prepared the
-## shaders. The scene calls it behind its loading curtain.
+## Draws every effect for some frames, so that the first blow does not have to wait until the graphics card has prepared
+## the shaders. The scene calls it behind its loading curtain.
 func warm_up(targets: Array[Node3D]) -> void:
-	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
-	if cam == null:
-		return
 	_warm_up_left = WARM_UP_FRAMES
-	var spot: Vector3 = cam.global_position - cam.global_transform.basis.z * 3.0
-	_impact.spawn_impact(spot, cam.global_transform.basis.z, Vector3.RIGHT, 2, true, false, MeleeImpactVfx3D.TargetKind.STRAW)
-	_spiral_trail.begin_stroke(0.10, 0.40, 1.0, BODY_COLORS[0], 1.0, 1.0, 0.10)
-	_spiral_trail.add_sample(Vector3.UP, Vector3.RIGHT, 1.0)
-	_spiral_trail.add_sample(Vector3.UP, Vector3.BACK, 1.0)
 	for target: Node3D in targets:
 		_begin_reaction(target, target.global_position, Vector3.RIGHT, 0, false)
+
+
+## The first frames after loading are long, so nothing gets older here. The effects follow the camera, which looks
+## around behind the curtain.
+func _step_warm_up() -> void:
+	_warm_up_left -= 1
+	_impact.clear_all()
+	_spiral_trail.clear_stroke()
+	if _warm_up_left <= 0:
+		_end_all_reactions()
+		return
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var view: Transform3D = cam.global_transform.orthonormalized().translated_local(Vector3(0.0, 0.0, -WARM_UP_DISTANCE_M))
+	_impact.spawn_impact(view.origin, view.basis.z, view.basis.x, 2, true, false, MeleeImpactVfx3D.TargetKind.STRAW)
+	_impact.rebuild(cam)
+	_spiral_trail.begin_stroke(0.10, 0.40, 1.0, BODY_COLORS[0], 1.0, 1.0, 0.10)
+	_spiral_trail.add_sample(Vector3.ZERO, Vector3.RIGHT, 1.0)
+	_spiral_trail.add_sample(Vector3.ZERO, Vector3.UP, 1.0)
+	_spiral_trail.rebuild(view)
 
 
 func is_showing() -> bool:
@@ -248,6 +278,11 @@ func get_active_trail() -> WeaponTrail3D:
 	return _blade_trail
 
 
+## Size of the weapon in her hand. It grows and shrinks with her body height.
+func get_weapon_scale() -> float:
+	return _weapon_scale
+
+
 # =============================================================================
 # Frame
 # =============================================================================
@@ -257,11 +292,8 @@ func _process(delta: float) -> void:
 	_frame_delta = maxf(delta, 0.0005)
 	_bind_active_princess()
 	if _warm_up_left > 0:
-		_warm_up_left -= 1
-		if _warm_up_left == 0:
-			_impact.clear_all()
-			_spiral_trail.clear_stroke()
-			_end_all_reactions()
+		_step_warm_up()
+		return
 	var is_frozen: bool = _controller.is_hit_frozen()
 	if not is_frozen:
 		for trail: WeaponTrail3D in _trails:
@@ -280,7 +312,7 @@ func _process(delta: float) -> void:
 
 
 func _on_skeleton_updated() -> void:
-	if _controller == null or _princess == null or not is_instance_valid(_princess):
+	if _controller == null or _princess == null or not is_instance_valid(_princess) or _warm_up_left > 0:
 		return
 	_idle_frames = 0
 	if not _read_weapon_pose():
@@ -339,8 +371,14 @@ func _read_weapon_pose() -> bool:
 	_dir_before = _dir
 	_grip = local_xf.origin
 	_dir = local_xf.basis.y.normalized()
+	_weapon_scale = local_xf.basis.y.length()
 	_has_pose = true
 	return true
+
+
+## Start and end of the striking part of the weapon in her hand.
+func _get_blade_span() -> Vector2:
+	return (BLADE_SPANS.get(_controller.active_weapon_id, BLADE_SPANS[&"wooden_sword"]) as Vector2) * _weapon_scale
 
 
 # =============================================================================
@@ -359,14 +397,14 @@ func _step_swing(is_frozen: bool) -> void:
 	_was_frozen = is_frozen
 	if clip.is_empty() or stands_still or not _has_previous_pose:
 		return
-	var span: Vector2 = BLADE_SPANS[_princess.get_equipped_training_weapon_id()]
+	var span: Vector2 = _get_blade_span()
 	var tip_speed: float = ((_grip + _dir * span.y) - (_grip_before + _dir_before * span.y)).length() / _frame_delta
 	if SLASH_WINDOWS.has(clip):
 		var cut: Vector2 = SLASH_WINDOWS[clip]
 		if fraction >= cut.x and fraction <= cut.y:
 			if _blade_trail == null:
 				_begin_blade_trail(span)
-			_blade_trail.add_sample(_grip, _dir, smoothstep(2.0, 9.0, tip_speed))
+			_blade_trail.add_sample(_grip, _dir, smoothstep(4.0, 17.0, tip_speed))
 		else:
 			_blade_trail = null
 	elif THRUST_WINDOWS.has(clip):
@@ -423,15 +461,15 @@ func _begin_whirl() -> void:
 	_whirl_start_yaw = atan2(_dir.x, _dir.z)
 	var before: float = atan2(_dir_before.x, _dir_before.z)
 	_whirl_sign = 1.0 if angle_difference(before, _whirl_start_yaw) >= 0.0 else -1.0
-	_whirl_height = clampf(_grip.y, 0.85, 1.35)
-	_whirl_trail.begin_stroke(reach - 1.05, reach, 0.27, BODY_COLORS[_swing_tier], 1.55, 3.0, 0.10, 0.90)
+	_whirl_reach = reach
+	_whirl_trail.begin_stroke(0.0, Vector2(WHIRL_BAND_M, WHIRL_RISE_M).length(), 0.27, BODY_COLORS[_swing_tier], 1.55, 3.0, 0.10, 0.90)
 	_add_whirl_sample(0.0, 0.0)
 
 
 func _step_whirl() -> void:
 	var before: float = _whirl_age
 	_whirl_age += _frame_delta
-	var steps: int = 3
+	var steps: int = maxi(1, roundi(_frame_delta / WHIRL_SAMPLE_SEC))
 	for i: int in range(1, steps + 1):
 		var t: float = lerpf(before, _whirl_age, float(i) / float(steps))
 		_add_whirl_sample(minf(t, WHIRL_SEC), _whirl_age - minf(t, WHIRL_SEC))
@@ -443,8 +481,10 @@ func _step_whirl() -> void:
 func _add_whirl_sample(t: float, back_sec: float) -> void:
 	var u: float = t / WHIRL_SEC
 	var yaw: float = _whirl_start_yaw + _whirl_sign * TAU * 1.02 * (1.0 - pow(1.0 - u, 1.5))
-	var dir: Vector3 = Vector3(sin(yaw), -0.05 + 0.07 * sin(yaw * 1.0 + 0.6), cos(yaw))
-	_whirl_trail.add_sample(Vector3(0.0, _whirl_height, 0.0), dir, smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.86, 1.0, u)), back_sec)
+	var out: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))
+	var foot: Vector3 = out * (_whirl_reach - WHIRL_BAND_M) + Vector3.UP * (0.68 + WHIRL_TILT.dot(Vector2(out.x, out.z)))
+	var strength: float = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.86, 1.0, u))
+	_whirl_trail.add_sample(foot, out * WHIRL_BAND_M + Vector3.UP * WHIRL_RISE_M, strength, back_sec)
 
 
 ## Light that winds around the lance of a full-charge thrust.
@@ -457,7 +497,7 @@ func _step_spiral(span: Vector2) -> void:
 	var before: float = _spiral_age
 	_spiral_age += _frame_delta
 	var side: Vector3 = _dir.cross(Vector3.UP).normalized() if absf(_dir.y) < 0.95 else Vector3.RIGHT
-	var steps: int = 5
+	var steps: int = maxi(1, roundi(_frame_delta / SPIRAL_SAMPLE_SEC))
 	for i: int in range(1, steps + 1):
 		var t: float = lerpf(before, _spiral_age, float(i) / float(steps))
 		var u: float = minf(t / SPIRAL_SEC, 1.0)
@@ -475,6 +515,7 @@ func _step_spiral(span: Vector2) -> void:
 func _resolve_pending_impacts() -> void:
 	if _pending.is_empty():
 		return
+	var amount: float = 1.0 / sqrt(float(_pending.size()))
 	for p: PendingImpact in _pending:
 		if p.target == null or not is_instance_valid(p.target) or not p.target.is_inside_tree():
 			continue
@@ -484,7 +525,7 @@ func _resolve_pending_impacts() -> void:
 			cut = p.strike_dir
 		var out_dir: Vector3 = _wielder_xf.origin + Vector3(0.0, 1.1, 0.0) - contact if _has_pose else -p.strike_dir
 		out_dir.y *= 0.4
-		_impact.spawn_impact(contact, out_dir, cut, p.tier, p.is_heavy, p.is_thrust, _get_target_kind(p.target))
+		_impact.spawn_impact(contact, out_dir, cut, p.tier, p.is_heavy, p.is_thrust, _get_target_kind(p.target), amount)
 		_begin_reaction(p.target, contact, cut, p.tier, p.is_heavy)
 	_pending.clear()
 
@@ -501,9 +542,7 @@ func _get_cut_dir_ws(is_thrust: bool) -> Vector3:
 
 ## Point on the surface of the target that faces the attacker, on the side from which the blade comes.
 func _find_contact(target: Node3D, grip: Vector3, dir: Vector3) -> Vector3:
-	var span: Vector2 = Vector2(0.10, 0.79)
-	if _controller != null and BLADE_SPANS.has(_controller.active_weapon_id):
-		span = BLADE_SPANS[_controller.active_weapon_id]
+	var span: Vector2 = _get_blade_span()
 	var blade_a: Vector3 = _wielder_xf * (grip + dir * span.x)
 	var blade_b: Vector3 = _wielder_xf * (grip + dir * span.y)
 	var core_a: Vector3 = target.global_position + Vector3(0.0, 0.50, 0.0)
@@ -589,14 +628,18 @@ func _step_reactions(delta: float, is_frozen: bool) -> void:
 		if r.pivot == null or not is_instance_valid(r.pivot):
 			_reactions.remove_at(i)
 			continue
-		if is_frozen:
-			# One step to each side per frame, smaller every time.
+		# A target that has already been let go stays calm when the next blow freezes another one.
+		if is_frozen and r.age <= 0.0:
 			if not r.is_shifted:
 				r.rest = r.pivot.position
 				r.is_shifted = true
-			r.pivot.position = r.rest + r.axis_local * r.side * r.amplitude_m
-			r.side = -r.side
-			r.amplitude_m *= 0.86
+			r.hold_sec -= delta
+			if r.hold_sec <= 0.0:
+				# To the other side, and a little less far every time
+				r.pivot.position = r.rest + r.axis_local * r.side * r.amplitude_m
+				r.side = -r.side
+				r.amplitude_m *= 0.86
+				r.hold_sec = SHIVER_STEP_SEC
 		else:
 			_put_back(r)
 			r.age += delta
@@ -646,7 +689,7 @@ func _rebuild_thrust(cam: Camera3D) -> void:
 			_thrust_mesh.clear_surfaces()
 			_thrust_node.visible = false
 		return
-	var span: Vector2 = BLADE_SPANS.get(_controller.active_weapon_id, Vector2(0.10, 0.79))
+	var span: Vector2 = _get_blade_span()
 	var s: float = _thrust_strength
 	var reach: float = [0.30, 0.70, 1.25][_thrust_tier]
 	var grip: Vector3 = _wielder_xf * _thrust_grip
@@ -657,7 +700,7 @@ func _rebuild_thrust(cam: Camera3D) -> void:
 	if side.length_squared() < 1e-5:
 		side = cam.global_transform.basis.x
 	side = side.normalized()
-	var tint: Color = BODY_COLORS[_thrust_tier]
+	var tint: Color = BODY_COLORS[_thrust_tier].srgb_to_linear()
 	var verts: PackedVector3Array = PackedVector3Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var cols: PackedColorArray = PackedColorArray()

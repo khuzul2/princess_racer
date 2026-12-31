@@ -13,13 +13,20 @@ enum TargetKind {
 
 const STAR_SHADER: Shader = preload("res://shaders/anime_impact_star.gdshader")
 const NEEDLE_SHADER: Shader = preload("res://shaders/anime_light_needle.gdshader")
+
+## While the blow is frozen, sparks and bits hang in the air, but the star already tears open and shows the target again.
 const FROZEN_TIME_SCALE: float = 0.08
+const FROZEN_STAR_TIME_SCALE: float = 0.8
+
 const CAMERA_OFFSET_M: float = 0.34
+## Largest half size of a star for each metre between it and the camera, so that it never covers the whole picture.
+const LARGEST_PER_METRE: float = 0.5
 const TINTS: Array[Color] = [
 	Color(1.0, 0.70, 0.26),
 	Color(1.0, 0.58, 0.12),
 	Color(1.0, 0.28, 0.50),
 ]
+const PALE_SPARK: Color = Color(1.0, 0.93, 0.76)
 
 
 class Flare:
@@ -31,7 +38,7 @@ class Flare:
 	var age: float = 0.0
 	var life: float = 0.15
 	var pattern: float = 0.0  # random seed of a star, below 0 for a ring
-	var tint: Color = Color.WHITE
+	var tint: Color = Color.WHITE  # linear, like the tint of the streaks
 
 
 class Streak:
@@ -102,8 +109,9 @@ func _init() -> void:
 	add_child(_flash_light)
 
 
-## `out_dir` points from the target to the attacker, `cut_dir` is the direction in which the weapon moves.
-func spawn_impact(contact: Vector3, out_dir: Vector3, cut_dir: Vector3, tier: int, is_heavy: bool, is_thrust: bool, kind: int) -> void:
+## `out_dir` points from the target to the attacker, `cut_dir` is the direction in which the weapon moves. `amount`
+## below 1 makes fewer sparks and bits, for a blow that lands on several targets at once.
+func spawn_impact(contact: Vector3, out_dir: Vector3, cut_dir: Vector3, tier: int, is_heavy: bool, is_thrust: bool, kind: int, amount: float = 1.0) -> void:
 	var t: int = clampi(tier, 0, 2)
 	var tint: Color = TINTS[t]
 	var power: float = 1.0 if t >= 2 else (0.60 if t == 1 else (0.42 if is_heavy else 0.25))
@@ -112,29 +120,29 @@ func spawn_impact(contact: Vector3, out_dir: Vector3, cut_dir: Vector3, tier: in
 
 	var star: Flare = Flare.new()
 	star.pos = contact
-	star.axis = Vector3.UP.cross(cut) if (is_thrust and absf(cut.y) < 0.95) else cut
+	star.axis = Vector3.UP.cross(cut).normalized() if (is_thrust and absf(cut.y) < 0.95) else cut
 	var star_size: float = lerpf(0.60, 1.45, power)
 	star.half_size = Vector2(star_size, star_size * (0.90 if is_thrust else 0.78))
-	star.life = lerpf(0.12, 0.21, power)
-	star.age = star.life * 0.20
+	star.life = lerpf(0.13, 0.19, power)
+	star.age = star.life * 0.10
 	star.pattern = _rng.randf()
-	star.tint = tint
+	star.tint = tint.srgb_to_linear()
 	_flares.append(star)
 
 	if t >= 1 or is_heavy:
 		var ring: Flare = Flare.new()
 		ring.pos = contact
-		ring.axis = cut
+		ring.axis = star.axis
 		ring.normal = cut if is_thrust else Vector3.ZERO
 		var ring_size: float = lerpf(0.62, 1.45, power)
 		ring.half_size = Vector2(ring_size, ring_size * (1.0 if is_thrust else 0.62))
 		ring.life = lerpf(0.17, 0.26, power)
 		ring.age = ring.life * 0.12
 		ring.pattern = -1.0 - _rng.randf()
-		ring.tint = tint
+		ring.tint = star.tint
 		_flares.append(ring)
 
-	var streak_count: int = int(roundf(lerpf(9.0, 26.0, power) * (1.35 if kind == TargetKind.METAL else 1.0)))
+	var streak_count: int = int(roundf(lerpf(9.0, 26.0, power) * (1.35 if kind == TargetKind.METAL else 1.0) * amount))
 	for i: int in range(streak_count):
 		var s: Streak = Streak.new()
 		# Two of three follow the weapon, the others burst back towards the attacker.
@@ -146,12 +154,12 @@ func spawn_impact(contact: Vector3, out_dir: Vector3, cut_dir: Vector3, tier: in
 		s.width = lerpf(0.016, 0.030, power) * _rng.randf_range(0.7, 1.25)
 		s.stretch_sec = _rng.randf_range(0.028, 0.048)
 		s.life = lerpf(0.17, 0.32, power) * _rng.randf_range(0.6, 1.2)
-		s.tint = tint.lerp(Color(1.0, 0.93, 0.76), _rng.randf_range(0.0, 0.6))
+		s.tint = tint.lerp(PALE_SPARK, _rng.randf_range(0.0, 0.6)).srgb_to_linear()
 		_streaks.append(s)
 		_step_streak(s, 0.020)
 
 	if kind != TargetKind.METAL:
-		var chip_count: int = int(roundf(lerpf(8.0, 30.0, power)))
+		var chip_count: int = int(roundf(lerpf(8.0, 30.0, power) * amount))
 		for i: int in range(chip_count):
 			var c: Chip = Chip.new()
 			var c_dir: Vector3 = (cut * 0.55 + n * 0.45 + Vector3.UP * 0.35 + _random_in_sphere() * 0.95).normalized()
@@ -198,8 +206,9 @@ func clear_all() -> void:
 
 func advance(delta: float, is_frozen: bool) -> void:
 	var dt: float = delta * (FROZEN_TIME_SCALE if is_frozen else 1.0)
+	var star_dt: float = delta * (FROZEN_STAR_TIME_SCALE if is_frozen else 1.0)
 	for i: int in range(_flares.size() - 1, -1, -1):
-		_flares[i].age += dt
+		_flares[i].age += star_dt
 		if _flares[i].age >= _flares[i].life:
 			_flares.remove_at(i)
 	for i: int in range(_streaks.size() - 1, -1, -1):
@@ -276,12 +285,14 @@ func _add_flares(cam_pos: Vector3, cam_right: Vector3) -> void:
 				ax = Vector3.UP.cross(nrm)
 		ax = ax.normalized()
 		var ay: Vector3 = nrm.cross(ax).normalized()
-		var center: Vector3 = f.pos + to_cam * minf(CAMERA_OFFSET_M, cam_pos.distance_to(f.pos) * 0.4)
+		var cam_distance: float = cam_pos.distance_to(f.pos)
+		var center: Vector3 = f.pos + to_cam * minf(CAMERA_OFFSET_M, cam_distance * 0.4)
+		var half_size: Vector2 = f.half_size * minf(1.0, cam_distance * LARGEST_PER_METRE / maxf(f.half_size.x, f.half_size.y))
 		var progress: float = clampf(f.age / f.life, 0.0, 1.0)
 		var corners: Array[Vector2] = [Vector2(-1.0, -1.0), Vector2(1.0, -1.0), Vector2(1.0, 1.0), Vector2(-1.0, 1.0)]
 		for idx: int in [0, 1, 2, 0, 2, 3]:
 			var q: Vector2 = corners[idx]
-			verts.append(center + ax * (q.x * f.half_size.x) + ay * (q.y * f.half_size.y))
+			verts.append(center + ax * (q.x * half_size.x) + ay * (q.y * half_size.y))
 			uvs.append(q * 0.5 + Vector2(0.5, 0.5))
 			uv2s.append(Vector2(progress, f.pattern))
 			cols.append(f.tint)

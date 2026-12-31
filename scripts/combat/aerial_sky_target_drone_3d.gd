@@ -63,6 +63,8 @@ func receive_weapon_strike(
 	with_puff: bool = true
 ) -> void:
 	_stagger_timer = 0.85
+	# The mount flies on through the target. That is no second hit.
+	_hit_cooldown = maxf(_hit_cooldown, 0.55)
 	_stagger_spin_vel = clampf(11.5 + damage * 0.14, 11.0, 22.0)
 	if with_puff and _hit_burst != null:
 		_hit_burst.global_position = hit_pos_ws

@@ -732,7 +732,8 @@ func trigger_sword_attack(is_heavy: bool, flank_right: bool = true) -> bool:
 		return _start_mounted_action(m_clip, false, false, is_heavy)
 	if _base_state == BaseState.DODGE_ROLL:
 		return false
-	_trigger_inertialize(0.085)
+	# From one slash straight into the next the blend has to be over before the blade arrives.
+	_trigger_inertialize(0.055 if _base_state == BaseState.MELEE_ACTION else 0.085)
 	var d_clip: StringName = &"anim_sword_heavy_lunge"
 	if not is_heavy:
 		if _sword_combo_step == 0:
@@ -1122,15 +1123,18 @@ func _process_modification_with_delta(delta: float) -> void:
 	elif _lance_pose.is_active():
 		_step_lance_pose(skel, dt, base_rot, base_hpos)
 
-	if _base_state == BaseState.MELEE_ACTION and is_grounded and not _melee_charge_active:
+	# While a blow is frozen, her feet and what is left of an earlier blend stand still as well. Otherwise the blade
+	# drifts on through the target.
+	var is_swinging: bool = _base_state == BaseState.MELEE_ACTION and not _melee_charge_active
+	var pose_dt: float = 0.0 if is_swinging and attack_hitstop_active else dt
+	if is_swinging and is_grounded:
 		var swing: float = _state_time_sec / maxf(0.01, get_clip_length(_state_clip))
-		var step_dt: float = 0.0 if attack_hitstop_active else dt
-		base_hpos = _footwork.apply(self, skel, step_dt, _state_clip, swing, get_melee_contact_fraction(_state_clip), last_melee_charge_tier >= 1, base_rot, base_hpos)
+		base_hpos = _footwork.apply(self, skel, pose_dt, _state_clip, swing, get_melee_contact_fraction(_state_clip), last_melee_charge_tier >= 1, base_rot, base_hpos)
 	else:
 		_footwork.stop()
 
 	var last_rot: Dictionary = _prev_out_rot.duplicate() if _lance_pose.is_active() else {}
-	_apply_inertialized_full_pose(skel, base_rot, base_hpos, dt)
+	_apply_inertialized_full_pose(skel, base_rot, base_hpos, pose_dt)
 
 	# 2b. Vestibulo-Ocular Horizon Gaze Stabilization during upright locomotion & landing (disabled during inverted roll!)
 	if _base_state != BaseState.DODGE_ROLL and _smoothed_speed_mps > 0.15:

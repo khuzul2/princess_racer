@@ -37,11 +37,13 @@ func _process(delta: float) -> void:
 			if _spring_pivot != null:
 				_spring_pivot.basis = Basis.IDENTITY
 			return
+		# A long frame must not blow the spring up.
+		var step: float = minf(delta, 0.05)
 		var ax: float = -78.0 * _tilt_vec.x - 6.8 * _tilt_vec_vel.x
 		var ay: float = -140.0 * _tilt_vec.y - 9.0 * _tilt_vec_vel.y
 		var az: float = -78.0 * _tilt_vec.z - 6.8 * _tilt_vec_vel.z
-		_tilt_vec_vel += Vector3(ax, ay, az) * delta
-		_tilt_vec += _tilt_vec_vel * delta
+		_tilt_vec_vel += Vector3(ax, ay, az) * step
+		_tilt_vec += _tilt_vec_vel * step
 		var tilt_xz: Vector2 = Vector2(_tilt_vec.x, _tilt_vec.z)
 		var tilt_xz_len: float = tilt_xz.length()
 		if tilt_xz_len > 1.05:

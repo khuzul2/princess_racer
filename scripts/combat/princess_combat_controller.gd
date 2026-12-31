@@ -39,6 +39,7 @@ const LANCE_AIM_RANGE_M: float = 6.2
 const SWORD_STANDOFF_M: float = 1.45
 const LANCE_STANDOFF_M: float = 3.22
 const LANCE_SWEEP_STANDOFF_M: float = 2.35
+const TARGET_HALF_WIDTH_M: float = 0.30
 const LANCE_STEP_BACK_M: float = 1.10
 const LUNGE_SPEED_MPS: float = 13.0
 const LONGEST_STEP_M: float = 3.8
@@ -782,6 +783,8 @@ func _get_combat_step_m(ac: PrincessAnimationController, is_lance: bool, charge_
 	var standoff_m: float = SWORD_STANDOFF_M
 	if is_lance:
 		standoff_m = LANCE_SWEEP_STANDOFF_M if LanceAttackPose.is_sweep(ac.get_active_melee_clip()) else LANCE_STANDOFF_M
+	# Her arms and the weapon grow with her body height, the target doesn't.
+	standoff_m = TARGET_HALF_WIDTH_M + (standoff_m - TARGET_HALF_WIDTH_M) * _melee_feedback.get_weapon_scale()
 	var gap_m: float = distance_m - standoff_m
 	var longest_m: float = LONGEST_STEP_M + float(charge_tier) * LONGER_STEP_PER_TIER_M
 	if gap_m > longest_m + RUN_UP_MIN_M:
