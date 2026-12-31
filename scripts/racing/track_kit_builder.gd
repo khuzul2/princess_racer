@@ -58,7 +58,6 @@ const KIT_ARMORY_RACK_GLB: String = "res://assets/tracks/kit/kit_royal_wooden_ar
 const KIT_ARCHERY_BULLSEYE_GLB: String = "res://assets/tracks/kit/kit_royal_archery_bullseye.glb"
 
 # Canonical Royal Equestrian Estate Palette Accents
-const COL_HONEY_LIMESTONE: Color = Color(0.89, 0.85, 0.78, 1.0)
 const COL_LIMESTONE_TRIM: Color = Color(0.78, 0.73, 0.65, 1.0)
 const COL_DARK_OAK: Color = Color(0.39, 0.25, 0.16, 1.0)
 const COL_WARM_TIMBER: Color = Color(0.58, 0.39, 0.23, 1.0)
@@ -292,6 +291,9 @@ static func get_stylized_pbr_kit_material(
 		var cached: Variant = _mat_cache[key]
 		if cached is ShaderMaterial and is_instance_valid(cached):
 			return cached as ShaderMaterial
+	var painted: ShaderMaterial = PaintedLook.stone_of(key, albedo_tex) if painted_landscape != null else null
+	if painted != null:
+		return painted
 
 	var sh: Shader = ResourceLoader.load(ENV_PBR_SHADER_PATH) as Shader
 	var sm: ShaderMaterial = ShaderMaterial.new()
@@ -439,13 +441,16 @@ static func apply_atmosphere_to_all_props(
 	sun_fwd_ws: Vector3 = Vector3(-0.42, -0.56, -0.71)
 ) -> void:
 	var mist_c: Color = hemi_sky.lerp(Color(0.80, 0.89, 0.98, 1.0), 0.65)
+	var leaf_shadows: float = 0.06 if is_twilight else clampf(dapple * 0.52 + 0.10, 0.14, 0.36)
+	if painted_landscape != null:
+		leaf_shadows = 0.0 # the picture of leaf shadows makes blotches on painted stone, and the painted trees cast real ones
 	for i: int in range(_world_pbr_mats.size() - 1, -1, -1):
 		var sm: ShaderMaterial = _world_pbr_mats[i]
 		if sm == null or not is_instance_valid(sm):
 			_world_pbr_mats.remove_at(i)
 			continue
 		sm.set_shader_parameter("shadow_chroma_floor", shadow_col)
-		sm.set_shader_parameter("komorebi_strength", 0.06 if is_twilight else clampf(dapple * 0.52 + 0.10, 0.14, 0.36))
+		sm.set_shader_parameter("komorebi_strength", leaf_shadows)
 		sm.set_shader_parameter("sun_dir_ws", sun_fwd_ws)
 		sm.set_shader_parameter("aerial_mist_color", mist_c)
 		if sm.has_meta("base_lantern_glow"):
@@ -454,15 +459,6 @@ static func apply_atmosphere_to_all_props(
 		if sm.has_meta("aerial_mist_blend"):
 			var mb: float = float(sm.get_meta("aerial_mist_blend"))
 			sm.set_shader_parameter("aerial_mist_amount", mb * 0.46)
-	if _mat_cache.has("bridge_cobble_deck_2k_pom"):
-		var b_mat: Variant = _mat_cache["bridge_cobble_deck_2k_pom"]
-		if b_mat is ShaderMaterial and is_instance_valid(b_mat):
-			var b_sm: ShaderMaterial = b_mat as ShaderMaterial
-			var komo_b: float = 0.06 if is_twilight else clampf(dapple * 0.52 + 0.10, 0.14, 0.36)
-			b_sm.set_shader_parameter("shadow_tint", shadow_col)
-			b_sm.set_shader_parameter("horizon_haze_color", mist_c)
-			b_sm.set_shader_parameter("komorebi_strength", komo_b)
-			b_sm.set_shader_parameter("sun_dir_ws", sun_fwd_ws)
 
 
 static func apply_aerial_perspective_to_hierarchy(root: Node, mist_blend: float = 0.36) -> void:
@@ -471,7 +467,7 @@ static func apply_aerial_perspective_to_hierarchy(root: Node, mist_blend: float 
 		if mi.mesh != null:
 			for s: int in range(mi.mesh.get_surface_count()):
 				var mat: Material = mi.get_surface_override_material(s)
-				if mat is ShaderMaterial:
+				if mat is ShaderMaterial and not PaintedLook.owns(mat): # painted stone takes the haze of the landscape
 					var dup: ShaderMaterial = (mat as ShaderMaterial).duplicate(true) as ShaderMaterial
 					dup.set_meta("aerial_mist_blend", mist_blend)
 					dup.set_shader_parameter("aerial_mist_amount", mist_blend * 0.46)

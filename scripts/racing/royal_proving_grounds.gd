@@ -678,6 +678,7 @@ func _setup_environment_and_3point_lighting() -> void:
 		rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		rp.intensity = 0.44
 		rp.max_distance = 120.0
+		rp.blend_distance = 8.0 # otherwise the edge of a zone shows as a line across the river
 		rp.size = rp_spec[2] as Vector3
 		rp.position = rp_spec[1] as Vector3
 		add_child(rp)
@@ -1151,6 +1152,7 @@ func _build_figure8_spline_track() -> void:
 	spline_track.bridge_clear_radius_m = 7.80
 	spline_track.bridge_deck_y = 0.95
 	spline_track.bridge_axis_dir = bridge_perp_dir
+	terrain_material.set_shader_parameter("bridge", Vector4(br_center.x, br_center.z, bridge_perp_dir.x, bridge_perp_dir.z))
 	spline_track.bridge_inner_half_width_m = 3.74
 	# Gate R2 Dead-Straight Collinear 5-Point Bridge Corridor ([-22m, -8.2m, 0m, +8.2m, +22m] along bridge_perp_dir -> 0.000 deg yaw error & 0.000m lateral offset, with wide sweeping lead-in/lead-out arcs!)
 	var pts: PackedVector3Array = PackedVector3Array([

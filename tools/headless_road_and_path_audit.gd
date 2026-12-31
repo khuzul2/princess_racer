@@ -268,13 +268,22 @@ func _audit_gate_r3_uv_jacobian_and_pom_free_perspective(pg: RoyalProvingGrounds
 		)
 
 
-func _painted_stone_of(mat: ShaderMaterial) -> String:
-	var tex: Texture2D = (mat.get_shader_parameter(PAINTED_STONE) as Texture2D) if mat != null else null
-	return tex.resource_path if tex != null else ""
+func _painted_stone_of(mat: ShaderMaterial) -> Texture2D:
+	return (mat.get_shader_parameter(PAINTED_STONE) as Texture2D) if mat != null else null
 
 
-func _compute_texture_luma_stats(res_path: String) -> Dictionary:
-	var tex: Texture2D = ResourceLoader.load(res_path) as Texture2D
+## Material of the walls of the stone bridge, as it stands in the track.
+func _find_bridge_walls(pg: RoyalProvingGrounds) -> ShaderMaterial:
+	for node: Node in pg.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = node as MeshInstance3D
+		for s: int in range(mi.mesh.get_surface_count() if mi.mesh != null else 0):
+			var mat: ShaderMaterial = mi.get_active_material(s) as ShaderMaterial
+			if mat != null and mat.get_shader_parameter("from_all_sides") == false: # painted_stone.gdshader with the model's own picture
+				return mat
+	return null
+
+
+func _compute_texture_luma_stats(tex: Texture2D) -> Dictionary:
 	if tex == null:
 		return {"ok": false}
 	var img: Image = tex.get_image()
@@ -321,14 +330,21 @@ func _audit_gate_r4_stone_luminance_and_bridge_harmony(pg: RoyalProvingGrounds, 
 	var road_p10: float = float(st_road["p10_l"])
 	var bridge_rgb: Vector3 = st_bridge["mean_rgb"] as Vector3
 	var court_rgb: Vector3 = st_court["mean_rgb"] as Vector3
-	var parapet_rgb: Vector3 = Vector3(TrackKitBuilder.COL_HONEY_LIMESTONE.r, TrackKitBuilder.COL_HONEY_LIMESTONE.g, TrackKitBuilder.COL_HONEY_LIMESTONE.b)
+	var walls: ShaderMaterial = _find_bridge_walls(pg)
+	var st_walls: Dictionary = _compute_texture_luma_stats((walls.get_shader_parameter("stone_tex") as Texture2D) if walls != null else null)
+	_assert(bool(st_walls.get("ok", false)), "R4.a2 Load the picture of the bridge's walls")
+	if not bool(st_walls.get("ok", false)):
+		return
+	var walls_rgb: Vector3 = st_walls["mean_rgb"] as Vector3
+	var parapet: Color = (Color(walls_rgb.x, walls_rgb.y, walls_rgb.z).srgb_to_linear() * (walls.get_shader_parameter("tint") as Color).srgb_to_linear()).linear_to_srgb()
+	var parapet_rgb: Vector3 = Vector3(parapet.r, parapet.g, parapet.b)
 
 	_assert(road_l >= 0.72 and road_l <= 0.96, "R4.b Village road mean sRGB luminance in warm sunlit limestone range [0.72..0.96] (got %.3f)" % road_l)
 	_assert(road_p10 >= 0.58, "R4.c Village road mortar p10 sRGB luminance >= 0.58 (got %.3f — 0 black tar joints)" % road_p10)
 	var diff_court: float = (bridge_rgb - court_rgb).length()
 	var diff_parapet: float = (bridge_rgb - parapet_rgb).length()
 	_assert(diff_court <= 0.060, "R4.d Bridge deck ashlar stone matches Screenshot-3 courtyard flagstones (dRGB=%.4f <= 0.060)" % diff_court)
-	_assert(diff_parapet <= 0.060, "R4.e Bridge deck ashlar stone matches carved bridge parapet limestone (dRGB=%.4f <= 0.060)" % diff_parapet)
+	_assert(diff_parapet <= 0.060, "R4.e Bridge deck stone matches the tinted stone of the bridge's walls (dRGB=%.4f <= 0.060)" % diff_parapet)
 
 
 func _audit_gate_r5_multilane_jolt_and_terrain_clearance(pg: RoyalProvingGrounds, trk: TrackSplineRibbon3D) -> void:

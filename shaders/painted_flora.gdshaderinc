@@ -106,10 +106,13 @@ void fragment() {
 			// keep the shapes full from far away, where the mipmaps get thin
 			vec2 px = UV * vec2(textureSize(flora_atlas, 0));
 			float mip = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
-			ALPHA = clamp(s.a * (1.0 + 0.22 * mip), 0.0, 1.0);
+			float leaf = clamp(s.a * (1.0 + 0.22 * mip), 0.0, 1.0);
 #ifdef SOFT_EDGES
+			ALPHA = leaf;
 			ALPHA_ANTIALIASING_EDGE = CUT;
 			ALPHA_TEXTURE_COORDINATE = px;
+#else
+			ALPHA = step(CUT, leaf); // nothing in between: the paint strokes take only what has alpha 1
 #endif
 		}
 	}

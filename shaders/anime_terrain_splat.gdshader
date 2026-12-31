@@ -8,6 +8,7 @@ render_mode depth_draw_opaque, ambient_light_disabled, specular_disabled;
 uniform sampler2D dirt_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cliff_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 eyrie_center_xz = vec2(64.0, -58.0);
+uniform vec4 bridge = vec4(9999.0, 9999.0, 0.0, 1.0); // x and z of its middle, x and z of its direction
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
@@ -83,6 +84,9 @@ void fragment() {
 		1.0 - smoothstep(14.0, 25.0, distance(xz, vec2(-46.0, -64.0)))
 	) * (1.0 - smoothstep(0.56, 0.79, v_world_nrm.y));
 	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0);
+	// the ground shows in the gap between the bridge and the road: stone there, no strip of grass
+	vec2 off_bridge = abs(vec2(dot(xz - bridge.xy, bridge.zw), dot(xz - bridge.xy, vec2(-bridge.w, bridge.z))));
+	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
 	float w_dirt = clamp(v_splat.g + n_edge * v_splat.g * (1.0 - v_splat.g), 0.0, 1.0) * (1.0 - w_stone * 0.85);
 	float w_cliff = clamp(max(v_splat.b, rocky) + n_edge * 0.35 * rocky, 0.0, 1.0);
 	float w_meadow = 1.0 - max(max(w_stone, w_dirt), w_cliff);
@@ -91,7 +95,7 @@ void fragment() {
 	vec2 strokes = meadow_strokes(v_world_pos, v_world_nrm, cam, normalize(INV_VIEW_MATRIX[0].xz), dFdx(v_world_pos), dFdy(v_world_pos));
 	vec3 meadow = paint_meadow(v_world_pos, v_world_nrm, cam, strokes);
 	meadow *= mix(vec3(1.0), vec3(0.55, 0.72, 0.80), tree_cover(xz) * 0.45);
-	float stepping = stepping_stones(xz);
+	float stepping = stepping_stones(xz) * (1.0 - smoothstep(40.0, 80.0, cam_dist)); // from afar only a dotted line
 	if (stepping > 0.01) {
 		meadow = mix(meadow, paint_floor(xz, 0.42, dx, dy, 0.1), stepping);
 	}

@@ -40,7 +40,7 @@ void vertex() {
 
 void fragment() {
 	vec4 s = texture(blades, UV);
-	ALPHA = s.a;
+	ALPHA = step(0.42, s.a); // nothing in between: the paint strokes take only what has alpha 1
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	vec3 tip = mix(v_ground * 1.35, vec3(0.600, 0.735, 0.235), 0.42 + 0.25 * fract(v_chance * 37.0));
 	vec3 c = mix(v_ground * 0.62, v_ground, smoothstep(0.0, 0.45, v_height));

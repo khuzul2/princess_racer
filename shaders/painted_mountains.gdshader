@@ -18,7 +18,7 @@ void fragment() {
 	vec2 dx = dFdx(UV) * vec2(copies, 1.0);
 	vec2 dy = dFdy(UV) * vec2(copies, 1.0);
 	vec4 p = textureGrad(range_tex, at, dx, dy);
-	ALPHA = p.a;
+	ALPHA = step(0.5, p.a); // nothing in between: the paint strokes take only what has alpha 1
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	vec3 c = mix(p.rgb, air_color, clamp(air_amount + air_foot * smoothstep(0.35, 0.95, UV.y), 0.0, 1.0));
 	ALBEDO = light_for_picture(c * mood_sun);

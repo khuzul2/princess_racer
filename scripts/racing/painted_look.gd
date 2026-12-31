@@ -7,11 +7,14 @@ extends RefCounted
 const TEXTURES: String = "res://assets/tracks/textures/"
 const FLORA: String = "res://assets/tracks/flora/"
 const VINE_ATLAS: String = TEXTURES + "tex_canopy_foliage_atlas_rgba.png"
+const CLIFF: String = TEXTURES + "tex_chalk_limestone_cliff_albedo.png"
+const BRIDGE_TINT: Color = Color(0.970, 0.941, 0.916) # brings the walls of the bridge to the colour of its painted floor
 const FLOATS: int = 16 # one copy of a mesh in many(): twelve for its place, row by row, and four for its own look
 
 static var _followers: Array[ShaderMaterial] = []
 static var _shared: Dictionary[StringName, Variant] = {}
 static var _vines: ShaderMaterial = null
+static var _stones: Dictionary[String, ShaderMaterial] = {}
 
 
 static func make(shader_file: String, values: Dictionary = {}) -> ShaderMaterial:
@@ -35,11 +38,32 @@ static func make_ground(shader_file: String, values: Dictionary = {}) -> ShaderM
 	return mat
 
 
+static func owns(material: ShaderMaterial) -> bool:
+	return _followers.has(material)
+
+
 ## Ivy and wisteria on walls, cliffs and pergolas.
 static func vines() -> ShaderMaterial:
 	if _vines == null:
 		_vines = make("painted_hanging.gdshader", {"atlas": load(VINE_ATLAS)})
 	return _vines
+
+
+## Stone of a model from the kit, in the same light as the painted ground: crags, boulders and the bridge. Null for all
+## other models.
+static func stone_of(model: String, own_picture: Texture2D) -> ShaderMaterial:
+	var values: Dictionary = {}
+	if model.contains("stone_arch_bridge"):
+		values = {"stone_tex": own_picture, "from_all_sides": false, "tint": BRIDGE_TINT, "moss": 0.0}
+	elif model.contains("cliff_rock_buttress"):
+		values = {"stone_tex": load(CLIFF), "grey": 0.45}
+	elif model.contains("boulder"):
+		values = {"stone_tex": load(CLIFF), "grey": 0.45, "tile_m": 5.0}
+	else:
+		return null
+	if not _stones.has(model):
+		_stones[model] = make_ground("painted_stone.gdshader", values)
+	return _stones[model]
 
 
 ## Sets a value in every painted material, also in those that are made later.
@@ -78,3 +102,4 @@ static func forget_all() -> void:
 	_followers.clear()
 	_shared.clear()
 	_vines = null
+	_stones.clear()
