@@ -147,6 +147,7 @@ uniform float brow_pos_y : hint_range(-1.0, 1.0, 0.01) = 0.0;
 group_uniforms HairShading;
 uniform bool is_hair = false;
 uniform bool use_seamfree_fur_detail = false;
+uniform float painted_light : hint_range(0.0, 1.0) = 0.0; // strand picture with the tone in red, light in green above it, shade and ink in blue below it
 uniform bool is_shaved_stubble = false;
 uniform bool is_bare_cranium = false;
 uniform vec4 stubble_skin_color : source_color = vec4(1.0, 0.94, 0.91, 1.0);
@@ -778,6 +779,12 @@ void fragment() {
 			float dark_w = 1.0 - smoothstep(0.05, 0.22, tip_lum);
 			vec3 matte_ridge = hair_tip_color.rgb * 1.15 + vec3(0.04, 0.02, 0.01);
 			col = mix(col, matte_ridge, smoothstep(0.54, 0.88, det_r) * dark_w * 0.55);
+			if (painted_light > 0.0) {
+				vec3 drawn = mix(hair_root_color.rgb, hair_tip_color.rgb, smoothstep(0.18, 0.62, tex_albedo.r));
+				drawn = mix(drawn, mix(sqrt(drawn), vec3(1.0), 0.3), clamp((tex_albedo.g - tex_albedo.r) / max(1.0 - tex_albedo.r, 0.02), 0.0, 1.0));
+				drawn *= mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0));
+				col = mix(col, drawn, painted_light);
+			}
 			if (use_hair_flow) {
 				vec4 hflow_sf = texture(hair_flow_tex, vec2(fract(UV.x * 0.55), clamp(UV.y, 0.0, 1.0)));
 				col *= mix(0.95, 1.03, hflow_sf.r) * mix(0.93, 1.0, hflow_sf.b);

@@ -27,10 +27,10 @@ GLB = os.path.join(ROOT, "assets", "mounts", "ground", "{}.glb")
 BASE = os.path.join(ROOT, "assets", "mounts", "mount_base", "mount_base.glb")
 MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
 
-STRANDS = {
-    "mount_horse": dict(root=0.27, mid=0.35, tip=0.39, line=0.13, shine=0.17, seed=61, gloss=0.54, streaks=8),
-    "mount_unicorn": dict(root=0.26, mid=0.35, tip=0.70, line=0.17, shine=0.22, seed=71, gloss=0.54, edge=0.10, streaks=8),
-    "mount_kirin": dict(root=0.25, mid=0.45, tip=0.60, line=0.12, shine=0.17, seed=81, gloss=0.62, edge=0.14, streaks=4, lines=1, scrolls=((6, 0.72, 0.17),)),
+STRANDS = {  # tones: upper locks, lower locks, outer and inner locks of the tail
+    "mount_horse": dict(tones=((0.20, 0.30, 0.34), (0.20, 0.30, 0.36), (0.20, 0.30, 0.36), (0.18, 0.26, 0.33)), light=0.34, shade=0.42, line=0.90, soft=0.7, seed=61),
+    "mount_unicorn": dict(tones=((0.20, 0.24, 0.55), (0.20, 0.26, 0.70), (0.20, 0.24, 0.70), (0.18, 0.22, 0.62)), light=0.62, shade=0.46, line=0.90, soft=1.0, seed=71),
+    "mount_kirin": dict(tones=((0.24, 0.42, 0.56), (0.24, 0.40, 0.60), (0.24, 0.42, 0.60), (0.20, 0.34, 0.55)), light=0.70, shade=0.58, line=0.90, soft=0.9, seed=81, lines=(1, 1, 2, 2), scroll=(0.76, 0.17)),
 }
 
 

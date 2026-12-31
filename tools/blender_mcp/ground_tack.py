@@ -170,7 +170,7 @@ class Tack:
             q = self.co[v]
             if abs(q[0]) < 1e-6:
                 w = self.w[v]
-                self.w[v] = {n: 0.5 * (w.get(n, 0.0) + w.get(swap(n), 0.0)) for n in set(w) | {swap(m) for m in w}}
+                self.w[v] = {n: 0.5 * (w.get(n, 0.0) + w.get(swap(n), 0.0)) for n in sorted(set(w) | {swap(m) for m in w})}
                 new[v] = v
         for v in range(verts, len(self.co)):
             if v not in new:
@@ -909,7 +909,7 @@ class Harness:
             way = np.array([0.0, math.copysign(1.0, last["side"][1]), 0.0])
             for f in (0.34, 1.0):
                 skin = self.coat.weights(last["base"])
-                w = {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in set(skin) | set(iron)}
+                w = {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in sorted(set(skin) | set(iron))}
                 rows.append(dict(mid=last["mid"] + (eye - last["mid"]) * f, side=unit(last["side"] * (1 - f) + way * f), out=unit(last["out"] * (1 - f) + np.array([1.0, 0.0, 0.0]) * f),
                                  half=4.0 * k * (1 - 0.12 * f), base=last["base"], w=w))
             self.tack.ribbon(rows, 0.0055, "leather", "leathers", slope=0.0035)

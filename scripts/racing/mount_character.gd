@@ -1285,6 +1285,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mane_tip_lum: float = mane_tip.r * 0.299 + mane_tip.g * 0.587 + mane_tip.b * 0.114
 	var is_cool_white_mane: bool = (mane_tip_lum > 0.78 and mane_tip.s < 0.16 and (mane_root.r - mane_root.b) <= 0.06)
 	var mane_outline_col: Color = Color(0.44, 0.48, 0.64, 1.0) if is_cool_white_mane else mane_root.lerp(mane_tip, 0.22).darkened(0.44)
+	if _mount_data != null and String(_mount_data.id) in ["mount_horse", "mount_unicorn", "mount_kirin"]:
+		mane_outline_col = mane_root.darkened(0.58) # the drawn contour of the approved sheets
 	for mm: ShaderMaterial in _mane_mats:
 		mm.set_shader_parameter("hair_root_color", mane_root)
 		mm.set_shader_parameter("hair_tip_color", mane_tip)
@@ -2261,12 +2263,13 @@ func _apply_mount_materials() -> void:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				smat.set_shader_parameter("is_hair", true)
 				smat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
-				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null)
+				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null and not is_sheet_coat)
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
 				var sheen_val: float = 0.08
 				if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"]:
 					sheen_val = 0.0 # their strand texture has the light painted in; the band would cross every lock as a bar
+					smat.set_shader_parameter("painted_light", 0.0 if is_collar_mesh else 1.0) # the chest ruff has a plain grey picture
 				elif id_l == "mount_pony":
 					sheen_val = 0.14
 				elif is_closed_fm2_mane:
@@ -2305,11 +2308,9 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("use_vertex_color_normal", true)
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
-					omat.set_shader_parameter("outline_width", 0.0024 if id_l in ["mount_horse", "mount_unicorn", "mount_kirin"] else (0.0014 if is_closed_fm2_mane else 0.0012))
-					if id_l == "mount_horse":
-						omat.set_shader_parameter("trace_lift", 0.15) # dark hair takes a dark line
-					elif id_l in ["mount_unicorn", "mount_kirin"]:
-						omat.set_shader_parameter("trace_lift", 0.25)
+					omat.set_shader_parameter("outline_width", 0.0036 if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
+					if is_sheet_coat:
+						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
 					if is_fetlock_mesh:
 						_fetlock_outline_mats.append(omat)
