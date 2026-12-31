@@ -26,7 +26,7 @@ label_mane = "Silken Mane & Tail"
 label_wings = "Wings"
 label_accents = "Hooves & Spiral Horn"
 default_config = {
-"accent_primary": Color(0.86, 0.845, 1, 1),
+"accent_primary": Color(0.92, 0.91, 1, 1),
 "accent_secondary": Color(0.98, 0.93, 0.86, 1),
 "body_primary": Color(0.985, 0.965, 1.0, 1),
 "body_secondary": Color(0.7, 0.64, 0.82, 1),

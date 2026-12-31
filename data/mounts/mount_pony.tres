@@ -26,7 +26,7 @@ label_mane = "Fluffy Mane & Tail"
 label_wings = "Wings"
 label_accents = "Hooves & Ribbons"
 default_config = {
-"accent_primary": Color(0.775, 0.70, 0.645, 1),
+"accent_primary": Color(0.806, 0.739, 0.69, 1),
 "accent_secondary": Color(0.95, 0.78, 0.44, 1),
 "body_primary": Color(0.955, 0.865, 0.735, 1),
 "body_secondary": Color(0.90, 0.80, 0.68, 1),

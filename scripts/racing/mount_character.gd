@@ -2457,6 +2457,7 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
 				if is_sheet_coat:
 					smat.set_shader_parameter("scale_sheen_intensity", 0.0)
+					smat.set_shader_parameter("terminator_glow", 0.0) # or a red line runs down dark hooves where the light ends
 					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.35)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0030 if is_sheet_coat else 0.0020)
