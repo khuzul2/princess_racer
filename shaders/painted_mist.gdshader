@@ -27,8 +27,8 @@ void vertex() {
 
 void fragment() {
 	float clumps = paint_noise(UV * 2.7 + v_own * 31.0) * 0.6 + paint_noise(UV * 6.3 - v_own * 17.0) * 0.4;
-	float body = 1.0 - length(UV * 2.0 - 1.0) + (clumps - 0.5) * 0.55;
-	float there = smoothstep(0.06, 0.50, body) * COLOR.a * dense;
+	float off = length(UV * 2.0 - 1.0);
+	float there = smoothstep(0.06, 0.50, 1.0 - off + (clumps - 0.5) * 0.55) * (1.0 - smoothstep(0.7, 1.0, off)) * COLOR.a * dense;
 	// it thins out where it touches water and rock, and where the camera flies through it
 	float raw = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 	vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
