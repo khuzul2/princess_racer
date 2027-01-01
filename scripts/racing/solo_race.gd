@@ -380,6 +380,7 @@ var prince_banner_post: Node3D = null
 var current_place: int = 1
 var player_stamina: RaceStamina = null
 var stamina_bar: RaceStaminaBar = null
+var obstacles: RaceObstacles = null
 
 var _grounds: RoyalProvingGrounds = null
 var _arches_by_cp: Dictionary = {}
@@ -400,6 +401,10 @@ var _last_move_dir_xz: Vector2 = Vector2.ZERO
 var _missed_wp_warning_timer: float = 0.0
 var _is_off_course: bool = false
 var _return_beacon: Node3D = null
+var _prev_player_obstacle_s: float = -START_BEHIND_ARCH_M
+var _prev_player_obstacle_lat: float = 0.0
+var _prev_player_obstacle_y: float = 0.0
+var _has_prev_player_obstacle_s: bool = false
 
 var _font_serif: Font = null
 var _font_sans: Font = null
@@ -467,6 +472,7 @@ func setup(grounds: RoyalProvingGrounds) -> void:
 		_grounds.courtyard_sky_lift.lift_enabled = false
 
 	_build_road_waypoints()
+	_setup_race_obstacles()
 	_build_return_beacon()
 	if is_tailor_race():
 		_setup_tailor_race_elements()
@@ -564,12 +570,30 @@ func _setup_tailor_race_elements() -> void:
 		rivals.append(rival)
 
 
+func _setup_race_obstacles() -> void:
+	_clear_race_obstacles()
+	if _grounds == null or _grounds.spline_track == null:
+		return
+	obstacles = RaceObstacles.new()
+	obstacles.name = "RaceObstacles"
+	add_child(obstacles)
+	obstacles.setup(_grounds.spline_track, _arch0_spline_s, _spline_total_len)
+
+
+func _clear_race_obstacles() -> void:
+	if obstacles != null and is_instance_valid(obstacles):
+		obstacles.queue_free()
+	obstacles = null
+
+
 func _exit_tree() -> void:
 	_clear_player_stamina()
+	_clear_race_obstacles()
 
 
 func _abort_to_main_menu() -> void:
 	_clear_player_stamina()
+	_clear_race_obstacles()
 	if _grounds != null and is_instance_valid(_grounds):
 		_grounds._on_return_to_menu()
 
@@ -797,6 +821,13 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 	_apply_default_race_handling(_grounds.active_racer)
 	if player_stamina != null:
 		player_stamina.reset()
+	if obstacles != null:
+		obstacles.reset_hit_state()
+		obstacles.prepare_race_run()
+	_prev_player_obstacle_s = -START_BEHIND_ARCH_M
+	_prev_player_obstacle_lat = 0.0
+	_prev_player_obstacle_y = 0.0
+	_has_prev_player_obstacle_s = false
 	rules.start_countdown(COUNTDOWN_DURATION_SEC)
 	_waiting_for_ready = wait_for_scene_ready and not _is_scene_ready_for_countdown()
 	_go_banner_timer = 0.0
@@ -957,6 +988,24 @@ func _physics_process(_delta: float) -> void:
 		_last_move_dir_xz = disp.normalized()
 	rules.update_position_xz(_prev_racer_xz, curr_xz, WAYPOINT_RADIUS_M)
 	_prev_racer_xz = curr_xz
+	if obstacles != null and _grounds.spline_track != null:
+		var r_pos: Vector3 = _grounds.active_racer.global_position
+		var hint_s: float = _prev_player_obstacle_s if _has_prev_player_obstacle_s else NAN
+		var r_coords: Dictionary = RaceObstacles.compute_road_coords(_grounds.spline_track, _arch0_spline_s, _spline_total_len, r_pos, hint_s)
+		var cur_obs_s: float = float(r_coords["lap_s"])
+		var cur_obs_lat: float = float(r_coords["lateral_m"])
+		var prev_obs_s: float = _prev_player_obstacle_s if _has_prev_player_obstacle_s else cur_obs_s
+		var prev_obs_lat: float = _prev_player_obstacle_lat if _has_prev_player_obstacle_s else cur_obs_lat
+		var prev_obs_y: float = _prev_player_obstacle_y if _has_prev_player_obstacle_s else r_pos.y
+		_prev_player_obstacle_s = cur_obs_s
+		_prev_player_obstacle_lat = cur_obs_lat
+		_prev_player_obstacle_y = r_pos.y
+		_has_prev_player_obstacle_s = true
+		var hit_res: Dictionary = obstacles.check_racer_hit("player", prev_obs_s, cur_obs_s, cur_obs_lat, r_pos.y, prev_obs_lat, prev_obs_y)
+		if bool(hit_res.get("hit", false)):
+			var gloco_hit: GroundLocomotionController = _grounds.active_racer.locomotion as GroundLocomotionController
+			if gloco_hit != null:
+				gloco_hit.apply_obstacle_stumble(float(hit_res.get("speed_keep_factor", 0.60)), float(hit_res.get("duration_sec", 1.0)))
 	if player_stamina != null:
 		if is_tailor_race():
 			var r_progs: Array[float] = []
@@ -1016,7 +1065,7 @@ func _process(delta: float) -> void:
 				for j: int in range(rivals.size()):
 					if j != idx and rivals[j] != null and is_instance_valid(rivals[j]) and not rivals[j].finished:
 						others.append(rival_s_snapshot[j])
-				rv.step_rival(delta, is_race_active, paused, rules.elapsed_sec, base_top_spd, _grounds.spline_track, _arch0_spline_s, _spline_total_len, others)
+				rv.step_rival(delta, is_race_active, paused, rules.elapsed_sec, base_top_spd, _grounds.spline_track, _arch0_spline_s, _spline_total_len, others, obstacles)
 
 	_refresh_countdown_banner()
 	_refresh_race_hud()
@@ -1472,6 +1521,7 @@ func _wire_result_button_focus() -> void:
 func _on_princes_crafts_pressed() -> void:
 	clear_pending_solo_race_launch()
 	_clear_player_stamina()
+	_clear_race_obstacles()
 	_set_result_visible(false)
 	if _grounds == null or _grounds._is_exiting_to_menu:
 		return
@@ -1528,6 +1578,7 @@ func _on_race_again_pressed() -> void:
 func _on_main_menu_pressed() -> void:
 	clear_pending_solo_race_launch()
 	_clear_player_stamina()
+	_clear_race_obstacles()
 	_set_result_visible(false)
 	if _grounds != null:
 		_grounds._on_return_to_menu()

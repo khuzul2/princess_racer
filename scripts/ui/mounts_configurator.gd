@@ -374,10 +374,30 @@ func _ready() -> void:
 		if loader.should_yield():
 			await loader.yield_frame()
 
-	var initial_id: StringName = &"mount_horse"
-	if _mounts_profile != null and _mounts_profile.get("equipped_ground_mount_id") != null:
-		initial_id = _mounts_profile.get("equipped_ground_mount_id") as StringName
-	_active_domain = 0
+	var req_domain: int = CastleNav.consume_mounts_domain()
+	var initial_domain: int = req_domain if req_domain >= 0 else 0
+	var fallback_id: StringName = &"mount_pegasus" if initial_domain == 1 else &"mount_horse"
+	var initial_id: StringName = fallback_id
+	if _mounts_profile != null:
+		var eq_key: String = "equipped_flying_mount_id" if initial_domain == 1 else "equipped_ground_mount_id"
+		var raw_eq: Variant = _mounts_profile.get(eq_key)
+		if raw_eq != null:
+			var eq_sn: StringName = StringName(str(raw_eq).strip_edges())
+			if not eq_sn.is_empty():
+				initial_id = eq_sn
+	var sm_init: Node = get_node_or_null("/root/SaveManager")
+	if sm_init != null and sm_init.has_method("is_standard_mode") and bool(sm_init.call("is_standard_mode")):
+		var is_owned: bool = sm_init.has_method("is_mount_owned") and bool(sm_init.call("is_mount_owned", initial_id))
+		if not is_owned:
+			var owned_raw: Variant = sm_init.call("get_owned_mounts") if sm_init.has_method("get_owned_mounts") else []
+			var domain_pool: PackedStringArray = SaveManager.FLYING_MOUNT_IDS_ALL if initial_domain == 1 else SaveManager.GROUND_MOUNT_IDS_ALL
+			if owned_raw is Array:
+				for item: Variant in owned_raw as Array:
+					var sid: String = String(item)
+					if domain_pool.has(sid):
+						initial_id = StringName(sid)
+						break
+	_active_domain = initial_domain
 	select_mount_by_id(initial_id)
 	if loader != null:
 		loader.set_stage("Framing stables camera...", 0.88, 0.96)
@@ -1327,6 +1347,9 @@ func _build_shell_ui() -> void:
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
+		var sm_disc: Node = get_node_or_null("/root/SaveManager")
+		if sm_disc != null and sm_disc.has_method("load_mounts_profile"):
+			_mounts_profile = sm_disc.call("load_mounts_profile") as Resource
 		if not _pending_leave_scene.is_empty():
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
