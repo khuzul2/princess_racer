@@ -1042,7 +1042,7 @@ func _get_gait_labels() -> PackedStringArray:
 	return (
 		PackedStringArray(["Idle", "Hover", "Soar", "Dive"])
 		if _active_domain == 1
-		else PackedStringArray(["Idle", "Trot", "Gallop", "Rear"])
+		else PackedStringArray(["Idle", "Trot", "Gallop", "Pounce" if _active_mount_id == &"mount_lion" else "Rear"])
 	)
 
 

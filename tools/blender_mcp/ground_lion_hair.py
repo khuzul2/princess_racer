@@ -269,6 +269,9 @@ CREST = (  # tips that stand up over the forehead and along the parting: upper e
     (((466, 332.5, 5), (473, 337.5, 10), (477.5, 341.3, 14), (481.5, 343.2, 18)), ((466, 343.5, 22), (473, 344.8, 21), (477.5, 344.4, 19.5)), 0.7),
     (((474, 344, 5), (480.5, 348.5, 9.5), (484.5, 351.6, 13), (488.5, 353.2, 17)), ((473.5, 355, 22), (480.5, 356.4, 21), (484.5, 355.2, 19)), 0.7),
 )
+PARTING = (  # the one tip in the middle, between the second pair: both its edges; it leans to his left
+    ((362, 293.0, 7), (366, 287.2, 8), (369.5, 282.6, 6), (372, 279.0, 1.5), (374.5, 275.2, -5.5)), ((362, 293.0, -7), (366, 287.4, -8.5), (369.5, 283.2, -9.5), (372, 279.8, -8)),
+)
 EAR_FUR = (  # light strands from the front edge of the ear into its cup: where each begins, and the hem of hollows and tips by turns
     ((378.8, 307.0, 22.5), (381.0, 308.0, 31.5)), ((377.4, 308.8, 23.0), (386.5, 308.8, 40.5)), ((376.3, 310.6, 23.5), (381.6, 310.8, 34.0)),
     ((375.5, 312.6, 24.2), (391.2, 313.4, 47.5)), ((375.0, 314.8, 24.8), (382.4, 315.0, 36.0)), ((374.8, 317.2, 25.5), (388.4, 317.4, 44.0)),
@@ -409,10 +412,11 @@ def crest(c, mesh):
     near.balance()
     for n, (upper, lower, like) in enumerate(CREST):
         windows.append(("side", _window(c, upper + lower), like))
-        for side in (LEFT, RIGHT):
-            high, low = c.free(upper, side), np.vstack([c.free(lower, side), c.free(upper[-1:], side)])
+        at = _seen(c, mesh, HOOK + n, windows[-1][1])
+        for side in (LEFT, RIGHT, 0) if n == 1 else (LEFT, RIGHT):
+            high, low = (c.free(upper, side), np.vstack([c.free(lower, side), c.free(upper[-1:], side)])) if side else (c.free(PARTING[0]), c.free(PARTING[1] + PARTING[0][-1:]))
             middle, base, last = 0.5 * (high + low), len(mesh.verts), len(high) - 1
-            out = unit((0.45 * side, 0.85, 0.25)) if n == 0 else None
+            out = unit((0.45 * side, 0.85, 0.25)) if n == 0 or not side else None
             held = [dict(mesh.weights[near.find(Vector(p))[1]]) if n else {"Head": 1.0} for p in middle[: last - 1]]
             for i in range(last + 1):
                 N = out if out is not None else c.hoods[int(side > 0)].normal(middle[i])
@@ -422,15 +426,15 @@ def crest(c, mesh):
                     mesh.proxy.append(N)
                     mesh.alpha.append((0.0, 0.4, 0.7)[min(i, 2)])
                     mesh.weights.append(dict(held[min(i, last - 2)]))
-            at, new, under = _seen(c, mesh, HOOK + n, windows[-1][1]), [], []
+            new, under, like_it = [], [], base if side else base - 3 * last - 1  # the one in the middle has the drawing of its neighbour
             for i in range(last):
                 for x, y in ((0, 1), (1, 2), (2, 0)):
                     a, b = base + 3 * i + x, base + 3 * i + y
                     f = (a, b, b + 3, a + 3) if i < last - 1 else (a, b, base + 3 * last)
-                    new.append((f, tuple(at(v) for v in f)))
+                    new.append((f, tuple(at(like_it + v - base) for v in f)))
                     under.append(y == 0)
-            mesh._add_closed(new + [((base, base + 2, base + 1), tuple(at(base + v) for v in (0, 2, 1)))], 0.7, under + [True], [False] * len(new) + [True])
-    mesh.locks += 2 * len(CREST)
+            mesh._add_closed(new + [((base, base + 2, base + 1), tuple(at(like_it + v) for v in (0, 2, 1)))], 0.7, under + [True], [False] * len(new) + [True])
+    mesh.locks += 2 * len(CREST) + 1
     return windows
 
 
