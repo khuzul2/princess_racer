@@ -7,12 +7,9 @@ extends RefCounted
 # full Forward+ SSAO/SSIL/ReflectionProbe/VolumetricFog GI + 2K triplanar stone/timber micro-detail normals + ZERO cartoon world outlines!).
 
 const ENV_PBR_SHADER_PATH: String = "res://shaders/stylized_pbr_environment.gdshader"
-const ROAD_SHADER_PATH: String = "res://shaders/anime_track_road.gdshader"
 const UBER_SHADER_PATH: String = "res://shaders/anime_toon_uber.gdshader"
 const OUTLINE_SHADER_PATH: String = "res://shaders/anime_toon_outline.gdshader"
 const FOLIAGE_SHADER_PATH: String = "res://shaders/anime_foliage_wind.gdshader"
-const IMPOSTOR_SHADER_PATH: String = "res://shaders/anime_impostor_octahedral.gdshader"
-const IMPOSTOR_META_PATH: String = "res://assets/tracks/impostors/impostors_meta.json"
 
 const TEX_DETAIL_STONE_NRM: String = "res://assets/tracks/textures/tex_detail_stone_plaster_normal.png"
 const TEX_DETAIL_STONE_ORM: String = "res://assets/tracks/textures/tex_detail_stone_plaster_orm.png"
@@ -21,23 +18,9 @@ const TEX_DETAIL_WOOD_ORM: String = "res://assets/tracks/textures/tex_detail_woo
 const TEX_KOMOREBI_GOBO: String = "res://assets/tracks/textures/tex_komorebi_canopy_gobo.png"
 const TEX_CANOPY_ATLAS: String = "res://assets/tracks/textures/tex_canopy_foliage_atlas_rgba.png"
 const TEX_CANOPY_NORMAL: String = "res://assets/tracks/textures/tex_canopy_foliage_normal.png"
-const TEX_COBBLE_ALB: String = "res://assets/tracks/textures/tex_cobble_village_road_albedo.png"
-const TEX_COBBLE_NRM: String = "res://assets/tracks/textures/tex_cobble_village_road_normal.png"
-const TEX_COBBLE_HAO: String = "res://assets/tracks/textures/tex_cobble_village_road_height_ao.png"
-const TEX_BRIDGE_ASHLAR_ALB: String = "res://assets/tracks/textures/tex_bridge_ashlar_limestone_albedo.png"
-const TEX_BRIDGE_ASHLAR_NRM: String = "res://assets/tracks/textures/tex_bridge_ashlar_limestone_normal.png"
-const TEX_BRIDGE_ASHLAR_HAO: String = "res://assets/tracks/textures/tex_bridge_ashlar_limestone_height_ao.png"
 const TEX_PH_FOLIAGE_ATLAS: String = "res://assets/tracks/textures/tex_ph_foliage_meadow_atlas_rgba.png"
-const TEX_PH_FOLIAGE_NORMAL: String = "res://assets/tracks/textures/tex_ph_foliage_meadow_normal.png"
-const TEX_PH_GAZANIA_RGBA: String = "res://assets/tracks/textures/tex_ph_gazania_gouache_rgba.png"
 const TEX_PH_MOSS_LIMESTONE_ALB: String = "res://assets/tracks/textures/tex_ph_moss_limestone_albedo.png"
 const TEX_PH_MOSS_LIMESTONE_NRM: String = "res://assets/tracks/textures/tex_ph_moss_limestone_normal.png"
-const TEX_DIRT_ALB: String = "res://assets/tracks/textures/tex_golden_dirt_track_albedo.png"
-const TEX_DIRT_NRM: String = "res://assets/tracks/textures/tex_golden_dirt_track_normal.png"
-const TEX_DIRT_HAO: String = "res://assets/tracks/textures/tex_golden_dirt_track_height_ao.png"
-const TEX_TURF_ALB: String = "res://assets/tracks/textures/tex_meadow_clover_turf_albedo.png"
-const TEX_TURF_NRM: String = "res://assets/tracks/textures/tex_meadow_clover_turf_normal.png"
-const TEX_TURF_HAO: String = "res://assets/tracks/textures/tex_meadow_clover_turf_height_ao.png"
 
 const KIT_STALL_GLB: String = "res://assets/tracks/kit/kit_equestrian_pavilion_stall.glb"
 const KIT_COTTAGE_A_GLB: String = "res://assets/tracks/kit/kit_tudor_cottage_a.glb"
@@ -62,13 +45,12 @@ const KIT_RETAINING_WALL_GLB: String = "res://assets/tracks/kit/kit_stone_retain
 const KIT_SAKURA_TREE_GLB: String = "res://assets/tracks/kit/kit_sakura_canopy_tree.glb"
 const KIT_RIVER_BOULDERS_GLB: String = "res://assets/tracks/kit/kit_mossy_river_boulders.glb"
 const KIT_ROYAL_VIADUCT_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_arch.glb"
+const KIT_ROYAL_VIADUCT_TOWER_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_tower.glb"
 const KIT_CELESTIAL_SPIRE_GLB: String = "res://assets/tracks/kit/kit_celestial_sky_spire.glb"
 const KIT_CLIFF_BUTTRESS_GLB: String = "res://assets/tracks/kit/kit_cliff_rock_buttress.glb"
 const KIT_COURTYARD_FOUNTAIN_GLB: String = "res://assets/tracks/kit/kit_courtyard_floral_fountain.glb"
 const KIT_FLORAL_PERGOLA_GLB: String = "res://assets/tracks/kit/kit_floral_pergola_arch.glb"
 const KIT_PH_CLOVER_PATCH_GLB: String = "res://assets/tracks/kit/kit_ph_clover_meadow_patch.glb"
-const KIT_PH_SHRUB_CUSHION_GLB: String = "res://assets/tracks/kit/kit_ph_meadow_shrub_cushion.glb"
-const KIT_PH_GAZANIA_CLUSTER_GLB: String = "res://assets/tracks/kit/kit_ph_blooming_gazania_cluster.glb"
 const KIT_PH_MOSS_BOULDER_A_GLB: String = "res://assets/tracks/kit/kit_ph_moss_limestone_boulder_a.glb"
 const KIT_PH_MOSS_BOULDER_B_GLB: String = "res://assets/tracks/kit/kit_ph_moss_limestone_boulder_b.glb"
 const DUMMY_SCARECROW_GLB: String = "res://assets/mobs_and_obstacles/dummy_scarecrow_knight.glb"
@@ -77,7 +59,6 @@ const KIT_ARMORY_RACK_GLB: String = "res://assets/tracks/kit/kit_royal_wooden_ar
 const KIT_ARCHERY_BULLSEYE_GLB: String = "res://assets/tracks/kit/kit_royal_archery_bullseye.glb"
 
 # Canonical Royal Equestrian Estate Palette Accents
-const COL_HONEY_LIMESTONE: Color = Color(0.89, 0.85, 0.78, 1.0)
 const COL_LIMESTONE_TRIM: Color = Color(0.78, 0.73, 0.65, 1.0)
 const COL_DARK_OAK: Color = Color(0.39, 0.25, 0.16, 1.0)
 const COL_WARM_TIMBER: Color = Color(0.58, 0.39, 0.23, 1.0)
@@ -93,10 +74,9 @@ static var _mat_cache: Dictionary = {}
 static var _scene_cache: Dictionary = {}
 static var _collider_cache: Dictionary = {}
 static var _sightline_mats: Array[ShaderMaterial] = []
+static var _sightline_focus: Vector3 = Vector3.INF
 static var _world_pbr_mats: Array[ShaderMaterial] = []
-static var _impostor_mats: Array[ShaderMaterial] = []
-static var _forest_lod_mats: Array[ShaderMaterial] = []
-static var _impostor_meta_cache: Dictionary = {}
+static var painted_landscape: PaintedLandscape = null # plants its own trees and hedges instead of those of the kit
 
 
 static func clear_caches() -> void:
@@ -104,10 +84,10 @@ static func clear_caches() -> void:
 	_scene_cache.clear()
 	_collider_cache.clear()
 	_sightline_mats.clear()
+	_sightline_focus = Vector3.INF
 	_world_pbr_mats.clear()
-	_impostor_mats.clear()
-	_forest_lod_mats.clear()
-	_impostor_meta_cache.clear()
+	painted_landscape = null
+	PaintedLook.forget_all()
 
 
 static func load_cached_glb(glb_path: String) -> PackedScene:
@@ -136,6 +116,14 @@ static func instantiate_glb_prop(
 	lod_end_m: float = 290.0,
 	add_collision: bool = true
 ) -> Node3D:
+	var stand_in: Node3D = painted_landscape.stand_in_for(glb_path) if painted_landscape != null else null
+	if stand_in != null:
+		stand_in.position = pos
+		stand_in.rotation_degrees = rot_deg
+		stand_in.scale = scale_vec
+		if parent != null:
+			parent.add_child(stand_in, true) # with a name that a check can read
+		return stand_in
 	var ps: PackedScene = load_cached_glb(glb_path)
 	if ps == null:
 		return null
@@ -306,6 +294,9 @@ static func get_stylized_pbr_kit_material(
 		var cached: Variant = _mat_cache[key]
 		if cached is ShaderMaterial and is_instance_valid(cached):
 			return cached as ShaderMaterial
+	var painted: ShaderMaterial = PaintedLook.stone_of(key, albedo_tex) if painted_landscape != null else null
+	if painted != null:
+		return painted
 
 	var sh: Shader = ResourceLoader.load(ENV_PBR_SHADER_PATH) as Shader
 	var sm: ShaderMaterial = ShaderMaterial.new()
@@ -387,6 +378,8 @@ static func get_sakura_blossom_crown_material() -> ShaderMaterial:
 
 
 static func get_pergola_wisteria_garland_material() -> ShaderMaterial:
+	if painted_landscape != null:
+		return PaintedLook.vines()
 	var key: String = "pergola_wisteria_garland_2k_cutout"
 	if _mat_cache.has(key):
 		var cached: Variant = _mat_cache[key]
@@ -416,30 +409,7 @@ static func get_bridge_cobblestone_deck_material() -> ShaderMaterial:
 		var cached: Variant = _mat_cache[key]
 		if cached is ShaderMaterial and is_instance_valid(cached):
 			return cached as ShaderMaterial
-	var sh: Shader = ResourceLoader.load(ROAD_SHADER_PATH) as Shader
-	var sm: ShaderMaterial = ShaderMaterial.new()
-	sm.shader = sh
-	sm.set_shader_parameter("is_bridge_cobble_deck", true)
-	sm.set_shader_parameter("pom_depth_scale", 0.0)
-	# Option R1: Pave Stone Arch Bridge in Screenshot 3's warm cream-honey ashlar limestone flagstones matching the bridge's own carved stone parapets!
-	var b_alb: String = TEX_BRIDGE_ASHLAR_ALB if ResourceLoader.exists(TEX_BRIDGE_ASHLAR_ALB) else TEX_COBBLE_ALB
-	var b_nrm: String = TEX_BRIDGE_ASHLAR_NRM if ResourceLoader.exists(TEX_BRIDGE_ASHLAR_NRM) else TEX_COBBLE_NRM
-	var b_hao: String = TEX_BRIDGE_ASHLAR_HAO if ResourceLoader.exists(TEX_BRIDGE_ASHLAR_HAO) else TEX_COBBLE_HAO
-	if ResourceLoader.exists(b_alb):
-		sm.set_shader_parameter("cobble_albedo_tex", ResourceLoader.load(b_alb))
-		sm.set_shader_parameter("cobble_normal_tex", ResourceLoader.load(b_nrm))
-		sm.set_shader_parameter("cobble_hao_tex", ResourceLoader.load(b_hao))
-		sm.set_shader_parameter("dirt_albedo_tex", ResourceLoader.load(TEX_DIRT_ALB))
-		sm.set_shader_parameter("dirt_normal_tex", ResourceLoader.load(TEX_DIRT_NRM))
-		sm.set_shader_parameter("dirt_hao_tex", ResourceLoader.load(TEX_DIRT_HAO))
-		sm.set_shader_parameter("turf_albedo_tex", ResourceLoader.load(TEX_TURF_ALB))
-		sm.set_shader_parameter("turf_normal_tex", ResourceLoader.load(TEX_TURF_NRM))
-		sm.set_shader_parameter("turf_hao_tex", ResourceLoader.load(TEX_TURF_HAO))
-	if ResourceLoader.exists(TEX_DETAIL_STONE_NRM):
-		sm.set_shader_parameter("detail_stone_normal_tex", ResourceLoader.load(TEX_DETAIL_STONE_NRM))
-	if ResourceLoader.exists(TEX_KOMOREBI_GOBO):
-		sm.set_shader_parameter("use_komorebi_gobo", true)
-		sm.set_shader_parameter("komorebi_gobo_tex", ResourceLoader.load(TEX_KOMOREBI_GOBO))
+	var sm: ShaderMaterial = PaintedLook.make_ground("anime_track_road.gdshader", {"is_bridge_cobble_deck": true})
 	_mat_cache[key] = sm
 	return sm
 
@@ -474,13 +444,16 @@ static func apply_atmosphere_to_all_props(
 	sun_fwd_ws: Vector3 = Vector3(-0.42, -0.56, -0.71)
 ) -> void:
 	var mist_c: Color = hemi_sky.lerp(Color(0.80, 0.89, 0.98, 1.0), 0.65)
+	var leaf_shadows: float = 0.06 if is_twilight else clampf(dapple * 0.52 + 0.10, 0.14, 0.36)
+	if painted_landscape != null:
+		leaf_shadows = 0.0 # the picture of leaf shadows makes blotches on painted stone, and the painted trees cast real ones
 	for i: int in range(_world_pbr_mats.size() - 1, -1, -1):
 		var sm: ShaderMaterial = _world_pbr_mats[i]
 		if sm == null or not is_instance_valid(sm):
 			_world_pbr_mats.remove_at(i)
 			continue
 		sm.set_shader_parameter("shadow_chroma_floor", shadow_col)
-		sm.set_shader_parameter("komorebi_strength", 0.06 if is_twilight else clampf(dapple * 0.52 + 0.10, 0.14, 0.36))
+		sm.set_shader_parameter("komorebi_strength", leaf_shadows)
 		sm.set_shader_parameter("sun_dir_ws", sun_fwd_ws)
 		sm.set_shader_parameter("aerial_mist_color", mist_c)
 		if sm.has_meta("base_lantern_glow"):
@@ -489,21 +462,6 @@ static func apply_atmosphere_to_all_props(
 		if sm.has_meta("aerial_mist_blend"):
 			var mb: float = float(sm.get_meta("aerial_mist_blend"))
 			sm.set_shader_parameter("aerial_mist_amount", mb * 0.46)
-	for i_imp: int in range(_impostor_mats.size() - 1, -1, -1):
-		var ism: ShaderMaterial = _impostor_mats[i_imp]
-		if ism == null or not is_instance_valid(ism):
-			_impostor_mats.remove_at(i_imp)
-			continue
-		ism.set_shader_parameter("aerial_mist_color", mist_c)
-	if _mat_cache.has("bridge_cobble_deck_2k_pom"):
-		var b_mat: Variant = _mat_cache["bridge_cobble_deck_2k_pom"]
-		if b_mat is ShaderMaterial and is_instance_valid(b_mat):
-			var b_sm: ShaderMaterial = b_mat as ShaderMaterial
-			var komo_b: float = 0.06 if is_twilight else clampf(dapple * 0.52 + 0.10, 0.14, 0.36)
-			b_sm.set_shader_parameter("shadow_tint", shadow_col)
-			b_sm.set_shader_parameter("horizon_haze_color", mist_c)
-			b_sm.set_shader_parameter("komorebi_strength", komo_b)
-			b_sm.set_shader_parameter("sun_dir_ws", sun_fwd_ws)
 
 
 static func apply_aerial_perspective_to_hierarchy(root: Node, mist_blend: float = 0.36) -> void:
@@ -512,7 +470,7 @@ static func apply_aerial_perspective_to_hierarchy(root: Node, mist_blend: float 
 		if mi.mesh != null:
 			for s: int in range(mi.mesh.get_surface_count()):
 				var mat: Material = mi.get_surface_override_material(s)
-				if mat is ShaderMaterial:
+				if mat is ShaderMaterial and not PaintedLook.owns(mat): # painted stone takes the haze of the landscape
 					var dup: ShaderMaterial = (mat as ShaderMaterial).duplicate(true) as ShaderMaterial
 					dup.set_meta("aerial_mist_blend", mist_blend)
 					dup.set_shader_parameter("aerial_mist_amount", mist_blend * 0.46)
@@ -539,6 +497,9 @@ static func get_emissive_gold_material(key: String, col: Color, energy: float = 
 
 
 static func update_sightline_focus(player_focus_ws: Vector3) -> void:
+	if player_focus_ws.is_equal_approx(_sightline_focus):
+		return
+	_sightline_focus = player_focus_ws
 	for i: int in range(_sightline_mats.size() - 1, -1, -1):
 		var sm: ShaderMaterial = _sightline_mats[i]
 		if sm == null or not is_instance_valid(sm):
@@ -567,7 +528,7 @@ static func add_countryside_tree(parent: Node3D, pos: Vector3, scale_f: float, v
 	var body: StaticBody3D = StaticBody3D.new()
 	body.name = "SakuraCanopyTree" if use_sakura else "BroadleafOakTree"
 	body.position = pos
-	parent.add_child(body)
+	parent.add_child(body, true)
 
 	var yaw_deg: float = float((variant * 67) % 360)
 	var glb_p: String = KIT_SAKURA_TREE_GLB if (use_sakura and ResourceLoader.exists(KIT_SAKURA_TREE_GLB)) else KIT_OAK_TREE_GLB
@@ -610,314 +571,6 @@ static func _collect_glb_mesh_surfaces(node: Node, acc_xf: Transform3D, out_list
 			out_list.append({"mesh_inst": mi, "xf": cur_xf})
 	for ch: Node in node.get_children():
 		_collect_glb_mesh_surfaces(ch, cur_xf, out_list)
-
-
-static func build_multimesh_glb_forest(
-	parent: Node3D,
-	glb_path: String,
-	transforms: Array[Transform3D],
-	_legacy_outline_width: float = 0.0,
-	lod_end_m: float = 440.0
-) -> Node3D:
-	var ps: PackedScene = load_cached_glb(glb_path)
-	if ps == null or transforms.is_empty():
-		return null
-	var temp_inst: Node3D = ps.instantiate() as Node3D
-	if temp_inst == null:
-		return null
-	bind_hierarchy_to_stylized_pbr(temp_inst, glb_path.get_file().get_basename() + "_mm", false, false, 0.0, 0.0)
-	var entries: Array[Dictionary] = []
-	_collect_glb_mesh_surfaces(temp_inst, Transform3D.IDENTITY, entries)
-
-	var holder: Node3D = Node3D.new()
-	holder.name = "MultiMeshForest_" + glb_path.get_file().get_basename()
-	parent.add_child(holder)
-
-	# Partition into an 8x8 spatial chunk grid (~85m cells) so hardware frustum & LOD0 distance culling
-	# drops 100% of distant .glb tree triangles right past the 130m octahedral impostor handoff!
-	const GRID_SIDE: int = 8
-	const GRID_HALF_SPAN: float = 340.0
-	const CELL_SPAN: float = (GRID_HALF_SPAN * 2.0) / float(GRID_SIDE)
-	var chunk_buckets: Array[Array] = []
-	for _cb: int in range(GRID_SIDE * GRID_SIDE):
-		var empty_arr: Array[Transform3D] = []
-		chunk_buckets.append(empty_arr)
-	for xf_item: Transform3D in transforms:
-		var gx: int = clampi(int(floorf((xf_item.origin.x + GRID_HALF_SPAN) / CELL_SPAN)), 0, GRID_SIDE - 1)
-		var gz: int = clampi(int(floorf((xf_item.origin.z + GRID_HALF_SPAN) / CELL_SPAN)), 0, GRID_SIDE - 1)
-		(chunk_buckets[gz * GRID_SIDE + gx] as Array[Transform3D]).append(xf_item)
-
-	for e_idx: int in range(entries.size()):
-		var mi_src: MeshInstance3D = entries[e_idx]["mesh_inst"] as MeshInstance3D
-		var local_xf: Transform3D = entries[e_idx]["xf"] as Transform3D
-		var dup_mesh: Mesh = mi_src.mesh.duplicate() as Mesh
-		for s: int in range(dup_mesh.get_surface_count()):
-			var smat: Material = mi_src.get_surface_override_material(s)
-			if smat == null:
-				smat = mi_src.get_active_material(s)
-			if smat is ShaderMaterial:
-				# Duplicate forest material instance so LOD cross-fade uniform affects ONLY MultiMesh forest trees, never hero courtyard/village props!
-				var f_mat: ShaderMaterial = (smat as ShaderMaterial).duplicate() as ShaderMaterial
-				dup_mesh.surface_set_material(s, f_mat)
-				_forest_lod_mats.append(f_mat)
-				if f_mat.shader != null and f_mat.shader.resource_path == ENV_PBR_SHADER_PATH:
-					_world_pbr_mats.append(f_mat)
-				elif f_mat.shader != null and f_mat.shader.resource_path == FOLIAGE_SHADER_PATH:
-					_sightline_mats.append(f_mat)
-			elif smat != null:
-				dup_mesh.surface_set_material(s, smat)
-
-		for q_idx: int in range(GRID_SIDE * GRID_SIDE):
-			var bucket: Array[Transform3D] = chunk_buckets[q_idx] as Array[Transform3D]
-			if bucket.is_empty():
-				continue
-			var mm: MultiMesh = MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = dup_mesh
-			mm.instance_count = bucket.size()
-			for i: int in range(bucket.size()):
-				mm.set_instance_transform(i, bucket[i] * local_xf)
-
-			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-			mmi.name = "ForestBatch_%02d_C%02d" % [e_idx, q_idx]
-			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if lod_end_m > 0.0:
-				mmi.visibility_range_end = lod_end_m
-				mmi.visibility_range_end_margin = 0.0
-				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			holder.add_child(mmi)
-
-	# V12 Batched Jolt Compound StaticBody3D for MultiMesh Forest Trees (0 extra draw calls, 100% solid trunks & canopies when flying!)
-	var is_sak_mm: bool = glb_path.contains("sakura")
-	var trunk_unit_shape: CylinderShape3D = CylinderShape3D.new()
-	trunk_unit_shape.radius = 0.58 if is_sak_mm else 0.52
-	trunk_unit_shape.height = 6.2
-	var crown_unit_shape: SphereShape3D = SphereShape3D.new()
-	crown_unit_shape.radius = 2.45 if is_sak_mm else 2.30
-	var forest_sb: StaticBody3D = StaticBody3D.new()
-	forest_sb.name = "ForestJoltCompoundBody"
-	var col_idx: int = 0
-	for xf_t: Transform3D in transforms:
-		# Cover every tree inside the playable 258 m world boundary (plus margin)
-		if Vector2(xf_t.origin.x, xf_t.origin.z).length() > 258.0:
-			continue
-		var sx_f: float = maxf(0.45, xf_t.basis.x.length())
-		var sy_f: float = maxf(0.45, xf_t.basis.y.length())
-		var sz_f: float = maxf(0.45, xf_t.basis.z.length())
-		var s_uni: float = clampf((sx_f + sz_f) * 0.5, 0.55, 2.8)
-		var cs_tr: CollisionShape3D = CollisionShape3D.new()
-		cs_tr.name = "Tr_%03d" % col_idx
-		cs_tr.shape = trunk_unit_shape
-		cs_tr.transform = Transform3D(Basis.IDENTITY.scaled(Vector3(s_uni, sy_f, s_uni)), xf_t.origin + Vector3(0.0, 3.1 * sy_f, 0.0))
-		forest_sb.add_child(cs_tr)
-		var cs_cr: CollisionShape3D = CollisionShape3D.new()
-		cs_cr.name = "Cr_%03d" % col_idx
-		cs_cr.shape = crown_unit_shape
-		cs_cr.transform = Transform3D(Basis.IDENTITY.scaled(Vector3(s_uni, s_uni, s_uni)), xf_t.origin + Vector3(0.0, 6.15 * sy_f, 0.0))
-		forest_sb.add_child(cs_cr)
-		col_idx += 1
-	if col_idx > 0:
-		holder.add_child(forest_sb)
-
-	temp_inst.free()
-	return holder
-
-
-static func build_multimesh_glb_understory_shrubs(
-	parent: Node3D,
-	transforms: Array[Transform3D],
-	lod_end_m: float = 460.0
-) -> Node3D:
-	var ps: PackedScene = load_cached_glb(KIT_OAK_TREE_GLB)
-	if ps == null or transforms.is_empty():
-		return null
-	var temp_inst: Node3D = ps.instantiate() as Node3D
-	if temp_inst == null:
-		return null
-	bind_hierarchy_to_stylized_pbr(temp_inst, "kit_ghibli_oak_shrub_mm", false, false, 0.0, 0.0)
-	var entries: Array[Dictionary] = []
-	_collect_glb_mesh_surfaces(temp_inst, Transform3D.IDENTITY, entries)
-
-	var holder: Node3D = Node3D.new()
-	holder.name = "MultiMeshForest_ghibli_understory_shrubs"
-	parent.add_child(holder)
-
-	const GRID_SIDE_S: int = 8
-	const GRID_HALF_S: float = 340.0
-	const CELL_SPAN_S: float = (GRID_HALF_S * 2.0) / float(GRID_SIDE_S)
-	var shrub_buckets: Array[Array] = []
-	for _sb: int in range(GRID_SIDE_S * GRID_SIDE_S):
-		var empty_s: Array[Transform3D] = []
-		shrub_buckets.append(empty_s)
-	for xf_item: Transform3D in transforms:
-		var gx_s: int = clampi(int(floorf((xf_item.origin.x + GRID_HALF_S) / CELL_SPAN_S)), 0, GRID_SIDE_S - 1)
-		var gz_s: int = clampi(int(floorf((xf_item.origin.z + GRID_HALF_S) / CELL_SPAN_S)), 0, GRID_SIDE_S - 1)
-		(shrub_buckets[gz_s * GRID_SIDE_S + gx_s] as Array[Transform3D]).append(xf_item)
-
-	for e_idx: int in range(entries.size()):
-		var mi_src: MeshInstance3D = entries[e_idx]["mesh_inst"] as MeshInstance3D
-		var local_xf: Transform3D = entries[e_idx]["xf"] as Transform3D
-		var dup_mesh: Mesh = mi_src.mesh.duplicate() as Mesh
-		var aabb: AABB = dup_mesh.get_aabb()
-		var crown_floor_y: float = aabb.position.y + aabb.size.y * 0.40
-		var shrub_local: Transform3D = Transform3D(
-			Basis.IDENTITY.scaled(Vector3(0.68, 0.46, 0.68)),
-			Vector3(0.0, -crown_floor_y * 0.46, 0.0)
-		) * local_xf
-		for s: int in range(dup_mesh.get_surface_count()):
-			var smat: Material = mi_src.get_surface_override_material(s)
-			if smat == null:
-				smat = mi_src.get_active_material(s)
-			if smat is ShaderMaterial:
-				var f_smat: ShaderMaterial = (smat as ShaderMaterial).duplicate() as ShaderMaterial
-				dup_mesh.surface_set_material(s, f_smat)
-				_forest_lod_mats.append(f_smat)
-				_world_pbr_mats.append(f_smat)
-			elif smat != null:
-				dup_mesh.surface_set_material(s, smat)
-
-		for q_idx: int in range(GRID_SIDE_S * GRID_SIDE_S):
-			var bucket: Array[Transform3D] = shrub_buckets[q_idx] as Array[Transform3D]
-			if bucket.is_empty():
-				continue
-			var mm: MultiMesh = MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = dup_mesh
-			mm.instance_count = bucket.size()
-			for i: int in range(bucket.size()):
-				mm.set_instance_transform(i, bucket[i] * shrub_local)
-
-			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-			mmi.name = "UnderstoryShrubBatch_%02d_C%02d" % [e_idx, q_idx]
-			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if lod_end_m > 0.0:
-				mmi.visibility_range_end = lod_end_m
-				mmi.visibility_range_end_margin = 0.0
-				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			holder.add_child(mmi)
-
-	temp_inst.free()
-	return holder
-
-
-static func set_forest_glb_lod_cutoff(near_m: float, far_m: float, glb_holders: Array[Node3D], full_vis_end_m: float = 620.0) -> void:
-	var use_impostor_lod: bool = (far_m > near_m + 0.5)
-	for i: int in range(_forest_lod_mats.size() - 1, -1, -1):
-		var sm: ShaderMaterial = _forest_lod_mats[i]
-		if sm == null or not is_instance_valid(sm):
-			_forest_lod_mats.remove_at(i)
-			continue
-		sm.set_shader_parameter("impostor_lod_fade_near_m", near_m if use_impostor_lod else 0.0)
-		sm.set_shader_parameter("impostor_lod_fade_far_m", far_m if use_impostor_lod else 0.0)
-
-	# When octahedral impostors handle far trees, hardware-cull distant .glb MultiMesh chunks strictly beyond far_m + chunk_half_diag (~66m)
-	# with FADE_DISABLED so chunk-center visibility fade NEVER prematurely Bayer-stipples a closer foreground tree before impostors fade in!
-	# Exact per-tree handoff is performed per-pixel by impostor_lod_fade_near_m/far_m (122->130m) overlapping solid impostors (114->124m).
-	var chunk_end: float = (far_m + 66.0) if use_impostor_lod else full_vis_end_m
-	for h: Node3D in glb_holders:
-		if h == null or not is_instance_valid(h):
-			continue
-		for ch: Node in h.get_children():
-			if ch is MultiMeshInstance3D:
-				var mmi: MultiMeshInstance3D = ch as MultiMeshInstance3D
-				mmi.visibility_range_end = chunk_end
-				mmi.visibility_range_end_margin = 0.0
-				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-
-
-static func _load_impostor_meta() -> Dictionary:
-	if not _impostor_meta_cache.is_empty():
-		return _impostor_meta_cache
-	if not FileAccess.file_exists(IMPOSTOR_META_PATH):
-		return {}
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(IMPOSTOR_META_PATH))
-	if parsed is Dictionary:
-		_impostor_meta_cache = parsed as Dictionary
-	return _impostor_meta_cache
-
-
-static func build_multimesh_octahedral_impostor_forest(
-	parent: Node3D,
-	impostor_id: String,
-	transforms: Array[Transform3D],
-	fade_in_near_m: float = 114.0,
-	fade_in_far_m: float = 134.0,
-	vis_end_m: float = 720.0,
-	always_visible: bool = false,
-	aerial_mist: float = 0.0
-) -> Node3D:
-	if transforms.is_empty() or not ResourceLoader.exists(IMPOSTOR_SHADER_PATH):
-		return null
-	var meta: Dictionary = _load_impostor_meta()
-	var assets_d: Dictionary = meta.get("assets", {}) as Dictionary
-	if not assets_d.has(impostor_id):
-		return null
-	var info: Dictionary = assets_d[impostor_id] as Dictionary
-	var alb_path: String = String(info.get("albedo", ""))
-	var nrm_path: String = String(info.get("normal", ""))
-	if not ResourceLoader.exists(alb_path) or not ResourceLoader.exists(nrm_path):
-		return null
-
-	var c_arr: Array = info.get("center", [0.0, 2.5, 0.0]) as Array
-	var center_ls: Vector3 = Vector3(float(c_arr[0]), float(c_arr[1]), float(c_arr[2]))
-	var rad: float = float(info.get("radius", 3.2))
-	var grid_n: float = float(meta.get("grid_n", 8.0))
-
-	var sh: Shader = ResourceLoader.load(IMPOSTOR_SHADER_PATH) as Shader
-	var sm: ShaderMaterial = ShaderMaterial.new()
-	sm.shader = sh
-	sm.set_shader_parameter("impostor_albedo_tex", ResourceLoader.load(alb_path))
-	sm.set_shader_parameter("impostor_normal_tex", ResourceLoader.load(nrm_path))
-	sm.set_shader_parameter("grid_n", grid_n)
-	sm.set_shader_parameter("impostor_center_ls", center_ls)
-	sm.set_shader_parameter("impostor_radius", rad)
-	sm.set_shader_parameter("is_sakura_species", impostor_id.contains("sakura"))
-	sm.set_shader_parameter("fade_in_near_m", fade_in_near_m)
-	sm.set_shader_parameter("fade_in_far_m", fade_in_far_m)
-	sm.set_shader_parameter("always_visible_mode", always_visible)
-	sm.set_shader_parameter("aerial_mist_amount", aerial_mist)
-	_impostor_mats.append(sm)
-
-	var qm: QuadMesh = QuadMesh.new()
-	qm.size = Vector2(2.0, 2.0)
-	# Expand QuadMesh local AABB to full bounding sphere so Forward+ hardware frustum culling NEVER pops edge impostors!
-	qm.custom_aabb = AABB(center_ls - Vector3.ONE * rad, Vector3.ONE * (rad * 2.0))
-
-	var holder: Node3D = Node3D.new()
-	holder.name = "OctahedralImpostors_" + impostor_id + ("_Extra" if always_visible else "")
-	parent.add_child(holder)
-
-	# Partition into 4 spatial quadrants for clean frustum culling with tiny draw-call count (<= 4 draws per species!)
-	var quad_buckets: Array[Array] = [[], [], [], []]
-	for xf: Transform3D in transforms:
-		var qx: int = 1 if xf.origin.x >= 0.0 else 0
-		var qz: int = 1 if xf.origin.z >= 0.0 else 0
-		(quad_buckets[qz * 2 + qx] as Array).append(xf)
-
-	for qi: int in range(4):
-		var b_arr: Array = quad_buckets[qi] as Array
-		if b_arr.is_empty():
-			continue
-		var mm: MultiMesh = MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = qm
-		mm.instance_count = b_arr.size()
-		for i: int in range(b_arr.size()):
-			mm.set_instance_transform(i, b_arr[i] as Transform3D)
-
-		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi.name = "ImpostorBatch_%s_Q%d" % [impostor_id, qi]
-		mmi.multimesh = mm
-		mmi.material_override = sm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = vis_end_m
-		mmi.visibility_range_end_margin = 0.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		holder.add_child(mmi)
-
-	return holder
 
 
 static var _radial_glow_tex: ImageTexture = null

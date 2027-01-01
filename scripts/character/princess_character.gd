@@ -1292,6 +1292,7 @@ func _apply_canonical_materials() -> void:
 				if brow_stencil_shader != null and brow_styles_tex != null:
 					var sbm: ShaderMaterial = ShaderMaterial.new()
 					sbm.shader = brow_stencil_shader
+					sbm.render_priority = -2 # before the landscape's plants with soft edges, which may stand in front of her
 					sbm.set_shader_parameter("use_brow_mask", true)
 					sbm.set_shader_parameter("brow_styles_tex", brow_styles_tex)
 					sbm.set_shader_parameter("brow_style", 0)
@@ -2471,6 +2472,8 @@ func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: Princes
 					or inner_n == &"inner_05b_knight_flared_doublet"
 					or inner_n == &"inner_09a_cropped_baby_tee"
 					or inner_n == &"inner_10a_cropped_sailor_top"
+					or profile.get_equipped_item("BOTTOM") == &"dress_03a_midnight_star_gown"
+					or profile.get_equipped_item("BOTTOM") == &"dress_04a_ranger_riding_dress"
 				)
 			)
 			var neck_morph: float = 0.0
@@ -2798,7 +2801,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var inner_opaque: bool = has_inner_top and (int(_equipped_wardrobe_fabrics.get("INNER_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 	var mid_opaque: bool = has_sealed_mid and (int(_equipped_wardrobe_fabrics.get("MID_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
 	var bot_opaque: bool = has_bottom and (int(_equipped_wardrobe_fabrics.get("BOTTOM", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
-	var hide_top_under: bool = (inner_opaque or mid_opaque) and (not peek_base_or_mannequin)
+	var dress_worn: bool = GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM"))
+	var hide_top_under: bool = (inner_opaque or mid_opaque or (dress_worn and bot_opaque)) and (not peek_base_or_mannequin)
 	# Keep modest lower undergarments visible beneath flaring skirts (only hide under snug non-skirt trousers/leggings)
 	var hide_bot_under: bool = bot_opaque and (not bot_has_skirt_chains) and (not peek_base_or_mannequin)
 	var eff_under_top: int = -1 if hide_top_under else profile.under_top_style
@@ -2833,6 +2837,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)
@@ -2893,6 +2898,8 @@ func _sync_layer_contact_bands(
 	var leg_hem_y: float = -10.0
 	if has_bottom and bot_id != &"bottom_08a_swashbuckler_sash_trousers":
 		match bot_id:
+			&"dress_03a_midnight_star_gown", &"dress_04a_ranger_riding_dress":
+				leg_hem_y = -10.0 # slit or breeches below: a hem shadow would cross bare leg
 			&"bottom_02b_boxpleat_laced_skort", &"bottom_05b_lace_pumpkin_bloomers":
 				leg_hem_y = 0.65 * h_scale
 			&"bottom_04b_aristocrat_knee_breeches":
@@ -3488,7 +3495,10 @@ func set_quiver_mounted_posture(mounted: bool) -> void:
 		return
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
 	var skirt: GarmentData = wdb.call("get_garment", _equipped_wardrobe_ids.get("BOTTOM", &"")) as GarmentData if wdb != null else null
-	_equipped_quiver_node.transform = QuiverOnHip.place(mounted, skirt.skirt_shell_radii if skirt != null else Vector4.ZERO, current_profile)
+	var radii: Vector4 = skirt.skirt_shell_radii if skirt != null else Vector4.ZERO
+	if skirt != null and skirt.quiver_skirt_radius > 0.0:
+		radii.z = skirt.quiver_skirt_radius
+	_equipped_quiver_node.transform = QuiverOnHip.place(mounted, radii, current_profile)
 
 
 func set_bow_draw_to_world_target(draw_target_ws: Vector3, show_nocked_arrow: bool = true) -> void:
