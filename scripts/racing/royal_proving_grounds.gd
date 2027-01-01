@@ -3696,15 +3696,17 @@ func _summon_place(at: Vector3, mount: RacerEntity, flying: bool) -> Vector3:
 			for k: int in range(8):
 				ways.append(Vector2.from_angle(TAU * k / 8.0) * ring_m)
 	var away: Vector2 = here
+	var edge_m: float = 215.0 if flying else maxf(215.0, here.length()) # one can walk and ride farther out than that
+	var walled: Array[Vector3] = []
 	for way: Vector2 in ways:
-		var xz: Vector2 = (here + way).limit_length(215.0)
+		var xz: Vector2 = (here + way).limit_length(edge_m)
 		if not _steeds_at(xz, mount).is_empty():
 			continue
 		if away == here:
 			away = xz
 		if flying or way == Vector2.ZERO or _can_stand_beside(at, xz):
 			var place: Vector3 = Vector3(xz.x, _standing_height(xz, at.y, flying), xz.y)
-			if _has_room(mount, place) and not (flying and _is_shut_in(place)):
+			if _has_room(mount, place) and not (flying and _is_shut_in(place, walled)):
 				return place
 	# No room anywhere, as on a narrow ledge: a mount that is parked where she is goes home, unless this is its stall
 	for other: RacerEntity in _steeds_at(here, mount):
@@ -3728,13 +3730,36 @@ func _has_room(mount: RacerEntity, feet: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
-## Something solid on all sides, as inside a house that she flew over.
-func _is_shut_in(feet: Vector3) -> bool:
-	var belly: Vector3 = feet + Vector3.UP * BELLY_M
-	for k: int in range(8):
-		var way: Vector2 = Vector2.from_angle(TAU * k / 8.0) * 5.0
-		if _first_solid(belly, belly + Vector3(way.x, 0.0, way.y), 1).is_empty():
+## Walled in, as in the yard of a castle or inside a house that she flew over: no way leads 30 m away from there. It looks
+## for one metre by metre, where a mount fits through. walled: all places found so far that lie behind such walls
+func _is_shut_in(feet: Vector3, walled: Array[Vector3]) -> bool:
+	const AWAY_M: int = 30
+	const CLIMB_M: float = 1.3
+	const HALF_GAP_M: float = 0.35
+	for known: Vector3 in walled:
+		if known.distance_squared_to(feet) < 0.8:
+			return true
+	var floors: Dictionary[Vector2i, float] = {Vector2i.ZERO: feet.y} # how high one stands so many metres from there
+	var open: Array[Vector2i] = [Vector2i.ZERO]
+	while not open.is_empty():
+		var from: Vector2i = open.pop_back()
+		if from.length_squared() > AWAY_M * AWAY_M:
 			return false
+		for way: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var to: Vector2i = from + way
+			if floors.has(to):
+				continue
+			var y: float = _standing_height(Vector2(feet.x + to.x, feet.z + to.y), floors[from], false)
+			if y - floors[from] > CLIMB_M:
+				continue
+			var belly: Vector3 = Vector3(feet.x + from.x, maxf(y, floors[from]) + BELLY_M, feet.z + from.y)
+			var ahead: Vector3 = Vector3(way.x, 0.0, way.y)
+			var side: Vector3 = Vector3(way.y, 0.0, way.x) * HALF_GAP_M
+			if _first_solid(belly + side, belly + side + ahead, 1).is_empty() and _first_solid(belly - side, belly - side + ahead, 1).is_empty():
+				floors[to] = y
+				open.append(to)
+	for spot: Vector2i in floors:
+		walled.append(Vector3(feet.x + spot.x, floors[spot], feet.z + spot.y))
 	return true
 
 
