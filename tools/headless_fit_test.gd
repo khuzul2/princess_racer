@@ -1987,6 +1987,14 @@ func _eval_cached_entries_world_tris(entries: Array[Dictionary], skel_opt: Skele
 	return {"all": all_tris, "wing": wing_tris, "body": body_tris}
 
 
+## Saddle, stirrups and bit hang on BoneAttachment3D nodes, which follow their bones only when a frame passes. This test poses the mount
+## without letting one pass, so the rider stayed at the height of the resting saddle, 0.85 m below the flying Pegasus.
+func _sockets_follow_pose(mc: MountCharacter) -> void:
+	mc._skeleton.force_update_all_bone_transforms()
+	for ba: Node in mc._skeleton.find_children("*", "BoneAttachment3D", true, false):
+		(ba as BoneAttachment3D).on_skeleton_update()
+
+
 func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) -> Array[String]:
 	var errors: Array[String] = []
 	var mount_tres: String = "res://data/mounts/mount_pegasus.tres"
@@ -2075,6 +2083,7 @@ func _verify_gate_p6f_pegasus_weapon_vs_wing_zero_clip(prof: PrincessProfile) ->
 			rac.deterministic_clip_override = cid
 			rac.deterministic_clip_time_sec = u * clen
 			rac.aim_relative_yaw_rad = deg_to_rad(42.0) if wid == &"wooden_bow" else 0.0
+			_sockets_follow_pose(mc)
 			mc.refresh_mounted_rider_and_reins()
 			var rskel: Skeleton3D = rider.appearance.get_skeleton()
 			var grip_bn: String = "LeftHand" if wid == &"wooden_bow" else "RightHand"

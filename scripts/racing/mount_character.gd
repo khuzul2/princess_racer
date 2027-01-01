@@ -19,9 +19,27 @@ const COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/%s_collar_deta
 const EQUINE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_equine_mane_detail.png"
 const FUR_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_fur_collar_detail.png"
 const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_iris_mask_rgba.png"
+## Winged mounts with an animal's eye of their own, not one of the jewel eyes: half width and height of the pupil, place and size of the light in it.
+const CLEAN_EYES: Dictionary = {
+	"mount_griffin": [Vector2(0.355, 0.355), Vector3(0.28, -0.235, 0.14)],
+	"mount_dragon": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
+	"mount_wyvern": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
+	"mount_pegasus": [Vector2(0.40, 0.40), Vector3(-0.24, -0.24, 0.20)],
+}
+## Ways of the live reins on the winged mounts, as two bend points between bit ring and hand: how far the
+## first one stands out from the neck, the places of both along the rein, the share of that width at the
+## second one, and their heights. Fitted so that no rein comes closer to skin or plates than 6 mm.
+const WINGED_REINS: Dictionary = {
+	"mount_dragon": [0.099, 0.20, 0.79, 0.228, 0.0, 0.068],
+	"mount_wyvern": [0.03, 0.302, 0.712, 0.598, -0.017, 0.11],
+	"mount_griffin": [0.153, 0.238, 0.631, 0.257, -0.004, 0.02],
+	"mount_pegasus": [0.049, 0.171, 0.945, 1.0, 0.016, -0.2],
+	"mount_alicorn": [0.044, 0.129, 0.928, 2.79, -0.021, -0.247],
+}
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"] # built after their approved sheets
+const WINGED_HORSES: Array[String] = ["mount_pegasus", "mount_alicorn"] # the same for the two that share the horse's body and hair
 const LION_MANE_FLOW: float = 0.095 # metres that the wind of a gallop carries the loosest tips of his mane
 
 ## Where the wrist of her left hand is while it holds both reins, above the front of the saddle, and the right hand has sword
@@ -31,6 +49,11 @@ const ONE_HAND_GRIP: Dictionary = {
 	"mount_unicorn": Vector3(-0.095, 0.25, -0.18),
 	"mount_kirin": Vector3(-0.095, 0.25, -0.18),
 	"mount_pony": Vector3(-0.095, 0.27, -0.15),
+	"mount_pegasus": Vector3(-0.095, 0.25, -0.18),
+	"mount_alicorn": Vector3(-0.095, 0.25, -0.18),
+	"mount_griffin": Vector3(-0.095, 0.25, -0.18),
+	"mount_dragon": Vector3(-0.095, 0.25, -0.18),
+	"mount_wyvern": Vector3(-0.095, 0.25, -0.18),
 	"mount_lion": Vector3(-0.095, 0.26, -0.12),
 }
 
@@ -590,7 +613,7 @@ class MountJumpBasculeModifier3D:
 	var _r_shin_r: int = -1
 
 	## Jump of the mounts whose leg bones bend at the drawn knee, hock and fetlock, in degrees from the standing pose.
-	## The lion has a leap of his own in `mount_feline_leap.gd`, the older winged rigs keep the values further down.
+	## The lion has a leap of his own in `mount_feline_leap.gd`, the winged mounts keep the values further down.
 	## u, forearm, knee, fore fetlock, hip, stifle, hock, hind fetlock, neck, head
 	const HOOFED_JUMP: Array[Array] = [
 		[0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -1365,6 +1388,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var eye_top: Color = _current_config.get("eye_top", Color(0.18, 0.28, 0.56, 1.0)) as Color
 	var eye_bottom: Color = _current_config.get("eye_bottom", Color(0.45, 0.76, 0.98, 1.0)) as Color
 	var iris_style: int = clampi(int(_current_config.get("iris_style", 0)), 0, 5)
+	if _mount_data != null and CLEAN_EYES.has(String(_mount_data.id)): # each has one kind of eye, whatever "Randomize" or an old save says
+		iris_style = clampi(int(_mount_data.default_config.get("iris_style", 0)), 0, 5)
 
 	var accent_primary: Color = _current_config.get("accent_primary", Color(0.22, 0.18, 0.17, 1.0)) as Color
 	var accent_secondary: Color = _current_config.get("accent_secondary", Color(0.95, 0.84, 0.50, 1.0)) as Color
@@ -1401,7 +1426,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var mane_tip_lum: float = mane_tip.r * 0.299 + mane_tip.g * 0.587 + mane_tip.b * 0.114
 	var is_cool_white_mane: bool = (mane_tip_lum > 0.78 and mane_tip.s < 0.16 and (mane_root.r - mane_root.b) <= 0.06)
 	var mane_outline_col: Color = Color(0.44, 0.48, 0.64, 1.0) if is_cool_white_mane else mane_root.lerp(mane_tip, 0.22).darkened(0.44)
-	if _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS:
+	if _mount_data != null and (String(_mount_data.id) in SHEET_MOUNTS or String(_mount_data.id) in WINGED_HORSES):
 		mane_outline_col = mane_root.darkened(0.58) # the drawn contour of the approved sheets
 	for mm: ShaderMaterial in _mane_mats:
 		mm.set_shader_parameter("hair_root_color", mane_root)
@@ -1423,9 +1448,12 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	for cm: ShaderMaterial in _collar_mats:
 		cm.set_shader_parameter("hair_root_color", collar_root_col)
 		cm.set_shader_parameter("hair_tip_color", collar_tip_col)
-	var fet_uses_mane_palette: bool = mid_col_s in SHEET_MOUNTS
+	var fet_uses_mane_palette: bool = mid_col_s in SHEET_MOUNTS or mid_col_s == "mount_alicorn"
 	var fet_tip_col: Color = mane_tip if fet_uses_mane_palette else paw_tips_color.lerp(muzzle_color, 0.35)
 	var fet_root_col: Color = mane_root if fet_uses_mane_palette else Color(fet_tip_col.r * 0.93, fet_tip_col.g * 0.86, fet_tip_col.b * 0.76, fet_tip_col.a)
+	if mid_col_s == "mount_alicorn": # small wings, paler than the mane
+		fet_root_col = fet_root_col.lerp(Color.WHITE, 0.5)
+		fet_tip_col = fet_tip_col.lerp(Color.WHITE, 0.3)
 	var fet_outline_col: Color = mane_outline_col if fet_uses_mane_palette else body_outline_col.lerp(collar_outline_col, 0.45)
 	for fm: ShaderMaterial in _fetlock_mats:
 		fm.set_shader_parameter("hair_root_color", fet_root_col)
@@ -1444,6 +1472,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		or id_w_l.contains("griffin")
 		or id_w_l.contains("alicorn")
 	)
+	var wings_are_painted: bool = is_feathered_w_mount or (_mount_data != null and _mount_data.has_wings and _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) != null)
 	for wm: ShaderMaterial in _wing_mats:
 		var has_w_pat_tex: bool = wm.get_shader_parameter("mount_pattern_tex") != null
 		wm.set_shader_parameter("primary_color", wing_primary)
@@ -1453,7 +1482,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		# Option W-A single-feather UV0 plumes carry baked 1024px barb masks: disable corduroy surface-atlas striping on feathered avian wings!
 		var has_w_surf_tex: bool = wm.get_shader_parameter("mount_surface_tex") != null
 		wm.set_shader_parameter("use_mount_surface_tex", (not is_feathered_w_mount) and has_w_surf_tex)
-		wm.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_w_mount else texture_relief * 0.72)
+		wm.set_shader_parameter("mount_texture_relief", 0.0 if wings_are_painted else texture_relief * 0.72)
 		wm.set_shader_parameter("mount_surface_uv_scale", 2.8 if is_feathered_w_mount else (12.0 if eff_wing_surface >= 4 else 14.0))
 		wm.set_shader_parameter("use_mount_pattern", has_w_pat_tex and wing_pattern_enabled and pattern_style > 0 and pattern_intensity > 0.001)
 		wm.set_shader_parameter("mount_pattern_style", pattern_style)
@@ -1473,6 +1502,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	for om: ShaderMaterial in _accent_outline_mats:
 		om.set_shader_parameter("outline_color", accent_outline_col)
 
+	if _mount_data != null and String(_mount_data.id) == "mount_griffin": # an eagle's eye glows brighter than a saved colour can be
+		eye_bottom = Color(eye_bottom.r * 1.25, eye_bottom.g * 1.25, eye_bottom.b * 1.25)
 	for im: ShaderMaterial in _iris_mats:
 		im.set_shader_parameter("iris_top_color", eye_top)
 		im.set_shader_parameter("iris_bottom_color", eye_bottom)
@@ -2340,6 +2371,11 @@ func _apply_mount_materials() -> void:
 	var kirin_mane_detail_tex: Texture2D = _get_cached_tex(KIRIN_MANE_DETAIL_TEX_PATH)
 	var own_collar_detail_tex: Texture2D = _get_cached_tex(COLLAR_DETAIL_TEX_PATH % String(_mount_data.id))
 	var equine_mane_detail_tex: Texture2D = _get_cached_tex(EQUINE_MANE_DETAIL_TEX_PATH)
+	# Flying mounts bring their own painted locks, scales and feathers
+	var own_mane_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_mane_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_body_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_body_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_wing_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
+	var own_oral_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_oral_detail.png" % String(_mount_data.id)) if _mount_data.has_wings else null
 	# A painted horn or beak of the mount's own
 	var own_accent_det: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_accent_detail.png" % String(_mount_data.id))
 	var fur_collar_detail_tex: Texture2D = _get_cached_tex(FUR_COLLAR_DETAIL_TEX_PATH)
@@ -2359,7 +2395,7 @@ func _apply_mount_materials() -> void:
 	var is_furry_species: bool = not (id_l.contains("wyvern") or id_l.contains("dragon"))
 	var body_sheen: float = 0.12 if (id_l.contains("wyvern") or id_l.contains("dragon")) else (0.12 if is_scaled_species else 0.06)
 	# Coats after the approved sheets: a deep coat would turn grey under the sheen and orange where the shade begins
-	var is_sheet_coat: bool = id_l in SHEET_MOUNTS
+	var is_sheet_coat: bool = id_l in SHEET_MOUNTS or id_l in WINGED_HORSES
 	if is_sheet_coat:
 		body_sheen = 0.03
 
@@ -2371,7 +2407,7 @@ func _apply_mount_materials() -> void:
 		var is_collar_mesh: bool = mi_name_l.contains("collar")
 		var is_fetlock_mesh: bool = mi_name_l.contains("fetlock")
 		var is_mane_mesh: bool = mi_name_l.contains("mane") or mi_name_l.contains("tail_plume") or is_collar_mesh or is_fetlock_mesh
-		if _mount_data != null and _mount_data.has_wings and mi_name_l.contains("body"):
+		if _mount_data != null and _mount_data.has_wings and own_wing_det == null and mi_name_l.contains("body"): # wings with a painting of their own stay as modelled
 			var orig_am_wing: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_wing != null:
 				mi.mesh = _ensure_bilateral_wing_surface_mesh(orig_am_wing, _skeleton, mi.skin)
@@ -2380,7 +2416,7 @@ func _apply_mount_materials() -> void:
 			if orig_am_mane != null:
 				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life.
 				# The lion's mane is one piece, and `mane_flow` moves all of its loose ends in full
-				var flutter: float = (0.15 if is_collar_mesh else 1.0 if id_l == "mount_lion" else 0.35) if is_sheet_coat else 1.0
+				var flutter: float = (0.15 if is_collar_mesh else 1.0 if id_l == "mount_lion" else 0.35) if (is_sheet_coat or own_mane_det != null) else 1.0
 				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter, id_l == "mount_lion")
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
@@ -2402,6 +2438,14 @@ func _apply_mount_materials() -> void:
 				# Mounts after the approved sheets: iris and white of the eye are one dome, whose texture coordinates are laid out for 0.9.
 				var iris_rad_sc: float = 0.9 if is_sheet_coat else 1.38
 				im.set_shader_parameter("iris_radius_scale", iris_rad_sc)
+				if CLEAN_EYES.has(id_l):
+					im.set_shader_parameter("clean_iris", 1.0)
+					im.set_shader_parameter("clean_pupil", CLEAN_EYES[id_l][0])
+					im.set_shader_parameter("clean_light", CLEAN_EYES[id_l][1])
+					im.set_shader_parameter("small_lights", 1.0 if id_l == "mount_pegasus" else 0.0)
+					if id_l == "mount_dragon" or id_l == "mount_wyvern":
+						im.set_shader_parameter("pupil_color", Color(0.05, 0.02, 0.03)) # a thin slit looks brown in the default colour
+						im.set_shader_parameter("iris_radius_scale", 1.0) # its dark rim ends where the iris does
 				if EYE_WHITES.has(id_l):
 					var around: Color = (EYE_WHITES[id_l] as Color).srgb_to_linear()
 					im.set_shader_parameter("white_color", Vector3(around.r, around.g, around.b))
@@ -2446,6 +2490,9 @@ func _apply_mount_materials() -> void:
 			smat.shader = uber_shader
 			smat.set_shader_parameter("cel_threshold", 0.06)
 			smat.set_shader_parameter("cel_softness", 0.025)
+			if own_body_det != null:
+				smat.set_shader_parameter("terminator_glow", 0.25) # painted coats turn brick-red where the shade begins
+				smat.set_shader_parameter("shade_tint", 0.5 if is_sheet_coat else 0.35)
 
 			var omat: ShaderMaterial = null
 			if outline_shader != null:
@@ -2453,24 +2500,33 @@ func _apply_mount_materials() -> void:
 				omat.shader = outline_shader
 				omat.set_shader_parameter("use_vertex_color_normal", true)
 				omat.set_shader_parameter("outline_width", 0.0026)
+				if own_body_det != null:
+					omat.set_shader_parameter("trace_lift", 0.15) # painted coats and scales take a dark line; the lifted trace is lighter than they are
 
 			if mat_name_l.contains("mane") or is_mane_mesh:
 				var is_draconic_frill: bool = id_l.contains("wyvern") or id_l.contains("dragon")
-				var is_closed_fm2_mane: bool = id_l in ["mount_lion", "mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"]
+				var is_closed_fm2_mane: bool = id_l in ["mount_lion", "mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"] or (own_mane_det != null and not is_draconic_frill)
 				var is_collar_surf: bool = is_collar_mesh or mat_name_l.contains("collar")
 				if is_mane_mesh and (not mi_name_l.contains("body")):
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				smat.set_shader_parameter("is_hair", true)
 				smat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
+				if is_draconic_frill and own_mane_det != null:
+					smat.set_shader_parameter("albedo_tex", own_mane_det)
 				smat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null and not is_sheet_coat)
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
 				var sheen_val: float = 0.08
-				if is_sheet_coat:
+				if is_sheet_coat or own_mane_det != null:
 					sheen_val = 0.0 # their strand texture has the light painted in; the band would cross every lock as a bar
-					smat.set_shader_parameter("painted_light", 1.0)
-					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.5)
+					smat.set_shader_parameter("painted_light", 1.0 if is_sheet_coat or id_l == "mount_griffin" else 0.0)
+					if id_l in SHEET_MOUNTS:
+						smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.5)
+					elif id_l == "mount_griffin":
+						smat.set_shader_parameter("hair_shade_power", Vector3(1.0, 1.30, 1.65)) # warm shade on white
+					elif id_l == "mount_alicorn":
+						smat.set_shader_parameter("hair_aurora", 1.0)
 				elif is_closed_fm2_mane:
 					sheen_val = 0.11
 				smat.set_shader_parameter("hair_sheen_intensity", sheen_val)
@@ -2481,7 +2537,9 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("use_seamfree_fur_detail", false)
 				var mane_det: Texture2D = null
 				if (not is_draconic_frill) and (not is_griffin_undercoat):
-					if id_l.contains("lion"):
+					if own_mane_det != null:
+						mane_det = own_mane_det
+					elif id_l.contains("lion"):
 						mane_det = lion_mane_detail_tex if lion_mane_detail_tex != null else equine_mane_detail_tex
 					elif id_l == "mount_pony":
 						mane_det = pony_mane_detail_tex if pony_mane_detail_tex != null else equine_mane_detail_tex
@@ -2507,7 +2565,7 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("use_vertex_color_normal", true)
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
-					omat.set_shader_parameter("outline_width", 0.0036 if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
+					omat.set_shader_parameter("outline_width", (0.0022 if is_fetlock_mesh and _mount_data.has_wings else 0.0036) if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
 					omat.set_shader_parameter("set_back", 0.035 if id_l == "mount_lion" else 0.0) # his locks lie close on each other, where a line would break up into dots
 					omat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 					if is_sheet_coat:
@@ -2543,12 +2601,21 @@ func _apply_mount_materials() -> void:
 				if surf_tex != null:
 					smat.set_shader_parameter("mount_surface_tex", surf_tex)
 				smat.set_shader_parameter("mount_surface_uv_scale", 2.8 if is_feathered_wing else 12.0)
-				smat.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_wing else 0.55)
+				smat.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_wing or own_wing_det != null else 0.55)
+				if own_wing_det != null: # painted scales and feathers shine like those of the body, or the root of the wing stands out from the shoulder
+					smat.set_shader_parameter("disable_fur_pearl_ring", true)
+					smat.set_shader_parameter("velvet_sheen", 0.05 if is_feathered_wing else 0.08)
+					smat.set_shader_parameter("covert_lift", 0.04 if is_feathered_wing else 0.0)
 				smat.set_shader_parameter("use_mount_pattern_atlas", pat_atlas_tex != null)
 				if pat_atlas_tex != null:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)
 				smat.set_shader_parameter("wing_translucency_strength", 0.85)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.35)
+				smat.set_shader_parameter("wing_shadow_through", 0.0 if is_feathered_wing else 0.85) # the shadow map draws a saw edge across thin skin
+				# A strong sheen turns dark feathers white in full light, and even a weak one lays a veil over the coat that runs up a painted wing
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if own_wing_det != null else (0.05 if is_feathered_wing else 0.35))
+				if own_wing_det != null:
+					smat.set_shader_parameter("albedo_tex", own_wing_det)
+					smat.set_shader_parameter("shade_tint", 0.35) # white feathers turn beige with the full tint
 				# Thin multi-layered 3D feather cards expose opposite-side `cull_front` hulls through concave inner wing bends;
 				# attach inverted-hull outline pass strictly to thick closed draconic wing limbs (feathered wings use screen-space crease calligraphy).
 				if omat != null and (not is_feathered_wing):
@@ -2557,7 +2624,8 @@ func _apply_mount_materials() -> void:
 					_wing_outline_mats.append(omat)
 				_wing_mats.append(smat)
 			elif mat_name_l.contains("teeth") or mat_name_l.contains("fang"):
-				smat.set_shader_parameter("base_tint", Color(0.98, 0.95, 0.88, 1.0))
+				var warm_teeth: bool = own_body_det != null and String(_mount_data.id) != "mount_wyvern"
+				smat.set_shader_parameter("base_tint", Color(0.93, 0.86, 0.72, 1.0) if warm_teeth else (Color(0.95, 0.92, 0.84, 1.0) if own_body_det != null else Color(0.98, 0.95, 0.88, 1.0)))
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				if omat != null:
@@ -2566,7 +2634,11 @@ func _apply_mount_materials() -> void:
 					smat.next_pass = omat
 				_teeth_mats.append(smat)
 			elif mat_name_l.contains("oral"):
-				smat.set_shader_parameter("base_tint", Color(0.46, 0.11, 0.16, 1.0))
+				smat.set_shader_parameter("base_tint", Color(0.78, 0.36, 0.41, 1.0) if own_body_det != null else Color(0.46, 0.11, 0.16, 1.0))
+				if own_oral_det != null: # a painted tongue keeps its own colours
+					smat.set_shader_parameter("albedo_tex", own_oral_det)
+					smat.set_shader_parameter("base_tint", Color.WHITE)
+					smat.set_shader_parameter("shade_tint", 0.1)
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				smat.next_pass = null
@@ -2579,13 +2651,15 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("is_accent_gold", true)
 				smat.set_shader_parameter("use_mount_surface_tex", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.45)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if is_sheet_coat or _mount_data.has_wings else 0.45) # a flat brow plate would turn white in the sun
 				if own_accent_det != null:
 					smat.set_shader_parameter("albedo_tex", own_accent_det)
 					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
 				if is_sheet_coat:
-					smat.set_shader_parameter("scale_sheen_intensity", 0.0)
 					smat.set_shader_parameter("terminator_glow", 0.0) # or a red line runs down dark hooves where the light ends
+				if _mount_data.has_wings:
+					smat.set_shader_parameter("shade_tint", 0.1) # horn turns orange with more
+				elif is_sheet_coat:
 					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.35)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0030 if is_sheet_coat else 0.0020)
@@ -2600,13 +2674,16 @@ func _apply_mount_materials() -> void:
 				var tack_mask: Texture2D = _get_cached_tex(TACK_MASK_TEX_PATH if tack_art == null else TACK_ART_TEX_PATH % [String(_mount_data.id), "mask"])
 				if tack_mask == null:
 					tack_mask = imported_tex
-				if is_sheet_coat and id_l != "mount_pony":
+				if id_l in SHEET_MOUNTS and id_l != "mount_pony":
 					smat.set_shader_parameter("shade_tint", 0.35) # gold stays gold in the shade
 					smat.set_shader_parameter("gold_gleam", 0.0 if id_l == "mount_lion" else 0.30) # its reflections are drawn; the lion has broad gold that a flash would bleach
 				if tack_art != null:
 					smat.set_shader_parameter("albedo_tex", tack_art)
 					smat.set_shader_parameter("velvet_sheen", 0.0)
 					smat.set_shader_parameter("terminator_glow", 0.0)
+					if _mount_data.has_wings:
+						smat.set_shader_parameter("gold_gleam", 0.12)
+						smat.set_shader_parameter("shade_tint", 0.35) # leather and gold turn brick-red with the full tint
 				smat.set_shader_parameter("use_palette_mask", tack_mask != null)
 				if tack_mask != null:
 					smat.set_shader_parameter("palette_mask_tex", tack_mask)
@@ -2622,6 +2699,8 @@ func _apply_mount_materials() -> void:
 			else:
 				# Primary body surface (mat_mount_body)
 				var bm_tex: Texture2D = body_mask_tex if body_mask_tex != null else imported_tex
+				if own_body_det != null:
+					smat.set_shader_parameter("albedo_tex", own_body_det)
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_body_zones", bm_tex != null)
 				if bm_tex != null:
@@ -2643,14 +2722,17 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("velvet_sheen", 0.05)
 				else:
 					smat.set_shader_parameter("velvet_sheen", 0.08)
-				smat.set_shader_parameter("scale_sheen_intensity", body_sheen)
-				if is_sheet_coat:
+				# Painted scales and feathers have their light painted in; the sheen would turn them pale in the sun
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if own_body_det != null and not is_sheet_coat else body_sheen)
+				if id_l in SHEET_MOUNTS:
 					smat.set_shader_parameter("terminator_glow", 0.25)
 					smat.set_shader_parameter("painted_shade", 1.0)
 					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.0 if id_l == "mount_lion" else 0.30) # or a brown coat turns crimson in the shade, and the lion's tan mustard
-				if omat != null and is_sheet_coat:
-					omat.set_shader_parameter("trace_lift", 0.0)
-					omat.set_shader_parameter("set_back", 0.006 if id_l == "mount_lion" else 0.0)
+					if omat != null:
+						omat.set_shader_parameter("trace_lift", 0.0)
+						omat.set_shader_parameter("set_back", 0.006 if id_l == "mount_lion" else 0.0)
+				elif id_l == "mount_dragon" or id_l == "mount_wyvern":
+					smat.set_shader_parameter("painted_shade", 1.0) # no light on the edges in the fold between thigh and tail
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)
@@ -4501,20 +4583,20 @@ func _update_rider_seat_offset() -> void:
 		var seat_y_off: float = 0.065
 		var seat_z_off: float = -0.072
 		if mid_s == "mount_wyvern" or mid_s == "mount_dragon":
-			seat_y_off = 0.075
-			seat_z_off = -0.058
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_lion":
 			seat_y_off = 0.094
 			seat_z_off = 0.010
 		elif mid_s == "mount_griffin":
-			seat_y_off = 0.072
-			seat_z_off = -0.062
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_pegasus":
-			seat_y_off = 0.078
-			seat_z_off = -0.064
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_alicorn":
-			seat_y_off = 0.072
-			seat_z_off = -0.064
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_pony":  # the ground mounts: in the hollow of the seat, whose lowest point lies just in front of the anchor
 			seat_y_off = 0.088
 			seat_z_off = 0.030
@@ -4558,19 +4640,17 @@ func _attach_rider_ik() -> void:
 	var mid_s: String = String(_mount_data.id) if _mount_data != null else ""
 	var adaptive_splay: float = clampf(lerpf(42.0, 54.0, (stirrup_span - 0.42) / 0.42), 42.0, 54.0)
 	if mid_s == "mount_wyvern":
-		_rider_seated_mod.thigh_splay_deg = 42.0
-		_rider_seated_mod.thigh_pitch_deg = 38.0
-		_rider_seated_mod.knee_bend_deg = -62.0
-		_rider_seated_mod.knee_counter_roll = 0.48
+		_rider_seated_mod.thigh_splay_deg = 36.0
+		_rider_seated_mod.thigh_pitch_deg = 32.0
+		_rider_seated_mod.knee_bend_deg = -54.0
+		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 10.0
-		_rider_seated_mod.tread_up_extra = 0.008
 	elif mid_s == "mount_dragon":
-		_rider_seated_mod.thigh_splay_deg = 46.0
-		_rider_seated_mod.thigh_pitch_deg = 50.0
-		_rider_seated_mod.knee_bend_deg = -74.0
-		_rider_seated_mod.knee_counter_roll = 0.42
+		_rider_seated_mod.thigh_splay_deg = 36.0
+		_rider_seated_mod.thigh_pitch_deg = 32.0
+		_rider_seated_mod.knee_bend_deg = -54.0
+		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 10.0
-		_rider_seated_mod.tread_up_extra = 0.007
 	elif mid_s == "mount_alicorn":
 		_rider_seated_mod.thigh_splay_deg = 36.0
 		_rider_seated_mod.thigh_pitch_deg = 32.0
@@ -4578,10 +4658,10 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 8.0
 	elif mid_s == "mount_griffin":
-		_rider_seated_mod.thigh_splay_deg = 50.0
-		_rider_seated_mod.thigh_pitch_deg = 52.0
-		_rider_seated_mod.knee_bend_deg = -74.0
-		_rider_seated_mod.knee_counter_roll = 0.36
+		_rider_seated_mod.thigh_splay_deg = 36.0
+		_rider_seated_mod.thigh_pitch_deg = 32.0
+		_rider_seated_mod.knee_bend_deg = -54.0
+		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 8.0
 	elif mid_s == "mount_pegasus":
 		_rider_seated_mod.thigh_splay_deg = 36.0
@@ -4618,12 +4698,18 @@ func _attach_rider_ik() -> void:
 	# Facing -Z in _rider_mount_root space: Left = -X, Right = +X, Forward = -Z, Back = +Z
 	# Aim knee poles forward-and-downward along the saddle knee-rolls on Ground equines so thighs drape naturally around the barrel (never 160-deg horizontal split!)
 	var is_ground_equine: bool = mid_s in SHEET_MOUNTS
-	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else (maxf(0.60, stirrup_span * 1.12) if mid_s == "mount_wyvern" else maxf(0.76, stirrup_span * 1.28))
+	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else maxf(0.76, stirrup_span * 1.28)
 	var knee_pole_y: float = -0.20 if is_ground_equine else -0.06
 	var knee_pole_z: float = -0.36 if is_ground_equine else -0.24
 	if mid_s in ["mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"]:  # the thigh points forward along the flap; min_knee_lateral_m sets how far out it lies
 		knee_pole_x = 0.40
 		knee_pole_z = -0.60
+	if mid_s in WINGED_REINS:  # as on the horse, whose saddle they share
+		knee_pole_x = 0.40
+		knee_pole_y = -0.20
+		knee_pole_z = -0.60
+		_rider_seated_mod.feet_stay_on_tread = true
+		_rider_seated_mod.heel_scale = 0.55
 	if is_ground_equine:
 		_rider_seated_mod.feet_stay_on_tread = true
 		_rider_seated_mod.heel_scale = 0.55
@@ -4645,18 +4731,18 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.jump_forward_m = -0.060
 		_rider_seated_mod.jump_fold_deg = 30.0
 	var min_knee_x_species: float = 0.340
-	if mid_s == "mount_horse":
+	if mid_s in ["mount_horse", "mount_pegasus", "mount_alicorn", "mount_griffin", "mount_dragon"]:
 		min_knee_x_species = 0.348
 	elif mid_s == "mount_unicorn":
 		min_knee_x_species = 0.342
 	elif mid_s == "mount_kirin":
 		min_knee_x_species = 0.322
-	elif mid_s in ["mount_pony", "mount_wyvern"]:
+	elif mid_s == "mount_pony":
 		min_knee_x_species = 0.308
+	elif mid_s == "mount_wyvern":
+		min_knee_x_species = 0.322
 	elif mid_s == "mount_lion":
 		min_knee_x_species = 0.338
-	elif mid_s in ["mount_griffin", "mount_dragon"]:
-		min_knee_x_species = 0.358
 	_rider_seated_mod.min_knee_lateral_m = min_knee_x_species
 	var knee_pole_l: Marker3D = Marker3D.new()
 	knee_pole_l.name = "KneePole_L"
@@ -4693,18 +4779,10 @@ func _attach_rider_ik() -> void:
 	# Wire analytical 2-bone leg-to-stirrup & arm-to-rein IK targets directly into RiderSeatedModifier3D
 	var rig_scale_ik: float = _rider_char.get_rig_root().scale.y if (_rider_char != null and _rider_char.get_rig_root() != null) else 1.0
 	_rider_seated_mod.rig_scale = rig_scale_ik
-	if mid_s == "mount_alicorn":
-		_rider_seated_mod.foot_lateral_bias = -0.002
-		_rider_seated_mod.ball_forward_bias = 0.040
-		_rider_seated_mod.tread_up_extra = 0.015
-	elif mid_s in ["mount_pegasus", "mount_wyvern", "mount_dragon"]:
-		_rider_seated_mod.foot_lateral_bias = -0.002
-		_rider_seated_mod.ball_forward_bias = 0.040
-		_rider_seated_mod.tread_up_extra = 0.015
-	elif mid_s == "mount_griffin":
-		_rider_seated_mod.foot_lateral_bias = -0.002
-		_rider_seated_mod.ball_forward_bias = 0.039
-		_rider_seated_mod.tread_up_extra = 0.011
+	if mid_s in ["mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]:
+		_rider_seated_mod.foot_lateral_bias = -0.003
+		_rider_seated_mod.ball_forward_bias = 0.035
+		_rider_seated_mod.tread_up_extra = -0.015
 	elif mid_s == "mount_kirin":
 		_rider_seated_mod.foot_lateral_bias = -0.002
 		_rider_seated_mod.ball_forward_bias = 0.036
@@ -4762,7 +4840,7 @@ func _on_rider_skeleton_updated() -> void:
 		_update_catenary_reins(get_process_delta_time() if is_processing() and can_process() else INF)
 
 
-## On a ground mount: with sword or lance in the right hand the left one holds both reins, and for the bow
+## With sword or lance in the right hand the left one holds both reins, and for the bow
 ## she lets them drop on the saddle. Without `sec` at once.
 func _step_rein_hold(sec: float = INF) -> void:
 	var want: Vector2 = Vector2.ZERO
@@ -5068,6 +5146,12 @@ func _rein_tint() -> Color:
 			return _plain_leather() * Color(1.043, 0.997, 0.959)
 		"mount_kirin":
 			return _plain_leather() * Color(0.956, 0.923, 0.958)
+		"mount_griffin":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.95, 0.97, 0.97)
+		"mount_dragon", "mount_wyvern":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.81, 0.87, 0.94)
+		"mount_pegasus", "mount_alicorn":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.83, 0.85, 0.84)
 		"mount_lion":
 			return (_current_config.get("tack_primary", Color(0.78, 0.53, 0.50)) as Color) * Color(0.86, 0.86, 0.86) # like his breast strap
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
@@ -5082,11 +5166,15 @@ func _plain_leather() -> Color:
 	return Color.from_hsv(trim.h, trim.s * 0.864, trim.v * 0.75)
 
 
+func _has_leather_reins() -> bool:
+	return _is_sheet_mount() or (_mount_data != null and String(_mount_data.id) in WINGED_REINS)
+
+
 func _is_sheet_mount() -> bool:
 	return _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
 
 
-## Without a rider the reins of a ground mount lie on the saddle, as long as it is to be seen.
+## Without a rider the reins lie on the saddle, as long as it is to be seen.
 func _reins_rest() -> bool:
 	if is_rider_visible() or _tack_nodes.is_empty() or not _tack_nodes[0].visible or _saddle_anchor == null or not _saddle_anchor.is_inside_tree():
 		return false
@@ -5124,8 +5212,8 @@ func _ensure_rein_mesh_node() -> void:
 	_rein_mat.set_shader_parameter("base_tint", _rein_tint())
 	_rein_mat.set_shader_parameter("use_palette_mask", false)
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
-	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _is_sheet_mount())
-	if _is_sheet_mount():
+	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _has_leather_reins())
+	if _has_leather_reins():
 		_rein_mat.set_shader_parameter("shade_tint", 1.0 if String(_mount_data.id) == "mount_pony" else 0.35)
 		_rein_mat.set_shader_parameter("velvet_sheen", 0.0)
 		_rein_mat.set_shader_parameter("terminator_glow", 0.0)
@@ -5134,7 +5222,7 @@ func _ensure_rein_mesh_node() -> void:
 		_rein_outline_mat.shader = out_sh
 		_rein_outline_mat.set_shader_parameter("outline_color", Color(0.12, 0.06, 0.04, 1.0))
 		_rein_outline_mat.set_shader_parameter("outline_width", 0.0022)
-		_rein_outline_mat.set_shader_parameter("trace_lift", 0.0 if _is_sheet_mount() else 1.0)
+		_rein_outline_mat.set_shader_parameter("trace_lift", 0.0 if _has_leather_reins() else 1.0)
 		_rein_mat.next_pass = _rein_outline_mat
 	_rein_mesh_inst = MeshInstance3D.new()
 	_rein_mesh_inst.name = "MountCatenaryReins"
@@ -5151,6 +5239,7 @@ func _lay_reins_by_shape(sec: float, hands: PackedVector3Array = [], lift: float
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	_resting_reins.hair_lift = 0.04 if _gait_mode in [GaitMode.MOVE_SLOW, GaitMode.MOVE_FAST] else 0.30
+	_resting_reins.wing_beat = 2.0 if _gait_mode == GaitMode.SIGNATURE else (1.0 if _gait_mode != GaitMode.IDLE or _jump_active else 0.0)
 	_resting_reins.lay(_rein_array_mesh, global_transform.affine_inverse() * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052, sec, hands, lift, curves, free)
 	_rein_mesh_inst.mesh = _rein_array_mesh
 	_prev_rein_bl = Vector3(999.0, 999.0, 999.0)
@@ -5284,24 +5373,14 @@ func _update_catenary_reins(sec: float = INF) -> void:
 		p1_y_off = 0.093
 		p2_y_off = 0.020
 		p1_z_off = 0.108
-	elif mid_l.contains("griffin"):
-		neck_clear_x = 0.165
-		p1_t = 0.28
-		p2_t = 0.72
-		p2_x_mul = 0.30
-		p2_y_off = -0.005
-	elif mid_l.contains("dragon") or mid_l.contains("wyvern"):
-		neck_clear_x = 0.145
-		p1_t = 0.30
-		p2_t = 0.76
-		p2_x_mul = 0.18
-		p2_y_off = -0.004
-	elif mid_l.contains("pegasus") or mid_l.contains("alicorn"):
-		neck_clear_x = 0.132
-		p1_t = 0.30
-		p2_t = 0.76
-		p2_x_mul = 0.20
-		p2_y_off = -0.004
+	elif WINGED_REINS.has(mid_l):
+		var way: Array = WINGED_REINS[mid_l]
+		neck_clear_x = way[0]
+		p1_t = way[1]
+		p2_t = way[2]
+		p2_x_mul = way[3]
+		p1_y_off = way[4]
+		p2_y_off = way[5]
 	elif mid_l.contains("horse"):
 		neck_clear_x = 0.068
 	elif mid_l.contains("unicorn"):
@@ -5350,8 +5429,8 @@ func _update_catenary_reins(sec: float = INF) -> void:
 					_rein_indices_buf[i_off + 4] = r_b + kn_r
 					_rein_indices_buf[i_off + 5] = r_b + k_r
 					i_off += 6
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _is_sheet_mount(), mid_l == "mount_lion")
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _is_sheet_mount(), mid_l == "mount_lion")
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _has_leather_reins(), mid_l == "mount_lion")
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _has_leather_reins(), mid_l == "mount_lion")
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	else:
@@ -5433,18 +5512,19 @@ func _is_white_coat() -> bool:
 
 func _sync_atmosphere_to_materials() -> void:
 	var all_groups: Array[Array] = [_body_mats, _mane_mats, _collar_mats, _fetlock_mats, _wing_mats, _accent_mats, _tack_mats, _teeth_mats, _oral_mats]
-	# A white rim turns the edges of dark hair chalky, so the rebuilt manes take the rim light in their own colour
+	# A white rim turns the edges of coloured hair chalky, so the rebuilt manes take the rim light in their own colour
 	var mane_rim_color: Color = _atmo_rim_color
 	var mid_rim: String = String(_mount_data.id) if _mount_data != null else ""
-	if mid_rim in SHEET_MOUNTS:
+	var on_ground: bool = mid_rim in SHEET_MOUNTS
+	if on_ground or mid_rim in WINGED_HORSES or mid_rim == "mount_griffin":
 		var root_c: Color = _current_config.get("mane_root", _atmo_rim_color) as Color
 		mane_rim_color = _atmo_rim_color * root_c.lerp(_current_config.get("mane_tip", _atmo_rim_color) as Color, 0.5)
-	var is_drawn_tack: bool = mid_rim in SHEET_MOUNTS
+	var is_drawn_tack: bool = on_ground or mid_rim in WINGED_REINS
 	var coat_depth: float = _atmo_shadow_depth * (0.55 if mid_rim == "mount_pony" else 1.0) # deep shade turns a cream coat orange
-	var is_lilac: bool = is_drawn_tack and mid_rim != "mount_pony" and _is_white_coat() # white takes the hue of the shade colour itself: lilac as on the sheet, not beige
+	var is_lilac: bool = on_ground and mid_rim != "mount_pony" and _is_white_coat() # white takes the hue of the shade colour itself: lilac as on the sheet, not beige
 	var coat_shadow: Color = Color(0.79, 0.73, 0.90) if is_lilac else _atmo_shadow_color
 	var coat_ground: Color = Color(0.78, 0.72, 0.86) if is_lilac else _atmo_hemi_ground
-	var metal_depth: float = _atmo_shadow_depth * (0.7 if is_drawn_tack and mid_rim != "mount_pony" else 1.0) # gold and horn stay bright in it
+	var metal_depth: float = _atmo_shadow_depth * (0.7 if on_ground and mid_rim != "mount_pony" else 1.0) # gold and horn stay bright in it
 	for g_idx: int in range(all_groups.size()):
 		var group: Array = all_groups[g_idx]
 		var is_mane_group: bool = (g_idx == 1 or g_idx == 2 or g_idx == 3)
@@ -5453,6 +5533,8 @@ func _sync_atmosphere_to_materials() -> void:
 			eff_rim = 0.0 # a rim light would lie as a white bar on the side of every strap
 		elif group == _accent_mats and mid_rim == "mount_lion":
 			eff_rim = 0.0 # or the light from behind paints the corner of his open mouth white
+		if is_mane_group and mid_rim in ["mount_wyvern", "mount_dragon"]:
+			eff_rim = 0.0 # their mane is plates and spikes: on such flat faces it looks like glass
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:
