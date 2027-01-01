@@ -296,6 +296,19 @@ func _eval_bind_surface(mi: MeshInstance3D, skel: Skeleton3D, orig_mesh: ArrayMe
 	}
 
 
+## The drape of an open cape as it hangs, in the space of the garment's mesh. Her hair lies over it.
+func drape_surface() -> TriangleMesh:
+	var faces: PackedVector3Array = PackedVector3Array()
+	if not is_initialized or is_cylindrical or p_rest.size() < nu * nv:
+		return null
+	for v: int in range(nv - 1):
+		for u: int in range(nu - 1):
+			var i: int = v * nu + u
+			faces.append_array(PackedVector3Array([p_rest[i], p_rest[i + 1], p_rest[i + nu], p_rest[i + 1], p_rest[i + nu + 1], p_rest[i + nu]]))
+	var out: TriangleMesh = TriangleMesh.new()
+	return out if out.create_from_faces(faces) else null
+
+
 func setup_and_bind_meshes(
 	skel: Skeleton3D,
 	meshes: Array[MeshInstance3D],

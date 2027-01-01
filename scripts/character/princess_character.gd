@@ -14,6 +14,7 @@ const COUTURE_TEX_DIR: String = "res://assets/characters/garments/textures"
 const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/socket_transforms.json"
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
+const GarmentBodyFit = preload("res://scripts/character/garment_body_fit.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -817,6 +818,7 @@ func equip_hair_slots(scalp_id: StringName, bangs_id: StringName, back_id: Strin
 			sim.reset()
 
 	_enforce_spring_bone_budget()
+	_sync_hair_back_cover()
 	_sync_atmosphere_to_materials()
 	if _mounted_env_active:
 		_sync_mounted_hair_guards()
@@ -2863,6 +2865,11 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat if _mounted_env_active else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
+	# The fit follows the tucked sleeves
+	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
+	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
+	# Before the cloth bind, which takes its rest shape from the meshes
+	GarmentBodyFit.fit(_skeleton.get_node_or_null("Princess_Body") as MeshInstance3D, _wardrobe_skinned_nodes, not bot_has_skirt_chains)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
@@ -2911,8 +2918,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
 	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if has_mid_top else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
-	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
-	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
@@ -3061,6 +3066,18 @@ func _bind_continuum_cloth_meshes() -> void:
 	for slot_key: String in ["INNER_TOP", "MID_TOP", "GLOVES"]:
 		sleeve_meshes.append_array(get_wardrobe_slot_meshes(slot_key))
 	_layered_cloth_mod.bind_continuum_meshes(skirt_meshes, outer_meshes, outer_uses_skirt_cage, sleeve_meshes)
+	_sync_hair_back_cover()
+
+
+func _sync_hair_back_cover() -> void:
+	var cape: ContinuumClothLattice = _layered_cloth_mod.get_outer_lattice() if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod) else null
+	var drape: TriangleMesh = cape.drape_surface() if cape != null and not _wardrobe_skinned_nodes.get("OUTER_COAT", []).is_empty() else null
+	for hmod: AnimeHairPhysicsModifier3D in _hair_physics_modifiers:
+		if is_instance_valid(hmod):
+			if drape != null:
+				hmod.set_back_cover(drape, cape.parent_bone_idx, cape.parent_bind_inv)
+			else:
+				hmod.set_back_cover(null)
 
 
 func _count_simulator_joints(sim: SpringBoneSimulator3D) -> int:

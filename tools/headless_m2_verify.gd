@@ -757,6 +757,15 @@ func _query_nearest_body_tri_sd(
 	return Vector2(sqrt(best_d2), best_sd)
 
 
+func _unfit(mi: MeshInstance3D, source: Mesh) -> void:
+	var values: Array = []
+	for b: int in range(mi.get_blend_shape_count()):
+		values.append(mi.get_blend_shape_value(b))
+	mi.mesh = source
+	for b: int in range(mini(values.size(), mi.get_blend_shape_count())):
+		mi.set_blend_shape_value(b, values[b])
+
+
 func _eval_garment_mesh_bundle(nodes: Array, skel: Skeleton3D) -> Dictionary:
 	var all_verts: PackedVector3Array = PackedVector3Array()
 	var all_norms: PackedVector3Array = PackedVector3Array()
@@ -768,6 +777,11 @@ func _eval_garment_mesh_bundle(nodes: Array, skel: Skeleton3D) -> Dictionary:
 		var mi: MeshInstance3D = n_v as MeshInstance3D
 		if mi.mesh == null:
 			continue
+		# The layer pairs compare garments as they are modelled: a pair is put together from different outfits, and the fit to
+		# the body and to the layers really worn (garment_body_fit.gd) has its own check, headless_outfit_fit_verify.
+		var fitted: Mesh = mi.mesh
+		if mi.has_meta("body_fit_offsets"):
+			_unfit(mi, mi.get_meta("body_fit_source") as Mesh)
 		var ev: Dictionary = _eval_cpu_morphed_skinned(mi, skel)
 		var verts: PackedVector3Array = ev["verts"] as PackedVector3Array
 		var norms: PackedVector3Array = ev["norms"] as PackedVector3Array

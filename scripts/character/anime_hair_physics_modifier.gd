@@ -81,6 +81,15 @@ var _hat_brim_y_local: float = 0.065
 var ground_floor_collision_enabled: bool = true
 var ground_floor_offset_y: float = 0.022
 
+# The cape she wears: her back hair lies over it, not through it
+const BACK_COVER_PAD: float = 0.024
+## Hair this far in front of the cape is on her chest and stays there
+const BACK_COVER_REACH: float = 0.14
+var _cover: TriangleMesh = null
+var _cover_bone: int = -1
+var _cover_bind: Transform3D = Transform3D.IDENTITY
+var _cover_xf: Transform3D = Transform3D.IDENTITY # the cape's mesh space -> world
+
 # 8-body collision manifold + optional external mounted capsules
 var _col_a: PackedVector3Array = PackedVector3Array()
 var _col_b: PackedVector3Array = PackedVector3Array()
@@ -156,6 +165,36 @@ func set_wind_and_jump_state(wind_mps_world: Vector3, is_jumping_now: bool) -> v
 func set_hat_collider_state(hat_compress: float, hat_brim_y_local: float) -> void:
 	_hat_compress = clampf(hat_compress, 0.0, 1.0)
 	_hat_brim_y_local = hat_brim_y_local
+
+
+## `cover` is the cape's drape in the space of its mesh, which `bind` of `bone` takes into the body; null without a cape
+func set_back_cover(cover: TriangleMesh, bone: int = -1, bind: Transform3D = Transform3D.IDENTITY) -> void:
+	if cover == null and _cover == null:
+		return
+	_cover = cover
+	_cover_bone = bone
+	_cover_bind = bind
+	_was_calm_locked = false # her hair has to settle anew
+	if cover == null:
+		for ch: Dictionary in _chains:
+			ch.erase("drape_q")
+
+
+func _update_cover_space() -> void:
+	if _cover != null and _body_skel != null and _body_skel.is_inside_tree() and _cover_bone >= 0:
+		_cover_xf = _body_skel.global_transform * _body_skel.get_bone_global_pose(_cover_bone) * _cover_bind
+
+
+func _over_cover(p: Vector3) -> Vector3:
+	var q: Vector3 = _cover_xf.affine_inverse() * p
+	var hit: Dictionary = _cover.intersect_segment(Vector3(q.x, q.y, -0.4), Vector3(q.x, q.y, 0.9))
+	if hit.is_empty():
+		return p
+	var over: float = (hit.position as Vector3).z + BACK_COVER_PAD
+	if q.z >= over or q.z < over - BACK_COVER_REACH:
+		return p
+	q.z = over
+	return _cover_xf * q
 
 
 func set_external_world_colliders(
@@ -570,6 +609,12 @@ func _resolve_colliders(p: Vector3, pad: float, is_bangs: bool, sx: Transform3D,
 			out = cl + nrm * r
 			_last_contact_normal = nrm
 
+	if _cover != null and not is_bangs:
+		var over: Vector3 = _over_cover(out)
+		if over != out:
+			out = over
+			_last_contact_normal = _cover_xf.basis.z.normalized()
+
 	# 9th dynamic Hat-Brim Upper-Plane/Dome collider when a hat is equipped
 	if _hat_compress > 0.01:
 		var p_loc: Vector3 = sx_inv * out
@@ -714,6 +759,8 @@ func _step_hair_solver(delta_in: float) -> void:
 			ch["pos_ws"] = pos_ws
 			ch["prev_ws"] = prev_ws
 			ch["vel_ws"] = vel_ws
+		if _cover != null:
+			_settle_over_cover(hs, sx)
 		_update_gpu_wave_uniforms(Vector3.ZERO, 0.0)
 		_was_calm_locked = true
 		return
@@ -753,6 +800,7 @@ func _step_hair_solver(delta_in: float) -> void:
 		_was_lod1_gpu_only = false
 
 	_update_8_colliders(head_t)
+	_update_cover_space()
 
 	var back_dir_ws: Vector3 = _rig_root.global_basis.z.normalized() if _rig_root != null else Vector3(0.0, 0.0, 1.0)
 	var right_dir_ws: Vector3 = _rig_root.global_basis.x.normalized() if _rig_root != null else Vector3(1.0, 0.0, 0.0)
@@ -1018,7 +1066,8 @@ func _step_hair_solver(delta_in: float) -> void:
 			var q_delta_sk: Quaternion = Quaternion(exp_dir_sk, cur_dir_sk)
 			var new_g_b: Basis = Basis(q_delta_sk) * expected_g_b
 			var local_pose_b: Basis = (parent_g_basis.inverse() * new_g_b).orthonormalized()
-			var q_blended: Quaternion = (q_rest_locals[k] as Quaternion).slerp(local_pose_b.get_rotation_quaternion(), _activity_blend)
+			var q_still: Quaternion = (ch["drape_q"] as Array)[k] if ch.has("drape_q") else q_rest_locals[k]
+			var q_blended: Quaternion = q_still.slerp(local_pose_b.get_rotation_quaternion(), _activity_blend)
 			cur_q_locals[k] = q_blended
 			hs.set_bone_pose_rotation(bi, q_blended)
 			parent_g_basis = (parent_g_basis * Basis(q_blended)).orthonormalized()
@@ -1034,6 +1083,51 @@ func _step_hair_solver(delta_in: float) -> void:
 	var spin_wind_ws: Vector3 = -head_omega_ws.cross(head_b * Vector3(0.0, -0.14, 0.10)) * 0.85 if omega_spd > 0.16 else Vector3.ZERO
 	var wind_head_loc: Vector3 = head_b_inv * (v_rel_base + spin_wind_ws)
 	_update_gpu_wave_uniforms(wind_head_loc, _activity_blend)
+
+
+## Bends her still back hair from its modelled shape over the cape
+func _settle_over_cover(hs: Skeleton3D, sx: Transform3D) -> void:
+	_update_cover_space()
+	var sx_inv: Transform3D = sx.affine_inverse()
+	for ch: Dictionary in _chains:
+		ch.erase("drape_q")
+		if bool(ch["is_bangs"]):
+			continue
+		var rest_pts: PackedVector3Array = ch["rest_pts_skel"] as PackedVector3Array
+		var seg_lens: PackedFloat32Array = ch["seg_lens"] as PackedFloat32Array
+		var pos_ws: PackedVector3Array = ch["pos_ws"] as PackedVector3Array
+		var pts_sk: PackedVector3Array = ch["pts_sk"] as PackedVector3Array
+		for k: int in range(1, pos_ws.size()):
+			var want: Vector3 = _over_cover(sx * rest_pts[k])
+			var dir: Vector3 = (want - pos_ws[k - 1]).normalized()
+			pos_ws[k] = pos_ws[k - 1] + dir * seg_lens[k - 1]
+		ch["pos_ws"] = pos_ws
+		ch["prev_ws"] = pos_ws.duplicate()
+		for k: int in range(pos_ws.size()):
+			pts_sk[k] = sx_inv * pos_ws[k]
+		var bones: PackedInt32Array = ch["bones"] as PackedInt32Array
+		var turns: Array = _chain_turns(hs, ch, pts_sk, bones.size())
+		for k: int in range(bones.size()):
+			hs.set_bone_pose_rotation(bones[k], turns[k] as Quaternion)
+		ch["drape_q"] = turns
+
+
+## Twist-free local rotations that lay a chain through the points `pts_sk`
+func _chain_turns(hs: Skeleton3D, ch: Dictionary, pts_sk: PackedVector3Array, count: int) -> Array:
+	var parent_bi: int = int(ch["parent_bi"])
+	var b_rest_locals: Array = ch["b_rest_locals"] as Array
+	var rest_dirs_in_bone: PackedVector3Array = ch["rest_dirs_in_bone"] as PackedVector3Array
+	var parent_g_basis: Basis = hs.get_bone_global_pose(parent_bi).basis.orthonormalized() if parent_bi >= 0 else Basis.IDENTITY
+	var out: Array = []
+	for k: int in range(count):
+		var expected_g_b: Basis = parent_g_basis * (b_rest_locals[k] as Basis)
+		var exp_dir_sk: Vector3 = (expected_g_b * rest_dirs_in_bone[k]).normalized()
+		var cur_dir_sk: Vector3 = (pts_sk[k + 1] - pts_sk[k]).normalized()
+		var new_g_b: Basis = Basis(Quaternion(exp_dir_sk, cur_dir_sk)) * expected_g_b
+		var local_pose_b: Basis = (parent_g_basis.inverse() * new_g_b).orthonormalized()
+		out.append(local_pose_b.get_rotation_quaternion())
+		parent_g_basis = (parent_g_basis * Basis(local_pose_b.get_rotation_quaternion())).orthonormalized()
+	return out
 
 
 func _update_gpu_wave_uniforms(wind_loc: Vector3, blend: float) -> void:
