@@ -7806,7 +7806,7 @@ def main():
                 ("athletic_curvy", dict(ATHLETIC_CURVY_MORPHS)), ("fat_bust", {m: 1.0 for m in FAT_BUST_MORPHS}),
             ]
             tucks = (["Tuck_Torso_Waist", "Tuck_Waistband"] if tuck_torso else []) \
-                + (["Tuck_Sleeves"] if tuck_sleeves or slot == "GLOVES" else []) + (["Tuck_Lower_Cuff"] if tuck_cuff else [])
+                + (["Tuck_Sleeves"] if tuck_sleeves or slot == "GLOVES" else []) + (["Tuck_Lower_Cuff"] if tuck_cuff or slot == "LEGWEAR" else [])
             tailoring.rig(mesh_obj, ref, tailored, slot, BODY_HEIGHT_MORPHS, stacks, tucks)
         layer_tier, skirt_shell_radii, rear_bustle_pad = compute_shell_profile_metadata(
             mesh_obj, slot, z_w, z_sb, active_chains, ref,

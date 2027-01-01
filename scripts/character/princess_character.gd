@@ -101,6 +101,7 @@ var _active_hat_compress: float = 0.0
 var _active_hat_brim_y: float = 0.065
 var _wide_gown_poise_override: bool = false
 var _mannequin_peek_enabled: bool = false
+var _legwear_is_covered: bool = false
 var _base_lingerie_preview_enabled: bool = false
 var _sculpt_hl_bounds: Vector4 = Vector4.ZERO
 var _sculpt_hl_z_mode: float = 0.0
@@ -256,7 +257,8 @@ func _is_skinned_slot_visible(slot_key: String) -> bool:
 	if _base_lingerie_preview_enabled:
 		if slot_key == "INNER_TOP" or slot_key == "MID_TOP" or slot_key == "BOTTOM" or slot_key == "OUTER_COAT":
 			return false
-	return true
+		return true
+	return not (slot_key == "LEGWEAR" and _legwear_is_covered)
 
 
 func _sync_skinned_garment_visibility() -> void:
@@ -2174,11 +2176,11 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			mi.skeleton = NodePath("..")
 			appearance.register_garment_mesh(mi)
 			var in_boots: bool = _wears_boots(profile)
-			if slot_key == "LEGWEAR" and mi.mesh is ArrayMesh:
+			if in_boots and mi.mesh is ArrayMesh and (slot_key == "LEGWEAR" or mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0):
+				mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, profile.get_equipped_item("SHOES"), slot_key == "BOTTOM")
+			elif slot_key == "LEGWEAR" and mi.mesh is ArrayMesh:
 				var body_mi: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if body_mi != null and not in_boots else null)
-			elif in_boots and mi.mesh is ArrayMesh and mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0:
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, null) # trouser legs end inside the boots
+				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if body_mi != null else null)
 			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
@@ -2876,6 +2878,11 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
 	_set_slot_morph("GLOVES", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
+	var trousers: GarmentData = wdb.call("get_garment", profile.get_equipped_item("BOTTOM")) as GarmentData if wdb != null and has_bottom else null
+	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)
+	# Nobody sees stockings under long trousers that end in boots, and there is no room for them in the shaft
+	_legwear_is_covered = bot_opaque and has_boot_shoes and trousers != null and trousers.tuck_lower_cuff and trousers.id != &"bottom_04b_aristocrat_knee_breeches"
+	_sync_skinned_garment_visibility()
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)
 	_sync_layer_contact_bands(profile, has_mid_top, mid_id, has_bottom, outer_id)

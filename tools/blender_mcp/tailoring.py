@@ -1584,6 +1584,8 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
         x = np.empty(len(ids) * 3, dtype=np.float32)
         key.data.foreach_get("co", x)
         x = x.reshape(-1, 3)
+        if name == "Tuck_Lower_Cuff":            # the ends of a sash hang over the boots
+            x[ids <= 0] = now[ids <= 0]
         x[mine] = base + d
         key.data.foreach_set("co", x.reshape(-1))
         key.value = 0.0
@@ -1591,14 +1593,16 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     for name in morphs:
         write(name, delta[name])
     for name in tucks:
-        d = _tuck(name, base, q, nrm, height, slot)
+        knee = obj.name.startswith("bottom_04b")     # breeches leave room for stockings; under long trousers in boots the game shows none
+        d = _tuck(name, base, q, nrm, height, slot, 0.0052 if knee else 0.0036)
         d[~tucked] = (q + nrm * np.minimum(height, 0.0030)[:, None] - base)[~tucked] * (name == "Tuck_Torso_Waist")
-        write(name, _keep_clear(base, d, tris, form))
+        gap = {"BOTTOM": 0.0047 if knee else 0.0026}.get(slot, 0.0012)
+        write(name, _keep_clear(base, d, tris, form, np.broadcast_to(gap, len(form.body))))
     me.shape_keys.use_relative = True
     me.update()
 
 
-def _tuck(name, base, q, n, height, slot):
+def _tuck(name, base, q, n, height, slot, boots):
     """Shrink under another layer: down to a thin layer on the form, thinner parts stay as they are."""
     x, z = np.abs(base[:, 0]), base[:, 2]
     if name == "Tuck_Torso_Waist":           # under a corset or vest
@@ -1609,8 +1613,12 @@ def _tuck(name, base, q, n, height, slot):
         to, w = np.minimum(0.0048 + 0.22 * (height - 0.0048), 0.0074), smooth(0.442, 0.405, x)
     elif name == "Tuck_Sleeves":             # under a coat sleeve or a glove
         to, w = np.where(x < 0.36, 0.0052, 0.0042), smooth(0.145, 0.245, x) * (z > 0.85)
+    elif slot == "LEGWEAR":                  # Tuck_Lower_Cuff: bands, bows and frills under trousers
+        flat = 0.0024 + 0.0010 * smooth(0.440, 0.415, z)     # less flat below knee breeches, where they can be seen
+        to, w = np.minimum(height, flat + 0.0014 * (1.0 - np.exp(-np.maximum(height - flat, 0.0) / 0.0030))), np.ones(len(z))
     else:                                    # Tuck_Lower_Cuff: trousers in boots
-        to, w = np.full(len(z), 0.0048), smooth(0.62, 0.58, z)
+        over = np.maximum(height - boots, 0.0)
+        to, w = boots + 0.0024 * (1.0 - np.exp(-over / 0.0035)) * smooth(0.012, 0.005, over), smooth(0.62, 0.58, z)
     if name == "Tuck_Sleeves":
         to = np.minimum(to, height)
     low = q + n * np.minimum(np.maximum(height, 0.0008), to)[:, None]
@@ -1655,13 +1663,14 @@ def _peeps(v, n, cloth, tris, gap, reach=0.040, deep=0.015):
     Body points v with the outward directions n that lie less than `gap` below the outermost cloth, seen from
     outside: their numbers, how much is missing, the triangle over each one and the shares of its corners.
     """
+    gap = np.broadcast_to(gap, len(v))
     tree = BVHTree.FromPolygons([Vector(p) for p in cloth], tris.tolist())
     who, short, face, at = [], [], [], []
     for i in range(len(v)):
         loc, _, f, d = tree.ray_cast(Vector(v[i] + n[i] * reach), Vector(-n[i]), reach + deep)
-        if loc is not None and d > reach - gap:
+        if loc is not None and d > reach - gap[i]:
             who.append(i)
-            short.append(d - reach + gap)
+            short.append(d - reach + gap[i])
             face.append(f)
             at.append(loc[:])
     if not who:
@@ -1762,15 +1771,15 @@ def _loop_triangles(me):
     return me.loop_triangles
 
 
-def _keep_clear(base, d, tris, form, gap=0.0012):
+def _keep_clear(base, d, tris, form, gap):
     """Take back a tuck where the skin would come through the flat faces of the cloth."""
     depth = np.linalg.norm(d, axis=1)
     u = _covered(form.body, form.body_n, base, tris)
-    v, n, keep = form.body[u], form.body_n[u], np.ones(len(base))
+    v, n, gap, keep = form.body[u], form.body_n[u], gap[u], np.ones(len(base))
     who = _peeps(v, n, base, tris, gap)[0]
     fine = np.ones(len(u), dtype=bool)
     fine[who] = False                            # not where it is that close without the tuck
-    v, n = v[fine], n[fine]
+    v, n, gap = v[fine], n[fine], gap[fine]
     for _ in range(10):
         _, miss, face, _ = _peeps(v, n, base + d * keep[:, None], tris, gap)
         if not len(miss) or miss.max() < 1e-4:

@@ -146,10 +146,10 @@ def _velvet_tights(t):
 def _ankle_warmers(t):
     _tights(t, taut=0.0015)
     for s in (1, -1):
-        low, top = _leg(t, s, SOCK_HEM, 0.345, 0.0024, rows=9, n=39, pal=SECONDARY, ribs=(13, 0.0022))
+        low, top = _leg(t, s, SOCK_HEM, 0.345, 0.0020, rows=9, n=39, pal=SECONDARY, ribs=(13, 0.0016))
         with leg_part(t, s):
             t.lip(top, pal=SECONDARY)
-        _leg_band(t, s, 0.332, 0.350, 0.0058, 0.0014, pal=TRIM)
+        _leg_band(t, s, 0.332, 0.350, 0.0044, 0.0012, pal=TRIM)
 
 
 def _sparkle_hose(t):
@@ -179,11 +179,11 @@ def _rebel_stripes(t):
 
 def _knee_socks(t):
     for s in (1, -1):
-        _, top = _leg(t, s, SOCK_HEM, 0.484, rows=14)
+        _, top = _leg(t, s, SOCK_HEM, 0.500, rows=14)
         with leg_part(t, s):
             t.lip(top, pal=PRIMARY)
-        _leg_frill(t, s, 0.486, 0.034, 16, 0.0030)
-        _leg_band(t, s, 0.478, 0.490, 0.0008, 0.0014, pal=SECONDARY)
+        _leg_frill(t, s, 0.502, 0.030, 16, 0.0030)
+        _leg_band(t, s, 0.494, 0.506, 0.0008, 0.0014, pal=SECONDARY)
 
 
 def _maille(t):

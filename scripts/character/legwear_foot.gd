@@ -6,10 +6,19 @@ extends RefCounted
 ## above the ankle. Where the foot can be seen, the stocking goes on from that edge as a copy of the body's own foot, moved
 ## outwards by a hair, so that it fits every pose and body shape. It wears the material and the main colour of the legwear.
 ## Body and garments share the same 99 bones in the same order, so both parts can live in one mesh.
-## Trouser legs that are tucked into boots are cut at the same height, so that their hems do not show through the ankles.
+## Trouser legs that are tucked into boots are cut too, and so is legwear in boots: a little below the rim of the boot, where
+## nobody sees the edge. Three layers do not fit into the shaft, and the inner ones would show through the calf.
 
 ## Height of the cut in the rest pose: above the straps and ribbons of the low shoes.
 const CUT_Y: float = 0.165
+## Height of the cut inside a boot, for boots that end well above CUT_Y: 2 to 5 cm below the lowest point of the rim.
+const CUT_IN_BOOTS: Dictionary[String, float] = {
+	"shoe_01a": 0.410, "shoe_01b": 0.425, "shoe_02a": 0.498, "shoe_02b": 0.358, "shoe_04a": 0.185, "shoe_04b": 0.195, "shoe_05b": 0.545,
+}
+## Shape key that lays trousers flat for boots. What it leaves in its place hangs over the boots and is not cut.
+const BOOT_TUCK: StringName = &"Tuck_Lower_Cuff"
+## How far the cut edge of a trouser leg goes inwards, so that the leg narrows into the boot.
+const BOOT_TAPER: float = 0.0025
 ## Distance of the stocking to the skin on the foot, thin enough for the straps of a shoe to lie on it.
 const FOOT_GAP: float = 0.0012
 ## From this height up to the cut the stocking widens to meet the leg.
@@ -22,15 +31,24 @@ static var _cache: Dictionary = {}
 
 ## `body` is the mesh of Princess_Body, or null to cut only, because closed boots hide the foot anyway.
 static func fitted(legwear: ArrayMesh, body: ArrayMesh) -> ArrayMesh:
-	var key: String = "%s|%s" % [legwear.resource_path if not legwear.resource_path.is_empty() else str(legwear.get_instance_id()), body != null]
+	return _fitted(legwear, body, CUT_Y, false)
+
+
+## The part of a stocking or of a pair of trousers that can be seen above the boots `shoe_id`.
+static func above_boots(cloth: ArrayMesh, shoe_id: StringName, is_trousers: bool) -> ArrayMesh:
+	return _fitted(cloth, null, float(CUT_IN_BOOTS.get(String(shoe_id).left(8), CUT_Y)), is_trousers)
+
+
+static func _fitted(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, is_trousers: bool) -> ArrayMesh:
+	var key: String = "%s|%s|%.3f" % [legwear.resource_path if not legwear.resource_path.is_empty() else str(legwear.get_instance_id()), body != null, cut_y]
 	if not _cache.has(key):
-		_cache[key] = _build(legwear, body)
+		_cache[key] = _build(legwear, body, cut_y, is_trousers)
 	return _cache[key] as ArrayMesh
 
 
-static func _build(legwear: ArrayMesh, body: ArrayMesh) -> ArrayMesh:
+static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, is_trousers: bool) -> ArrayMesh:
 	var lowest: int = -1
-	var low_y: float = CUT_Y
+	var low_y: float = cut_y
 	for s: int in range(legwear.get_surface_count()):
 		for p: Vector3 in legwear.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
 			if p.y < low_y:
@@ -48,7 +66,8 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh) -> ArrayMesh:
 	for s: int in range(legwear.get_surface_count()):
 		var arrays: Array = legwear.surface_get_arrays(s)
 		var shapes: Array[Array] = legwear.surface_get_blend_shape_arrays(s)
-		var edge: PackedInt32Array = _cut(arrays, shapes, 1.0)
+		var hangs: PackedByteArray = _hangs(legwear, arrays, shapes) if is_trousers else PackedByteArray()
+		var edge: PackedInt32Array = _cut(arrays, shapes, 1.0, cut_y, hangs, legwear.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE)
 		if s == lowest:
 			leg = arrays
 			hem = edge
@@ -61,19 +80,38 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh) -> ArrayMesh:
 	return out
 
 
-## Cuts one surface at CUT_Y and keeps the part above it (`side` = 1) or below it (-1). Triangles and vertices on the other
+## Marks the vertices that BOOT_TUCK does not move.
+static func _hangs(cloth: ArrayMesh, arrays: Array, shapes: Array[Array]) -> PackedByteArray:
+	var out: PackedByteArray = PackedByteArray()
+	for b: int in range(cloth.get_blend_shape_count()):
+		if cloth.get_blend_shape_name(b) != BOOT_TUCK:
+			continue
+		var rest: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var tucked: PackedVector3Array = shapes[b][Mesh.ARRAY_VERTEX]
+		var is_offset: bool = cloth.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE
+		out.resize(rest.size())
+		for v: int in range(rest.size()):
+			out[v] = 1 if (tucked[v] if is_offset else tucked[v] - rest[v]).length() < 0.00005 else 0
+	return out
+
+
+## Cuts one surface at `cut_y` and keeps the part above it (`side` = 1) or below it (-1). Triangles and vertices on the other
 ## side go, and corners on the other side slide along the steepest edge to the cut. Returns the new edge as pairs of vertices.
-static func _cut(arrays: Array, shapes: Array[Array], side: float) -> PackedInt32Array:
+## Triangles whose corners are all marked in `hangs` stay whole.
+static func _cut(arrays: Array, shapes: Array[Array], side: float, cut_y: float = CUT_Y, hangs: PackedByteArray = PackedByteArray(), is_offset: bool = true) -> PackedInt32Array:
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var kept: PackedInt32Array = PackedInt32Array()
 	var edge: PackedInt32Array = PackedInt32Array()
 	var partner: Dictionary = {} # corner on the other side -> the corner on this side that it slides towards
 	for i: int in range(0, idx.size(), 3):
+		if not hangs.is_empty() and hangs[idx[i]] + hangs[idx[i + 1]] + hangs[idx[i + 2]] == 3:
+			kept.append_array(idx.slice(i, i + 3))
+			continue
 		var here: PackedInt32Array = PackedInt32Array()
 		var there: PackedInt32Array = PackedInt32Array()
 		for k: int in range(3):
-			if (pos[idx[i + k]].y - CUT_Y) * side >= 0.0:
+			if (pos[idx[i + k]].y - cut_y) * side >= 0.0:
 				here.append(idx[i + k])
 			else:
 				there.append(idx[i + k])
@@ -89,12 +127,15 @@ static func _cut(arrays: Array, shapes: Array[Array], side: float) -> PackedInt3
 
 	var share: Dictionary = {}
 	for v: int in partner:
-		share[v] = (CUT_Y - pos[v].y) / (pos[int(partner[v])].y - pos[v].y)
+		share[v] = (cut_y - pos[v].y) / (pos[int(partner[v])].y - pos[v].y)
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	for set_i: int in range(shapes.size() + 1):
 		var a: Array = arrays if set_i == 0 else shapes[set_i - 1]
 		var points: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		for v: int in partner:
 			points[v] = points[v].lerp(points[int(partner[v])], float(share[v]))
+			if not hangs.is_empty() and (set_i == 0 or not is_offset):
+				points[v] -= (normals[v] * Vector3(1.0, 0.0, 1.0)).normalized() * BOOT_TAPER
 		a[Mesh.ARRAY_VERTEX] = points
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	for v: int in partner:

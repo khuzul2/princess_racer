@@ -1064,7 +1064,17 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 					pairs_checked += 1
 			for tid: StringName in trouser_ids:
 				if cache.has(String(lg.id)) and cache.has(String(tid)):
-					violations += _check_layer_pair(pname, String(lg.id), String(tid), cache[String(lg.id)] as Dictionary, cache[String(tid)] as Dictionary, b_verts, body_tris, b_grid)
+					# stockings lie flat only under trousers: measure the two as worn together, in boots, where the trousers sit closest
+					var p2: PrincessProfile = _make_preset_profile(mp)
+					p2.set_equipped_item("LEGWEAR", lg.id)
+					p2.set_equipped_item("BOTTOM", tid)
+					p2.set_equipped_item("SHOES", boot_ids[0])
+					pc.apply_profile(p2, false)
+					await process_frame
+					var worn2: Dictionary = pc.get("_wardrobe_skinned_nodes") as Dictionary
+					var seen: Array = (worn2.get("LEGWEAR", []) as Array).filter(func(n: MeshInstance3D) -> bool: return n.visible)   # none under long trousers in boots
+					violations += _check_layer_pair(pname, String(lg.id), String(tid), _eval_garment_mesh_bundle(seen, skel),
+						_eval_garment_mesh_bundle(worn2.get("BOTTOM", []) as Array, skel), b_verts, body_tris, b_grid)
 					pairs_checked += 1
 
 		# 3. All BOTTOM x sealed MID_TOP (fitted trousers/bloomers full overlap; flared skirts waistband y >= 0.94)
