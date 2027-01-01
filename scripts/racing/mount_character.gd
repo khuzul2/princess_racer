@@ -416,7 +416,7 @@ class RiderSeatedModifier3D:
 				var rear_up_u: float = clampf(b_pitch_deg / 34.0, 0.0, 1.25)
 				target_lift_m = lerpf(-0.012 * rear_up_u, 0.103 * rise_scale, pounce_fold) * rig_scale # over a pounce as over a fence
 				target_fwd_m = lerpf(rear_forward_m * rear_up_u, 0.078 + jump_forward_m, pounce_fold) * rig_scale
-				target_hip_lean_extra_deg = lerpf(rear_fold_deg * rear_up_u, 10.0 + jump_fold_deg, pounce_fold)
+				target_hip_lean_extra_deg = lerpf(rear_fold_deg * rear_up_u, 10.0 + jump_fold_deg, pounce_fold) + (0.0 if equestrian_is_flying else 2.0)
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88, -24.0, 38.0)
 				target_pelvis_roll_deg = 4.5 * equestrian_combat_brace_side * brace_w
 				target_brace_x = (0.028 * equestrian_combat_brace_side * brace_w) * rig_scale
@@ -837,6 +837,7 @@ var _leaping: bool = false # the race itself lifts the mount, see follow_leap()
 var _leap_mps: float = 0.0
 var _leap_frame: int = 0 # physics frame in which the race last told how the flight goes on
 var _leap_rest: float = 0.0 # seconds on the ground since the leap began
+var _surge: MountSurge = MountSurge.new()
 var _jump_time: float = 0.0
 var _jump_vel_y: float = 0.0
 var _jump_acc_y: float = 0.0
@@ -984,7 +985,7 @@ func _compute_gait_slipstream_local(time_s: float) -> Vector3:
 		var gal_pulse: float = 1.0 + 0.18 * sin(ph - 0.20)
 		return aft_local * (14.5 * gal_pulse) + right_local * (2.6 * sin(ph + 0.65)) + Vector3(0.0, 2.2 * sin(ph - 0.75), 0.0)
 	elif _gait_mode == GaitMode.SIGNATURE:
-		if _is_sheet_mount(): # rears on the spot: mane and tail hang and swing with the body
+		if _is_sheet_mount(): # the hoofed mounts rear on the spot, so mane and tail hang and swing with the body; the lion has the wind of his leap
 			return aft_local * (1.1 + 11.0 * _pounce(MountFelineLeap.POUNCE_WIND))
 		var sig_pulse: float = 0.65 + 0.45 * sin(ph)
 		return aft_local * (8.4 * sig_pulse) + Vector3(0.0, 2.1 * sin(ph - 0.4), 0.0)
@@ -1137,9 +1138,7 @@ func _step_mount_aerodynamics(delta: float, step_fur_manually: bool) -> void:
 		var tot_air_sk: Vector3 = wind_local_mps + slip_local_mps
 		var tot_spd: float = tot_air_sk.length()
 		_rider_char.set_ambient_world_wind_mps(_ambient_world_wind_mps)
-		if _gait_mode == GaitMode.SIGNATURE and (_mount_data == null or not _mount_data.has_wings):
-			_rider_char.set_wind_vector(minf(tot_spd, 3.4 + 8.0 * _pounce(MountFelineLeap.POUNCE_WIND)), 0.0, 0.0)
-		elif tot_spd >= 0.05:
+		if tot_spd >= 0.05:
 			var r_comp: float = tot_air_sk.dot(right_local_w)
 			var a_comp: float = tot_air_sk.dot(aft_local_w)
 			var u_comp: float = tot_air_sk.y
@@ -1517,13 +1516,15 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	config_applied.emit(_current_config)
 
 
-func set_gait_mode(mode: GaitMode) -> void:
+func set_gait_mode(mode: GaitMode, blend_sec: float = 0.25, from_sec: float = 0.0) -> void:
 	_gait_mode = mode
 	if _anim_player != null:
 		var target_name: String = GAIT_ANIM_NAMES[clampi(int(mode), 0, GAIT_ANIM_NAMES.size() - 1)]
 		var resolved: StringName = _resolve_animation_name(target_name)
 		if not resolved.is_empty():
-			_anim_player.play(resolved, 0.25)
+			_anim_player.play(resolved, blend_sec)
+			if from_sec > 0.0:
+				_anim_player.seek(from_sec)
 	_update_rider_seat_offset()
 	gait_changed.emit(_gait_mode)
 
@@ -1764,10 +1765,17 @@ func update_motion_visuals(
 	force_signature: bool = false
 ) -> void:
 	var norm_spd: float = clampf(speed_mps / maxf(1.0, max_speed_mps), 0.0, 1.4)
+	var winged: bool = _mount_data != null and _mount_data.has_wings
+	var was_leap: bool = _surge.now == MountSurge.LEAP
+	if not winged and _anim_player != null:
+		var playing: bool = _gait_mode == GaitMode.SIGNATURE and _anim_player.is_playing()
+		var at: float = _anim_player.current_animation_position if playing else 0.0
+		var left: float = _anim_player.current_animation_length - at if playing else 0.0
+		_surge.step(force_signature, speed_mps, _jump_bascule_modifier != null and _jump_bascule_modifier.feline, _leaping, at, left)
 	var desired_gait: GaitMode = GaitMode.IDLE
-	if force_signature:
+	if _surge.now != MountSurge.NONE or (force_signature and winged):
 		desired_gait = GaitMode.SIGNATURE
-	elif is_airborne_or_flying and (_mount_data != null and _mount_data.has_wings):
+	elif is_airborne_or_flying and winged:
 		desired_gait = GaitMode.MOVE_FAST if norm_spd >= 0.42 else GaitMode.MOVE_SLOW
 	else:
 		if speed_mps < 0.45:
@@ -1777,13 +1785,20 @@ func update_motion_visuals(
 		else:
 			desired_gait = GaitMode.MOVE_FAST
 
-	if desired_gait != _gait_mode:
-		set_gait_mode(desired_gait)
+	if _surge.now == MountSurge.LEAP and not was_leap:
+		set_gait_mode(desired_gait, MountSurge.LEAP_BLEND, MountSurge.LEAP_FROM)
+	elif desired_gait != _gait_mode:
+		if was_leap and desired_gait == GaitMode.MOVE_FAST and not _leaping:
+			set_gait_mode(desired_gait, MountSurge.LEAP_BLEND, MountSurge.GALLOP_FROM)
+		else:
+			set_gait_mode(desired_gait)
 
 	if _anim_player != null:
 		var anim_scale: float = 1.0
-		var is_ground_gait: bool = (not is_airborne_or_flying) and (_mount_data == null or not _mount_data.has_wings)
-		if is_ground_gait and (desired_gait == GaitMode.MOVE_SLOW or desired_gait == GaitMode.MOVE_FAST):
+		var is_ground_gait: bool = not is_airborne_or_flying and not winged
+		if _surge.now == MountSurge.LEAP:
+			anim_scale = MountSurge.LEAP_RATE
+		elif is_ground_gait and (desired_gait == GaitMode.MOVE_SLOW or desired_gait == GaitMode.MOVE_FAST):
 			var stride_m: float = float(_gait_stride_length_m.get(int(desired_gait), 0.0))
 			var clip_dur: float = float(_gait_clip_duration_s.get(int(desired_gait), 0.0))
 			if stride_m > 0.20 and clip_dur > 0.05:
@@ -1814,6 +1829,7 @@ func update_motion_visuals(
 
 func reset_motion_visuals(reset_sim: bool = true) -> void:
 	reset_jump_arc()
+	_surge.reset()
 	set_gait_mode(GaitMode.IDLE)
 	if _anim_player != null and is_instance_valid(_anim_player):
 		_anim_player.speed_scale = 1.0
@@ -2212,6 +2228,7 @@ func _clear_current_mount() -> void:
 	_active_spring_bones = 0
 	_jump_active = false
 	_leaping = false
+	_surge.reset()
 	_jump_time = 0.0
 	_jump_vel_y = 0.0
 	_jump_acc_y = 0.0
@@ -4517,7 +4534,7 @@ func _update_rider_seat_offset() -> void:
 			if is_winged_mount:
 				seat_y_off += 0.025
 		if _rider_seated_mod != null and is_instance_valid(_rider_seated_mod):
-			_rider_seated_mod.forward_lean_deg = 9.0 if (_gait_mode == GaitMode.SIGNATURE and not is_winged_mount) else (10.0 if (mid_s == "mount_wyvern" or mid_s == "mount_dragon") else (8.0 if is_winged_mount else 7.0))
+			_rider_seated_mod.forward_lean_deg = 10.0 if (mid_s == "mount_wyvern" or mid_s == "mount_dragon") else (8.0 if is_winged_mount else 7.0)
 		_rider_char.position = Vector3(0.0, -hips_y + seat_y_off * scale_y, seat_z_off)
 
 

@@ -1,7 +1,8 @@
 """Picture of the lion's hair. The right half of the hood that the mane forms is spread out in it, and what is painted there is
 the mane of the approved sheet itself: each dot looks up where it lies on the hood and reads the drawing there, seen from the
 side, on breast and forehead from the front, and on the crest from behind. So the strands run on over all the locks as they were
-drawn. Only the shadow below the free edges of a layer and a line along them are added. Used by `ground_lion_hair.py`.
+drawn. Added are the shadow below the free edges of a layer, a line along them, and short strands at the tips of the rim, where
+the drawing ends. Used by `ground_lion_hair.py`.
 """
 import functools
 import math
@@ -194,7 +195,8 @@ class Mane:
             out.append((at[m], edge[m] - 0.015, 0.20, 0.5 * (b - a) * (at[1] - at[0]), 0.9, 0.0, -34.0, True))
         for step, rows, wide, much in ((9.0, 2, (1.4, 2.6), (9.0, 17.0)), (5.5, 3, (0.6, 1.3), (-42.0, -24.0))):
             for row in range(rows):
-                for x in np.arange(0.5 * step * (row % 2), far[-1], step) + rng.uniform(-0.35, 0.35, int(np.ceil((far[-1] - 0.5 * step * (row % 2)) / step))) * step:
+                places = np.arange(0.5 * step * (row % 2), far[-1], step)
+                for x in places + rng.uniform(-0.35, 0.35, len(places)) * step:
                     a0 = np.interp(x, far, at)
                     first = np.interp(a0, at, edge) - 0.05 + 0.12 * row + rng.uniform(0.0, 0.10)
                     out.append((a0, first, rng.uniform(0.16, 0.32), rng.uniform(*wide) / np.interp(a0, at, scale), 0.9, rng.uniform(-0.08, 0.08), rng.uniform(*much), False))
@@ -297,12 +299,12 @@ def tuft(shape):
 
 def seen(view, window, top=196.0):
     """Painter for a cell that shows a part of one of the views as it is: from `x0`, `y0` to `x1`, `y1` in pixels of the sheet.
-    `view` names one of those of the mane or is the outline of another part of the sheet. Nothing gets lighter than `top`."""
+    `view` names one of those of the mane. Nothing gets lighter than `top`."""
     def draw(w, h, _rng, mane):
         x0, y0, x1, y1 = window
         x, y = np.meshgrid(((np.arange(w) + 0.5) / w - 0.02) / 0.96, ((np.arange(h) + 0.5) / h - 0.004) / 0.992)
         x, y = x0 + (x1 - x0) * x, y0 + (y1 - y0) * y
-        broad, fine = (getattr(mane, view) if isinstance(view, str) else ground_drawing.View(ground_drawing.colours(SHEET), view, **SMALL)).read(x, y)
+        broad, fine = getattr(mane, view).read(x, y)
         return mane.shader.encode(mane.colour(np.minimum(broad[..., 0] + fine, top), broad))
     return draw
 

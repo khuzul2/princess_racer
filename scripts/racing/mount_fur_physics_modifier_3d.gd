@@ -326,8 +326,12 @@ func _process_modification_with_delta(delta: float) -> void:
 		return
 	if _was_lod_throttled:
 		_was_lod_throttled = false
-		_was_calm_locked = true # the chains start anew from their rest pose,
-		_activity_blend = 1.0 # and the waves go on as they were far away; on a calm mount they fade out and are cleared
+		_was_calm_locked = true # the chains start anew from their rest pose
+		var waves: bool = (_wind_mps_local + _slipstream_mps_local).length_squared() > 0.01 or absf(_jump_billow) > 0.01 or _flow_air.length_squared() > 0.25
+		_activity_blend = 1.0 if waves else 0.0 # waves go on as they were far away, calm hair lies still at once
+		if not waves:
+			_sync_gpu_uniforms(Vector3.ZERO, 0.0, 0.0)
+			_sync_flow(Vector3.ZERO, 0.0, 1.0)
 	if manual_step_mode:
 		_apply_cached_chain_rotations()
 		return

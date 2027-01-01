@@ -446,12 +446,13 @@ def tail_tuft(c, mesh, chains, *, rings=12, sides=14):
                 continue
             wide = half * (0.55 + 0.45 * float(smoothstep(0.0, 0.3, x))) * (1.0 - x**2.2) * k
             bow = wide / max(4.0 * k, float(np.linalg.norm(on(t, angle + 0.5)[0] - on(t, angle - 0.5)[0])))  # the angle that is as wide as that
-            ring.append([(t, angle + q, put(t, angle + q, lift - (1.0 * k if q else -1.2 * k * (1.0 - x)), 0.55 if i and not q else 0.0)) for q in (-bow, 0.0, bow)])
+            edge = (1.0 + 2.4 * float(smoothstep(0.62, 0.25, x))) * k  # its edges stay below the surface until they rise clear of it: skimming it they would show as a row of dots
+            ring.append([(t, angle + q, put(t, angle + q, lift - (edge if q else -1.2 * k * (1.0 - x)), 0.55 if i and not q else 0.0)) for q in (-bow, 0.0, bow)])
         for a, b in zip(ring[:-1], ring[1:]):
             last = not isinstance(b, list)
-            for m, n in ((0, 1), (1, 2), (2, 0)):
+            for m, n in ((0, 1), (1, 2), (2, 0)):  # the underside has the colours of the surface too: a dark one shows from behind as a dotted line
                 corners = (a[m], a[n], b) if last else (a[m], a[n], b[n], b[m])
-                new.append((tuple(q[2] for q in corners), tuple(uv(q[0], q[1]) if n else mesh.uv(UNDER[0], 0.5, 0.75) for q in corners)))
+                new.append((tuple(q[2] for q in corners), tuple(uv(q[0], q[1]) for q in corners)))
         new.append(((ring[0][0][2], ring[0][2][2], ring[0][1][2]), (uv(t0, angle),) * 3))
         mesh._add_closed(new, 0.75, [n % 3 == 2 and n < 12 for n in range(len(new))])
     mesh.locks += 1

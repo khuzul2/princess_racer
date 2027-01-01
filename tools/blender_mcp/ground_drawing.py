@@ -117,7 +117,7 @@ class View:
         x, y = x + self.x0, y + self.y0
         over, ends = np.zeros(light.shape, bool), np.zeros(light.shape, bool)
         for (ax, ay), (bx, by), half in leaders:
-            t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0.0, 1.0)
+            t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / max((bx - ax) ** 2 + (by - ay) ** 2, 1e-9), 0.0, 1.0)
             over |= np.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) <= half
         for (ax, ay), r in dots:
             ends |= np.hypot(x - ax, y - ay) <= r
@@ -135,7 +135,7 @@ class View:
             self._add(half, much, points)
         self.broad = blur(self.whole, broad * ZOOM)
         self.hue = np.stack([blur(self._filled(part[..., c], bare), hue) for c in range(3)], axis=-1)
-        shine = (self.hue @ LUM)[..., None]
+        shine = np.maximum(self.hue @ LUM, 1.0)[..., None]
         self.hue = 1.0 + (self.hue / shine - 1.0) * (1.0 + (rich - 1.0) * np.clip((shine - 105.0) / 50.0, 0.0, 1.0))  # colour for a brightness of 1
         self.dots = part[bare]
 
@@ -183,7 +183,7 @@ class View:
         """Draws one strand that ends in points."""
         share = np.linspace(0.0, 1.0, 60)
         line = (curve(points, share) - (self.x0, self.y0)) * ZOOM
-        (x0, y0), (x1, y1) = np.maximum(line.min(0) - half * ZOOM - 2, 0).astype(int), (line.max(0) + half * ZOOM + 3).astype(int)
+        (x0, y0), (x1, y1) = np.maximum(line.min(0) - half * ZOOM - 2, 0).astype(int), np.minimum(line.max(0) + half * ZOOM + 3, self.whole.shape[::-1]).astype(int)
         y, x = np.mgrid[y0:y1, x0:x1] + 0.5
         far = np.hypot(x[..., None] - line[:, 0], y[..., None] - line[:, 1])
         near = far.argmin(axis=-1)

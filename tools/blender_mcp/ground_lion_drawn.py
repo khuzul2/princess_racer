@@ -212,15 +212,21 @@ class Coat:
         return averaged(self._read, px, step, nrm, tail)
 
     def lines(self, px, nrm, tail):
-        """The fine lines there, from 0 to 1."""
+        """The fine lines there, from 0 to 1. None on skin that faces none of the three views: they would be smeared along it."""
         sx, sy, w = px.T
-        return sum(share * canvas.at(x, sy) for share, canvas, x in zip(self._shares(px, nrm, tail), self.ink, (sx, np.abs(w), np.abs(w)))) * ~tail
+        share = self._faces(px, nrm, tail)
+        share /= np.maximum(share.sum(0), 1.0)
+        return sum(much * canvas.at(x, sy) for much, canvas, x in zip(share, self.ink, (sx, np.abs(w), np.abs(w)))) * ~tail
 
     @staticmethod
-    def _shares(px, nrm, tail):
+    def _faces(px, nrm, tail):
+        """How far the skin faces the side, the front and the back view."""
         sx = px[:, 0]
-        ahead, behind = smooth(0.42, 0.72, nrm[:, 1]) * (sx < 480.0), smooth(0.42, 0.72, -nrm[:, 1]) * (sx > 560.0) * ~tail
-        share = np.stack([np.maximum(smooth(0.28, 0.58, nrm[:, 0]), 0.02), ahead, behind])
+        return np.stack([smooth(0.28, 0.58, nrm[:, 0]), smooth(0.42, 0.72, nrm[:, 1]) * (sx < 480.0), smooth(0.42, 0.72, -nrm[:, 1]) * (sx > 560.0) * ~tail])
+
+    def _shares(self, px, nrm, tail):
+        share = self._faces(px, nrm, tail)
+        share[0] = np.maximum(share[0], 0.02)
         return share / share.sum(0)
 
     def _read(self, px, nrm, tail):
