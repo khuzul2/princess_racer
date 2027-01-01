@@ -2150,10 +2150,10 @@
       "fabric_class": 1,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.2494,
-        0.4052,
-        0.4864,
-        0.5195
+        0.2302,
+        0.4088,
+        0.4878,
+        0.51
       ],
       "rear_bustle_pad": 0.12,
       "sort_order": 10,
@@ -2185,7 +2185,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 3248,
+      "tris": 5838,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2219,9 +2219,9 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1669,
-        0.2477,
-        0.3047,
+        0.1641,
+        0.2474,
+        0.2737,
         0.3294
       ],
       "rear_bustle_pad": 0.12,
@@ -2254,11 +2254,10 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1688,
+      "tris": 4168,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_sheer"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2287,12 +2286,12 @@
       "fabric_class": 2,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.234,
-        0.3044,
+        0.1904,
+        0.2871,
         0.3824,
         0.3985
       ],
-      "rear_bustle_pad": 0.0968,
+      "rear_bustle_pad": 0.0964,
       "sort_order": 30,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_03a_centersplit_riding_skirt.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_03a_centersplit_riding_skirt.glb",
@@ -2322,11 +2321,10 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1256,
+      "tris": 3752,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_sheer"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2381,7 +2379,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2634,
+      "tris": 4319,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2441,7 +2439,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2618,
+      "tris": 5170,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2474,12 +2472,12 @@
       "fabric_class": 4,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.2148,
-        0.3087,
+        0.2105,
+        0.2536,
         0.2773,
         0.2871
       ],
-      "rear_bustle_pad": 0.0956,
+      "rear_bustle_pad": 0.1029,
       "sort_order": 60,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_06a_armored_tasset_skirt.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_06a_armored_tasset_skirt.glb",
@@ -2509,12 +2507,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1208,
+      "tris": 4738,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
-        "mat_metal",
-        "mat_sheer"
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2543,8 +2540,8 @@
       "fabric_class": 5,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.2334,
-        0.3208,
+        0.207,
+        0.3078,
         0.3958,
         0.4104
       ],
@@ -2578,7 +2575,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1672,
+      "tris": 4128,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2611,12 +2608,12 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1639,
-        0.2149,
-        0.2185,
-        0.2223
+        0.1687,
+        0.1864,
+        0.1872,
+        0.1833
       ],
-      "rear_bustle_pad": 0.0592,
+      "rear_bustle_pad": 0.0595,
       "sort_order": 80,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_08a_swashbuckler_sash_trousers.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_08a_swashbuckler_sash_trousers.glb",
@@ -2640,7 +2637,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 2598,
+      "tris": 4472,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -2673,12 +2670,12 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1925,
-        0.2404,
+        0.1657,
+        0.2348,
         0.2648,
-        0.2704
+        0.2683
       ],
-      "rear_bustle_pad": 0.1192,
+      "rear_bustle_pad": 0.1178,
       "sort_order": 90,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_09a_pleated_idol_miniskirt.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_09a_pleated_idol_miniskirt.glb",
@@ -2708,12 +2705,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1212,
+      "tris": 3832,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
-        "mat_metal",
-        "mat_sheer"
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2742,12 +2738,12 @@
       "fabric_class": 3,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1595,
-        0.192,
-        0.2148,
-        0.2266
+        0.156,
+        0.1848,
+        0.214,
+        0.2197
       ],
-      "rear_bustle_pad": 0.0903,
+      "rear_bustle_pad": 0.0892,
       "sort_order": 100,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_09b_belted_aline_micromini.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_09b_belted_aline_micromini.glb",
@@ -2777,7 +2773,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 796,
+      "tris": 2944,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2810,7 +2806,7 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1743,
+        0.1632,
         0.225,
         0.2499,
         0.2749
@@ -2845,7 +2841,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1720,
+      "tris": 3412,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2904,7 +2900,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2583,
+      "tris": 3636,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2963,7 +2959,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2488,
+      "tris": 3520,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3022,7 +3018,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2741,
+      "tris": 3900,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -3080,7 +3076,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1668,
+      "tris": 5258,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3139,7 +3135,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2681,
+      "tris": 4248,
       "bone_count": 99,
       "materials": [
         "mat_cloth"

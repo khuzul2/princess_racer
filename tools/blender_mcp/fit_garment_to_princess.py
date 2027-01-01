@@ -2510,7 +2510,8 @@ def tailored_pattern(item_id: str):
 
 
 def tri_budget(item_id: str, slot: str) -> int:
-    return SLOT_TRI_BUDGETS[slot] if tailored_pattern(item_id) is None else TAILORED_TRI_BUDGETS[slot]
+    tailored = tailored_pattern(item_id) is not None or item_id in tailored_bottoms.WAISTS
+    return TAILORED_TRI_BUDGETS[slot] if tailored else SLOT_TRI_BUDGETS[slot]
 
 
 def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
@@ -3616,8 +3617,6 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
 
     elif item_id == "bottom_02b_boxpleat_laced_skort":
         # Convex box-pleated tournament mini-skort + modest inner bloomers + plush 3D hip bows
-        _add_modest_under_bloomers(gb, ref, off, uv2_body=(1.0, 0.0))
-        gb.add_ring_band(0.92, 0.99, extra_off=0.0004, n_u=28, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0))
         z_waist, z_skirt_bot = 0.94, 0.56
         gb.add_skirt_mesh(z_waist=z_waist, z_hem=z_skirt_bot, flare_x=0.15, flare_y=0.15, n_u=36, n_v=6,
                           pleat_amp=0.015, pleat_freq=16,
@@ -3629,8 +3628,6 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
 
     elif item_id == "bottom_03a_centersplit_riding_skirt":
         # Ankle-length convex bell center-split riding skirt + modest inner bloomers + gold hem
-        _add_modest_under_bloomers(gb, ref, off, uv2_body=(1.0, 0.0))
-        gb.add_ring_band(0.93, 0.99, extra_off=0.0004, n_u=28, n_v=2, mat="mat_cloth", uv2=(0.0, 1.0))
         z_waist, z_skirt_bot = 0.95, 0.18
         gb.add_skirt_mesh(z_waist=z_waist, z_hem=z_skirt_bot, flare_x=0.22, flare_y=0.23, n_u=36, n_v=9,
                           pleat_amp=0.010, pleat_freq=10, open_front_rad=0.28,
@@ -3697,40 +3694,16 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
 
     elif item_id == "bottom_06a_armored_tasset_skirt":
         # 4-plate articulated silver hip tassets (Layer 4) + split crimson tabard (Layer 1) + compact inner bloomers (Layer 0)
-        gb.current_slayer = 0
-        _add_modest_under_bloomers(gb, ref, off, uv2_body=(0.0, 0.0))
-        gb.add_ring_band(0.92, 0.99, extra_off=0.0004, n_u=26, n_v=2, mat="mat_metal", uv2=(0.0, 1.0))
         z_waist, z_skirt_bot = 0.94, 0.40
         gb.current_slayer = 1
         gb.add_skirt_mesh(z_waist=0.94, z_hem=0.40, flare_x=0.11, flare_y=0.14, n_u=28, n_v=7,
                           open_front_rad=0.18, mat="mat_cloth",
                           uv2_fn=lambda co, u, v: (0.0, 1.0) if (v >= 0.905 or u < 0.06 or u > 0.94) else (0.0, 0.0),
                           double_sided=False)
-        gb.current_slayer = 4
-        for ang_c in (math.radians(150), math.radians(30), math.radians(-150), math.radians(-30)):
-            grid = []
-            for r in range(5):
-                tv = r / 4.0
-                z = 0.93 - 0.30 * tv
-                row = []
-                for c in range(5):
-                    tu = (c / 4.0) - 0.5
-                    ang = ang_c + tu * 0.58
-                    bp = ref.torso_ring_radius(max(0.86, z), ang)
-                    rad = Vector((math.cos(ang), math.sin(ang), 0.0))
-                    p = Vector((bp.x, bp.y, z)) + rad * (off + 0.036 + 0.128 * tv)
-                    row.append(ref.push_outside_body(p, off + 0.018))
-                grid.append(row)
-            gb.add_quad_grid(grid, mat="mat_metal", uv2=(0.0, 0.0),
-                             uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.82 or u < 0.15 or u > 0.85) else (0.0, 0.0),
-                             uv_y_range=(0.0, 0.25), wtag=1, double_sided=True)
         gb.current_slayer = 0
 
     elif item_id == "bottom_07b_arcane_ombre_handkerchief":
         # Translucent layered asymmetric handkerchief-hem skirt (Layer 3) + opaque inner skirt (Layer 1) + compact bloomers (Layer 0)
-        gb.current_slayer = 0
-        _add_modest_under_bloomers(gb, ref, off, uv2_body=(0.0, 0.0))
-        gb.add_ring_band(0.93, 0.99, extra_off=0.0004, n_u=28, n_v=2, mat="mat_cloth", uv2=(0.0, 1.0))
         z_waist, z_skirt_bot = 0.95, 0.36
         gb.current_slayer = 1
         gb.add_skirt_mesh(z_waist=0.95, z_hem=0.46, flare_x=0.14, flare_y=0.14, n_u=32, n_v=6,
@@ -3779,10 +3752,6 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
 
     elif item_id == "bottom_09a_pleated_idol_miniskirt":
         # B1: High-waist knife-pleated anime idol miniskirt + side gold buckle & twin contrast hem stripes
-        _add_modest_under_bloomers(gb, ref, off, uv2_body=(1.0, 0.0))
-        gb.add_ring_band(0.925, 0.988, extra_off=0.0008, n_u=30, n_v=3, mat="mat_cloth", uv2=(0.0, 0.0))
-        bp_bk = ref.torso_ring_radius(0.955, math.radians(155.0))
-        gb.add_box_detail(bp_bk + Vector((-0.008, 0.006, 0.0)), Vector((0.012, 0.020, 0.022)), mat="mat_metal", uv2=(0.0, 1.0))
         z_waist, z_skirt_bot = 0.935, 0.675
         gb.add_skirt_mesh(
             z_waist=z_waist, z_hem=z_skirt_bot, flare_x=0.095, flare_y=0.095, n_u=40, n_v=6,
@@ -3793,8 +3762,6 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
 
     elif item_id == "bottom_09b_belted_aline_micromini":
         # B2: Sleek wrap-slit A-line micro-miniskirt + diagonal hip belt & gold O-ring clasp (0 crotch bag!)
-        gb.add_ring_band(0.786, 0.895, extra_off=0.0005, n_u=24, n_v=3, mat="mat_cloth", uv2=(1.0, 0.0), wtag=0)
-        gb.add_ring_band(0.915, 0.968, extra_off=0.0012, n_u=30, n_v=2, mat="mat_cloth", uv2=(0.0, 0.0))
         z_waist, z_skirt_bot = 0.928, 0.702
         # Custom A-line micro-mini grid with subtle front-right thigh wrap notch (ang ~ 0.32*pi)
         sk_u = 36
@@ -3821,23 +3788,12 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
             uv_y_range=(0.0, 0.85), wtag=1, double_sided=False, flip_normal=True,
             rolled_lip_mm=gb.rolled_lip_mm * 0.85, lip_inward=True,
         )
-        # Diagonal hip belt + gold O-ring buckle
-        gb.add_ring_band(0.892, 0.922, extra_off=0.0065, n_u=28, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0), wtag=0)
-        bp_or = ref.torso_ring_radius(0.906, math.radians(62.0))
-        oring_m = [
-            bp_or + Vector((0.008, 0.010, 0.0)) + Vector((-math.sin(math.radians(62.0)) * 0.016 * math.cos(2 * math.pi * k / 10),
-                                                          math.cos(math.radians(62.0)) * 0.016 * math.cos(2 * math.pi * k / 10),
-                                                          0.016 * math.sin(2 * math.pi * k / 10)))
-            for k in range(10)
-        ]
-        _add_3d_piping_cord(gb, oring_m, radius=0.0030, closed=True, n_sides=4, mat="mat_metal", uv2=(0.0, 1.0), wtag=0)
 
     elif item_id == "bottom_10a_tiered_frill_miniskirt":
         # B3: 3-tier ruffled princess cake miniskirt (single continuous 3-tier stepped cupola + sheer lace bottom ruffle + hip-level bow!)
         gb.current_slayer = 0
         bloomer_grids = _add_modest_under_bloomers(gb, ref, off, uv2_body=(1.0, 0.0))
         bloomer_bvh = _build_grids_bvh([(g, True) for g in bloomer_grids])
-        gb.add_ring_band(0.918, 0.962, extra_off=0.0004, n_u=30, n_v=2, mat="mat_cloth", uv2=(1.0, 0.0))
         z_waist, z_skirt_bot = 0.926, 0.655
         gb.current_slayer = 1
         # Stepped 3-tier cake profile with smooth gluteal-cleft bridging (z_waist=0.926 < 0.94 so 0 corset overlap!)
@@ -4516,6 +4472,8 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
     else:
         raise ValueError(f"Unknown garment item_id: {item_id}")
 
+    if item_id in tailored_bottoms.WAISTS:  # waistband and bloomers of the skirts
+        tailored_bottoms.WAISTS[item_id](tailoring.Tailor(gb, tailoring.form_of(ref), off))
     return gb, z_waist, z_skirt_bot, z_cape_top, z_cape_bot
 
 
@@ -6527,7 +6485,7 @@ def compute_shell_profile_metadata(
     return layer_tier, skirt_radii, rear_pad
 
 
-def enforce_intra_garment_sublayer_clearance(mesh_obj, slayers: list, ref: PrincessRef, margin: float = 0.0050):
+def enforce_intra_garment_sublayer_clearance(mesh_obj, slayers: list, ref: PrincessRef, margin: float = 0.0050, front: float = 0.57):
     """
     Option P3 Post-Morph Intra-Garment Sub-Layer Clearance Pass:
     Guarantees every outer sub_layer (sl_out) sits strictly >= margin outside every inner sub_layer (sl_in)
@@ -6600,7 +6558,7 @@ def enforce_intra_garment_sublayer_clearance(mesh_obj, slayers: list, ref: Princ
                         # - sl_in <= 2 (front-window petticoat/tulle) vs sl_out >= 3: skip |ang - pi/2| < 0.57 so no front-edge fins!
                         # - sl_in >= 3 (overskirt) vs sl_out >= 4 (hip swags): skip |ang - pi/2| < 0.44
                         da_front = abs(((ang_v - math.pi * 0.5) + math.pi) % (2.0 * math.pi) - math.pi)
-                        if sl_out >= 3 and da_front < (0.57 if sl_in <= 2 else 0.44):
+                        if sl_out >= 3 and da_front < (front if sl_in <= 2 else 0.44):
                             continue
                         loc, nrm, fidx, dist = out_bvh.find_nearest(v)
                         if loc is None or dist > 0.025 or fidx is None:
@@ -7814,6 +7772,8 @@ def main():
             else (0.0145 if item_id == "outer_06a_gossamer_fairy_shawl"
                   else (0.0034 if item_id == "shoe_03a_court_ribbon_heels" else SLOT_OFFSETS[slot]))
         )
+        if item_id in tailored_bottoms.WAISTS:
+            clear_m = tailored_bottoms.BELOW_A_WAISTBAND.get(item_id, 0.0022)
         if slot != "SHOES" and not all_tailored:  # these keep their distance to the skin by construction
             enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
 
@@ -7835,7 +7795,8 @@ def main():
                 wtags=wtags,
                 sides=gb.last_sides,
             )
-        enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045)
+        for k in range(8 if item_id in tailored_bottoms.WAISTS else 1):  # these keep more triangles, a single pass leaves a few points
+            enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045, front=0.57 if k == 0 else 0.44)
         verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)
         if tailored is not None:
             stacks = [
@@ -7921,7 +7882,7 @@ def main():
 
         stats = verify_exported_glb(
             rec["glb_abs"], expected_bones, tri_budget(rec["id"], rec["slot"]), expected_tucks,
-            **(shoe_bodies if rec["slot"] == "SHOES" else tailored_bodies if tailored_pattern(rec["id"]) else dict(
+            **(shoe_bodies if rec["slot"] == "SHOES" else tailored_bodies if tailored_pattern(rec["id"]) or rec["id"] in tailored_bottoms.WAISTS else dict(
                 body_bvh=body_bvh, extreme_bvh=extreme_bvh, tall_slender_bvh=tall_slender_bvh,
                 athletic_curvy_bvh=athletic_curvy_bvh)),
         )

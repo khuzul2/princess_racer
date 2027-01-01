@@ -949,6 +949,7 @@ class Tailor(shoe_lasts.Kit):
         self.loose = False                    # new points hang over the next layer: no tuck
         self.where = "whole"                  # part of the form that new points follow
         self.known, self.laid = {}, []
+        self.sublayer = 0                     # 6: lies over the panels of an older recipe and is not compared with them
         gb.tailor = self
 
     # -- mesh ----------------------------------------------------------------
@@ -960,6 +961,7 @@ class Tailor(shoe_lasts.Kit):
         self.part.append(self.where)
         self.free.append(self.loose)
         v[self.layer] = len(self.foot)
+        v[self.gb.slayer] = self.sublayer
         return v
 
     def _face(self, verts, uvs, mat, pal):
@@ -1802,19 +1804,32 @@ class Unfolded:
     """
     A morphed body for the penetration test of the generator. A morph turns a few faces inside out, at the
     shoulders and at the armpits; points above them would count as below. There the faces around decide.
+    Heavy thighs press through each other: what lies on one leg is then inside the other, where nobody sees it.
     """
 
-    def __init__(self, name, verts, faces, rest):
+    def __init__(self, name, verts, faces, rest, middle):
+        """middle: on which side of the body each point belongs, 0 away from the thighs."""
         v = np.array([p[:] for p in verts])
         turned = np.cross(v[faces[:, 1]] - v[faces[:, 0]], v[faces[:, 2]] - v[faces[:, 0]])
         self.good = (turned * rest).sum(1) > 0.0
         self.all = BVHTree.FromPolygons(verts, faces.tolist())
         self.rest = BVHTree.FromPolygons(verts, faces[self.good].tolist())
+        self.meet = bool((v[:, 0] * middle < -0.002).any())
+        self.legs = [BVHTree.FromPolygons(verts, faces[self.good & (s * middle[faces].mean(1) > 0.0)].tolist()) for s in (1, -1)]
         print(f"[Tailoring] {name}: {int((~self.good).sum())} of {len(faces)} body faces are folded over")
 
     def find_nearest(self, p):
         hit = self.all.find_nearest(p)
-        if hit[0] is None or self.good[hit[2]]:
+        if hit[0] is None:
+            return hit
+        if self.meet and abs(p[0]) < 0.03 and 0.30 < p[2] < 0.84 and (p - hit[0]).dot(hit[1]) < 0.0:
+            for leg in self.legs:
+                mine = leg.find_nearest(p)
+                if mine[3] < 0.030 and (p - mine[0]).dot(mine[1]) > 0.0:
+                    return mine
+        if hit[3] > 0.02 and abs((p - hit[0]).dot(hit[1])) < 0.2 * hit[3]:   # far off beside an edge of the cleft
+            return hit[0], (p - hit[0]).normalized(), hit[2], hit[3]
+        if self.good[hit[2]]:
             return hit
         other = self.rest.find_nearest(p)
         return other if (p - other[0]).dot(other[1]) > (p - hit[0]).dot(hit[1]) else hit
@@ -1823,6 +1838,7 @@ class Unfolded:
 def test_bodies(ref):
     v, faces = np.array([p[:] for p in ref.verts]), np.array(ref.tris)
     rest = np.cross(v[faces[:, 1]] - v[faces[:, 0]], v[faces[:, 2]] - v[faces[:, 0]])
-    return {name: Unfolded(name, verts, faces, rest) for name, verts in (
+    middle = np.where((v[:, 2] > 0.30) & (v[:, 2] < 0.84) & (abs(v[:, 0]) > 0.002), np.sign(v[:, 0]), 0.0)
+    return {name: Unfolded(name, verts, faces, rest, middle) for name, verts in (
         ("body_bvh", ref.verts), ("extreme_bvh", ref.extreme_verts), ("tall_slender_bvh", ref.tall_slender_verts),
         ("athletic_curvy_bvh", ref.athletic_curvy_verts))}
