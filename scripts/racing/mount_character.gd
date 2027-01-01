@@ -1812,6 +1812,28 @@ func update_motion_visuals(
 	set_wind_vector(clampf(speed_mps * 0.82, 0.0, 22.0), 0.0, -6.0 if is_airborne_or_flying else 0.0)
 
 
+func reset_motion_visuals(reset_sim: bool = true) -> void:
+	reset_jump_arc()
+	set_gait_mode(GaitMode.IDLE)
+	if _anim_player != null and is_instance_valid(_anim_player):
+		_anim_player.speed_scale = 1.0
+	set_wind_vector(0.0, 0.0, 0.0)
+	_wind_impulse = Vector3.ZERO
+	_wind_gust_mps_world = Vector3.ZERO
+	_has_last_yaw = false
+	if reset_sim:
+		if _alive_modifier != null and is_instance_valid(_alive_modifier):
+			_alive_modifier.reset_procedural_state()
+		if _fur_modifier != null and is_instance_valid(_fur_modifier):
+			_fur_modifier.reset_simulation()
+		if _spring_sim != null and is_instance_valid(_spring_sim) and _spring_sim.has_method("reset"):
+			_spring_sim.call("reset")
+	if _rider_char != null and is_instance_valid(_rider_char):
+		_rider_char.set_wind_vector(0.0, 0.0, 0.0)
+		if reset_sim:
+			_rider_char.reset_cloth_physics()
+
+
 func sync_rider_seat_offset() -> void:
 	_update_rider_seat_offset()
 
@@ -4417,7 +4439,15 @@ func _spawn_rider(prof: PrincessProfile) -> void:
 	_rider_char.idle_motion_enabled = false
 	_rider_mount_root.add_child(_rider_char)
 	_rider_char.ensure_initialized()
+	var r_skel_spawn: Skeleton3D = _rider_char.appearance.get_skeleton() if _rider_char.appearance != null else null
+	if r_skel_spawn != null:
+		for ch_idx: int in range(r_skel_spawn.get_child_count()):
+			var cn: Node = r_skel_spawn.get_child(ch_idx)
+			if cn is PrincessFootLocomotionModifier3D:
+				(cn as PrincessFootLocomotionModifier3D).active = false
+				(cn as PrincessFootLocomotionModifier3D).influence = 0.0
 	_rider_char.apply_profile(prof)
+	_rider_char.reset_cloth_physics()
 	_draw_in_seated_skin(prof)
 	_rider_char.apply_atmosphere_params(
 		_atmo_rim_intensity,
