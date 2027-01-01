@@ -107,7 +107,7 @@ func _setup_optical_bokeh_dof() -> void:
 	_paint_strokes = PaintStrokes3D.new()
 	camera.add_child(_paint_strokes)
 	if gm != null:
-		_paint_strokes.apply(gm.call("get_paint_strokes"))
+		_paint_strokes.apply(gm.call("get_paint_strokes"), int(gm.get("paint_strokes_style")))
 
 
 func _setup_screen_crease_quad() -> void:
@@ -597,7 +597,7 @@ func _physics_process(delta: float) -> void:
 			_cam_attrs.dof_blur_far_transition = 210.0 if is_fly_dof else 165.0
 			_cam_attrs.dof_blur_amount = 0.0195 if is_fly_dof else 0.023
 		if gm != null:
-			_paint_strokes.apply(gm.call("get_paint_strokes", cur_speed_mps, is_fly_dof))
+			_paint_strokes.apply(gm.call("get_paint_strokes", cur_speed_mps, is_fly_dof), int(gm.get("paint_strokes_style")))
 	if absf(h_offset_norm) > 0.001:
 		var vp: Viewport = get_viewport()
 		var aspect: float = 16.0 / 9.0

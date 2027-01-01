@@ -85,6 +85,7 @@ var _sl_opt_haze: HSlider = null
 var _sl_opt_dof: HSlider = null
 var _sl_opt_focus: HSlider = null
 var _sl_opt_trans: HSlider = null
+var _strokes_style_btns: Array[Button] = []
 var _sl_opt_strokes: HSlider = null
 var _sl_opt_strokes_from: HSlider = null
 var _sl_opt_strokes_span: HSlider = null
@@ -1762,6 +1763,28 @@ func _build_feel_lab_drawer() -> void:
 	_sl_opt_dof = _add_optical_slider(vb, "opt_dof", "Distant Lens Blur", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_focus = _add_optical_slider(vb, "opt_focus", "Lens Focus Distance", 12.0, 160.0, 1.0, 24.0, "m")
 	_sl_opt_trans = _add_optical_slider(vb, "opt_trans", "Blur Transition Span", 80.0, 320.0, 5.0, 165.0, "m")
+	var ss_lbl: Label = Label.new()
+	ss_lbl.text = "Paint Strokes Style"
+	_apply_sans(ss_lbl, 11, RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN)
+	vb.add_child(ss_lbl)
+	var ss_hb: HBoxContainer = HBoxContainer.new()
+	ss_hb.add_theme_constant_override("separation", 5)
+	vb.add_child(ss_hb)
+	var ss_names: PackedStringArray = PackedStringArray(["Soft Dabs", "Brush Strokes", "Crisp Patches"])
+	for ssi: int in range(ss_names.size()):
+		var ssb: Button = Button.new()
+		ssb.text = ss_names[ssi]
+		ssb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ssb.custom_minimum_size = Vector2(0, 26)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(ssb, ssi == 0, _font_sans, 11)
+		var ss_cap: int = ssi
+		ssb.pressed.connect(func() -> void:
+			var gm: Node = get_node_or_null("/root/GraphicsManager")
+			if gm != null:
+				gm.call("set_paint_strokes_style", ss_cap)
+		)
+		ss_hb.add_child(ssb)
+		_strokes_style_btns.append(ssb)
 	_sl_opt_strokes = _add_optical_slider(vb, "opt_strokes", "Distant Paint Strokes", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_strokes_from = _add_optical_slider(vb, "opt_strokes_from", "Paint Strokes Distance", 12.0, 160.0, 1.0, 24.0, "m")
 	_sl_opt_strokes_span = _add_optical_slider(vb, "opt_strokes_span", "Paint Strokes Span", 40.0, 320.0, 5.0, 165.0, "m")
@@ -1801,6 +1824,7 @@ func _build_feel_lab_drawer() -> void:
 		[_sl_opt_dof],
 		[_sl_opt_focus],
 		[_sl_opt_trans],
+		[_strokes_style_btns[0], _strokes_style_btns[1], _strokes_style_btns[2]],
 		[_sl_opt_strokes],
 		[_sl_opt_strokes_from],
 		[_sl_opt_strokes_span],
@@ -1982,6 +2006,9 @@ func _sync_assists_and_graphics_buttons() -> void:
 		var op_i: int = int(gm.get("optical_profile"))
 		for k_op: int in range(_opt_profile_btns.size()):
 			RoyalAtelierThemeBuilder.apply_glass_pill_button(_opt_profile_btns[k_op], k_op == op_i, _font_sans, 11)
+		var ss_i: int = int(gm.get("paint_strokes_style"))
+		for k_ss: int in range(_strokes_style_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_strokes_style_btns[k_ss], k_ss == ss_i, _font_sans, 11)
 		_suppress_slider_cb = true
 		var sg_p: float = roundf(float(gm.get("soft_glow_strength")) * 100.0)
 		var hz_p: float = roundf(float(gm.get("atmospheric_haze_strength")) * 100.0)
