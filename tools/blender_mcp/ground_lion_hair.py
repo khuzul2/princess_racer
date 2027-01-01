@@ -247,7 +247,7 @@ class LionComb:
             for q in row if i < last else (p,):
                 mesh.verts.append(q)
                 mesh.proxy.append(out)
-                mesh.alpha.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.35, 0.35)[i] if "SideC" in chain else (0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.8)[i])  # those on the crest point at who rides behind him
+                mesh.alpha.append(0.0 if "SideC" in chain else (0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.8)[i])  # those on the crest point at who rides behind him, who would see their line as dots
                 mesh.weights.append(dict(held))
         at, rows = base, []
         for i in range(last):

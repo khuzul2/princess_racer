@@ -2491,7 +2491,7 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
 					omat.set_shader_parameter("outline_width", 0.0036 if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
-					omat.set_shader_parameter("set_back", 0.010 if id_l == "mount_lion" else 0.0) # his locks lie close on each other
+					omat.set_shader_parameter("set_back", 0.035 if id_l == "mount_lion" else 0.0) # his locks lie close on each other, where a line would break up into dots
 					omat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 					if is_sheet_coat:
 						omat.set_shader_parameter("trace_lift", 0.0)
