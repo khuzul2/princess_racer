@@ -102,9 +102,10 @@ def strokes(u, sure, *, length=3.0, steps=10, fine=0.45, wide=2.6, pace=0.4):
 class View:
     """One view of the sheet. `outline` runs around the part that is wanted, `holes` are left out of it, `leaders` are lines
     drawn over it (from, to, half width), `dots` the ends of such lines (centre, radius). All in pixels of the sheet. What is
-    narrower than `broad` counts as a stroke, the rest as light and shade; `hand` says how the strokes are drawn."""
+    narrower than `broad` counts as a stroke, the rest as light and shade; `hand` says how the strokes are drawn, `rich` how much
+    stronger than drawn its light colours are wanted."""
 
-    def __init__(self, sheet, outline, holes=(), leaders=(), dots=(), *, margin=14, rim=2, broad=7.0, hue=3.5, paper=222.0, hand={}):
+    def __init__(self, sheet, outline, holes=(), leaders=(), dots=(), *, margin=14, rim=2, broad=7.0, hue=3.5, paper=222.0, rich=1.0, hand={}):
         xs, ys = zip(*outline)
         self.x0, self.y0 = int(min(xs)) - margin, int(min(ys)) - margin
         part = sheet[self.y0 : int(max(ys)) + margin, self.x0 : int(max(xs)) + margin]
@@ -112,6 +113,7 @@ class View:
         y, x = np.mgrid[0 : part.shape[0], 0 : part.shape[1]] + 0.5
         x, y = x + self.x0, y + self.y0
         good = inside(list(outline), x, y) & (blur((light > paper).astype(np.float32), 0.8) < 0.1)
+        self.within = blur(good.astype(np.float32), 1.6)
         for hole in holes:
             good &= ~inside(list(hole), x, y)
         for _ in range(rim):  # without the ink of the outline
@@ -128,7 +130,8 @@ class View:
         self.whole = strokes(soft, np.clip(enlarge(blur(good.astype(np.float32), 0.7), ZOOM) * 2.0 - 1.0, 0.0, 1.0), **hand)
         self.broad = blur(self.whole, broad * ZOOM)
         self.hue = np.stack([blur(self._filled(part[..., c], bare), hue) for c in range(3)], axis=-1)
-        self.hue /= (self.hue @ LUM)[..., None]  # colour for a brightness of 1
+        shine = (self.hue @ LUM)[..., None]
+        self.hue = 1.0 + (self.hue / shine - 1.0) * (1.0 + (rich - 1.0) * np.clip((shine - 105.0) / 50.0, 0.0, 1.0))  # colour for a brightness of 1
         self.dots = part[bare]
 
     @staticmethod
@@ -171,14 +174,18 @@ class View:
                 new[i, j] = (v0 * n1 + v1 * n0) / (n0 + n1)
         return new
 
+    def _at(self, p, zoom, x, y):
+        h, w = p.shape[:2]
+        row, col = np.clip((y - self.y0) * zoom - 0.5, 0, h - 1.001), np.clip((x - self.x0) * zoom - 0.5, 0, w - 1.001)
+        i, j = row.astype(int), col.astype(int)
+        u, v = ((q - k)[(...,) + (None,) * (p.ndim - 2)] for q, k in ((row, i), (col, j)))
+        return (p[i, j] * (1 - v) + p[i, j + 1] * v) * (1 - u) + (p[i + 1, j] * (1 - v) + p[i + 1, j + 1] * v) * u
+
     def read(self, x, y):
         """Broad brightness there with its hue, and how much the strokes differ from that brightness."""
-        def at(p, zoom):
-            h, w = p.shape[:2]
-            row, col = np.clip((y - self.y0) * zoom - 0.5, 0, h - 1.001), np.clip((x - self.x0) * zoom - 0.5, 0, w - 1.001)
-            i, j = row.astype(int), col.astype(int)
-            u, v = ((q - k)[(...,) + (None,) * (p.ndim - 2)] for q, k in ((row, i), (col, j)))
-            return (p[i, j] * (1 - v) + p[i, j + 1] * v) * (1 - u) + (p[i + 1, j] * (1 - v) + p[i + 1, j + 1] * v) * u
+        broad = self._at(self.broad, ZOOM, x, y)
+        return np.concatenate([broad[..., None], self._at(self.hue, 1, x, y)], axis=-1), self._at(self.whole, ZOOM, x, y) - broad
 
-        broad = at(self.broad, ZOOM)
-        return np.concatenate([broad[..., None], at(self.hue, 1)], axis=-1), at(self.whole, ZOOM) - broad
+    def shows(self, x, y):
+        """1 where the sheet shows the wanted part, 0 where it ends or something lies over it."""
+        return self._at(self.within, 1, x, y)

@@ -78,12 +78,42 @@ HAIR = {  # where the mane begins, as seen from the side and from the front (hal
 }
 MIDDLE = {"front": 201.5, "back": 837.6}  # columns of the middle plane
 
+COAT_INK = {  # the fine lines within the coat, traced on the sheet: width, strength, points
+    "side": (
+        (1.5, 0.90, (477.5, 445.2), (480.8, 454.6), (481.7, 464.0), (480.2, 473.9), (479.3, 483.2), (481.9, 492.9)),  # armpit
+        (1.1, 0.55, (562.6, 483.4), (568.4, 480.7), (574.4, 478.2), (580.9, 477.9), (587.2, 479.2), (592.6, 482.5)),  # groin
+        (1.3, 0.85, (664.9, 536.7), (665.6, 544.3), (669.8, 551.8), (673.7, 558.7), (675.8, 566.8), (677.0, 574.1)),  # hock
+        (1.2, 0.75, (642.0, 513.1), (646.3, 517.9), (650.4, 522.9), (654.6, 528.5), (657.7, 534.2), (660.3, 540.0)),
+        (1.2, 0.65, (638.0, 429.9), (639.2, 442.3), (637.8, 454.2), (635.2, 466.3), (629.7, 476.7), (626.2, 488.7)),  # haunch
+        (1.0, 0.50, (618.7, 497.3), (621.6, 501.7), (622.3, 506.5), (623.2, 511.9)),
+        (1.0, 0.50, (602.1, 400.7), (603.2, 404.5), (602.1, 408.9), (600.1, 412.3)),
+        (1.1, 0.55, (598.1, 450.4), (598.7, 455.9), (599.5, 461.3), (600.3, 466.2), (600.8, 471.7), (602.9, 476.7)),  # flank
+        (1.0, 0.45, (586.3, 454.9), (584.9, 459.6), (581.5, 463.9), (576.5, 466.3), (572.0, 468.4)),
+        (1.2, 0.70, (441.5, 480.2), (444.1, 485.1), (447.1, 489.7), (451.0, 493.6), (455.9, 495.9), (460.0, 499.4)),  # shoulder and arm
+        (1.1, 0.55, (462.7, 459.7), (465.8, 466.4), (469.1, 473.5), (469.5, 480.9), (465.5, 487.5), (462.5, 494.4)),
+        (1.1, 0.65, (462.7, 506.9), (461.8, 514.8), (460.2, 522.6), (457.9, 530.3), (455.6, 537.9), (454.5, 545.8)),
+    ),
+    "front": (
+        (1.1, 0.65, (171.7, 522.6), (172.1, 529.5), (172.6, 536.0), (174.1, 542.8), (175.5, 549.2), (177.7, 555.8)),
+        (1.1, 0.65, (151.8, 536.9), (154.4, 542.2), (156.5, 547.9), (158.8, 552.9), (161.3, 558.3)),
+        (1.1, 0.60, (149.0, 488.4), (152.0, 492.1), (154.8, 496.8), (158.8, 500.4), (163.6, 501.9)),
+        (0.9, 0.60, (174.5, 591.9), (174.7, 595.9), (175.8, 600.3)),
+    ),
+    "back": (
+        (1.2, 0.80, (794.0, 537.5), (797.4, 543.0), (799.0, 549.3), (799.1, 555.2), (798.0, 561.7), (796.8, 568.0)),  # hock
+        (1.1, 0.65, (797.8, 431.0), (797.6, 435.9), (797.0, 440.9), (795.8, 446.2), (795.0, 451.2), (794.7, 456.2)),
+        (1.0, 0.50, (791.2, 467.1), (791.1, 472.1), (790.6, 477.1), (789.3, 481.9), (788.1, 486.8), (787.2, 491.7)),
+        (1.0, 0.60, (809.3, 477.7), (808.1, 483.6), (807.8, 489.0), (807.9, 494.4), (807.2, 500.3)),  # hollow of the knee
+        (1.0, 0.55, (814.0, 506.9), (810.6, 502.7), (805.3, 502.8), (801.3, 507.2), (798.6, 512.0)),
+        (1.2, 0.75, (819.8, 418.5), (818.6, 424.0), (820.6, 430.5), (825.0, 437.5)),  # beside the root of the tail
+    ),
+}
 INNER = ((400.0, 140.0), (486.0, 146.0), (530.0, 152.0), (590.0, 160.0), (624.0, 166.0))  # row and brightness of the legs' inner sides
 
 # What the channels must be for a brightness of the sheet: belly colour, dark brown, painted shade (1 is none) and light, first
 # for the tan of the coat, then for the pale skin of the belly. Measured in the game on flat samples.
 TONES = (30.0, 70.0, 110.0, 128.0, 143.0, 155.0, 165.0, 175.0, 185.0, 197.0, 213.0)
-TAN = ((0.60, 1.0, 0.03, 0.0), (0.60, 0.95, 0.12, 0.0), (0.65, 0.66, 0.12, 0.0), (0.50, 0.51, 0.19, 0.0), (0.35, 0.36, 0.26, 0.0), (0.24, 0.24, 0.33, 0.0), (0.10, 0.13, 0.46, 0.0), (0.0, 0.06, 0.61, 0.0), (0.0, 0.0, 0.63, 0.5), (0.0, 0.0, 0.75, 1.0), (0.35, 0.0, 0.75, 1.0))
+TAN = ((0.0, 1.0, 0.10, 0.0), (0.0, 0.82, 0.25, 0.0), (0.22, 0.58, 0.17, 0.0), (0.30, 0.45, 0.20, 0.0), (0.22, 0.28, 0.21, 0.0), (0.08, 0.10, 0.22, 0.0), (0.0, 0.02, 0.36, 0.0), (0.0, 0.05, 0.58, 0.0), (0.0, 0.0, 0.66, 0.5), (0.0, 0.0, 0.75, 1.0), (0.35, 0.0, 0.75, 1.0))
 PALE = ((1.0, 1.0, 0.03, 0.0), (1.0, 0.90, 0.12, 0.0), (1.0, 0.70, 0.12, 0.0), (1.0, 0.61, 0.12, 0.0), (1.0, 0.51, 0.12, 0.0), (1.0, 0.42, 0.12, 0.0), (1.0, 0.33, 0.14, 0.0), (1.0, 0.23, 0.18, 0.0), (1.0, 0.13, 0.24, 0.0), (1.0, 0.0, 0.36, 0.0), (1.0, 0.0, 0.75, 0.5))
 BLUE = ((62.0, 0.50), (110.0, 0.475), (143.0, 0.475), (165.0, 0.488), (185.0, 0.496), (197.0, 0.532), (213.0, 0.62))  # share of blue in the red of the tan
 
@@ -167,17 +197,30 @@ class Coat:
         self.near = ground_drawing.View(sheet, NEAR, [grown(c, 1.0) for c in COVERS] + [grown(MANE, 2.6)], **how)
         self.front = ground_drawing.View(sheet, FRONT, **how)
         self.back = ground_drawing.View(sheet, BACK, [ROOT], [((837.6, 372.0), (837.6, 412.0), 1.4)], **how)
+        self.ink = Canvas(400, 380, 700, 640), Canvas(-4, 380, 76, 640), Canvas(-4, 380, 76, 640)
+        for canvas, (view, lines) in zip(self.ink, COAT_INK.items()):
+            for wide, much, *points in lines:
+                canvas.line(wide, much, *(points if view == "side" else [(MIDDLE[view] - x, y) for x, y in points]))
 
     def outside(self, px, step, nrm, tail):
         """For texels at `px` with the normals `nrm`: the view that they face the most, blended toward the next one."""
         return averaged(self._read, px, step, nrm, tail)
 
-    def _read(self, px, nrm, tail):
+    def lines(self, px, nrm, tail):
+        """The fine lines there, from 0 to 1."""
         sx, sy, w = px.T
+        return sum(share * canvas.at(x, sy) for share, canvas, x in zip(self._shares(px, nrm, tail), self.ink, (sx, np.abs(w), np.abs(w)))) * ~tail
+
+    @staticmethod
+    def _shares(px, nrm, tail):
+        sx = px[:, 0]
         ahead, behind = smooth(0.42, 0.72, nrm[:, 1]) * (sx < 480.0), smooth(0.42, 0.72, -nrm[:, 1]) * (sx > 560.0) * ~tail
         share = np.stack([np.maximum(smooth(0.28, 0.58, nrm[:, 0]), 0.02), ahead, behind])
-        share /= share.sum(0)
-        out = np.zeros((2, len(px)))
+        return share / share.sum(0)
+
+    def _read(self, px, nrm, tail):
+        sx, sy, w = px.T
+        share, out = self._shares(px, nrm, tail), np.zeros((2, len(px)))
         rows, back = np.array([(row[0], row[2]) for row in gl.FRONT]).T  # the back of a wrist is not drawn: it goes on from its side, without the drawn outline
         beside = sx - smooth(572.0, 582.0, sy) * np.maximum(sx - np.interp(sy, rows, back) + 4.5, 0.0) * (sx < 480.0)
         for k, (view, x) in enumerate(((self.near, beside), (self.front, MIDDLE["front"] - np.abs(w)), (self.back, MIDDLE["back"] - np.abs(w)))):

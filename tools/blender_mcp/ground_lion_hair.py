@@ -20,7 +20,7 @@ from ground_hair import HairMesh, chain_weight, curve, smoothstep, unit
 
 LEFT, RIGHT = -1, 1
 GRID = (16, 4)  # columns and rows of cells in the picture; the hood takes up the first three rows
-TUFT_CELL, EAR, UNDER, HOLLOW, FUR = 48, 49, (52, 53, 54), 55, 63
+TUFT_CELL, EAR, UNDER, HOLLOW, FUR = 48, 49, (52, 53, 54), 55, (61, 62, 63)
 LOW = 1.12  # share of the way to the rim at which the picture of the hood ends
 
 HOOD = (  # from the parting on the crown (0) over the ear (3) and the cheek (6) down to the middle of the throat (10)
@@ -41,7 +41,7 @@ HOOD = (  # from the parting on the crown (0) over the ear (3) and the cheek (6)
 FACE = 0.7  # how much the ring around the face follows the head instead of the neck
 BLADE = 0.6  # how much of what the shoulder blades would move stays on the breast
 ROWS = (0.0, 0.16, 0.31, 0.45, 0.58, 0.69, 0.79, 0.88, 0.95, 1.0)
-LONG = (0.0, 0.07, 0.15, 0.24, 0.34, 0.45, 0.56, 0.66, 0.745, 0.82, 0.885, 0.945, 1.0)  # for the mantle
+LONG = (0.0, 0.07, 0.15, 0.24, 0.34, 0.45, 0.56, 0.67, 0.77, 0.85, 0.905, 0.943, 0.974, 1.0)  # for the mantle
 WIDE = 0.12  # one place around the hood measured in shares of the way to its rim
 
 
@@ -246,7 +246,7 @@ class LionComb:
             for q in row if i < last else (p,):
                 mesh.verts.append(q)
                 mesh.proxy.append(out)
-                mesh.alpha.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.8)[i])
+                mesh.alpha.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.35, 0.35)[i] if "SideC" in chain else (0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.8)[i])  # those on the crest point at who rides behind him
                 mesh.weights.append(dict(held))
         at, rows = base, []
         for i in range(last):
@@ -327,46 +327,46 @@ class LionComb:
         mesh._add_sheet(faces, 0.8)
 
 
-STEPS = (0.0, 0.12, 0.25, 0.38, 0.50, 0.61, 0.71, 0.80, 0.88, 0.95, 1.0)
+STEPS = (0.0, 0.12, 0.25, 0.38, 0.50, 0.61, 0.71, 0.80, 0.87, 0.92, 0.96, 1.0)
 # Every lock: its way over the hood (place, share), where it begins to taper, how far its tip stands off. The ways are those of
 # the hair drawn on the sheet, and the tips lie where it has some.
 GOLD_RING = (  # below the ears, around the cheeks and under the chin
     (((3.05, 0.00), (3.30, 0.12), (3.75, 0.24), (4.30, 0.34), (4.75, 0.42)), 0.72, 2),
-    (((3.75, 0.00), (3.95, 0.12), (4.45, 0.24), (5.05, 0.34), (5.45, 0.42)), 0.72, 2), (((4.80, 0.00), (4.95, 0.12), (5.35, 0.24), (5.95, 0.34), (6.40, 0.43)), 0.72, 3),
-    (((5.85, 0.00), (5.95, 0.11), (6.25, 0.22), (6.95, 0.33), (7.60, 0.43)), 0.72, 3), (((6.90, 0.00), (7.05, 0.12), (7.45, 0.24), (8.00, 0.35), (8.45, 0.45)), 0.72, 3),
-    (((8.10, 0.00), (8.30, 0.14), (8.65, 0.28), (9.05, 0.40), (9.25, 0.50)), 0.72, 3), (((10, 0.00), (10, 0.20), (10, 0.38), (10, 0.55)), 0.74, 8),
+    (((3.75, 0.00), (3.95, 0.12), (4.45, 0.24), (5.05, 0.34), (5.45, 0.42)), 0.72, 2), (((4.80, 0.00), (4.95, 0.12), (5.35, 0.23), (5.85, 0.33), (6.20, 0.41)), 0.72, 3),
+    (((5.85, 0.00), (5.92, 0.11), (6.18, 0.21), (6.64, 0.30), (7.02, 0.38)), 0.72, 3), (((6.90, 0.00), (7.02, 0.11), (7.26, 0.21), (7.58, 0.30), (7.84, 0.38)), 0.72, 3),
+    (((8.10, 0.00), (8.26, 0.13), (8.50, 0.25), (8.74, 0.35), (8.86, 0.43)), 0.72, 3), (((10, 0.00), (10, 0.17), (10, 0.33), (10, 0.475)), 0.74, 7),
 )
 BROWN = (  # on the breast and below the shoulder
-    (((4.75, 0.25), (4.95, 0.35), (5.45, 0.45), (5.80, 0.53), (6.05, 0.61)), 0.74, 2), (((5.50, 0.27), (5.90, 0.38), (6.45, 0.50), (6.80, 0.61), (6.95, 0.71)), 0.74, 2),
-    (((6.50, 0.28), (7.05, 0.40), (7.60, 0.52), (7.85, 0.62), (7.95, 0.72)), 0.74, 3), (((7.80, 0.28), (8.25, 0.41), (8.65, 0.55), (8.95, 0.70)), 0.74, 4),
-    (((10, 0.25), (10, 0.43), (10, 0.62), (10, 0.80)), 0.76, 9),
+    (((4.75, 0.25), (4.95, 0.34), (5.36, 0.43), (5.68, 0.50), (5.92, 0.57)), 0.74, 2), (((5.50, 0.27), (5.85, 0.37), (6.30, 0.47), (6.66, 0.55), (6.86, 0.63)), 0.74, 2),
+    (((6.50, 0.28), (6.95, 0.38), (7.36, 0.48), (7.62, 0.57), (7.74, 0.65)), 0.74, 3), (((7.80, 0.28), (8.14, 0.40), (8.42, 0.52), (8.62, 0.61), (8.70, 0.69)), 0.74, 4),
+    (((10, 0.25), (10, 0.40), (10, 0.56), (10, 0.72)), 0.76, 8),
 )
 MANTLE = (  # from the hairline on the forehead, and below the ring from under it, to the rim over withers, shoulders and breast, whose tips bend back like claws
-    (((0, 0.00), (0, 0.25), (0, 0.50), (0, 0.76), (0, 1.02)), 0.78, 3), (((0.55, 0.00), (0.72, 0.25), (0.90, 0.50), (1.04, 0.74), (0.90, 0.89), (0.50, 1.03)), 0.76, 5),
-    (((1.25, 0.00), (1.46, 0.25), (1.70, 0.50), (1.90, 0.74), (1.70, 0.88), (1.20, 1.01)), 0.76, 5), (((2.05, 0.00), (2.20, 0.25), (2.38, 0.50), (2.48, 0.74), (2.34, 0.87), (1.95, 1.00)), 0.76, 5),
-    (((2.85, 0.00), (2.95, 0.25), (2.98, 0.50), (2.98, 0.75), (3.12, 0.90), (2.95, 1.04)), 0.76, 5), (((3.60, 0.18), (3.68, 0.38), (3.74, 0.58), (3.82, 0.77), (4.02, 0.90), (3.98, 1.04)), 0.76, 5),
-    (((4.35, 0.18), (4.50, 0.38), (4.68, 0.57), (4.90, 0.74), (5.10, 0.87), (4.96, 1.01)), 0.72, 4), (((5.20, 0.18), (5.40, 0.38), (5.66, 0.58), (5.95, 0.76), (6.20, 0.90), (6.10, 1.05)), 0.76, 4),
-    (((6.10, 0.18), (6.42, 0.38), (6.74, 0.58), (7.05, 0.77), (7.35, 0.91), (7.45, 1.04)), 0.80, 4), (((7.15, 0.18), (7.45, 0.38), (7.80, 0.58), (8.18, 0.79), (8.55, 0.92), (8.80, 1.03)), 0.84, 3),
-    (((8.50, 0.18), (8.70, 0.40), (8.95, 0.64), (9.25, 0.84), (9.60, 1.04)), 0.86, 3), (((10, 0.18), (10, 0.40), (10, 0.64), (10, 0.86), (10, 1.11)), 0.88, 5),
+    (((0, 0.00), (0, 0.25), (0, 0.50), (0, 0.76), (0, 1.02)), 0.90, 3), (((0.55, 0.00), (0.72, 0.25), (0.88, 0.50), (0.98, 0.74), (0.94, 0.90), (0.78, 0.96), (0.50, 1.01)), 0.90, 5),
+    (((1.25, 0.00), (1.46, 0.25), (1.66, 0.50), (1.80, 0.74), (1.78, 0.89), (1.58, 0.96), (1.24, 1.01)), 0.90, 5), (((2.05, 0.00), (2.20, 0.25), (2.38, 0.50), (2.50, 0.74), (2.50, 0.89), (2.32, 0.96), (1.98, 1.01)), 0.90, 5),
+    (((2.85, 0.00), (2.95, 0.25), (3.02, 0.50), (3.10, 0.75), (3.14, 0.90), (2.98, 0.97), (2.66, 1.02)), 0.90, 5), (((3.60, 0.18), (3.68, 0.38), (3.76, 0.58), (3.88, 0.77), (3.98, 0.91), (3.84, 0.97), (3.54, 1.02)), 0.90, 5),
+    (((4.35, 0.18), (4.50, 0.38), (4.68, 0.57), (4.88, 0.74), (5.00, 0.86), (4.98, 0.94), (4.74, 1.03)), 0.80, 4), (((5.20, 0.18), (5.38, 0.38), (5.58, 0.58), (5.76, 0.76), (5.88, 0.87), (5.86, 0.95), (5.62, 1.05)), 0.79, 4),
+    (((6.10, 0.18), (6.34, 0.38), (6.56, 0.57), (6.74, 0.74), (6.85, 0.84), (6.84, 0.92), (6.62, 1.01)), 0.79, 4), (((7.15, 0.18), (7.36, 0.38), (7.56, 0.58), (7.72, 0.76), (7.81, 0.87), (7.79, 0.94), (7.60, 1.02)), 0.82, 4),
+    (((8.50, 0.18), (8.64, 0.40), (8.80, 0.62), (8.94, 0.80), (9.00, 0.92), (8.98, 0.97), (8.90, 1.015)), 0.90, 4), (((10, 0.18), (10, 0.40), (10, 0.64), (10, 0.84), (10, 1.03)), 0.90, 4),
 )
 FLAME = (  # rows of a flame: how far along, half width, height of its edges in pixels and of its back over its middle line, and how far its underside goes down to the hair below
-    (0.0, 0.10, -1.2, -0.3, None), (0.17, 0.62, -1.3, 0.4, None), (0.36, 0.94, -1.2, 0.9, None), (0.54, 1.0, -1.0, 1.0, 1.1), (0.69, 0.80, -0.7, 0.9, 1.0),
-    (0.81, 0.50, -0.3, 0.6, 0.85), (0.91, 0.24, 0.0, 0.3, 0.35), (1.0, 0.0, 0.0, 0.0, None),
+    (0.0, 0.10, -1.2, -0.3, None), (0.19, 0.64, -1.3, 0.4, None), (0.39, 0.95, -1.2, 0.9, None), (0.56, 1.0, -1.0, 1.0, 1.1), (0.70, 0.74, -0.7, 0.85, 1.0),
+    (0.82, 0.44, -0.3, 0.55, 0.5), (0.92, 0.20, 0.0, 0.26, 0.15), (1.0, 0.0, 0.0, 0.0, None),
 )
 FLAMES = (  # which sides have it, the way of its middle line, half width, height of its back, the first row with an underside and how deep its edges lie in the hair before
-    ((0,), ((353.4, 309, 0.3), (356.2, 298.5, 1.0), (363.5, 289, 1.3), (370.8, 282.8, 0.6), (374.8, 277.8, -2.6), (377.4, 270.8, -8.6)), 7.5, 3.0, 4, 0),  # crown: a fan from the middle of the hairline
-    ((1, -1), ((354.6, 315, 3.4), (353.4, 308, 4.4), (353.2, 301, 5.2), (354.0, 294.5, 5.6), (353.9, 287.8, 5.8)), 3.4, 2.0, 5, 0),
-    ((1, -1), ((353.5, 306, 5), (361, 294, 8.5), (375, 284.2, 11), (390, 279.4, 13.5), (401.5, 277.4, 17.0), (410.5, 272.5, 24.2)), 8.5, 3.0, 3, 2.0),
-    ((1, -1), ((359, 303, 11), (367.5, 294, 18.5), (382.5, 284, 24.5), (400, 281.8, 29.0), (414, 284.0, 36), (427.5, 285.6, 44.5)), 8.5, 3.0, 3, 2.0),
-    ((1, -1), ((366.5, 303.5, 18), (377, 295.5, 28.5), (391, 289.5, 36), (402, 290.5, 42.5), (413.5, 296.6, 55.5)), 6.5, 3.0, 4, 2.0),
+    ((0,), ((353.4, 309, 0.3), (356.2, 298.5, 1.0), (362.5, 290.6, 1.3), (369.5, 285.2, 0.6), (374.2, 280.6, -1.6), (376.8, 275.6, -4.6), (377.4, 270.4, -8.6)), 7.5, 3.0, 4, 0),  # crown: a fan from the middle of the hairline
+    ((1, -1), ((354.6, 315, 3.4), (353.0, 308, 4.4), (352.2, 301, 5.4), (352.6, 294.5, 6.0), (354.8, 287.8, 6.4)), 3.4, 2.0, 5, 0),
+    ((1, -1), ((353.5, 306, 5), (361, 294, 8.5), (375, 285, 11), (389, 280.8, 13.5), (399, 279.6, 16.5), (406, 277.0, 20.0), (411, 272.4, 25.0)), 8.5, 3.0, 3, 2.0),
+    ((1, -1), ((359, 303, 11), (367.5, 294, 18.5), (382, 284.5, 24), (398, 281.8, 29), (412, 283.6, 34), (421, 285.4, 38.5), (429, 283.2, 44.5)), 8.5, 3.0, 3, 2.0),
+    ((1, -1), ((366.5, 303.5, 18), (377, 295.5, 28.5), (391, 289.5, 36), (402, 291, 42), (410, 295.2, 48), (417, 296.4, 55.5)), 6.5, 3.0, 4, 2.0),
     ((0,), ((359.5, 393, 0), (358.2, 403, 0), (355.6, 412, 0), (350.6, 419.6, 0)), 7.0, 3.0, 5, 2.0),  # throat
-    ((1, -1), ((424, 285.0, 21.5), (434, 290.6, 22), (443.5, 296.3, 21.5), (450.5, 299.0, 21), (457.5, 298.6, 20)), 7.5, 1.8, 4, 3.5),  # crest
-    ((1, -1), ((446, 300.5, 23.5), (454.5, 309, 23), (461.5, 318, 22), (468, 325.8, 21.5), (476.5, 328.0, 20.5)), 7.5, 1.8, 4, 3.5),
-    ((1, -1), ((463.5, 321.5, 22), (470, 332.5, 21), (476.5, 342, 19.5), (482, 349.3, 18), (489.5, 352.8, 16)), 7.0, 1.8, 4, 3.5),
-    ((1, -1), ((417, 308, 48), (423, 317, 53), (428.5, 325, 58), (432, 331.8, 63.0), (436, 337.2, 71.5)), 8.5, 4.6, 4, 2.0),  # sides
-    ((1, -1), ((425, 339, 60.5), (430, 349, 65), (435, 358.5, 68.5), (439, 367, 72.2), (443, 373.2, 79.5)), 9.0, 4.8, 4, 2.0),
-    ((1, -1), ((429.5, 373, 70), (433, 383.5, 72), (436, 393.5, 73.6), (439, 403.2, 75.6), (442, 412.0, 80.5)), 9.0, 4.4, 4, 2.0),
-    ((1, -1), ((434, 404, 71.5), (436.5, 414, 71.5), (438, 424, 70.5), (438.5, 433.5, 69), (438, 443, 69)), 8.5, 2.6, 5, 2.0),
+    ((1, -1), ((424, 285.0, 21.5), (433, 290, 22), (441.5, 295.8, 21.5), (448.5, 300.2, 21), (453.6, 300.9, 20.5), (458.6, 297.2, 20)), 7.5, 1.8, 4, 3.5),  # crest
+    ((1, -1), ((446, 300.5, 23.5), (454.5, 309, 23), (461.5, 318.5, 22), (467, 326, 21.5), (472, 329.4, 21), (478, 326.8, 20.5)), 7.5, 1.8, 4, 3.5),
+    ((1, -1), ((463.5, 321.5, 22), (470, 332.5, 21), (476.5, 342.5, 19.5), (481.5, 350, 18.2), (485.5, 353.6, 17.2), (491.5, 352.4, 16)), 7.0, 1.8, 4, 3.5),
+    ((1, -1), ((417, 308, 48), (423, 319, 54), (428.5, 328.5, 59.5), (432.5, 334.4, 64.5), (435.5, 336.8, 69), (438.5, 336.2, 74)), 8.5, 4.6, 4, 2.0),  # sides
+    ((1, -1), ((425, 339, 60.5), (430, 350, 65), (434.5, 360, 69), (438, 367.5, 72.4), (441, 371.9, 76), (444, 373.2, 81)), 9.0, 4.8, 4, 2.0),
+    ((1, -1), ((429.5, 375, 69.5), (433, 388, 71.8), (435.5, 398, 72.9), (438, 406, 74.2), (440.5, 410.8, 76.6), (443, 412.4, 81)), 9.0, 4.4, 4, 2.0),
+    ((1, -1), ((434, 405, 71), (436.5, 417, 70), (438, 428, 68), (438.5, 437, 67.2), (439, 442.5, 68.4), (440, 445.5, 71.5)), 8.5, 2.6, 5, 2.0),
 )
 EAR_FUR = (  # light strands from the front edge of the ear into its cup: where each begins, and the hem of hollows and tips by turns
     ((378.8, 307.0, 22.5), (381.0, 308.0, 31.5)), ((377.4, 308.8, 23.0), (386.5, 308.8, 40.5)), ((376.3, 310.6, 23.5), (381.6, 310.8, 34.0)),
@@ -374,9 +374,14 @@ EAR_FUR = (  # light strands from the front edge of the ear into its cup: where 
     ((375.1, 319.4, 26.3), (383.4, 318.8, 38.0)), ((375.8, 321.4, 27.0), (392.2, 321.8, 48.8)), ((377.1, 323.6, 27.8), (385.2, 322.6, 40.0)),
     ((378.4, 325.6, 28.5), (393.0, 326.6, 49.2)), ((379.8, 327.6, 29.3), (388.0, 327.0, 43.0)),
 )
-ELBOW = (  # fur behind the elbow from the top down: where it grows from the leg, and its hem of tips and hollows by turns
-    ((479.0, 480.0), (480.4, 480.0, 55.0)), ((474.5, 493.5), (492.2, 503.8, 60.5)), ((478.6, 497.5), (489.4, 505.0, 59.5)), ((473.6, 502.0), (493.4, 508.8, 61.0)), ((478.2, 505.6), (489.0, 510.4, 60.0)),
-    ((474.0, 509.5), (492.8, 513.0, 61.0)), ((478.0, 513.0), (487.0, 517.2, 59.5)), ((474.8, 516.5), (490.2, 522.4, 60.0)), ((477.8, 520.0), (484.2, 523.0, 57.5)), ((475.4, 523.0), (482.8, 529.4, 56.0)), ((477.0, 526.0), (479.6, 526.8, 53.5)), ((475.6, 528.5), (477.0, 531.5, 52.0)),
+ELBOW = (  # fur behind the elbow from the top down: half width of its locks and their ways from the outer side of the leg back to the tips
+    (3.2, (477.4, 481.0), (479.4, 489.0, 55.8), (482.8, 496.0, 55.4), (487.2, 501.2, 57.0), (493.0, 504.8, 58.8)),
+    (2.9, (474.4, 492.0), (477.0, 498.4, 53.6), (481.2, 502.8, 54.8), (485.4, 506.0, 56.6), (490.6, 508.8, 58.0)),
+    (3.5, (472.8, 500.0), (476.0, 506.2, 52.8), (481.2, 510.8, 54.6), (487.0, 513.2, 57.0), (493.6, 513.2, 59.2)),
+    (3.6, (472.6, 507.0), (475.8, 513.0, 52.0), (480.8, 517.6, 53.8), (486.4, 521.0, 56.4), (491.8, 524.6, 58.6)),
+    (2.8, (472.8, 513.0), (475.4, 518.4, 50.8), (479.0, 522.2, 52.4), (482.4, 524.6, 54.0), (486.2, 526.2, 55.4)),
+    (3.3, (473.0, 518.6), (475.0, 523.2, 49.4), (477.8, 527.2, 50.4), (480.4, 530.2, 51.6), (482.6, 534.0, 52.6)),
+    (2.4, (473.2, 524.0), (474.4, 527.6, 47.8), (475.4, 531.0, 47.6), (475.8, 535.4, 47.8)),
 )
 TUFT = (  # end of the tail: upper edge, lower edge, half width across
     (707.5, 543.4, 707.5, 550.4, 3.4), (715.0, 536.8, 715.0, 556.5, 9.8), (722.5, 533.5, 723.0, 560.5, 13.2), (732.0, 530.0, 733.0, 562.6, 15.0),
@@ -452,29 +457,19 @@ def tail_tuft(c, mesh, chains, *, rings=12, sides=14):
 
 
 def elbow_fur(c, mesh, side):
-    """Dark fur behind the elbow in one piece: it grows from the outer side and the back of the leg and ends in short tips. From
-    the side it shows the drawing. Its hem moves as one, its roots with the skin."""
-    k, first, rows, held = c.k, len(mesh.verts), [], []
-    outward, backward = unit((0.85 * side, -0.35, 0.30)), unit((0.25 * side, -0.9, 0.15))
-    for (x, y), hem in ELBOW:
-        (p, out), (q, _) = (tuple(np.array(v[:]) for v in c.surf.skin.find_nearest(Vector(c.free((at,), side)[0]))[:2]) for at in ((x, y, 62.0), (x + 9.0, y, 44.0)))
-        end = np.array(c.free((hem,), side)[0])
-        rows.append(((p - out * 0.5 * k, unit(out + 0.5 * outward)), (0.5 * (p + end) + outward * 2.4 * k, outward), (end, unit(outward + backward)), (0.5 * (q + end) + backward * 0.8 * k, backward), (q - backward * 0.5 * k, backward)))
-        held.append(c.rig.skin(p)[0])
+    """Dark fur behind the elbow: locks side by side that sweep back from the outer side of the leg, each over the next one below
+    it, and end in uneven tips. Their hem moves as one, their roots with the skin."""
+    k, ways, locks = c.k, [], []
+    outward = unit((0.90 * side, -0.36, 0.24))
+    for _, (x, y), *way in ELBOW:
+        root = np.array(c.surf.skin.ray_cast(Vector(c.t.at(x, y, 100.0 * side)), Vector((-side, 0.0, 0.0)))[0])
+        ways.append(np.vstack([root - outward * 1.4 * k, c.free(way, side)]))
+    held = [c.rig.skin(way[0])[0] for way in ways]
     whole = {bone: sum(w.get(bone, 0.0) for w in held) / len(held) for bone in sorted({bone for w in held for bone in w})}
-    for row, own in zip(rows, held):
-        for (p, out), alpha, share in zip(row, (0.0, 0.3, 0.7, 0.3, 0.0), (0.0, 0.35, 0.6, 0.35, 0.0)):
-            mesh.verts.append(p)
-            mesh.proxy.append(out)
-            mesh.alpha.append(alpha)
-            mesh.weights.append({bone: (1.0 - share) * own.get(bone, 0.0) + share * w for bone, w in whole.items()})
-    window = _window(c, c.t.pixel(np.array(mesh.verts[first:])))
-    at, n = _seen(c, mesh, FUR, window), len(rows[0])
-    faces = [(a + i, a + i + n, a + i + n + 1, a + i + 1) for a in range(first, first + n * (len(rows) - 1), n) for i in range(n - 1)]
-    way = 1 if mesh._looks_out([(f, None, False) for f in faces]) else -1
-    mesh._add_sheet([(f[::way], tuple(at(v) for v in f[::way]), False) for f in faces], 0.7, turn=False)
-    mesh.locks += 1
-    return paint.ELBOW, window, 96.0
+    for i, (way, own) in enumerate(zip(ways, held)):
+        weight = lambda t, _p, own=own: {bone: (1.0 - 0.6 * t) * own.get(bone, 0.0) + 0.6 * t * w for bone, w in whole.items()}
+        locks.append(dict(points=way, width=ELBOW[i][0] * k, weight=weight, stamp=FUR[i % len(FUR)], v0=0.0, v1=1.0, belly=0.50, power=1.25, blunt=1.2, flip=i % 2))
+    mesh.fleece(locks, lambda _p: outward, ts=(0.0, 0.30, 0.58, 0.80, 1.0), split=2, ridge=1.5 * k, groove=0.5 * k, over=0.9 * k, under=0.8 * k, edge=2.6 * k, bare=0.5, lining=UNDER, comb=0.5, rim=0.5)
 
 
 def _window(c, points):
@@ -544,9 +539,9 @@ def lion(c):
     for hood in c.hoods:
         for part in (places[:12], places[14:]):  # the breast strap passes between them
             c.lining(mane, hood, part, near)
-    c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynCheekMid", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(8.0, 0.2))
+    c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynCheekMid", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(12.0, 0.5))
     ring = len(mane.verts)
-    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynCheekMid", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(8.0, 0.3))
+    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynCheekMid", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(12.0, 0.6))
     flames, hair = len(mane.verts), BVHTree.FromPolygons([Vector(v) for v in mane.verts], mane.faces)
     for sides, *what in FLAMES:
         for side in sides:
@@ -560,11 +555,11 @@ def lion(c):
     c.windows = {}
     for side in (LEFT, RIGHT):
         c.windows[EAR] = ("ear", ear_fur(c, mane, side))
-        c.windows[FUR] = elbow_fur(c, mane, side)
+        elbow_fur(c, mane, side)
     tail_tuft(c, mane, chains)
     return chains, {"Mount_Mane": mane}
 
 
 def draw(path, c):
     """Picture of this hair, painted on the finished locks."""
-    paint.paint(path, c, [(TUFT_CELL, paint.tuft(TUFT))] + [(cell, paint.under) for cell in UNDER] + [(HOLLOW, paint.hollow)] + [(cell, paint.seen(*what)) for cell, what in c.windows.items()], GRID, LOW)
+    paint.paint(path, c, [(TUFT_CELL, paint.tuft(TUFT))] + [(cell, paint.under) for cell in UNDER] + [(HOLLOW, paint.hollow)] + [(cell, paint.wisp) for cell in FUR] + [(cell, paint.seen(*what)) for cell, what in c.windows.items()], GRID, LOW)

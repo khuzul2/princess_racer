@@ -156,10 +156,13 @@ def wisps(at, far, strands):
     return out
 
 
-ELBOW_FUR = (  # outline of the dark fur on the skin from which the tuft of the elbow grows, with three strands that reach into the coat
-    (476.2, 484.0), (476.8, 490.0), (478.0, 495.5), (479.6, 499.6), (478.2, 500.8), (475.4, 498.2), (472.2, 495.0), (474.0, 499.6), (476.2, 503.6), (476.6, 506.0),
-    (474.0, 506.0), (471.0, 505.0), (473.0, 507.4), (474.8, 509.6), (472.8, 509.4), (470.8, 508.4), (472.4, 511.0), (473.4, 514.0), (473.4, 522.0), (473.2, 532.0),
-    (475.0, 536.0), (484.0, 530.0), (486.0, 506.0), (482.0, 489.0),
+ELBOW_FUR = (  # outline of the dark fur on the skin from which the tuft of the elbow grows
+    (476.8, 484.0), (479.6, 488.0), (482.0, 494.0), (485.0, 500.0), (486.0, 512.0), (484.0, 528.0), (477.0, 537.0),
+    (474.6, 534.0), (473.8, 526.0), (473.6, 518.0), (474.0, 511.0), (475.2, 505.0), (476.6, 500.0), (477.2, 493.0),
+)
+ELBOW_STRANDS = (  # strands with which its upper half reaches into the coat: width and way
+    (2.4, (476.0, 477.0), (477.0, 487.0), (480.5, 500.0)), (1.8, (472.4, 495.2), (475.2, 499.4), (480.0, 505.0)), (1.5, (473.4, 499.4), (475.8, 503.4), (480.0, 508.0)),
+    (1.9, (471.4, 505.2), (475.0, 508.0), (480.0, 511.5)), (1.5, (471.0, 508.4), (473.6, 511.8), (477.5, 517.5)),
 )
 
 
@@ -267,7 +270,9 @@ def paint(t, uv, part, body_path, ilm_path):
     hidden[fur] *= 1.0 - 0.5 * smooth(95.0, 185.0, sight.throat(px[fur], step[fur], nrm[fur])[0])
     tuft = Canvas(*SIDE)
     tuft.area(1.0, 0.4, *ELBOW_FUR)
-    hidden = np.maximum(hidden, 0.75 * tuft.at(sx, sy) * (is_trunk | leg) * smooth(-0.55, -0.2, nrm[:, 0]) * (w > 28.0))
+    for wide, *way in ELBOW_STRANDS:
+        tuft.line(wide, 0.9, *way, blur=0.2)
+    hidden = np.maximum(hidden, 0.85 * tuft.at(sx, sy) * (is_trunk | leg) * smooth(-0.55, -0.2, nrm[:, 0]) * (w > 28.0))
     tone[is_head], pale[is_head] = sight.outside(px[is_head], step[is_head], nrm[is_head])
     tone[cup], pale[cup] = sight.cup(px[cup], step[cup])
     foot, axis, across, _ = ear_frame(*(t.at(*gl.EAR[q]) for q in ("base", "tip")))  # the cup is dark in its depth and has a light rim
@@ -275,7 +280,9 @@ def paint(t, uv, part, body_path, ilm_path):
     bright = smooth(2.2, 1.2, gc.edge_distance(pos[cup], co, t.faces, part, "ear", "ear_in") / k)
     tone[cup] = np.minimum(tone[cup], 210.0 - 150.0 * deep)
     tone[cup], pale[cup] = tone[cup] + (206.0 - tone[cup]) * bright, np.maximum(pale[cup] * (1.0 - deep), 0.5 * bright)
-    tone[body], pale[body] = drawn.Coat().outside(px[body], step[body], nrm[body], is_tail[body])
+    coat, fine = drawn.Coat(), np.zeros_like(sx)
+    tone[body], pale[body] = coat.outside(px[body], step[body], nrm[body], is_tail[body])
+    fine[body] = coat.lines(px[body], nrm[body], is_tail[body]) * np.clip(1.0 - 1.5 * hidden[body], 0.0, 1.0)
     jaw = is_head * smooth(349.0, 353.0, sx) * smooth(389.0, 392.0, sy)  # behind the corner of the mouth its underside lies in the dark
     tone, pale = tone + (122.0 - tone) * jaw, pale * (1.0 - jaw)
     groin = is_trunk * smooth(596.0, 606.0, sx) * smooth(34.0, 22.0, np.abs(w)) * smooth(0.10, 0.35, -nrm[:, 2])
@@ -364,7 +371,7 @@ def paint(t, uv, part, body_path, ilm_path):
     mouth = np.maximum(cream * mouth * (1.0 - np.sqrt(np.clip(brown, 0.0, 1.0))), 0.80 * pale)
     brown = np.where(is_head, np.minimum(brown / np.maximum(1.0 - mouth, 0.05) ** 2, 1.0), brown)
     muzzle_w = mouth * (1.0 - black)
-    trim = np.maximum.reduce([0.94 * hidden, brown, 0.34 * (region == "ear"), (0.34 + 0.52 * pad) * sole, 0.62 * wrist, 0.80 * line, 0.90 * claw, smooth(0.0, 0.25, black), np.where(region == "pit", 1.0, 0.0)])
+    trim = np.maximum.reduce([0.94 * hidden, brown, 0.92 * fine, 0.34 * (region == "ear"), (0.34 + 0.52 * pad) * sole, 0.35 * wrist, 0.80 * line, 0.90 * claw, smooth(0.0, 0.25, black), np.where(region == "pit", 1.0, 0.0)])
     belly = belly * (1.0 - black)
 
     verts, polys = [], []
@@ -378,7 +385,7 @@ def paint(t, uv, part, body_path, ilm_path):
     ao[throat] += (drawn_shade[throat] - ao[throat]) * share_hair
     ao = np.minimum(ao, 1.0 - np.maximum(smooth(0.35, 0.80, black), region == "pit"))  # 0 is drawn in black, see `drawn_black` in anime_toon_uber.gdshader
     klass = np.where(muzzle_w > 0.5, 25 / 255, 56 / 255)
-    lines = np.clip(np.maximum(line, claw), 0, 1)
+    lines = np.clip(np.maximum.reduce([line, claw, fine]), 0, 1)
     write_png(body_path, tx.picture([belly, muzzle_w, socks, trim]))
     write_png(ilm_path, tx.picture([ao, 0.502 + 0.36 * drawn_light * (1 - lines), klass, lines]))
 
