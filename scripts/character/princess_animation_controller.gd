@@ -124,8 +124,6 @@ var _melee_charge_active: bool = false
 var _melee_charge_ratio: float = 0.0
 var _melee_charge_tier: int = 0
 var _melee_charge_is_secondary: bool = false
-var _melee_charge_time_acc: float = 0.0
-var _melee_charge_tremor_sec: float = 0.0
 var last_melee_charge_tier: int = 0
 var last_melee_is_secondary: bool = false
 var attack_hitstop_active: bool = false
@@ -135,6 +133,7 @@ var melee_aim_target_ws: Vector3 = Vector3.ZERO
 var has_melee_aim_target: bool = false
 var _lance_pose: LanceAttackPose = LanceAttackPose.new()
 var _footwork: CombatFootworkPose = CombatFootworkPose.new()
+var _charge_pose: ChargeCarryPose = ChargeCarryPose.new()
 var _melee_wait_sec: float = 0.0
 var _mounted_wait_sec: float = 0.0
 var _mounted_waited_sec: float = 0.0
@@ -202,6 +201,9 @@ var _prev_out_hips_vel: Vector3 = Vector3.ZERO
 var _inert_hips_off: Vector3 = Vector3.ZERO
 var _inert_hips_vel: Vector3 = Vector3.ZERO
 var _prev_loco_band: int = 0              # 0=Idle, 1=Walk, 2=Run, 3=Sprint
+# What the inertializer gave before the weapon turned her body
+var _prev_unarmed_rot: Dictionary = {}    # bone_idx -> Quaternion
+var _prev_unarmed_angvel: Dictionary = {} # bone_idx -> Vector3
 
 
 static func ensure_library_loaded() -> bool:
@@ -331,7 +333,7 @@ func is_in_invulnerable_roll_window() -> bool:
 func is_melee_attacking() -> bool:
 	if is_mounted_mode:
 		return not _mounted_clip.is_empty() and not _mounted_looping and _mounted_blend_w > 0.15
-	return _base_state == BaseState.MELEE_ACTION
+	return _base_state == BaseState.MELEE_ACTION or _melee_charge_active
 
 
 ## True while a swing on foot stands still because it has hit something.
@@ -650,13 +652,16 @@ func reset_locomotion_state() -> void:
 	attack_hitstop_active = false
 	_inert_initialized = false
 	_inert_pending_snapshot = false
+	_prev_unarmed_rot.clear()
+	_prev_unarmed_angvel.clear()
 	_prev_loco_band = 0
 
 
 func trigger_jump() -> void:
 	if is_mounted_mode or _base_state == BaseState.DODGE_ROLL:
 		return
-	cancel_melee_attack()
+	if not _melee_charge_active: # only her legs jump, and the weapon stays raised
+		cancel_melee_attack()
 	_trigger_inertialize(0.085)
 	_base_state = BaseState.JUMP_ANTICIPATION
 	_state_clip = &"anim_jump_anticipation"
@@ -695,8 +700,6 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 	_melee_charge_ratio = 0.0
 	_melee_charge_tier = 0
 	_melee_charge_is_secondary = is_secondary
-	_melee_charge_time_acc = 0.0
-	_melee_charge_tremor_sec = 0.0
 	last_melee_charge_tier = 0
 	last_melee_is_secondary = is_secondary
 	if is_mounted_mode:
@@ -709,11 +712,10 @@ func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: 
 		_melee_is_heavy = true
 	else:
 		_trigger_inertialize(0.085)
-		_base_state = BaseState.MELEE_ACTION
-		_state_clip = clip_n
-		_state_time_sec = 0.0
-		_state_blend_w = 1.0
-		_melee_hit_emitted = false
+		if _base_state == BaseState.MELEE_ACTION:
+			_base_state = BaseState.LOCOMOTION
+			_state_blend_w = 0.0
+		_charge_pose.begin(self, clip_n)
 		_melee_is_heavy = true
 	return true
 
@@ -727,12 +729,10 @@ func update_melee_charge(charge_ratio: float, charge_tier: int) -> void:
 
 ## The full charge of the sword is a whirl. As soon as she has it, she lowers the raised sword and winds up for the turn.
 func _wind_up_whirl() -> void:
-	if is_mounted_mode or _state_clip != &"anim_sword_slash_3":
+	if is_mounted_mode or _charge_pose.clip != &"anim_sword_slash_3":
 		return
 	_trigger_inertialize(0.110)
-	_state_clip = LanceAttackPose.WHIRL_CLIP
-	_state_time_sec = 0.0
-	_melee_charge_tremor_sec = 0.0
+	_charge_pose.change_clip(LanceAttackPose.WHIRL_CLIP, 0.0)
 
 
 func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
@@ -742,12 +742,20 @@ func release_melee_charge(charge_tier: int, is_secondary: bool) -> void:
 	last_melee_charge_tier = clampi(charge_tier, 0, 2)
 	last_melee_is_secondary = is_secondary
 	_melee_is_heavy = (charge_tier >= 1) or is_secondary
-	if not is_mounted_mode and _state_clip == LanceAttackPose.SWEEP_CLIP and charge_tier >= 2:
-		var wound: float = _state_time_sec / get_clip_length(_state_clip)
-		_state_clip = LanceAttackPose.WHEEL_CLIP
-		_state_time_sec = wound * get_clip_length(_state_clip)
-	elif charge_tier >= 2:
-		_wind_up_whirl()
+	if charge_tier >= 2 and not is_mounted_mode:
+		if _charge_pose.clip == LanceAttackPose.SWEEP_CLIP:
+			var wound: float = _charge_pose.time_sec / get_clip_length(LanceAttackPose.SWEEP_CLIP)
+			_charge_pose.change_clip(LanceAttackPose.WHEEL_CLIP, wound * get_clip_length(LanceAttackPose.WHEEL_CLIP))
+		else:
+			_wind_up_whirl()
+	if not is_mounted_mode:
+		var is_in_jump: bool = _base_state != BaseState.LOCOMOTION
+		_charge_pose.let_go(_state_clip if is_in_jump else &"", _state_time_sec, _state_blend_w)
+		_base_state = BaseState.MELEE_ACTION
+		_state_clip = _charge_pose.clip
+		_state_time_sec = _charge_pose.time_sec
+		_state_blend_w = 1.0
+		_melee_hit_emitted = false
 	if is_mounted_mode and is_winged_mount and String(_mounted_clip).contains("sword"):
 		var s_f: float = -1.0 if String(_mounted_clip).ends_with("_L") else 1.0
 		strike_wing_bank_requested.emit(s_f, 0.42)
@@ -760,6 +768,7 @@ func cancel_melee_charge() -> void:
 
 ## Breaks off a charge or a swing at any moment. Nothing of it hits any more.
 func cancel_melee_attack() -> void:
+	var was_charging: bool = _melee_charge_active
 	_melee_charge_active = false
 	_melee_charge_ratio = 0.0
 	_melee_charge_tier = 0
@@ -767,6 +776,7 @@ func cancel_melee_attack() -> void:
 	last_melee_charge_tier = 0
 	last_melee_is_secondary = false
 	_footwork.stop()
+	_charge_pose.stop()
 	_reset_mounted_timing()
 	if is_mounted_mode:
 		_mounted_clip = &""
@@ -776,6 +786,8 @@ func cancel_melee_attack() -> void:
 		_trigger_inertialize(0.095)
 		_base_state = BaseState.LOCOMOTION
 		_state_blend_w = 0.0
+	elif was_charging:
+		_trigger_inertialize(0.095)
 
 
 func trigger_dodge_roll() -> bool:
@@ -890,6 +902,7 @@ func _start_dismounted_melee(clip_n: StringName, is_heavy: bool) -> bool:
 		return false
 	_melee_wait_sec = 0.0
 	_footwork.stop()
+	_charge_pose.stop()
 	_base_state = BaseState.MELEE_ACTION
 	_state_clip = clip_n
 	_state_time_sec = 0.0
@@ -1026,7 +1039,6 @@ func _process_modification_with_delta(delta: float) -> void:
 			var m_len: float = get_clip_length(_mounted_clip)
 			if _melee_charge_active:
 				# Hold heroic coiled anticipation apex while charging mounted Sword/Lance!
-				_melee_charge_time_acc += dt
 				var hold_t_m: float = m_len * MOUNTED_WOUND_FRACTION
 				_mounted_time_sec = minf(hold_t_m, _mounted_time_sec + dt * 1.15)
 				_mounted_blend_w = move_toward(_mounted_blend_w, 1.0, dt * 11.0)
@@ -1124,7 +1136,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	# 2. Step one-shot agility / melee full-body state & crossfade cleanly over base locomotion
 	if _base_state != BaseState.LOCOMOTION:
 		var hold_melee_pose: bool = is_frozen
-		if _melee_wait_sec > 0.0 and _base_state == BaseState.MELEE_ACTION and not _melee_charge_active and not hold_melee_pose:
+		if _melee_wait_sec > 0.0 and _base_state == BaseState.MELEE_ACTION and not hold_melee_pose:
 			if _state_time_sec >= get_clip_length(_state_clip) * LanceAttackPose.get_wound_fraction(_state_clip) - 0.001:
 				_melee_wait_sec = maxf(0.0, _melee_wait_sec - dt)
 				hold_melee_pose = true
@@ -1164,15 +1176,8 @@ func _process_modification_with_delta(delta: float) -> void:
 				dodge_roll_finished.emit()
 				action_finished.emit(&"anim_dodge_roll")
 		elif _base_state == BaseState.MELEE_ACTION:
-			if _melee_charge_active:
-				# Hold heroic coiled wind-up apex with subtle taut breathing tension until button release!
-				_melee_charge_time_acc += dt
-				var hold_apex: float = s_len * 0.22
-				var wound_sec: float = minf(hold_apex, _state_time_sec - _melee_charge_tremor_sec)
-				_melee_charge_tremor_sec = maxf(-wound_sec, sin(_melee_charge_time_acc * 22.0) * 0.008 * _melee_charge_ratio)
-				_state_time_sec = wound_sec + _melee_charge_tremor_sec
-				_state_blend_w = move_toward(_state_blend_w, 1.0, dt * 12.0)
-			elif not hold_melee_pose:
+			_charge_pose.pass_into_swing(0.0 if is_frozen else dt)
+			if not hold_melee_pose:
 				if last_melee_charge_tier >= 1:
 					_state_time_sec += dt * 0.24  # Snappy 1.24x explosive release snap!
 				if not _melee_hit_emitted and _state_time_sec >= s_len * get_melee_contact_fraction(_state_clip):
@@ -1193,23 +1198,37 @@ func _process_modification_with_delta(delta: float) -> void:
 					last_melee_charge_tier = 0
 					action_finished.emit(done_c)
 
-		_step_lance_pose(skel, dt, base_rot, base_hpos)
+		if not _melee_charge_active:
+			_step_lance_pose(skel, dt, base_rot, base_hpos)
 		if _state_blend_w > 0.001:
 			var st_rot: Dictionary = {}
 			var st_hp: Array[Vector3] = [base_hpos]
-			var is_lance_attack: bool = _base_state == BaseState.MELEE_ACTION and _lance_pose.is_attacking()
-			if _lance_pose.sample_body(self, skel, st_rot, st_hp) if is_lance_attack else _sample_clip_pose(skel, String(_state_clip), _state_time_sec, st_rot, st_hp):
+			var is_blow: bool = _base_state == BaseState.MELEE_ACTION
+			if _sample_blow_pose(skel, _state_clip, _state_time_sec, st_rot, st_hp) if is_blow else _sample_clip_pose(skel, String(_state_clip), _state_time_sec, st_rot, st_hp):
+				if is_blow and _charge_pose.get_legs_weight() > 0.0:
+					var carried: Dictionary = base_rot.duplicate()
+					st_hp[0] = _charge_pose.apply(self, skel, carried, base_hpos, st_rot, st_hp[0])
+					st_rot = carried
 				for bi: int in _core_bone_indices:
 					var qa: Quaternion = base_rot[bi] as Quaternion
 					var qb: Quaternion = st_rot[bi] as Quaternion
 					base_rot[bi] = qa.slerp(qb, _state_blend_w).normalized()
 				base_hpos = base_hpos.lerp(st_hp[0], _state_blend_w)
-	elif _lance_pose.is_active():
+	elif _lance_pose.is_active() and not _melee_charge_active:
 		_step_lance_pose(skel, dt, base_rot, base_hpos)
+
+	# A charge lies over whatever her legs do.
+	if _melee_charge_active:
+		_charge_pose.hold(self, dt, _melee_charge_ratio)
+		_step_lance_pose(skel, dt, base_rot, base_hpos)
+		var ch_rot: Dictionary = {}
+		var ch_hp: Array[Vector3] = [base_hpos]
+		if _sample_blow_pose(skel, _charge_pose.clip, _charge_pose.time_sec, ch_rot, ch_hp):
+			base_hpos = _charge_pose.apply(self, skel, base_rot, base_hpos, ch_rot, ch_hp[0])
 
 	# While a blow is frozen, her feet and what is left of an earlier blend stand still as well. Otherwise the blade
 	# drifts on through the target.
-	var is_swinging: bool = _base_state == BaseState.MELEE_ACTION and not _melee_charge_active
+	var is_swinging: bool = _base_state == BaseState.MELEE_ACTION
 	var pose_dt: float = 0.0 if is_frozen else dt
 	if is_swinging and is_grounded:
 		var swing: float = _state_time_sec / maxf(0.01, get_clip_length(_state_clip))
@@ -1218,6 +1237,10 @@ func _process_modification_with_delta(delta: float) -> void:
 		_footwork.stop()
 
 	var last_rot: Dictionary = _prev_out_rot.duplicate() if _lance_pose.is_active() else {}
+	if _inert_pending_snapshot and _lance_pose.goes_on():
+		# The weapon keeps turning her body, so that turn is no part of the movement that fades out.
+		_prev_out_rot.merge(_prev_unarmed_rot, true)
+		_prev_out_angvel.merge(_prev_unarmed_angvel, true)
 	_apply_inertialized_full_pose(skel, base_rot, base_hpos, pose_dt)
 
 	# 2b. Vestibulo-Ocular Horizon Gaze Stabilization during upright locomotion & landing (disabled during inverted roll!)
@@ -1232,6 +1255,8 @@ func _process_modification_with_delta(delta: float) -> void:
 
 	if _lance_pose.is_active():
 		_apply_lance_pose(skel, last_rot, dt)
+	else:
+		_prev_unarmed_rot.clear()
 
 	# 4. Upper-Body Strafe-Archery Blend Layer (walk/strafe in 360° while drawing & firing Wooden Recurve Bow!)
 	_step_bow_upper_state(dt, false)
@@ -1243,14 +1268,24 @@ func _process_modification_with_delta(delta: float) -> void:
 			_sync_live_bow_string_and_arrow(skel, _bow_state != BowUpperState.RELEASING or _bow_time_sec < 0.06)
 
 
+## Pose of her whole body in a blow, or in the charge before it
+func _sample_blow_pose(skel: Skeleton3D, clip: StringName, time_sec: float, out_rot: Dictionary, out_hips: Array[Vector3]) -> bool:
+	if _lance_pose.is_attacking():
+		return _lance_pose.sample_body(self, skel, out_rot, out_hips)
+	return _sample_clip_pose(skel, String(clip), time_sec, out_rot, out_hips)
+
+
 ## Hands the running lance attack over to its pose layer. `rot` and `hips` are the pose without the attack.
 func _step_lance_pose(skel: Skeleton3D, dt: float, rot: Dictionary, hips: Vector3) -> void:
 	var weapon: Node3D = _get_posed_weapon()
 	if weapon == null:
 		_lance_pose.reset()
 		return
-	var clip: StringName = _state_clip if _base_state == BaseState.MELEE_ACTION and LanceAttackPose.handles(_state_clip) else &""
-	var fraction: float = _state_time_sec / maxf(0.01, get_clip_length(clip)) if not clip.is_empty() else 0.0
+	var clip: StringName = _charge_pose.clip if _melee_charge_active else (_state_clip if _base_state == BaseState.MELEE_ACTION else &"")
+	if not LanceAttackPose.handles(clip):
+		clip = &""
+	var fraction: float = (_charge_pose.time_sec if _melee_charge_active else _state_time_sec) / maxf(0.01, get_clip_length(clip)) if not clip.is_empty() else 0.0
+	_lance_pose.legs_weight = _charge_pose.get_legs_weight()
 	var is_dropped: bool = clip.is_empty() and _base_state != BaseState.LOCOMOTION
 	_lance_pose.set_attack(clip, fraction, get_melee_contact_fraction(clip), dt, is_dropped)
 	if _lance_pose.is_active():
@@ -1274,7 +1309,10 @@ func _apply_lance_pose(skel: Skeleton3D, last_rot: Dictionary, dt: float) -> voi
 	_lance_pose.apply(skel, weapon.transform, princess_owner._get_socket_transform("weapon_grip_r").origin, aim, 0.25 if has_melee_aim_target else INF)
 	for bi: int in smoothed:
 		var moved: Quaternion = skel.get_bone_pose_rotation(bi) * (smoothed[bi] as Quaternion).inverse()
-		var final: Quaternion = (moved * (_prev_out_rot[bi] as Quaternion)).normalized()
+		var unarmed: Quaternion = _prev_out_rot[bi] as Quaternion
+		_prev_unarmed_angvel[bi] = (_quat_to_rotvec((unarmed * (_prev_unarmed_rot.get(bi, unarmed) as Quaternion).inverse()).normalized()) / maxf(0.004, dt)).limit_length(18.0)
+		_prev_unarmed_rot[bi] = unarmed
+		var final: Quaternion = (moved * unarmed).normalized()
 		var last: Quaternion = last_rot.get(bi, final) as Quaternion
 		_prev_out_rot[bi] = final
 		_prev_out_angvel[bi] = (_quat_to_rotvec((final * last.inverse()).normalized()) / maxf(0.004, dt)).limit_length(18.0)
