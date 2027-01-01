@@ -1921,6 +1921,7 @@ func detach_live_rider(reparent_target: Node3D = null, preserve_gpu_for_caller_r
 
 	_rider_ik_solved_once = false
 	_rein_hold = Vector2.ZERO
+	_rein_fists.fill(Vector3.ZERO)
 	_rider_seated_mod = null
 	_rider_char = null
 	_rider_visible = false
@@ -4695,7 +4696,8 @@ func _attach_rider_ik() -> void:
 
 func _on_rider_skeleton_updated() -> void:
 	_rider_ik_solved_once = true
-	_update_catenary_reins(get_process_delta_time() if is_processing() and can_process() else INF)
+	if is_rider_visible(): # otherwise see _process() and _on_mount_skeleton_updated()
+		_update_catenary_reins(get_process_delta_time() if is_processing() and can_process() else INF)
 
 
 ## On a ground mount: with sword or lance in the right hand the left one holds both reins, and for the bow
@@ -4778,6 +4780,7 @@ func _despawn_rider() -> void:
 		_rider_char.set_mounted_collision_envelope(false, PackedVector3Array(), PackedVector3Array(), PackedFloat32Array())
 	_rider_ik_solved_once = false
 	_rein_hold = Vector2.ZERO
+	_rein_fists.fill(Vector3.ZERO)
 	_rider_seated_mod = null
 	_rider_char = null
 	_rein_grip_l = null
@@ -5089,10 +5092,10 @@ func _lay_reins_by_shape(sec: float, hands: PackedVector3Array = [], lift: float
 	_prev_rein_bl = Vector3(999.0, 999.0, 999.0)
 
 
-## Where a rein ends: in her fist, up to 13 cm from the `grip` of its wrist. A hand that is `free` to leave for its weapon
-## doesn't take the rein along.
+## Where a rein ends: in her fist, which lies a little ahead of the `grip` of its wrist. It follows the fist at 1.5 m/s at the
+## most, and while the hand is `free` for a weapon never further than 13 cm from the grip, so the rein doesn't go along with it.
 func _get_rein_end(side: int, grip: Vector3, fist: Vector3, free: bool, sec: float) -> Vector3:
-	_rein_fists[side] = _rein_fists[side].move_toward(fist - grip, 1.5 * sec).limit_length(0.13) if free else fist - grip
+	_rein_fists[side] = _rein_fists[side].move_toward((fist - grip).limit_length(0.13) if free else fist - grip, 1.5 * sec)
 	return grip + _rein_fists[side]
 
 
@@ -5168,9 +5171,9 @@ func _update_catenary_reins(sec: float = INF) -> void:
 		var gp_r: Transform3D = r_skel.get_bone_global_pose(rh_i)
 		hand_r = inv_self * (r_skel.global_transform * (gp_r.origin + gp_r.basis.y * 0.045))
 	var w_id_rein: StringName = _rider_char.get_equipped_training_weapon_id()
-	if _resting_reins != null:
+	if _resting_reins != null and _rein_grip_l != null and _rein_grip_r != null:
 		hand_l = _get_rein_end(0, inv_self * _rein_grip_l.global_position, hand_l, w_id_rein == &"wooden_bow" or _rein_hold.y > 0.0, sec)
-		hand_r = _get_rein_end(1, inv_self * _rein_grip_r.global_position, hand_r, w_id_rein != &"" or _rein_hold != Vector2.ZERO, sec)
+		hand_r = _get_rein_end(1, inv_self * _rein_grip_r.global_position, hand_r, w_id_rein in [&"wooden_sword", &"wooden_lance", &"wooden_bow"] or _rein_hold != Vector2.ZERO, sec)
 		hand_r = hand_r.lerp(hand_l, smoothstep(0.0, 1.0, _rein_hold.x))
 	elif bit_l.distance_squared_to(hand_r) + bit_r.distance_squared_to(hand_l) < bit_l.distance_squared_to(hand_l) + bit_r.distance_squared_to(hand_r):
 		var tmp_h: Vector3 = hand_l
@@ -5194,7 +5197,7 @@ func _update_catenary_reins(sec: float = INF) -> void:
 		hand_r = hand_l
 
 	# Skip CPU/GPU ArrayMesh allocation if all 4 endpoints moved < 2.5 mm since last commit!
-	if _rein_mesh_inst.mesh != null and bit_l.distance_squared_to(_prev_rein_bl) < 0.000006 and bit_r.distance_squared_to(_prev_rein_br) < 0.000006 and hand_l.distance_squared_to(_prev_rein_hl) < 0.000006 and hand_r.distance_squared_to(_prev_rein_hr) < 0.000006:
+	if _rein_hold == Vector2.ZERO and _rein_mesh_inst.mesh != null and bit_l.distance_squared_to(_prev_rein_bl) < 0.000006 and bit_r.distance_squared_to(_prev_rein_br) < 0.000006 and hand_l.distance_squared_to(_prev_rein_hl) < 0.000006 and hand_r.distance_squared_to(_prev_rein_hr) < 0.000006:
 		return
 	_prev_rein_bl = bit_l
 	_prev_rein_br = bit_r
