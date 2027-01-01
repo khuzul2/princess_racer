@@ -74,6 +74,7 @@ var _cb_steady_cam: Button = null
 var _cb_invert_pitch: Button = null
 var _cb_auto_gallop: Button = null
 var _cb_cam_shake: Button = null
+var _race_mode_restricted: bool = false
 
 # Custom Refined Royal Glass Floating Dropdown Popover
 var _dropdown_backdrop: Control = null
@@ -115,6 +116,16 @@ func setup_compact_studio_tab(font_sans: Font) -> void:
 	_build_compact_studio_hierarchy()
 	_connect_autoload_signals()
 	sync_from_managers()
+
+
+func set_race_mode_restrictions(restricted: bool) -> void:
+	_race_mode_restricted = restricted
+	for fmb: Button in _flight_mode_btns:
+		if fmb != null and is_instance_valid(fmb):
+			fmb.disabled = restricted
+	for cb: Button in [_cb_wind_assist, _cb_invert_pitch]:
+		if cb != null and is_instance_valid(cb):
+			cb.disabled = restricted
 
 
 func grab_initial_focus() -> void:

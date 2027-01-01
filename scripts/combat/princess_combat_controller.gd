@@ -347,6 +347,15 @@ func sync_after_mount_or_dismount() -> void:
 	bow_aim_mode_changed.emit(false, 0.0)
 
 
+func clear_target_lock() -> void:
+	var had_lock: bool = (_locked_target != null or _soft_lock_target != null)
+	_locked_target = null
+	_soft_lock_target = null
+	if had_lock:
+		target_lock_changed.emit(null)
+		combat_lock_visual_updated.emit(null, null, Vector3.ZERO, false)
+
+
 func toggle_target_lock() -> Node3D:
 	if get_melee_lock_mode() == 1:
 		# Option L2 (Pure Smart Soft-Lock) intentionally keeps camera 100% free!

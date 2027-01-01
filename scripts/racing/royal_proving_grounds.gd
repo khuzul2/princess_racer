@@ -75,6 +75,8 @@ var _alpine_horizon_ring_mi: MeshInstance3D = null
 
 var stations: Array[PaddockMountStation3D] = []
 var all_racers: Array[RacerEntity] = []
+var checkpoint_arches: Array[TrackSpeedArch3D] = []
+var solo_race: SoloRace = null
 var wind_bell_rings: Array[WindBellRing3D] = []
 var dummy_targets: Array[TrainingDummyTarget3D] = []
 var patrol_dummies: Array[DynamicPatrolDummy3D] = []
@@ -104,6 +106,7 @@ var _build_complete: bool = false
 
 
 func _ready() -> void:
+	var start_as_solo_race: bool = SoloRace.consume_pending_solo_race_launch()
 	RoyalInputBindings.ensure_registered()
 	TrackKitBuilder.clear_caches() # the main menu leaves its own stone and plants in them, which are not painted
 	if is_inside_tree() and get_world_3d() != null and get_world_3d().space.is_valid():
@@ -249,6 +252,12 @@ func _ready() -> void:
 			hud.set_process(true)
 			hud.set_process_unhandled_input(true)
 
+	if start_as_solo_race:
+		solo_race = SoloRace.new()
+		solo_race.name = "SoloRace"
+		add_child(solo_race)
+		solo_race.setup(self)
+
 	_begin_8azimuth_gpu_warmup()
 	_build_complete = true
 	sync_optical_settings_from_graphics_manager() # what the player changed while the track was being built
@@ -281,11 +290,15 @@ func is_gpu_warmup_complete() -> bool:
 func _is_ui_menu_blocking_input() -> bool:
 	if not _build_complete or RoyalLoadingScreen.is_active(get_tree()):
 		return true
+	if solo_race != null and solo_race.is_input_blocked():
+		return true
 	return hud != null and is_instance_valid(hud) and hud.is_game_menu_or_settings_open()
 
 
 func _should_release_cursor_for_ui() -> bool:
 	if not _build_complete or _is_exiting_to_menu or _warmup_frames_remaining > 0 or RoyalLoadingScreen.is_active(get_tree()):
+		return true
+	if solo_race != null and solo_race.is_result_open():
 		return true
 	if hud != null and is_instance_valid(hud) and hud.is_any_cursor_overlay_open():
 		return true
@@ -311,7 +324,7 @@ func _sync_option_c1_cursor_mode() -> void:
 		if camera_rig != null:
 			camera_rig.mouse_look_blocked = false
 		if combat_controller != null:
-			combat_controller.input_blocked = (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED)
+			combat_controller.input_blocked = (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED) or _is_ui_menu_blocking_input()
 
 
 func _process(delta: float) -> void:
@@ -325,7 +338,9 @@ func _process(delta: float) -> void:
 		_warmup_frames_remaining -= 1
 		if _warmup_frames_remaining == 0:
 			camera_rig.snap_camera_azimuth_for_warmup(_warmup_restore_yaw, _warmup_restore_pitch)
-			if explorer != null:
+			if active_racer != null and active_racer.is_player_controlled:
+				camera_rig.bind_racer(active_racer, true)
+			elif explorer != null:
 				camera_rig.bind_explorer(explorer, true)
 	elif _warmup_curtain_fade_sec > 0.0:
 		_warmup_curtain_fade_sec = maxf(0.0, _warmup_curtain_fade_sec - delta)
@@ -343,6 +358,9 @@ func _process(delta: float) -> void:
 
 func _refresh_sky_eyrie_compass() -> void:
 	if hud == null:
+		return
+	if solo_race != null:
+		hud.update_sky_eyrie_compass(false, 0.0, "")
 		return
 	var is_flying_now: bool = active_racer != null and is_instance_valid(active_racer) and active_racer.locomotion != null and active_racer.locomotion.is_flying_active()
 	var player_pos: Vector3 = active_racer.global_position if (active_racer != null and active_racer.is_player_controlled) else (explorer.global_position if explorer != null else Vector3.ZERO)
@@ -375,6 +393,8 @@ func _refresh_sky_eyrie_compass() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _build_complete or RoyalLoadingScreen.is_active(get_tree()):
 		return
+	if solo_race != null and solo_race.is_result_open():
+		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and DisplayServer.get_name() != "headless":
@@ -383,7 +403,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if camera_rig != null:
 					camera_rig.mouse_look_blocked = false
 				if combat_controller != null:
-					combat_controller.input_blocked = false
+					combat_controller.input_blocked = _is_ui_menu_blocking_input()
 				get_viewport().set_input_as_handled()
 				return
 	if event is InputEventKey:
@@ -394,13 +414,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif kev.pressed and not kev.echo and kev.keycode == KEY_F7:
 			set_distant_forest_mode((_distant_forest_mode + 1) % 3)
 			get_viewport().set_input_as_handled()
-		elif kev.pressed and not kev.echo and kev.keycode == KEY_F9:
+		elif kev.pressed and not kev.echo and kev.keycode == KEY_F9 and solo_race == null:
 			var wm_k: Node = get_node_or_null("/root/WindManager")
 			if wm_k != null and wm_k.has_method("cycle_world_wind_preset"):
 				var nxt_w: int = int(wm_k.call("cycle_world_wind_preset"))
 				_on_world_wind_preset_changed(nxt_w)
 			get_viewport().set_input_as_handled()
-		elif kev.pressed and not kev.echo and kev.keycode == KEY_G and not _is_ui_menu_blocking_input():
+		elif kev.pressed and not kev.echo and kev.keycode == KEY_G and solo_race == null and not _is_ui_menu_blocking_input():
 			_on_world_wind_gust_requested()
 			get_viewport().set_input_as_handled()
 
@@ -415,7 +435,17 @@ func _physics_process(delta: float) -> void:
 		explorer.input_blocked = ui_blocking
 	if active_racer != null and is_instance_valid(active_racer):
 		active_racer.input_blocked = ui_blocking
-	if not ui_blocking and Input.is_action_just_pressed(&"action_reset_paddock"):
+		active_racer.physics_frozen = solo_race != null and solo_race.should_freeze_racer()
+	if solo_race != null and combat_controller != null and is_instance_valid(combat_controller):
+		if ui_blocking:
+			combat_controller.input_blocked = true
+		elif DisplayServer.get_name() == "headless":
+			combat_controller.input_blocked = false
+	if solo_race != null:
+		var menu_open: bool = hud != null and is_instance_valid(hud) and hud.is_game_menu_or_settings_open()
+		if not menu_open and not solo_race.is_result_open() and Input.is_action_just_pressed(&"action_reset_paddock"):
+			solo_race.restart_race()
+	elif not ui_blocking and Input.is_action_just_pressed(&"action_reset_paddock"):
 		teleport_player_to_zone(&"paddock")
 
 	# Bug 2B Fix: Single Authoritative [E] Mount / Dismount / Armory Rack Dispatcher with 0.45 s cooldown!
@@ -451,6 +481,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _handle_central_interact_pressed() -> void:
+	if solo_race != null:
+		return
 	if active_racer != null and is_instance_valid(active_racer) and active_racer.is_player_controlled:
 		if active_racer.is_pending_dismount():
 			active_racer.cancel_pending_dismount()
@@ -734,6 +766,7 @@ func _setup_environment_and_3point_lighting() -> void:
 
 
 func _exit_tree() -> void:
+	SoloRace.clear_pending_solo_race_launch()
 	if _is_exiting_to_menu and get_world_3d() != null and get_world_3d().space.is_valid():
 		PhysicsServer3D.space_set_active(get_world_3d().space, true)
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 50.0, 300.0)
@@ -1759,6 +1792,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			if flat_t.length_squared() > 0.001:
 				ar.look_at(ar.global_position + flat_t.normalized(), Vector3.UP)
 			ar.racer_crossed_arch.connect(_on_racer_crossed_arch)
+			checkpoint_arches.append(ar)
 			if loader != null and loader.should_yield():
 				loader.set_stage_fraction(0.72)
 				await loader.yield_frame()
@@ -3719,6 +3753,8 @@ func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity) -> V
 
 
 func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
+	if solo_race != null and solo_race.is_mount_switching_blocked():
+		return false
 	var sm_chk: Node = get_node_or_null("/root/SaveManager")
 	if sm_chk != null and sm_chk.has_method("is_mount_owned") and not bool(sm_chk.call("is_mount_owned", target_mount_id)):
 		if hud != null:
@@ -3825,6 +3861,9 @@ func teleport_player_to_zone(zone_id: StringName) -> void:
 func _on_racer_crossed_arch(racer: RacerEntity, cp_idx: int) -> void:
 	if not _build_complete:
 		return
+	if solo_race != null:
+		solo_race.handle_arch_crossed(racer, cp_idx)
+		return
 	if racer != active_racer:
 		return
 	var rd: Node = get_node_or_null("/root/RaceDirector")
@@ -3930,6 +3969,7 @@ func _on_world_wind_gust_requested() -> void:
 
 
 func _on_return_to_menu() -> void:
+	SoloRace.clear_pending_solo_race_launch()
 	if _is_exiting_to_menu:
 		return
 	_is_exiting_to_menu = true
