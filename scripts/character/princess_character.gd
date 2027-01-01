@@ -145,6 +145,7 @@ var _mounted_env_a: PackedVector3Array = PackedVector3Array()
 var _mounted_env_b: PackedVector3Array = PackedVector3Array()
 var _mounted_env_r: PackedFloat32Array = PackedFloat32Array()
 var _mounted_hair_guards: Dictionary = {} # sim_instance_id -> Array[SpringBoneCollisionCapsule3D]
+var _dress_under_long_coat: bool = false
 
 static var _shared_mask_cache: Dictionary = {}
 
@@ -914,13 +915,15 @@ func _sync_mounted_envelope_to_garments() -> void:
 			continue
 		var mats: Array = _wardrobe_slot_mats[slot_key] as Array
 		var tier_off: float = 0.008 + float(tier) * 0.0045
+		# The cloth solver keeps a long coat out of these capsules, so the last one, at her lower back, would push a dress through it.
+		var cap_count: int = mini(n, 3) if (_dress_under_long_coat and slot_key == "BOTTOM") else n
 		for m: Variant in mats:
 			if not (m is ShaderMaterial):
 				continue
 			var smat: ShaderMaterial = m as ShaderMaterial
-			_apply_mounted_env_uniforms(smat, _mounted_env_active, tier_off, n)
+			_apply_mounted_env_uniforms(smat, _mounted_env_active, tier_off, cap_count)
 			if smat.next_pass is ShaderMaterial:
-				_apply_mounted_env_uniforms(smat.next_pass as ShaderMaterial, _mounted_env_active, tier_off, n)
+				_apply_mounted_env_uniforms(smat.next_pass as ShaderMaterial, _mounted_env_active, tier_off, cap_count)
 
 
 func _apply_mounted_env_uniforms(mat: ShaderMaterial, is_active: bool, tier_off: float, cap_count: int) -> void:
@@ -2687,6 +2690,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var bustle_pad: float = 0.0
 	var has_bloomers: bool = false
 	var bot_has_skirt_chains: bool = false
+	var outer_chain: String = ""
 
 	var has_inner_top: bool = _is_slot_equipped(profile, "INNER_TOP")
 	var inner_id: StringName = profile.get_equipped_item("INNER_TOP")
@@ -2771,6 +2775,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 				elif sk == "OUTER_COAT":
 					# Pillar 4: Always assign OUTER_COAT's own fabric_class to _outer_lattice (whether Cape_* OR Skirt_*)!
 					cape_fclass = eff_slot_fc
+					outer_chain = gdata.active_cloth_chains[0]
 					var uses_skirt_only: bool = false
 					for ch2: String in gdata.active_cloth_chains:
 						if ch2.begins_with("Skirt_"):
@@ -2787,6 +2792,15 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 
 	var peek_base_or_mannequin: bool = _mannequin_peek_enabled or _base_lingerie_preview_enabled
 	set_hidden_body_zones(0 if peek_base_or_mannequin else combined_zones)
+	# A dress lies down under a long coat or a cape (keys from tools/blender_mcp/dress_coat_tucks.py). The cloth grid takes its
+	# rest shape from the mesh at the bind, so the moving cloth gets `Tuck_Coat` too. It must not get the other two, which
+	# follow after the bind: the skirt keeps its full width in the grid, or her legs come through it.
+	_dress_under_long_coat = outer_chain.begins_with("Skirt_") and GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM"))
+	var under_coat: float = 1.0 if _dress_under_long_coat else 0.0
+	var under_cape: bool = outer_chain.begins_with("Cape_") and cape_fclass != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
+	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
+	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
@@ -2838,6 +2852,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat)
+	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)
