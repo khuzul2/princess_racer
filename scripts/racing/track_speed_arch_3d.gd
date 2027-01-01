@@ -81,6 +81,8 @@ func _build_arch() -> void:
 func _on_gate_body_entered(body: Node3D) -> void:
 	if body is RacerEntity:
 		var r: RacerEntity = body as RacerEntity
+		if r.physics_frozen:
+			return
 		if has_boost_pad and r.locomotion != null:
 			r.locomotion.apply_external_boost(boost_bonus_mps, 1.30)
 		racer_crossed_arch.emit(r, checkpoint_index)

@@ -21,6 +21,7 @@ var ribbons: int = 0
 var princes: Dictionary = {}
 var craft_levels: Dictionary = {}
 var show_standard_locks: bool = false
+var solo_race_best_time_sec: float = 0.0
 
 var character_mode: String = CharacterRoster.MODE_FREE
 var file_path: String = ""
@@ -136,6 +137,11 @@ static func get_prince_award_place() -> int:
 	return maxi(1, int(_economy.get("prince_award_place", 1)))
 
 
+static func get_solo_race_place() -> int:
+	_ensure_economy_loaded()
+	return maxi(1, int(_economy.get("solo_race_place", 1)))
+
+
 static func get_extra_prince_bonus_ribbons() -> int:
 	_ensure_economy_loaded()
 	return maxi(0, int(_economy.get("extra_prince_bonus_ribbons", 100)))
@@ -178,6 +184,16 @@ func _reset_fields_to_zero() -> void:
 		if bool(d.get("has_levels", false)):
 			craft_levels[pid] = 0
 	show_standard_locks = false
+	solo_race_best_time_sec = 0.0
+
+
+func record_solo_race_time(time_sec: float) -> bool:
+	if time_sec <= 0.0 or is_nan(time_sec) or is_inf(time_sec):
+		return false
+	if solo_race_best_time_sec <= 0.0 or time_sec < solo_race_best_time_sec:
+		solo_race_best_time_sec = time_sec
+		return true
+	return false
 
 
 func is_standard_mode() -> bool:
@@ -380,6 +396,7 @@ func to_dict() -> Dictionary:
 		"princes": p_out,
 		"craft_levels": c_out,
 		"show_standard_locks": show_standard_locks,
+		"solo_race_best_time_sec": maxf(0.0, solo_race_best_time_sec),
 	}
 
 
@@ -398,6 +415,7 @@ static func from_dict(data: Dictionary, p_mode: String = CharacterRoster.MODE_FR
 			if (raw_c as Dictionary).has(cid):
 				prog.craft_levels[cid] = clampi(int((raw_c as Dictionary)[cid]), 0, max_lvl)
 	prog.show_standard_locks = bool(data.get("show_standard_locks", false))
+	prog.solo_race_best_time_sec = maxf(0.0, float(data.get("solo_race_best_time_sec", 0.0)))
 	return prog
 
 

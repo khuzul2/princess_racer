@@ -1,6 +1,7 @@
 {
   "_comment": "All progression numbers and prince definitions live here.",
   "prince_award_place": 1,
+  "solo_race_place": 1,
   "max_craft_level": 4,
   "extra_prince_bonus_ribbons": 100,
   "ribbons_per_place": {

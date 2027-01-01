@@ -86,6 +86,7 @@ var _style_icon_active: StyleBoxFlat = null
 var _btn_creator: Button = null
 var _btn_mounts: Button = null
 var _btn_race: Button = null
+var _btn_solo_race: Button = null
 var _btn_graphics: Button = null
 var _btn_quit: Button = null
 var _btn_princesses: Button = null
@@ -105,6 +106,7 @@ var _is_ready_complete: bool = false
 
 
 func _ready() -> void:
+	SoloRace.clear_pending_solo_race_launch()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
 	var is_boot_loader: bool = false
@@ -641,6 +643,10 @@ func _build_hud() -> void:
 		_on_race_pressed
 	)
 
+	var solo_race_slot: VBoxContainer = VBoxContainer.new()
+	solo_race_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	primary_stack.add_child(solo_race_slot)
+
 	var progression_slot: VBoxContainer = VBoxContainer.new()
 	progression_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_vb.add_child(progression_slot)
@@ -688,6 +694,15 @@ func _build_hud() -> void:
 		BLADE_SYSTEM_H,
 		"",
 		_on_princes_crafts_pressed
+	)
+	_btn_solo_race = _add_glass_blade(
+		solo_race_slot,
+		"Solo Race",
+		"1-Lap Ground Time Trial  •  Earn Royal Ribbons",
+		"icon_menu_steed.png",
+		BLADE_PRIMARY_H,
+		"Race",
+		_on_solo_race_pressed
 	)
 	_setup_focus_chain()
 
@@ -1211,7 +1226,7 @@ func _update_mount_pill_positions() -> void:
 
 func _setup_focus_chain() -> void:
 	var ordered: Array[Button] = []
-	for b: Button in [_btn_princesses, _btn_creator, _btn_mounts, _btn_race, _btn_princes_crafts, _btn_graphics, _btn_quit]:
+	for b: Button in [_btn_princesses, _btn_creator, _btn_mounts, _btn_race, _btn_solo_race, _btn_princes_crafts, _btn_graphics, _btn_quit]:
 		if b != null:
 			ordered.append(b)
 	for b: Button in _blade_buttons:
@@ -1492,9 +1507,19 @@ func _on_sky_bay_pressed() -> void:
 
 func _on_race_pressed() -> void:
 	_close_popovers()
+	SoloRace.clear_pending_solo_race_launch()
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Proving Grounds (error %d)" % err)
+
+
+func _on_solo_race_pressed() -> void:
+	_close_popovers()
+	SoloRace.request_next_proving_grounds_as_solo_race()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
+	if err != OK:
+		SoloRace.clear_pending_solo_race_launch()
+		_show_toast("Failed to open Solo Race (error %d)" % err)
 
 
 func _on_graphics_pressed() -> void:
