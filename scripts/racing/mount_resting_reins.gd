@@ -17,14 +17,15 @@ const SPEC: Dictionary = {
 	"mount_unicorn": {"loop": Vector3(0.0, 0.0479, -0.1309), "leave": Vector3(0.062, 0.0379, -0.1809), "length": 0.85, "ring": 0.0363},
 	"mount_kirin": {"loop": Vector3(0.0, 0.0455, -0.1179), "leave": Vector3(0.06, 0.031, -0.1599), "length": 0.765, "ring": 0.0328},
 	"mount_pony": {"loop": Vector3(0.0, 0.04, -0.0919), "leave": Vector3(0.062, 0.0155, -0.1299), "length": 0.581, "ring": 0.0231},
-	"mount_pegasus": {"loop": Vector3(0.0, 0.0412, -0.1176), "leave": Vector3(0.0523, 0.0455, -0.1642), "length": 0.859, "over": Vector3(0.1258, 0.0303, -0.4538), "ridge": [-0.003, -0.002, -0.012, 0.001, -0.006, -0.006, -0.003], "ring": 0.0314},
-	"mount_alicorn": {"loop": Vector3(0.0, -0.0017, -0.2458), "leave": Vector3(0.1142, -0.0388, -0.3168), "length": 0.946, "over": Vector3(0.194, -0.0103, -0.5234), "ridge": [-0.004, 0.016, 0.010, -0.001, 0.030, -0.006, -0.005], "ring": 0.0308},
-	"mount_griffin": {"loop": Vector3(0.0, -0.0375, -0.2091), "leave": Vector3(0.0925, -0.0344, -0.2584), "length": 0.932, "over": Vector3(0.1609, 0.0649, -0.5607), "ridge": [-0.021, 0.010, 0.001, 0.002, 0.009, -0.007, -0.009], "ring": 0.0215, "middle": Vector3(-0.0024, -0.0010, -0.0199), "lean": Vector2(0.161, 0.376)},
-	"mount_dragon": {"loop": Vector3(0.0, -0.0436, -0.2074), "leave": Vector3(0.0756, -0.0457, -0.2694), "length": 0.983, "over": Vector3(0.1743, 0.1191, -0.6095), "ridge": [0.025, 0.048, 0.039, 0.058, 0.045, 0.029, -0.008], "held": Vector3(0.150, 0.190, -0.60), "ring": 0.0235, "middle": Vector3(0.0056, -0.0062, -0.0237), "lean": Vector2(0.917, 0.319)},
-	"mount_wyvern": {"loop": Vector3(0.0, -0.0125, -0.2116), "leave": Vector3(0.0831, 0.0168, -0.282), "length": 1.055, "over": Vector3(0.14, 0.1359, -0.5682), "ridge": [0.007, 0.036, 0.055, 0.057, 0.056, 0.047, 0.014], "held": Vector3(0.120, 0.190, -0.56), "ring": 0.0235, "middle": Vector3(0.0040, 0.0, -0.0219), "lean": Vector2(0.827, 0.307)},
+	"mount_pegasus": {"loop": Vector3(0.0, 0.0432, -0.1197), "leave": Vector3(0.0597, 0.0431, -0.1647), "length": 0.832, "over": Vector3(0.1159, 0.0659, -0.396), "ridge": [0.010, 0.007, -0.004, -0.002, -0.017, 0.011, 0.002], "ring": 0.0314},
+	"mount_alicorn": {"loop": Vector3(0.0, -0.003, -0.2391), "leave": Vector3(0.1178, -0.042, -0.3235), "length": 0.907, "over": Vector3(0.1946, -0.0309, -0.5228), "ridge": [0.012, 0.020, 0.009, 0.009, 0.006, -0.018, -0.007], "ring": 0.0308},
+	"mount_griffin": {"loop": Vector3(0.0, -0.0462, -0.2078), "leave": Vector3(0.13, -0.0413, -0.2818), "length": 0.892, "over": Vector3(0.1854, 0.0553, -0.5365), "ridge": [0.020, 0.025, 0.035, 0.021, 0.015, 0.007, 0.0], "ring": 0.0215, "middle": Vector3(-0.0024, -0.0010, -0.0199), "lean": Vector2(0.161, 0.376)},
+	"mount_dragon": {"loop": Vector3(0.0, -0.0496, -0.2092), "leave": Vector3(0.0554, -0.0482, -0.2606), "length": 0.964, "over": Vector3(0.2068, 0.1521, -0.5953), "ridge": [0.032, 0.056, 0.066, 0.061, 0.034, 0.005, -0.007], "held": Vector3(0.150, 0.190, -0.60), "ring": 0.0235, "middle": Vector3(0.0056, -0.0062, -0.0237), "lean": Vector2(0.917, 0.319)},
+	"mount_wyvern": {"loop": Vector3(0.0, -0.0043, -0.2273), "leave": Vector3(0.0503, 0.0191, -0.2735), "length": 0.984, "over": Vector3(0.1249, 0.1343, -0.54), "ridge": [0.019, 0.034, 0.048, 0.061, 0.060, 0.051, 0.019], "held": Vector3(0.120, 0.190, -0.56), "ring": 0.0235, "middle": Vector3(0.0040, 0.0, -0.0219), "lean": Vector2(0.827, 0.307)},
 }
 
-const HANG: int = 18 ## rows from the bit to `leave`, closer together at both ends
+const HANG: int = 18 ## rows from the bit to `leave`, closer together at both ends and where the strap bends over the withers
+const ROUND: float = 0.06 ## so far before and behind `over` it bends, as a share of the whole way
 const HOOK: int = 5 ## rows from there to the middle of the loop
 const SEG: int = 4 ## corners of the strap
 const JOINTS: Array[String] = ["Spine_02", "Spine_03", "Chest", "Neck_01", "Neck_02", "Neck_03", "Head"]
@@ -40,6 +41,7 @@ static var _index_cut: PackedInt32Array = PackedInt32Array() # without the part 
 
 var hair_lift: float = 0.30 ## so far locks may lift the strap off the neck; what flies higher in the wind passes over it
 
+var _share: PackedFloat32Array = PackedFloat32Array() # way from the bit to `leave`, for every row
 var _skel: Skeleton3D
 var _bits: Array[Node3D] # left, right
 var _length: float
@@ -227,6 +229,7 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 		_chest = skel.find_bone("Chest")
 		if SPEC[mount_id].has("held"):
 			_held = anchor * (SPEC[mount_id]["held"] as Vector3)
+	_share_out(bit, leave)
 	for i: int in range(HOOK + 1):
 		var c: float = cos(float(i) / float(HOOK) * PI * 0.5)
 		_loop.append(middle + (leave - middle) * Vector3(c, c * c, c * c))
@@ -342,7 +345,7 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF
 		_points[i] = to_mount * _points[i]
 		if free > 0.0 and (i < HANG or i >= rows - HANG):
 			var c: int = 4 if i < HANG else 0
-			_points[i] = _points[i].lerp(curves[c].bezier_interpolate(curves[c + 1], curves[c + 2], curves[c + 3], _share(mini(i, rows - 1 - i))), free)
+			_points[i] = _points[i].lerp(curves[c].bezier_interpolate(curves[c + 1], curves[c + 2], curves[c + 3], _share[mini(i, rows - 1 - i)]), free)
 		still = still and _points[i].distance_squared_to(_drawn[i]) < 1.0e-6
 	if still:
 		return
@@ -405,7 +408,7 @@ func _lay_side(side: float, share: float) -> void:
 			var here: Vector3 = bit.lerp(leave, past) - Vector3(0.0, sag * 4.0 * past * (1.0 - past), 0.0)
 			bump = Vector3(high.x, maxf(high.y, here.y), high.z) - here
 	for i: int in range(HANG):
-		var t: float = _share(i)
+		var t: float = _share[i]
 		var p: Vector3 = bit.lerp(leave, t) - Vector3(0.0, sag * 4.0 * t * (1.0 - t), 0.0)
 		if past < 1.0:
 			var s: float = t / past if t < past else (1.0 - t) / (1.0 - past)
@@ -428,23 +431,32 @@ func _lay_side(side: float, share: float) -> void:
 	for i: int in range(HANG):
 		if _pushed[number].size() == HANG:
 			out[i] = maxf(lerpf(_pushed[number][i], out[i], share), hard[i] - YIELD)
-		var lies: float = smoothstep(0.78, 1.0, _share(i)) if past == 1.0 else smoothstep(past - 0.05, past + 0.20, _share(i))
+		var lies: float = smoothstep(0.78, 1.0, _share[i]) if past == 1.0 else smoothstep(past - 0.05, past + 0.20, _share[i])
 		_set_row(side, i, spots[i] + Vector3(side * out[i], 0.0, 0.0), 1.1 * lies * (1.0 - _lift))
 	_pushed[number] = out
 	for i: int in range(1, HOOK + 1):
 		_set_row(side, HANG - 1 + i, _loop_place(i, side), lerpf(1.1, PI * 0.5, float(i) / float(HOOK)))
 
 
-## The same with a wing in the way: down in a bow to the withers in front of its root, at `past` of the way, and over them.
+## The same with a wing in the way: down in a bow to the withers in front of its root, at `past` of the way, and over them
+## in a round bend.
 func _over_withers(t: float, past: float, bit: Vector3, over: Vector3, leave: Vector3) -> Vector3:
+	var u: float = (t - past + ROUND) / (2.0 * ROUND)
+	if u <= 0.0 or u >= 1.0:
+		return _with_corner(t, past, bit, over, leave)
+	return _with_corner(past - ROUND, past, bit, over, leave).bezier_interpolate(over, over, _with_corner(past + ROUND, past, bit, over, leave), u)
+
+
+func _with_corner(t: float, past: float, bit: Vector3, over: Vector3, leave: Vector3) -> Vector3:
 	if t < past:
 		var ahead: float = bit.distance_to(over)
 		var spare: float = maxf(_length - ahead - over.distance_to(leave), SLACK * ahead)
 		t /= past
 		return bit.lerp(over, t) - Vector3(0.0, sqrt(0.375 * ahead * spare) * 4.0 * t * (1.0 - t), 0.0)
 	t = (t - past) / (1.0 - past)
-	var at: int = mini(floori(t * (_ridge.size() - 1)), _ridge.size() - 2)
-	return over.lerp(leave, t) + Vector3(0.0, lerpf(_ridge[at], _ridge[at + 1], t * (_ridge.size() - 1) - at), 0.0)
+	var last: int = _ridge.size() - 1
+	var at: int = mini(floori(t * last), last - 1)
+	return over.lerp(leave, t) + Vector3(0.0, cubic_interpolate(_ridge[at], _ridge[at + 1], _ridge[maxi(at - 1, 0)], _ridge[mini(at + 2, last)], t * last - at), 0.0)
 
 
 ## Depth of the parabola from `bit` to `leave` that is as long as the strap. Where the neck stretches farther than that, the
@@ -465,13 +477,19 @@ func _set_row(side: float, i: int, p: Vector3, up: float) -> void:
 	_faces[row] = Vector3(side * cos(up), sin(up), 0.0)
 
 
-static func _share(row: int) -> float:
-	var t: float = 2.0 * float(row) / float(HANG - 1) - 1.0
-	return 0.5 + 0.5 * (1.15 * t - 0.15 * pow(t, 5.0))
+## Where the rows lie: closer together at both ends, and before and behind the withers.
+func _share_out(bit: Vector3, leave: Vector3) -> void:
+	var past: float = bit.distance_to(_over) / (bit.distance_to(_over) + _over.distance_to(leave)) if _over.is_finite() else 1.0
+	var ahead: int = HANG - 1 if past == 1.0 else roundi((HANG - 1) * lerpf(past, 0.5, 0.3))
+	_share.clear()
+	for i: int in range(HANG):
+		var t: float = 2.0 * (float(i) / ahead if i <= ahead else float(i - ahead) / (HANG - 1 - ahead)) - 1.0
+		t = 0.5 + 0.5 * (1.15 * t - 0.15 * pow(t, 5.0))
+		_share.append(past * t if i <= ahead else lerpf(past, 1.0, t))
 
 
 ## The shortest way past all points that lie at least so far out; both ends are held at 0.
-static func _stretch(least: PackedFloat32Array) -> PackedFloat32Array:
+func _stretch(least: PackedFloat32Array) -> PackedFloat32Array:
 	var last: int = least.size() - 1
 	var held: PackedInt32Array = PackedInt32Array([0])
 	for i: int in range(1, last + 1):
@@ -480,7 +498,7 @@ static func _stretch(least: PackedFloat32Array) -> PackedFloat32Array:
 		while held.size() > 1:
 			var a: int = held[-2]
 			var b: int = held[-1]
-			if least[b] > lerpf(least[a], least[i], (_share(b) - _share(a)) / (_share(i) - _share(a))):
+			if least[b] > lerpf(least[a], least[i], (_share[b] - _share[a]) / (_share[i] - _share[a])):
 				break
 			held.remove_at(held.size() - 1)
 		held.append(i)
@@ -490,7 +508,7 @@ static func _stretch(least: PackedFloat32Array) -> PackedFloat32Array:
 		var a: int = held[k - 1]
 		var b: int = held[k]
 		for i: int in range(a, b + 1):
-			out[i] = lerpf(least[a], least[b], (_share(i) - _share(a)) / (_share(b) - _share(a)))
+			out[i] = lerpf(least[a], least[b], (_share[i] - _share[a]) / (_share[b] - _share[a]))
 	for turn: int in range(3): # leather doesn't bend sharply
 		var old: PackedFloat32Array = out.duplicate()
 		for i: int in range(1, last):

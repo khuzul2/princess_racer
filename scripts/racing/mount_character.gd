@@ -1466,7 +1466,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		or id_w_l.contains("griffin")
 		or id_w_l.contains("alicorn")
 	)
-	var wings_are_painted: bool = is_feathered_w_mount or (_mount_data != null and _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) != null)
+	var wings_are_painted: bool = is_feathered_w_mount or (_mount_data != null and _mount_data.has_wings and _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) != null)
 	for wm: ShaderMaterial in _wing_mats:
 		var has_w_pat_tex: bool = wm.get_shader_parameter("mount_pattern_tex") != null
 		wm.set_shader_parameter("primary_color", wing_primary)
@@ -5076,11 +5076,11 @@ func _rein_tint() -> Color:
 		"mount_kirin":
 			return _plain_leather() * Color(0.956, 0.923, 0.958)
 		"mount_griffin":
-			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(1.0, 1.08, 1.18)
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.95, 0.97, 0.97)
 		"mount_dragon", "mount_wyvern":
 			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.81, 0.87, 0.94)
 		"mount_pegasus", "mount_alicorn":
-			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.87, 0.94, 1.02)
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.83, 0.85, 0.84)
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
 
 

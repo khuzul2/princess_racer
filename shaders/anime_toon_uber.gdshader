@@ -689,8 +689,12 @@ void fragment() {
 	// camera may show. Its smooth normal counts more than the single face, or the other side would show as dashes where the skin creases.
 	// The two limits overlap a little, so that nowhere both are left out.
 	bool thin_skin = wing_shadow_through > 0.001 && COLOR.a < 0.02;
-	vec3 skin_normal = normalize((VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz);
-	bool from_behind = thin_skin ? dot(skin_normal, VIEW) < (FRONT_FACING ? -0.4 : 0.33) : !FRONT_FACING;
+	vec3 skin_normal = NORMAL;
+	bool from_behind = !FRONT_FACING;
+	if (thin_skin) {
+		skin_normal = normalize((VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz + vec3(0.0, 0.0, 0.00001));
+		from_behind = dot(skin_normal, VIEW) < (FRONT_FACING ? -0.4 : 0.33);
+	}
 	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && (wing_translucency_strength <= 0.001 || wing_shadow_through > 0.001) && from_behind && !in_mouth) {
 		discard;
 	}
