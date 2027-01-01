@@ -1,0 +1,42 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/character_list.gd" id="1_char_list_script"]
+
+[node name="CharacterListStage" type="Node3D"]
+script = ExtResource("1_char_list_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+unique_name_in_owner = true
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(0.766044, -0.371572, 0.524519, 0, 0.816035, 0.578003, -0.642788, -0.442776, 0.625119, 0, 5.2, 3.0)
+light_color = Color(1, 0.95, 0.86, 1)
+light_energy = 0.96
+shadow_enabled = false
+
+[node name="StageRimGlow" type="OmniLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 2.35, -1.75)
+light_color = Color(1, 0.92, 0.82, 1)
+light_energy = 0.45
+omni_range = 8.5
+
+[node name="Camera3D" type="Camera3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, 0, 1.26, 4.72)
+fov = 30.0
+near = 0.1
+far = 120.0
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="RootControl" type="Control" parent="CanvasLayer"]
+unique_name_in_owner = true
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
