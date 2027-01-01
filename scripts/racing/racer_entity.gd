@@ -190,6 +190,21 @@ func finish_vault_immediately() -> void:
 			rider.reset_cloth_physics()
 
 
+## Stands the mount at rest (pose, gait, wind, trail) while physics is frozen.
+func reset_visual_pose() -> void:
+	if _visual_pivot != null and is_instance_valid(_visual_pivot):
+		_visual_pivot.rotation = Vector3.ZERO
+		_visual_pivot.position = Vector3.ZERO
+	if wake_ribbon != null:
+		wake_ribbon.clear_trail()
+	_stop_motion_vfx()
+	if wing_clearance_mod != null:
+		wing_clearance_mod.reset_state()
+	if mount_character != null and is_instance_valid(mount_character):
+		mount_character.set_ambient_world_wind_mps(Vector3.ZERO)
+		mount_character.reset_motion_visuals(true)
+
+
 func request_dismount(force_immediate: bool = false) -> bool:
 	if not is_player_controlled or mount_character == null:
 		return false
