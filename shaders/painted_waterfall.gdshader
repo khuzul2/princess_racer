@@ -1,0 +1,96 @@
+shader_type spatial;
+render_mode blend_mix, depth_draw_always, cull_disabled, ambient_light_disabled, specular_disabled;
+
+// The waterfalls of the painted landscape: a curtain of water in white and pale blue strokes. They grow longer the
+// farther they fall, single strands come loose at its sides and below, and all of it ends in white foam at the pool.
+// UV.x runs across a stream and UV.y down. COLOR.g is 1 on the discs of foam that lie on the pool, COLOR.a differs from
+// stream to stream.
+#include "res://shaders/painted_look.gdshaderinc"
+#include "res://shaders/painted_noise.gdshaderinc"
+
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform float wide_m = 8.0; // how wide a stream is halfway down
+uniform float fall_s = 2.1; // how many seconds the water falls
+uniform float pace = 0.55; // large waterfalls look larger when they fall slowly
+uniform float foot_fade = 0.03; // share of a stream that fades out at its foot
+
+const vec3 FOAM = vec3(0.860, 0.925, 0.955); // colours on the finished picture (linear)
+const vec3 PALE = vec3(0.450, 0.680, 0.790);
+const vec3 DEEP = vec3(0.170, 0.400, 0.550);
+const vec3 SHADE = vec3(0.680, 0.770, 0.900);
+
+varying vec3 pic;
+varying float v_across; // metres across, with a start of its own for every stream
+
+void vertex() {
+	v_across = UV.x * wide_m + COLOR.a * 40.0 + fract(NODE_POSITION_WORLD.z * 0.37) * 50.0;
+	float ripple = sin(UV.y * 16.0 - TIME * 6.0 + UV.x * 23.0) * 0.03 * sin(clamp(UV.y, 0.0, 1.0) * PI);
+	VERTEX += NORMAL * ripple * (1.0 - COLOR.g);
+}
+
+// Strokes that run down with the water. x: metres across, fall: seconds since the crest, cells: strokes per metre,
+// rate: strokes per second of falling
+float strokes(float x, float fall, float cells, float rate, float seed) {
+	return paint_noise(vec2(x * cells + seed * 7.3, (fall - TIME * pace) * rate + seed * 3.1));
+}
+
+void fragment() {
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+	if (COLOR.g > 0.5) {
+		vec2 from_middle = UV * 2.0 - 1.0;
+		float r = length(from_middle);
+		float t = TIME * 1.2;
+		vec2 way = from_middle / max(r, 0.001);
+		float n = paint_noise(way * 2.6 + vec2(r * 3.0 - t * 0.5, 4.0)) * 0.6 + paint_noise(way * 6.0 + vec2(r * 6.0 - t * 0.9, 9.0)) * 0.4;
+		float boil = 1.0 - smoothstep(0.16, 0.44, r + (n - 0.5) * 0.5);
+		float rings = smoothstep(0.35, 0.75, sin(r * 21.0 - t * 2.4 + (n - 0.5) * 6.0)) * smoothstep(0.22, 0.34, r) * smoothstep(0.34, 0.50, n);
+		float foam = max(boil, rings * (1.0 - smoothstep(0.55, 0.90, r)));
+		float raw = textureLod(depth_tex, SCREEN_UV, 0.0).r;
+		vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
+		foam *= raw > 0.00001 ? smoothstep(0.02, 0.34, VERTEX.z - behind.z / behind.w) : 1.0;
+		ALPHA = foam * 0.92;
+		pic = mix(PALE, FOAM, smoothstep(0.25, 0.75, foam));
+	} else {
+		float v = clamp(UV.y, 0.0, 1.0);
+		float x = v_across;
+		float fall = fall_s * pow(v, 0.76);
+		float broad = strokes(x, fall, 0.9, 1.3, 1.0);
+		float middle = strokes(x, fall, 2.7, 2.1, 2.0);
+		float thin = strokes(x, fall, 8.5, 1.5, 3.0);
+		float clumps = strokes(x + broad * 0.5, fall, 1.7, 4.2, 4.0) * smoothstep(0.0, 0.25, v);
+
+		// how white the water is
+		float s = broad * 0.36 + middle * 0.32 + thin * 0.32 + (clumps - 0.5) * 0.24 + smoothstep(0.70, 1.0, v) * 0.07;
+		s += (1.0 - smoothstep(0.0, 0.10, v)) * 0.16; // white where it breaks over the edge
+		pic = mix(DEEP, PALE, smoothstep(0.34, 0.45, s));
+		pic = mix(pic, FOAM, smoothstep(0.47, 0.60, s));
+
+		// where there is water: full in the middle, single strands at the sides, and gaps behind stones that part it
+		float side = abs(UV.x * 2.0 - 1.0) + (middle - 0.5) * 0.26 + (broad - 0.5) * 0.16;
+		float parted = smoothstep(0.24, 0.44, paint_noise(vec2(x * 0.62 + 2.7, v * 1.9 + 0.4)));
+		float body = (1.0 - smoothstep(0.55, 1.00, side)) * mix(0.35, 1.0, parted);
+		float water = strokes(x, fall, 3.4, 1.1, 5.0) * 0.55 + strokes(x, fall, 9.5, 1.3, 6.0) * 0.45;
+		float here = smoothstep(0.50, 0.60, water + body * 0.42 - 0.06 * v) * (1.0 - smoothstep(0.90, 1.0, side));
+
+		float foam = smoothstep(0.90, 0.99, v + (clumps - 0.5) * 0.16 + (middle - 0.5) * 0.10);
+		pic = mix(pic, FOAM, foam * 0.85);
+		here = max(here, foam * (1.0 - smoothstep(0.75, 1.0, side)));
+		here *= smoothstep(0.0, 0.012, v) * (1.0 - smoothstep(1.0 - foot_fade, 1.0, v));
+		ALPHA = here * 0.97;
+	}
+	if (ALPHA < 0.03) {
+		discard;
+	}
+	ALBEDO = vec3(1.0);
+}
+
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) {
+		float lit = ATTENUATION * (0.60 + 0.40 * abs(dot(NORMAL, LIGHT))); // light shines through it from behind
+		DIFFUSE_LIGHT += light_for_picture(mix(pic * SHADE * mood_shade, pic * mood_sun, lit));
+	} else {
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * pic * 0.25;
+	}
+}

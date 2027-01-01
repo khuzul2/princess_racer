@@ -3082,6 +3082,7 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			"top_w": 4.5,
 			"bot_w": 7.2,
 			"spd": 2.05,
+			"in_front": 0.35, # both meet on their way down
 		},
 		{
 			"name": "BridgeMillGorgeWaterfall",
@@ -3132,6 +3133,7 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 		var wf: TrackWaterfallCascade3D = TrackWaterfallCascade3D.new()
 		wf.name = String(wfs["name"])
 		_kit_container.add_child(wf)
+		wf.in_front_m = float(wfs.get("in_front", 0.0))
 		wf.build_cascade(
 			wfs["crest"] as Vector3,
 			wfs["plunge"] as Vector3,

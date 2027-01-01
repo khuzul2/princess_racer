@@ -1,20 +1,19 @@
 class_name TrackWaterfallCascade3D
 extends Node3D
 
-# V6 Option W1 — Rock-Split Multi-Ribbon Studio Ghibli / Granblue Relink Cliffside Waterfall & Plunge Pool Kit Piece
-# Reusable across Royal Proving Grounds (+22m High Eyrie Twin Cascade & North-Gorge Mill Waterfall) and Tracks G1-G3 / S1-S3.
-#   - Replaces single bloated blue dome with 3 sheer, rock-split gravity-draped translucent water ribbons
-#   - Dark wet mossy limestone divider boulders at crest lip, stepped mid-cliff rock shelf, and unobstructed rocky plunge pool
-#   - Delicate alpha-eroded concentric plunge ripple lace + billowing sunlit rising anime spray mist!
+# A waterfall with its boulders, the foam on the pool and the mist above it, painted by painted_waterfall.gdshader.
+# Down a hill it is one broad curtain that follows the drawn ground. Elsewhere two streams fall from the crest onto a
+# shelf of rock, and three from there into the pool.
 
-const WATERFALL_SHADER_PATH: String = "res://shaders/anime_waterfall_cascade.gdshader"
+const WATERFALL_SHADER: String = "painted_waterfall.gdshader"
 
+var in_front_m: float = 0.0 # so much farther in front of a hill, if this water meets another waterfall there
 var _waterfall_mat: ShaderMaterial = null
 var _sheet_mesh_inst: MeshInstance3D = null
 var _mist_particles: CPUParticles3D = null
 var _mist_mat: StandardMaterial3D = null
 
-const HILL_PLACES: int = 6 # across a stream, where the hill is measured
+const HILL_PLACES: int = 12 # across a stream, where the hill is measured
 const FOOT_FADE_M: float = 0.5 # so far above the pool a stream that runs down a hill begins to fade out
 var _hill: Callable = Callable() # the height of the ground at (x, z), if the water runs down over a hill
 var _streams: int = 0
@@ -52,7 +51,8 @@ func _append_ribbon_curtain(
 	var hill: PackedFloat32Array = PackedFloat32Array()
 	hill.resize(HILL_PLACES)
 	hill.fill(-3.0)
-	var gap: float = 0.24 + 0.07 * float(_streams) # so that two streams that cross do not lie in the same plane
+	var gap: float = 0.24 + in_front_m
+	var stream_no: float = fmod(float(_streams) * 0.13, 1.0) # so that every stream is painted differently
 	_streams += 1
 
 	var eff_crest_y: float = maxf(1.5, rel_crest.y - crest_y_drop)
@@ -101,7 +101,7 @@ func _append_ribbon_curtain(
 			var nrm: Vector3 = (fwd_dir * 0.90 + Vector3.UP * (0.28 + splash_boost * 0.25) + right_dir * (s_lat * 0.16)).normalized()
 			row_n[c] = nrm
 			var edge_f: float = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.78, 1.0, u))
-			row_c[c] = Color(edge_f, 0.0, splash_boost, 1.0)
+			row_c[c] = Color(edge_f, 0.0, splash_boost, stream_no)
 		grid_p.append(row_p)
 		grid_n.append(row_n)
 		grid_c.append(row_c)
@@ -162,22 +162,20 @@ func _append_plunge_ripple_disc(
 			st.set_color(col_boil); st.set_normal(Vector3.UP); st.set_uv(uv01); st.add_vertex(p01)
 
 
-## Down a hill there is no shelf: each stream runs in one go from the crest to the pool.
-func _append_streams_on_hill(
-	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, sep: float, top_width_m: float, bottom_width_m: float
+## Down a hill there is no shelf: one broad curtain runs in one go from the crest to the pool.
+func _append_curtain_on_hill(
+	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, top_width_m: float, bottom_width_m: float
 ) -> void:
-	_waterfall_mat.set_shader_parameter("streaks_along", maxf(1.0, rel_crest.y / 11.0))
-	_waterfall_mat.set_shader_parameter("foot_fade", minf(0.12, FOOT_FADE_M / (1.52 * maxf(0.5, rel_crest.y)))) # 1.52: how fast the stream falls at the foot
-	for stream: Array in [ # beside the middle, width at the crest and at the pool, crest lower by, where it leaps over a ledge
-		[-0.96, 0.40, 0.36, 0.0, 0.40],
-		[-0.04, 0.36, 0.38, 0.15, 0.58],
-		[0.93, 0.30, 0.30, 0.25, 0.33],
-	]:
-		_append_ribbon_curtain(
-			st, rel_crest, fwd_dir, right_dir, horiz_span,
-			sep * float(stream[0]), top_width_m * float(stream[1]), bottom_width_m * float(stream[2]),
-			float(stream[3]), float(stream[4]), 0.25, 20, 84
-		)
+	var fade: float = FOOT_FADE_M / (1.52 * maxf(0.5, rel_crest.y)) # 1.52: how fast the water falls at the foot
+	_say_to_shader((top_width_m + bottom_width_m) * 0.5, rel_crest.y, minf(0.12, fade))
+	_append_ribbon_curtain(st, rel_crest, fwd_dir, right_dir, horiz_span, 0.0, top_width_m, bottom_width_m, 0.0, 0.45, 0.25, 32, 84)
+
+
+## wide_m: how wide one stream is halfway down, high_m: how far it falls, foot_fade: share that fades out at its foot.
+func _say_to_shader(wide_m: float, high_m: float, foot_fade: float) -> void:
+	_waterfall_mat.set_shader_parameter("wide_m", wide_m)
+	_waterfall_mat.set_shader_parameter("fall_s", sqrt(high_m / 4.9))
+	_waterfall_mat.set_shader_parameter("foot_fade", foot_fade)
 
 
 func _append_stepped_streams(
@@ -188,6 +186,7 @@ func _append_stepped_streams(
 	#   - Stage 1 (Upper Gorge -> Mid-Cliff Rock Shelf Pool, y = 100% -> 46%): 2 recessed upper streams cradled BELOW towering flanking & central cliff crags,
 	#     breaking cleanly onto the mossy mid-cliff rock shelf pool!
 	#   - Stage 2 (Mid-Cliff Shelf -> River Plunge Pool, y = 48% -> 0%): 3 rock-split lower streams spilling off the shelf around grounded lower splitter crags!
+	_say_to_shader((top_width_m * 0.37 + bottom_width_m * 0.35) * 0.5, rel_crest.y * 0.5, 0.12)
 	var shelf_y: float = rel_crest.y * 0.46
 	var shelf_fwd: float = horiz_span * 0.46
 	var upper_crest_rel: Vector3 = Vector3(rel_crest.x, rel_crest.y - shelf_y, rel_crest.z)
@@ -254,10 +253,8 @@ func build_cascade(
 	var right_dir: Vector3 = Vector3.UP.cross(fwd_dir).normalized()
 	var horiz_span: float = maxf(1.8, horiz_vec.length())
 
-	var sh: Shader = ResourceLoader.load(WATERFALL_SHADER_PATH) as Shader
-	_waterfall_mat = ShaderMaterial.new()
-	_waterfall_mat.shader = sh
-	_waterfall_mat.set_shader_parameter("cascade_speed", cascade_speed)
+	_waterfall_mat = PaintedLook.make(WATERFALL_SHADER, {"pace": cascade_speed * 0.25})
+	_waterfall_mat.render_priority = 0 # sorted by distance with the brook and the mist
 
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -265,7 +262,7 @@ func build_cascade(
 	var sep: float = top_width_m * 0.42
 	var mid_origin: Vector3 = Vector3(rel_crest.x, rel_crest.y * 0.46 + 0.08, rel_crest.z) + fwd_dir * (horiz_span * 0.46 * 0.94)
 	if _hill.is_valid():
-		_append_streams_on_hill(st, rel_crest, fwd_dir, right_dir, horiz_span, sep, top_width_m, bottom_width_m)
+		_append_curtain_on_hill(st, rel_crest, fwd_dir, right_dir, horiz_span, top_width_m * 0.92, bottom_width_m * 0.82)
 	else:
 		_append_stepped_streams(st, rel_crest, mid_origin, fwd_dir, right_dir, horiz_span, sep, top_width_m, bottom_width_m)
 
@@ -457,6 +454,3 @@ func apply_atmosphere_tint(sky_horizon: Color, is_twilight: bool) -> void:
 	if _mist_mat != null:
 		var m_col: Color = sky_horizon.lerp(Color.WHITE, 0.74) if not is_twilight else sky_horizon.lerp(Color(0.76, 0.84, 1.0, 1.0), 0.45)
 		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, 0.16 if is_twilight else 0.24)
-	if _waterfall_mat != null:
-		var f_col: Color = Color(0.68, 0.78, 0.96, 1.0) if is_twilight else Color(0.97, 0.99, 1.00, 1.0)
-		_waterfall_mat.set_shader_parameter("foam_ivory_color", f_col)
