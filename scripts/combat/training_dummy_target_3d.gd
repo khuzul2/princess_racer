@@ -207,4 +207,4 @@ func _on_body_entered(body: Node3D) -> void:
 	elif body is OnFootExplorerController:
 		var ex: OnFootExplorerController = body as OnFootExplorerController
 		var dir2: Vector3 = (global_position - ex.global_position).normalized()
-		strike_from_direction(dir2, maxf(3.0, ex.velocity.length()))
+		strike_from_direction(dir2, maxf(3.0, Vector2(ex.velocity.x, ex.velocity.z).length())) # a jump beside it is no bump

@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_skel.skeleton_updated.connect(_see_bones)
 	await _frames(10)
 	_check_own_face()
+	_check_open_mouths()
 	await _check_looks()
 	await _check_blink()
 	await _check_turn()
@@ -102,7 +103,7 @@ func _check_lower_teeth(living: ArrayMesh) -> void:
 			continue
 		var pictures: PackedVector2Array = living.surface_get_arrays(s)[Mesh.ARRAY_TEX_UV]
 		var shapes: Array[Array] = living.surface_get_blend_shape_arrays(s)
-		for shape: String in ["Expr_Mouth_A", "Expr_Mouth_O", "Expr_Mouth_Joy"]:
+		for shape: String in ["Expr_Mouth_A", "Expr_Mouth_O", "Expr_Mouth_Joy", "Expr_Mouth_Shout"]:
 			var moved: PackedVector3Array = shapes[_face.find_blend_shape_by_name(shape)][Mesh.ARRAY_VERTEX]
 			var box: AABB = AABB()
 			var count: int = 0
@@ -113,6 +114,15 @@ func _check_lower_teeth(living: ArrayMesh) -> void:
 			_assert(count > 50 and box.get_longest_axis_size() < 0.0005, "F1 %s hides her lower teeth (%d points within %.2f mm)" % [shape, count, 1000.0 * box.get_longest_axis_size()])
 		return
 	_assert(false, "F1 the inside of her mouth is there")
+
+
+## Shapes of an open mouth that add up to more than 1 would bring the lower teeth out again, upside down.
+func _check_open_mouths() -> void:
+	for look: PrincessLivingFace.Look in PrincessLivingFace.LOOKS:
+		var sum: float = 0.0
+		for i: int in PrincessLivingFace.OPEN_MOUTHS:
+			sum += float(PrincessLivingFace.LOOKS[look].get(PrincessLivingFace.SHAPES[i], 0.0))
+		_assert(sum < 1.001, "F1 %s opens her mouth with %.2f of one shape" % [PrincessLivingFace.Look.keys()[look], sum])
 
 
 func _point(arrays: Array, i: int) -> Array:
@@ -132,6 +142,13 @@ func _check_looks() -> void:
 	await _frames(60)
 	var left: float = _off_from(PrincessLivingFace.Look.CALM)
 	_assert(left < 0.02 and _lf.get_look() == PrincessLivingFace.Look.CALM, "F2 the last look has left her face (%.3f)" % left)
+	var least: float = 1.0 # below 1 the shader still paints an open mouth
+	for look: PrincessLivingFace.Look in [PrincessLivingFace.Look.LAUGH, PrincessLivingFace.Look.GRITTED, PrincessLivingFace.Look.WINCE, PrincessLivingFace.Look.SHOUT]:
+		_lf.show_look(look, 0.5)
+		await _frames(90)
+		for skin: ShaderMaterial in _princess.get_face_materials():
+			least = minf(least, float(skin.get_shader_parameter("mouth_line_shown")))
+	_assert(least == 1.0, "F2 after each open mouth her lips are shut for the shader too (%.4f)" % least)
 	_lf.show_look_soon(PrincessLivingFace.Look.SMIRK, 0.2, 1.0)
 	await _frames(6)
 	var waits: bool = _lf.get_look() == PrincessLivingFace.Look.CALM
@@ -162,6 +179,15 @@ func _check_looks() -> void:
 		_lf.end_look()
 		await _frames(3)
 	_assert(held == [false, true], "F2 her next charge ends a look, but not one that a close-up holds")
+	ac.is_mounted_mode = true
+	ac.set_mounted_couched_lance(true)
+	await _frames(30)
+	_lf.show_look(PrincessLivingFace.Look.SMIRK, 5.0)
+	ac.set_mounted_couched_lance(false)
+	await _frames(90)
+	_assert(ac.get_active_melee_clip().is_empty() and _lf.get_look() == PrincessLivingFace.Look.SMIRK, "F2 her smirk after a joust stays while she takes the lance up again")
+	ac.is_mounted_mode = false
+	_lf.end_look()
 	_lf._blink_wait = 1.0
 
 

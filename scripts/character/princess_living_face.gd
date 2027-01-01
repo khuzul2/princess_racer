@@ -12,11 +12,13 @@ const MOUTH_PAINT: String = "res://assets/characters/princess_base/base_princess
 const MOUTH_SHADER: Shader = preload("res://shaders/princess_mouth.gdshader")
 const MOUTH_LINE_COLOR: Color = Color(0.32, 0.15, 0.17)
 const SWEAT_LIGHT: Color = Color(1.3, 1.3, 1.3)
+const COUCHED_LANCE: StringName = &"anim_mount_lance_couched_charge"
 
 ## Shapes of the face that a look can use. Mouth_Smirk_R is also a slider of the character creator.
 const SHAPES: Array[StringName] = [
 	&"Expr_Joy_L", &"Expr_Joy_R", &"Expr_Eye_Wide", &"Expr_Eye_Angry", &"Expr_Eye_Sorrow", &"Expr_Mouth_A", &"Expr_Mouth_E",
 	&"Expr_Mouth_O", &"Expr_Mouth_Joy", &"Expr_Mouth_Fun", &"Expr_Mouth_Sorrow", &"Expr_Mouth_Grit", &"Mouth_Smirk_R", &"Expr_Sweat",
+	&"Expr_Mouth_Shout",
 ]
 const JOY_L: int = 0
 const JOY_R: int = 1
@@ -25,13 +27,13 @@ const GRIT: int = 11
 const SMIRK_SLIDER: int = 12
 const SWEAT: int = 13
 ## These part her lips, so the painted line of the shut mouth has to go.
-const OPEN_MOUTHS: Array[int] = [5, 6, 7, 8, 10, 11]
+const OPEN_MOUTHS: Array[int] = [5, 6, 7, 8, 10, 11, 14]
 ## Behind the shapes: what a look adds to her own brows (arch, tilt with the inner ends down, height) and to her blush
-const ARCH: int = 14
-const TILT: int = 15
-const HEIGHT: int = 16
-const BLUSH: int = 17
-const CHANNELS: int = 18
+const ARCH: int = 15
+const TILT: int = 16
+const HEIGHT: int = 17
+const BLUSH: int = 18
+const CHANNELS: int = 19
 
 const LOOKS: Dictionary = {
 	Look.CALM: {&"Expr_Mouth_Fun": 0.30},
@@ -40,10 +42,7 @@ const LOOKS: Dictionary = {
 	Look.SMIRK: {&"Expr_Eye_Angry": 0.55, &"Expr_Mouth_Fun": 0.35, &"Mouth_Smirk_R": 0.60, TILT: 1.0, HEIGHT: -0.25},
 	Look.FOCUSED: {&"Expr_Eye_Angry": 0.50, TILT: 0.9, HEIGHT: -0.35},
 	Look.GRITTED: {&"Expr_Eye_Angry": 0.75, &"Expr_Mouth_Grit": 1.0, &"Expr_Sweat": 1.0, TILT: 1.25, HEIGHT: -0.5},
-	Look.SHOUT: {
-		&"Expr_Joy_L": 0.15, &"Expr_Joy_R": 0.15, &"Expr_Eye_Angry": 0.85, &"Expr_Mouth_A": 0.9, &"Expr_Mouth_E": 0.2, &"Expr_Mouth_Joy": 0.45,
-		TILT: 1.5, HEIGHT: -0.5,
-	},
+	Look.SHOUT: {&"Expr_Joy_L": 0.15, &"Expr_Joy_R": 0.15, &"Expr_Eye_Angry": 0.85, &"Expr_Mouth_Shout": 1.0, TILT: 1.5, HEIGHT: -0.5},
 	Look.WINCE: {&"Expr_Joy_L": 1.0, &"Expr_Eye_Angry": 0.65, &"Expr_Mouth_Grit": 0.9, &"Expr_Sweat": 1.0, TILT: 1.15, HEIGHT: -0.4},
 	Look.SURPRISED: {&"Expr_Eye_Wide": 1.0, &"Expr_Mouth_O": 0.7, ARCH: 0.6, TILT: -0.2, HEIGHT: 0.9},
 	Look.WORRIED: {&"Expr_Eye_Sorrow": 0.85, &"Expr_Mouth_Sorrow": 0.6, TILT: -1.2, HEIGHT: 0.2},
@@ -298,10 +297,10 @@ func _starts_a_blow() -> bool:
 	if ac != null and is_instance_valid(ac):
 		if ac.is_melee_charging():
 			now.x = 1.0
+		elif ac.is_bow_aiming_or_drawing() or ac.is_couched_lance_active() or ac.get_active_melee_clip() == COUCHED_LANCE:
+			now.x = 3.0 # the thrust that ends a couched lance belongs to it
 		elif ac.is_melee_attacking():
 			now = Vector2(2.0, ac.get_active_melee_fraction())
-		elif ac.is_bow_aiming_or_drawing() or ac.is_couched_lance_active():
-			now.x = 3.0
 	var starts: bool = now.x > 0.0 and (now.x != _blow_before.x or now.y < _blow_before.y - 0.05)
 	_blow_before = now
 	return starts
@@ -449,8 +448,10 @@ func _show() -> void:
 			m.set_shader_parameter("blush_intensity", clampf(profile.blush_intensity + _now[BLUSH], 0.0, 1.0))
 
 
+## Leaves out steps too small to see, but not the last one to 0 or 1: her shader takes a line of 0.998 for an open mouth.
 func _is_new(what: Variant, value: float) -> bool:
-	if absf(float(_sent.get(what, INF)) - value) < 0.002:
+	var before: float = float(_sent.get(what, INF))
+	if before == value or (absf(before - value) < 0.002 and value != 0.0 and value != 1.0):
 		return false
 	_sent[what] = value
 	return true

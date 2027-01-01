@@ -39,11 +39,15 @@ TEETH_SHUT = {
     "Expr_Mouth_Grin": {"MTH_Fun": 1.0, "MTH_E": 0.62},
 }
 TEETH_GAP = 0.0006
+# The wide mouth of a battle cry. It is one shape of its own, because open mouths that add up to more than 1 bring the lower
+# teeth out again, upside down.
+WIDE_OPEN = {"Expr_Mouth_Shout": {"MTH_A": 0.9, "MTH_E": 0.2, "MTH_Joy": 0.45}}
 # What shows in the open mouth: how far the upper teeth reach below the upper lip in the middle of the mouth (metres), and up
 # to which share of the opening the tongue reaches
 INSIDE = {
     "Expr_Mouth_A": (0.0040, 0.42), "Expr_Mouth_I": (0.0010, 0.10), "Expr_Mouth_U": (0.0010, 0.20), "Expr_Mouth_E": (0.0030, 0.35),
     "Expr_Mouth_O": (0.0025, 0.36), "Expr_Mouth_Joy": (0.0062, 0.46), "Expr_Mouth_Sorrow": (0.0015, 0.30),
+    "Expr_Mouth_Shout": (0.0060, 0.42),
 }
 
 # From the seed to her: size in x, y and z, then the shift in height. Her face is the seed's face, a little larger.
@@ -530,21 +534,22 @@ def main():
         seed = [q for q in seeds if PAIRS[s["mat"]] in q["mat"]]
         which, weights, off = carry_over(s, seed)
         assert off.max() < 0.006, "%s does not fit the seed any more: %.4f" % (s["mat"], off.max())
-        used = set(SHAPES.values()) | {n for mix in TEETH_SHUT.values() for n in mix}
+        used = set(SHAPES.values()) | {n for mix in (*TEETH_SHUT.values(), *WIDE_OPEN.values()) for n in mix}
         raw[s["mat"]] = {n: seed_moves(seed, seed_names, n, which, weights) for n in used}
         print("%-18s %5d vertices, found on the seed within %.1f mm" % (s["mat"], len(off), 1000 * off.max() / 0.2))
     skin = next(s for s in hers if s["mat"] == "mat_face")
     lips = Lips(skin, raw["mat_face"]["MTH_Joy"])
     inside = Inside(next(s for s in hers if s["mat"] == "mat_face_mouth"), lips)
     new = {mat: {k: r[v] for k, v in SHAPES.items()} for mat, r in raw.items()}
-    for name, shows in INSIDE.items():
-        new["mat_face_mouth"][name] = inside.open(new["mat_face"][name], new["mat_face_mouth"][name], *shows)
-    for name, mix in TEETH_SHUT.items():
+    for name, mix in (TEETH_SHUT | WIDE_OPEN).items():
         for mat, r in raw.items():
             new[mat][name] = sum(r[k] * w for k, w in mix.items())
+    for name, shows in INSIDE.items():
+        new["mat_face_mouth"][name] = inside.open(new["mat_face"][name], new["mat_face_mouth"][name], *shows)
+    for name in TEETH_SHUT:
         new["mat_face_mouth"][name] = inside.shut(new["mat_face"][name], new["mat_face_mouth"][name])
 
-    names = own_names + list(SHAPES) + list(TEETH_SHUT) + SWEAT_NAMES
+    names = own_names + list(SHAPES) + list(TEETH_SHUT) + SWEAT_NAMES + list(WIDE_OPEN)
     for mat, r in raw.items():
         for name in SWEAT_NAMES:
             new[mat][name] = np.zeros_like(new[mat]["Expr_Blink_L"])

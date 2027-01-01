@@ -663,7 +663,7 @@ void fragment() {
 	// Keep strict backface culling on base body/face meshes, while allowing hair, wings, and modular garments
 	// (open coat linings, flared skirts, fairy shawls) to render shaded undersides cleanly.
 	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
-	bool in_mouth = is_face_sdf && mouth_line_shown < 0.999 && (!FRONT_FACING || v_uv2.x > 0.3);
+	bool in_mouth = is_face_sdf && mouth_line_shown < 0.98 && (!FRONT_FACING || v_uv2.x > 0.3);
 	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && wing_translucency_strength <= 0.001 && !FRONT_FACING && !in_mouth) {
 		discard;
 	}

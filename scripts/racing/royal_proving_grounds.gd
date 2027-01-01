@@ -3867,7 +3867,7 @@ func _on_dummy_struck(dummy: TrainingDummyTarget3D, impact_speed_mps: float) -> 
 		her_body = active_racer
 	if dummy.struck_by != her_body: # a patrol knight has walked into a mount that stands about
 		return
-	if impact_speed_mps > 4.5: # a bump at a walk does not hurt
+	if impact_speed_mps > 4.5 and (active_racer != null or not explorer.is_rolling_or_dashing()): # a bump at a walk does not hurt
 		_show_look(PrincessLivingFace.Look.WINCE, 0.5, 0.0, true)
 	if camera_rig != null:
 		camera_rig.trigger_boost_shake(0.24)

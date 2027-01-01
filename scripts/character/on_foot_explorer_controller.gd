@@ -184,6 +184,11 @@ func cancel_combat_step() -> void:
 	_lunge_distance_m = 0.0
 
 
+## A dodge roll, a step of a blow or the dash of a finisher: she means to be that fast.
+func is_rolling_or_dashing() -> bool:
+	return _roll_timer > 0.0 or _lunge_timer > 0.0
+
+
 func face_combat_direction(dir_ws: Vector3) -> void:
 	var tgt_y: float = atan2(-dir_ws.x, -dir_ws.z)
 	global_rotation.y = tgt_y
