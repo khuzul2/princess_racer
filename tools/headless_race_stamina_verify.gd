@@ -303,13 +303,16 @@ func _test_ground_controller_with_stamina() -> void:
 	var cruise_spd: float = ctrl.get_forward_speed_mps()
 	_assert(absf(cruise_spd - prof.top_speed_mps) < 0.25, "cruises at top_speed before sprint (got %.2f)" % cruise_spd)
 
-	# First frame of sprint: no snap, emits once, is_signature_active true, _boost_timer <= 0.05
+	# First frame of sprint: no snap, emits once, is_race_sprinting true, is_signature_active false, _boost_timer stays 0
 	ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0), "signature_held": true})
 	var spd_frame1: float = ctrl.get_forward_speed_mps()
+	var tele_sprint: Dictionary = ctrl.get_telemetry()
 	_assert(spd_frame1 - cruise_spd < 1.0, "sprint does not snap speed up on frame 1 (delta=%.2f)" % (spd_frame1 - cruise_spd))
 	_assert(burst_count[0] == 1, "sprint emits signature_burst_triggered once on start")
-	_assert(bool(ctrl.get_telemetry()["is_signature_active"]), "is_signature_active true while sprinting")
-	_assert(float(ctrl.get("_boost_timer")) <= 0.05, "sprint keeps _boost_timer <= 0.05 (got %.3f)" % float(ctrl.get("_boost_timer")))
+	_assert(bool(tele_sprint["is_race_sprinting"]), "is_race_sprinting true while sprinting")
+	_assert(not bool(tele_sprint["is_signature_active"]), "is_signature_active stays false during race sprint")
+	_assert(String(tele_sprint["gait_label"]) == "SPRINT", "HUD gait_label reads 'SPRINT' while sprinting (got '%s')" % String(tele_sprint["gait_label"]))
+	_assert(is_equal_approx(float(ctrl.get("_boost_timer")), 0.0), "sprint does not write _boost_timer (got %.3f)" % float(ctrl.get("_boost_timer")))
 
 	# Hold for 45 more frames (0.75 s): reaches high sprint speed, still only 1 signal
 	for _i: int in range(45):
@@ -334,6 +337,20 @@ func _test_ground_controller_with_stamina() -> void:
 	ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0), "signature_held": true})
 	_assert(float(ctrl.get("_boost_bonus_mps")) >= 9.79, "sprinting does not lower active external boost bonus (got %.2f)" % float(ctrl.get("_boost_bonus_mps")))
 	_assert(float(ctrl.get("_boost_timer")) >= 1.40, "sprinting does not lower active external boost timer (got %.2f)" % float(ctrl.get("_boost_timer")))
+
+	# 6. Tapping Shift before an arch boost does NOT raise the arch boost for its duration
+	st.reset()
+	st.drafting = true
+	ctrl.reset_state()
+	_assert(is_equal_approx(float(ctrl.get("_sprint_bonus_mps")), 0.0) and not st.sprinting and not st.drafting, "reset_state() zeroes _sprint_bonus_mps and clears sprinting/drafting")
+	ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0), "signature_held": true})
+	_assert(float(ctrl.get("_sprint_bonus_mps")) > 5.0 and is_equal_approx(float(ctrl.get("_boost_bonus_mps")), 0.0), "Shift tap sets _sprint_bonus_mps without touching _boost_bonus_mps")
+	ctrl.apply_external_boost(4.0, 1.2)
+	_assert(is_equal_approx(float(ctrl.get("_boost_bonus_mps")), 4.0), "Shift tap before arch boost does not raise _boost_bonus_mps (got %.2f)" % float(ctrl.get("_boost_bonus_mps")))
+	for _i: int in range(36):
+		ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0), "signature_held": false})
+	_assert(is_equal_approx(float(ctrl.get("_sprint_bonus_mps")), 0.0), "sprint bonus decays to 0 after releasing Shift (got %.2f)" % float(ctrl.get("_sprint_bonus_mps")))
+	_assert(is_equal_approx(float(ctrl.get("_boost_bonus_mps")), 4.0), "arch boost stays at 4.0 and was not upgraded by prior Shift tap (got %.2f)" % float(ctrl.get("_boost_bonus_mps")))
 
 	body.queue_free()
 

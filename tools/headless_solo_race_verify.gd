@@ -322,6 +322,7 @@ func _test_scene_solo_race_full_flow() -> void:
 		await process_frame
 	_assert(r.global_position.distance_to(pos_at_pause) < 0.001, "mount did NOT move/coast while game menu paused (moved %.4fm)" % r.global_position.distance_to(pos_at_pause))
 	_assert(is_equal_approx(pg.solo_race.rules.elapsed_sec, clock_at_pause), "race clock did NOT advance while paused")
+	_assert(pg.solo_race.stamina_bar != null and not pg.solo_race.stamina_bar.visible, "RaceStaminaBar hidden while paused")
 	if gloco != null:
 		_assert(bool(gloco.get("_is_drifting")) and int(gloco.get("_drift_tier")) == 2, "drift was NOT released while paused")
 		_assert(is_equal_approx(gloco.get_forward_speed_mps(), speed_before_pause), "forward speed preserved while paused (before=%.3f after=%.3f)" % [speed_before_pause, gloco.get_forward_speed_mps()])
@@ -515,6 +516,7 @@ func _run_real_input_sprint_comparison(pg: RoyalProvingGrounds) -> void:
 	for idx: int in range(mini(8, meter_speeds.size())):
 		peak_first_4s = maxf(peak_first_4s, meter_speeds[idx])
 	_assert(peak_first_4s > top_spd + 3.0, "with meter: speed rises above top_speed during sprint (peak=%.2f, top=%.2f)" % [peak_first_4s, top_spd])
+	_assert(not bool(series_meter["saw_signature_gait"]), "with meter: player mount gait is never SIGNATURE while race sprinting")
 	_assert(sprint_end_sec >= 3.8 and sprint_end_sec <= 4.3, "with meter: sprint ends after about 4 s (ended at %.2fs)" % sprint_end_sec)
 	if meter_speeds.size() >= 12:
 		_assert(meter_speeds[10] <= top_spd + 1.5, "with meter: speed dropped back near top_speed after sprint ended at 5.5s (got %.2f, top=%.2f)" % [meter_speeds[10], top_spd])
@@ -540,6 +542,7 @@ func _drive_road_holding_shift_real_input(pg: RoyalProvingGrounds, r: RacerEntit
 	var total_frames: int = int(roundf(duration_sec * 60.0))
 	var sprint_end_sec: float = -1.0
 	var was_sprinting: bool = false
+	var saw_signature_gait: bool = false
 	var gloco: GroundLocomotionController = r.locomotion as GroundLocomotionController
 
 	var total_len: float = float(pg.solo_race.get("_spline_total_len"))
@@ -573,6 +576,8 @@ func _drive_road_holding_shift_real_input(pg: RoyalProvingGrounds, r: RacerEntit
 		if gloco != null and gloco.race_stamina != null:
 			if gloco.race_stamina.sprinting:
 				was_sprinting = true
+				if r.mount_character != null and r.mount_character.get_gait_mode() == MountCharacter.GaitMode.SIGNATURE:
+					saw_signature_gait = true
 			elif was_sprinting and sprint_end_sec < 0.0 and gloco.race_stamina.locked:
 				sprint_end_sec = float(frame_i) / 60.0
 
@@ -588,7 +593,7 @@ func _drive_road_holding_shift_real_input(pg: RoyalProvingGrounds, r: RacerEntit
 	Input.action_release(&"move_left")
 	Input.action_release(&"move_right")
 	print("SPEED_SERIES [%s]: %s" % [label, ", ".join(parts)])
-	return {"speeds": speeds, "sprint_end_sec": sprint_end_sec}
+	return {"speeds": speeds, "sprint_end_sec": sprint_end_sec, "saw_signature_gait": saw_signature_gait}
 
 
 func _ride_segment_waypoints(pg: RoyalProvingGrounds, racer: RacerEntity, seg_idx: int) -> void:

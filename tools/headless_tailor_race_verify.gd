@@ -249,18 +249,22 @@ func _test_scene_tailor_race_flow() -> void:
 
 	# Rivals move while racing & follow spline/terrain height, and sprint/drain their stamina meters
 	var any_rival_sprinted: bool = false
+	var any_rival_signature_gait: bool = false
 	for _m: int in range(60):
 		await physics_frame
 		await process_frame
 		for rv_chk: TailorRaceRival in sr.rivals:
 			if rv_chk.race_stamina != null and rv_chk.race_stamina.sprinting:
 				any_rival_sprinted = true
+				if rv_chk.mount_character != null and rv_chk.mount_character.get_gait_mode() == MountCharacter.GaitMode.SIGNATURE:
+					any_rival_signature_gait = true
 	var any_rival_drained: bool = false
 	for i: int in range(sr.rivals.size()):
 		_assert(sr.rivals[i].lap_s > countdown_s_before[i] + 3.0, "rival %d advanced along spline while racing (lap_s=%.2f)" % [i, sr.rivals[i].lap_s])
 		if sr.rivals[i].race_stamina != null and sr.rivals[i].race_stamina.fill < 0.99:
 			any_rival_drained = true
 	_assert(any_rival_sprinted and any_rival_drained, "Tailor Race rivals sprint and drain their stamina meters (sprinted=%s, drained=%s)" % [str(any_rival_sprinted), str(any_rival_drained)])
+	_assert(not any_rival_signature_gait, "Tailor Race rivals never enter SIGNATURE gait while sprinting")
 	_assert(sr.stamina_bar != null and sr.stamina_bar.visible, "Tailor Race shows RaceStaminaBar while racing")
 	_assert(sr.rivals[0].lap_s > sr.rivals[1].lap_s and sr.rivals[1].lap_s > sr.rivals[2].lap_s, "faster rivals pull ahead of slower rivals")
 	_assert(sr.rules.get_expected_arch_index() == 1, "rivals crossing Arch 0 do NOT trigger player arch progression")
@@ -281,6 +285,7 @@ func _test_scene_tailor_race_flow() -> void:
 		await process_frame
 	for i: int in range(sr.rivals.size()):
 		_assert(is_equal_approx(sr.rivals[i].lap_s, pause_s[i]), "rival %d stayed frozen during pause" % i)
+	_assert(sr.stamina_bar != null and not sr.stamina_bar.visible, "Tailor Race hides RaceStaminaBar while paused")
 	pg.hud.set_game_menu_open(false)
 	await physics_frame
 	await process_frame

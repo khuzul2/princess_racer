@@ -1286,7 +1286,7 @@ func _refresh_race_hud() -> void:
 		return
 	_race_hud_panel.visible = (not is_result_open()) and (not aborted_no_mount)
 	if stamina_bar != null:
-		var show_bar: bool = (not is_result_open()) and (not aborted_no_mount) and (rules.state == SoloRaceRules.State.COUNTDOWN or rules.state == SoloRaceRules.State.RACING)
+		var show_bar: bool = (not is_result_open()) and (not aborted_no_mount) and (not is_paused()) and (not _waiting_for_ready) and (rules.state == SoloRaceRules.State.COUNTDOWN or rules.state == SoloRaceRules.State.RACING)
 		stamina_bar.visible = show_bar
 		if show_bar and player_stamina != null:
 			stamina_bar.set_state(player_stamina.fill, player_stamina.locked, player_stamina.sprinting, player_stamina.drafting)

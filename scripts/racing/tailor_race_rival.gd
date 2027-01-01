@@ -6,6 +6,7 @@ extends Node3D
 ## triggers arches, boosts, or combat.
 
 const MOUNT_CHAR_SCENE_PATH: String = "res://scenes/entities/mount_character.tscn"
+const SPRINT_BONUS_RAMP_MPS2: float = 20.0
 
 var rival_index: int = 0
 var rival_name: String = "Rival"
@@ -26,6 +27,7 @@ var current_speed_mps: float = 0.0
 var race_stamina: RaceStamina = null
 
 var _handling_profile: MountHandlingProfile = null
+var _sprint_bonus_mps: float = 0.0
 var _orientation_holder: Node3D = null
 var _is_anim_paused: bool = false
 var _vertical_y: float = 0.0
@@ -110,6 +112,7 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	finished = false
 	finish_time_sec = 0.0
 	current_speed_mps = 0.0
+	_sprint_bonus_mps = 0.0
 	_vertical_vel = 0.0
 	_is_airborne = false
 	_was_on_ramp = false
@@ -124,6 +127,7 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 
 func stop_at_finish() -> void:
 	current_speed_mps = 0.0
+	_sprint_bonus_mps = 0.0
 	_vertical_vel = 0.0
 	_is_airborne = false
 	_was_on_ramp = false
@@ -149,16 +153,20 @@ func set_paused_animation(paused: bool) -> void:
 			ap.play()
 
 
-func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, is_sprinting: bool = false) -> float:
+func _get_max_sprint_bonus_mps(base_top_speed_mps: float) -> float:
+	if race_stamina == null:
+		return 0.0
+	var prof_top: float = _handling_profile.top_speed_mps if _handling_profile != null else base_top_speed_mps
+	var prof_burst: float = _handling_profile.signature_burst_bonus_mps if _handling_profile != null else 6.2
+	return race_stamina.get_sprint_bonus_mps(prof_top, prof_burst, 1.0) * speed_factor
+
+
+func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, sprint_bonus_mps: float = -1.0) -> float:
 	var base: float = maxf(1.0, base_top_speed_mps) * speed_factor
 	var ramp: float = clampf(elapsed_sec / launch_ramp_sec, 0.0, 1.0)
 	var smooth_ramp: float = ramp * ramp * (3.0 - 2.0 * ramp)
 	var wave: float = 1.0 + speed_variation_amp * sin(TAU * speed_variation_freq_hz * elapsed_sec + phase_offset_rad)
-	var sprint_bonus: float = 0.0
-	if is_sprinting and race_stamina != null:
-		var prof_top: float = _handling_profile.top_speed_mps if _handling_profile != null else base_top_speed_mps
-		var prof_burst: float = _handling_profile.signature_burst_bonus_mps if _handling_profile != null else 6.2
-		sprint_bonus = race_stamina.get_sprint_bonus_mps(prof_top, prof_burst, 1.0)
+	var sprint_bonus: float = maxf(0.0, sprint_bonus_mps) if sprint_bonus_mps >= 0.0 else _sprint_bonus_mps
 	return (base * wave + sprint_bonus) * smooth_ramp
 
 
@@ -208,7 +216,9 @@ func step_rival(
 		)
 		is_sprinting = race_stamina.step(delta, wants_sprint)
 
-	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, is_sprinting)
+	var target_sprint_bonus: float = _get_max_sprint_bonus_mps(base_top_speed_mps) if is_sprinting else 0.0
+	_sprint_bonus_mps = move_toward(_sprint_bonus_mps, target_sprint_bonus, SPRINT_BONUS_RAMP_MPS2 * delta)
+	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps)
 	lap_s += current_speed_mps * delta
 	var just_finished: bool = false
 	if lap_s >= total_len:
@@ -224,7 +234,7 @@ func step_rival(
 		stop_at_finish()
 	elif mount_character != null and is_instance_valid(mount_character):
 		mount_character.follow_leap(_vertical_vel, _is_airborne, delta)
-		mount_character.update_motion_visuals(current_speed_mps, maxf(1.0, base_top_speed_mps), false, is_sprinting)
+		mount_character.update_motion_visuals(current_speed_mps, maxf(1.0, base_top_speed_mps), false, false)
 
 
 func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spline_s: float, total_len: float, delta: float = 0.0) -> void:
