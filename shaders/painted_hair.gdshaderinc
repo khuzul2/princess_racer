@@ -29,7 +29,7 @@ float hair_depth(vec3 c, vec3 root, vec3 tip, vec4 lock, float across) {
 
 // How much sun comes through the thin ends of her hair when one looks towards it
 float hair_glow(float along, float ndotl, float against_sun) {
-	return smoothstep(0.25, 1.0, along) * smoothstep(0.0, 0.8, against_sun) * (1.0 - smoothstep(-0.2, 0.4, ndotl));
+	return smoothstep(0.35, 1.0, along) * smoothstep(0.0, 0.8, against_sun) * (1.0 - smoothstep(-0.2, 0.4, ndotl));
 }
 
 // Bright hair keeps some room below white, so that its shine can still be seen.
@@ -53,7 +53,7 @@ vec3 hair_paint(vec3 picked, float depth, vec3 in_shade, float lit, float ndotl,
 	float behind = smoothstep(0.66, 0.84, 1.0 - clamp(ndotv, 0.0, 1.0)) * smoothstep(-0.2, 0.5, -ndotl) * edge;
 	vec3 deep = picked * mix(vec3(1.0), picked / max(max(picked.r, max(picked.g, picked.b)), 0.001), 0.5); // light that went through hair
 	vec3 c = mix(shade, sunny, lit) + (picked * 0.9 + vec3(0.070, 0.046, 0.020)) * mood * behind;
-	return below_white(c + deep * mood * glow * min(edge, 0.9) * 0.30);
+	return below_white(c + deep * mood * glow * min(edge, 0.9) * 0.20);
 }
 
 vec3 hair_shine(vec3 c, vec3 picked, vec3 light, float amount) {
