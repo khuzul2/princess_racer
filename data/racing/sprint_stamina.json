@@ -1,0 +1,20 @@
+{
+  "_comment": "Race sprint stamina settings. Optional per-mount overrides live under 'mounts'.",
+  "defaults": {
+    "sprint_sec": 4.0,
+    "refill_sec": 14.0,
+    "draft_refill_mult": 1.8,
+    "draft_range_m": 12.0,
+    "unlock_fraction": 0.25,
+    "speed_bonus_mult": 1.0,
+    "rival_engage_fill": 0.55,
+    "rival_reserve_fill": 0.28,
+    "rival_full_dump_fill": 0.92,
+    "rival_cruise_stop_fill": 0.60,
+    "rival_ahead_range_m": 22.0,
+    "rival_behind_range_m": 14.0,
+    "rival_final_stretch_m": 120.0,
+    "rival_final_engage_fill": 0.30
+  },
+  "mounts": {}
+}

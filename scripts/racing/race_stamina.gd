@@ -1,0 +1,175 @@
+class_name RaceStamina
+extends RefCounted
+
+## Race-only sprint stamina meter, drafting check, and pure rival sprint judgement.
+
+const CONFIG_PATH: String = "res://data/racing/sprint_stamina.json"
+
+const BUILTIN_DEFAULTS: Dictionary = {
+	"sprint_sec": 4.0,
+	"refill_sec": 14.0,
+	"draft_refill_mult": 1.8,
+	"draft_range_m": 12.0,
+	"unlock_fraction": 0.25,
+	"speed_bonus_mult": 1.0,
+	"rival_engage_fill": 0.55,
+	"rival_reserve_fill": 0.28,
+	"rival_full_dump_fill": 0.92,
+	"rival_cruise_stop_fill": 0.60,
+	"rival_ahead_range_m": 22.0,
+	"rival_behind_range_m": 14.0,
+	"rival_final_stretch_m": 120.0,
+	"rival_final_engage_fill": 0.30,
+}
+
+var mount_id: StringName = &""
+var sprint_sec: float = 4.0
+var refill_sec: float = 14.0
+var draft_refill_mult: float = 1.8
+var draft_range_m: float = 12.0
+var unlock_fraction: float = 0.25
+var speed_bonus_mult: float = 1.0
+
+var rival_engage_fill: float = 0.55
+var rival_reserve_fill: float = 0.28
+var rival_full_dump_fill: float = 0.92
+var rival_cruise_stop_fill: float = 0.60
+var rival_ahead_range_m: float = 22.0
+var rival_behind_range_m: float = 14.0
+var rival_final_stretch_m: float = 120.0
+var rival_final_engage_fill: float = 0.30
+
+var fill: float = 1.0
+var locked: bool = false
+var drafting: bool = false
+var sprinting: bool = false
+
+
+func _init(p_mount_id: StringName = &"", config_path: String = CONFIG_PATH) -> void:
+	configure_for_mount(p_mount_id, config_path)
+	reset()
+
+
+func configure_for_mount(p_mount_id: StringName = &"", config_path: String = CONFIG_PATH) -> void:
+	mount_id = p_mount_id
+	apply_config(load_config(p_mount_id, config_path))
+
+
+func apply_config(cfg: Dictionary) -> void:
+	sprint_sec = maxf(0.1, float(cfg.get("sprint_sec", BUILTIN_DEFAULTS["sprint_sec"])))
+	refill_sec = maxf(0.1, float(cfg.get("refill_sec", BUILTIN_DEFAULTS["refill_sec"])))
+	draft_refill_mult = maxf(1.0, float(cfg.get("draft_refill_mult", BUILTIN_DEFAULTS["draft_refill_mult"])))
+	draft_range_m = maxf(0.0, float(cfg.get("draft_range_m", BUILTIN_DEFAULTS["draft_range_m"])))
+	unlock_fraction = clampf(float(cfg.get("unlock_fraction", BUILTIN_DEFAULTS["unlock_fraction"])), 0.0, 1.0)
+	speed_bonus_mult = maxf(0.0, float(cfg.get("speed_bonus_mult", BUILTIN_DEFAULTS["speed_bonus_mult"])))
+
+	rival_engage_fill = clampf(float(cfg.get("rival_engage_fill", BUILTIN_DEFAULTS["rival_engage_fill"])), 0.0, 1.0)
+	rival_reserve_fill = clampf(float(cfg.get("rival_reserve_fill", BUILTIN_DEFAULTS["rival_reserve_fill"])), 0.0, 1.0)
+	rival_full_dump_fill = clampf(float(cfg.get("rival_full_dump_fill", BUILTIN_DEFAULTS["rival_full_dump_fill"])), 0.0, 1.0)
+	rival_cruise_stop_fill = clampf(float(cfg.get("rival_cruise_stop_fill", BUILTIN_DEFAULTS["rival_cruise_stop_fill"])), 0.0, 1.0)
+	rival_ahead_range_m = maxf(0.0, float(cfg.get("rival_ahead_range_m", BUILTIN_DEFAULTS["rival_ahead_range_m"])))
+	rival_behind_range_m = maxf(0.0, float(cfg.get("rival_behind_range_m", BUILTIN_DEFAULTS["rival_behind_range_m"])))
+	rival_final_stretch_m = maxf(0.0, float(cfg.get("rival_final_stretch_m", BUILTIN_DEFAULTS["rival_final_stretch_m"])))
+	rival_final_engage_fill = clampf(float(cfg.get("rival_final_engage_fill", BUILTIN_DEFAULTS["rival_final_engage_fill"])), 0.0, 1.0)
+
+
+func reset() -> void:
+	fill = 1.0
+	locked = false
+	drafting = false
+	sprinting = false
+
+
+func step(delta: float, wants_sprint: bool) -> bool:
+	if delta <= 0.0:
+		return sprinting
+
+	if wants_sprint and not locked and fill > 0.0:
+		fill = maxf(0.0, fill - delta / sprint_sec)
+		if fill <= 1e-6:
+			fill = 0.0
+			locked = true
+			sprinting = false
+			return false
+		sprinting = true
+		return true
+
+	sprinting = false
+	var mult: float = draft_refill_mult if drafting else 1.0
+	fill = minf(1.0, fill + (delta / refill_sec) * mult)
+	if fill >= 1.0 - 1e-6:
+		fill = 1.0
+	if locked and fill + 1e-6 >= unlock_fraction:
+		locked = false
+	return false
+
+
+static func load_config(p_mount_id: StringName = &"", config_path: String = CONFIG_PATH) -> Dictionary:
+	var merged: Dictionary = BUILTIN_DEFAULTS.duplicate()
+	if config_path.is_empty() or not FileAccess.file_exists(config_path):
+		return merged
+
+	var f: FileAccess = FileAccess.open(config_path, FileAccess.READ)
+	if f == null:
+		return merged
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return merged
+
+	var root: Dictionary = parsed as Dictionary
+	var defs: Variant = root.get("defaults", null)
+	if defs is Dictionary:
+		for k: Variant in (defs as Dictionary).keys():
+			merged[k] = (defs as Dictionary)[k]
+
+	var mounts: Variant = root.get("mounts", null)
+	var mid_str: String = String(p_mount_id)
+	if not mid_str.is_empty() and mounts is Dictionary:
+		var m_ovr: Variant = (mounts as Dictionary).get(mid_str, null)
+		if m_ovr is Dictionary:
+			for k: Variant in (m_ovr as Dictionary).keys():
+				merged[k] = (m_ovr as Dictionary)[k]
+
+	return merged
+
+
+static func is_drafting(own_progress_m: float, other_progresses: Array, range_m: float) -> bool:
+	if range_m <= 0.0:
+		return false
+	for p: Variant in other_progresses:
+		var ahead: float = float(p) - own_progress_m
+		if ahead > 0.0 and ahead <= range_m:
+			return true
+	return false
+
+
+## Pure rival sprint judgement with hysteresis.
+## Pass gap_ahead_m <= 0.0 or INF when no racer is ahead; same for gap_behind_m.
+static func decide_rival_sprint(
+	meter: RaceStamina,
+	currently_sprinting: bool,
+	gap_ahead_m: float,
+	gap_behind_m: float,
+	dist_to_finish_m: float
+) -> bool:
+	if meter == null or meter.locked or meter.fill <= 0.0:
+		return false
+
+	var f: float = meter.fill
+	var on_final_stretch: bool = dist_to_finish_m >= 0.0 and dist_to_finish_m <= meter.rival_final_stretch_m
+	if on_final_stretch:
+		if currently_sprinting:
+			return true
+		return f >= meter.rival_final_engage_fill
+
+	var close_ahead: bool = gap_ahead_m > 0.0 and gap_ahead_m <= meter.rival_ahead_range_m
+	var close_behind: bool = gap_behind_m > 0.0 and gap_behind_m <= meter.rival_behind_range_m
+	if close_ahead or close_behind:
+		if currently_sprinting:
+			return f > meter.rival_reserve_fill
+		return f >= meter.rival_engage_fill
+
+	if currently_sprinting:
+		return f > meter.rival_cruise_stop_fill
+	return f >= meter.rival_full_dump_fill

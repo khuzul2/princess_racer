@@ -33,6 +33,9 @@ var _visual_bank: float = 0.0
 var _visual_drift_yaw: float = 0.0
 var _last_turn_rate: float = 0.0
 
+var race_stamina: RaceStamina = null
+var _was_race_sprinting: bool = false
+
 
 func setup_controller(racer: CharacterBody3D, profile: MountHandlingProfile) -> void:
 	super.setup_controller(racer, profile)
@@ -55,6 +58,7 @@ func reset_state() -> void:
 	_visual_pitch = 0.0
 	_visual_bank = 0.0
 	_visual_drift_yaw = 0.0
+	_was_race_sprinting = false
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 		_racer.velocity = Vector3.ZERO
@@ -131,6 +135,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var jump_held: bool = bool(input_state.get("jump_held", false))
 	var brake_held: bool = bool(input_state.get("brake_held", false))
 	var sig_just_pressed: bool = bool(input_state.get("signature_just_pressed", false))
+	var sig_held: bool = bool(input_state.get("signature_held", false))
 
 	# Cooldowns & boost decay
 	if _boost_timer > 0.0:
@@ -145,11 +150,24 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	if _signature_cooldown > 0.0:
 		_signature_cooldown = maxf(0.0, _signature_cooldown - delta)
 
-	if sig_just_pressed and _signature_cooldown <= 0.0:
-		_signature_cooldown = _profile.signature_cooldown_sec
-		_signature_timer = 1.25
-		apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
-		signature_burst_triggered.emit(_profile.mount_id)
+	var is_race_sprinting: bool = false
+	if race_stamina != null:
+		var wants_sprint: bool = sig_held and throttle_in > 0.05 and not brake_held
+		is_race_sprinting = race_stamina.step(delta, wants_sprint)
+		if is_race_sprinting:
+			var sprint_bonus: float = _profile.signature_burst_bonus_mps * _profile.tune_accel_surge * race_stamina.speed_bonus_mult
+			_boost_bonus_mps = maxf(_boost_bonus_mps, sprint_bonus)
+			_boost_timer = maxf(_boost_timer, 0.04)
+			if not _was_race_sprinting:
+				signature_burst_triggered.emit(_profile.mount_id)
+		_was_race_sprinting = is_race_sprinting
+	else:
+		_was_race_sprinting = false
+		if sig_just_pressed and _signature_cooldown <= 0.0:
+			_signature_cooldown = _profile.signature_cooldown_sec
+			_signature_timer = 1.25
+			apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
+			signature_burst_triggered.emit(_profile.mount_id)
 
 	var grounded: bool = _racer.is_on_floor()
 	if grounded and not _was_on_floor:
@@ -167,7 +185,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	if _is_shallow_water and _boost_timer <= 0.05:
 		surf_mult = minf(surf_mult, 0.91)
 	var eff_top_speed: float = _profile.top_speed_mps * surf_mult + _boost_bonus_mps
-	var eff_accel: float = _profile.accel_mps2 * _profile.tune_accel_surge
+	var eff_accel: float = _profile.accel_mps2 * _profile.tune_accel_surge * (1.55 if is_race_sprinting else 1.0)
 
 	# Throttle & braking
 	if brake_held:
@@ -313,8 +331,9 @@ func _sample_ground_slope_pitch(fwd_dir: Vector3) -> float:
 
 func get_telemetry() -> Dictionary:
 	var spd: float = absf(_forward_speed)
+	var sig_active: bool = _signature_timer > 0.05 or _was_race_sprinting
 	var gait_lbl: String = "IDLE"
-	if _signature_timer > 0.05:
+	if sig_active:
 		gait_lbl = "SIGNATURE SURGE"
 	elif not (_racer != null and _racer.is_on_floor()):
 		gait_lbl = "VAULT"
@@ -334,7 +353,7 @@ func get_telemetry() -> Dictionary:
 		"is_airborne": _racer != null and not _racer.is_on_floor(),
 		"is_flying": false,
 		"is_skim_rush": false,
-		"is_signature_active": _signature_timer > 0.05,
+		"is_signature_active": sig_active,
 		"gait_label": gait_lbl,
 		"visual_bank_rad": _visual_bank,
 		"visual_pitch_rad": _visual_pitch,

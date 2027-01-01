@@ -37,6 +37,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_proving_grounds_verify",
         "headless_solo_race_verify",
         "headless_tailor_race_verify",
+        "headless_race_stamina_verify",
         "headless_road_and_path_audit",
     ),
     "shaders": (
