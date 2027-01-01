@@ -609,7 +609,7 @@ class MountJumpBasculeModifier3D:
 	var _r_shin_r: int = -1
 
 	## Jump of the mounts whose leg bones bend at the drawn knee, hock and fetlock, in degrees from the standing pose.
-	## The lion and the older winged rigs keep the values further down.
+	## The lion and the winged mounts keep the values further down.
 	## u, forearm, knee, fore fetlock, hip, stifle, hock, hind fetlock, neck, head
 	const HOOFED_JUMP: Array[Array] = [
 		[0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -1496,6 +1496,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	for om: ShaderMaterial in _accent_outline_mats:
 		om.set_shader_parameter("outline_color", accent_outline_col)
 
+	if _mount_data != null and String(_mount_data.id) == "mount_griffin": # an eagle's eye glows brighter than a saved colour can be
+		eye_bottom = Color(eye_bottom.r * 1.25, eye_bottom.g * 1.25, eye_bottom.b * 1.25)
 	for im: ShaderMaterial in _iris_mats:
 		im.set_shader_parameter("iris_top_color", eye_top)
 		im.set_shader_parameter("iris_bottom_color", eye_bottom)
