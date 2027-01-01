@@ -800,6 +800,8 @@ func _eval_garment_mesh_bundle(nodes: Array, skel: Skeleton3D) -> Dictionary:
 					all_tris.append(local_off + vi)
 			local_off += vcnt
 		v_off += verts.size()
+		if mi.mesh != fitted:
+			_unfit(mi, fitted)
 
 	var aabb: AABB = AABB()
 	if not all_verts.is_empty():

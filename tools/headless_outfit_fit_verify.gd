@@ -59,7 +59,7 @@ func _run() -> void:
 		outfits = maxi(outfits, (items[slot] as Array).size())
 	var failures: int = 0
 	var checked: int = 0
-	var worst: Dictionary = {} # garment -> [places, shape, depth]
+	var worst: Dictionary = {} # garment -> [places, shape, depth, places over the limit of that shape]
 	var fit_ms: float = 0.0
 	for round_i: int in range(outfits):
 		var profile: PrincessProfile = PrincessProfile.new()
@@ -90,13 +90,14 @@ func _run() -> void:
 			for garment: String in shown:
 				checked += 1
 				var places: int = shown[garment][0]
-				if not worst.has(garment) or places > worst[garment][0]:
-					worst[garment] = [places, shape_name, shown[garment][1]]
+				var limit: int = maxi(KNOWN_PLACES.get(garment, 0), MAX_PLACES_EXTREME if shape_name == "everything" else MAX_PLACES)
+				if not worst.has(garment) or places - limit > worst[garment][3]:
+					worst[garment] = [places, shape_name, shown[garment][1], places - limit]
 
 	var names: Array = worst.keys()
 	names.sort()
 	for garment: String in names:
-		var bad: bool = worst[garment][0] > maxi(KNOWN_PLACES.get(garment, 0), MAX_PLACES_EXTREME if worst[garment][1] == "everything" else MAX_PLACES)
+		var bad: bool = worst[garment][3] > 0
 		failures += 1 if bad else 0
 		if bad or args.has("--report"):
 			print("%s %s: %d places show on '%s', up to %.0f mm" % ["FAIL" if bad else "  ok", garment, worst[garment][0], worst[garment][1], worst[garment][2] * 1000.0])

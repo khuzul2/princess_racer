@@ -43,6 +43,12 @@ class Welded:
 	var keys: Dictionary = {} # name -> PackedVector3Array
 	var ids: Array[PackedInt32Array] = [] # per surface: vertex -> welded vertex
 	var dense: Welded = null # as a layer under another: its vertices and places between them
+	var rest_n: PackedVector3Array = PackedVector3Array() # normals on the neutral shape
+
+	func rest_normals() -> PackedVector3Array:
+		if rest_n.is_empty():
+			rest_n = normals(pos)
+		return rest_n
 
 	## `at` of the vertices, and of the middle of every edge and triangle behind them
 	func between(at: PackedVector3Array) -> PackedVector3Array:
@@ -64,6 +70,7 @@ class Welded:
 		if dense == null:
 			dense = Welded.new()
 			dense.pos = between(pos)
+			dense.rest_n = between(rest_normals())
 			var as_points: PackedVector3Array = PackedVector3Array()
 			for share: float in arm:
 				as_points.append(Vector3(share, 0.0, 0.0))
@@ -128,7 +135,6 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 		var at: PackedVector3Array = skin_mesh.shaped(weights)
 		_body_shapes[shape_id] = [at, skin_mesh.normals(at)]
 	var body_now: Array = _body_shapes[shape_id]
-	var body_rest_normals: PackedVector3Array = PackedVector3Array()
 
 	var below: Array[Dictionary] = [] # fitted lower layers: {mesh: Welded, name, at, normals}
 	var below_id: String = ""
@@ -144,22 +150,20 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 			var tucked: float = mi.get_blend_shape_value(key_at) if key_at >= 0 else 0.0
 			if tucked > 0.0005:
 				own[TUCKED_KEY] = tucked
-			var now: PackedVector3Array = garment.shaped(own)
-			var normals: PackedVector3Array = garment.normals(now)
 			var over_legs: MeshInstance3D = null
 			if slot == "LEGWEAR" and snug_bottom and not weights.is_empty() and not (worn.get("BOTTOM", []) as Array).is_empty():
 				over_legs = worn["BOTTOM"][0] as MeshInstance3D
 			var state: String = "%s|%s|%s|%.2f|%s" % [_name_of(source), shape_id, below_id, tucked, _name_of(_source_of(over_legs)) if over_legs != null else ""]
 			if String(mi.get_meta(STATE_META, "")) != state:
+				var now: PackedVector3Array = garment.shaped(own)
+				var normals: PackedVector3Array = garment.normals(now)
 				var fitted: PackedVector3Array = now.duplicate()
 				if not weights.is_empty():
-					if body_rest_normals.is_empty():
-						body_rest_normals = skin_mesh.normals(skin_mesh.pos)
-					var skin_cover: Cover = _cover_of(garment, _name_of(source), skin_mesh, body_rest_normals, "skin", CLEARANCE)
+					var skin_cover: Cover = _cover_of(garment, _name_of(source), skin_mesh, "skin", CLEARANCE)
 					for lower: Dictionary in below:
 						var under: Welded = (lower.mesh as Welded).filled()
-						var under_normals: PackedVector3Array = (lower.mesh as Welded).between((lower.mesh as Welded).normals((lower.mesh as Welded).pos))
-						var over: Cover = _cover_of(garment, _name_of(source), under, under_normals, lower.name, LAYER_CLEARANCE)
+						var over: Cover = _cover_of(garment, _name_of(source), under, lower.name, LAYER_CLEARANCE)
+						_place(lower)
 						_push_out(fitted, garment.tris, over, under.pos, lower.at, lower.normals, INF)
 					_push_out(fitted, garment.tris, skin_cover, skin_mesh.pos, body_now[0], body_now[1], TUCKED_CLEARANCE if tucked > 0.0005 else INF)
 				if over_legs != null:
@@ -167,14 +171,24 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 				_stay_on_own_side(fitted, now)
 				_apply(mi, source, garment, now, fitted)
 				mi.set_meta(STATE_META, state)
-			var placed: PackedVector3Array = now
-			if mi.has_meta(&"body_fit_offsets"):
-				var offsets: PackedVector3Array = mi.get_meta(&"body_fit_offsets")
-				placed = now.duplicate()
-				for i: int in range(placed.size()):
-					placed[i] += offsets[i]
-			below.append({"mesh": garment, "name": _name_of(source), "at": garment.between(placed), "normals": garment.between(normals)})
+			below.append({"mesh": garment, "name": _name_of(source), "node": mi, "own": own})
 			below_id += _name_of(source) + ";"
+
+
+## Where a fitted lower layer is now, worked out only when a garment over it has to be fitted
+static func _place(lower: Dictionary) -> void:
+	if lower.has("at"):
+		return
+	var garment: Welded = lower.mesh
+	var now: PackedVector3Array = garment.shaped(lower.own)
+	var normals: PackedVector3Array = garment.normals(now)
+	var mi: MeshInstance3D = lower.node
+	if mi.has_meta(&"body_fit_offsets"):
+		var offsets: PackedVector3Array = mi.get_meta(&"body_fit_offsets")
+		for i: int in range(now.size()):
+			now[i] += offsets[i]
+	lower["at"] = garment.between(now)
+	lower["normals"] = garment.between(normals)
 
 
 ## Where her thighs press together, a stocking under shorts or trousers goes under her skin: it came through them
@@ -276,11 +290,12 @@ static func _weld(mesh: ArrayMesh, skin: Skin) -> Welded:
 	return out
 
 
-static func _cover_of(garment: Welded, garment_name: String, under: Welded, under_normals: PackedVector3Array, under_name: String, clearance: float) -> Cover:
+static func _cover_of(garment: Welded, garment_name: String, under: Welded, under_name: String, clearance: float) -> Cover:
 	var id: String = "%s|%s" % [garment_name, under_name]
 	if _covers.has(id):
 		return _covers[id]
 	var cover: Cover = Cover.new()
+	var under_normals: PackedVector3Array = under.rest_normals()
 	var faces: PackedVector3Array = PackedVector3Array()
 	faces.resize(garment.tris.size())
 	var bounds: AABB = AABB(garment.pos[0], Vector3.ZERO)

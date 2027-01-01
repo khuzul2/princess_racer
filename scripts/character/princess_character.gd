@@ -88,6 +88,7 @@ var _active_guard_sets: Array[Dictionary] = []
 
 var _cloth_cage_sim: SpringBoneSimulator3D = null
 var _layered_cloth_mod: LayeredClothPhysicsModifier3D = null
+var _sculpt_dragging: bool = false
 var _anim_controller: PrincessAnimationController = null
 var _hair_physics_modifiers: Array[AnimeHairPhysicsModifier3D] = []
 var _wardrobe_skinned_nodes: Dictionary = {} # slot_key -> Array[MeshInstance3D]
@@ -775,8 +776,13 @@ func update_hair_colors(root_color: Color, tip_color: Color, trim_color: Color, 
 
 
 func set_live_sculpt_drag_active(dragging: bool) -> void:
+	var ended: bool = _sculpt_dragging and not dragging
+	_sculpt_dragging = dragging
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.set_live_sculpt_drag_active(dragging)
+	# the clothes are fitted to the new shape once she is let go: fitting every step of a drag stutters
+	if ended and current_profile != null:
+		_apply_wardrobe_tucks_and_zones(current_profile)
 
 
 func set_hidden_body_zones(bitmask: int) -> void:
@@ -2868,8 +2874,11 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	# The fit follows the tucked sleeves
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	# Before the cloth bind, which takes its rest shape from the meshes
-	GarmentBodyFit.fit(_skeleton.get_node_or_null("Princess_Body") as MeshInstance3D, _wardrobe_skinned_nodes, not bot_has_skirt_chains)
+	# (a drag whose release never arrived must not leave the fit off)
+	if not (_sculpt_dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		GarmentBodyFit.fit(_skeleton.get_node_or_null("Princess_Body") as MeshInstance3D, _wardrobe_skinned_nodes, not bot_has_skirt_chains)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
@@ -2918,7 +2927,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
 	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if has_mid_top else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)

@@ -171,13 +171,18 @@ func set_hat_collider_state(hat_compress: float, hat_brim_y_local: float) -> voi
 func set_back_cover(cover: TriangleMesh, bone: int = -1, bind: Transform3D = Transform3D.IDENTITY) -> void:
 	if cover == null and _cover == null:
 		return
+	# another cape, or none: her hair forgets how it lay and hangs as modelled until it has settled anew
+	var hs: Skeleton3D = get_skeleton()
+	for ch: Dictionary in _chains:
+		if ch.has("drape_q"):
+			ch.erase("drape_q")
+			if hs != null:
+				for b: int in ch["bones"] as PackedInt32Array:
+					hs.reset_bone_pose(b)
 	_cover = cover
 	_cover_bone = bone
 	_cover_bind = bind
 	_was_calm_locked = false # her hair has to settle anew
-	if cover == null:
-		for ch: Dictionary in _chains:
-			ch.erase("drape_q")
 
 
 func _update_cover_space() -> void:
@@ -433,6 +438,7 @@ func rebuild_rest_chains() -> void:
 			"cur_q_locals": q_rest_locals.duplicate(),
 		})
 	_activity_blend = 0.0
+	_was_calm_locked = false # the new chains have to settle over the cape again
 	_has_prev_head = false
 	_prev_head_omega_ws = Vector3.ZERO
 
