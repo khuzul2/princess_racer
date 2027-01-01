@@ -141,6 +141,111 @@ func _run_all() -> void:
 		_assert(int(fm_node.call("get_gait_mode")) == int(MountCharacter.GaitMode.IDLE), "Flying mount is in IDLE gait")
 		_assert(fm_node.scale.x > 0.3 and fm_node.scale.x < 1.5, "Flying mount scale is sane (%.2f)" % fm_node.scale.x)
 
+	# 4b. Verify Farm Animals (5 hens inside, 3 goats & 5 sheep inside/outside, <12k tris, anims, variants, zero click-blocking, roaming, ground lock, obstacle & peer safety)
+	var animals: Array[FarmAnimal] = castle.get_farm_animals()
+	_assert(animals.size() == 13, "Expected 13 farm animals in CastleScreen (got %d)" % animals.size())
+	var sp_counts: Dictionary = {"hen": 0, "goat": 0, "sheep": 0}
+	var goats_inside: int = 0
+	var goats_outside: int = 0
+	var sheep_inside: int = 0
+	var sheep_outside: int = 0
+	var hens_outside: int = 0
+	var required_anims_by_sp: Dictionary = {
+		"goat": ["idle", "walk", "graze", "head_shake"],
+		"sheep": ["idle", "walk", "graze", "look_up"],
+		"hen": ["idle", "walk", "peck", "flap"],
+	}
+	var landscape: CastlePaintedLandscape = castle.get("_painted_landscape") as CastlePaintedLandscape
+	var mount_pts: Array[Vector3] = []
+	if gm_node != null:
+		mount_pts.append(gm_node.global_position)
+	if fm_node != null:
+		mount_pts.append(fm_node.global_position)
+
+	for fa: FarmAnimal in animals:
+		_assert(fa != null and is_instance_valid(fa), "FarmAnimal instance is valid")
+		var sp: String = fa.get_species()
+		sp_counts[sp] = int(sp_counts.get(sp, 0)) + 1
+		var tris: int = fa.get_triangle_count()
+		_assert(tris > 500 and tris < 12000, "FarmAnimal '%s' (%s) triangle count %d within (500..12000)" % [fa.name, sp, tris])
+		_assert(FarmAnimal.get_variant_count(sp) >= 3, "Species '%s' supports >= 3 colour variants" % sp)
+
+		var anames: PackedStringArray = fa.get_animation_names()
+		for req_a: String in (required_anims_by_sp[sp] as Array):
+			_assert(anames.has(req_a), "FarmAnimal '%s' (%s) has animation '%s' (got %s)" % [fa.name, sp, req_a, str(anames)])
+
+		# Verify zero CollisionObject3D inside animal subtree so it never blocks clicking on places
+		_assert(fa.find_children("*", "CollisionObject3D", true, false).is_empty(), "FarmAnimal '%s' has 0 CollisionObject3D nodes (never blocks clicking)" % fa.name)
+
+		# Verify zone belongs to CastlePaintedLandscape.ANIMAL_ZONES and wander_rect fits inside zone
+		var zdef: Dictionary = CastlePaintedLandscape.get_animal_zone_by_id(fa.get_zone_id())
+		_assert(not zdef.is_empty(), "FarmAnimal '%s' references valid ANIMAL_ZONES id '%s'" % [fa.name, fa.get_zone_id()])
+		if not zdef.is_empty():
+			var zrect: Rect2 = zdef["rect"] as Rect2
+			_assert(zrect.grow(0.02).encloses(fa.wander_rect), "FarmAnimal '%s' wander_rect stays inside zone '%s'" % [fa.name, fa.get_zone_id()])
+			var is_inside: bool = String(zdef.get("side", "")) == "inside"
+			if sp == "hen" and not is_inside:
+				hens_outside += 1
+			elif sp == "goat":
+				if is_inside:
+					goats_inside += 1
+				else:
+					goats_outside += 1
+			elif sp == "sheep":
+				if is_inside:
+					sheep_inside += 1
+				else:
+					sheep_outside += 1
+
+		# Verify code-driven colour variant switching round-trip
+		var orig_v: int = fa.get_color_variant()
+		fa.set_color_variant((orig_v + 1) % 3)
+		_assert(fa.get_color_variant() == (orig_v + 1) % 3, "FarmAnimal '%s' colour variant switched from code" % fa.name)
+		fa.set_color_variant(orig_v)
+
+	_assert(int(sp_counts["hen"]) == 5, "Expected 5 hens (got %d)" % int(sp_counts["hen"]))
+	_assert(int(sp_counts["goat"]) == 3, "Expected 3 goats (got %d)" % int(sp_counts["goat"]))
+	_assert(int(sp_counts["sheep"]) == 5, "Expected 5 sheep (got %d)" % int(sp_counts["sheep"]))
+	_assert(hens_outside == 0, "All hens stay inside walls (outside=%d)" % hens_outside)
+	_assert(goats_inside >= 1 and goats_outside >= 1, "Goats present inside (%d) and outside (%d)" % [goats_inside, goats_outside])
+	_assert(sheep_inside >= 1 and sheep_outside >= 1, "Sheep present inside (%d) and outside (%d)" % [sheep_inside, sheep_outside])
+
+	# Simulate 4.5s of roaming & verify ground-lock, zone bounds, obstacle safety & peer spacing
+	var start_positions: Array[Vector3] = []
+	for fa: FarmAnimal in animals:
+		start_positions.append(fa.global_position)
+	var sim_out_of_zone: int = 0
+	var sim_obstacle_hits: int = 0
+	var sim_ground_err: float = 0.0
+	var sim_peer_overlaps: int = 0
+	for _step: int in range(90):
+		for fa: FarmAnimal in animals:
+			fa._process(0.05)
+		for i: int in range(animals.size()):
+			var fa: FarmAnimal = animals[i]
+			var p: Vector3 = fa.global_position
+			if not fa.wander_rect.grow(0.05).has_point(Vector2(p.x, p.z)):
+				sim_out_of_zone += 1
+			var gy: float = CastlePaintedLandscape.terrain_height_at(p.x, p.z)
+			sim_ground_err = maxf(sim_ground_err, absf(p.y - gy))
+			if landscape != null and landscape.is_animal_blocked(p.x, p.z, fa.get_body_radius() * 0.7, mount_pts):
+				sim_obstacle_hits += 1
+			for j: int in range(i + 1, animals.size()):
+				var fb: FarmAnimal = animals[j]
+				var d2: float = Vector2(p.x - fb.global_position.x, p.z - fb.global_position.z).length()
+				if d2 < (fa.get_body_radius() + fb.get_body_radius()) - 0.05:
+					sim_peer_overlaps += 1
+
+	var sim_moved: int = 0
+	for i: int in range(animals.size()):
+		if Vector2(animals[i].global_position.x - start_positions[i].x, animals[i].global_position.z - start_positions[i].z).length() > 0.15:
+			sim_moved += 1
+	_assert(sim_moved >= 5, "Farm animals actively roam during simulation (moved=%d/%d)" % [sim_moved, animals.size()])
+	_assert(sim_out_of_zone == 0, "Farm animals never leave their wander_rect (violations=%d)" % sim_out_of_zone)
+	_assert(sim_ground_err < 0.02, "Farm animals stay flush on ground (max_err=%.4fm)" % sim_ground_err)
+	_assert(sim_obstacle_hits == 0, "Farm animals never walk through walls/buildings/fences/plots/mounts (hits=%d)" % sim_obstacle_hits)
+	_assert(sim_peer_overlaps == 0, "Farm animals avoid each other cleanly (overlaps=%d)" % sim_peer_overlaps)
+
 	# 5. Verify stepping through ALL 10 places forward & backward
 	var visited_fwd: Array[String] = []
 	for _i: int in range(REQUIRED_PLACES.size()):
@@ -237,6 +342,17 @@ func _run_all() -> void:
 	_assert(sunset_win_glow >= 1.0, "Sunset windows glow warmly (got %.2f)" % sunset_win_glow)
 	_assert(night_win_glow >= 2.0 and night_lan_glow >= 2.5, "Night windows (%.2f) & lanterns (%.2f) glow brightly" % [night_win_glow, night_lan_glow])
 	_assert(lc.get_active_glow_light_count() > 0, "Night preset activates warm lantern/window OmniLight3Ds")
+
+	# Verify farm animals receive night readability lift & moonlight rim under moonlit_pond
+	castle.apply_lighting_preset("moonlit_pond", false)
+	await process_frame
+	for fa: FarmAnimal in animals:
+		var fa_mats: Array = fa.get("_toon_mats") as Array
+		_assert(not fa_mats.is_empty(), "FarmAnimal '%s' has anime_toon_uber materials" % fa.name)
+		if not fa_mats.is_empty():
+			var sm0: ShaderMaterial = fa_mats[0] as ShaderMaterial
+			_assert(float(sm0.get_shader_parameter("self_emission_energy")) >= 0.05, "FarmAnimal '%s' has night readability lift" % fa.name)
+			_assert(float(sm0.get_shader_parameter("backlight_rim_intensity")) >= 0.20, "FarmAnimal '%s' has moonlit rim light at night" % fa.name)
 
 	# Settings persistence round-trip via SaveManager (isolated temp path)
 	var sm: Node = get_root().get_node_or_null("SaveManager")
@@ -447,7 +563,7 @@ func _finish(logger: CaptureLogger) -> void:
 		printerr("[headless_castle_screen_verify] RUNTIME ERROR: %s" % e)
 
 	if _failures.is_empty():
-		print("[headless_castle_screen_verify] PASS: scene, 10 places, 11 cameras, mounts, stepping, activations, 9 lighting presets, glow, persistence, and Main Menu button verified with 0 errors.")
+		print("[headless_castle_screen_verify] PASS: scene, 10 places, 11 cameras, mounts, 13 farm animals (5 hens, 3 goats, 5 sheep), stepping, activations, 9 lighting presets, glow, persistence, and Main Menu button verified with 0 errors.")
 		quit(0)
 	else:
 		printerr("[headless_castle_screen_verify] FAILED %d check(s)." % _failures.size())

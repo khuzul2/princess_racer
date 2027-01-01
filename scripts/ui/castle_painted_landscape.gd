@@ -186,6 +186,69 @@ static func is_in_animal_zone(x: float, z: float, margin: float = 0.0) -> bool:
 	return false
 
 
+static func get_animal_zone_by_id(zone_id: String) -> Dictionary:
+	for zdef: Dictionary in ANIMAL_ZONES:
+		if String(zdef.get("id", "")) == zone_id:
+			return zdef
+	return {}
+
+
+func is_animal_blocked(x: float, z: float, radius: float, mount_positions: Array[Vector3] = []) -> bool:
+	var p: Vector2 = Vector2(x, z)
+	# 1. Dry-stone perimeter wall ring (walls have ~0.45 m half-thickness)
+	var r_w: float = wall_ellipse_r(x, z)
+	if absf(r_w - 1.0) < (0.55 + radius) / 13.0:
+		return true
+
+	# 2. Wooden post-and-rail fences (1:1 synced with build_castle_cottage.py, Godot z = -bl_y)
+	var fence_chains: Array[Array] = [
+		[Vector2(-44.0, 2.5), Vector2(-30.0, 0.5), Vector2(-21.8, -1.0), Vector2(-15.8, -3.2)],
+		[Vector2(14.8, -3.6), Vector2(21.5, -4.8), Vector2(30.5, -6.4), Vector2(41.0, -8.2), Vector2(54.0, -10.8)],
+		[Vector2(4.8, -4.8), Vector2(6.4, -4.8)],
+	]
+	var fence_clear: float = 0.35 + radius
+	for chain: Array in fence_chains:
+		for i: int in range(chain.size() - 1):
+			if _seg_dist_2d(p, chain[i] as Vector2, chain[i + 1] as Vector2) < fence_clear:
+				return true
+
+	# 3. Buildings, plots (incl. plank stacks & stone heaps), mirror, notice board & kitchen garden
+	var c_rel: Vector2 = p - Vector2(-0.3, -4.4)
+	if absf(c_rel.x) < 5.6 + radius and absf(c_rel.y) < 4.5 + radius:
+		return true
+	if p.distance_to(Vector2(8.85, -2.55)) < 3.65 + radius:
+		return true
+	if p.distance_to(Vector2(-9.65, -1.35)) < 2.95 + radius:
+		return true
+	if p.distance_to(Vector2(2.95, -0.65)) < 1.15 + radius:
+		return true
+	if p.distance_to(Vector2(1.26, 14.01)) < 1.25 + radius:
+		return true
+	if vegetable_patch_weight(x, z) > 0.12:
+		return true
+
+	for pl: Array in [
+		[Vector2(-5.55, 8.05), 2.15, 1.75],
+		[Vector2(-9.25, 4.15), 2.45, 1.70],
+		[Vector2(4.65, 7.95), 2.45, 1.75],
+		[Vector2(9.05, 4.15), 2.45, 1.70],
+	]:
+		var pc: Vector2 = pl[0] as Vector2
+		if absf(p.x - pc.x) < float(pl[1]) + radius and absf(p.y - pc.y) < float(pl[2]) + radius:
+			return true
+
+	# 4. Placed trees & bushes
+	if _in_bush(x, z, radius + 0.15):
+		return true
+
+	# 5. Live princess mounts
+	for mp: Vector3 in mount_positions:
+		if p.distance_to(Vector2(mp.x, mp.z)) < 1.60 + radius:
+			return true
+
+	return false
+
+
 static func _seg_dist_2d(p: Vector2, a: Vector2, b: Vector2) -> float:
 	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
 
