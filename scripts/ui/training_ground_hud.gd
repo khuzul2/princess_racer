@@ -201,15 +201,22 @@ func populate_whistle_mounts(mounts_list: Array[MountData]) -> void:
 
 	var g_btns: Array[Button] = []
 	var s_btns: Array[Button] = []
+	var sm: Node = get_node_or_null("/root/SaveManager")
 	for md: MountData in mounts_list:
 		if md == null:
 			continue
+		var owned: bool = true
+		if sm != null and sm.has_method("is_mount_owned"):
+			owned = bool(sm.call("is_mount_owned", md.id))
 		var b: Button = Button.new()
-		b.text = md.display_name
+		b.text = md.display_name if owned else "%s  [Locked]" % md.display_name
 		b.custom_minimum_size = Vector2(158, 28)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
+		b.disabled = not owned
 		RoyalAtelierThemeBuilder.apply_glass_pill_button(b, false, _font_sans, 11)
+		if not owned:
+			b.add_theme_color_override("font_disabled_color", RoyalAtelierThemeBuilder.GLASS_TEXT_LOCKED)
 		var mid_cap: StringName = md.id
 		b.pressed.connect(func() -> void:
 			if _whistle_popover == null or not _whistle_popover.visible:

@@ -577,7 +577,11 @@ func _ensure_clothed_riding_profile(in_prof: PrincessProfile) -> PrincessProfile
 			clothed.hair_bangs_id = &"bangs_wavy"
 	if has_any_custom_garment:
 		return clothed
-	# Equip purpose-built astride-certified Royal Equestrian Riding Habit (cropped riding bolero + pleated riding skort + tall boots = 0 saddle-croup tearing!)
+	# Equip purpose-built astride-certified Royal Equestrian Riding Habit (or base pieces in Standard mode!)
+	var sm_std: Node = get_node_or_null("/root/SaveManager") if is_inside_tree() else null
+	if sm_std != null and sm_std.has_method("is_standard_mode") and bool(sm_std.call("is_standard_mode")):
+		CharacterRoster.apply_standard_starter_outfit(clothed)
+		return clothed
 	var riding_habit: Array[Array] = [
 		["INNER_TOP", &"inner_01a_royal_jabot_poet"],
 		["MID_TOP", &"mid_01a_royal_brocade_corset"],

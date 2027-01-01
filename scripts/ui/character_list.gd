@@ -1,6 +1,8 @@
 extends Node3D
 
 const MAIN_MENU_SCENE: String = "res://scenes/ui/main_menu.tscn"
+const CREATION_WIZARD_SCENE: String = "res://scenes/ui/princess_creation_wizard.tscn"
+const CHARACTER_CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
 const FONT_SERIF_PATH: String = "res://scenes/ui/fonts/Cinzel-Bold.ttf"
 const FONT_SANS_PATH: String = "res://scenes/ui/fonts/Nunito-SemiBold.ttf"
 
@@ -467,12 +469,17 @@ func _refresh_roster_cards() -> void:
 		entries = sm.call("list_characters") as Array[Dictionary]
 
 	var total: int = entries.size()
-	var can_delete: bool = total > 1
+	var finished_count: int = 0
+	for e: Dictionary in entries:
+		if bool(e.get("finished", true)):
+			finished_count += 1
 	if _count_label != null:
 		_count_label.text = "%d %s  •  Choose whose turn it is" % [total, "Princess" if total == 1 else "Princesses"]
 
 	var active_play_btn: Button = null
 	for entry: Dictionary in entries:
+		var is_fin: bool = bool(entry.get("finished", true))
+		var can_delete: bool = total > 1 and ((not is_fin) or finished_count > 1)
 		var row: Dictionary = _create_princess_card(entry, can_delete)
 		_card_rows.append(row)
 		if bool(entry.get("is_active", false)):
@@ -492,7 +499,9 @@ func _create_princess_card(entry: Dictionary, can_delete: bool) -> Dictionary:
 	var pname: String = String(entry.get("name", "Princess Aurelia"))
 	var mode_raw: String = String(entry.get("mode", "free"))
 	var mode_label: String = "Free" if mode_raw.to_lower() == "free" else mode_raw.capitalize()
-	var is_active: bool = bool(entry.get("is_active", false))
+	var is_finished: bool = bool(entry.get("finished", true))
+	var creation_step: int = clampi(int(entry.get("creation_step", 1)), 1, 6)
+	var is_active: bool = bool(entry.get("is_active", false)) and is_finished
 	var ground_name: String = _resolve_mount_name(String(entry.get("ground_mount_id", "mount_horse")), "Royal Courser")
 	var sky_name: String = _resolve_mount_name(String(entry.get("flying_mount_id", "mount_pegasus")), "Celestial Pegasus")
 
@@ -528,11 +537,16 @@ func _create_princess_card(entry: Dictionary, can_delete: bool) -> Dictionary:
 
 	if is_active:
 		title_hb.add_child(_make_badge("Active", Color(0.58, 0.16, 0.30, 0.94), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, COL_GOLD_TEXT))
+	elif not is_finished:
+		title_hb.add_child(_make_badge("Unfinished  •  Step %d of 6" % creation_step, Color(0.36, 0.22, 0.12, 0.92), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, COL_GOLD_TEXT))
 
 	title_hb.add_child(_make_badge(mode_label, Color(0.14, 0.10, 0.18, 0.86), RoyalAtelierThemeBuilder.GLASS_DIVIDER, COL_MUTED_TEXT))
 
 	var mounts_lbl: Label = Label.new()
-	mounts_lbl.text = "Ground: %s  •  Sky: %s" % [ground_name, sky_name]
+	if is_finished:
+		mounts_lbl.text = "Ground: %s  •  Sky: %s" % [ground_name, sky_name]
+	else:
+		mounts_lbl.text = "Creation in progress — continue to finish her setup"
 	_apply_sans(mounts_lbl, 12, COL_IVORY_TEXT if is_active else COL_MUTED_TEXT)
 	info_vb.add_child(mounts_lbl)
 
@@ -542,13 +556,16 @@ func _create_princess_card(entry: Dictionary, can_delete: bool) -> Dictionary:
 	hb.add_child(actions_hb)
 
 	var play_btn: Button = Button.new()
-	play_btn.text = "Play"
+	play_btn.text = "Play" if is_finished else "Continue"
 	play_btn.custom_minimum_size = Vector2(104, 38)
-	if is_active:
+	if is_active or not is_finished:
 		RoyalAtelierThemeBuilder.apply_emerald_cta_button(play_btn, _font_sans, 13)
 	else:
 		RoyalAtelierThemeBuilder.apply_glass_pill_button(play_btn, false, _font_sans, 13)
-	play_btn.pressed.connect(func() -> void: _on_play_pressed(char_id))
+	if is_finished:
+		play_btn.pressed.connect(func() -> void: _on_play_pressed(char_id))
+	else:
+		play_btn.pressed.connect(func() -> void: _on_continue_unfinished_pressed(char_id, creation_step))
 	actions_hb.add_child(play_btn)
 
 	var del_btn: Button = Button.new()
@@ -639,13 +656,41 @@ func _resolve_mount_name(mount_id: String, fallback: String) -> String:
 
 
 func _open_new_modal() -> void:
-	if _new_modal == null:
+	var sm: Node = get_node_or_null("/root/SaveManager")
+	var prev_id: String = String(sm.call("get_active_character_id")) if (sm != null and sm.has_method("get_active_character_id")) else ""
+	if sm != null:
+		sm.set("creation_wizard_state", {
+			"active": true,
+			"char_id": "",
+			"step": 1,
+			"previous_active_id": prev_id,
+		})
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), CREATION_WIZARD_SCENE)
+	if err != OK:
+		get_tree().change_scene_to_file(CREATION_WIZARD_SCENE)
+
+
+func _on_continue_unfinished_pressed(char_id: String, saved_step: int) -> void:
+	var sm: Node = get_node_or_null("/root/SaveManager")
+	if sm == null or not sm.has_method("resume_unfinished_character"):
 		return
-	_new_name_edit.text = ""
-	_new_error_label.text = ""
-	_new_error_label.visible = false
-	_new_modal.visible = true
-	_new_name_edit.grab_focus()
+	var prev_id: String = String(sm.call("get_active_character_id")) if sm.has_method("get_active_character_id") else ""
+	var res: Dictionary = sm.call("resume_unfinished_character", char_id) as Dictionary
+	if not bool(res.get("ok", false)):
+		_show_toast(String(res.get("error", "Could not resume princess.")))
+		return
+	var entry: Dictionary = res.get("entry", {}) as Dictionary
+	var step_num: int = clampi(int(entry.get("creation_step", saved_step)), 1, 6)
+	sm.set("creation_wizard_state", {
+		"active": true,
+		"char_id": char_id,
+		"step": step_num,
+		"previous_active_id": prev_id,
+	})
+	var target_scene: String = CHARACTER_CREATOR_SCENE if (step_num == 2 or step_num == 3) else CREATION_WIZARD_SCENE
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), target_scene)
+	if err != OK:
+		get_tree().change_scene_to_file(target_scene)
 
 
 func _close_new_modal() -> void:

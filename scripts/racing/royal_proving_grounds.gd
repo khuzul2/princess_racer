@@ -3654,6 +3654,11 @@ func _on_explorer_mounted_into_racer(target_node: Node3D) -> void:
 	if not (target_node is RacerEntity) or explorer == null:
 		return
 	var racer: RacerEntity = target_node as RacerEntity
+	var sm_chk: Node = get_node_or_null("/root/SaveManager")
+	if sm_chk != null and sm_chk.has_method("is_mount_owned") and not bool(sm_chk.call("is_mount_owned", racer.mount_id)):
+		if hud != null:
+			hud.show_toast("%s is locked in Standard mode." % racer.get_mount_display_name(), 2.2)
+		return
 	var ex_origin: Vector3 = explorer.global_position
 	var live_princess: PrincessCharacter = explorer.handoff_princess_for_mounting()
 	if live_princess == null:
@@ -3714,6 +3719,11 @@ func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity) -> V
 
 
 func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
+	var sm_chk: Node = get_node_or_null("/root/SaveManager")
+	if sm_chk != null and sm_chk.has_method("is_mount_owned") and not bool(sm_chk.call("is_mount_owned", target_mount_id)):
+		if hud != null:
+			hud.show_toast("That mount is locked in Standard mode.", 2.2)
+		return false
 	var target_r: RacerEntity = null
 	for r: RacerEntity in all_racers:
 		if r != null and is_instance_valid(r) and r.mount_id == target_mount_id:

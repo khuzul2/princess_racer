@@ -8,6 +8,16 @@ const CHARACTER_META_FILE_NAME: String = "character.json"
 const PROFILE_FILE_NAME: String = "princess_profile.json"
 const MOUNTS_PROFILE_FILE_NAME: String = "mounts_profile.json"
 const DEFAULT_MODE: String = "free"
+const MODE_FREE: String = "free"
+const MODE_STANDARD: String = "standard"
+const VALID_CASTLES: PackedStringArray = ["palace", "tower", "cottage"]
+const STARTER_GROUND_MOUNTS: PackedStringArray = ["mount_pony", "mount_horse", "mount_unicorn"]
+const STARTER_FLYING_MOUNTS: PackedStringArray = ["mount_pegasus", "mount_griffin", "mount_wyvern"]
+const STANDARD_STARTER_OUTFIT: Dictionary = {
+	"INNER_TOP": &"inner_11a_tiefront_puff_crop",
+	"BOTTOM": &"bottom_12b_sleek_riding_leggings",
+	"SHOES": &"shoe_03b_jewel_maryjane_pumps",
+}
 const MAX_NAME_LENGTH: int = 24
 const ROSTER_VERSION: int = 1
 
@@ -147,6 +157,61 @@ func get_active_character() -> Dictionary:
 	return _build_character_entry(active_id)
 
 
+func get_character_meta(char_id: String) -> Dictionary:
+	ensure_initialized()
+	return _read_json_dict(get_character_meta_path(char_id))
+
+
+func get_mode_for(char_id: String) -> String:
+	var meta: Dictionary = _read_json_dict(get_character_meta_path(char_id))
+	var mode: String = String(meta.get("mode", DEFAULT_MODE)).strip_edges().to_lower()
+	return MODE_STANDARD if mode == MODE_STANDARD else MODE_FREE
+
+
+func get_active_mode() -> String:
+	ensure_initialized()
+	return get_mode_for(active_id)
+
+
+func is_active_standard_mode() -> bool:
+	return get_active_mode() == MODE_STANDARD
+
+
+func get_owned_mounts_for(char_id: String) -> Array[String]:
+	var meta: Dictionary = _read_json_dict(get_character_meta_path(char_id))
+	var out: Array[String] = []
+	var raw: Variant = meta.get("owned_mounts", [])
+	if raw is Array:
+		for item: Variant in (raw as Array):
+			var s: String = String(item).strip_edges()
+			if not s.is_empty() and not out.has(s):
+				out.append(s)
+	return out
+
+
+func is_mount_owned_for(char_id: String, mount_id: StringName) -> bool:
+	if get_mode_for(char_id) != MODE_STANDARD:
+		return true
+	var mid: String = String(mount_id).strip_edges()
+	if mid.is_empty():
+		return false
+	return get_owned_mounts_for(char_id).has(mid)
+
+
+func is_character_finished(char_id: String) -> bool:
+	var meta: Dictionary = _read_json_dict(get_character_meta_path(char_id))
+	return bool(meta.get("finished", true))
+
+
+static func apply_standard_starter_outfit(prof: PrincessProfile) -> void:
+	if prof == null:
+		return
+	for sk: String in GarmentData.SLOT_KEYS:
+		prof.set_equipped_item(sk, &"")
+	for sk: Variant in STANDARD_STARTER_OUTFIT.keys():
+		prof.set_equipped_item(String(sk), STANDARD_STARTER_OUTFIT[sk] as StringName)
+
+
 static func validate_name(raw_name: String) -> Dictionary:
 	var clean: String = raw_name.strip_edges()
 	if clean.is_empty():
@@ -156,15 +221,21 @@ static func validate_name(raw_name: String) -> Dictionary:
 	return {"ok": true, "name": clean, "error": ""}
 
 
-func create_character(raw_name: String, mode: String = DEFAULT_MODE) -> Dictionary:
+func create_character(
+	raw_name: String,
+	mode: String = DEFAULT_MODE,
+	start_unfinished: bool = false,
+	creation_step: int = 1,
+	previous_active_id: String = ""
+) -> Dictionary:
 	ensure_initialized()
 	var check: Dictionary = validate_name(raw_name)
 	if not bool(check["ok"]):
 		return {"ok": false, "error": String(check["error"])}
 	var clean_name: String = String(check["name"])
 	var clean_mode: String = mode.strip_edges().to_lower()
-	if clean_mode.is_empty():
-		clean_mode = DEFAULT_MODE
+	if clean_mode != MODE_STANDARD:
+		clean_mode = MODE_FREE
 
 	var new_id: String = _generate_unique_id()
 	var char_dir: String = get_character_dir(new_id)
@@ -174,29 +245,165 @@ func create_character(raw_name: String, mode: String = DEFAULT_MODE) -> Dictiona
 
 	var prof: PrincessProfile = PrincessProfile.new()
 	prof.princess_name = clean_name
+	if clean_mode == MODE_STANDARD:
+		apply_standard_starter_outfit(prof)
 	var p_err: Error = _write_json_file(get_profile_path_for(new_id), prof.to_dict())
 	if p_err != OK:
 		_remove_created_character_dir(char_dir)
 		return {"ok": false, "error": "Could not write princess profile (error %d)." % p_err}
 
 	var mounts: MountsProfile = MountsProfile.new()
+	if clean_mode == MODE_STANDARD:
+		mounts.unlocked_flying_mount_ids = [&"mount_pegasus"]
 	var m_err: Error = _write_json_file(get_mounts_path_for(new_id), mounts.to_dict())
 	if m_err != OK:
 		_remove_created_character_dir(char_dir)
 		return {"ok": false, "error": "Could not write mounts profile (error %d)." % m_err}
 
-	var meta_err: Error = _write_character_meta(new_id, clean_mode)
+	var extra_meta: Dictionary = {
+		"castle": "",
+		"owned_mounts": [] as Array[String],
+		"finished": not start_unfinished,
+		"creation_step": clampi(creation_step, 1, 6) if start_unfinished else 0,
+	}
+	if start_unfinished and not previous_active_id.is_empty():
+		extra_meta["previous_active_id"] = previous_active_id
+	var meta_err: Error = _write_character_meta(new_id, clean_mode, [], extra_meta)
 	if meta_err != OK:
 		_remove_created_character_dir(char_dir)
 		return {"ok": false, "error": "Could not write character metadata (error %d)." % meta_err}
 
-	var r_err: Error = _write_roster(new_id)
-	if r_err != OK:
-		_remove_created_character_dir(char_dir)
-		return {"ok": false, "error": "Could not update roster (error %d)." % r_err}
+	if not start_unfinished:
+		var r_err: Error = _write_roster(new_id)
+		if r_err != OK:
+			_remove_created_character_dir(char_dir)
+			return {"ok": false, "error": "Could not update roster (error %d)." % r_err}
 
 	active_id = new_id
-	return {"ok": true, "id": new_id, "name": clean_name, "mode": clean_mode}
+	return {"ok": true, "id": new_id, "name": clean_name, "mode": clean_mode, "finished": not start_unfinished}
+
+
+func update_character_meta(char_id: String, updates: Dictionary) -> Error:
+	ensure_initialized()
+	if not _scan_character_folders().has(char_id):
+		return ERR_DOES_NOT_EXIST
+	var meta: Dictionary = _read_json_dict(get_character_meta_path(char_id))
+	if meta.is_empty():
+		meta = {
+			"id": char_id,
+			"mode": DEFAULT_MODE,
+			"created_at": Time.get_datetime_string_from_system(true, true),
+			"pending_import": [],
+		}
+	for k: Variant in updates.keys():
+		var ks: String = String(k)
+		if updates[k] == null:
+			meta.erase(ks)
+		else:
+			meta[ks] = updates[k]
+	return _write_json_file(get_character_meta_path(char_id), meta)
+
+
+func begin_editing_unfinished_character(char_id: String) -> Error:
+	ensure_initialized()
+	if not _scan_character_folders().has(char_id):
+		return ERR_DOES_NOT_EXIST
+	if is_character_finished(char_id):
+		return ERR_INVALID_PARAMETER
+	active_id = char_id
+	return OK
+
+
+func restore_finished_active_character(preferred_id: String = "") -> String:
+	ensure_initialized()
+	var folders: Array[String] = _scan_character_folders()
+	var clean_pref: String = preferred_id.strip_edges()
+	var target: String = ""
+	if not clean_pref.is_empty() and folders.has(clean_pref) and is_character_finished(clean_pref):
+		target = clean_pref
+	elif not active_id.is_empty() and folders.has(active_id) and is_character_finished(active_id):
+		target = active_id
+	else:
+		target = _pick_best_active_id(folders)
+	if not target.is_empty() and is_character_finished(target):
+		active_id = target
+		_write_roster(active_id)
+	return active_id
+
+
+func finish_character_creation(char_id: String, castle_id: String, ground_mount_id: String, flying_mount_id: String) -> Error:
+	ensure_initialized()
+	if not _scan_character_folders().has(char_id):
+		return ERR_DOES_NOT_EXIST
+	var clean_castle: String = castle_id.strip_edges().to_lower()
+	if not VALID_CASTLES.has(clean_castle):
+		clean_castle = "palace"
+	var clean_ground: String = ground_mount_id.strip_edges()
+	if not STARTER_GROUND_MOUNTS.has(clean_ground):
+		clean_ground = "mount_horse"
+	var clean_flying: String = flying_mount_id.strip_edges()
+	if not STARTER_FLYING_MOUNTS.has(clean_flying):
+		clean_flying = "mount_pegasus"
+
+	var mounts_path: String = get_mounts_path_for(char_id)
+	var mounts_dict: Dictionary = _read_json_dict(mounts_path)
+	var mounts: MountsProfile = MountsProfile.from_dict(mounts_dict) if not mounts_dict.is_empty() else MountsProfile.new()
+	mounts.equipped_ground_mount_id = StringName(clean_ground)
+	mounts.equipped_flying_mount_id = StringName(clean_flying)
+	if get_mode_for(char_id) == MODE_STANDARD:
+		mounts.unlocked_flying_mount_ids = [StringName(clean_flying)]
+	var m_err: Error = _write_json_file(mounts_path, mounts.to_dict())
+	if m_err != OK:
+		return m_err
+
+	var r_err: Error = _write_roster(char_id)
+	if r_err != OK:
+		return r_err
+
+	var owned: Array[String] = [clean_ground, clean_flying]
+	var meta_err: Error = update_character_meta(char_id, {
+		"castle": clean_castle,
+		"owned_mounts": owned,
+		"finished": true,
+		"creation_step": 0,
+		"previous_active_id": null,
+	})
+	if meta_err != OK:
+		return meta_err
+
+	active_id = char_id
+	return OK
+
+
+func cancel_unfinished_character(char_id: String, fallback_previous_id: String = "") -> Dictionary:
+	ensure_initialized()
+	var folders: Array[String] = _scan_character_folders()
+	if not folders.has(char_id):
+		if not is_character_finished(active_id):
+			restore_finished_active_character(fallback_previous_id)
+		return {"ok": false, "error": "Princess not found."}
+	if is_character_finished(char_id):
+		return {"ok": false, "error": "Cannot cancel a finished princess."}
+
+	var meta: Dictionary = _read_json_dict(get_character_meta_path(char_id))
+	var prev_id: String = fallback_previous_id.strip_edges()
+	if prev_id.is_empty():
+		prev_id = String(meta.get("previous_active_id", "")).strip_edges()
+
+	var move_res: Dictionary = _move_character_to_deleted(char_id)
+	if not bool(move_res.get("ok", false)):
+		restore_finished_active_character(prev_id)
+		return move_res
+
+	restore_finished_active_character(prev_id)
+
+	return {
+		"ok": true,
+		"deleted_id": char_id,
+		"moved_to": String(move_res.get("moved_to", "")),
+		"active_id": active_id,
+		"switched_active": true,
+	}
 
 
 func set_active_character(char_id: String) -> Error:
@@ -204,6 +411,8 @@ func set_active_character(char_id: String) -> Error:
 	var folders: Array[String] = _scan_character_folders()
 	if not folders.has(char_id):
 		return ERR_DOES_NOT_EXIST
+	if not is_character_finished(char_id):
+		return ERR_INVALID_PARAMETER
 	var err: Error = _write_roster(char_id)
 	if err != OK:
 		return err
@@ -218,7 +427,36 @@ func delete_character(char_id: String) -> Dictionary:
 		return {"ok": false, "error": "Princess not found."}
 	if folders.size() <= 1:
 		return {"ok": false, "error": "The last remaining princess cannot be deleted."}
+	if is_character_finished(char_id):
+		var finished_count: int = 0
+		for fid: String in folders:
+			if is_character_finished(fid):
+				finished_count += 1
+		if finished_count <= 1:
+			return {"ok": false, "error": "The last finished princess cannot be deleted."}
 
+	var move_res: Dictionary = _move_character_to_deleted(char_id)
+	if not bool(move_res.get("ok", false)):
+		return move_res
+
+	var switched_active: bool = false
+	if active_id == char_id:
+		var next_id: String = _pick_best_active_id(_scan_character_folders())
+		if not next_id.is_empty():
+			active_id = next_id
+			_write_roster(active_id)
+			switched_active = true
+
+	return {
+		"ok": true,
+		"deleted_id": char_id,
+		"moved_to": String(move_res.get("moved_to", "")),
+		"active_id": active_id,
+		"switched_active": switched_active,
+	}
+
+
+func _move_character_to_deleted(char_id: String) -> Dictionary:
 	var del_root: String = get_deleted_dir()
 	var mk_err: Error = DirAccess.make_dir_recursive_absolute(del_root)
 	if mk_err != OK:
@@ -241,25 +479,24 @@ func delete_character(char_id: String) -> Dictionary:
 		_legacy_profile_fallback_id = ""
 	if _legacy_mounts_fallback_id == char_id:
 		_legacy_mounts_fallback_id = ""
+	return {"ok": true, "moved_to": dst_dir}
 
-	var switched_active: bool = false
-	if active_id == char_id:
-		var remaining: Array[Dictionary] = []
-		for rem_id: String in _scan_character_folders():
-			remaining.append(_build_character_entry(rem_id))
-		remaining.sort_custom(_sort_entries)
-		if not remaining.is_empty():
-			active_id = String(remaining[0]["id"])
-			_write_roster(active_id)
-			switched_active = true
 
-	return {
-		"ok": true,
-		"deleted_id": char_id,
-		"moved_to": dst_dir,
-		"active_id": active_id,
-		"switched_active": switched_active,
-	}
+func _pick_best_active_id(folders: Array[String]) -> String:
+	var finished_entries: Array[Dictionary] = []
+	var all_entries: Array[Dictionary] = []
+	for rem_id: String in folders:
+		var e: Dictionary = _build_character_entry(rem_id)
+		all_entries.append(e)
+		if bool(e.get("finished", true)):
+			finished_entries.append(e)
+	if not finished_entries.is_empty():
+		finished_entries.sort_custom(_sort_entries)
+		return String(finished_entries[0]["id"])
+	if not all_entries.is_empty():
+		all_entries.sort_custom(_sort_entries)
+		return String(all_entries[0]["id"])
+	return ""
 
 
 func _bootstrap_first_character() -> void:
@@ -325,18 +562,15 @@ func _load_or_recover_roster(folders: Array[String]) -> void:
 
 	var roster_data: Dictionary = _read_json_dict(get_roster_path())
 	var saved_active: String = String(roster_data.get("active_id", "")).strip_edges()
-	if not saved_active.is_empty() and folders.has(saved_active):
+	if not saved_active.is_empty() and folders.has(saved_active) and is_character_finished(saved_active):
 		active_id = saved_active
 		return
 
-	# Roster is missing, broken, or points to a non-existent folder:
-	# recover from existing folders and NEVER import over or overwrite character files.
-	var entries: Array[Dictionary] = []
-	for char_id: String in folders:
-		entries.append(_build_character_entry(char_id))
-	entries.sort_custom(_sort_entries)
-	active_id = String(entries[0]["id"])
-	_write_roster(active_id)
+	# Roster is missing, broken, or points to a non-existent or unfinished folder:
+	# recover from existing folders (preferring finished princesses) and NEVER import over or overwrite character files.
+	active_id = _pick_best_active_id(folders)
+	if not active_id.is_empty():
+		_write_roster(active_id)
 
 
 func _scan_character_folders() -> Array[String]:
@@ -382,11 +616,28 @@ func _build_character_entry(char_id: String) -> Dictionary:
 	if flying_mount_id.is_empty():
 		flying_mount_id = "mount_pegasus"
 
+	var castle: String = String(meta.get("castle", "")).strip_edges().to_lower()
+	var owned_mounts: Array[String] = []
+	var raw_owned: Variant = meta.get("owned_mounts", [])
+	if raw_owned is Array:
+		for om: Variant in (raw_owned as Array):
+			var oms: String = String(om).strip_edges()
+			if not oms.is_empty():
+				owned_mounts.append(oms)
+	var finished: bool = bool(meta.get("finished", true))
+	var creation_step: int = int(meta.get("creation_step", 0)) if not finished else 0
+	var prev_active_id: String = String(meta.get("previous_active_id", "")).strip_edges()
+
 	return {
 		"id": char_id,
 		"name": pname,
 		"mode": mode,
 		"created_at": created_at,
+		"castle": castle,
+		"owned_mounts": owned_mounts,
+		"finished": finished,
+		"creation_step": creation_step,
+		"previous_active_id": prev_active_id,
 		"ground_mount_id": ground_mount_id,
 		"flying_mount_id": flying_mount_id,
 		"is_active": char_id == active_id,
@@ -404,13 +655,19 @@ func _generate_unique_id() -> String:
 	return "princess_1"
 
 
-func _write_character_meta(char_id: String, mode: String, pending_import: Array = []) -> Error:
+func _write_character_meta(char_id: String, mode: String, pending_import: Array = [], extra: Dictionary = {}) -> Error:
 	var data: Dictionary = {
 		"id": char_id,
 		"mode": mode,
 		"created_at": Time.get_datetime_string_from_system(true, true),
 		"pending_import": pending_import,
+		"castle": "",
+		"owned_mounts": [] as Array[String],
+		"finished": true,
+		"creation_step": 0,
 	}
+	for k: Variant in extra.keys():
+		data[String(k)] = extra[k]
 	return _write_json_file(get_character_meta_path(char_id), data)
 
 
