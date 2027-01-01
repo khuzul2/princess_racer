@@ -482,6 +482,7 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 	_audit_mount_called_on_a_ledge(pg)
 	_audit_places_beside_her(pg)
 	_audit_mount_called_from_the_air(pg)
+	_audit_mount_called_over_castles(pg)
 	_audit_splash_only_in_the_brook(pg)
 
 	# 4. Bug 2D Regression: Pressing [E] high in mid-air engages auto-flare landing and NEVER drops player mid-air after 2.4 s!
@@ -607,6 +608,28 @@ func _audit_mount_called_from_the_air(pg: RoyalProvingGrounds) -> void:
 		_assert(absf(now - ground_y) < 0.8, "Gate M1.p A horse called from there stands on the ground, not in the tree (%.2f m over the ground)" % (now - ground_y))
 		return
 	_assert(false, "Gate M1.p There is a tree to fly over")
+
+
+## Below her lies the yard of a castle, or a room in it: a called mount waits outside, where a way leads on. On the edge of the
+## world, farther out than she would be sent for that, it waits where she is.
+func _audit_mount_called_over_castles(pg: RoyalProvingGrounds) -> void:
+	var horse: RacerEntity = _mount_of(pg, &"mount_horse")
+	for castle: String in ["NorthHilltopRoyalCastleCitadel", "HamletVistaRoyalCastleKeep"]:
+		var middle: Vector3 = (pg.find_child(castle, true, false) as Node3D).global_position
+		var walled: int = 0
+		var caught: int = 0
+		for x: int in range(-12, 13, 3):
+			for z: int in range(-12, 13, 3):
+				var below: Vector3 = Vector3(middle.x + x, 0.0, middle.z + z)
+				below.y = RoyalProvingGrounds.sample_terrain_height(below.x, below.z)
+				walled += int(pg._has_room(horse, below) and pg._is_shut_in(below, []))
+				caught += int(pg._is_shut_in(pg._summon_place(below + Vector3.UP * 30.0, horse, true), []))
+		_assert(walled > 5 and caught == 0, "Gate M1.r A horse called over %s waits outside its walls (%d places behind them, %d times caught there)" % [castle, walled, caught])
+	_assert(not pg._is_shut_in(Vector3(4.0, 0.5, 4.0), []), "Gate M1.r A way leads out of the court")
+
+	var edge: Vector3 = Vector3(230.0, RoyalProvingGrounds.sample_terrain_height(230.0, 0.0), 0.0)
+	var off_m: float = pg._summon_place(edge, horse, false).distance_to(edge)
+	_assert(off_m < 0.5, "Gate M1.r At the edge of the world it waits where she is (%.1f m off)" % off_m)
 
 
 ## Long stretches of the road lie lower than the water of the brook, but dry: water splashes only where the brook crosses it.
@@ -987,13 +1010,13 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 			_assert(float(r2["damage"]) > float(r1["damage"]) and float(r1["damage"]) > float(r0["damage"]), "Gate H1.b %s (%s) damage scales monotonically (%.0f < %.0f < %.0f)" % [String(w_id), "RMB" if is_sec else "LMB", float(r0["damage"]), float(r1["damage"]), float(r2["damage"])])
 			_assert(float(r2["reach_m"]) > float(r0["reach_m"]), "Gate H1.c %s (%s) Tier 2 charge expands attack reach (%.2fm > %.2fm)" % [String(w_id), "RMB" if is_sec else "LMB", float(r2["reach_m"]), float(r0["reach_m"])])
 
-	# Verify Alt Dodge-Roll cancels active charge cleanly
+	# Her charge pose gives way to a dodge-roll. The charge itself goes on, see headless_held_charge_verify.gd.
 	var ac_h1: PrincessAnimationController = pg.combat_controller.get_active_anim_controller()
 	if ac_h1 != null:
 		ac_h1.begin_melee_charge(&"wooden_sword", false, true)
 		_assert(ac_h1.is_melee_charging(), "Gate H1.d Coiled charge stance enters cleanly")
 		ac_h1.trigger_dodge_roll()
-		_assert(not ac_h1.is_melee_charging(), "Gate H1.e Dodge-Roll [Alt] cancels active melee charge immediately")
+		_assert(not ac_h1.is_melee_charging(), "Gate H1.e Dodge-Roll [Alt] takes the charge pose down immediately")
 
 	# -------------------------------------------------------------------------
 	# Gate F2: World-Space Flight Bank-Direction Proof (Left Turn => Left Wing Down!)

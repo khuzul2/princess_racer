@@ -453,9 +453,9 @@ func _build_rising_plunge_mist(fwd_dir: Vector3, bottom_width_m: float, drop_h: 
 	mist.preprocess = 3.2
 	mist.transform = Transform3D(Basis(Vector3.UP.cross(fwd_dir), Vector3.UP, fwd_dir), fwd_dir * 0.9 + Vector3.UP * 0.45 * size)
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	mist.emission_box_extents = Vector3(bottom_width_m * 0.46, 0.20 * size, 0.7 * size)
+	mist.emission_box_extents = Vector3(bottom_width_m * 0.34, 0.20 * size, 0.7 * size) # puffs beside the water would hang loose
 	mist.direction = Vector3(0.0, 1.0, 0.8)
-	mist.spread = 32.0
+	mist.spread = 24.0
 	mist.gravity = Vector3(0.0, 0.10, 0.0)
 	mist.initial_velocity_min = 0.35 * size
 	mist.initial_velocity_max = 1.10 * size

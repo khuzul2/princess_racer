@@ -23,14 +23,14 @@ const vec3 SHADE = vec3(0.680, 0.770, 0.900);
 
 varying vec3 pic;
 varying float v_across; // metres across, with a start of its own for every stream
-varying vec2 v_place; // in the world, from above
+varying vec3 v_place; // in the world
 varying vec3 v_front; // the way the stream faces, in view space
 
 void vertex() {
 	v_across = UV.x * wide_m + COLOR.a * 40.0 + fract(NODE_POSITION_WORLD.z * 0.37) * 50.0;
 	float ripple = sin(UV.y * 16.0 - TIME * 6.0 + UV.x * 23.0) * 0.03 * sin(clamp(UV.y, 0.0, 1.0) * PI);
 	VERTEX += NORMAL * ripple * (1.0 - COLOR.g);
-	v_place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	v_place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_front = MODELVIEW_NORMAL_MATRIX * NORMAL;
 }
 
@@ -48,7 +48,7 @@ void fragment() {
 	if (COLOR.g > 0.5) {
 		// Foam in flakes that drift away with the brook. All discs share one pattern, so two that overlap become one patch.
 		float dense = 1.0 - smoothstep(0.05, 1.00, length(UV * 2.0 - 1.0));
-		vec2 p = v_place + vec2(TIME * 0.45, 0.0);
+		vec2 p = v_place.xz + vec2(TIME * 0.45, 0.0);
 		float n = paint_noise(p * 0.85 + vec2(0.0, TIME * 0.06)) * 0.44 + paint_noise(p * 2.3 - vec2(TIME * 0.25, 3.0)) * 0.34;
 		n += paint_noise(p * 6.1 + vec2(5.0, TIME * 0.30)) * 0.22;
 		float flakes = n + dense * 0.72 - 0.74;
@@ -58,7 +58,9 @@ void fragment() {
 		if (raw > 0.00001) {
 			behind.xyz /= behind.w;
 			foam *= smoothstep(0.02, 0.34, VERTEX.z - behind.z);
-			foam *= 1.0 - smoothstep(water_y - 0.10, water_y - 0.04, (INV_VIEW_MATRIX * vec4(behind.xyz, 1.0)).y); // none on the bank
+			if (v_place.y < water_y + 0.5) { // none on the bank of the pool; a disc higher up lies on a step of the rock
+				foam *= 1.0 - smoothstep(water_y - 0.10, water_y - 0.04, (INV_VIEW_MATRIX * vec4(behind.xyz, 1.0)).y);
+			}
 		}
 		ALPHA = foam * 0.92;
 		pic = mix(PALE, FOAM, smoothstep(0.02, 0.15, flakes));

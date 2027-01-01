@@ -17,7 +17,8 @@ uniform float sky_cloud_recede : hint_range(0.0, 1.0, 0.02) = 0.0;
 uniform vec3 sun_direction = vec3(0.45, 0.56, -0.69);
 uniform bool painted_sky = false; // true: by day the painting keeps its own colours
 
-// the sky in the colours of the light mood. blur: the mip level of the painting, or -1 to let the graphics card choose
+// the sky in the colours of the light mood. blur: the mip level of the painting, or -1 for the sky itself, where the graphics
+// card chooses it. Only there the sun is a round disc: water breaks it up into the glitter that it has of its own
 vec3 graded_sky(vec3 dir, float sun_dot, float blur) {
 	float y = clamp(dir.y, 0.0, 1.0);
 
@@ -75,7 +76,7 @@ vec3 graded_sky(vec3 dir, float sun_dot, float blur) {
 	vec3 sun_halo_col = mix(sky_horizon.rgb, vec3(1.0, 0.88, 0.64), 0.55);
 	col += sun_halo_col * pow(sun_dot, 8.0) * mix(0.24, 0.44, mood_grade_strength);
 	col += mix(vec3(1.0, 0.95, 0.82), cloud_lit.rgb, 0.45) * pow(sun_dot, 52.0) * 0.36;
-	col += vec3(1.0, 0.98, 0.90) * smoothstep(0.9980, 0.9995, sun_dot) * 1.25;
+	col += vec3(1.0, 0.98, 0.90) * smoothstep(0.9980, 0.9995, sun_dot) * 1.25 * step(blur, -0.5);
 	return col;
 }
 
@@ -89,7 +90,7 @@ vec3 sky_painting(vec3 dir, float sun_dot, float blur) {
 	paint = clamp(mix(vec3(dot(paint, vec3(0.2126, 0.7152, 0.0722))), paint, 1.16), vec3(0.0), vec3(1.0));
 	vec3 light = light_for_picture(paint);
 	light += vec3(1.0, 0.90, 0.70) * pow(sun_dot, 30.0) * 0.55;
-	light += vec3(1.0, 0.97, 0.88) * smoothstep(0.9975, 0.9993, sun_dot) * 5.0;
+	light += vec3(1.0, 0.97, 0.88) * smoothstep(0.9975, 0.9993, sun_dot) * 5.0 * step(blur, -0.5);
 	return light;
 }
 

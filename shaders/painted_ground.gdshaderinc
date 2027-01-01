@@ -214,7 +214,7 @@ float court_shade(vec3 p, vec2 ray, float close, float above) {
 	}
 	float big = paint_noise(ray * 0.17 + 3.0) * 0.62 + paint_noise(ray * 0.39 + 8.0) * 0.38;
 	float leaf = paint_noise(ray * 1.9) * 0.6 + paint_noise(ray * 4.4) * 0.4;
-	float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0) - 0.9 * smoothstep(24.5, 31.0, r + (big - 0.5) * 7.0 + (leaf - 0.5) * 3.0);
+	float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0) - 1.5 * smoothstep(25.0, 31.5, r + (big - 0.5) * 7.0 + (leaf - 0.5) * 3.0);
 	float shade = smoothstep(0.50, 0.57, big * 0.55 + reach * 0.50 + (leaf - 0.5) * mix(0.05, 0.26, close) - 0.06);
 	return shade * (1.0 - smoothstep(9.0, 22.0, above));
 }
