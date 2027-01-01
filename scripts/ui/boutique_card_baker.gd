@@ -294,7 +294,8 @@ func render_garment_sticker_image(
 						var sm2: ShaderMaterial = m2 as ShaderMaterial
 						sm2.set_shader_parameter("shadow_depth", 0.60)
 						sm2.set_shader_parameter("cel_softness", 0.016)
-						sm2.set_shader_parameter("couture_ink_intensity", 0.85)
+						if gd.slot != GarmentData.GarmentSlot.SHOES: # pleat and seam lines do not belong on a shoe
+							sm2.set_shader_parameter("couture_ink_intensity", 0.85)
 						if sm2.next_pass is ShaderMaterial:
 							var np2: ShaderMaterial = sm2.next_pass as ShaderMaterial
 							np2.set_shader_parameter("outline_width", 0.0038)
