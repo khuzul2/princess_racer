@@ -37,6 +37,7 @@ uniform float hat_crown_radius : hint_range(0.05, 0.16, 0.002) = 0.098;
 group_uniforms CelShading;
 uniform float cel_threshold : hint_range(-0.5, 0.8, 0.01) = 0.06;
 uniform float cel_softness : hint_range(0.001, 0.25, 0.005) = 0.022;
+uniform bool smooth_shade_side = false; // no stair steps from the shadow map in the shade colour and the metal gleam of surfaces that turn away from the light
 uniform vec4 shadow_color : source_color = vec4(0.90, 0.74, 0.70, 1.0);
 uniform vec4 rim_color : source_color = vec4(1.0, 0.96, 0.90, 1.0);
 uniform float rim_power : hint_range(1.0, 12.0, 0.1) = 4.2;
@@ -1918,6 +1919,9 @@ void light() {
 		float half_lam = clamp(ndotl * 0.5 + 0.5, 0.0, 1.0);
 		float up_t = clamp(w_norm.y * 0.5 + 0.5, 0.0, 1.0);
 		lit_factor = cel_step * atten_band;
+		if (smooth_shade_side) {
+			atten_band *= smoothstep(cel_threshold - 0.05, cel_threshold + 0.25, ndotl);
+		}
 
 		// Continuous Disney-Burley / Half-Lambert sculptural volume roll-off + soft highlight shoulder on snow-white coats/feathers & porcelain skin (0% RGB 255 clipping!)
 		float wrap_amt = is_mount_coat ? 0.96 : clamp(max(form_wrap_strength, 0.28) / 0.30, 0.0, 1.0);

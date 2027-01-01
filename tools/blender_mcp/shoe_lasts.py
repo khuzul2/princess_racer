@@ -29,6 +29,7 @@ UV_METERS = 0.06         # size of one UV unit: fine enough that leather shows n
 MIDLINE_GAP = 0.0036     # smallest distance of any shoe vertex to x = 0
 HOLD = "shoe_hold"       # vertex layer: the point of the leg an ornament is fixed to, zero for everything else
 CARRIER = "shoe_carrier" # vertex layer: 1 on the shafts and greaves that straps, laces and ornaments lie on
+QUIET = "shoe_quiet"     # face layer: 1 on the undersides of rims that stand off, they are drawn without outline
 
 PRIMARY = (0.0, 0.0)
 SECONDARY = (1.0, 0.0)
@@ -76,10 +77,10 @@ def _arc(points):
 
 
 def _resample(points, n):
-    """Polyline with n points at equal distances."""
+    """Polyline with n points at equal distances, or with points at the given fractions of its length."""
     p = np.asarray(points, dtype=float)
     a = _arc(p)
-    s = np.linspace(0.0, a[-1], n)
+    s = (np.linspace(0.0, 1.0, n) if np.isscalar(n) else np.asarray(n, dtype=float)) * a[-1]
     return np.stack([np.interp(s, a, p[:, k]) for k in range(p.shape[1])], axis=1)
 
 
@@ -126,6 +127,22 @@ def _pick_rows(rows, n):
     return picked
 
 
+def _three_steps(line):
+    """
+    The two inner points that let three straight steps follow a line of points most closely, and how
+    far the line still stands off from them.
+    """
+    way, last, best = _arc(line), len(line) - 1, (9.0, 0, 0)
+    for i in range(3, last - 5):
+        for j in range(i + 3, last - 2):
+            off = 0.0
+            for a, b in ((0, i), (i, j), (j, last)):
+                k = ((way[a:b + 1] - way[a]) / (way[b] - way[a]))[:, None]
+                off = max(off, np.linalg.norm(line[a:b + 1] - line[a] * (1.0 - k) - line[b] * k, axis=1).max())
+            best = min(best, (off, i, j))
+    return best
+
+
 def _unit(v):
     v = np.asarray(v, dtype=float)
     n = np.linalg.norm(v, axis=-1, keepdims=True)
@@ -135,6 +152,23 @@ def _unit(v):
 # =============================================================================
 # THE BARE LEG
 # =============================================================================
+
+def _flats(v, t):
+    """Normals of triangles and their heights over the longest side."""
+    a, b, c = (v[t[:, k]] for k in range(3))
+    n = np.cross(b - a, c - a)
+    longest = np.max([np.linalg.norm(e, axis=1) for e in (b - a, c - b, a - c)], axis=0)
+    return _unit(n), np.linalg.norm(n, axis=1) / np.maximum(longest, 1e-9)
+
+
+def _slivers(v, t, n):
+    """
+    Triangles less than half a millimetre high that stand across the skin. The body has a few of them;
+    their own normal says nothing about where the outside is.
+    """
+    flat, height = _flats(v, t)
+    return (height < 0.0005) & ((flat * _unit(n[t].sum(1))).sum(1) < 0.5)
+
 
 class Leg:
     """One bare leg of Princess_Body in right-foot space."""
@@ -148,12 +182,23 @@ class Leg:
         used, inv = np.unique(tris[own], return_inverse=True)
         self.ids = used                      # their vertex numbers in Princess_Body
         self.v = verts[used]
-        self.n = _unit(norms[used])
+        # The body mesh is split along its seams, with another normal on each side. One normal per place
+        # keeps the skin closed when it is moved outwards; a gap would leave a last without its width.
+        place = np.unique(np.round(self.v, 5), axis=0, return_inverse=True)[1].ravel()
+        joint = np.zeros((place.max() + 1, 3))
+        np.add.at(joint, place, _unit(norms[used]))
+        self.n = _unit(joint[place])
         self.t = inv.reshape(-1, 3)
         if self.side < 0:
             self.v[:, 0] *= -1.0
             self.n[:, 0] *= -1.0
             self.t = self.t[:, ::-1]
+        # Where the mesh bends, its flat faces stay behind the vertices that are moved outwards. `reach`
+        # is how much further a vertex has to go for the faces around it to keep their distance.
+        t = self.t[~_slivers(self.v, self.t, self.n)]
+        lean = np.ones(len(joint))
+        np.minimum.at(lean, place[t], (self.n[t] * _flats(self.v, t)[0][:, None]).sum(2))
+        self.reach = 1.0 / np.clip(lean, 0.75, 1.0)[place]
         self.bvh = BVHTree.FromPolygons([Vector(p) for p in self.v], self.t.tolist())
 
     def section(self, verts, g):
@@ -206,7 +251,7 @@ TOES = {
         "top": [(0.1470, 0.0136), (0.1405, 0.0172), (0.1295, 0.0213), (0.1160, 0.0254), (0.1010, 0.0296)],
     },
     "bare": {            # no toe box: the skin itself, for straps
-        "tip": (0.0400, 0.1255, 0.0105), "plan": (2.0, 1.9), "wide": 0.80,
+        "tip": (0.0400, 0.1255, 0.0105), "plan": (2.0, 1.9), "wide": 0.80, "heel": False,
         "top": [(0.1250, 0.0150), (0.1215, 0.0192), (0.1130, 0.0205), (0.1000, 0.0245), (0.0900, 0.0262)],
     },
     "open": {            # sole of a sandal, just longer than the toes
@@ -216,6 +261,7 @@ TOES = {
 }
 
 TOE_FROM_Y = 0.078       # the outline of the toe box starts here, over the ball of the foot
+HEEL_LENGTH = 0.030      # length of the round end of the heel, seen from above
 
 
 class Form:
@@ -280,12 +326,13 @@ class Last(Form):
         self.toe_top = [(y, z + toe_z) for y, z in toe_def["top"]]
         self.plan = toe_def["plan"]
         self.wide = toe_def.get("wide", 1.0)
+        self.round_heel = toe_def.get("heel", True)
         self.dome = dome
 
         gap = gap_foot + (gap_shaft - gap_foot) * _smoothstep(0.060, 0.150, leg.v[:, 2])
         if slouch > 0.0:
             gap = gap + slouch * np.exp(-((leg.v[:, 2] - 0.115) / 0.030) ** 2)
-        self.skin = leg.v + leg.n * gap[:, None]
+        self.skin = leg.v + leg.n * (gap * leg.reach)[:, None]
         self._measure_profiles()
         self._loft()
 
@@ -434,7 +481,7 @@ class Last(Form):
             x_need = np.where(sn >= 0.0, hi - c, c - lo)
             ok = np.isfinite(x_need) & (x_need > 0.0) & (np.abs(sn) > 0.11)
             need[r, ok] = x_need[ok] / away[ok]
-            plan[r] = self._toe_width(f, y, z, c, sn) / away
+            plan[r] = np.fmax(self._toe_width(f, y, z, c, sn), self._heel_width(b, y)) / away
 
         base = np.fmax(need, plan)
         idx = np.arange(n)
@@ -477,6 +524,18 @@ class Last(Form):
         w = w * (0.45 + 0.55 * _smoothstep(0.060, 0.082, y))
         out = np.where(sn >= 0.0, c_plan + w - c, c - (c_plan - w))
         return np.where(y > 0.060, np.maximum(out, 0.0), np.nan)
+
+    def _heel_width(self, back, y):
+        """
+        Half width of the round heel at the points of one ring that starts at `back`, NaN in front of it
+        and above the heel cup. The foot curves in under the cup, so near the sole its own section begins
+        further in front, and a last that only followed it would end in a point.
+        """
+        if not self.round_heel or back[1] > 0.060:
+            return np.full(len(y), np.nan)
+        way = (y - back[0]) / HEEL_LENGTH
+        wide = 0.0250 + 0.0020 * float(_smoothstep(0.028, 0.046, back[1]))
+        return np.where(way < 1.0, wide * np.sqrt(np.clip(way * (2.0 - way), 0.0, 1.0)), np.nan)
 
     # -- lookups -------------------------------------------------------------
 
@@ -528,11 +587,6 @@ class Last(Form):
         u = np.linspace(0.0, 0.25, 60)
         return float(np.interp(d, _arc(self.at(u, t)[0]), u))
 
-    def girth(self, t):
-        """Length of the ring at height t."""
-        ring = self.at(_span(96), t)[0]
-        return float(np.linalg.norm(ring - np.roll(ring, 1, 0), axis=1).sum())
-
     def path(self, points, n):
         """Smooth line over the form through (u, t) points."""
         uu = _spline([(u, t, 0.0) for u, t in points], n)
@@ -571,8 +625,8 @@ class Last(Form):
 
     def over(self, y, n, low=-9.0, high=189.0, z=0.010):
         """
-        Path of n points over the foot from the outer to the inner sole edge. y is a number or a
-        function of the fraction along the path.
+        Path of n points over the foot from the outer to the inner sole edge, or with points at the
+        given fractions of it. y is a number or a function of the fraction along the path.
         """
         out = []
         for f in np.linspace(0.0, 1.0, 72):
@@ -632,6 +686,8 @@ class Kit:
         layers = self.bm.verts.layers
         self.hold_layer = layers.float_vector.get(HOLD) or layers.float_vector.new(HOLD)
         self.carrier_layer = layers.int.get(CARRIER) or layers.int.new(CARRIER)
+        sheets = self.bm.faces.layers.int
+        self.quiet_layer = sheets.get(QUIET) or sheets.new(QUIET)
         self._hold = None
 
     def _seat(self, p, n, out):
@@ -656,21 +712,23 @@ class Kit:
         if self.side < 0:
             verts, uvs = verts[::-1], uvs[::-1]
         if len(set(verts)) < 3:
-            return
+            return None
         f = self.bm.faces.new(verts)
         f.material_index = self.gb.mat_idx(mat)
         f.smooth = True
         for loop, uv in zip(f.loops, uvs):
             loop[self.gb.uv0].uv = (float(uv[0]), min(float(uv[1]), 0.0))
             loop[self.gb.uv1].uv = pal
+        return f
 
     def grid(self, p, pal=PRIMARY, mat="mat_cloth", closed=False, uv=None,
-             sharp_rows=(), sharp_cols=(), pole_first=False, pole_last=False, split=None):
+             sharp_rows=(), sharp_cols=(), pole_first=False, pole_last=False, split=None, quiet=False):
         """
         Quads over points p[row][col]; the outside is where row direction x column direction points.
         pal is one palette entry or a function (row, col) -> entry. Sharp rows and columns keep a
         hard edge. A pole collapses the first or last row into one vertex. split(row, col) cuts every
         quad into two triangles: true along the diagonal from its first corner, false along the other.
+        quiet: the quads between the first two rows get no outline.
         """
         p = np.asarray(p, dtype=float)
         rows, cols = p.shape[:2]
@@ -691,13 +749,16 @@ class Kit:
                 keep = [i for i in range(4) if quad[i] is not quad[i - 1]]
                 tone = pal(r, c) if callable(pal) else pal
                 if tone == self.plain:       # the bands lie at v 0.02-0.15 and 0.78-0.97 of every unit
-                    high = max(q[1] for q in quv)
-                    quv = [(q[0], q[1] - high - 0.17) for q in quv]
+                    high, low = max(q[1] for q in quv), min(q[1] for q in quv)
+                    fit = min(1.0, 0.59 / max(high - low, 1e-6))
+                    quv = [(q[0], (q[1] - high) * fit - 0.17) for q in quv]
                 parts = [keep]
                 if split is not None and len(keep) == 4:
                     parts = [(0, 1, 2), (0, 2, 3)] if split(r, c) else [(0, 1, 3), (1, 2, 3)]
                 for part in parts:
-                    self._face([quad[i] for i in part], [quv[i] for i in part], mat, tone)
+                    f = self._face([quad[i] for i in part], [quv[i] for i in part], mat, tone)
+                    if quiet and r == 0 and f is not None:
+                        f[self.quiet_layer] = 1
         for r in sharp_rows:
             for c in range(steps):
                 self._sharp(vs[r][c], vs[r][(c + 1) % cols])
@@ -716,8 +777,10 @@ class Kit:
         n = len(ring)
         half = n // 2
         uv = [(q[0] / self.uv, -0.2 - q[1] / self.uv) for q in points]
-        if pal == self.plain:                # between the gold bands, see grid()
-            uv = [(q[0] / self.uv, -0.47 - 0.3 * (q[1] - 0.037) / self.uv) for q in points]
+        if pal == self.plain:                # between the gold bands, see grid(), with the pattern turned a quarter
+            x0, x1 = min(q[0] for q in points), max(q[0] for q in points)
+            fit = min(1.0 / self.uv, 0.59 / (x1 - x0))
+            uv = [(q[1] * fit, -0.465 + (q[0] - 0.5 * (x0 + x1)) * fit) for q in points]
         for j in range(half):
             ids = [j, j + 1, n - j - 1, (n - j) % n]
             ids = [k for i, k in enumerate(ids) if k not in ids[:i]]
@@ -771,6 +834,10 @@ class Kit:
         self._upper = self.grid(pts, pal=paint, mat=mat, closed=True)
         self._carry(self._upper[1 if tuck else 0:body + 1])
 
+    def form(self, vs):
+        """Form of a closed sheet that was built before, for ornaments that lie on it."""
+        return Form([[(v.co.x * self.side, v.co.y, v.co.z) for v in row] for row in vs])
+
     def _carry(self, rows):
         for row in rows:
             for v in row:
@@ -791,7 +858,7 @@ class Kit:
             if cover.ray_cast(v.co - n * 0.003, n, 0.015)[0] is not None:
                 v.co -= n * depth
 
-    def shell(self, rows, u, pal=PRIMARY, mat="mat_cloth", closed=False, sharp_rows=(), sharp_cols=(), carrier=False):
+    def shell(self, rows, u, pal=PRIMARY, mat="mat_cloth", closed=False, sharp_rows=(), sharp_cols=(), carrier=False, quiet=False):
         """
         Sheet that follows the form at a distance. rows: (t, distance) from bottom to top, each a
         number or a function of u. Used for cuffs, plates, toe caps and counters. carrier: ornaments
@@ -803,7 +870,7 @@ class Kit:
             tt = np.array([t(x) if callable(t) else t for x in u])
             oo = np.array([out(x) if callable(out) else out for x in u])
             pts.append(self._seat(*self.last.at(u, tt), oo))
-        vs = self.grid(pts, pal=pal, mat=mat, closed=closed, sharp_rows=sharp_rows, sharp_cols=sharp_cols)
+        vs = self.grid(pts, pal=pal, mat=mat, closed=closed, sharp_rows=sharp_rows, sharp_cols=sharp_cols, quiet=quiet)
         if carrier:
             self._carry(vs)
         return vs
@@ -821,9 +888,10 @@ class Kit:
         line = 0.006 + t_front * np.sin(0.5 * math.pi * k) ** 0.80 + peak * np.maximum(0.0, k - 0.72) / 0.28
         rise = np.array([out(x) if callable(out) else out for x in u])
         lines = [0.004 + (line - 0.004) * f for f in rows]
-        if edge is not None:
-            lines.insert(-1, np.maximum(line - 0.012, 0.004))
+        if edge is not None:                 # beside the sole, where the rows close up, halfway to the row before
+            lines.insert(-1, np.maximum(line - 0.012, 0.5 * (lines[-2] + line)))
         pts = [self._seat(*last.at(u, t), rise) for t in lines]
+        pts[0][:, 2] -= 0.0012 * _smoothstep(0.03, 0.08, np.abs(u))      # behind the tip it reaches into the rim of the sole
         pts.append(self._seat(*last.at(u, line + 0.003), -0.0016))
         m = len(pts)
         self._cover.append(self.grid(pts, pal=lambda r, c: edge if (edge is not None and r >= m - 3) else pal, mat=mat,
@@ -834,36 +902,65 @@ class Kit:
         Armour plate across the foot from sole edge to sole edge. front and back give the y of its two
         edges along the way across (0 outer, 1 inner side); the front edge stands off and is gilded,
         less so beside the sole. The rear edge lies under the next plate. If none follows, it is closed,
-        and `closed` more rows between both edges let the plate follow the hollow of the instep; back
-        may then also be a line of n points on the form.
+        and `closed` more rows between both edges let the plate follow the hollow of the instep, and two
+        more columns let it follow the foot down to the sole; back may then also be a line on the form.
         """
         way = np.linspace(0.0, 1.0, n)
+        if closed:
+            way = np.insert(way, [1, n - 1], [0.4 / (n - 1), 1.0 - 0.4 / (n - 1)])
         flat = 1.0 - 0.65 * _smoothstep(0.16, 0.0, np.minimum(way, 1.0 - way))
 
         def row(p, d):
             hits = [self.last.project(q) for q in p]
-            return self._seat(np.array([h[0] for h in hits]), np.array([h[1] for h in hits]), d * flat)
-        rim = self.last.over(front, n)
-        rear = self.last.over(back, n) if callable(back) else back
-        rows = [row(rear, 0.0014), row(self.last.over(lambda f: front(f) - band, n), out), row(rim, out), row(rim, 0.0)]
+            line = self._seat(np.array([h[0] for h in hits]), np.array([h[1] for h in hits]), d * flat)
+            line[[0, -1], 2] -= 0.0012       # both ends reach into the rim of the sole
+            return line
+        rim = self.last.over(front, way)
+        rear = self.last.over(back, way) if callable(back) else _resample(back, way)
+        rows = [row(rear, 0.0014), row(self.last.over(lambda f: front(f) - band, way), out), row(rim, out), row(rim, 0.0)]
         if closed:
             between = [k / (closed + 1.0) for k in range(1, closed + 1)]
-            rows[:1] = [row(rear, -0.0016), row(rear, 0.0020)] + [row(rear + (rim - rear) * k, 0.0024 + (out - 0.0024) * k) for k in between]
+            rows[:1] = [row(rear, -0.0016), row(rear, 0.0026)] + [row(rear + (rim - rear) * k, 0.0024 + (out - 0.0024) * k) for k in between]
         m = len(rows)
-        self._cover.append(self.grid(rows, pal=lambda r, c: edge if r >= m - 3 else pal, mat=mat, sharp_rows=(m - 3, m - 2), sharp_cols=(n // 2,)))
+        self._cover.append(self.grid(rows, pal=lambda r, c: edge if r >= m - 3 else pal, mat=mat, sharp_rows=((1,) if closed else ()) + (m - 3, m - 2), sharp_cols=(len(way) // 2,)))
 
     def lacing(self, t_from, t_to, half, crosses, radius=0.0015, pal=TRIM):
-        """Crossed laces up the front between u = -half(t) and +half(t), evenly spaced."""
-        last = self.last
+        """
+        One lace: straight across at the bottom, then up the front in evenly spaced crosses between
+        u = -half(t) and +half(t). The end that sets out from the outer side always lies on top.
+        """
+        last, base = self.last, self.base
         tt = np.linspace(t_from, t_to, 80)
         arc = _arc(last.at(np.zeros(80), tt)[0])
         ts = np.interp(np.linspace(0.0, arc[-1], crosses + 1), arc, tt)
-        for k in range(crosses):
-            for s in (-1.0, 1.0):
-                a, b = last.at(s * half(ts[k]), ts[k])[0], last.at(-s * half(ts[k + 1]), ts[k + 1])[0]
-                self.bead([a + (b - a) * f for f in np.linspace(0.0, 1.0, 4)], radius, pal=pal, sides=3,
-                          lift=0.0002 + (0.0009 if (s > 0) == (k % 2 == 0) else 0.0))
-        return ts
+        ends = {s: [last.at(s * (-1.0) ** k * half(ts[k]), ts[k])[0] for k in range(crosses + 1)] for s in (-1.0, 1.0)}
+        holes = ends[-1.0][::-1] + ends[1.0]
+        path, lift = [], []
+        for k, (a, b) in enumerate(zip(holes, holes[1:])):
+            line = np.array([base.project(a + (b - a) * f)[0] for f in np.linspace(0.0, 1.0, 25)])
+            high = 0.0002 if k <= crosses else 0.0011
+            if k == crosses:                 # the straight piece bends once, over the crest of the foot
+                off, steps = 0.0, [0, _pick_rows(line[:, None], 3)[1]]
+            else:
+                off, i, j = _three_steps(line)
+                steps = [0, i, j]
+            path += [line[i] for i in steps]
+            lift += [high] + [high + 0.5 * off] * (len(steps) - 1)
+        path, lift = np.array(path + [base.project(holes[-1])[0]]), np.array(lift + [0.0011])
+
+        # one cross-section at every point, at the holes halfway between both directions like a mitre
+        step = _unit(np.diff(path, axis=0))
+        away = np.vstack([step, step[-1:]])
+        t = _unit(away + np.vstack([step[:1], step]))
+        n = np.array([base.project(q)[1] for q in path])
+        side = _unit(np.cross(n, t)) / np.maximum((t * away).sum(1), 0.65)[:, None]
+        rows = np.stack([path - side * math.cos(a) * radius + n * (lift + math.sin(a) * radius)[:, None]
+                         for a in np.linspace(-0.12 * math.pi, 1.12 * math.pi, 4)], axis=1)
+        turns = [3 * k for k in range(1, crosses + 1)]
+        turns += [turns[-1] + 2 + 3 * k for k in range(crosses)]
+        vs = self.grid(rows, pal=pal, sharp_rows=[0] + turns + [len(rows) - 1])
+        for ring in (vs[0], vs[-1][::-1]):
+            self._face(ring, [(0.0, 0.0)] * 4, "mat_cloth", pal)
 
     def fur(self, t0, t1, out, tiers=((13, 0.34, 0.40), (9, 0.55, 0.78), (10, 0.76, 0.78), (11, 0.94, 0.78)), pal=SECONDARY):
         """
@@ -993,10 +1090,10 @@ class Kit:
         self.grid(pts[1:], pal=(lambda r, c: paint(r + 1, c)), mat=mat, closed=True, sharp_cols=(0, m - 1), sharp_rows=(0,))
         ring = vs[0]
         uv = [(q[0] / self.uv, -0.2 - q[1] / self.uv) for q in pts[0]]
-        faces = [[j, j + 1, m - 2 - j, m - 1 - j] for j in range((m - 1) // 2)] + [[m - 1, m, m + 1], [m + 1, m + 2, 0], [m + 1, 0, m - 1]]
-        for ids in faces:
-            ids = [k for i, k in enumerate(ids) if k not in ids[:i]]
-            self._face([ring[k] for k in ids], [uv[k] for k in ids], mat, lift_pal)
+        rear, n = (m - 1) // 2, len(ring)    # from here every other point is in sight: the breast is hollow
+        for k in range(1, n - 1):
+            ids = [rear, (rear + k) % n, (rear + k + 1) % n]
+            self._face([ring[i] for i in ids], [uv[i] for i in ids], mat, lift_pal)
 
     # -- straps, cords and seams ----------------------------------------------
 
@@ -1162,25 +1259,29 @@ class Kit:
         self.grid(rows, pal=knot if knot is not None else pal, mat=knot_mat or mat, closed=True,
                   pole_first=True, pole_last=True)
 
-    def star(self, at, normal, up, rx, ry, height, waist=0.30, out=0.0006, pal=TRIM, mat="mat_metal"):
+    def star(self, plate, at, normal, up, rx, ry, height, waist=0.30, pal=TRIM, mat="mat_metal"):
         """
-        Four-pointed star with raised ridges. It lies `out` off the form, a number or a function of the
-        distance to its upright axis, for stars on a keeled plate. It bends with the plate under it.
+        Four-pointed star with raised ridges on a plate. It bends with the plate, and as its edges are
+        straight, it is lifted until they lie clear of it. Returns the middle of the star and its direction.
         """
         n = _unit(normal)
         y = _unit(np.asarray(up, dtype=float) - n * np.dot(up, n))
         x = np.cross(y, n)
-
-        def lay(a, b, lift):
-            q, nq = self.last.project(np.asarray(at) + x * a + y * b)
-            return q + nq * ((out(abs(a)) if callable(out) else out) + lift)
+        at = plate.project(at)[0]
         pts = []
         for k in range(8):
             a = -0.25 * math.pi * k
             r = 1.0 if k % 2 == 0 else waist
-            pts.append((rx * r * math.cos(a), ry * r * math.sin(a)))
-        self.grid([[lay(a, b, -0.0014) for a, b in pts], [lay(a, b, 0.0009) for a, b in pts], [lay(0.0, 0.0, height)] * 8],
-                  pal=pal, mat=mat, closed=True, pole_last=True, sharp_rows=(1,), sharp_cols=range(8))
+            pts.append(plate.project(at + x * (rx * r * math.cos(a)) + y * (ry * r * math.sin(a))))
+        q, nq = (np.array(row) for row in zip(*pts))
+        rise = 0.0
+        for f in np.linspace(0.1, 0.9, 9):
+            for edge in q * (1.0 - f) + np.roll(q, -1, 0) * f:
+                under, out = plate.project(edge)
+                rise = max(rise, float(np.dot(under - edge, out)))
+        top, out = at + n * (height + rise), nq * (rise + 0.0006)
+        self.grid([q - nq * 0.0014, q + out, [top] * 8], pal=pal, mat=mat, closed=True, pole_last=True, sharp_rows=(1,), sharp_cols=range(8))
+        return top, n
 
     @_ornament
     def feather(self, at, along, normal, length, width, bend=0.0, lift=0.0, pal=TRIM, mat="mat_metal", tip=0.34):
@@ -1197,11 +1298,12 @@ class Kit:
         self.grid(np.array(rows), pal=pal, mat=mat, closed=True, sharp_cols=(0, 2))
 
     @_ornament
-    def wing(self, at, normal, size, tiers, out=0.004, base=14.0, sweep=60.0, boss=0.0, flare=0.16):
+    def wing(self, at, normal, size, tiers, boss, out=0.004, base=14.0, sweep=60.0, flare=0.16):
         """
-        Feathered wing that sweeps back and up from its root. It stands off the leg by `flare`, the low
-        feathers more than the high ones. tiers: (feathers, reach, lift, palette), from the long feathers
-        at the back to the short ones in front.
+        Feathered wing that sweeps back and up. The feathers grow out of a round boss of radius `boss`
+        that is set into the shoe and hides their open ends. The wing stands off the leg by `flare`, the
+        low feathers more than the high ones. tiers: (feathers, reach, lift, palette), from the long
+        feathers at the back to the short ones in front.
         """
         n = _unit(normal)
         up, back = np.array([0.0, 0.0, 1.0]), np.array([0.0, -1.0, 0.0])
@@ -1210,12 +1312,11 @@ class Kit:
                 f = k / max(1, m - 1)
                 a = math.radians(base + sweep * f)
                 d = back * math.cos(a) + up * math.sin(a) + n * flare * (1.35 - 0.70 * f)
-                root = at + n * (out + lift + 0.0005 * k) + (up * (f - 0.45) - back * (0.35 * f)) * 0.13 * size
+                root = at + n * (out + lift + 0.0005 * k) + (up * (f - 0.45) - back * (0.35 * f)) * 0.4 * boss
                 length = size * reach * (0.62 + 0.38 * f ** 0.8)
                 self.feather(root, d, n - d * np.dot(n, d) / np.dot(d, d), length, size * 0.205 * (0.70 + 0.30 * reach),
                              bend=-0.13, lift=0.06 * size, pal=pal)
-        if boss > 0.0:
-            self.gem(at + n * (out + tiers[-1][2]), n, up, boss, boss, boss * 0.9, pal=TRIM, bezel=None, segs=8, facet=False)
+        self.gem(at - n * 0.0018, n, up, boss, boss, boss * 1.4, pal=TRIM, bezel=None, segs=8, facet=False)
 
 
 def sheet_uv(p, closed, size):
@@ -1279,11 +1380,11 @@ def _swept(y, back, p=1.6):
     return lambda f: y - back * abs(2.0 * f - 1.0) ** p
 
 
-def _tongue(last, side, z, n, square=2.6):
+def _tongue(last, side, z, square=2.6):
     """Rear edge of the last plate: level at the height z in front, then down to the sole at u = +-side."""
     a = np.linspace(0.0, math.pi, 73)
     u = side * np.sign(np.cos(a)) * np.abs(np.cos(a)) ** (2.0 / square)
-    return _resample(last.at(u, last.t_at_z(0.0, z) * np.sin(a) ** (2.0 / square))[0], n)
+    return last.at(u, last.t_at_z(0.0, z) * np.sin(a) ** (2.0 / square))[0]
 
 
 def _counter(kit, high, half, out, pal, mat="mat_cloth", n=11):
@@ -1328,8 +1429,8 @@ def _courser_boots(gb, leg):
     def ring(z, tilt=0.0):
         return lambda u: last.leg_t(z + tilt * math.cos(2.0 * math.pi * u))
     kit.shell([(ring(0.3925, 0.004), 0.0030), (ring(0.3890, 0.004), 0.0102), (ring(0.3940, 0.004), 0.0106),
-               (ring(0.4540), 0.0060), (ring(0.4590), 0.0020), (ring(0.4480), -0.0020)], last.columns(32, 2.0),
-              pal=lambda r, c: TRIM if r == 1 else SECONDARY, closed=True, sharp_rows=(2,))
+               (ring(0.4540), 0.0060), (ring(0.4590), 0.0020), (ring(0.4480), -0.0020)], last.columns(28, 2.0),
+              pal=lambda r, c: TRIM if r == 1 else SECONDARY, closed=True, sharp_rows=(1, 2, 4), quiet=True)
     _buckled_strap(kit, 0.128, 0.011, 0.185, 0.0135)
     _buckled_strap(kit, 0.350, 0.000, 0.205, 0.0135)
 
@@ -1363,15 +1464,15 @@ def _valkyrie_sabatons(gb, leg):
     last = Last(leg, "pointed", gap_foot=0.0030, gap_shaft=0.0068, z_top=0.590, feather=0.0034, bridge=0.030, toe_z=0.0006)
     kit = Kit(gb, last)
     lt = last.leg_t
-    top = lt(0.150)
-    kit.upper([t / top for t in (0.0, 0.12, 0.30, 0.50, 0.70, 0.87)] + [1.0], lambda u: top, pal=SECONDARY, lip=0.0, cols=24, tuck=False)
+    top, bend = lt(0.150), last.t_at_z(0.0, 0.1035)     # one ring just under the edge of the last plate, where the ankle bends
+    kit.upper([t / top for t in (0.0, 0.16, 0.38, 0.64, bend)] + [1.0], lambda u: top, pal=SECONDARY, lip=0.0, cols=24, tuck=False)
     kit.sole(kit.sole_z, welt=0.0020, pal=TRIM, mat="mat_metal", cols=24)
     kit.heel(-0.038, (0.0085, 0.0145), -0.0725, _stiletto, pal=PRIMARY, mat="mat_metal", rows=(0.0, 0.18, 0.45, 1.0))
     kit.toe_cap(0.086, 0.205, (0.0, 0.12, 0.32, 0.62, 1.0), n=13, pal=PRIMARY, mat="mat_metal", sharp_mid=True,
-                out=lambda x: 0.0016 + 0.0010 * math.exp(-(abs(x) / 0.028) ** 1.3))
+                out=lambda x: 0.0001 + 0.0015 * _smoothstep(0.205, 0.160, abs(x)) + 0.0010 * math.exp(-(abs(x) / 0.028) ** 1.3))
     for k, y in enumerate((0.094, 0.077, 0.060, 0.043)):
-        kit.lame(_swept(y, 0.013), _swept(y - 0.026, 0.012) if k < 3 else _tongue(last, 0.285, 0.107, 11),
-                 out=0.0040 + 0.0005 * k, closed=0 if k < 3 else 3, n=11)
+        kit.lame(_swept(y, 0.013), _swept(y - 0.026, 0.012) if k < 3 else _tongue(last, 0.285, 0.107),
+                 out=0.0040 + 0.0005 * k, closed=0 if k < 3 else 2, n=11)
     _counter(kit, 0.076, 0.170, 0.0022, PRIMARY, mat="mat_metal", n=9)
     kit.settle()
 
@@ -1382,33 +1483,57 @@ def _valkyrie_sabatons(gb, leg):
     def dip(z, h):
         return lambda u: lt(z - h * math.exp(-(_off(u) / 0.12) ** 1.6))
 
+    skin = Last(leg, "bare", gap_foot=0.0010, gap_shaft=0.0008, z_top=0.590)
+
+    def snug(u):
+        """Distance down to the leg: the lining closes the greave above the height (0.512) where the skin is hidden."""
+        p = last.at(u, lt(0.514))[0]
+        return -float(np.linalg.norm(skin.project(p)[0] - p))
+
+    def under(out, low):
+        """Height of a row near the top: low in front, under the knee cop, so that it stays covered when the knee bends."""
+        def height(x):
+            c = _smoothstep(0.215, 0.150, _off(x))
+            return (1.0 - c) * (out + k(x)) + c * (low + 0.4 * k(x))
+        return height
+
     def plate(r, c):
         if r in (0, 1, 7, 8):
             return TRIM
         m = _off(0.5 * (v[c] + (v[c + 1] if c + 1 < len(v) else 1.0)))
         return TRIM if abs(m - seam) < 0.009 else (SECONDARY if m > seam else PRIMARY)
-    kit.shell([(dip(0.121, 0.018), 0.0010), (dip(0.117, 0.021), lambda x: 0.0046 + k(x)),
-               (dip(0.123, 0.020), lambda x: 0.0050 + k(x)), (dip(0.180, 0.004), lambda x: 0.0012 + k(x)),
-               (lt(0.340), lambda x: 0.0006 + k(x)), (lt(0.382), lambda x: 0.0014 + k(x)), (lt(0.430), lambda x: 0.0016 + k(x)),
-               (lt(0.505), lambda x: 0.0026 + k(x)), (lt(0.514), lambda x: 0.0048 + k(x)), (lt(0.517), 0.0016), (lt(0.500), -0.0020)], v,
-              pal=plate, mat="mat_metal", closed=True, sharp_rows=(2, 7), sharp_cols=(0,), carrier=True)
+    greave = kit.shell([(dip(0.121, 0.018), 0.0010), (dip(0.117, 0.021), lambda x: 0.0046 + k(x)),
+                        (dip(0.123, 0.020), lambda x: 0.0050 + k(x)), (dip(0.180, 0.004), lambda x: 0.0012 + k(x)),
+                        (lt(0.340), lambda x: 0.0006 + k(x)), (lt(0.382), lambda x: 0.0014 + k(x)), (lt(0.430), lambda x: 0.0016 + k(x)),
+                        (lt(0.505), under(0.0026, 0.0006)), (lt(0.514), under(0.0048, 0.0014)), (lt(0.517), 0.0010), (lt(0.514), snug)], v,
+                       pal=plate, mat="mat_metal", closed=True, sharp_rows=(1, 2, 7, 8, 9), sharp_cols=(0,), carrier=True, quiet=True)
 
-    w = np.linspace(-0.225, 0.225, 11)
+    side = 0.225
+    w = np.concatenate([[-side - 0.0005], np.linspace(-side, side, 11), [side + 0.0005]])
 
     def arch(x):
-        return max(0.0, 1.0 - (abs(x) / 0.225) ** 1.7)
+        return max(0.0, 1.0 - (abs(x) / side) ** 1.7)
+
+    def walled(out):
+        """Distance of a row of the knee cop; its first and last column go in to the leg and close the sides."""
+        return lambda x: -0.0045 if abs(x) > side + 0.0002 else out(x)
+
+    def turn(x):
+        """How far the edges are turned in: fully over the knee, not at all where they meet the side walls."""
+        return min(1.0, 4.0 * arch(x))
     b = _keel(0.0070, 0.075)
-    kit.shell([(lambda x: lt(0.508 - 0.022 * arch(x)), 0.0036), (lambda x: lt(0.506 - 0.022 * arch(x)), lambda x: 0.0072 + b(x)),
-               (lambda x: lt(0.513 - 0.020 * arch(x)), lambda x: 0.0080 + b(x)),
-               (lambda x: lt(0.527 + 0.004 * arch(x)), lambda x: 0.0084 + b(x) + 0.0040 * arch(x)),
-               (lambda x: lt(0.540 + 0.032 * arch(x)), lambda x: 0.0070 + b(x)), (lambda x: lt(0.545 + 0.036 * arch(x)), lambda x: 0.0070 + b(x)),
-               (lambda x: lt(0.541 + 0.034 * arch(x)), 0.0024)], w,
-              pal=lambda r, c: TRIM if r in (0, 1, 4, 5) else PRIMARY, mat="mat_metal", sharp_rows=(2, 4), sharp_cols=(5,))
-    p, n = last.at(0.0, lt(0.440))
-    g = last.girth(lt(0.440))
-    kit.star(p, n, (0.0, 0.0, 1.0), 0.0150, 0.0280, 0.0056, out=lambda d: 0.0010 + k(d / g))
+    kit.shell([(lambda x: lt(0.505 + 0.003 * turn(x) - 0.022 * arch(x)), walled(lambda x: 0.0036)),
+               (lambda x: lt(0.506 - 0.022 * arch(x)), walled(lambda x: 0.0072 + b(x))),
+               (lambda x: lt(0.513 - 0.020 * arch(x)), walled(lambda x: 0.0080 + b(x))),
+               (lambda x: lt(0.527 + 0.004 * arch(x)), walled(lambda x: 0.0084 + b(x) + 0.0040 * arch(x))),
+               (lambda x: lt(0.540 + 0.032 * arch(x)), walled(lambda x: 0.0070 + b(x))),
+               (lambda x: lt(0.545 + 0.036 * arch(x)), walled(lambda x: 0.0070 + b(x))),
+               (lambda x: lt(0.546 - 0.005 * turn(x) + 0.034 * arch(x)), walled(lambda x: 0.0024))], w,
+              pal=lambda r, c: TRIM if r in (0, 1, 4, 5) or c in (0, 11) else PRIMARY, mat="mat_metal",
+              sharp_rows=(1, 2, 4, 5), sharp_cols=(1, 6, 11), quiet=True)
+    kit.star(kit.form(greave), *last.at(0.0, lt(0.440)), (0.0, 0.0, 1.0), 0.0150, 0.0280, 0.0056)
     p, n = last.at(0.262, lt(0.430))
-    kit.wing(p, n, 0.165, ((5, 1.0, 0.0, PRIMARY), (3, 0.62, 0.0022, PRIMARY), (2, 0.36, 0.0044, TRIM)), boss=0.0075)
+    kit.wing(p, n, 0.165, ((5, 1.0, 0.0, PRIMARY), (3, 0.62, 0.0017, PRIMARY), (2, 0.36, 0.0034, TRIM)), 0.0095)
 
 
 def _paladin_halfgreaves(gb, leg):
@@ -1424,19 +1549,17 @@ def _paladin_halfgreaves(gb, leg):
 
     def edge(z, h, w=0.11):
         return lambda u: lt(z + h * math.exp(-(_off(u) / w) ** 1.6))
-    kit.shell([(edge(0.143, -0.020), 0.0002), (edge(0.139, -0.024), lambda x: 0.0038 + k(x)), (edge(0.145, -0.022), lambda x: 0.0042 + k(x)),
-               (edge(0.195, -0.008), lambda x: 0.0012 + k(x)), (edge(0.335, 0.010), lambda x: 0.0012 + k(x)),
-               (edge(0.366, 0.028), lambda x: 0.0032 + k(x)), (edge(0.373, 0.032), lambda x: 0.0050 + k(x)), (edge(0.376, 0.033), 0.0018),
-               (edge(0.362, 0.030), -0.0020)], last.columns(32, 2.0),
-              pal=lambda r, c: TRIM if r in (0, 1, 6, 7) else PRIMARY, mat="mat_metal", closed=True, sharp_rows=(2, 6), sharp_cols=(0,), carrier=True)
+    greave = kit.shell([(edge(0.143, -0.020), 0.0002), (edge(0.139, -0.024), lambda x: 0.0038 + k(x)), (edge(0.145, -0.022), lambda x: 0.0042 + k(x)),
+                        (edge(0.195, -0.008), lambda x: 0.0012 + k(x)), (edge(0.335, 0.010), lambda x: 0.0012 + k(x)),
+                        (edge(0.366, 0.028), lambda x: 0.0032 + k(x)), (edge(0.373, 0.032), lambda x: 0.0050 + k(x)), (edge(0.376, 0.033), 0.0018),
+                        (edge(0.362, 0.030), -0.0020)], last.columns(30, 2.0),
+                       pal=lambda r, c: TRIM if r in (0, 1, 6, 7) else PRIMARY, mat="mat_metal", closed=True, sharp_rows=(1, 2, 6, 7), sharp_cols=(0,), carrier=True, quiet=True)
     kit.toe_cap(0.098, 0.150, pal=PRIMARY, edge=TRIM, mat="mat_metal", out=lambda x: 0.0020 + 0.0014 * math.exp(-(abs(x) / 0.028) ** 1.3), n=13, sharp_mid=True)
     for j, y in enumerate((0.076, 0.056, 0.037)):
         kit.lame(_swept(y, 0.018), _swept(y - 0.025, 0.014), out=0.0038 + 0.0006 * j, closed=2 if j == 2 else 0, n=11)
     kit.settle()
-    p, n = last.at(0.0, lt(0.312))
-    g = last.girth(lt(0.312))
-    kit.star(p, n, (0.0, 0.0, 1.0), 0.0195, 0.0330, 0.0052, out=lambda d: 0.0014 + k(d / g))
-    kit.gem(p + n * 0.0096, n, (0.0, 0.0, 1.0), 0.0052, 0.0066, 0.0040, bezel=TRIM, segs=8)
+    p, n = kit.star(kit.form(greave), *last.at(0.0, lt(0.312)), (0.0, 0.0, 1.0), 0.0195, 0.0330, 0.0052)
+    kit.gem(p - n * 0.0020, n, (0.0, 0.0, 1.0), 0.0052, 0.0066, 0.0040, bezel=TRIM, segs=8)
 
 
 def _court_heels(gb, leg):
@@ -1445,8 +1568,8 @@ def _court_heels(gb, leg):
     skin = Last(leg, "bare", gap_foot=0.0010, gap_shaft=0.0013, z_top=0.200, feather=0.0018)
     kit = Kit(gb, last)
     top = last.topline(0.0880, [(-0.084, 0.0640), (-0.062, 0.0530), (-0.025, 0.0390), (0.020, 0.0310), (0.060, 0.0285)], inner=0.002)
-    kit.upper(PUMP_ROWS, top, lip_pal=TRIM, cols=36)
-    kit.sole(kit.sole_z, pal=TRIM, cols=36)
+    kit.upper(PUMP_ROWS, top, lip_pal=TRIM, cols=34)
+    kit.sole(kit.sole_z, pal=TRIM, cols=34)
     kit.heel(-0.038, (0.0085, 0.0150), -0.0725, _louis, pal=SECONDARY)
     p, n = last.at(0.0, last.t_at_front(0.0915))
     kit.bow(p + n * 0.0002, n + np.array((0.0, 0.75, 0.0)), (0.0, -0.2, 1.0), 0.0195, pal=SECONDARY)
@@ -1455,7 +1578,7 @@ def _court_heels(gb, leg):
              (-0.32, 0.118), (-0.5, 0.125), (-0.68, 0.131), (-0.85, 0.138), (-0.985, 0.143)]
         path = skin.path([(s_ * u, skin.t_at_z(s_ * u, h)) for u, h in z], 180)
         over = 0.0007 if s_ > 0 else 0.0
-        kit.strap(path, 0.0076, thick=0.0016 + over, base=-0.0006, crown=0.0002, surface=skin, pal=SECONDARY, keep=34,
+        kit.strap(path, 0.0076, thick=0.0020 + over, base=-0.0006, crown=0.0002, surface=skin, pal=SECONDARY, keep=34,
                   lean=lambda f, over=over: -(0.0011 + over) * _smoothstep(0.10, 0.05, f))
     p, n = skin.at(0.0, skin.t_at_z(0.0, 0.144))
     kit.bow(p + n * 0.0014, n, (0.0, 0.0, 1.0), 0.0250, pal=SECONDARY, tails=1.15)
@@ -1491,7 +1614,7 @@ def _swashbuckler_boots(gb, leg):
         return lambda u: last.leg_t(z + k * (0.006 * math.cos(2.0 * math.pi * u) - 0.008 * math.exp(-((_off(u) - 0.25) / 0.10) ** 2)))
     kit.shell([(ring(0.1900), 0.0020), (ring(0.1865), 0.0076), (ring(0.1910), 0.0084), (ring(0.2110), 0.0068),
                (ring(0.2235, 0.6), 0.0044), (ring(0.2280, 0.6), 0.0008), (ring(0.2170, 0.6), -0.0030)],
-              last.columns(32, 2.0), pal=lambda r, c: TRIM if r == 1 else SECONDARY, closed=True, sharp_rows=(2,))
+              last.columns(32, 2.0), pal=lambda r, c: TRIM if r == 1 else SECONDARY, closed=True, sharp_rows=(1, 2, 5), quiet=True)
     _buckled_strap(kit, 0.111, 0.013, 0.165, 0.0130)
     _buckled_strap(kit, 0.155, 0.004, 0.195, 0.0130)
 
@@ -1518,21 +1641,21 @@ def _stiletto_sandals(gb, leg):
     kit = Kit(gb, last)
     kit.sole(lambda y: kit.sole_z(y, shank=0.0044), welt=0.0014, pal=TRIM, footbed=PRIMARY, top_pal=PRIMARY, cols=40)
     kit.heel(-0.046, (0.0046, 0.0085), -0.0705, _stiletto, pal=TRIM, mat="mat_metal", corner=2.2)
-    for a, b, th in ((0.094, 0.066, 0.0018), (0.064, 0.092, 0.0030)):
+    for a, b, th in ((0.094, 0.066, 0.0021), (0.064, 0.092, 0.0033)):
         kit.strap(skin.over(lambda f: a + (b - a) * f, 90, low=-13.0, high=193.0), 0.0086, thick=th, base=-0.0010, crown=0.0002,
                   surface=skin, pal=PRIMARY, keep=25, lean=lambda f: 0.0018 * _smoothstep(0.17, 0.0, min(f, 1.0 - f)))
     p = skin.over(0.079, 17)[8]
     q, n = skin.project(p)
-    kit.gem(q + n * 0.0030, n, (0.0, -0.5, 0.8), 0.0056, 0.0056, 0.0042, pal=SECONDARY, segs=10)
+    kit.gem(q + n * 0.0033, n, (0.0, -0.5, 0.8), 0.0056, 0.0056, 0.0042, pal=SECONDARY, segs=10)
     _counter(kit, 0.064, 0.165, 0.0010, PRIMARY, n=15)
 
     def ankle(u):
         return skin.t_at_z(u, 0.112 + 0.012 * math.cos(2.0 * math.pi * u))
     u = skin.columns(38, 1.0)
-    kit.strap(skin.at(u, [ankle(x) for x in u])[0], 0.0090, thick=0.0020, base=-0.0006, crown=0.0002, closed=True, surface=skin, pal=PRIMARY)
-    kit.strap(skin.at(0.5, np.linspace(skin.t_at_z(0.5, 0.055), ankle(0.5), 5))[0], 0.0100, thick=0.0016, base=-0.0006, crown=0.0, surface=skin, pal=PRIMARY)
+    kit.strap(skin.at(u, [ankle(x) for x in u])[0], 0.0090, thick=0.0023, base=-0.0006, crown=0.0002, closed=True, surface=skin, pal=PRIMARY)
+    kit.strap(skin.at(0.5, np.linspace(skin.t_at_z(0.5, 0.055), ankle(0.5), 5))[0], 0.0100, thick=0.0019, base=-0.0006, crown=0.0, surface=skin, pal=PRIMARY)
     at = skin.at(0.20, ankle(0.20))[0]
-    kit.buckle(at, skin.at(0.18, ankle(0.18))[0] - at, 0.0140, 0.0150, bar=0.0023, thick=0.0020, lift=0.0018, surface=skin)
+    kit.buckle(at, skin.at(0.18, ankle(0.18))[0] - at, 0.0140, 0.0150, bar=0.0023, thick=0.0020, lift=0.0021, surface=skin)
 
 
 def _thigh_boots(gb, leg):
@@ -1600,7 +1723,7 @@ def _racing_sneakers(gb, leg):
     heel_tab = np.linspace(0.44, 0.56, 5)
     kit.shell([(0.0, 0.0014)] + [(t, 0.0014) for t in (0.09, 0.17, 0.28, 0.42, 0.60, 0.80, 1.0)] + [(lt(0.143), 0.0014)], heel_tab, pal=SECONDARY)
     p, n = last.at(0.285, 0.86)
-    kit.wing(p, n, 0.092, ((4, 1.0, 0.0, TRIM), (3, 0.60, 0.0016, TRIM)), out=0.002, boss=0.0050, flare=0.42)
+    kit.wing(p, n, 0.092, ((4, 1.0, 0.0, TRIM), (3, 0.60, 0.0016, TRIM)), 0.0062, out=0.002, flare=0.42)
 
 
 SHOES = {
@@ -1670,11 +1793,14 @@ def rig_shoe(obj, ref, morphs):
     tris = np.array([t.vertices[:] for t in me.loop_triangles], dtype=int)
     tris = tris[carrier[tris].all(1)]
     seat, seat_share, ride = np.zeros((n, 3), dtype=int), np.zeros((n, 3)), np.zeros(n)
-    if len(tris):
-        bvh = BVHTree.FromPolygons([Vector(p) for p in base], tris.tolist())
-        for i in np.nonzero(~carrier)[0]:
+    for side in (-1, 1):
+        own = tris[(base[tris][:, :, 0] * side > 0.0).all(1)]
+        if len(own) == 0:
+            continue
+        bvh = BVHTree.FromPolygons([Vector(p) for p in base], own.tolist())
+        for i in np.nonzero(~carrier & (probe[:, 0] * side > 0.0))[0]:
             loc, _, face, dist = bvh.find_nearest(Vector(probe[i]))
-            seat[i], seat_share[i] = tris[face], _shares(np.array(loc), base[tris[face]].astype(float))
+            seat[i], seat_share[i] = own[face], _shares(np.array(loc), base[own[face]].astype(float))
             ride[i] = _smoothstep(0.014, 0.008, dist)
 
     extra = _smoothstep(0.0020, 0.0060, gap)
@@ -1715,6 +1841,20 @@ def rig_shoe(obj, ref, morphs):
             group.remove(part.tolist())
         for bone, w in best:
             obj.vertex_groups[bone].add(part.tolist(), w / sum(b[1] for b in best), "REPLACE")
+
+
+def quiet_rims(obj):
+    """
+    Take the baked outline from the undersides of rims that stand off. From above only a hair of it
+    would show along the edge, less than a pixel wide, and look like a row of dots.
+    """
+    me = obj.data
+    ink, quiet = me.color_attributes.active_color, me.attributes[QUIET]
+    for face in me.polygons:
+        if quiet.data[face.index].value:
+            for i in face.loop_indices:
+                ink.data[i].color = (*ink.data[i].color[:3], 0.0)
+    me.attributes.remove(quiet)
 
 
 def _shares(p, tri):

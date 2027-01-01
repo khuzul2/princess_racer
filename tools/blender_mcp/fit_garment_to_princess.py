@@ -1393,8 +1393,11 @@ class GarmentBuilder:
             self.add_quad_grid(wing_grid, mat="mat_metal", uv2=(0.0, 1.0), uv_y_range=(0.0, 0.0), double_sided=True)
         self.stamp_and_clamp_side_from(_v_side_start, side, 0.0036)
 
-    def finalize_object(self, max_tris: int):
-        """Convert bmesh to Blender Object, enforce poly budget, and return mesh_obj + wtag array."""
+    def finalize_object(self, max_tris: int, decimate: bool = True):
+        """
+        Convert bmesh to Blender Object, enforce poly budget, and return mesh_obj + wtag array.
+        decimate=False: stop with an error instead of thinning out a mesh whose vertices carry rigging marks.
+        """
         me = bpy.data.meshes.new(self.name + "_Mesh")
         self.bm.normal_update()
         self.bm.to_mesh(me)
@@ -1460,6 +1463,8 @@ class GarmentBuilder:
         for _ in range(3):
             if cad.count_tris(obj) <= max_tris:
                 break
+            if not decimate:
+                raise RuntimeError(f"{self.name}: {cad.count_tris(obj)} triangles, but only {max_tris} are allowed")
             cad.enforce_tri_budget(obj, int(max_tris * 0.94))
 
         # Read back wtags & slayers after any cleanup/decimation
@@ -7773,7 +7778,7 @@ def main():
         max_tris = SLOT_TRI_BUDGETS[slot]
 
         gb, z_w, z_sb, z_ct, z_cb = build_item_geometry(item_id, slot, ref)
-        mesh_obj, wtags = gb.finalize_object(max_tris)
+        mesh_obj, wtags = gb.finalize_object(max_tris, decimate=slot != "SHOES")
 
         # Post-decimation Patch-Coherent foldClearance + Welded Body BVH Outward Pushout Pass (guarantees 0 neutral clipping!)
         # Note: On shoe_03a_court_ribbon_heels, keep delicate ankle satin ribbons snug (+3.4 mm over stocking) instead of 9.6 mm thick boot offset!
@@ -7809,6 +7814,8 @@ def main():
             mesh_obj, slot, z_w, z_sb, active_chains, ref,
         )
         cad.bake_outline_vertex_colors(mesh_obj, tip_thin_uv_y=0.92, zero_boundary_alpha=False)
+        if slot == "SHOES":
+            shoe_lasts.quiet_rims(mesh_obj)
         # Thin inverted-hull outline alpha inside the narrow 8mm inner-thigh groin saddle on bifurcated shorts/trousers!
         if slot == "BOTTOM" and (not uses_skirt or item_id == "bottom_08a_swashbuckler_sash_trousers") and mesh_obj.data.color_attributes:
             ca = mesh_obj.data.color_attributes.active_color

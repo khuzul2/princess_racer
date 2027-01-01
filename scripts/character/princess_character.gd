@@ -1872,6 +1872,8 @@ static func build_couture_garment_material(
 	var id_l: String = String(gdata.id).to_lower()
 	var is_shoe: bool = gdata.slot == GarmentData.GarmentSlot.SHOES
 	var is_leg_or_shoe: bool = (gdata.slot == GarmentData.GarmentSlot.LEGWEAR or is_shoe)
+	if is_shoe and override_fabric_class < 0 and not is_metal_hint and fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL):
+		fclass = int(GarmentData.FabricMaterialClass.SUPPLE_LEATHER) # the boot under the plates; plates have a metal surface of their own
 
 	var filigree_tex: Texture2D = _get_cached_couture_tex("tex_couture_filigree_lace_rgba.png")
 	var ilm_tex: Texture2D = _get_flat_couture_ilm() if is_shoe else _get_cached_couture_tex("tex_couture_ilm_ao_rgba.png")
@@ -1956,8 +1958,9 @@ static func build_couture_garment_material(
 	mat.set_shader_parameter("use_couture_normal", false)
 	mat.set_shader_parameter("use_couture_baked_ao", false)
 	mat.set_shader_parameter("couture_uv_scale", Vector2(1.0, 1.0))
+	mat.set_shader_parameter("smooth_shade_side", is_shoe)
 
-	var use_metal_matcap: bool = (fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL)) or is_metal_hint or (override_fabric_class < 0 and gdata.use_matcap)
+	var use_metal_matcap: bool = (fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL)) or is_metal_hint or (override_fabric_class < 0 and gdata.use_matcap and not is_shoe)
 	if use_metal_matcap:
 		# Class 4: FORGED_PLATE_METAL — crisp metallic MatCap gleam + engraved filigree (0 on chainmaille)
 		mat.set_shader_parameter("couture_style", 1)
@@ -1982,7 +1985,7 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("couture_filigree_intensity", 0.94)
 		mat.set_shader_parameter("couture_silk_sheen", 0.85)
 		mat.set_shader_parameter("couture_velvet_fuzz", 0.14)
-		mat.set_shader_parameter("couture_ink_intensity", 0.24)
+		mat.set_shader_parameter("couture_ink_intensity", 0.0 if is_shoe else 0.24)
 		mat.set_shader_parameter("couture_glint_intensity", 0.12)
 		if brocade_norm != null:
 			mat.set_shader_parameter("use_couture_normal", true)
@@ -2173,11 +2176,14 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			mi.skeleton = NodePath("..")
 			appearance.register_garment_mesh(mi)
 			var in_boots: bool = _wears_boots(profile)
+			var in_sneakers: bool = in_boots and String(profile.get_equipped_item("SHOES")).begins_with("shoe_06b") # they end at the ankle
 			if slot_key == "LEGWEAR" and mi.mesh is ArrayMesh:
 				var body_mi: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if body_mi != null and not in_boots else null)
+				var foot_shows: bool = body_mi != null and (in_sneakers or not in_boots)
+				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if foot_shows else null)
 			elif in_boots and mi.mesh is ArrayMesh and mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0:
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, null) # trouser legs end inside the boots
+				# trouser legs end inside the boots
+				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, null, LegwearFoot.LOW_CUT_Y if in_sneakers else LegwearFoot.CUT_Y)
 			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
