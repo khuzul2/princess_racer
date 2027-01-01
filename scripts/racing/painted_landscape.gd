@@ -52,6 +52,7 @@ var _hills: PaintedFlora = PaintedFlora.new(43) # trees on the outer hills, whic
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _tree_spots: Array[Node3D] = []
 var _hedge_spots: Array[Node3D] = []
+var _court: PaintedCourt # balustrades, planters and the like
 var _valley_crowns: Array[Vector3] = [] # x, z and radius
 var _hill_crowns: Array[Vector3] = []
 var _crown_rows: Image = Image.create(220, 220, false, Image.FORMAT_RGBA8) # trees from above for the brook, a dot for 2 x 2 m
@@ -77,6 +78,7 @@ var _small_looks: PackedVector2Array = PackedVector2Array() # size and petal col
 func _init(owner_of_track: RoyalProvingGrounds) -> void:
 	name = "PaintedLandscape"
 	grounds = owner_of_track
+	_court = PaintedCourt.new(owner_of_track)
 	_rng.seed = 41
 	_trunk_shape.radius = 0.5
 	_trunk_shape.height = 1.0
@@ -93,7 +95,8 @@ func _init(owner_of_track: RoyalProvingGrounds) -> void:
 # --- places the builders of the track give
 
 
-## An empty node for a tree or hedge of the kit; null for everything else. The builder moves and turns it as it likes.
+## An empty node for a tree, a hedge or a piece of the court; null for everything else. The builder moves and turns it as it
+## likes.
 func stand_in_for(glb_path: String) -> Node3D:
 	var spot: Node3D = Node3D.new()
 	match glb_path:
@@ -109,7 +112,7 @@ func stand_in_for(glb_path: String) -> Node3D:
 			_hedge_spots.append(spot)
 		_:
 			spot.free()
-			return null
+			return _court.stand_in_for(glb_path)
 	return spot
 
 
@@ -192,6 +195,7 @@ func plant_forest(oaks: Array[Transform3D], sakuras: Array[Transform3D], shrubs:
 ## Call it when all houses, walls and other props stand.
 func plant(loader: RoyalLoadingScreen = null) -> void:
 	_build_cliff()
+	_court.build(_valley, height_at)
 	for body: StaticBody3D in [_forest_body, _hill_body]:
 		add_child(body) # only now: inside the world every new shape would sort all of them again
 	_find_props()

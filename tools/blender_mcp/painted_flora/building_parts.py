@@ -359,8 +359,9 @@ def banner(m, top, out, width=1.0, tall=3.4):
     box(m, top + out * 0.12, (width + 0.3, 0.12), top[2] - 0.05, top[2] + 0.07, WOOD, SMOOTH, rod, "lrfbtu", 9)
 
 
-def open_sky(m, rays=48, reach=11.0, ground=0.0):
-    """Measures at every corner how much sky it sees and writes it to UV2.y."""
+def open_sky(m, rays=48, reach=11.0, ground=0.0, lift=0.05):
+    """Measures at every corner how much sky it sees and writes it to UV2.y. lift: how far before the face it looks, less for
+    small things."""
     p, n, uv, f, color, flag, way = m.arrays()
     wide = 90.0
     floor = [(-wide, -wide, ground), (wide, -wide, ground), (wide, wide, ground), (-wide, wide, ground)]
@@ -378,7 +379,7 @@ def open_sky(m, rays=48, reach=11.0, ground=0.0):
             normal = n[v]
             side = unit(np.cross(normal, [1.0, 0, 0] if abs(normal[0]) < 0.8 else [0, 1.0, 0]))
             frame = np.stack([side, np.cross(normal, side), normal])
-            start = Vector(p[v] * 0.88 + middle[t] * 0.12 + normal * 0.05)
+            start = Vector(p[v] * 0.88 + middle[t] * 0.12 + normal * lift)
             seen = 0.0
             for d in local @ frame:
                 _, _, _, far = tree.ray_cast(start, Vector(d), reach)
@@ -387,7 +388,7 @@ def open_sky(m, rays=48, reach=11.0, ground=0.0):
             count[v] += 1
     value = total / np.maximum(count, 1)
     # corners at one place with one normal get one value, or edges would show
-    key = np.concatenate([p.round(2), n.round(1)], 1)
+    key = np.concatenate([(p * 0.05 / lift).round(2), n.round(1)], 1)
     _, inverse = np.unique(key, axis=0, return_inverse=True)
     inverse = inverse.reshape(-1)
     mean = np.bincount(inverse, value) / np.bincount(inverse)

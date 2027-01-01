@@ -1,10 +1,11 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, ambient_light_disabled, specular_disabled;
 
-// Castles and the aqueduct in the painted light of the ground: warm in the sun, blue in the shade and in every corner.
+// Castles, houses and the aqueduct in the painted light of the ground: warm in the sun, blue in the shade and in every corner.
 // The paint is in the model, see tools/blender_mcp/painted_flora/building_parts.py:
 //   COLOR  r g b the paint          UV     metres along a wall and up
-//   UV2.x  0 smooth, 1 courses of stone, 2 rows of slates, 3 a window       UV2.y  open sky, 0 in a corner to 1
+//   UV2.x  0 smooth, 1 courses of stone, 2 rows of slates, 3 a window, 4 wood with its grain along UV.x, 5 straw with its
+//          stalks along UV.y, 6 plaster                                     UV2.y  open sky, 0 in a corner to 1
 #include "res://shaders/painted_ground.gdshaderinc"
 
 uniform float far_air : hint_range(0.0, 1.0) = 0.4; // how pale and blue it stands in the air from 170 m on
@@ -12,10 +13,14 @@ uniform vec3 tint : source_color = vec3(1.0); // for the walls
 uniform float evening = 0.0; // 0 by day to 1 at night, when the windows are lit
 uniform float ivy : hint_range(0.0, 1.0) = 0.6; // how much of the walls it has climbed, 0 for none
 uniform float moss : hint_range(0.0, 1.0) = 0.45; // on all that is level
+uniform float brush : hint_range(0.0, 1.0) = 0.0; // washes and dabs on smooth paint, for things that one stands before
 
 const float STONE_M = 0.62; // height of a course of stone
 const float SLATE_M = 0.36; // and of a row of slates
 const float LEAF_M = 0.24; // an ivy leaf
+const int WOOD = 4;
+const int STRAW = 5;
+const int PLASTER = 6;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
@@ -59,7 +64,8 @@ void fragment() {
 	vec3 n = normalize(FRONT_FACING ? v_world_nrm : -v_world_nrm);
 	float stone = step(0.5, UV2.x) * step(UV2.x, 1.5);
 	float slate = step(1.5, UV2.x) * step(UV2.x, 2.5);
-	float glass = step(2.5, UV2.x);
+	float glass = step(2.5, UV2.x) * step(UV2.x, 3.5);
+	int kind = int(UV2.x + 0.5);
 	float air = far_air * smoothstep(45.0, 170.0, distance(v_world_pos, CAMERA_POSITION_WORLD));
 	air *= mix(1.0, 0.60, slate);
 	float open = UV2.y;
@@ -78,6 +84,35 @@ void fragment() {
 		float laid = dot(paint_slabs(UV, SLATE_M, dx, dy) / STONE_MEAN, LUMA);
 		paint *= mix(1.0, laid * laid, 0.8 * (1.0 - air));
 		paint *= mix(vec3(0.82, 0.90, 0.96), vec3(1.40, 1.22, 1.06), broad);
+	} else if (kind == WOOD) {
+		// hewn with an axe: long grain, cracks along it, and sides that the sun has bleached
+		float fine = 1.0 - smoothstep(0.008, 0.032, pixel_m);
+		float grain = paint_noise(UV * vec2(0.9, 29.0)) * 0.6 + paint_noise(UV * vec2(2.3, 67.0) + 7.0) * 0.4;
+		paint *= mix(vec3(1.0), mix(vec3(0.60, 0.62, 0.72), vec3(1.42, 1.32, 1.16), smoothstep(0.22, 0.78, grain)), 0.85 * fine);
+		paint *= 1.0 - 0.50 * smoothstep(0.78, 0.90, paint_noise(UV * vec2(0.7, 23.0) + 3.0)) * fine;
+		paint *= mix(vec3(0.84, 0.87, 0.98), vec3(1.20, 1.12, 1.02), smoothstep(0.2, 0.8, paint_noise(UV * vec2(0.55, 2.3) + 11.0)));
+	} else if (kind == STRAW) {
+		// bundles of stalks, darker where rain has stood in them, and patches gone grey
+		float fine = 1.0 - smoothstep(0.010, 0.045, pixel_m);
+		float stalk = paint_noise(UV * vec2(27.0, 1.5)) * 0.55 + paint_noise(UV * vec2(71.0, 3.7) + 5.0) * 0.45;
+		paint *= mix(vec3(1.0), mix(vec3(0.52, 0.50, 0.56), vec3(1.50, 1.42, 1.22), smoothstep(0.22, 0.78, stalk)), 0.85 * fine);
+		paint *= mix(vec3(0.80, 0.82, 0.92), vec3(1.18, 1.10, 0.98), smoothstep(0.2, 0.8, paint_noise(UV * vec2(1.9, 0.55) + 2.0)));
+		paint = mix(paint, vec3(dot(paint, LUMA)) * vec3(1.02, 1.0, 0.94), 0.55 * smoothstep(0.50, 0.85, paint_noise(UV * vec2(0.50, 0.38) + 17.0)));
+	} else if (kind == PLASTER) {
+		// laid on with a trowel: warm and cool clouds, strokes over them, stains below the sills and damp at the foot
+		vec2 own = UV + v_world_pos.xz * 0.37;
+		float fine = 1.0 - smoothstep(0.015, 0.06, pixel_m);
+		paint *= mix(vec3(0.89, 0.92, 1.00), vec3(1.08, 1.03, 0.95), smoothstep(0.22, 0.78, paint_noise(own * vec2(1.1, 1.4)) * 0.65 + paint_noise(own * vec2(3.1, 2.3) + 4.0) * 0.35));
+		paint *= 1.0 + (paint_noise(own * vec2(7.0, 15.0)) - 0.5) * 0.13 * fine;
+		paint *= mix(vec3(1.0), vec3(0.84, 0.82, 0.80), smoothstep(0.60, 0.86, paint_noise(own * vec2(9.0, 0.8))) * 0.8 * fine);
+		paint *= mix(vec3(0.80, 0.80, 0.78), vec3(1.0), smoothstep(0.25, 1.35, v_high + paint_noise(own * 1.7) * 0.7));
+	} else if (brush > 0.0 && glass < 0.5) {
+		// a warm and a cool wash, dabs over them, and where rain has run down
+		vec2 own = UV + v_world_pos.xz * 0.37;
+		float fine = brush * (1.0 - smoothstep(0.02, 0.06, pixel_m));
+		paint *= mix(vec3(1.0), mix(vec3(0.90, 0.94, 1.02), vec3(1.08, 1.02, 0.93), smoothstep(0.25, 0.75, paint_noise(own * vec2(3.3, 2.4)))), brush);
+		paint *= 1.0 + (paint_noise(own * vec2(19.0, 11.0)) - 0.5) * 0.20 * fine;
+		paint *= mix(vec3(1.0), vec3(0.84, 0.86, 0.90), smoothstep(0.58, 0.84, paint_noise(own * vec2(23.0, 1.9))) * (1.0 - abs(n.y)) * fine);
 	}
 	pic_sun = paint * mix(0.74, 1.0, smoothstep(0.10, 0.75, open));
 	pic_shade = paint * CLIFF_SHADE * mix(vec3(0.52, 0.56, 0.66), vec3(1.12), smoothstep(0.05, 0.85, open));

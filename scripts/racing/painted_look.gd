@@ -67,6 +67,12 @@ static func stone_of(model: String, own_picture: Texture2D) -> ShaderMaterial:
 	elif model.contains("eyrie_terrace"):
 		shader_file = "painted_building.gdshader"
 		values = {"tint": VIADUCT_TINT, "ivy": 0.0, "moss": 0.08}
+	elif model == "kit_court":
+		shader_file = "painted_building.gdshader"
+		values = {"tint": VIADUCT_TINT, "ivy": 0.0, "moss": 0.06, "brush": 1.0}
+	elif model == "kit_house":
+		shader_file = "painted_building.gdshader"
+		values = {"far_air": 0.3, "ivy": 0.0, "moss": 0.30, "brush": 1.0}
 	elif model.contains("stone_arch_bridge"):
 		values = {"stone_tex": own_picture, "from_all_sides": false, "tint": BRIDGE_TINT, "moss": 0.0}
 	elif model.contains("cliff_rock_buttress"): # in the colour of the cliffs
