@@ -11,13 +11,16 @@ const SCENE: String = "res://scenes/entities/princess_character.tscn"
 const SHOWS_M: float = 0.0005
 ## and no farther than this, or it is the other side of a fold
 const DEEP_M: float = 0.03
+## Godot's TriangleMesh misses hits on small triangles with short rays, so the rays are cast on a scaled-up copy
+const RAY_SCALE: float = 100.0
 ## Places that may show on one garment and shape: the rays graze edges and hems
 const MAX_PLACES: int = 25
 ## With every slider at its end, her thighs and arms run into her and into each other, so some places count that no one sees
 const MAX_PLACES_EXTREME: int = 50
 ## Garments with a known spot that still shows. The poet blouse: the underside of her upper arm on the soft shape, as the
 ## fit leaves the armpit alone so that the sleeveless tops do not stick into her arm (headless_m2_verify)
-const KNOWN_PLACES: Dictionary = {"inner_01b_laced_vneck_poet": 55}
+## The riding dress: behind the armpit of the slim shape, no more than shows there without any fit
+const KNOWN_PLACES: Dictionary = {"inner_01b_laced_vneck_poet": 55, "dress_04a_ranger_riding_dress": 35}
 const SHAPES: Dictionary = {
 	"neutral": {},
 	"large bust": {"Body_Bust_Size": 1.0},
@@ -174,14 +177,14 @@ func _measure(princess: Node3D, covered: Dictionary, is_neutral: bool) -> Dictio
 			# the mesh without the cloth's own grid, which the shader would otherwise move
 			var shaped: Array = _posed(mi, mi.get_meta("orig_lattice_mesh") if mi.has_meta("orig_lattice_mesh") else mi.mesh)
 			var soup: TriangleMesh = TriangleMesh.new()
-			soup.create_from_faces(shaped[2])
+			soup.create_from_faces(_scaled(shaped[2]))
 			all_faces.append_array(shaped[2])
 			worn.append([String((princess.get("_equipped_wardrobe_ids") as Dictionary)[slot]), shaped, soup])
 	var out: Dictionary = {}
 	if all_faces.is_empty():
 		return out
 	var everything: TriangleMesh = TriangleMesh.new()
-	everything.create_from_faces(all_faces)
+	everything.create_from_faces(_scaled(all_faces))
 	for i: int in range(worn.size()):
 		var garment_id: String = worn[i][0]
 		out[garment_id] = _count(skin[0], skin[1], worn[i][2], everything, covered, garment_id, is_neutral)
@@ -195,7 +198,7 @@ func _count(verts: PackedVector3Array, normals: PackedVector3Array, soup: Triang
 	if is_neutral:
 		var list: PackedInt32Array = PackedInt32Array()
 		for v: int in range(verts.size()):
-			if not soup.intersect_segment(verts[v] + normals[v] * 0.0002, verts[v] + normals[v] * 0.05).is_empty():
+			if not soup.intersect_segment((verts[v] + normals[v] * 0.0002) * RAY_SCALE, (verts[v] + normals[v] * 0.05) * RAY_SCALE).is_empty():
 				list.append(v)
 		covered[key] = list
 	var places: int = 0
@@ -203,16 +206,23 @@ func _count(verts: PackedVector3Array, normals: PackedVector3Array, soup: Triang
 	for v: int in covered.get(key, PackedInt32Array()):
 		var p: Vector3 = verts[v]
 		var n: Vector3 = normals[v]
-		if not soup.intersect_segment(p - n * SHOWS_M, p + n * 0.09).is_empty():
+		if not soup.intersect_segment((p - n * SHOWS_M) * RAY_SCALE, (p + n * 0.09) * RAY_SCALE).is_empty():
 			continue
-		var behind: Dictionary = soup.intersect_segment(p - n * SHOWS_M, p - n * DEEP_M)
+		var behind: Dictionary = soup.intersect_segment((p - n * SHOWS_M) * RAY_SCALE, (p - n * DEEP_M) * RAY_SCALE)
 		if behind.is_empty():
 			continue
-		if others != null and not others.intersect_segment(p - n * SHOWS_M, p + n * 0.09).is_empty():
+		if others != null and not others.intersect_segment((p - n * SHOWS_M) * RAY_SCALE, (p + n * 0.09) * RAY_SCALE).is_empty():
 			continue
 		places += 1
-		deepest = maxf(deepest, p.distance_to(behind.position))
+		deepest = maxf(deepest, p.distance_to((behind.position as Vector3) / RAY_SCALE))
 	return [places, deepest]
+
+
+func _scaled(faces: PackedVector3Array) -> PackedVector3Array:
+	var out: PackedVector3Array = faces.duplicate()
+	for i: int in range(out.size()):
+		out[i] *= RAY_SCALE
+	return out
 
 
 ## [vertices, outward normals, triangle corners] of a mesh with its keys applied

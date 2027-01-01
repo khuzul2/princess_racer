@@ -14,6 +14,10 @@ const REACH: float = 0.05
 ## A garment may be modelled this far under the skin and still counts as covering it
 const SUNK: float = 0.006
 const MAX_PUSH: float = 0.05
+## Godot's TriangleMesh misses hits on small triangles with short rays, so the rays are cast on a scaled-up copy
+const RAY_SCALE: float = 100.0
+## Shoes that reach higher than this are boots, which the legwear stays inside
+const BOOT_RIM_Y: float = 0.2
 const PASSES: int = 8
 ## Inside out. Shoes are left alone: her feet don't change with the body shape.
 const LAYERS: PackedStringArray = ["LEGWEAR", "INNER_TOP", "GLOVES", "BOTTOM", "MID_TOP", "OUTER_COAT"]
@@ -144,6 +148,8 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 			if mi == null or not is_instance_valid(mi) or not (mi.mesh is ArrayMesh):
 				continue
 			var source: ArrayMesh = _source_of(mi)
+			if source.get_surface_count() == 0:
+				continue
 			var garment: Welded = _weld(source, mi.skin)
 			var own: Dictionary = weights.duplicate()
 			var key_at: int = mi.find_blend_shape_by_name(TUCKED_KEY)
@@ -153,26 +159,50 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 			var over_legs: MeshInstance3D = null
 			if slot == "LEGWEAR" and snug_bottom and not weights.is_empty() and not (worn.get("BOTTOM", []) as Array).is_empty():
 				over_legs = worn["BOTTOM"][0] as MeshInstance3D
-			var state: String = "%s|%s|%s|%.2f|%s" % [_name_of(source), shape_id, below_id, tucked, _name_of(_source_of(over_legs)) if over_legs != null else ""]
+			var rim: float = _boot_rim(worn) if slot == "LEGWEAR" else -INF
+			var state: String = "%s|%s|%s|%.2f|%s|%.3f" % [_name_of(source), shape_id, below_id, tucked, _name_of(_source_of(over_legs)) if over_legs != null else "", rim]
 			if String(mi.get_meta(STATE_META, "")) != state:
 				var now: PackedVector3Array = garment.shaped(own)
 				var normals: PackedVector3Array = garment.normals(now)
 				var fitted: PackedVector3Array = now.duplicate()
-				if not weights.is_empty():
-					var skin_cover: Cover = _cover_of(garment, _name_of(source), skin_mesh, "skin", CLEARANCE)
-					for lower: Dictionary in below:
-						var under: Welded = (lower.mesh as Welded).filled()
-						var over: Cover = _cover_of(garment, _name_of(source), under, lower.name, LAYER_CLEARANCE)
-						_place(lower)
-						_push_out(fitted, garment.tris, over, under.pos, lower.at, lower.normals, INF)
-					_push_out(fitted, garment.tris, skin_cover, skin_mesh.pos, body_now[0], body_now[1], TUCKED_CLEARANCE if tucked > 0.0005 else INF)
+				var skin_cover: Cover = _cover_of(garment, _name_of(source), skin_mesh, "skin", CLEARANCE)
+				for lower: Dictionary in below:
+					var under: Welded = (lower.mesh as Welded).filled()
+					var over: Cover = _cover_of(garment, _name_of(source), under, lower.name, LAYER_CLEARANCE)
+					_place(lower)
+					_push_out(fitted, garment.tris, over, under.pos, lower.at, lower.normals, INF)
+				_push_out(fitted, garment.tris, skin_cover, skin_mesh.pos, body_now[0], body_now[1], TUCKED_CLEARANCE if tucked > 0.0005 else INF)
 				if over_legs != null:
 					_draw_in(fitted, normals, garment, _weld(_source_of(over_legs), over_legs.skin))
 				_stay_on_own_side(fitted, now)
+				for i: int in range(fitted.size()):
+					if garment.pos[i].y < rim:
+						fitted[i] = now[i]
 				_apply(mi, source, garment, now, fitted)
 				mi.set_meta(STATE_META, state)
 			below.append({"mesh": garment, "name": _name_of(source), "node": mi, "own": own})
 			below_id += _name_of(source) + ";"
+
+
+## The top of her boots, -INF in shoes or barefoot
+static func _boot_rim(worn: Dictionary) -> float:
+	var rim: float = -INF
+	for entry: Variant in worn.get("SHOES", []):
+		var mi: MeshInstance3D = entry as MeshInstance3D
+		if mi != null and is_instance_valid(mi) and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			rim = maxf(rim, mi.mesh.get_aabb().end.y)
+	return rim if rim > BOOT_RIM_Y else -INF
+
+
+## A skirt without cloth chains (the pencil skirt) joins across her legs; trousers and shorts don't below the crotch
+static func _joins_legs(garment: Welded) -> bool:
+	for i: int in range(0, garment.tris.size(), 3):
+		var a: Vector3 = garment.pos[garment.tris[i]]
+		var b: Vector3 = garment.pos[garment.tris[i + 1]]
+		var c: Vector3 = garment.pos[garment.tris[i + 2]]
+		if maxf(a.y, maxf(b.y, c.y)) < CROTCH_Y - 0.08 and minf(a.x, minf(b.x, c.x)) < -0.004 and maxf(a.x, maxf(b.x, c.x)) > 0.004:
+			return true
+	return false
 
 
 ## Where a fitted lower layer is now, worked out only when a garment over it has to be fitted
@@ -193,13 +223,15 @@ static func _place(lower: Dictionary) -> void:
 
 ## Where her thighs press together, a stocking under shorts or trousers goes under her skin: it came through them
 static func _draw_in(verts: PackedVector3Array, normals: PackedVector3Array, garment: Welded, trousers: Welded) -> void:
+	if _joins_legs(trousers):
+		return
 	var hem: float = INF
 	for p: Vector3 in trousers.pos:
 		if absf(p.x) < INNER_THIGH:
 			hem = minf(hem, p.y)
 	for v: int in range(verts.size()):
 		var p: Vector3 = garment.pos[v]
-		if absf(p.x) < INNER_THIGH and p.y > hem + HEM_MARGIN:
+		if absf(p.x) < INNER_THIGH and p.y > hem + HEM_MARGIN and p.y < CROTCH_Y:
 			verts[v] -= normals[v] * DRAWN_IN * clampf((p.y - hem - HEM_MARGIN) / HEM_MARGIN, 0.0, 1.0)
 
 
@@ -300,8 +332,8 @@ static func _cover_of(garment: Welded, garment_name: String, under: Welded, unde
 	faces.resize(garment.tris.size())
 	var bounds: AABB = AABB(garment.pos[0], Vector3.ZERO)
 	for i: int in range(garment.tris.size()):
-		faces[i] = garment.pos[garment.tris[i]]
-		bounds = bounds.expand(faces[i])
+		faces[i] = garment.pos[garment.tris[i]] * RAY_SCALE
+		bounds = bounds.expand(garment.pos[garment.tris[i]])
 	bounds = bounds.grow(REACH)
 	var soup: TriangleMesh = TriangleMesh.new()
 	soup.create_from_faces(faces)
@@ -311,16 +343,17 @@ static func _cover_of(garment: Welded, garment_name: String, under: Welded, unde
 			continue
 		var n: Vector3 = under_normals[v]
 		# outward first: between her legs, something else lies just behind
-		var hit: Dictionary = soup.intersect_segment(p, p + n * REACH)
-		if hit.is_empty():
-			hit = soup.intersect_segment(p, p - n * SUNK)
+		var hit: Dictionary = soup.intersect_segment(p * RAY_SCALE, (p + n * REACH) * RAY_SCALE)
+		# a lower layer that sticks out of this one at neutral is left so
+		if hit.is_empty() and under_name == "skin":
+			hit = soup.intersect_segment(p * RAY_SCALE, (p - n * SUNK) * RAY_SCALE)
 		if hit.is_empty():
 			continue
-		var at: Vector3 = hit.position
+		var at: Vector3 = (hit.position as Vector3) / RAY_SCALE
 		var t: int = int(hit.face_index) * 3
-		var a: Vector3 = faces[t]
-		var b: Vector3 = faces[t + 1]
-		var c: Vector3 = faces[t + 2]
+		var a: Vector3 = garment.pos[garment.tris[t]]
+		var b: Vector3 = garment.pos[garment.tris[t + 1]]
+		var c: Vector3 = garment.pos[garment.tris[t + 2]]
 		var face_normal: Vector3 = (b - a).cross(c - a).normalized()
 		if absf(face_normal.dot(n)) < 0.3:
 			continue
