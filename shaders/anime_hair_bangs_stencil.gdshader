@@ -6,6 +6,7 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 stencil_mode write, compare_always, 1;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/painted_hair.gdshaderinc"
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, hint_default_white;
 uniform bool use_hair_flow = false;
@@ -177,6 +178,7 @@ void fragment() {
 
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
+	vec3 hair_c = vec3(0.0); // the painted colour of her hair, see painted_hair.gdshaderinc
 	float lit_factor = 0.0;
 	float atten_band = 1.0;
 	vec3 w_norm = normalize(v_world_normal);
@@ -184,7 +186,16 @@ void light() {
 		w_norm = -w_norm;
 	}
 
-	if (g_anime_shader_style == 1) {
+	if (painted_hair && g_anime_shader_style == 0) {
+		if (LIGHT_IS_DIRECTIONAL) {
+			lit_factor = hair_lit(ndotl, ATTENUATION, cel_threshold);
+			vec3 in_shade = mix(vec3(1.0), HAIR_SHADE, clamp(shadow_depth, 0.0, 1.1));
+			hair_c = hair_paint(ALBEDO, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.0), LIGHT_COLOR);
+			DIFFUSE_LIGHT += hair_light(hair_c, ALBEDO);
+		} else {
+			DIFFUSE_LIGHT += hair_lamp(LIGHT_COLOR, ATTENUATION, ndotl);
+		}
+	} else if (g_anime_shader_style == 1) {
 		atten_band = smoothstep(0.40, 0.46, ATTENUATION);
 		float cut_s1 = cel_threshold + 0.06;
 		float cel_s1 = smoothstep(cut_s1 - 0.003, cut_s1 + 0.003, ndotl);
@@ -392,6 +403,13 @@ void light() {
 			? smoothstep(0.66, 0.71, clamp(dot(NORMAL, half_vec), 0.0, 1.0))
 			: smoothstep(0.50, 0.84, clamp(dot(NORMAL, half_vec), 0.0, 1.0));
 		float style_hm = (g_anime_shader_style == 3) ? 0.50 : (crisp_hs ? 1.35 : 1.05);
+		if (painted_hair && g_anime_shader_style == 0) {
+			if (LIGHT_IS_DIRECTIONAL) {
+				float shine = hl_band * mix(0.5 * smoothstep(0.5, 0.9, dot(NORMAL, VIEW)), spec_gate, lit_factor);
+				DIFFUSE_LIGHT += hair_light(hair_shine(hair_c, ALBEDO, LIGHT_COLOR * mix(0.25, 1.0, lit_factor), shine), ALBEDO) - hair_light(hair_c, ALBEDO);
+			}
+			hl_band = 0.0;
+		}
 		vec3 tinted_sheen = mix(max(ALBEDO, vec3(0.10, 0.09, 0.16)) * 1.38 + hair_tip_color.rgb * 0.22, hair_sheen_color.rgb, crisp_hs ? 0.42 : 0.18);
 		SPECULAR_LIGHT += tinted_sheen * LIGHT_COLOR * (hl_band * spec_gate * clamp(lit_factor, 0.0, 1.0) * hair_sheen_intensity * style_hm);
 	}

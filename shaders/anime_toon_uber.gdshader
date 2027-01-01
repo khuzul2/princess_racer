@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambient_light_disabled;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/painted_hair.gdshaderinc"
 
 // Base Albedo & Palette Recoloring
 group_uniforms BaseAlbedo;
@@ -758,6 +759,9 @@ void fragment() {
 		float stipple = 0.76 + 0.24 * grain;
 		vec3 buzz_col = mix(skin_canvas, hair_root_color.rgb, 0.66);
 		col = mix(skin_canvas, buzz_col, clamp((0.35 + 0.65 * fade_t) * stipple, 0.0, 0.94));
+		if (painted_hair && g_anime_shader_style == 0) {
+			col = stubble_paint(skin_canvas, hair_root_color.rgb, clamp((0.35 + 0.65 * fade_t) * stipple, 0.0, 0.94));
+		}
 		if (tex_albedo.r < 0.45) {
 			discard;
 		}
@@ -1489,6 +1493,7 @@ void fragment() {
 
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
+	vec3 hair_c = vec3(0.0); // the painted colour of her hair, see painted_hair.gdshaderinc
 	float cel_lit = 0.0;
 	float lit_factor = 0.0;
 	float atten_band = 1.0;
@@ -1657,6 +1662,15 @@ void light() {
 			float sh_gate_f = clamp(1.0 - lit_factor * 0.72, 0.0, 1.0);
 			float rim_boost_f = (g_anime_shader_style == 4) ? 1.75 : ((g_anime_shader_style == 3) ? 0.55 : (theatrical_twilight_mode ? 1.55 : 1.20));
 			SPECULAR_LIGHT += mix(ALBEDO * 1.25 + vec3(0.12), backlight_rim_color.rgb, 0.78) * LIGHT_COLOR * (rim_fres_f * opp_side_f * sh_gate_f * face_rim_gate * backlight_rim_intensity * rim_boost_f);
+		}
+	} else if (painted_hair && g_anime_shader_style == 0) {
+		if (LIGHT_IS_DIRECTIONAL) {
+			lit_factor = hair_lit(ndotl, ATTENUATION, cel_threshold);
+			vec3 in_shade = mix(vec3(1.0), is_shaved_stubble ? STUBBLE_SHADE : HAIR_SHADE, clamp(shadow_depth, 0.0, 1.1));
+			hair_c = hair_paint(ALBEDO, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.0), LIGHT_COLOR);
+			DIFFUSE_LIGHT += hair_light(hair_c, ALBEDO);
+		} else {
+			DIFFUSE_LIGHT += hair_lamp(LIGHT_COLOR, ATTENUATION, ndotl);
 		}
 	} else if (g_anime_shader_style == 1) {
 		// =====================================================================
@@ -2165,6 +2179,13 @@ void light() {
 			: smoothstep(0.50, 0.84, clamp(dot(NORMAL, half_vec), 0.0, 1.0));
 		float style_hair_mult = (g_anime_shader_style == 3) ? 0.50 : ((g_anime_shader_style == 0) ? 0.58 : (crisp_hair_spec ? 1.35 : 1.05));
 		float sheen = hl_band * spec_gate * clamp(lit_factor, 0.0, 1.0) * hair_sheen_intensity * style_hair_mult;
+		if (painted_hair && g_anime_shader_style == 0) {
+			sheen = 0.0;
+			if (LIGHT_IS_DIRECTIONAL) {
+				float shine = hl_band * mix(0.5 * smoothstep(0.5, 0.9, dot(NORMAL, VIEW)), spec_gate, lit_factor);
+				DIFFUSE_LIGHT += hair_light(hair_shine(hair_c, ALBEDO, LIGHT_COLOR * mix(0.25, 1.0, lit_factor), shine), ALBEDO) - hair_light(hair_c, ALBEDO);
+			}
+		}
 		vec3 tinted_sheen = mix(max(ALBEDO, vec3(0.10, 0.09, 0.16)) * 1.38 + hair_tip_color.rgb * 0.22, hair_sheen_color.rgb, crisp_hair_spec ? 0.42 : 0.18);
 		SPECULAR_LIGHT += tinted_sheen * LIGHT_COLOR * sheen;
 	}
