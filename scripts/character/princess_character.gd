@@ -842,6 +842,8 @@ func set_mounted_collision_envelope(
 ) -> void:
 	var was_mounted: bool = _mounted_env_active
 	_mounted_env_active = active and caps_a_ws.size() > 0 and caps_b_ws.size() > 0 and caps_r_ws.size() > 0
+	if was_mounted != _mounted_env_active:
+		_set_slot_morph("BOTTOM", "Saddle_Hips", 1.0 if _mounted_env_active else 0.0)
 	# The cloth grid needs the full dress on foot and the tucked one in the saddle, see `_apply_wardrobe_tucks_and_zones`.
 	if _dress_under_long_coat and was_mounted != _mounted_env_active:
 		_set_slot_morph("BOTTOM", "Tuck_Coat", 1.0 if _mounted_env_active else 0.0)
@@ -2975,6 +2977,11 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
+	# A skirt with the key `Saddle_Hips` is made for the skirt bones in the saddle and gets rounder there beside her thighs.
+	_set_slot_morph("BOTTOM", "Saddle_Hips", 1.0 if _mounted_env_active else 0.0)
+	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
+		_layered_cloth_mod.skirt_is_made_for_bones_in_saddle = get_wardrobe_slot_meshes("BOTTOM").any(
+				func(mi: MeshInstance3D) -> bool: return mi.find_blend_shape_by_name(&"Saddle_Hips") >= 0)
 	_set_slot_morph("BOTTOM", "Tuck_Brooch", 1.0 if CAPES_WITH_SHOULDER_PIECE.has(outer_id) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Corset", 1.0 if has_mid_top and not MIDS_OVER_FULL_PETALS.has(mid_id) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)

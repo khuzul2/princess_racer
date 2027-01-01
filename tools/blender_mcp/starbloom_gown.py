@@ -622,7 +622,8 @@ def dresses(cut) -> dict:
             "tuck_sleeves": True,
             "tuck_cape": "shoulders",
             "after_sliders": lambda obj, ref, form, wtags: settle_gown(cut, obj, ref, form, wtags),
-            "more_keys": lambda obj, wtags, ref, form: tuck_brooch(cut, obj, wtags),
+            "more_keys": lambda obj, wtags, ref, form: (
+                tuck_brooch(cut, obj, wtags), starbloom_sliders.add_saddle_key(obj, [tag != cut.TAG_TORSO for tag in wtags])),
             "default_palette": ["#2A2974", "#58D6CC", "#F1EBDD"],
         },
     }

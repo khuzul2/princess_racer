@@ -79,6 +79,7 @@ def tuck_under_corsets(cut, ref, form, obj, wtags):
     sewn = np.array([tag != cut.TAG_TORSO for tag in wtags])
     layers = starbloom_sliders.layer_of_pieces(obj, *BUILT)
     starbloom_sliders.add_corset_tuck(obj, ref, form, sewn & ~starbloom_sliders.ribbons(obj, sewn, BOW_Z), layers, paths)
+    starbloom_sliders.add_saddle_key(obj, sewn)
 
 
 def skirts(cut) -> dict:

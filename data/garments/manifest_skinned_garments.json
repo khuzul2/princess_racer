@@ -5853,6 +5853,7 @@
         "Tuck_Sleeves",
         "Tuck_Cape",
         "Tuck_Brooch",
+        "Saddle_Hips",
         "Tuck_Coat",
         "Tuck_Coat_Skirt"
       ],
@@ -5925,7 +5926,8 @@
         "Body_Frame_Slender",
         "Height_Short",
         "Height_Tall",
-        "Tuck_Corset"
+        "Tuck_Corset",
+        "Saddle_Hips"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,

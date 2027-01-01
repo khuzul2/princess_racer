@@ -609,6 +609,20 @@ def lift_shoulders(worn, files, figures):
     write_moves(worn.obj, whole, moves)
 
 
+def add_saddle_key(obj, sewn, out=0.046):
+    """`Saddle_Hips`: in the saddle the cloth beside her hips spans from the chain in front of the thigh to the chain behind
+    it. This key makes it round there, all layers alike, or her thigh would come through."""
+    moves = np.zeros((len(obj.data.vertices), 3))
+    for v, cloth in zip(obj.data.vertices, sewn):
+        x, y, z = v.co
+        r = math.hypot(x, y)
+        side = abs(math.degrees(math.atan2(x, y)))                         # 0 in front, 180 behind
+        share = smoothstep(0.970, 0.895, z) * smoothstep(0.600, 0.740, z) * smoothstep(22.0, 62.0, side) * smoothstep(174.0, 142.0, side)
+        if cloth and r > 0.03:
+            moves[v.index] = (out * share * x / r, out * share * y / r, 0.0)
+    tucks.add_key(obj, "Saddle_Hips", moves)
+
+
 def add_corset_tuck(obj, ref, form, moving, layers, paths):
     """
     `moving` is False for the bow, which sits on the corset. `layers` = the number of its layer for every point, counted from the
