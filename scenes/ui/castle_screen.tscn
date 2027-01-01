@@ -1,0 +1,42 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/castle_screen.gd" id="1_castle_screen_script"]
+
+[node name="CastleScreen" type="Node3D"]
+script = ExtResource("1_castle_screen_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+unique_name_in_owner = true
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(0.766044, -0.371572, 0.524519, 0, 0.816035, 0.578003, -0.642788, -0.442776, 0.625119, 0, 28, 22)
+light_color = Color(1, 0.96, 0.86, 1)
+light_energy = 1.12
+shadow_enabled = true
+
+[node name="Camera3D" type="Camera3D" parent="."]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 0.978148, 0.207912, 0, -0.207912, 0.978148, -0.4, 11.4, 39.5)
+current = true
+fov = 37.8
+near = 0.1
+far = 650.0
+
+[node name="CottageHolder" type="Node3D" parent="."]
+unique_name_in_owner = true
+
+[node name="GlowLightsHolder" type="Node3D" parent="."]
+unique_name_in_owner = true
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="RootControl" type="Control" parent="CanvasLayer"]
+unique_name_in_owner = true
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2

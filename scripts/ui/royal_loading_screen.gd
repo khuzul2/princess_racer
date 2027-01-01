@@ -21,6 +21,7 @@ const DESTINATION_TITLES: Dictionary = {
 	"royal_proving_grounds": "Royal Proving Grounds",
 	"character_creator": "Royal Persona",
 	"mounts_configurator": "Royal Stables",
+	"castle_screen": "My Castle",
 	"main_menu": "Main Menu",
 }
 
@@ -78,6 +79,7 @@ static func resolve_destination_name(scene_path: String) -> String:
 static func change_to(tree: SceneTree, scene_path: String) -> Error:
 	if tree == null or scene_path.is_empty():
 		return ERR_INVALID_PARAMETER
+	scene_path = CastleNav.resolve_scene_path(scene_path)
 
 	# Headless tools and validators keep synchronous change_scene_to_file behavior.
 	if DisplayServer.get_name() == "headless":

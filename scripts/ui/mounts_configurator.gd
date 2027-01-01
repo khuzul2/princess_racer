@@ -374,10 +374,14 @@ func _ready() -> void:
 		if loader.should_yield():
 			await loader.yield_frame()
 
-	var initial_id: StringName = &"mount_horse"
-	if _mounts_profile != null and _mounts_profile.get("equipped_ground_mount_id") != null:
-		initial_id = _mounts_profile.get("equipped_ground_mount_id") as StringName
-	_active_domain = 0
+	var req_domain: int = CastleNav.consume_mounts_domain()
+	var initial_domain: int = req_domain if req_domain >= 0 else 0
+	var initial_id: StringName = &"mount_pegasus" if initial_domain == 1 else &"mount_horse"
+	if _mounts_profile != null:
+		var eq_key: String = "equipped_flying_mount_id" if initial_domain == 1 else "equipped_ground_mount_id"
+		if _mounts_profile.get(eq_key) != null:
+			initial_id = _mounts_profile.get(eq_key) as StringName
+	_active_domain = initial_domain
 	select_mount_by_id(initial_id)
 	if loader != null:
 		loader.set_stage("Framing stables camera...", 0.88, 0.96)
