@@ -126,7 +126,12 @@ func return_to_home_station() -> void:
 
 
 func can_accept_rider() -> bool:
-	return not is_player_controlled and mount_character != null and is_instance_valid(mount_character)
+	if is_player_controlled or mount_character == null or not is_instance_valid(mount_character):
+		return false
+	var sm: Node = get_node_or_null("/root/SaveManager") if is_inside_tree() else null
+	if sm != null and sm.has_method("is_mount_owned") and not bool(sm.call("is_mount_owned", mount_id)):
+		return false
+	return true
 
 
 func get_interact_radius_m() -> float:
