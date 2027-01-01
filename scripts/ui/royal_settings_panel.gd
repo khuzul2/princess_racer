@@ -55,6 +55,7 @@ var _dof_focus_slider: HSlider = null
 var _dof_focus_val_lbl: Label = null
 var _dof_trans_slider: HSlider = null
 var _dof_trans_val_lbl: Label = null
+var _strokes_style_btns: Array[Button] = []
 var _paint_strokes_slider: HSlider = null
 var _paint_strokes_val_lbl: Label = null
 var _strokes_from_slider: HSlider = null
@@ -74,6 +75,7 @@ var _cb_steady_cam: Button = null
 var _cb_invert_pitch: Button = null
 var _cb_auto_gallop: Button = null
 var _cb_cam_shake: Button = null
+var _race_mode_restricted: bool = false
 
 # Custom Refined Royal Glass Floating Dropdown Popover
 var _dropdown_backdrop: Control = null
@@ -115,6 +117,16 @@ func setup_compact_studio_tab(font_sans: Font) -> void:
 	_build_compact_studio_hierarchy()
 	_connect_autoload_signals()
 	sync_from_managers()
+
+
+func set_race_mode_restrictions(restricted: bool) -> void:
+	_race_mode_restricted = restricted
+	for fmb: Button in _flight_mode_btns:
+		if fmb != null and is_instance_valid(fmb):
+			fmb.disabled = restricted
+	for cb: Button in [_cb_wind_assist, _cb_invert_pitch]:
+		if cb != null and is_instance_valid(cb):
+			cb.disabled = restricted
 
 
 func grab_initial_focus() -> void:
@@ -492,6 +504,9 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 
 	# V5.1 Optical Lens, Pro-Mist Soft Glow, Aerial Haze & Gradual Camera-Lens Blur
 	col.add_child(RoyalAtelierThemeBuilder.make_section_header("Optical Lens & Atmosphere", _font_sans, "Nikki Dream"))
+	var op_note: Label = _make_row_label("Changes show at once. Haze and paint strokes are seen in the Proving Grounds and races, not on menu screens.")
+	op_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(op_note)
 	var op_grid: GridContainer = GridContainer.new()
 	op_grid.columns = 3
 	op_grid.add_theme_constant_override("h_separation", 5)
@@ -528,6 +543,24 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 	var dt_sl: Dictionary = _make_labeled_slider(col, "Blur Transition Span", 80.0, 320.0, 5.0, _on_dof_trans_changed)
 	_dof_trans_slider = dt_sl["slider"] as HSlider
 	_dof_trans_val_lbl = dt_sl["value_label"] as Label
+
+	col.add_child(_make_row_label("Paint Strokes Style"))
+	var ss_grid: GridContainer = GridContainer.new()
+	ss_grid.columns = 3
+	ss_grid.add_theme_constant_override("h_separation", 5)
+	col.add_child(ss_grid)
+	_strokes_style_btns.clear()
+	var ss_names: PackedStringArray = PackedStringArray(["Soft Dabs", "Brush Strokes", "Crisp Patches"])
+	for ssi: int in range(ss_names.size()):
+		var cap_ss: int = ssi
+		var ssb: Button = Button.new()
+		ssb.text = ss_names[ssi]
+		ssb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ssb.custom_minimum_size = Vector2(0, 27)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(ssb, ssi == 0, _font_sans, 11)
+		ssb.pressed.connect(func() -> void: _on_select_strokes_style(cap_ss))
+		ss_grid.add_child(ssb)
+		_strokes_style_btns.append(ssb)
 
 	var ps_sl: Dictionary = _make_labeled_slider(col, "Distant Paint Strokes", 0.0, 200.0, 2.0, _on_paint_strokes_changed)
 	_paint_strokes_slider = ps_sl["slider"] as HSlider
@@ -1181,6 +1214,10 @@ func sync_from_managers() -> void:
 			_dof_trans_slider.modulate = Color(1, 1, 1, 1.0 if has_blur else 0.42)
 		if _dof_trans_val_lbl != null:
 			_dof_trans_val_lbl.text = "%d m" % int(dt_m)
+		var strokes_style: int = int(gm.get("paint_strokes_style"))
+		for ss_s: int in range(_strokes_style_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_strokes_style_btns[ss_s], ss_s == strokes_style, _font_sans, 11)
+			_strokes_style_btns[ss_s].modulate = Color(1, 1, 1, 1.0 if has_strokes else 0.42)
 		if _paint_strokes_slider != null:
 			_paint_strokes_slider.set_value_no_signal(ps_pct)
 		if _paint_strokes_val_lbl != null:
@@ -1578,6 +1615,14 @@ func _on_dof_trans_changed(val_m: float) -> void:
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_method("set_dof_transition_span_m"):
 		gm.call("set_dof_transition_span_m", clampf(val_m, 80.0, 320.0))
+
+
+func _on_select_strokes_style(style_idx: int) -> void:
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm == null:
+		return
+	gm.call("set_paint_strokes_style", style_idx)
+	toast_requested.emit("Paint Strokes Style: %s" % String(gm.call("get_paint_strokes_style_label", style_idx)))
 
 
 func _on_paint_strokes_changed(val_pct: float) -> void:

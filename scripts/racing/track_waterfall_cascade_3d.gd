@@ -1,32 +1,78 @@
 class_name TrackWaterfallCascade3D
 extends Node3D
 
-# V6 Option W1 — Rock-Split Multi-Ribbon Studio Ghibli / Granblue Relink Cliffside Waterfall & Plunge Pool Kit Piece
-# Reusable across Royal Proving Grounds (+22m High Eyrie Twin Cascade & North-Gorge Mill Waterfall) and Tracks G1-G3 / S1-S3.
-#   - Replaces single bloated blue dome with 3 sheer, rock-split gravity-draped translucent water ribbons
-#   - Dark wet mossy limestone divider boulders at crest lip, stepped mid-cliff rock shelf, and unobstructed rocky plunge pool
-#   - Delicate alpha-eroded concentric plunge ripple lace + billowing sunlit rising anime spray mist!
+# A waterfall with its boulders, the foam on the pool and the mist above it, painted by painted_waterfall.gdshader.
+# Down a hill it is one broad curtain that follows the drawn ground. Elsewhere two streams fall from the crest onto a
+# shelf of rock, and three from there into the pool.
 
-const WATERFALL_SHADER_PATH: String = "res://shaders/anime_waterfall_cascade.gdshader"
+const WATERFALL_SHADER: String = "painted_waterfall.gdshader"
 
+var in_front_m: float = 0.0 # so much farther in front of a hill, if this water meets another waterfall there
 var _waterfall_mat: ShaderMaterial = null
 var _sheet_mesh_inst: MeshInstance3D = null
-var _mist_particles: CPUParticles3D = null
-var _mist_mat: StandardMaterial3D = null
 
-const HILL_PLACES: int = 6 # across a stream, where the hill is measured
+const HILL_PLACES: int = 12 # across a stream, where the hill is measured
+const HILL_STEP_M: float = 0.1
 const FOOT_FADE_M: float = 0.5 # so far above the pool a stream that runs down a hill begins to fade out
+const SPRING_M: float = 0.9 # so far behind its crest it comes out of the dark
+const ROUND_M: float = 0.6 # over edges of the hill the water bends in a curve, about so far above and below them
 var _hill: Callable = Callable() # the height of the ground at (x, z), if the water runs down over a hill
 var _streams: int = 0
 
 
-## How far in front of the crest the hill is as low as y, at some places across a stream. before: the same for the row above.
-func _hill_front(rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, lat: float, width: float, y: float, before: PackedFloat32Array) -> PackedFloat32Array:
+## How far in front of the crest the water runs down the hill: one line for each height, with some places across the stream.
+func _front_of_hill(
+	rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, lat: float, widths: PackedFloat32Array, heights: PackedFloat32Array
+) -> Array[PackedFloat32Array]:
+	var lines: Array[PackedFloat32Array] = []
+	for r: int in heights.size():
+		var line: PackedFloat32Array = PackedFloat32Array()
+		line.resize(HILL_PLACES)
+		lines.append(line)
 	for i: int in HILL_PLACES:
-		var side: Vector3 = global_position + rel_crest + right_dir * (lat + (float(i) / (HILL_PLACES - 1) - 0.5) * width)
-		while before[i] < 16.0 and float(_hill.call(side.x + fwd_dir.x * before[i], side.z + fwd_dir.z * before[i])) > global_position.y + y:
-			before[i] += 0.1
-	return before
+		var hill: PackedFloat32Array = PackedFloat32Array()
+		var ahead_m: float = -3.0
+		for r: int in heights.size():
+			var side: Vector3 = global_position + rel_crest + right_dir * (lat + (float(i) / (HILL_PLACES - 1) - 0.5) * widths[r])
+			var high: float = _hill_over_pool(side + fwd_dir * (ahead_m - HILL_STEP_M))
+			var low: float = _hill_over_pool(side + fwd_dir * ahead_m)
+			while low > heights[r] and ahead_m < 16.0:
+				ahead_m += HILL_STEP_M
+				high = low
+				low = _hill_over_pool(side + fwd_dir * ahead_m)
+			hill.append(ahead_m - HILL_STEP_M * clampf((heights[r] - low) / maxf(high - low, 0.001), 0.0, 1.0)) # between the last two
+		var curve: PackedFloat32Array = _smooth(hill, heights)
+		var inside: PackedFloat32Array = PackedFloat32Array() # how deep in the hill the curve would run there or close by
+		for r: int in heights.size():
+			var deepest: float = 0.0
+			for k: int in heights.size():
+				if absf(heights[k] - heights[r]) < ROUND_M * 1.5:
+					deepest = maxf(deepest, hill[k] - curve[k])
+			inside.append(deepest)
+		inside = _smooth(inside, heights)
+		for r: int in heights.size(): # at the crest it still lies on the ground
+			lines[r][i] = lerpf(hill[r], maxf(curve[r] + inside[r], hill[r]), smoothstep(0.0, 0.12, heights[0] - heights[r]))
+	return lines
+
+
+func _hill_over_pool(place: Vector3) -> float:
+	return float(_hill.call(place.x, place.z)) - global_position.y
+
+
+## The mean of the values around each height, near ones more than far ones.
+func _smooth(values: PackedFloat32Array, heights: PackedFloat32Array) -> PackedFloat32Array:
+	var smooth: PackedFloat32Array = PackedFloat32Array()
+	for r: int in values.size():
+		var total: float = 0.0
+		var weights: float = 0.0
+		for k: int in values.size():
+			var away: float = (heights[k] - heights[r]) / ROUND_M
+			if absf(away) < 2.5:
+				var share: float = (heights[maxi(k - 1, 0)] - heights[mini(k + 1, heights.size() - 1)] + 0.001) * exp(-away * away)
+				total += values[k] * share
+				weights += share
+		smooth.append(total / weights)
+	return smooth
 
 
 func _append_ribbon_curtain(
@@ -49,13 +95,23 @@ func _append_ribbon_curtain(
 	var grid_c: Array[PackedColorArray] = []
 
 	var on_hill: bool = _hill.is_valid()
-	var hill: PackedFloat32Array = PackedFloat32Array()
-	hill.resize(HILL_PLACES)
-	hill.fill(-3.0)
-	var gap: float = 0.24 + 0.07 * float(_streams) # so that two streams that cross do not lie in the same plane
+	var gap: float = 0.24 + in_front_m
+	var stream_no: float = fmod(float(_streams) * 0.13, 1.0) # so that every stream is painted differently
 	_streams += 1
 
 	var eff_crest_y: float = maxf(1.5, rel_crest.y - crest_y_drop)
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	var widths: PackedFloat32Array = PackedFloat32Array()
+	for r: int in range(rows + 1):
+		var v: float = float(r) / float(rows)
+		# Smooth parabolic crest rollover curve + gravity acceleration + mid-cliff rock shelf deflection
+		var lip_flat: float = (1.0 - pow(1.0 - clampf(v / 0.16, 0.0, 1.0), 2.2))
+		var dv_shelf: float = (v - mid_shelf_v) / 0.10
+		heights.append(eff_crest_y * (1.0 - pow(v, 1.52) * lip_flat) + exp(-(dv_shelf * dv_shelf)) * mid_shelf_out * 0.26 - 0.08 * v)
+		widths.append(lerpf(top_w, bot_w, smoothstep(0.05, 0.95, v)))
+	var hill: Array[PackedFloat32Array] = []
+	if on_hill:
+		hill = _front_of_hill(rel_crest, fwd_dir, right_dir, lat_offset_m, widths, heights)
 	for r: int in range(rows + 1):
 		var v: float = float(r) / float(rows)
 		# Natural horizontal-to-vertical rollover lip at top 18% (tucks back into the rock gorge notch so ribbons NEVER look stuck flat onto a rock wall!)
@@ -65,11 +121,8 @@ func _append_ribbon_curtain(
 		var dv_shelf: float = (v - mid_shelf_v) / 0.10
 		var shelf_step: float = exp(-(dv_shelf * dv_shelf)) * mid_shelf_out
 		var fwd_t: float = lip_tuck + upper_fall + lower_fall + shelf_step
-
-		# Smooth parabolic crest rollover curve + gravity acceleration + mid-cliff rock shelf deflection
-		var lip_flat: float = (1.0 - pow(1.0 - clampf(v / 0.16, 0.0, 1.0), 2.2))
-		var y_t: float = eff_crest_y * (1.0 - pow(v, 1.52) * lip_flat) + shelf_step * 0.26 - 0.08 * v
-		var w_cur: float = lerpf(top_w, bot_w, smoothstep(0.05, 0.95, v))
+		if on_hill:
+			fwd_t = shelf_step + lerpf(-0.15, gap, smoothstep(0.0, 0.10, v))
 
 		var row_p: PackedVector3Array = PackedVector3Array()
 		var row_n: PackedVector3Array = PackedVector3Array()
@@ -77,10 +130,6 @@ func _append_ribbon_curtain(
 		row_p.resize(cols + 1)
 		row_n.resize(cols + 1)
 		row_c.resize(cols + 1)
-
-		if on_hill:
-			hill = _hill_front(rel_crest, fwd_dir, right_dir, lat_offset_m, w_cur, y_t, hill)
-			fwd_t = shelf_step + lerpf(-0.15, gap, smoothstep(0.0, 0.10, v))
 
 		var splash_boost: float = clampf(exp(-(dv_shelf * dv_shelf)) * 1.15, 0.0, 1.0)
 		for c: int in range(cols + 1):
@@ -92,16 +141,15 @@ func _append_ribbon_curtain(
 			var out: float = fwd_t + channel_cup + fluting
 			if on_hill:
 				var place: int = mini(int(u * (HILL_PLACES - 1)), HILL_PLACES - 2)
-				out += lerpf(hill[place], hill[place + 1], u * (HILL_PLACES - 1) - place)
+				out += lerpf(hill[r][place], hill[r][place + 1], u * (HILL_PLACES - 1) - place) - (SPRING_M if r == 0 else 0.0)
 			var pt: Vector3 = rel_crest + fwd_dir * out
-			pt.y = y_t
-			pt += right_dir * (lat_offset_m + s_lat * w_cur * 0.5)
+			pt.y = heights[r]
+			pt += right_dir * (lat_offset_m + s_lat * widths[r] * 0.5)
 			row_p[c] = pt
 
 			var nrm: Vector3 = (fwd_dir * 0.90 + Vector3.UP * (0.28 + splash_boost * 0.25) + right_dir * (s_lat * 0.16)).normalized()
 			row_n[c] = nrm
-			var edge_f: float = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.78, 1.0, u))
-			row_c[c] = Color(edge_f, 0.0, splash_boost, 1.0)
+			row_c[c] = Color(0.0, 0.0, 0.0, stream_no)
 		grid_p.append(row_p)
 		grid_n.append(row_n)
 		grid_c.append(row_c)
@@ -135,7 +183,7 @@ func _append_plunge_ripple_disc(
 ) -> void:
 	var ring_segs: int = 48
 	var rad_rings: int = 5
-	var col_boil: Color = Color(1.0, 1.0, 0.0, 1.0)
+	var col_boil: Color = Color(0.0, 1.0, 0.0, 1.0)
 	for ri: int in range(rad_rings):
 		var f0: float = float(ri) / float(rad_rings)
 		var f1: float = float(ri + 1) / float(rad_rings)
@@ -162,22 +210,20 @@ func _append_plunge_ripple_disc(
 			st.set_color(col_boil); st.set_normal(Vector3.UP); st.set_uv(uv01); st.add_vertex(p01)
 
 
-## Down a hill there is no shelf: each stream runs in one go from the crest to the pool.
-func _append_streams_on_hill(
-	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, sep: float, top_width_m: float, bottom_width_m: float
+## Down a hill there is no shelf: one broad curtain runs in one go from the crest to the pool.
+func _append_curtain_on_hill(
+	st: SurfaceTool, rel_crest: Vector3, fwd_dir: Vector3, right_dir: Vector3, horiz_span: float, top_width_m: float, bottom_width_m: float
 ) -> void:
-	_waterfall_mat.set_shader_parameter("streaks_along", maxf(1.0, rel_crest.y / 11.0))
-	_waterfall_mat.set_shader_parameter("foot_fade", minf(0.12, FOOT_FADE_M / (1.52 * maxf(0.5, rel_crest.y)))) # 1.52: how fast the stream falls at the foot
-	for stream: Array in [ # beside the middle, width at the crest and at the pool, crest lower by, where it leaps over a ledge
-		[-0.96, 0.40, 0.36, 0.0, 0.40],
-		[-0.04, 0.36, 0.38, 0.15, 0.58],
-		[0.93, 0.30, 0.30, 0.25, 0.33],
-	]:
-		_append_ribbon_curtain(
-			st, rel_crest, fwd_dir, right_dir, horiz_span,
-			sep * float(stream[0]), top_width_m * float(stream[1]), bottom_width_m * float(stream[2]),
-			float(stream[3]), float(stream[4]), 0.25, 20, 84
-		)
+	var fade: float = FOOT_FADE_M / (1.52 * maxf(0.5, rel_crest.y)) # 1.52: how fast the water falls at the foot
+	_say_to_shader((top_width_m + bottom_width_m) * 0.5, rel_crest.y, minf(0.12, fade))
+	_append_ribbon_curtain(st, rel_crest, fwd_dir, right_dir, horiz_span, 0.0, top_width_m, bottom_width_m, 0.0, 0.45, 0.25, 32, 84)
+
+
+## wide_m: how wide one stream is halfway down, high_m: how far it falls, foot_fade: share that fades out at its foot.
+func _say_to_shader(wide_m: float, high_m: float, foot_fade: float) -> void:
+	_waterfall_mat.set_shader_parameter("wide_m", wide_m)
+	_waterfall_mat.set_shader_parameter("fall_s", sqrt(high_m / 4.9))
+	_waterfall_mat.set_shader_parameter("foot_fade", foot_fade)
 
 
 func _append_stepped_streams(
@@ -188,6 +234,7 @@ func _append_stepped_streams(
 	#   - Stage 1 (Upper Gorge -> Mid-Cliff Rock Shelf Pool, y = 100% -> 46%): 2 recessed upper streams cradled BELOW towering flanking & central cliff crags,
 	#     breaking cleanly onto the mossy mid-cliff rock shelf pool!
 	#   - Stage 2 (Mid-Cliff Shelf -> River Plunge Pool, y = 48% -> 0%): 3 rock-split lower streams spilling off the shelf around grounded lower splitter crags!
+	_say_to_shader((top_width_m * 0.37 + bottom_width_m * 0.35) * 0.5, rel_crest.y * 0.5, 0.12)
 	var shelf_y: float = rel_crest.y * 0.46
 	var shelf_fwd: float = horiz_span * 0.46
 	var upper_crest_rel: Vector3 = Vector3(rel_crest.x, rel_crest.y - shelf_y, rel_crest.z)
@@ -254,10 +301,10 @@ func build_cascade(
 	var right_dir: Vector3 = Vector3.UP.cross(fwd_dir).normalized()
 	var horiz_span: float = maxf(1.8, horiz_vec.length())
 
-	var sh: Shader = ResourceLoader.load(WATERFALL_SHADER_PATH) as Shader
-	_waterfall_mat = ShaderMaterial.new()
-	_waterfall_mat.shader = sh
-	_waterfall_mat.set_shader_parameter("cascade_speed", cascade_speed)
+	_waterfall_mat = PaintedLook.make(
+		WATERFALL_SHADER, {"pace": cascade_speed * 0.25, "water_y": global_position.y, "down_a_hill": 1.0 if _hill.is_valid() else 0.0}
+	)
+	_waterfall_mat.render_priority = 0 # sorted by distance with the brook and the mist
 
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -265,7 +312,7 @@ func build_cascade(
 	var sep: float = top_width_m * 0.42
 	var mid_origin: Vector3 = Vector3(rel_crest.x, rel_crest.y * 0.46 + 0.08, rel_crest.z) + fwd_dir * (horiz_span * 0.46 * 0.94)
 	if _hill.is_valid():
-		_append_streams_on_hill(st, rel_crest, fwd_dir, right_dir, horiz_span, sep, top_width_m, bottom_width_m)
+		_append_curtain_on_hill(st, rel_crest, fwd_dir, right_dir, horiz_span, top_width_m * 0.92, bottom_width_m * 0.82)
 	else:
 		_append_stepped_streams(st, rel_crest, mid_origin, fwd_dir, right_dir, horiz_span, sep, top_width_m, bottom_width_m)
 
@@ -280,6 +327,7 @@ func build_cascade(
 	_sheet_mesh_inst.mesh = arr_mesh
 	_sheet_mesh_inst.material_override = _waterfall_mat
 	_sheet_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sheet_mesh_inst.sorting_offset = -30.0 if in_front_m == 0.0 else -20.0 # before the mist, and the one in front as the last
 	_sheet_mesh_inst.visibility_range_end = 420.0
 	_sheet_mesh_inst.visibility_range_end_margin = 35.0
 	_sheet_mesh_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
@@ -314,24 +362,23 @@ func build_cascade(
 					true,
 					380.0
 				)
-		if ResourceLoader.exists(TrackKitBuilder.KIT_RIVER_BOULDERS_GLB):
-			# Seated strictly IN the turquoise river water (y = -0.38m) flanking left/right so ZERO boulders float in midair in front of white water AND central concentric plunge rings gleam openly!
-			var boulder_placements: Array[Dictionary] = [
-				{"pos": -right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.65 + Vector3(0.0, -0.38, 0.0), "yaw": 35.0, "sc": Vector3(1.24, 0.96, 1.24)},
-				{"pos": right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.85 + Vector3(0.0, -0.38, 0.0), "yaw": 145.0, "sc": Vector3(1.20, 0.94, 1.20)},
-			]
-			for bp: Dictionary in boulder_placements:
-				TrackKitBuilder.instantiate_glb_prop(
-					self,
-					TrackKitBuilder.KIT_RIVER_BOULDERS_GLB,
-					bp["pos"] as Vector3,
-					Vector3(0.0, float(bp["yaw"]), 0.0),
-					bp["sc"] as Vector3,
-					0.0,
-					false,
-					true,
-					340.0
-				)
+		# Seated strictly IN the turquoise river water (y = -0.38m) flanking left/right so ZERO boulders float in midair in front of white water AND central concentric plunge rings gleam openly!
+		var boulder_placements: Array[Dictionary] = [
+			{"model": 0, "pos": -right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.65 + Vector3(0.0, -0.38, 0.0), "yaw": 35.0, "sc": Vector3(1.24, 0.96, 1.24)},
+			{"model": 2, "pos": right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.85 + Vector3(0.0, -0.38, 0.0), "yaw": 145.0, "sc": Vector3(1.20, 0.94, 1.20)},
+		]
+		for bp: Dictionary in boulder_placements:
+			TrackKitBuilder.instantiate_glb_prop(
+				self,
+				TrackKitBuilder.RIVER_BOULDERS[int(bp["model"])],
+				bp["pos"] as Vector3,
+				Vector3(0.0, float(bp["yaw"]), 0.0),
+				bp["sc"] as Vector3,
+				0.0,
+				false,
+				true,
+				340.0
+			)
 		if _hill.is_valid():
 			_build_rising_plunge_mist(fwd_dir, bottom_width_m, drop_h)
 			return # no shrubs and no ivy: there is no ledge that carries them
@@ -392,71 +439,43 @@ func build_cascade(
 
 
 func _build_rising_plunge_mist(fwd_dir: Vector3, bottom_width_m: float, drop_h: float) -> void:
-	var img: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
-	for y: int in range(64):
-		var dy: float = (float(y) / 63.0) * 2.0 - 1.0
-		for x: int in range(64):
-			var dx: float = (float(x) / 63.0) * 2.0 - 1.0
-			var r2: float = dx * dx + dy * dy
-			var a: float = pow(maxf(0.0, 1.0 - r2), 2.1)
-			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
-	var mist_tex: ImageTexture = ImageTexture.create_from_image(img)
+	var size: float = clampf(drop_h / 14.0, 0.5, 1.6)
+	var puff: QuadMesh = QuadMesh.new()
+	puff.size = Vector2(3.4, 2.5) * size
+	puff.material = PaintedLook.make("painted_mist.gdshader", {"dense": 0.30 + 0.19 * size, "water_y": global_position.y})
+	puff.material.render_priority = 0
 
-	_mist_mat = StandardMaterial3D.new()
-	_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mist_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-	_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mist_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	_mist_mat.billboard_keep_scale = true
-	_mist_mat.vertex_color_use_as_albedo = true
-	_mist_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_mist_mat.proximity_fade_enabled = true
-	_mist_mat.proximity_fade_distance = 3.1
-	_mist_mat.albedo_texture = mist_tex
-	_mist_mat.albedo_color = Color(0.95, 0.99, 1.0, 0.16)
-
-	var qm: QuadMesh = QuadMesh.new()
-	qm.size = Vector2(2.65, 1.95)
-	qm.material = _mist_mat
-
-	_mist_particles = CPUParticles3D.new()
-	_mist_particles.name = "WaterfallPlungeMist"
-	_mist_particles.mesh = qm
-	_mist_particles.amount = 24
-	_mist_particles.lifetime = 2.6
-	_mist_particles.preprocess = 1.4
-	_mist_particles.position = fwd_dir * 0.95 + Vector3(0.0, 0.65, 0.0)
-	_mist_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_mist_particles.emission_box_extents = Vector3(bottom_width_m * 0.48, 0.75, bottom_width_m * 0.34)
-	_mist_particles.direction = Vector3(fwd_dir.x * 0.40, 1.0, fwd_dir.z * 0.40).normalized()
-	_mist_particles.spread = 38.0
-	_mist_particles.gravity = Vector3(0.0, 0.22, 0.0)
-	_mist_particles.initial_velocity_min = 0.65
-	_mist_particles.initial_velocity_max = minf(2.2, 0.95 + drop_h * 0.04)
-	_mist_particles.damping_min = 0.35
-	_mist_particles.damping_max = 0.65
-	_mist_particles.scale_amount_min = 0.85
-	_mist_particles.scale_amount_max = 1.75
-
-	var grad: Gradient = Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.24, 0.68, 1.0])
-	grad.colors = PackedColorArray([
-		Color(1.0, 1.0, 1.0, 0.0),
-		Color(1.0, 1.0, 1.0, 0.88),
-		Color(0.96, 0.99, 1.0, 0.46),
-		Color(0.94, 0.98, 1.0, 0.0),
-	])
-	_mist_particles.color_ramp = grad
-	_mist_particles.visibility_range_end = 260.0
-	_mist_particles.visibility_range_end_margin = 30.0
-	_mist_particles.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-	add_child(_mist_particles)
-
-
-func apply_atmosphere_tint(sky_horizon: Color, is_twilight: bool) -> void:
-	if _mist_mat != null:
-		var m_col: Color = sky_horizon.lerp(Color.WHITE, 0.74) if not is_twilight else sky_horizon.lerp(Color(0.76, 0.84, 1.0, 1.0), 0.45)
-		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, 0.16 if is_twilight else 0.24)
-	if _waterfall_mat != null:
-		var f_col: Color = Color(0.68, 0.78, 0.96, 1.0) if is_twilight else Color(0.97, 0.99, 1.00, 1.0)
-		_waterfall_mat.set_shader_parameter("foam_ivory_color", f_col)
+	var mist: CPUParticles3D = CPUParticles3D.new()
+	mist.name = "WaterfallPlungeMist"
+	mist.mesh = puff
+	mist.amount = 22
+	mist.lifetime = 3.2
+	mist.preprocess = 3.2
+	mist.transform = Transform3D(Basis(Vector3.UP.cross(fwd_dir), Vector3.UP, fwd_dir), fwd_dir * 0.9 + Vector3.UP * 0.45 * size)
+	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	mist.emission_box_extents = Vector3(bottom_width_m * 0.34, 0.20 * size, 0.7 * size) # puffs beside the water would hang loose
+	mist.direction = Vector3(0.0, 1.0, 0.8)
+	mist.spread = 24.0
+	mist.gravity = Vector3(0.0, 0.10, 0.0)
+	mist.initial_velocity_min = 0.35 * size
+	mist.initial_velocity_max = 1.10 * size
+	mist.damping_min = 0.15
+	mist.damping_max = 0.35
+	mist.angle_min = -180.0
+	mist.angle_max = 180.0
+	mist.angular_velocity_min = -14.0
+	mist.angular_velocity_max = 14.0
+	mist.anim_offset_min = 0.0 # the shader takes this as the number of a puff
+	mist.anim_offset_max = 1.0
+	mist.scale_amount_min = 0.7
+	mist.scale_amount_max = 1.3
+	var swell: Curve = Curve.new()
+	swell.add_point(Vector2(0.0, 0.45))
+	swell.add_point(Vector2(1.0, 1.0))
+	mist.scale_amount_curve = swell
+	var fading: Gradient = Gradient.new()
+	fading.offsets = PackedFloat32Array([0.0, 0.22, 0.60, 1.0])
+	fading.colors = PackedColorArray([Color(1.0, 1.0, 1.0, 0.0), Color.WHITE, Color(1.0, 1.0, 1.0, 0.6), Color(1.0, 1.0, 1.0, 0.0)])
+	mist.color_ramp = fading
+	mist.visibility_range_end = 260.0
+	add_child(mist)

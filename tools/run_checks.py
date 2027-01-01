@@ -24,9 +24,11 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_quiver_verify",
         "headless_living_face_verify",
         "headless_cloth_run_verify",
+        "headless_outfit_fit_verify",
         "headless_wardrobe_ui_verify",
         "headless_outfit_tiers_verify",
         "headless_character_roster_verify",
+        "headless_progression_verify",
     ),
     "mounts": (
         "headless_mount_audit",
@@ -34,18 +36,27 @@ SCOPES: dict[str, tuple[str, ...]] = {
     ),
     "world": (
         "headless_proving_grounds_verify",
+        "headless_solo_race_verify",
+        "headless_tailor_race_verify",
+        "headless_race_stamina_verify",
+        "headless_race_obstacles_verify",
         "headless_road_and_path_audit",
     ),
     "shaders": (
         "verify_shaders",
         "headless_settings_shader_verify",
     ),
-    "combat": ("headless_hit_feedback_verify", "headless_charged_moves_verify"),
+    "combat": (
+        "headless_hit_feedback_verify",
+        "headless_charged_moves_verify",
+        "headless_held_charge_verify",
+    ),
     "fast": (
         "verify_shaders",
         "headless_settings_shader_verify",
         "headless_uv_mask_audit",
         "headless_character_roster_verify",
+        "headless_progression_verify",
     ),
 }
 
@@ -71,9 +82,13 @@ CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
     "headless_m2_verify": ("--fixed-fps", "60"),
     "headless_hit_feedback_verify": ("--fixed-fps", "60"),
     "headless_charged_moves_verify": ("--fixed-fps", "60"),
+    "headless_held_charge_verify": ("--fixed-fps", "60"),
     "headless_living_face_verify": ("--fixed-fps", "60"),
     "headless_quiver_verify": ("--fixed-fps", "60"),
     "headless_cloth_run_verify": ("--fixed-fps", "60"),
+    "headless_solo_race_verify": ("--fixed-fps", "60"),
+    "headless_tailor_race_verify": ("--fixed-fps", "60"),
+    "headless_race_obstacles_verify": ("--fixed-fps", "60"),
 }
 
 SCRIPT_ERROR_MARKERS = ("SCRIPT ERROR", "Parse Error", "SHADER ERROR")

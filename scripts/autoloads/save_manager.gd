@@ -10,12 +10,14 @@ signal profile_saved(profile: PrincessProfile)
 signal profile_loaded(profile: PrincessProfile)
 signal mounts_profile_saved(profile: MountsProfile)
 signal mounts_profile_loaded(profile: MountsProfile)
+signal progression_changed(progression: Progression)
 signal gameplay_settings_changed()
 signal active_character_changed(character_id: String)
 
 var character_roster: CharacterRoster = CharacterRoster.new()
 var current_profile: PrincessProfile = PrincessProfile.new()
 var current_mounts_profile: MountsProfile = MountsProfile.new()
+var current_progression: Progression = Progression.new()
 var active_atmosphere_id: String = "royal_rose_garden"
 var last_unsaved_wardrobe_ids: Array[String] = []
 var last_unsaved_mount_ids: Array[String] = []
@@ -31,6 +33,7 @@ var melee_lock_mode: int = 0 # 0 = Option L1 Dual Hard-Lock + Auto Soft-Lock (De
 var auto_gallop_assist: bool = false
 var camera_shake_enabled: bool = true
 var mouse_steers_mount: bool = false
+var castle_lighting_preset: String = ""
 
 
 func _ready() -> void:
@@ -94,12 +97,26 @@ func is_mount_owned(mount_id: StringName) -> bool:
 	return character_roster.is_mount_owned_for(character_roster.active_id, mount_id)
 
 
+func get_open_wardrobe_tiers() -> PackedStringArray:
+	if current_progression == null:
+		load_progression()
+	return current_progression.open_tiers()
+
+
+func should_show_wardrobe_locks() -> bool:
+	if is_standard_mode():
+		return true
+	if current_progression == null:
+		load_progression()
+	return current_progression.show_standard_locks
+
+
 func is_wardrobe_item_allowed(item_id: StringName) -> bool:
 	if item_id.is_empty() or item_id == &"none":
 		return true
 	if not is_standard_mode():
 		return true
-	return OutfitTiers.tier_of(String(item_id)) == "base"
+	return get_open_wardrobe_tiers().has(OutfitTiers.tier_of(String(item_id)))
 
 
 func format_unsaved_wardrobe_toast(ids: Array[String]) -> String:
@@ -177,8 +194,30 @@ func cancel_unfinished_character(char_id: String, fallback_previous_id: String =
 func _reload_active_character(emit_character_signal: bool = true) -> void:
 	load_profile()
 	load_mounts_profile()
+	load_progression()
 	if emit_character_signal:
 		active_character_changed.emit(character_roster.active_id)
+
+
+func load_progression(path: String = "") -> Progression:
+	character_roster.ensure_initialized()
+	var target_path: String = character_roster.get_progression_path_for(character_roster.active_id) if path.is_empty() else path
+	var mode: String = get_active_character_mode()
+	current_progression = Progression.load_from_file(target_path, mode)
+	progression_changed.emit(current_progression)
+	return current_progression
+
+
+func save_progression(prog: Progression = current_progression, path: String = "") -> Error:
+	if prog == null:
+		return ERR_INVALID_PARAMETER
+	character_roster.ensure_initialized()
+	var target_path: String = character_roster.get_progression_path_for(character_roster.active_id) if path.is_empty() else path
+	current_progression = prog
+	var err: Error = prog.save_to_file(target_path)
+	if err == OK:
+		progression_changed.emit(current_progression)
+	return err
 
 
 func has_saved_profile(path: String = "") -> bool:
@@ -215,12 +254,13 @@ func _enforce_standard_wardrobe_on_save(profile: PrincessProfile, target_path: S
 			f.close()
 			if parsed is Dictionary:
 				prev_profile = PrincessProfile.from_dict(parsed as Dictionary)
+	var open_tiers: PackedStringArray = get_open_wardrobe_tiers()
 	var restore_emptied_slots: Array[String] = []
 	for sk: String in GarmentData.SLOT_KEYS:
 		var eq_id: StringName = profile.get_equipped_item(sk)
 		if eq_id.is_empty() or eq_id == &"none":
 			continue
-		if OutfitTiers.tier_of(String(eq_id)) != "base":
+		if not open_tiers.has(OutfitTiers.tier_of(String(eq_id))):
 			last_unsaved_wardrobe_ids.append(String(eq_id))
 			if sk == "BOTTOM" and GarmentData.is_one_piece_id(eq_id):
 				for cleared_sk: String in ["INNER_TOP", "MID_TOP"]:
@@ -233,7 +273,7 @@ func _enforce_standard_wardrobe_on_save(profile: PrincessProfile, target_path: S
 			var keep_id: StringName = &""
 			if prev_profile != null:
 				var prev_id: StringName = prev_profile.get_equipped_item(sk)
-				if prev_id.is_empty() or prev_id == &"none" or OutfitTiers.tier_of(String(prev_id)) == "base":
+				if prev_id.is_empty() or prev_id == &"none" or open_tiers.has(OutfitTiers.tier_of(String(prev_id))):
 					keep_id = prev_id
 			profile.set_equipped_item(sk, keep_id)
 	if prev_profile != null:
@@ -249,7 +289,7 @@ func _enforce_standard_wardrobe_on_save(profile: PrincessProfile, target_path: S
 			elif (sk == "INNER_TOP" or sk == "MID_TOP") and GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM")):
 				continue
 			var prev_id: StringName = prev_profile.get_equipped_item(sk)
-			if not prev_id.is_empty() and prev_id != &"none" and OutfitTiers.tier_of(String(prev_id)) == "base":
+			if not prev_id.is_empty() and prev_id != &"none" and open_tiers.has(OutfitTiers.tier_of(String(prev_id))):
 				profile.set_equipped_item(sk, prev_id)
 
 
@@ -430,6 +470,7 @@ func save_gameplay_settings(path: String = GAMEPLAY_SETTINGS_PATH) -> Error:
 		"auto_gallop_assist": auto_gallop_assist,
 		"camera_shake_enabled": camera_shake_enabled,
 		"mouse_steers_mount": mouse_steers_mount,
+		"castle_lighting_preset": castle_lighting_preset,
 	}
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -459,6 +500,7 @@ func load_gameplay_settings(path: String = GAMEPLAY_SETTINGS_PATH) -> Error:
 		auto_gallop_assist = bool(d.get("auto_gallop_assist", false))
 		camera_shake_enabled = bool(d.get("camera_shake_enabled", true))
 		mouse_steers_mount = bool(d.get("mouse_steers_mount", false))
+		castle_lighting_preset = str(d.get("castle_lighting_preset", "")).strip_edges()
 		gameplay_settings_changed.emit()
 		return OK
 	return ERR_PARSE_ERROR
@@ -474,6 +516,7 @@ func reset_gameplay_settings(save_now: bool = true, path: String = GAMEPLAY_SETT
 	auto_gallop_assist = false
 	camera_shake_enabled = true
 	mouse_steers_mount = false
+	castle_lighting_preset = ""
 	if save_now:
 		save_gameplay_settings(path)
 	else:

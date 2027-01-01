@@ -3,6 +3,8 @@ extends Node3D
 const CHARACTER_CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
 const MOUNTS_CONFIGURATOR_SCENE: String = "res://scenes/ui/mounts_configurator.tscn"
 const CHARACTER_LIST_SCENE: String = "res://scenes/ui/character_list.tscn"
+const PRINCES_AND_CRAFTS_SCENE: String = "res://scenes/ui/princes_and_crafts.tscn"
+const CASTLE_SCREEN_SCENE: String = "res://scenes/ui/castle_screen.tscn"
 const ROYAL_PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
 const PRINCESS_CHAR_SCENE: PackedScene = preload("res://scenes/entities/princess_character.tscn")
 const UI_ART_DIR: String = "res://scenes/ui/art"
@@ -85,9 +87,13 @@ var _style_icon_active: StyleBoxFlat = null
 var _btn_creator: Button = null
 var _btn_mounts: Button = null
 var _btn_race: Button = null
+var _btn_solo_race: Button = null
+var _btn_tailor_race: Button = null
 var _btn_graphics: Button = null
 var _btn_quit: Button = null
 var _btn_princesses: Button = null
+var _btn_princes_crafts: Button = null
+var _btn_castle_preview: Button = null
 var _princesses_sub_label: Label = null
 
 var _settings_open: bool = false
@@ -103,6 +109,9 @@ var _is_ready_complete: bool = false
 
 
 func _ready() -> void:
+	SoloRace.clear_pending_solo_race_launch()
+	CastleNav.clear_return_hub()
+	CastleNav.clear_pending_requests()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
 	var is_boot_loader: bool = false
@@ -601,6 +610,21 @@ func _build_hud() -> void:
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Royal Courtyard", _font_sans, "Tournament Edition"))
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
+	_btn_castle_preview = Button.new()
+	_btn_castle_preview.name = "MyCastlePreviewBtn"
+	_btn_castle_preview.text = "My Castle (preview)"
+	_btn_castle_preview.icon = _art("icon_menu_crown.png")
+	_btn_castle_preview.expand_icon = true
+	_btn_castle_preview.add_theme_constant_override("icon_max_width", 20)
+	_btn_castle_preview.add_theme_constant_override("h_separation", 8)
+	_btn_castle_preview.custom_minimum_size = Vector2(0, 38)
+	_btn_castle_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_castle_preview.focus_mode = Control.FOCUS_ALL
+	_btn_castle_preview.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	RoyalAtelierThemeBuilder.apply_emerald_cta_button(_btn_castle_preview, _font_sans, 13)
+	_btn_castle_preview.pressed.connect(_on_castle_preview_pressed)
+	card_vb.add_child(_btn_castle_preview)
+
 	var roster_slot: VBoxContainer = VBoxContainer.new()
 	roster_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_vb.add_child(roster_slot)
@@ -639,6 +663,15 @@ func _build_hud() -> void:
 		_on_race_pressed
 	)
 
+	var solo_race_slot: VBoxContainer = VBoxContainer.new()
+	solo_race_slot.add_theme_constant_override("separation", 8)
+	solo_race_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	primary_stack.add_child(solo_race_slot)
+
+	var progression_slot: VBoxContainer = VBoxContainer.new()
+	progression_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_vb.add_child(progression_slot)
+
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
 	var sys_stack: VBoxContainer = VBoxContainer.new()
@@ -674,6 +707,33 @@ func _build_hud() -> void:
 		_on_princesses_pressed
 	)
 	_princesses_sub_label = _blade_subs[_blade_subs.size() - 1]
+	_btn_princes_crafts = _add_glass_blade(
+		progression_slot,
+		"Princes & Crafts",
+		"Royal Ribbons, Craft Levels & Princes",
+		"icon_menu_crown.png",
+		BLADE_SYSTEM_H,
+		"",
+		_on_princes_crafts_pressed
+	)
+	_btn_solo_race = _add_glass_blade(
+		solo_race_slot,
+		"Solo Race",
+		"1-Lap Ground Time Trial  •  Earn Royal Ribbons",
+		"icon_menu_steed.png",
+		BLADE_PRIMARY_H,
+		"Race",
+		_on_solo_race_pressed
+	)
+	_btn_tailor_race = _add_glass_blade(
+		solo_race_slot,
+		"Tailor Race",
+		"4-Racer Lap  •  Win 1st for the Tailor Prince",
+		"icon_menu_steed.png",
+		BLADE_PRIMARY_H,
+		"Race",
+		_on_tailor_race_pressed
+	)
 	_setup_focus_chain()
 
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
@@ -1196,10 +1256,11 @@ func _update_mount_pill_positions() -> void:
 
 func _setup_focus_chain() -> void:
 	var ordered: Array[Button] = []
-	if _btn_princesses != null:
-		ordered.append(_btn_princesses)
+	for b: Button in [_btn_castle_preview, _btn_princesses, _btn_creator, _btn_mounts, _btn_race, _btn_solo_race, _btn_tailor_race, _btn_princes_crafts, _btn_graphics, _btn_quit]:
+		if b != null:
+			ordered.append(b)
 	for b: Button in _blade_buttons:
-		if b != _btn_princesses:
+		if not ordered.has(b):
 			ordered.append(b)
 	var n: int = ordered.size()
 	for i: int in range(n):
@@ -1456,6 +1517,21 @@ func _on_princesses_pressed() -> void:
 		_show_toast("Failed to open Princesses (error %d)" % err)
 
 
+func _on_princes_crafts_pressed() -> void:
+	_close_popovers()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), PRINCES_AND_CRAFTS_SCENE)
+	if err != OK:
+		_show_toast("Failed to open Princes & Crafts (error %d)" % err)
+
+
+func _on_castle_preview_pressed() -> void:
+	_close_popovers()
+	SoloRace.clear_pending_solo_race_launch()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), CASTLE_SCREEN_SCENE)
+	if err != OK:
+		_show_toast("Failed to open My Castle (error %d)" % err)
+
+
 func _on_mounts_pressed() -> void:
 	_close_popovers()
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), MOUNTS_CONFIGURATOR_SCENE)
@@ -1469,9 +1545,28 @@ func _on_sky_bay_pressed() -> void:
 
 func _on_race_pressed() -> void:
 	_close_popovers()
+	SoloRace.clear_pending_solo_race_launch()
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Proving Grounds (error %d)" % err)
+
+
+func _on_solo_race_pressed() -> void:
+	_close_popovers()
+	SoloRace.request_next_proving_grounds_as_solo_race()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
+	if err != OK:
+		SoloRace.clear_pending_solo_race_launch()
+		_show_toast("Failed to open Solo Race (error %d)" % err)
+
+
+func _on_tailor_race_pressed() -> void:
+	_close_popovers()
+	SoloRace.request_next_proving_grounds_as_tailor_race()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
+	if err != OK:
+		SoloRace.clear_pending_solo_race_launch()
+		_show_toast("Failed to open Tailor Race (error %d)" % err)
 
 
 func _on_graphics_pressed() -> void:

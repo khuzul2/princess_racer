@@ -28,7 +28,6 @@ const WEAPON_DISPLAY_NAMES: Dictionary = {
 const TAP_THRESHOLD_SEC: float = 0.18
 const TIER_1_SEC: float = 0.22
 const TIER_2_SEC: float = 0.70
-const MAX_HOLD_SEC: float = 1.85
 const BOW_QUICK_DRAW_MIN_SEC: float = 0.18
 const BOW_RMB_TAP_MAX_SEC: float = 0.22
 const BOW_STANCE_YAW_COMP_RAD: float = 0.5427974  # Exact measured 31.1 deg RH->LH archery draw line so bow & arm align 0.0 deg to crosshair!
@@ -143,8 +142,11 @@ var _queued_melee_valid: bool = false
 var _queued_melee_is_lance: bool = false
 var _queued_melee_is_secondary: bool = false
 var _queued_melee_age_sec: float = 0.0
+var _queued_melee_charge_tier: int = 0
+var _queued_melee_charge_ratio: float = 0.0
 var _was_dodge_rolling: bool = false
 var _was_jumping: bool = false
+var _pending_move_sec: float = 0.0
 var _had_princess: bool = false
 var _release_glow_active: bool = false
 var _release_glow_fading: bool = false
@@ -155,6 +157,8 @@ var _release_glow_fade_elapsed: float = 0.0
 # Bow Quick-Draw, Full-Draw Charge & Focus State
 var _bow_lmb_down: bool = false
 var _bow_lmb_hold_sec: float = 0.0
+var _bow_waiting_hold_sec: float = 0.0
+var _bow_since_roll_sec: float = 1.0
 var _bow_quick_draw_active: bool = false
 var _bow_quick_draw_elapsed: float = 0.0
 var _bow_quick_release_queued: bool = false
@@ -338,6 +342,7 @@ func sync_after_mount_or_dismount() -> void:
 		_clear_release_glow()
 	_was_dodge_rolling = false
 	_was_jumping = false
+	_pending_move_sec = 0.0
 	if ac != null:
 		ac.is_mounted_mode = is_currently_mounted()
 		ac.cancel_bow_aim()
@@ -345,6 +350,15 @@ func sync_after_mount_or_dismount() -> void:
 		ac.set_mounted_couched_lance(false)
 		_connect_anim_signals_if_needed(ac)
 	bow_aim_mode_changed.emit(false, 0.0)
+
+
+func clear_target_lock() -> void:
+	var had_lock: bool = (_locked_target != null or _soft_lock_target != null)
+	_locked_target = null
+	_soft_lock_target = null
+	if had_lock:
+		target_lock_changed.emit(null)
+		combat_lock_visual_updated.emit(null, null, Vector3.ZERO, false)
 
 
 func toggle_target_lock() -> Node3D:
@@ -406,6 +420,7 @@ func _reset_all_charge_and_bow_states() -> void:
 	_clear_queued_melee_attack()
 	_bow_lmb_down = false
 	_bow_lmb_hold_sec = 0.0
+	_bow_waiting_hold_sec = 0.0
 	_bow_quick_draw_active = false
 	_bow_quick_draw_elapsed = 0.0
 	_bow_quick_release_queued = false
@@ -415,8 +430,7 @@ func _reset_all_charge_and_bow_states() -> void:
 	_bow_focus_ratio = 0.0
 	if _hitstop_timer > 0.0 or not _hitstop_held_targets.is_empty() or _hitstop_anim_controller != null:
 		_end_hitstop()
-	if explorer_ref != null and is_instance_valid(explorer_ref):
-		explorer_ref.is_charging_melee = false
+	_pending_move_sec = 0.0
 	_set_arc_preview_visible(false)
 	charge_state_changed.emit(false, 0.0, 0, false, "")
 	charge_fov_offset_changed.emit(0.0)
@@ -479,7 +493,8 @@ func _process(delta: float) -> void:
 		_was_jumping = false
 		if ac.is_bow_aiming_or_drawing():
 			ac.cancel_bow_aim()
-			bow_aim_mode_changed.emit(false, 0.0)
+		if active_weapon_id == &"wooden_bow":
+			bow_aim_mode_changed.emit(false, 0.0) # also in a roll, where she aims on without the raised bow
 		ac.cancel_melee_charge()
 		ac.set_mounted_couched_lance(false)
 		_clear_release_glow(p)
@@ -494,18 +509,18 @@ func _process(delta: float) -> void:
 	_was_jumping = is_jumping_now
 
 	# At a high frame rate the roll or the jump starts some frames after its key, with the next physics step.
-	var is_leaving_now: bool = roll_just_started or jump_just_started or _is_jump_or_roll_about_to_start(is_rolling_now)
+	var move_about_to_start: bool = _is_jump_or_roll_about_to_start(is_rolling_now)
+	if roll_just_started or jump_just_started:
+		_pending_move_sec = 0.0
+	elif move_about_to_start:
+		_pending_move_sec = 0.10
+	elif _pending_move_sec > 0.0:
+		_pending_move_sec = maxf(0.0, _pending_move_sec - delta)
 
-	# Cancel active melee charge cleanly if player just executed a Dodge-Roll [Alt] or a jump
-	if (is_rolling_now or is_leaving_now) and (_prim_charging_entered or _sec_charging_entered):
-		_reset_all_charge_and_bow_states()
-		p.set_weapon_charge_glow(0.0)
-
-	if is_leaving_now:
-		# A button that she already held doesn't strike when it is let go later, and the next swing isn't held by this blow.
-		_prim_down = false
-		_sec_down = false
-		_clear_queued_melee_attack()
+	if roll_just_started or jump_just_started or move_about_to_start:
+		# A stored quick click does not survive a jump or roll, and hitstop ends. A held charge stays.
+		if _queued_melee_valid and _queued_melee_charge_tier == 0:
+			_clear_queued_melee_attack()
 		if _hitstop_timer > 0.0:
 			_end_hitstop()
 
@@ -592,34 +607,42 @@ func _clear_queued_melee_attack() -> void:
 	_queued_melee_is_lance = false
 	_queued_melee_is_secondary = false
 	_queued_melee_age_sec = 0.0
+	_queued_melee_charge_tier = 0
+	_queued_melee_charge_ratio = 0.0
 
 
-func _request_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool, is_secondary: bool, charge_tier: int) -> void:
-	if ac.is_melee_charging() or ac.can_start_melee_attack():
+func _request_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool, is_secondary: bool, charge_tier: int, charge_ratio: float = 0.0) -> void:
+	if _pending_move_sec <= 0.0 and (ac.is_melee_charging() or ac.can_start_melee_attack()):
 		_clear_queued_melee_attack()
 		_release_melee_attack(p, ac, is_lance, is_secondary, charge_tier)
 		return
-	# Only quick attacks wait here. A charge starts when the swing before it is over.
+	# A later quick click never replaces a waiting charged blow.
+	if _queued_melee_valid and _queued_melee_charge_tier > 0 and charge_tier == 0:
+		return
 	_queued_melee_valid = true
 	_queued_melee_is_lance = is_lance
 	_queued_melee_is_secondary = is_secondary
 	_queued_melee_age_sec = 0.0
+	_queued_melee_charge_tier = charge_tier
+	_queued_melee_charge_ratio = charge_ratio
 
 
 func _step_queued_melee_attack(delta: float, p: PrincessCharacter, ac: PrincessAnimationController) -> void:
 	if not _queued_melee_valid:
 		return
-	if _hitstop_timer <= 0.0:
-		_queued_melee_age_sec += delta
-	if _queued_melee_age_sec > MELEE_QUEUE_MAX_AGE_SEC:
-		_clear_queued_melee_attack()
-		return
-	if not ac.can_start_melee_attack():
+	if _queued_melee_charge_tier == 0:
+		if _hitstop_timer <= 0.0:
+			_queued_melee_age_sec += delta
+		if _queued_melee_age_sec > MELEE_QUEUE_MAX_AGE_SEC:
+			_clear_queued_melee_attack()
+			return
+	if _pending_move_sec > 0.0 or not ac.can_start_melee_attack():
 		return
 	var q_is_lance: bool = _queued_melee_is_lance
 	var q_is_secondary: bool = _queued_melee_is_secondary
+	var q_tier: int = _queued_melee_charge_tier
 	_clear_queued_melee_attack()
-	_release_melee_attack(p, ac, q_is_lance, q_is_secondary, 0)
+	_release_melee_attack(p, ac, q_is_lance, q_is_secondary, q_tier, _prim_charging_entered or _sec_charging_entered)
 
 
 func _clear_release_glow(p: PrincessCharacter = null) -> void:
@@ -659,6 +682,71 @@ func _step_release_glow(delta: float, p: PrincessCharacter, ac: PrincessAnimatio
 		p.set_weapon_charge_glow(lerpf(_release_glow_peak_intensity, 0.0, fade_u), _release_glow_color)
 
 
+func _get_melee_charge_label(is_lance: bool, is_secondary: bool, charge_tier: int) -> String:
+	if is_secondary:
+		return ("ROYAL TEMPEST WHEEL" if is_lance else "SOVEREIGN FALLING STAR") if charge_tier >= 2 else ("CHARGED SWEEP" if is_lance else "CHARGED OVERHEAD")
+	return ("PIERCING SPIRAL DRILL" if is_lance else "ROYAL CRESCENT WHIRL") if charge_tier >= 2 else ("SUNLIT THRUST" if is_lance else "SUNLIT CRESCENT")
+
+
+func _step_melee_charge_button(
+	delta: float,
+	p: PrincessCharacter,
+	ac: PrincessAnimationController,
+	is_lance: bool,
+	is_secondary: bool,
+	just_pressed: bool,
+	held: bool,
+	released: bool
+) -> void:
+	var other_down: bool = _prim_down if is_secondary else _sec_down
+	var is_down: bool = _sec_down if is_secondary else _prim_down
+	var hold_sec: float = _sec_hold_sec if is_secondary else _prim_hold_sec
+	var charging: bool = _sec_charging_entered if is_secondary else _prim_charging_entered
+
+	if just_pressed and not other_down:
+		is_down = true
+		hold_sec = 0.0
+		charging = false
+		_active_charge_tier_announced = 0
+	if is_down:
+		if held and not released:
+			hold_sec += delta
+			if hold_sec >= TAP_THRESHOLD_SEC:
+				var waiting_charged: bool = _queued_melee_valid and _queued_melee_charge_tier > 0
+				if not charging and not waiting_charged and (ac.can_start_melee_attack() or ac.is_dodge_rolling()):
+					charging = true
+					if ac.can_start_melee_attack():
+						ac.begin_melee_charge(active_weapon_id, is_secondary, _resolve_mounted_flank_right())
+				if charging:
+					# Restore the charge pose after a roll or jump ends it without re-announcing the tier.
+					if not ac.is_melee_charging() and ac.can_start_melee_attack():
+						ac.begin_melee_charge(active_weapon_id, is_secondary, _resolve_mounted_flank_right())
+					var ch_ratio: float = clampf((hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
+					var ch_tier: int = 2 if hold_sec >= TIER_2_SEC else 1
+					_announce_charge_tier_if_new(ch_tier)
+					ac.update_melee_charge(ch_ratio, ch_tier)
+					_apply_weapon_charge_visuals(p, ch_ratio, ch_tier, is_secondary, _get_melee_charge_label(is_lance, is_secondary, ch_tier))
+		else:
+			var tier_out: int = 0
+			var ratio_out: float = 0.0
+			if charging:
+				tier_out = 2 if hold_sec >= TIER_2_SEC else 1
+				ratio_out = clampf((hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
+			_request_melee_attack(p, ac, is_lance, is_secondary, tier_out, ratio_out)
+			is_down = false
+			hold_sec = 0.0
+			charging = false
+
+	if is_secondary:
+		_sec_down = is_down
+		_sec_hold_sec = hold_sec
+		_sec_charging_entered = charging
+	else:
+		_prim_down = is_down
+		_prim_hold_sec = hold_sec
+		_prim_charging_entered = charging
+
+
 func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool) -> void:
 	if is_lance and is_currently_mounted() and Input.is_action_pressed(&"action_secondary_aim_heavy"):
 		_clear_queued_melee_attack()
@@ -677,7 +765,7 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 			_clear_queued_melee_attack()
 			_ride_by_target = null
 			ac.set_mounted_couched_lance(true)
-			_couched_lance_charge_sec = minf(MAX_HOLD_SEC, _couched_lance_charge_sec + delta)
+			_couched_lance_charge_sec += delta
 			var c_ratio: float = clampf(_couched_lance_charge_sec / TIER_2_SEC, 0.0, 1.0)
 			var c_tier: int = 2 if _couched_lance_charge_sec >= TIER_2_SEC else (1 if _couched_lance_charge_sec >= TIER_1_SEC else 0)
 			_announce_charge_tier_if_new(c_tier)
@@ -694,95 +782,26 @@ func _step_melee_charge_weapon(delta: float, p: PrincessCharacter, ac: PrincessA
 				charge_state_changed.emit(false, 0.0, 0, true, "")
 				charge_fov_offset_changed.emit(0.0)
 
-	# Primary LMB Tap vs Hold-to-Charge
-	if prim_just and not _sec_down:
-		_prim_down = true
-		_prim_hold_sec = 0.0
-		_prim_charging_entered = false
-		_active_charge_tier_announced = 0
-	if _prim_down:
-		if prim_held and not prim_rel:
-			_prim_hold_sec += delta
-			if _prim_hold_sec >= TAP_THRESHOLD_SEC:
-				if not _prim_charging_entered and ac.can_start_melee_attack():
-					_prim_charging_entered = true
-					var flank_c: bool = _resolve_mounted_flank_right()
-					ac.begin_melee_charge(active_weapon_id, false, flank_c)
-				if _prim_charging_entered:
-					var ch_ratio: float = clampf((_prim_hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
-					var ch_tier: int = 2 if _prim_hold_sec >= TIER_2_SEC else 1
-					_announce_charge_tier_if_new(ch_tier)
-					ac.update_melee_charge(ch_ratio, ch_tier)
-					var lbl_p: String = ("PIERCING SPIRAL DRILL" if is_lance else "ROYAL CRESCENT WHIRL") if ch_tier >= 2 else ("SUNLIT THRUST" if is_lance else "SUNLIT CRESCENT")
-					_apply_weapon_charge_visuals(p, ch_ratio, ch_tier, false, lbl_p)
-					if explorer_ref != null and not is_currently_mounted():
-						explorer_ref.is_charging_melee = true
-					if _prim_hold_sec >= MAX_HOLD_SEC:
-						_request_melee_attack(p, ac, is_lance, false, ch_tier)
-						_prim_down = false
-						_prim_hold_sec = 0.0
-						_prim_charging_entered = false
-		else:
-			var tier_out: int = 0
-			if _prim_charging_entered:
-				tier_out = 2 if _prim_hold_sec >= TIER_2_SEC else 1
-			_request_melee_attack(p, ac, is_lance, false, tier_out)
-			_prim_down = false
-			_prim_hold_sec = 0.0
-			_prim_charging_entered = false
-
-	# Secondary RMB Tap vs Hold-to-Charge
-	if sec_just and not _prim_down:
-		_sec_down = true
-		_sec_hold_sec = 0.0
-		_sec_charging_entered = false
-		_active_charge_tier_announced = 0
-	if _sec_down:
-		if sec_held and not sec_rel:
-			_sec_hold_sec += delta
-			if _sec_hold_sec >= TAP_THRESHOLD_SEC:
-				if not _sec_charging_entered and ac.can_start_melee_attack():
-					_sec_charging_entered = true
-					var flank_s: bool = _resolve_mounted_flank_right()
-					ac.begin_melee_charge(active_weapon_id, true, flank_s)
-				if _sec_charging_entered:
-					var ch_ratio_s: float = clampf((_sec_hold_sec - TAP_THRESHOLD_SEC) / maxf(0.1, TIER_2_SEC - TAP_THRESHOLD_SEC), 0.0, 1.0)
-					var ch_tier_s: int = 2 if _sec_hold_sec >= TIER_2_SEC else 1
-					_announce_charge_tier_if_new(ch_tier_s)
-					ac.update_melee_charge(ch_ratio_s, ch_tier_s)
-					var lbl_s: String = ("ROYAL TEMPEST WHEEL" if is_lance else "SOVEREIGN FALLING STAR") if ch_tier_s >= 2 else ("CHARGED SWEEP" if is_lance else "CHARGED OVERHEAD")
-					_apply_weapon_charge_visuals(p, ch_ratio_s, ch_tier_s, true, lbl_s)
-					if explorer_ref != null and not is_currently_mounted():
-						explorer_ref.is_charging_melee = true
-					if _sec_hold_sec >= MAX_HOLD_SEC:
-						_request_melee_attack(p, ac, is_lance, true, ch_tier_s)
-						_sec_down = false
-						_sec_hold_sec = 0.0
-						_sec_charging_entered = false
-		else:
-			var tier_s_out: int = 0
-			if _sec_charging_entered:
-				tier_s_out = 2 if _sec_hold_sec >= TIER_2_SEC else 1
-			_request_melee_attack(p, ac, is_lance, true, tier_s_out)
-			_sec_down = false
-			_sec_hold_sec = 0.0
-			_sec_charging_entered = false
+	_step_melee_charge_button(delta, p, ac, is_lance, false, prim_just, prim_held, prim_rel)
+	_step_melee_charge_button(delta, p, ac, is_lance, true, sec_just, sec_held, sec_rel)
 
 	if not _prim_charging_entered and not _sec_charging_entered:
-		if explorer_ref != null:
-			explorer_ref.is_charging_melee = false
-		if not _release_glow_active:
-			p.set_weapon_charge_glow(0.0)
-		charge_state_changed.emit(false, 0.0, 0, false, "")
-		charge_fov_offset_changed.emit(0.0)
+		if _queued_melee_valid and _queued_melee_charge_tier > 0:
+			var q_lbl: String = _get_melee_charge_label(_queued_melee_is_lance, _queued_melee_is_secondary, _queued_melee_charge_tier)
+			_apply_weapon_charge_visuals(p, _queued_melee_charge_ratio, _queued_melee_charge_tier, _queued_melee_is_secondary, q_lbl)
+		else:
+			if not _release_glow_active:
+				p.set_weapon_charge_glow(0.0)
+			charge_state_changed.emit(false, 0.0, 0, false, "")
+			charge_fov_offset_changed.emit(0.0)
 
 
-func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool, is_secondary: bool, charge_tier: int) -> void:
+## `next_goes_on`: she already charges the next blow, and its chime and its display go on.
+func _release_melee_attack(
+	p: PrincessCharacter, ac: PrincessAnimationController, is_lance: bool, is_secondary: bool, charge_tier: int, next_goes_on: bool = false
+) -> void:
 	_pending_melee_charge_tier = charge_tier
 	_pending_melee_is_secondary = is_secondary
-	_active_charge_tier_announced = 0
-	if explorer_ref != null:
-		explorer_ref.is_charging_melee = false
 	if charge_tier >= 2:
 		_release_glow_active = true
 		_release_glow_fading = false
@@ -799,19 +818,26 @@ func _release_melee_attack(p: PrincessCharacter, ac: PrincessAnimationController
 		p.set_weapon_charge_glow(_release_glow_peak_intensity, _release_glow_color)
 	else:
 		_clear_release_glow(p)
-	charge_state_changed.emit(false, 0.0, 0, is_secondary, "")
-	charge_fov_offset_changed.emit(0.0)
+	if not next_goes_on:
+		_active_charge_tier_announced = 0
+		charge_state_changed.emit(false, 0.0, 0, is_secondary, "")
+		charge_fov_offset_changed.emit(0.0)
 
 	if ac.is_melee_charging():
+		ac.release_melee_charge(charge_tier, is_secondary)
+	elif charge_tier >= 1:
+		# A waiting charged blow starts without an active charge pose; enter and release it so the right clip runs.
+		ac.begin_melee_charge(active_weapon_id, is_secondary, _resolve_mounted_flank_right())
+		ac.update_melee_charge(1.0, charge_tier)
 		ac.release_melee_charge(charge_tier, is_secondary)
 	else:
 		ac.last_melee_charge_tier = charge_tier
 		ac.last_melee_is_secondary = is_secondary
 		if is_lance:
-			ac.trigger_lance_attack(is_secondary or charge_tier >= 1)
+			ac.trigger_lance_attack(is_secondary)
 		else:
 			var flank_r: bool = _resolve_mounted_flank_right()
-			ac.trigger_sword_attack(is_secondary or charge_tier >= 1, flank_r)
+			ac.trigger_sword_attack(is_secondary, flank_r)
 
 	# Apply Melee Target-Lock Orientation & Magnetic Step-In Lunge!
 	_apply_melee_attack_orientation_and_lunge(ac, is_lance, charge_tier)
@@ -1014,6 +1040,8 @@ func _step_recurve_bow_combat(delta: float, p: PrincessCharacter, ac: PrincessAn
 	var rmb_just: bool = Input.is_action_just_pressed(&"action_secondary_aim_heavy")
 	var rmb_held: bool = Input.is_action_pressed(&"action_secondary_aim_heavy")
 	var rmb_rel: bool = Input.is_action_just_released(&"action_secondary_aim_heavy")
+	var is_rolling: bool = ac.is_dodge_rolling()
+	_bow_since_roll_sec = 0.0 if is_rolling else _bow_since_roll_sec + delta
 
 	# 1. RMB Precision Aim + Focus Charge vs Quick-Tap Twin-Arrow Snap Fan
 	if rmb_just:
@@ -1031,7 +1059,7 @@ func _step_recurve_bow_combat(delta: float, p: PrincessCharacter, ac: PrincessAn
 				ac.begin_bow_draw()
 		else:
 			# Released RMB!
-			var was_quick_tap: bool = (_bow_rmb_hold_sec < BOW_RMB_TAP_MAX_SEC) and (not _bow_rmb_fired_while_aiming) and (not _bow_lmb_down)
+			var was_quick_tap: bool = (_bow_rmb_hold_sec < BOW_RMB_TAP_MAX_SEC) and (not _bow_rmb_fired_while_aiming) and (not _bow_lmb_down) and (not _bow_quick_release_queued)
 			_bow_rmb_down = false
 			if was_quick_tap:
 				# Secondary Quick Tap: Royal Twin-Arrow Snap Fan (2 tight arrows vs agile moving targets!)
@@ -1045,54 +1073,92 @@ func _step_recurve_bow_combat(delta: float, p: PrincessCharacter, ac: PrincessAn
 				_bow_quick_draw_active = false
 				_bow_quick_release_queued = false
 			else:
-				if not _bow_lmb_down:
+				if not _bow_lmb_down and not _bow_quick_release_queued:
 					ac.cancel_bow_aim()
 			_bow_rmb_hold_sec = 0.0
 			_bow_focus_ratio = 0.0
 
 	# 2. LMB Primary Quick-Draw Shot (works WITHOUT holding RMB!) & Full-Draw Charged Sovereign Piercer
+	var waiting_charged: bool = _bow_quick_release_queued and _bow_waiting_hold_sec >= 0.36
 	if prim_just:
 		_bow_lmb_down = true
 		_bow_lmb_hold_sec = 0.0
-		_bow_quick_release_queued = false
-		_active_charge_tier_announced = 0
-		if not _bow_rmb_down:
-			_bow_quick_draw_active = true
-			_bow_quick_draw_elapsed = 0.0
+		if not waiting_charged:
+			# A tier 0 waiting arrow is replaced by a new press; a charged one keeps waiting.
+			_bow_quick_release_queued = false
+			_bow_waiting_hold_sec = 0.0
+			_active_charge_tier_announced = 0
+			if not _bow_rmb_down:
+				_bow_quick_draw_active = true
+				_bow_quick_draw_elapsed = 0.0
 		if not ac.is_bow_aiming_or_drawing():
 			ac.begin_bow_draw()
 
 	if _bow_lmb_down:
 		if prim_held and not prim_rel:
 			_bow_lmb_hold_sec += delta
-			if _bow_quick_draw_active:
-				_bow_quick_draw_elapsed += delta
+			if not ac.is_bow_aiming_or_drawing():
+				ac.begin_bow_draw()
+			if _bow_quick_draw_active and not _bow_quick_release_queued:
+				if is_rolling:
+					_bow_quick_draw_elapsed = 0.0
+				else:
+					_bow_quick_draw_elapsed += delta
 		else:
 			# Released LMB!
+			var released_hold_sec: float = _bow_lmb_hold_sec
 			_bow_lmb_down = false
-			if _bow_rmb_down:
+			_bow_lmb_hold_sec = 0.0
+			if waiting_charged:
+				# A short new press that ends before the waiting charged arrow leaves changes nothing.
+				pass
+			elif is_rolling or (_bow_since_roll_sec < BOW_QUICK_DRAW_MIN_SEC and ac._bow_blend_w < 0.78):
+				# Wait until after the roll so the bow comes back up before releasing the arrow.
+				_bow_waiting_hold_sec = released_hold_sec
+				_bow_quick_draw_active = true
+				_bow_quick_draw_elapsed = minf(released_hold_sec, _bow_since_roll_sec)
+				_bow_quick_release_queued = true
+			elif _bow_rmb_down:
 				_bow_rmb_fired_while_aiming = true
-				_fire_charged_bow_arrow(p, ac, _bow_lmb_hold_sec, _bow_focus_ratio >= 0.72)
+				_bow_quick_draw_active = false
+				_fire_charged_bow_arrow(p, ac, released_hold_sec, _bow_focus_ratio >= 0.72)
 			elif _bow_quick_draw_elapsed >= BOW_QUICK_DRAW_MIN_SEC or ac._bow_blend_w >= 0.78:
-				_fire_charged_bow_arrow(p, ac, _bow_lmb_hold_sec, false)
+				_fire_charged_bow_arrow(p, ac, released_hold_sec, false)
 				_bow_quick_draw_active = false
 			else:
 				# Finish snappy 0.18s bow raise & orientation onto crosshair BEFORE releasing so 0 flicker / 0 floor shots!
+				_bow_waiting_hold_sec = released_hold_sec
 				_bow_quick_release_queued = true
 
 	# Complete queued LMB quick-draw shot cleanly as soon as bow reaches aimed pose!
 	if _bow_quick_release_queued:
-		_bow_quick_draw_elapsed += delta
-		if _bow_quick_draw_elapsed >= BOW_QUICK_DRAW_MIN_SEC:
-			_bow_quick_release_queued = false
-			_bow_quick_draw_active = false
-			_fire_charged_bow_arrow(p, ac, _bow_lmb_hold_sec, false)
+		if is_rolling:
+			_bow_quick_draw_elapsed = 0.0
+		else:
+			if not ac.is_bow_aiming_or_drawing():
+				ac.begin_bow_draw()
+			_bow_quick_draw_elapsed += delta
+			if _bow_quick_draw_elapsed >= BOW_QUICK_DRAW_MIN_SEC:
+				var wait_hold_sec: float = _bow_waiting_hold_sec
+				_bow_quick_release_queued = false
+				_bow_waiting_hold_sec = 0.0
+				_bow_quick_draw_active = _bow_lmb_down and not _bow_rmb_down
+				_bow_quick_draw_elapsed = 0.0
+				_active_charge_tier_announced = 0
+				if _bow_rmb_down:
+					_bow_rmb_fired_while_aiming = true
+				_fire_charged_bow_arrow(p, ac, wait_hold_sec, _bow_rmb_down and _bow_focus_ratio >= 0.72)
 
 	# 3. Update Bow HUD Reticle, Weapon Charge Aura, Chimes & Option A3 3D Golden Trajectory Arc!
+	waiting_charged = _bow_quick_release_queued and _bow_waiting_hold_sec >= 0.36
 	var is_aiming_now: bool = _bow_rmb_down or _bow_lmb_down or _bow_quick_draw_active or _bow_quick_release_queued
-	var draw_charge_ratio: float = clampf(_bow_lmb_hold_sec / 0.78, 0.0, 1.0) if _bow_lmb_down else (0.45 + 0.55 * _bow_focus_ratio if _bow_rmb_down else ac.get_bow_draw_ratio())
-	var bow_tier: int = 2 if (_bow_lmb_down and _bow_lmb_hold_sec >= 0.76) else (1 if (_bow_lmb_down and _bow_lmb_hold_sec >= 0.36) else 0)
-	if _bow_lmb_down:
+	var shown_hold_sec: float = _bow_waiting_hold_sec if waiting_charged else (_bow_lmb_hold_sec if _bow_lmb_down else 0.0)
+	var draw_charge_ratio: float = clampf(shown_hold_sec / 0.78, 0.0, 1.0) if (waiting_charged or _bow_lmb_down) else (0.45 + 0.55 * _bow_focus_ratio if _bow_rmb_down else ac.get_bow_draw_ratio())
+	var bow_tier: int = 2 if shown_hold_sec >= 0.76 else (1 if shown_hold_sec >= 0.36 else 0)
+	if waiting_charged:
+		# Keep the waiting arrow's announced tier without playing its chime again.
+		pass
+	elif _bow_lmb_down:
 		_announce_charge_tier_if_new(bow_tier)
 	elif _bow_rmb_down and _bow_focus_ratio >= 0.95 and _active_charge_tier_announced < 1:
 		_announce_charge_tier_if_new(1)
@@ -1100,7 +1166,7 @@ func _step_recurve_bow_combat(delta: float, p: PrincessCharacter, ac: PrincessAn
 		_active_charge_tier_announced = 0
 
 	bow_aim_mode_changed.emit(is_aiming_now, draw_charge_ratio)
-	if _bow_lmb_down and _bow_lmb_hold_sec >= TAP_THRESHOLD_SEC:
+	if waiting_charged or (_bow_lmb_down and _bow_lmb_hold_sec >= TAP_THRESHOLD_SEC):
 		var lbl_b: String = "STARFALL PIERCER" if (bow_tier >= 2 and _bow_focus_ratio >= 0.72) else ("SOVEREIGN PIERCER" if bow_tier >= 2 else "SUNLIT DRAW")
 		_apply_weapon_charge_visuals(p, draw_charge_ratio, maxi(1, bow_tier), false, lbl_b)
 	elif _bow_rmb_down and _bow_focus_ratio > 0.12:
@@ -1126,7 +1192,8 @@ func _fire_charged_bow_arrow(p: PrincessCharacter, ac: PrincessAnimationControll
 		ac._bow_clip = &"anim_bow_release"
 		ac._bow_time_sec = 0.0
 	p.set_weapon_charge_glow(0.0)
-	_bow_lmb_hold_sec = 0.0
+	if not _bow_lmb_down:
+		_bow_lmb_hold_sec = 0.0
 	return arr
 
 
@@ -1268,7 +1335,7 @@ func _update_aim_angles(ac: PrincessAnimationController, delta: float) -> void:
 	ac.bow_aim_target_ws = aim_target_ws
 
 	# On-foot bow stance compensation: turn Princess pelvis 31.1 deg so her extended left bow shoulder aims DEAD-ON at crosshair!
-	if not is_currently_mounted() and is_bow_active and active_weapon_id == &"wooden_bow" and explorer_ref != null and is_instance_valid(explorer_ref):
+	if not is_currently_mounted() and not ac.is_dodge_rolling() and is_bow_active and active_weapon_id == &"wooden_bow" and explorer_ref != null and is_instance_valid(explorer_ref):
 		var flat_a: Vector2 = Vector2(aim_dir.x, aim_dir.z)
 		if flat_a.length_squared() > 1e-4:
 			var crosshair_yaw: float = atan2(-aim_dir.x, -aim_dir.z)
@@ -1313,8 +1380,6 @@ func _on_melee_hit_frame(clip_name: StringName, is_heavy: bool) -> void:
 	if _release_glow_active:
 		_release_glow_fading = true
 		_release_glow_fade_elapsed = 0.0
-	else:
-		p.set_weapon_charge_glow(0.0)
 
 	# The couched lance ends with a thrust of its own. Right after a joust it would only strike the same target again.
 	if clip_name == &"anim_mount_lance_couched_charge" and _couched_hit_cooldown > 0.0:

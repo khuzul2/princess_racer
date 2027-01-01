@@ -649,8 +649,11 @@ func _ready() -> void:
 	apply_atmosphere_preset(initial_atmo)
 
 	var initial_mode: int = 0
+	var req_creator_mode: int = CastleNav.consume_creator_mode()
 	if _wizard_bar != null:
 		initial_mode = 0 if _wizard_bar.get_step() == 2 else 1
+	elif req_creator_mode >= 0:
+		initial_mode = req_creator_mode
 	select_main_mode(initial_mode)
 	snap_camera_immediate()
 	_undo_stack.clear()
@@ -1666,6 +1669,9 @@ func _build_shell_ui() -> void:
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
+		var sm_disc: Node = get_node_or_null("/root/SaveManager")
+		if sm_disc != null and sm_disc.has_method("load_profile"):
+			profile = sm_disc.call("load_profile") as PrincessProfile
 		if not _pending_leave_scene.is_empty():
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
@@ -4631,6 +4637,9 @@ func _make_boutique_wardrobe_card(
 	var item_tier: String = OutfitTiers.tier_of(String(item_id))
 	if not item_tier.is_empty():
 		card.add_child(OutfitTiers.make_badge(item_tier, _font_sans))
+		var lock_mark: Control = OutfitTiers.make_lock_mark_if_needed(item_tier, get_node_or_null("/root/SaveManager"), _font_sans)
+		if lock_mark != null:
+			card.add_child(lock_mark)
 
 	if selected:
 		var badge: PanelContainer = PanelContainer.new()

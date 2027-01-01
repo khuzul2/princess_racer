@@ -15,6 +15,15 @@ func _assert_cond(cond: bool, msg: String, failures: Array[String]) -> void:
 		failures.append(msg)
 
 
+# the three buttons for the style of the paint strokes, in the settings or in the quick panel
+func _press_strokes_styles(panel: Control, gm: Node, failures: Array[String]) -> void:
+	var btns: Array = panel.get("_strokes_style_btns") as Array
+	_assert_cond(btns.size() == 3, "%s has three buttons for the style of the paint strokes" % (panel.get_script() as Script).get_global_name(), failures)
+	for i: int in range(btns.size()):
+		(btns[i] as Button).pressed.emit()
+		_assert_cond(int(gm.get("paint_strokes_style")) == i, "Button %d sets the style of the paint strokes" % i, failures)
+
+
 func _run_tests() -> void:
 	await process_frame
 	await process_frame
@@ -47,6 +56,7 @@ func _run_tests() -> void:
 	_assert_cond(is_equal_approx(float(gm.get("dof_transition_span_m")), 165.0), "Default dof_transition_span_m is 165.0 m", failures)
 	_assert_cond(is_equal_approx(float(gm.get("paint_strokes_strength")), 1.0), "Default paint_strokes_strength is 1.0", failures)
 	_assert_cond((gm.call("get_paint_strokes") as Vector3).is_equal_approx(Vector3(1.0, 24.0, 165.0)), "By default the paint strokes begin at 24 m and grow over 165 m, like the blur", failures)
+	_assert_cond(int(gm.get("paint_strokes_style")) == GfxMgr.PaintStrokesStyle.SOFT_DABS, "Default paint_strokes_style is SOFT_DABS", failures)
 	_assert_cond(bool(gm.get("volumetric_clouds_enabled")) == true, "Default volumetric_clouds_enabled is true", failures)
 	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.VALLEY_AND_HILLS, "Default distant_forest_mode is VALLEY_AND_HILLS", failures)
 	_assert_cond(int(gm.get("stage_backdrop_mode")) == GfxMgr.StageBackdropMode.DEPTH_PARALLAX_B1, "Default stage_backdrop_mode is DEPTH_PARALLAX_B1 (Option B1)", failures)
@@ -86,8 +96,12 @@ func _run_tests() -> void:
 	gm.call("set_vsync_and_fps", GfxMgr.VSyncOption.ADAPTIVE, 120, false)
 	gm.call("set_anime_halftone", GfxMgr.HalftoneMode.MANGA_HATCH, 0.72, false)
 	gm.call("set_anime_halftone_scale", 0.75, false)
+	gm.call("set_paint_strokes_style", GfxMgr.PaintStrokesStyle.BRUSH_STROKES, false)
 	gm.call("set_optical_profile", GfxMgr.OpticalProfile.SHINKAI_CINEMA, false)
 	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.SHINKAI_CINEMA, "set_optical_profile updated to SHINKAI_CINEMA", failures)
+	_assert_cond(int(gm.get("paint_strokes_style")) == GfxMgr.PaintStrokesStyle.BRUSH_STROKES, "A new optical profile keeps the style of the paint strokes", failures)
+	gm.call("set_paint_strokes_style", GfxMgr.PaintStrokesStyle.CRISP_PATCHES, false)
+	_assert_cond(int(gm.get("optical_profile")) == GfxMgr.OpticalProfile.SHINKAI_CINEMA, "A new style of the paint strokes keeps the optical profile", failures)
 	gm.call("set_soft_glow_strength", 1.24, false)
 	gm.call("set_atmospheric_haze_strength", 1.16, false)
 	gm.call("set_dof_blur_strength", 0.88, false)
@@ -105,6 +119,7 @@ func _run_tests() -> void:
 
 	gm.call("reset_to_defaults", false, false, TEST_GFX_CFG)
 	_assert_cond(int(gm.get("anime_shader_style")) == 0, "reset_to_defaults reset style to 0", failures)
+	_assert_cond(int(gm.get("paint_strokes_style")) == GfxMgr.PaintStrokesStyle.SOFT_DABS, "reset_to_defaults reset the paint strokes to SOFT_DABS", failures)
 
 	var load_err: Error = gm.call("load_settings", TEST_GFX_CFG, false) as Error
 	_assert_cond(load_err == OK, "load_settings(TEST_GFX_CFG) returned OK", failures)
@@ -126,9 +141,24 @@ func _run_tests() -> void:
 	_assert_cond(absf(float(gm.get("dof_transition_span_m")) - 195.0) < 0.05, "Restored dof_transition_span_m == 195.0", failures)
 	_assert_cond(absf(float(gm.get("paint_strokes_strength")) - 0.64) < 0.005, "Restored paint_strokes_strength == 0.64", failures)
 	_assert_cond((gm.call("get_paint_strokes") as Vector3).is_equal_approx(Vector3(0.64, 57.0, 90.0)), "Restored the distances of the paint strokes, 57 m and 90 m, apart from the blur", failures)
+	_assert_cond(int(gm.get("paint_strokes_style")) == GfxMgr.PaintStrokesStyle.CRISP_PATCHES, "Restored paint_strokes_style == CRISP_PATCHES", failures)
 	_assert_cond(bool(gm.get("volumetric_clouds_enabled")) == false, "Restored volumetric_clouds_enabled == false", failures)
 	_assert_cond(int(gm.get("distant_forest_mode")) == GfxMgr.DistantForestMode.VALLEY_ONLY, "Restored distant_forest_mode == VALLEY_ONLY", failures)
 	_assert_cond(int(gm.get("stage_backdrop_mode")) == GfxMgr.StageBackdropMode.HYBRID_3D_B2, "Restored stage_backdrop_mode == HYBRID_3D_B2", failures)
+
+	# Every style of the paint strokes has its own shader, and all take the same strength and distances
+	var strokes: PaintStrokes3D = PaintStrokes3D.new()
+	var strokes_mat: ShaderMaterial = strokes.material_override as ShaderMaterial
+	var strokes_shaders: Dictionary = {}
+	for strokes_style: int in GfxMgr.PaintStrokesStyle.values():
+		strokes.apply(Vector3(0.64, 57.0, 90.0), strokes_style)
+		strokes_shaders[strokes_mat.shader] = true
+		var takes: Array = strokes_mat.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return String(u["name"]))
+		for value_name: String in ["dab", "bold", "from_m", "over_m"]:
+			_assert_cond(takes.has(value_name), "Paint strokes style %d takes the value %s" % [strokes_style, value_name], failures)
+		_assert_cond(is_equal_approx(float(strokes_mat.get_shader_parameter("from_m")), 57.0), "Paint strokes style %d begins at 57 m" % strokes_style, failures)
+	_assert_cond(strokes_shaders.size() == 3, "The three styles of the paint strokes have three shaders", failures)
+	strokes.free()
 
 	# 5. Verify SaveManager Gameplay & Controls round-trip
 	sm.set("flight_wind_assist", false)
@@ -157,7 +187,7 @@ func _run_tests() -> void:
 		await process_frame
 		await process_frame
 		var b_titles: Array = mm.get("_blade_titles") as Array
-		_assert_cond(b_titles.size() == 6 and (b_titles[3] as Label).text == "Settings" and (b_titles[5] as Label).text == "Princesses", "Main Menu has 6 blades with Blade 3 'Settings' and Blade 5 'Princesses'", failures)
+		_assert_cond(b_titles.size() == 9 and (b_titles[3] as Label).text == "Settings" and (b_titles[5] as Label).text == "Princesses" and (b_titles[6] as Label).text == "Princes & Crafts" and (b_titles[7] as Label).text == "Solo Race" and (b_titles[8] as Label).text == "Tailor Race", "Main Menu has 9 blades with Blade 3 'Settings', Blade 5 'Princesses', Blade 6 'Princes & Crafts', Blade 7 'Solo Race', and Blade 8 'Tailor Race'", failures)
 		mm.call("set_settings_open", true, 0)
 		await process_frame
 		_assert_cond(bool(mm.get("_settings_open")) == true, "Main Menu set_settings_open(true) opened Option A Settings", failures)
@@ -170,6 +200,7 @@ func _run_tests() -> void:
 			await process_frame
 			sp.select_tab(0)
 			await process_frame
+			_press_strokes_styles(sp, gm, failures)
 		mm.call("set_settings_open", false)
 		await process_frame
 		_assert_cond(bool(mm.get("_settings_open")) == false and (mm.get("_left_col") as Control).visible, "Closing Settings restores Main Menu blades", failures)
@@ -203,6 +234,7 @@ func _run_tests() -> void:
 	var pg_sp: RoyalSettingsPanel = tg_hud.get("_settings_panel") as RoyalSettingsPanel
 	_assert_cond(pg_sp != null and pg_sp.visible, "TrainingGroundHud ESC menu opens shared RoyalSettingsPanel (Graphics tab)", failures)
 	tg_hud.set_settings_open(false)
+	_press_strokes_styles(tg_hud, gm, failures)
 	tg_hud.queue_free()
 	await process_frame
 

@@ -7,6 +7,7 @@ const ROSTER_FILE_NAME: String = "roster.json"
 const CHARACTER_META_FILE_NAME: String = "character.json"
 const PROFILE_FILE_NAME: String = "princess_profile.json"
 const MOUNTS_PROFILE_FILE_NAME: String = "mounts_profile.json"
+const PROGRESSION_FILE_NAME: String = "progression.json"
 const DEFAULT_MODE: String = "free"
 const MODE_FREE: String = "free"
 const MODE_STANDARD: String = "standard"
@@ -71,6 +72,10 @@ func get_profile_path_for(char_id: String) -> String:
 
 func get_mounts_path_for(char_id: String) -> String:
 	return get_character_dir(char_id).path_join(MOUNTS_PROFILE_FILE_NAME)
+
+
+func get_progression_path_for(char_id: String) -> String:
+	return get_character_dir(char_id).path_join(PROGRESSION_FILE_NAME)
 
 
 func get_read_profile_path() -> String:

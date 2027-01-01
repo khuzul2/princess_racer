@@ -24,6 +24,17 @@ const TERRAIN_GRID_N: int = 208
 const EYRIE_CENTER_XZ: Vector2 = Vector2(64.0, -58.0)
 const EYRIE_HEIGHT_M: float = 22.0
 const WATER_SURFACE_Y: float = -1.48
+const BROOK_HALF_M: float = 11.2 # the sheet of water reaches this far from the middle of the brook, its sides below the banks
+const BROOK_EAST_X: float = 43.5 # its end at the cliff
+const BELLY_M: float = 1.0 # a mount called beside her may come to stand this much higher than she does
+const SUMMON_LIFT_M: float = 0.08 # a called mount starts this much above the ground
+const SUMMON_WAYS: Array[Vector2] = [ # how far from her it may come to stand, the first places first
+	Vector2.ZERO,
+	Vector2(2.2, 0.0), Vector2(-2.2, 0.0), Vector2(0.0, 2.2), Vector2(0.0, -2.2),
+	Vector2(2.6, 2.6), Vector2(-2.6, 2.6), Vector2(2.6, -2.6), Vector2(-2.6, -2.6),
+	Vector2(4.0, 0.0), Vector2(-4.0, 0.0),
+]
+const MILL_BOULDERS: Array[Vector2] = [Vector2(-41.5, -87.5), Vector2(-29.5, -85.5)] # on the steep hill east of the mill
 const CASTLE_FLAG: Vector3 = Vector3(0.9, 43.75, -7.4) # on the pole of the castle model's great tower
 
 const GROUND_MOUNT_IDS: Array[StringName] = [
@@ -50,9 +61,7 @@ var sky_material: ShaderMaterial = null
 var terrain_material: ShaderMaterial = null
 var brook_material: ShaderMaterial = null
 var _komorebi_beam_mats: Array[StandardMaterial3D] = []
-var _waterfalls: Array[TrackWaterfallCascade3D] = []
 var _streetlamp_lights: Array[OmniLight3D] = []
-var _river_lantern_mats: Array[StandardMaterial3D] = []
 var _wind_road_ribbon_mi: MeshInstance3D = null
 var _wind_road_ribbon_mat: ShaderMaterial = null
 var gaussian_clouds: StylizedGaussianCloudField3D = null
@@ -75,6 +84,8 @@ var _alpine_horizon_ring_mi: MeshInstance3D = null
 
 var stations: Array[PaddockMountStation3D] = []
 var all_racers: Array[RacerEntity] = []
+var checkpoint_arches: Array[TrackSpeedArch3D] = []
+var solo_race: SoloRace = null
 var wind_bell_rings: Array[WindBellRing3D] = []
 var dummy_targets: Array[TrainingDummyTarget3D] = []
 var patrol_dummies: Array[DynamicPatrolDummy3D] = []
@@ -104,6 +115,7 @@ var _build_complete: bool = false
 
 
 func _ready() -> void:
+	var start_as_solo_race: bool = SoloRace.consume_pending_solo_race_launch()
 	RoyalInputBindings.ensure_registered()
 	TrackKitBuilder.clear_caches() # the main menu leaves its own stone and plants in them, which are not painted
 	if is_inside_tree() and get_world_3d() != null and get_world_3d().space.is_valid():
@@ -249,6 +261,12 @@ func _ready() -> void:
 			hud.set_process(true)
 			hud.set_process_unhandled_input(true)
 
+	if start_as_solo_race:
+		solo_race = SoloRace.new()
+		solo_race.name = "SoloRace"
+		add_child(solo_race)
+		solo_race.setup(self)
+
 	_begin_8azimuth_gpu_warmup()
 	_build_complete = true
 	sync_optical_settings_from_graphics_manager() # what the player changed while the track was being built
@@ -281,11 +299,15 @@ func is_gpu_warmup_complete() -> bool:
 func _is_ui_menu_blocking_input() -> bool:
 	if not _build_complete or RoyalLoadingScreen.is_active(get_tree()):
 		return true
+	if solo_race != null and solo_race.is_input_blocked():
+		return true
 	return hud != null and is_instance_valid(hud) and hud.is_game_menu_or_settings_open()
 
 
 func _should_release_cursor_for_ui() -> bool:
 	if not _build_complete or _is_exiting_to_menu or _warmup_frames_remaining > 0 or RoyalLoadingScreen.is_active(get_tree()):
+		return true
+	if solo_race != null and solo_race.is_result_open():
 		return true
 	if hud != null and is_instance_valid(hud) and hud.is_any_cursor_overlay_open():
 		return true
@@ -311,7 +333,7 @@ func _sync_option_c1_cursor_mode() -> void:
 		if camera_rig != null:
 			camera_rig.mouse_look_blocked = false
 		if combat_controller != null:
-			combat_controller.input_blocked = (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED)
+			combat_controller.input_blocked = (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED) or _is_ui_menu_blocking_input()
 
 
 func _process(delta: float) -> void:
@@ -325,7 +347,9 @@ func _process(delta: float) -> void:
 		_warmup_frames_remaining -= 1
 		if _warmup_frames_remaining == 0:
 			camera_rig.snap_camera_azimuth_for_warmup(_warmup_restore_yaw, _warmup_restore_pitch)
-			if explorer != null:
+			if active_racer != null and active_racer.is_player_controlled:
+				camera_rig.bind_racer(active_racer, true)
+			elif explorer != null:
 				camera_rig.bind_explorer(explorer, true)
 	elif _warmup_curtain_fade_sec > 0.0:
 		_warmup_curtain_fade_sec = maxf(0.0, _warmup_curtain_fade_sec - delta)
@@ -343,6 +367,9 @@ func _process(delta: float) -> void:
 
 func _refresh_sky_eyrie_compass() -> void:
 	if hud == null:
+		return
+	if solo_race != null:
+		hud.update_sky_eyrie_compass(false, 0.0, "")
 		return
 	var is_flying_now: bool = active_racer != null and is_instance_valid(active_racer) and active_racer.locomotion != null and active_racer.locomotion.is_flying_active()
 	var player_pos: Vector3 = active_racer.global_position if (active_racer != null and active_racer.is_player_controlled) else (explorer.global_position if explorer != null else Vector3.ZERO)
@@ -375,6 +402,8 @@ func _refresh_sky_eyrie_compass() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _build_complete or RoyalLoadingScreen.is_active(get_tree()):
 		return
+	if solo_race != null and solo_race.is_result_open():
+		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and DisplayServer.get_name() != "headless":
@@ -383,7 +412,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if camera_rig != null:
 					camera_rig.mouse_look_blocked = false
 				if combat_controller != null:
-					combat_controller.input_blocked = false
+					combat_controller.input_blocked = _is_ui_menu_blocking_input()
 				get_viewport().set_input_as_handled()
 				return
 	if event is InputEventKey:
@@ -394,13 +423,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif kev.pressed and not kev.echo and kev.keycode == KEY_F7:
 			set_distant_forest_mode((_distant_forest_mode + 1) % 3)
 			get_viewport().set_input_as_handled()
-		elif kev.pressed and not kev.echo and kev.keycode == KEY_F9:
+		elif kev.pressed and not kev.echo and kev.keycode == KEY_F9 and solo_race == null:
 			var wm_k: Node = get_node_or_null("/root/WindManager")
 			if wm_k != null and wm_k.has_method("cycle_world_wind_preset"):
 				var nxt_w: int = int(wm_k.call("cycle_world_wind_preset"))
 				_on_world_wind_preset_changed(nxt_w)
 			get_viewport().set_input_as_handled()
-		elif kev.pressed and not kev.echo and kev.keycode == KEY_G and not _is_ui_menu_blocking_input():
+		elif kev.pressed and not kev.echo and kev.keycode == KEY_G and solo_race == null and not _is_ui_menu_blocking_input():
 			_on_world_wind_gust_requested()
 			get_viewport().set_input_as_handled()
 
@@ -415,7 +444,17 @@ func _physics_process(delta: float) -> void:
 		explorer.input_blocked = ui_blocking
 	if active_racer != null and is_instance_valid(active_racer):
 		active_racer.input_blocked = ui_blocking
-	if not ui_blocking and Input.is_action_just_pressed(&"action_reset_paddock"):
+		active_racer.physics_frozen = solo_race != null and solo_race.should_freeze_racer()
+	if solo_race != null and combat_controller != null and is_instance_valid(combat_controller):
+		if ui_blocking:
+			combat_controller.input_blocked = true
+		elif DisplayServer.get_name() == "headless":
+			combat_controller.input_blocked = false
+	if solo_race != null:
+		var menu_open: bool = hud != null and is_instance_valid(hud) and hud.is_game_menu_or_settings_open()
+		if not menu_open and not solo_race.is_result_open() and Input.is_action_just_pressed(&"action_reset_paddock"):
+			solo_race.restart_race()
+	elif not ui_blocking and Input.is_action_just_pressed(&"action_reset_paddock"):
 		teleport_player_to_zone(&"paddock")
 
 	# Bug 2B Fix: Single Authoritative [E] Mount / Dismount / Armory Rack Dispatcher with 0.45 s cooldown!
@@ -429,8 +468,7 @@ func _physics_process(delta: float) -> void:
 		if spline_track != null and active_racer.locomotion != null:
 			var proj: Dictionary = spline_track.project_world_point(active_racer.global_position)
 			var on_courtyard: bool = Vector2(active_racer.global_position.x, active_racer.global_position.z).length() < 26.5
-			var in_ford: bool = active_racer.global_position.y <= WATER_SURFACE_Y + 0.35
-			active_racer.locomotion.set_surface_type(bool(proj.get("is_on_road", false)) or on_courtyard, in_ford)
+			active_racer.locomotion.set_surface_type(bool(proj.get("is_on_road", false)) or on_courtyard, is_in_brook(active_racer.global_position))
 	elif explorer != null and is_instance_valid(explorer) and explorer.is_active_explorer:
 		focus_ws = explorer.get_camera_focus_world_position()
 	TrackKitBuilder.update_sightline_focus(focus_ws)
@@ -451,6 +489,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _handle_central_interact_pressed() -> void:
+	if solo_race != null:
+		return
 	if active_racer != null and is_instance_valid(active_racer) and active_racer.is_player_controlled:
 		if active_racer.is_pending_dismount():
 			active_racer.cancel_pending_dismount()
@@ -564,6 +604,11 @@ static func sample_brook_center_z(x: float) -> float:
 	# Bends smoothly north for x > 8.0 into the High Eyrie West Cliff plunge pool (37.5, -58.0) while preserving x <= 8.0 100% identically!
 	var headwater_bend: float = smoothstep(8.0, 39.0, x) * 22.5
 	return -54.0 + x * 0.24 + sin(x * 0.045) * 9.5 - headwater_bend
+
+
+## Does a mount that stands here have its hooves in the brook? Long stretches of the road lie lower than the water, but dry.
+static func is_in_brook(feet: Vector3) -> bool:
+	return feet.y <= WATER_SURFACE_Y + 0.35 and feet.x < BROOK_EAST_X and absf(feet.z - sample_brook_center_z(feet.x)) < BROOK_HALF_M
 
 
 static func eval_ghibli_grove_field(x: float, z: float) -> float:
@@ -734,6 +779,7 @@ func _setup_environment_and_3point_lighting() -> void:
 
 
 func _exit_tree() -> void:
+	SoloRace.clear_pending_solo_race_launch()
 	if _is_exiting_to_menu and get_world_3d() != null and get_world_3d().space.is_valid():
 		PhysicsServer3D.space_set_active(get_world_3d().space, true)
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 50.0, 300.0)
@@ -779,16 +825,6 @@ func apply_lighting_preset(preset_id: String) -> void:
 		sky_material.set_shader_parameter("sun_direction", key_light.global_transform.basis.z.normalized())
 
 	var light_fwd: Vector3 = -key_light.global_transform.basis.z if key_light != null else Vector3(0.0, -0.6, -0.8)
-	if brook_material != null:
-		brook_material.set_shader_parameter("sky_reflection_tint", sky_top.lerp(sky_hor, 0.38))
-		brook_material.set_shader_parameter("sun_dir_ws", light_fwd)
-		brook_material.set_shader_parameter("caustics_strength", 0.0)
-		brook_material.set_shader_parameter("sun_sparkle_strength", 0.55 if is_twilight else 1.55)
-
-	for wf: TrackWaterfallCascade3D in _waterfalls:
-		if wf != null and is_instance_valid(wf):
-			wf.apply_atmosphere_tint(sky_hor, is_twilight)
-
 	if gaussian_clouds != null and is_instance_valid(gaussian_clouds):
 		var to_sun_dir: Vector3 = key_light.global_transform.basis.z.normalized() if key_light != null else Vector3(0.45, 0.56, -0.69)
 		gaussian_clouds.apply_atmosphere_lighting(_active_lighting_id, to_sun_dir, sun_col, shadow_col, sky_top, sky_hor, is_twilight, sky_material)
@@ -800,9 +836,6 @@ func apply_lighting_preset(preset_id: String) -> void:
 		if sl_light != null and is_instance_valid(sl_light):
 			sl_light.light_energy = lamp_e
 			sl_light.visible = (lamp_e > 0.05)
-	for rl_mat: StandardMaterial3D in _river_lantern_mats:
-		if rl_mat != null and is_instance_valid(rl_mat):
-			rl_mat.emission_energy_multiplier = 2.65 if is_twilight else (1.75 if is_warm_lantern_hour else 1.05)
 
 	var beam_col: Color = p.get("beam", Color(1.0, 0.96, 0.84, 0.10)) as Color
 	for bm: StandardMaterial3D in _komorebi_beam_mats:
@@ -871,7 +904,7 @@ func sync_optical_settings_from_graphics_manager() -> void:
 	if camera_rig != null and camera_rig._cam_attrs != null and gm != null and gm.has_method("apply_dof_to_camera_attributes"):
 		var in_flight: bool = camera_rig.camera_mode == RacerChaseCamera3D.CameraMode.AERIAL_FLIGHT
 		gm.call("apply_dof_to_camera_attributes", camera_rig._cam_attrs, 0.0, in_flight, 10.0)
-		camera_rig._paint_strokes.apply(gm.call("get_paint_strokes", 0.0, in_flight))
+		camera_rig._paint_strokes.apply(gm.call("get_paint_strokes", 0.0, in_flight), int(gm.get("paint_strokes_style")))
 	if gaussian_clouds != null and is_instance_valid(gaussian_clouds) and gm != null:
 		gaussian_clouds.sync_quality_preset(int(gm.get("current_preset")))
 		var gm_clouds: bool = bool(gm.get("volumetric_clouds_enabled"))
@@ -1013,7 +1046,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var brook_prox: float = (1.0 - smoothstep(4.5, 12.2, brook_d)) * brook_gate_v
 			var w_wet: float = (1.0 - smoothstep(WATER_SURFACE_Y - 0.35, WATER_SURFACE_Y + 1.15, y)) * brook_prox
 			var w_dirt: float = maxf(w_shingle_beach * 0.88, w_hamlet_yard * (1.0 - w_cob) * 0.55)
-			row_c[gx] = Color(w_cob, w_dirt, w_rock, w_wet)
+			row_c[gx] = Color(w_pad_cob, w_dirt, w_rock, w_wet) # the shader draws the paving of the platform and its ramp by itself
 
 		verts_grid.append(row_v)
 		nrms_grid.append(row_n)
@@ -1023,6 +1056,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			await loader.yield_frame()
 
 	var col_faces: PackedVector3Array = PackedVector3Array()
+	var fine: FineGround = FineGround.new(verts_grid)
 	for gz2: int in range(TERRAIN_GRID_N):
 		for gx2: int in range(TERRAIN_GRID_N):
 			var v00: Vector3 = verts_grid[gz2][gx2]
@@ -1040,6 +1074,9 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var c11: Color = cols_grid[gz2 + 1][gx2 + 1]
 			var c01: Color = cols_grid[gz2 + 1][gx2]
 
+			if fine.cells.has(gz2 * (TERRAIN_GRID_N + 1) + gx2):
+				fine.build(st, col_faces, gz2 * (TERRAIN_GRID_N + 1) + gx2, [v00, v10, v11, v01], [n00, n10, n11, n01], [c00, c10, c11, c01])
+				continue
 			st.set_normal(n00); st.set_color(c00); st.set_uv(Vector2(v00.x, v00.z) * 0.1); st.add_vertex(v00)
 			st.set_normal(n10); st.set_color(c10); st.set_uv(Vector2(v10.x, v10.z) * 0.1); st.add_vertex(v10)
 			st.set_normal(n11); st.set_color(c11); st.set_uv(Vector2(v11.x, v11.z) * 0.1); st.add_vertex(v11)
@@ -1063,7 +1100,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		_distant_forest_mode = clampi(int(gm.get("distant_forest_mode")), 0, 2)
 	painted_landscape = PaintedLandscape.new(self)
 	add_child(painted_landscape)
-	painted_landscape.take_ground(verts_grid)
+	painted_landscape.take_ground(verts_grid, fine)
 	TrackKitBuilder.painted_landscape = painted_landscape
 	terrain_material = PaintedLook.make_ground("anime_terrain_splat.gdshader", {
 		"eyrie_center_xz": EYRIE_CENTER_XZ,
@@ -1082,6 +1119,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		await loader.yield_frame()
 	var terrain_sb: StaticBody3D = StaticBody3D.new()
 	terrain_sb.name = "ValleyTerrainStaticBody"
+	terrain_sb.collision_layer |= PaintedLandscape.GROUND_LAYER
 	add_child(terrain_sb)
 	var terrain_cs: CollisionShape3D = CollisionShape3D.new()
 	var concave: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
@@ -1095,8 +1133,8 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	var w_segs: int = 176
 	var lat_segs: int = 20
 	var x_min: float = -286.0
-	var x_max: float = 43.5
-	var half_bw: float = 11.2
+	var x_max: float = BROOK_EAST_X
+	var half_bw: float = BROOK_HALF_M
 	var cum_arc: float = 0.0
 	for wi: int in range(w_segs):
 		var x0: float = lerpf(x_min, x_max, float(wi) / float(w_segs))
@@ -1145,12 +1183,8 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	var brook_mi: MeshInstance3D = MeshInstance3D.new()
 	brook_mi.name = "MeadowbrookStreamMesh"
 	brook_mi.mesh = wst.commit()
-	brook_material = ShaderMaterial.new()
-	brook_material.shader = ResourceLoader.load("res://shaders/anime_brook_water.gdshader") as Shader
-	brook_material.set_shader_parameter("paint_grid", load(PaintedLook.FLORA + "paint_grid.png"))
-	var peb_path: String = TEX_DIR.path_join("tex_cobble_village_road_albedo.png")
-	if ResourceLoader.exists(peb_path):
-		brook_material.set_shader_parameter("riverbed_pebble_tex", ResourceLoader.load(peb_path))
+	brook_material = PaintedLook.make("anime_brook_water.gdshader", {"wide_m": half_bw * 2.0, "caustics_strength": 0.0, "flora_palette": load(PaintedLook.FLORA + "flora_palette.png")})
+	brook_mi.sorting_offset = -2000.0 # before all else that lets light through: waterfalls, foam and plants stand in it
 	brook_mi.material_override = brook_material
 	brook_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(brook_mi)
@@ -1212,6 +1246,7 @@ func _build_figure8_spline_track() -> void:
 		0.96, 0.30, 0.0, 0.0, 0.0, 0.25, 0.85, 1.0,
 	])
 	spline_track.build_from_control_points(pts, banks, cobbles, Callable(RoyalProvingGrounds, "sample_terrain_height"))
+	(spline_track.get_node("SplineRoadStaticBody") as StaticBody3D).collision_layer |= PaintedLandscape.GROUND_LAYER
 
 
 # =============================================================================
@@ -1577,8 +1612,8 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 
 	# Lush riverbank rose bushes (kept strictly west of the bridge so 0 wooden trellis backsides ever block BridgeMillGorgeWaterfall in Shot 3!)
 	for rb_spec: Array in [
-		[Vector2(-70.5, sample_brook_center_z(-70.5) + 6.8), 162.0],
-		[Vector2(-71.5, sample_brook_center_z(-71.5) - 6.8), 18.0],
+		[Vector2(-70.5, sample_brook_center_z(-70.5) + 9.9), 106.0], # along the banks, with dry ground below them
+		[Vector2(-71.5, sample_brook_center_z(-71.5) - 7.3), 96.0],
 	]:
 		var rbp: Vector2 = rb_spec[0] as Vector2
 		TrackKitBuilder.instantiate_glb_prop(
@@ -1587,6 +1622,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			Vector3(0.0, float(rb_spec[1]), 0.0), Vector3.ONE * 0.88
 		)
 
+	var group: int = 0
 	for bld_x: float in [14.0, 2.0, -10.0, -22.0, -34.0, -43.5, -51.0, -56.0, -68.0, -76.0, -86.0, -98.0, -112.0]:
 		for side_b: float in [-1.0, 1.0]:
 			# Keep South-bank sightline to BridgeMillGorgeWaterfall's open turquoise plunge pool & concentric foam rings 100% unobstructed in Shot 3!
@@ -1595,11 +1631,15 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			var bz_b: float = sample_brook_center_z(bld_x) + side_b * (5.6 + sin(bld_x * 0.31) * 0.8)
 			if Vector2(bld_x, bz_b).distance_to(Vector2(-62.0, bz)) < 7.4:
 				continue
+			group += 1
+			var model: int = group * 2 % 3
+			var size: float = 0.88 + absf(sin(bld_x)) * 0.36
+			var foot_y: float = sample_terrain_height(bld_x, bz_b) - 0.18
+			# one that would end at the water, as a flat white ring of foam, stands higher in the bed of the brook
+			foot_y += clampf(WATER_SURFACE_Y + 0.28 - foot_y - TrackKitBuilder.RIVER_BOULDER_TOPS[model] * size, 0.0, 0.45 * size)
 			TrackKitBuilder.instantiate_glb_prop(
-				_kit_container, TrackKitBuilder.KIT_RIVER_BOULDERS_GLB,
-				Vector3(bld_x, sample_terrain_height(bld_x, bz_b) - 0.18, bz_b),
-				Vector3(0.0, bld_x * 19.0 + side_b * 45.0, 0.0),
-				Vector3.ONE * (0.88 + absf(sin(bld_x)) * 0.36)
+				_kit_container, TrackKitBuilder.RIVER_BOULDERS[model], Vector3(bld_x, foot_y, bz_b),
+				Vector3(0.0, bld_x * 19.0 + side_b * 45.0, 0.0), Vector3.ONE * size
 			)
 		if loader != null and loader.should_yield():
 			loader.set_stage_fraction(0.56)
@@ -1719,6 +1759,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			["OrchardCrestJumpRamp", Vector3(148.0, 0.0, 64.0)],
 		]:
 			var r_inst: TrackJumpRamp3D = ramp_packed.instantiate() as TrackJumpRamp3D
+			r_inst.collision_layer |= PaintedLandscape.GROUND_LAYER
 			r_inst.name = String(r_spec[0])
 			_kit_container.add_child(r_inst)
 			var rp_ws: Vector3 = r_spec[1] as Vector3
@@ -1759,6 +1800,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			if flat_t.length_squared() > 0.001:
 				ar.look_at(ar.global_position + flat_t.normalized(), Vector3.UP)
 			ar.racer_crossed_arch.connect(_on_racer_crossed_arch)
+			checkpoint_arches.append(ar)
 			if loader != null and loader.should_yield():
 				loader.set_stage_fraction(0.72)
 				await loader.yield_frame()
@@ -3082,6 +3124,7 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			"top_w": 4.5,
 			"bot_w": 7.2,
 			"spd": 2.05,
+			"in_front": 0.35, # both meet on their way down
 		},
 		{
 			"name": "BridgeMillGorgeWaterfall",
@@ -3106,32 +3149,23 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			true,
 			440.0
 		)
-	# Clean Poly Haven CC0 Mossy Cream-Limestone Outcrops framing the grassy North-Gorge pasture shoulders east of the Watermill (0 skirt fans!)
-	if ResourceLoader.exists(TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB):
-		for ph_esc: Array in [
-			[Vector2(-41.5, sample_brook_center_z(-41.5) - 14.5), -18.0, 2.15, true],
-			[Vector2(-29.5, sample_brook_center_z(-29.5) - 15.2), 26.0, 2.05, false],
-		]:
-			var pep: Vector2 = ph_esc[0] as Vector2
-			var p_glb: String = TrackKitBuilder.KIT_PH_MOSS_BOULDER_B_GLB if (bool(ph_esc[3]) and ResourceLoader.exists(TrackKitBuilder.KIT_PH_MOSS_BOULDER_B_GLB)) else TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB
-			TrackKitBuilder.instantiate_glb_prop(
-				_kit_container,
-				p_glb,
-				Vector3(pep.x, sample_terrain_height(pep.x, pep.y) - 0.22, pep.y),
-				Vector3(0.0, float(ph_esc[1]), 0.0),
-				Vector3.ONE * float(ph_esc[2]),
-				0.0,
-				false,
-				true,
-				420.0
-			)
-			if loader != null and loader.should_yield():
-				loader.set_stage_fraction(0.25)
-				await loader.yield_frame()
+	# Boulders that stick out of the steep hill east of the watermill, so deep in it that they stand on their lower side too
+	for boulder: Array in [[MILL_BOULDERS[0], 62.0, 1.9, 0, 0.3], [MILL_BOULDERS[1], 205.0, 2.0, 1, 1.5]]:
+		var place: Vector2 = boulder[0]
+		TrackKitBuilder.instantiate_glb_prop(
+			_kit_container, TrackKitBuilder.RIVER_BOULDERS[boulder[3]],
+			Vector3(place.x, sample_terrain_height(place.x, place.y) - float(boulder[4]), place.y),
+			Vector3(0.0, float(boulder[1]), 0.0), Vector3.ONE * float(boulder[2]), 0.0, false, true, 420.0
+		)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.25)
+			await loader.yield_frame()
+	var built: int = 0
 	for wfs: Dictionary in wf_specs:
 		var wf: TrackWaterfallCascade3D = TrackWaterfallCascade3D.new()
 		wf.name = String(wfs["name"])
 		_kit_container.add_child(wf)
+		wf.in_front_m = float(wfs.get("in_front", 0.0))
 		wf.build_cascade(
 			wfs["crest"] as Vector3,
 			wfs["plunge"] as Vector3,
@@ -3141,10 +3175,14 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			true,
 			painted_landscape.height_at if String(wfs["name"]).begins_with("HighEyrie") else Callable() # those two run down over the hill
 		)
-		_waterfalls.append(wf)
+		built += 1
 		if loader != null and loader.should_yield():
-			loader.set_stage_fraction(0.25 + 0.45 * float(_waterfalls.size()) / float(wf_specs.size()))
+			loader.set_stage_fraction(0.25 + 0.45 * float(built) / float(wf_specs.size()))
 			await loader.yield_frame()
+
+	var in_foam: Callable = func(x: float, z: float) -> bool: # nothing floats where a waterfall comes down
+		return wf_specs.any(func(w: Dictionary) -> bool:
+			return Vector2(x - (w["plunge"] as Vector3).x, z - (w["plunge"] as Vector3).z).length() < float(w["bot_w"]) * 0.5 + 2.5)
 
 	# 2. GPU-Instanced Floating Water-Lilies & Drifting Sakura Petal Rafts along Calm River Eddies!
 	var wow_atlas_path: String = TEX_DIR.path_join("tex_water_meadow_wow_atlas_rgba.png")
@@ -3198,11 +3236,13 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 				var l_sc: float = rng_w.randf_range(0.76, 1.28)
 				var l_xf: Transform3D = Transform3D(
 					Basis(Vector3.UP, rng_w.randf_range(0.0, TAU)).scaled(Vector3.ONE * l_sc),
-					Vector3(wx, WATER_SURFACE_Y + 0.028, wz)
+					Vector3(wx, WATER_SURFACE_Y + 0.045, wz) # above the waves also where it bobs down
 				)
-				w_xfs.append(l_xf)
 				var q_wf: float = 0.0 if (rng_w.randf() < 0.72) else 0.25
-				w_cols.append(Color(q_wf, rng_w.randf(), rng_w.randf(), 1.0))
+				var w_col: Color = Color(q_wf, rng_w.randf(), rng_w.randf(), 1.0)
+				if not in_foam.call(wx, wz):
+					w_xfs.append(l_xf)
+					w_cols.append(w_col)
 
 		if not w_xfs.is_empty():
 			var w_mm: MultiMesh = MultiMesh.new()
@@ -3222,62 +3262,14 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			w_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(w_mmi)
 
-	# 3. Option C Warm Floating Lotus River Lanterns (subtle amber glow in daylight, magical golden reflection in Sunset/Twilight!)
-	var lan_mat: StandardMaterial3D = StandardMaterial3D.new()
-	lan_mat.albedo_color = Color(1.0, 0.88, 0.62, 1.0)
-	lan_mat.roughness = 0.35
-	lan_mat.emission_enabled = true
-	lan_mat.emission = Color(1.0, 0.76, 0.38, 1.0)
-	lan_mat.emission_energy_multiplier = 1.05
-	_river_lantern_mats.append(lan_mat)
-
-	var lan_st: SurfaceTool = SurfaceTool.new()
-	lan_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var sides_l: int = 8
-	for si_l: int in range(sides_l):
-		var a0: float = float(si_l) / float(sides_l) * TAU
-		var a1: float = float(si_l + 1) / float(sides_l) * TAU
-		var r_bot: float = 0.14
-		var r_top: float = 0.19
-		var h_l: float = 0.22
-		var b0: Vector3 = Vector3(cos(a0) * r_bot, 0.0, sin(a0) * r_bot)
-		var b1: Vector3 = Vector3(cos(a1) * r_bot, 0.0, sin(a1) * r_bot)
-		var t0: Vector3 = Vector3(cos(a0) * r_top, h_l, sin(a0) * r_top)
-		var t1: Vector3 = Vector3(cos(a1) * r_top, h_l, sin(a1) * r_top)
-		var n_l: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.25, sin((a0 + a1) * 0.5)).normalized()
-		lan_st.set_normal(n_l); lan_st.add_vertex(b0)
-		lan_st.set_normal(n_l); lan_st.add_vertex(b1)
-		lan_st.set_normal(n_l); lan_st.add_vertex(t1)
-		lan_st.set_normal(n_l); lan_st.add_vertex(b0)
-		lan_st.set_normal(n_l); lan_st.add_vertex(t1)
-		lan_st.set_normal(n_l); lan_st.add_vertex(t0)
-		lan_st.set_normal(Vector3.UP); lan_st.add_vertex(Vector3(0.0, h_l + 0.04, 0.0))
-		lan_st.set_normal(Vector3.UP); lan_st.add_vertex(t0)
-		lan_st.set_normal(Vector3.UP); lan_st.add_vertex(t1)
-	var lan_mesh: ArrayMesh = lan_st.commit()
-	lan_mesh.surface_set_material(0, lan_mat)
-
-	var lan_xfs: Array[Transform3D] = []
-	for lx_f: float in [-74.0, -68.5, -56.5, -52.0, -48.5, -42.0, -36.5, -31.0, -18.0, 28.0, 33.5]:
+	# 3. Lotus lanterns on the brook
+	var lan_places: PackedVector3Array = PackedVector3Array()
+	for lx_f: float in [-94.0, -81.0, -74.0, -68.5, -48.5, -42.0, -36.5, -31.0, -18.0, -7.0, 5.0, 16.0, 28.0]:
 		for l_off: float in [-1.8, 1.9]:
 			var lz_f: float = sample_brook_center_z(lx_f) + l_off + sin(lx_f * 0.7) * 0.6
-			if sample_terrain_height(lx_f, lz_f) < WATER_SURFACE_Y - 0.25:
-				lan_xfs.append(Transform3D(Basis.IDENTITY, Vector3(lx_f, WATER_SURFACE_Y + 0.03, lz_f)))
-	if not lan_xfs.is_empty():
-		var l_mm: MultiMesh = MultiMesh.new()
-		l_mm.transform_format = MultiMesh.TRANSFORM_3D
-		l_mm.mesh = lan_mesh
-		l_mm.instance_count = lan_xfs.size()
-		for li_x: int in range(lan_xfs.size()):
-			l_mm.set_instance_transform(li_x, lan_xfs[li_x])
-		var l_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		l_mmi.name = "FloatingRiverLanternsMultiMesh"
-		l_mmi.multimesh = l_mm
-		l_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		l_mmi.visibility_range_end = 135.0
-		l_mmi.visibility_range_end_margin = 20.0
-		l_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		add_child(l_mmi)
+			if sample_terrain_height(lx_f, lz_f) < WATER_SURFACE_Y - 0.25 and not in_foam.call(lx_f, lz_f):
+				lan_places.append(Vector3(lx_f, WATER_SURFACE_Y + 0.03, lz_f))
+	add_child(LotusLanterns.new(lan_places))
 
 
 func _build_sakura_petal_drifts(bot_sh: Shader, rng: RandomNumberGenerator) -> void:
@@ -3694,31 +3686,130 @@ func _on_racer_dismount_ready(racer: RacerEntity, returned_princess: PrincessCha
 		hud.show_toast("Dismounted cleanly  •  Steed remains parked nearby ([R] to recall to stall)", 2.2)
 
 
-func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity) -> Vector2:
-	# Bug 2C Fix: Guarantee >= 1.90 m horizontal separation from ALL other parked steeds!
-	var cand_offsets: Array[Vector2] = [
-		Vector2.ZERO,
-		Vector2(2.2, 0.0), Vector2(-2.2, 0.0), Vector2(0.0, 2.2), Vector2(0.0, -2.2),
-		Vector2(2.6, 2.6), Vector2(-2.6, 2.6), Vector2(2.6, -2.6), Vector2(-2.6, -2.6),
-		Vector2(4.0, 0.0), Vector2(-4.0, 0.0),
-	]
-	for off: Vector2 in cand_offsets:
-		var pt: Vector2 = desired_xz + off
-		if pt.length() > 215.0:
-			pt = pt.normalized() * 215.0
-		var clear_ok: bool = true
-		for other: RacerEntity in all_racers:
-			if other == null or not is_instance_valid(other) or other == exclude_racer or not other.visible:
+## Where a called mount comes to stand: where she is, or as near to her as there is room for it and no other mount is parked.
+## flying: she is in the air, see _standing_height.
+func _summon_place(at: Vector3, mount: RacerEntity, flying: bool) -> Vector3:
+	var here: Vector2 = Vector2(at.x, at.z)
+	var ways: Array[Vector2] = SUMMON_WAYS.duplicate()
+	if flying: # she comes down from high up, so the mount may also wait farther away, for example beside a castle
+		for ring_m: float in [7.0, 14.0, 24.0, 36.0]:
+			for k: int in range(8):
+				ways.append(Vector2.from_angle(TAU * k / 8.0) * ring_m)
+	var away: Vector2 = here
+	var edge_m: float = 215.0 if flying else maxf(215.0, here.length()) # one can walk and ride farther out than that
+	var walled: Array[Vector3] = []
+	for way: Vector2 in ways:
+		var xz: Vector2 = (here + way).limit_length(edge_m)
+		if not _steeds_at(xz, mount).is_empty():
+			continue
+		if away == here:
+			away = xz
+		if flying or way == Vector2.ZERO or _can_stand_beside(at, xz):
+			var place: Vector3 = Vector3(xz.x, _standing_height(xz, at.y, flying), xz.y)
+			if _has_room(mount, place) and not (flying and _is_shut_in(place, walled)):
+				return place
+	# No room anywhere, as on a narrow ledge: a mount that is parked where she is goes home, unless this is its stall
+	for other: RacerEntity in _steeds_at(here, mount):
+		other.return_to_home_station()
+	if _steeds_at(here, mount).is_empty():
+		away = here
+	return Vector3(away.x, _standing_height(away, at.y, flying), away.y)
+
+
+## Does the body of a mount fit in there? It may touch something solid, but deeper than a hand in it, it could be stuck.
+func _has_room(mount: RacerEntity, feet: Vector3) -> bool:
+	const TOUCH_M: float = 0.15
+	var slim: CapsuleShape3D = mount._collider.shape.duplicate() as CapsuleShape3D
+	slim.radius -= TOUCH_M
+	slim.height -= TOUCH_M * 2.0
+	var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	q.shape = slim
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3.UP * SUMMON_LIFT_M + mount._collider.position)
+	q.collision_mask = 1
+	q.exclude = _mounts_and_princess()
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+## Walled in, as in the yard of a castle or inside a house that she flew over: no way leads 30 m away from there. It looks
+## for one metre by metre, where a mount fits through. walled: all places found so far that lie behind such walls
+func _is_shut_in(feet: Vector3, walled: Array[Vector3]) -> bool:
+	const AWAY_M: int = 30
+	const CLIMB_M: float = 1.3
+	const HALF_GAP_M: float = 0.35
+	for known: Vector3 in walled:
+		if known.distance_squared_to(feet) < 0.8:
+			return true
+	var floors: Dictionary[Vector2i, float] = {Vector2i.ZERO: feet.y} # how high one stands so many metres from there
+	var open: Array[Vector2i] = [Vector2i.ZERO]
+	while not open.is_empty():
+		var from: Vector2i = open.pop_back()
+		if from.length_squared() > AWAY_M * AWAY_M:
+			return false
+		for way: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var to: Vector2i = from + way
+			if floors.has(to):
 				continue
-			if pt.distance_to(Vector2(other.global_position.x, other.global_position.z)) < 1.90:
-				clear_ok = false
-				break
-		if clear_ok:
-			return pt
-	return desired_xz
+			var y: float = _standing_height(Vector2(feet.x + to.x, feet.z + to.y), floors[from], false)
+			if y - floors[from] > CLIMB_M:
+				continue
+			var belly: Vector3 = Vector3(feet.x + from.x, maxf(y, floors[from]) + BELLY_M, feet.z + from.y)
+			var ahead: Vector3 = Vector3(way.x, 0.0, way.y)
+			var side: Vector3 = Vector3(way.y, 0.0, way.x) * HALF_GAP_M
+			if _first_solid(belly + side, belly + side + ahead, 1).is_empty() and _first_solid(belly - side, belly - side + ahead, 1).is_empty():
+				floors[to] = y
+				open.append(to)
+	for spot: Vector2i in floors:
+		walled.append(Vector3(feet.x + spot.x, floors[spot], feet.z + spot.y))
+	return true
+
+
+func _steeds_at(xz: Vector2, except: RacerEntity) -> Array[RacerEntity]:
+	var found: Array[RacerEntity] = []
+	for other: RacerEntity in all_racers:
+		if is_instance_valid(other) and other != except and other.visible and xz.distance_to(Vector2(other.global_position.x, other.global_position.z)) < 1.90:
+			found.append(other)
+	return found
+
+
+## The height of what one stands on at this place: the ground, or what lies on it, such as a ledge of the cliff or a bridge.
+## feet_y: how high one is now. flying: only ground, cliff, roads and ramps count then, not the tree or roof that one flies over
+func _standing_height(xz: Vector2, feet_y: float, flying: bool) -> float:
+	var ground_y: float = sample_terrain_height(xz.x, xz.y)
+	var from_y: float = maxf(feet_y, ground_y) + 25.0 if flying else feet_y + BELLY_M
+	var hit: Dictionary = _first_solid(
+		Vector3(xz.x, from_y, xz.y), Vector3(xz.x, minf(feet_y, ground_y) - 6.0, xz.y), PaintedLandscape.GROUND_LAYER if flying else 1
+	)
+	return ground_y if hit.is_empty() else (hit["position"] as Vector3).y
+
+
+## Can a mount stand beside her? Nothing solid may be in between, and the ground there has to be about as high.
+func _can_stand_beside(feet: Vector3, xz: Vector2) -> bool:
+	var belly: Vector3 = feet + Vector3.UP * BELLY_M
+	if not _first_solid(belly, Vector3(xz.x, belly.y, xz.y), 1).is_empty():
+		return false
+	var hit: Dictionary = _first_solid(Vector3(xz.x, belly.y, xz.y), Vector3(xz.x, belly.y - 2.2, xz.y), 1)
+	return not hit.is_empty() and (hit["normal"] as Vector3).y > 0.7
+
+
+## The first solid thing between two points, mounts and the princess left out. Empty if there is none.
+func _first_solid(from: Vector3, to: Vector3, layers: int) -> Dictionary:
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, layers)
+	q.exclude = _mounts_and_princess()
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _mounts_and_princess() -> Array[RID]:
+	var bodies: Array[RID] = []
+	for r: RacerEntity in all_racers:
+		bodies.append(r.get_rid())
+	if explorer != null:
+		bodies.append(explorer.get_rid())
+	return bodies
 
 
 func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
+	if solo_race != null and solo_race.is_mount_switching_blocked():
+		return false
 	var sm_chk: Node = get_node_or_null("/root/SaveManager")
 	if sm_chk != null and sm_chk.has_method("is_mount_owned") and not bool(sm_chk.call("is_mount_owned", target_mount_id)):
 		if hud != null:
@@ -3750,16 +3841,13 @@ func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
 		summon_pos = explorer.global_position
 		summon_yaw = explorer.global_rotation.y
 
-	var safe_xz: Vector2 = _find_clear_summon_xz(Vector2(summon_pos.x, summon_pos.z), target_r)
-	var ground_y: float = sample_terrain_height(safe_xz.x, safe_xz.y)
 	var target_is_sky: bool = (target_r.mount_data != null and target_r.mount_data.domain == MountData.MountDomain.SKY)
-	var spawn_y: float = ground_y + 0.08
-	var midair_handoff: bool = false
-	if target_is_sky and was_flying_high and summon_pos.y > ground_y + 3.5:
-		spawn_y = clampf(summon_pos.y, ground_y + 3.5, 86.0)
-		midair_handoff = true
-
-	target_r.global_position = Vector3(safe_xz.x, spawn_y, safe_xz.y)
+	var over_ground_m: float = summon_pos.y - _standing_height(Vector2(summon_pos.x, summon_pos.z), summon_pos.y, was_flying_high)
+	var midair_handoff: bool = target_is_sky and was_flying_high and over_ground_m > 3.5
+	if midair_handoff:
+		target_r.global_position = Vector3(summon_pos.x, minf(summon_pos.y, 86.0), summon_pos.z)
+	else:
+		target_r.global_position = _summon_place(summon_pos, target_r, was_flying_high) + Vector3.UP * SUMMON_LIFT_M
 	target_r.global_rotation = Vector3(0.0, summon_yaw, 0.0)
 	target_r.velocity = Vector3.ZERO
 	if target_r.locomotion != null:
@@ -3824,6 +3912,9 @@ func teleport_player_to_zone(zone_id: StringName) -> void:
 
 func _on_racer_crossed_arch(racer: RacerEntity, cp_idx: int) -> void:
 	if not _build_complete:
+		return
+	if solo_race != null:
+		solo_race.handle_arch_crossed(racer, cp_idx)
 		return
 	if racer != active_racer:
 		return
@@ -3930,6 +4021,7 @@ func _on_world_wind_gust_requested() -> void:
 
 
 func _on_return_to_menu() -> void:
+	SoloRace.clear_pending_solo_race_launch()
 	if _is_exiting_to_menu:
 		return
 	_is_exiting_to_menu = true

@@ -21,6 +21,7 @@ signal world_wind_dir_changed(yaw_deg: float)
 signal world_wind_gust_requested()
 signal weapon_slot_requested(weapon_id: StringName)
 signal cursor_overlay_state_changed(is_open: bool)
+signal solo_race_restart_requested()
 
 var _font_serif: Font = null
 var _font_sans: Font = null
@@ -84,6 +85,7 @@ var _sl_opt_haze: HSlider = null
 var _sl_opt_dof: HSlider = null
 var _sl_opt_focus: HSlider = null
 var _sl_opt_trans: HSlider = null
+var _strokes_style_btns: Array[Button] = []
 var _sl_opt_strokes: HSlider = null
 var _sl_opt_strokes_from: HSlider = null
 var _sl_opt_strokes_span: HSlider = null
@@ -103,9 +105,18 @@ var _unhide_btn: Button = null
 var _esc_menu_backdrop: ColorRect = null
 var _esc_menu_resume_btn: Button = null
 var _esc_mouse_steer_btn: Button = null
+var _esc_reset_btn: Button = null
 var _esc_menu_open: bool = false
 var _settings_panel: RoyalSettingsPanel = null
 var _settings_open: bool = false
+var _solo_race_mode: bool = false
+var external_modal_open: bool = false
+var _whistle_btn: Button = null
+var _tp_btn: Button = null
+var _feel_btn: Button = null
+var _esc_feel_btn: Button = null
+var _esc_gfx_btn: Button = null
+var _esc_quit_btn: Button = null
 
 # V10 Phase 3 — Combat Weapon Hotbar, Gold Bow Aim Reticle, Hit Callout, Armory Prompt, Sky-Eyrie Compass & GPU Warm-Up Curtain
 var _eyrie_compass_pill: PanelContainer = null
@@ -382,6 +393,8 @@ func _set_popover_buttons_focusable(node: Node, focusable: bool) -> void:
 
 
 func set_feel_drawer_open(open_now: bool) -> void:
+	if _solo_race_mode and open_now:
+		return
 	_feel_open = open_now
 	_close_popovers()
 	if _feel_drawer != null:
@@ -555,8 +568,63 @@ func set_combat_charge_state(is_charging: bool, ratio: float, tier: int, is_seco
 		_charge_lbl_node.add_theme_color_override("font_color", lc)
 
 
+func set_solo_race_mode(active: bool, race_label: String = "Solo Race") -> void:
+	_solo_race_mode = active
+	var mode_label: String = race_label if not race_label.is_empty() else "Solo Race"
+	if _whistle_btn != null:
+		_whistle_btn.visible = not active
+	if _tp_btn != null:
+		_tp_btn.visible = not active
+	if _world_btn != null:
+		_world_btn.visible = not active
+	if _feel_btn != null:
+		_feel_btn.visible = not active
+	if _esc_feel_btn != null:
+		_esc_feel_btn.visible = not active
+	if _esc_reset_btn != null:
+		_esc_reset_btn.text = ("Restart %s  [F5]" % mode_label) if active else "Reset to Royal Courtyard"
+	if _esc_menu_resume_btn != null:
+		_esc_menu_resume_btn.text = ("Resume %s" % mode_label) if active else "Resume Proving Grounds"
+	if _toast_panel != null:
+		_toast_panel.offset_top = 152.0 if active else 68.0
+		_toast_panel.offset_bottom = 188.0 if active else 104.0
+	if _settings_panel != null:
+		_settings_panel.set_race_mode_restrictions(active)
+	var esc_chain: Array[Control] = []
+	for b: Button in [_esc_menu_resume_btn, _esc_mouse_steer_btn, _esc_gfx_btn, _esc_feel_btn, _esc_reset_btn, _esc_quit_btn]:
+		if b != null and b.visible:
+			esc_chain.append(b)
+	if not esc_chain.is_empty():
+		_wire_vertical_focus_chain(esc_chain)
+	if active:
+		_close_popovers()
+		if _feel_open:
+			set_feel_drawer_open(false)
+		update_sky_eyrie_compass(false, 0.0, "")
+		if _lap_pill != null:
+			_lap_pill.visible = false
+
+
+func close_all_overlays_for_modal() -> void:
+	_close_popovers()
+	if _feel_open:
+		set_feel_drawer_open(false)
+	if _settings_open:
+		set_settings_open(false)
+	if _esc_menu_open:
+		set_game_menu_open(false)
+	if _ui_hidden:
+		_set_ui_hidden(false)
+	external_modal_open = true
+	_release_all_ui_focus()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if external_modal_open:
+		return
 	if event.is_action_pressed(&"ui_toggle_feel_lab"):
+		if _solo_race_mode:
+			return
 		if _settings_open:
 			set_settings_open(false)
 		if _esc_menu_open:
@@ -565,6 +633,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed(&"action_whistle_mounts"):
+		if _solo_race_mode:
+			return
 		if not is_game_menu_or_settings_open():
 			_toggle_popover(_whistle_popover)
 			get_viewport().set_input_as_handled()
@@ -665,7 +735,10 @@ func _update_live_telemetry() -> void:
 			else:
 				_controls_hint_lbl.text = "Mouse Aim Flight • W/S Surge & Hover • A/D Bank • Space Climb/Drift • Ctrl Land • Hold Alt Free-Look • E Dismount"
 		else:
-			_controls_hint_lbl.text = "Mouse Look • WASD Ride • Space Jump/Drift • Tap/Hold LMB/RMB Attack & Charge • [Q] Lock • 1-3 Weapons • E Dismount"
+			if _solo_race_mode:
+				_controls_hint_lbl.text = "Mouse Look • WASD Ride • Hold Shift: sprint • Space Jump/Drift • Tap/Hold LMB/RMB Attack"
+			else:
+				_controls_hint_lbl.text = "Mouse Look • WASD Ride • Space Jump/Drift • Tap/Hold LMB/RMB Attack & Charge • [Q] Lock • 1-3 Weapons • E Dismount"
 	elif _bound_camera != null and _bound_camera.target_explorer != null:
 		var ex: OnFootExplorerController = _bound_camera.target_explorer
 		var spd: float = Vector2(ex.velocity.x, ex.velocity.z).length()
@@ -1104,6 +1177,7 @@ func _build_top_right_stage_bar() -> void:
 	_stage_bar_panel.add_child(hb)
 
 	var whistle_btn: Button = Button.new()
+	_whistle_btn = whistle_btn
 	whistle_btn.text = "Whistle [R] ▾"
 	whistle_btn.custom_minimum_size = Vector2(110, 28)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(whistle_btn, false, _font_sans, 12, true)
@@ -1113,6 +1187,7 @@ func _build_top_right_stage_bar() -> void:
 	hb.add_child(_make_v_div())
 
 	var tp_btn: Button = Button.new()
+	_tp_btn = tp_btn
 	tp_btn.text = "Warp ▾"
 	tp_btn.custom_minimum_size = Vector2(76, 28)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(tp_btn, false, _font_sans, 12, true)
@@ -1131,6 +1206,7 @@ func _build_top_right_stage_bar() -> void:
 	hb.add_child(_make_v_div())
 
 	var feel_btn: Button = Button.new()
+	_feel_btn = feel_btn
 	feel_btn.text = "Feel Lab [Tab] ▾"
 	feel_btn.custom_minimum_size = Vector2(124, 28)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(feel_btn, false, _font_sans, 12, true)
@@ -1235,6 +1311,7 @@ func _build_esc_game_menu_and_settings() -> void:
 	mvb.add_child(_esc_mouse_steer_btn)
 
 	var gfx_btn: Button = Button.new()
+	_esc_gfx_btn = gfx_btn
 	gfx_btn.text = "Graphics & Settings"
 	gfx_btn.custom_minimum_size = Vector2(0, 38)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(gfx_btn, false, _font_sans, 13)
@@ -1242,6 +1319,7 @@ func _build_esc_game_menu_and_settings() -> void:
 	mvb.add_child(gfx_btn)
 
 	var feel_m_btn: Button = Button.new()
+	_esc_feel_btn = feel_m_btn
 	feel_m_btn.text = "Feel & Wind Lab  [Tab]"
 	feel_m_btn.custom_minimum_size = Vector2(0, 36)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(feel_m_btn, false, _font_sans, 12)
@@ -1252,18 +1330,23 @@ func _build_esc_game_menu_and_settings() -> void:
 	mvb.add_child(feel_m_btn)
 
 	var reset_court_btn: Button = Button.new()
+	_esc_reset_btn = reset_court_btn
 	reset_court_btn.text = "Reset to Royal Courtyard"
 	reset_court_btn.custom_minimum_size = Vector2(0, 34)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(reset_court_btn, false, _font_sans, 12)
 	reset_court_btn.pressed.connect(func() -> void:
 		set_game_menu_open(false)
-		teleport_requested.emit(&"paddock")
+		if _solo_race_mode:
+			solo_race_restart_requested.emit()
+		else:
+			teleport_requested.emit(&"paddock")
 	)
 	mvb.add_child(reset_court_btn)
 
 	mvb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
 	var quit_menu_btn: Button = Button.new()
+	_esc_quit_btn = quit_menu_btn
 	quit_menu_btn.text = "←  Return to Main Menu  [Esc]"
 	quit_menu_btn.custom_minimum_size = Vector2(0, 36)
 	RoyalAtelierThemeBuilder.apply_glass_pill_button(quit_menu_btn, false, _font_sans, 12)
@@ -1684,6 +1767,28 @@ func _build_feel_lab_drawer() -> void:
 	_sl_opt_dof = _add_optical_slider(vb, "opt_dof", "Distant Lens Blur", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_focus = _add_optical_slider(vb, "opt_focus", "Lens Focus Distance", 12.0, 160.0, 1.0, 24.0, "m")
 	_sl_opt_trans = _add_optical_slider(vb, "opt_trans", "Blur Transition Span", 80.0, 320.0, 5.0, 165.0, "m")
+	var ss_lbl: Label = Label.new()
+	ss_lbl.text = "Paint Strokes Style"
+	_apply_sans(ss_lbl, 11, RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN)
+	vb.add_child(ss_lbl)
+	var ss_hb: HBoxContainer = HBoxContainer.new()
+	ss_hb.add_theme_constant_override("separation", 5)
+	vb.add_child(ss_hb)
+	var ss_names: PackedStringArray = PackedStringArray(["Soft Dabs", "Brush Strokes", "Crisp Patches"])
+	for ssi: int in range(ss_names.size()):
+		var ssb: Button = Button.new()
+		ssb.text = ss_names[ssi]
+		ssb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ssb.custom_minimum_size = Vector2(0, 26)
+		RoyalAtelierThemeBuilder.apply_glass_pill_button(ssb, ssi == 0, _font_sans, 11)
+		var ss_cap: int = ssi
+		ssb.pressed.connect(func() -> void:
+			var gm: Node = get_node_or_null("/root/GraphicsManager")
+			if gm != null:
+				gm.call("set_paint_strokes_style", ss_cap)
+		)
+		ss_hb.add_child(ssb)
+		_strokes_style_btns.append(ssb)
 	_sl_opt_strokes = _add_optical_slider(vb, "opt_strokes", "Distant Paint Strokes", 0.0, 200.0, 2.0, 100.0, "%")
 	_sl_opt_strokes_from = _add_optical_slider(vb, "opt_strokes_from", "Paint Strokes Distance", 12.0, 160.0, 1.0, 24.0, "m")
 	_sl_opt_strokes_span = _add_optical_slider(vb, "opt_strokes_span", "Paint Strokes Span", 40.0, 320.0, 5.0, 165.0, "m")
@@ -1723,6 +1828,7 @@ func _build_feel_lab_drawer() -> void:
 		[_sl_opt_dof],
 		[_sl_opt_focus],
 		[_sl_opt_trans],
+		[_strokes_style_btns[0], _strokes_style_btns[1], _strokes_style_btns[2]],
 		[_sl_opt_strokes],
 		[_sl_opt_strokes_from],
 		[_sl_opt_strokes_span],
@@ -1904,6 +2010,9 @@ func _sync_assists_and_graphics_buttons() -> void:
 		var op_i: int = int(gm.get("optical_profile"))
 		for k_op: int in range(_opt_profile_btns.size()):
 			RoyalAtelierThemeBuilder.apply_glass_pill_button(_opt_profile_btns[k_op], k_op == op_i, _font_sans, 11)
+		var ss_i: int = int(gm.get("paint_strokes_style"))
+		for k_ss: int in range(_strokes_style_btns.size()):
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_strokes_style_btns[k_ss], k_ss == ss_i, _font_sans, 11)
 		_suppress_slider_cb = true
 		var sg_p: float = roundf(float(gm.get("soft_glow_strength")) * 100.0)
 		var hz_p: float = roundf(float(gm.get("atmospheric_haze_strength")) * 100.0)
@@ -1959,7 +2068,7 @@ func _make_popover_card(off_l: float, off_r: float) -> PanelContainer:
 
 
 func _toggle_popover(target: PanelContainer) -> void:
-	if target == null:
+	if target == null or _solo_race_mode:
 		return
 	var show_now: bool = not target.visible
 	_close_popovers()
