@@ -1,7 +1,8 @@
 class_name MountRestingReins
 extends RefCounted
-## Reins of a ground mount while nobody rides, as the approved sheets show them: one closed loop that hangs from both bit
-## rings, lies over mane and shoulder and ends on the saddle, in front of the pommel or behind its horn.
+## Reins of a ground mount that nobody holds, as the approved sheets show them: one closed loop that hangs from both bit
+## rings, lies over mane and shoulder and ends on the saddle, in front of the pommel or behind its horn. Held up by its
+## middle it is also what her left hand holds alone: both reins then wrap around the neck.
 
 ## loop, leave  middle of the loop and the point on the right where it leaves the saddle, from SaddleAnchor (metres)
 ## length       strap from the bit ring to `leave`
@@ -41,6 +42,8 @@ var _moves: Array[Transform3D] = [] # from rest to the pose, for every bone
 var _loop: PackedVector3Array = PackedVector3Array() # on the resting saddle from `leave` to the middle, right side
 var _loop_grip: Array[Dictionary] = [] # share of every bone in the leather under it
 var _relief: Array = []
+var _hands: PackedVector3Array = [Vector3.ZERO, Vector3.ZERO] # left, right
+var _lift: float = 0.0 # 1 = the loop is in her hands, 0 = on the saddle
 var _pushed: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()] # how far out every row lies, left and right
 
 var _points: PackedVector3Array = PackedVector3Array()
@@ -225,7 +228,7 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 
 
 func _at_rest(node: Node3D) -> Transform3D:
-	return _skel.get_bone_global_rest((node.get_parent() as BoneAttachment3D).bone_idx) * node.transform
+	return _skel.get_bone_global_rest(_skel.find_bone((node.get_parent() as BoneAttachment3D).bone_name)) * node.transform
 
 
 ## Bones and weights of the leather next to every point of the loop, so that both move together.
@@ -282,8 +285,12 @@ func forget() -> void:
 
 
 ## Draws the loop into `mesh`, in the space of the mount. `half` holds half the strap's thickness and width, `sec` the time
-## since the last call: without it the strap lies at once where it belongs.
-func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF) -> void:
+## since the last call: without it the strap lies at once where it belongs. `hands`, the ends of the left and the right
+## rein in the same space, and `lift` are for a rider: 1 is in her hands, 0 on the saddle.
+func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF, hands: PackedVector3Array = [], lift: float = 0.0) -> void:
+	_lift = lift if hands.size() == 2 else 0.0
+	if _lift > 0.0:
+		_hands = to_mount.affine_inverse() * hands
 	for bone: int in range(_moves.size()):
 		_moves[bone] = _skel.get_bone_global_pose(bone) * _skel.get_bone_global_rest(bone).affine_inverse()
 	for i: int in range(_bones.size()):
@@ -304,11 +311,12 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF
 		var out: Vector3 = to_mount.basis * _faces[i]
 		out = (out - along * out.dot(along)).normalized()
 		var edge: Vector3 = out.cross(along)
+		var wide: float = half.y if i < HANG or i >= rows - HANG else half.y * (1.0 - smoothstep(0.5, 1.0, _lift)) # nothing hangs between her hands
 		for k: int in range(SEG):
 			var to_out: float = 1.0 if k == 0 or k == 3 else -1.0
 			var to_edge: float = 1.0 if k < 2 else -1.0
 			_norms[i * SEG + k] = (out * to_out + edge * to_edge) * sqrt(0.5)
-			_verts[i * SEG + k] = _points[i] + out * (to_out * half.x) + edge * (to_edge * half.y)
+			_verts[i * SEG + k] = _points[i] + out * (to_out * half.x) + edge * (to_edge * wide)
 	if _index.is_empty():
 		for i: int in range(rows - 1):
 			for k: int in range(SEG):
@@ -328,7 +336,7 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF
 ## closer. Seen from above it runs straight, except where neck, mane or shoulder push it outward.
 func _lay_side(side: float, share: float) -> void:
 	var number: int = 1 if side > 0.0 else 0
-	var leave: Vector3 = _on_leather(0, side)
+	var leave: Vector3 = _loop_place(0, side)
 	var socket: Transform3D = _skel.global_transform.affine_inverse() * _bits[number].global_transform
 	var middle: Vector3 = _ring_middle * Vector3(side, 1.0, 1.0)
 	var sag: float = _sag(socket * middle, leave)
@@ -355,17 +363,17 @@ func _lay_side(side: float, share: float) -> void:
 	for i: int in range(HANG):
 		if _pushed[number].size() == HANG:
 			out[i] = maxf(lerpf(_pushed[number][i], out[i], share), hard[i] - YIELD)
-		_set_row(side, i, spots[i] + Vector3(side * out[i], 0.0, 0.0), 1.1 * smoothstep(0.78, 1.0, _share(i)))
+		_set_row(side, i, spots[i] + Vector3(side * out[i], 0.0, 0.0), 1.1 * smoothstep(0.78, 1.0, _share(i)) * (1.0 - _lift))
 	_pushed[number] = out
 	for i: int in range(1, HOOK + 1):
-		_set_row(side, HANG - 1 + i, _on_leather(i, side), lerpf(1.1, PI * 0.5, float(i) / float(HOOK)))
+		_set_row(side, HANG - 1 + i, _loop_place(i, side), lerpf(1.1, PI * 0.5, float(i) / float(HOOK)))
 
 
 ## Depth of the parabola from `bit` to `leave` that is as long as the strap. Where the neck stretches farther than that, the
 ## strap gives a little, so that it still hangs in a bow and not like a wire.
 func _sag(bit: Vector3, leave: Vector3) -> float:
 	var chord: float = bit.distance_to(leave)
-	var spare: float = _length - chord
+	var spare: float = lerpf(_length - chord, 0.0, _lift)
 	var least: float = SLACK * chord
 	if spare < 2.0 * least:
 		spare = least + pow(maxf(0.0, spare), 2.0) / (4.0 * least)
@@ -423,6 +431,13 @@ func _back_to_rest(p: Vector3) -> Vector3:
 		place += q * w
 		total += w
 	return place / total
+
+
+func _loop_place(i: int, side: float) -> Vector3:
+	var p: Vector3 = _on_leather(i, side)
+	if _lift <= 0.0:
+		return p
+	return p.lerp(_hands[1 if side > 0.0 else 0] if i < HOOK else (_hands[0] + _hands[1]) * 0.5, _lift)
 
 
 func _on_leather(i: int, side: float) -> Vector3:
