@@ -114,6 +114,16 @@ func _check_blink() -> void:
 			blinks += 1
 		shut_before = shut
 	_assert(blinks >= 2 and blinks <= 10 and most > 0.97, "F3 she blinks %d times in 14 s, lids shut to %.2f" % [blinks, most])
+	var waits: Array[float] = []
+	for _i: int in 4: # as many as stand side by side in a race
+		var other: PrincessLivingFace = PrincessLivingFace.new()
+		waits.append(other._blink_wait)
+		other.free()
+	waits.sort()
+	var apart: float = INF
+	for i: int in 3:
+		apart = minf(apart, waits[i + 1] - waits[i])
+	_assert(apart > 0.05, "F3 four princesses blink at different times (at least %.2f s apart)" % apart)
 	var profile: PrincessProfile = _princess.current_profile.duplicate() as PrincessProfile
 	profile.set_morph("Eye_Size", 1.0)
 	_princess.apply_profile(profile, false)

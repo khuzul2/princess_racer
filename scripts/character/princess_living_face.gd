@@ -79,6 +79,7 @@ const CAMERA_SIDE_DEG: float = 50.0
 const CAMERA_EYES: float = 0.25
 
 static var _living_mesh: ArrayMesh = null
+static var _faces_made: int = 0
 
 ## No blinking, no looking around, only her own face: for pictures that have to come out the same every time
 var still: bool = false
@@ -139,7 +140,10 @@ static func give_face(rig_root: Node) -> void:
 
 
 func _init() -> void:
-	_rng.seed = 20
+	_faces_made += 1
+	_rng.seed = _faces_made * 7046029254386353131 # seeds far apart, or two princesses side by side would blink together
+	_blink_wait = _rng.randf_range(2.0, 4.5)
+	_glance_left_sec = _rng.randf_range(2.5, 4.5)
 	_now.resize(CHANNELS)
 	_goal.resize(CHANNELS)
 
