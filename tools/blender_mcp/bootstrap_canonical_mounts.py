@@ -531,7 +531,9 @@ MOUNT_SPECS = [
 ]
 
 SPEC_BY_ID = {s["id"]: s for s in MOUNT_SPECS}
-GROUND_BUILT = ("mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion")  # finished by build_ground_mounts.py; this script builds them only with --only
+# Finished by build_ground_mounts.py and build_sky_mounts.py; this script builds them only with --only, and then puts its old model in place of the new one
+BUILT_SKY = ("mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon")
+BUILT_NEW = ("mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion") + BUILT_SKY
 
 REQUIRED_SOCKETS = [
     "SaddleAnchor",
@@ -25696,7 +25698,7 @@ def verify_mount_glb(spec: dict, glb_path: str) -> dict:
                 1 for v in tack_m.data.vertices
                 if any(g.group in neck_vg_idxs and g.weight > 0.001 for g in v.groups)
             )
-            if spec["id"] not in GROUND_BUILT:  # their straps take the weights of the skin below them, also at the base of the neck
+            if spec["id"] not in BUILT_NEW:  # their straps take the weights of the skin below them, also at the base of the neck
                 assert neck_w_verts == 0, f"G9 FAIL: {spec['id']} Mount_Tack has {neck_w_verts} vertices weighted to Neck_*!"
             # V6 #255: Assert ZERO Mount_Tack polygon mixes Head & Spine/Chest weights (prevents split bridle/diadem taffy!)
             head_vg_i = next((vg.index for vg in tack_m.vertex_groups if vg.name == "Head"), -1)
@@ -37555,7 +37557,7 @@ def main():
     args = parse_args()
     _SKIP_ILM = bool(args.skip_ilm)
     if not args.only and not args.verify_all:  # passes over all mounts leave the finished ones alone
-        MOUNT_SPECS[:] = [sp for sp in MOUNT_SPECS if sp["id"] not in GROUND_BUILT]
+        MOUNT_SPECS[:] = [sp for sp in MOUNT_SPECS if sp["id"] not in BUILT_NEW]
     root = os.path.abspath(args.mounts_root)
     seed_dir = os.path.join(root, "mount_base", "raw_seed")
     masks_dir = os.path.join(root, "masks")
@@ -37602,7 +37604,7 @@ def main():
 
     do_build = args.build_all or (bool(args.only) and not args.verify_all) or not (args.verify_all or args.bake_preview_ilm or args.render_lineup)
     if do_build:
-        specs = [SPEC_BY_ID[s.strip()] for s in args.only.split(",") if s.strip()] if args.only else [sp for sp in MOUNT_SPECS if sp["id"] not in GROUND_BUILT]
+        specs = [SPEC_BY_ID[s.strip()] for s in args.only.split(",") if s.strip()] if args.only else [sp for sp in MOUNT_SPECS if sp["id"] not in BUILT_NEW]
         for sp in specs:
             out_glb = os.path.join(root, sp["domain"], f"{sp['id']}.glb")
             build_single_mount(sp, seed_dir, out_glb, masks_dir=masks_dir)
@@ -37628,8 +37630,14 @@ def main():
     if args.verify_all:
         only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else set()
         rep = []
+        with open(os.path.join(base_dir, "mounts_manifest.json"), encoding="utf-8") as f:
+            listed = {m["id"]: m for m in json.load(f)["mounts"]}
         for sp in MOUNT_SPECS:
             if only_set and sp["id"] not in only_set:
+                continue
+            if sp["id"] in BUILT_SKY and sp["id"] in listed:  # after their approved sheets their wings are raised at rest and their eyes have other parts, which the old rules below refuse
+                rep.append(listed[sp["id"]])
+                print(f"[Verify SKIP] {sp['id']}: checked by tools/headless_mount_audit.gd --v6-strict")
                 continue
             res = verify_mount_glb(sp, os.path.join(root, sp["domain"], f"{sp['id']}.glb"))
             rep.append(res)

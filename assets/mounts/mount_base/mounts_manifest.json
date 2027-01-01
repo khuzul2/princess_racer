@@ -81,9 +81,9 @@
       "id": "mount_wyvern",
       "seed": "tools/blender_mcp/sky_mounts/species/wyvern.py",
       "domain": "sky",
-      "tris": 8870,
+      "tris": 8882,
       "budget": 11000,
-      "bones": 91,
+      "bones": 93,
       "sockets": 7,
       "animations": 4,
       "nans": 0
@@ -103,9 +103,9 @@
       "id": "mount_dragon",
       "seed": "tools/blender_mcp/sky_mounts/species/dragon.py",
       "domain": "sky",
-      "tris": 8930,
+      "tris": 8958,
       "budget": 11000,
-      "bones": 105,
+      "bones": 107,
       "sockets": 7,
       "animations": 4,
       "nans": 0
