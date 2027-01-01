@@ -137,9 +137,23 @@ static func get_prince_award_place() -> int:
 	return maxi(1, int(_economy.get("prince_award_place", 1)))
 
 
+## A solo race has no rivals, so it pays its own amount instead of the place table.
+static func get_solo_race_ribbons() -> int:
+	_ensure_economy_loaded()
+	return maxi(1, int(_economy.get("solo_race_ribbons", 60)))
+
+
 static func get_solo_race_place() -> int:
 	_ensure_economy_loaded()
 	return maxi(1, int(_economy.get("solo_race_place", 1)))
+
+
+static func get_tailor_race_config() -> Dictionary:
+	_ensure_economy_loaded()
+	var raw: Variant = _economy.get("tailor_race", {})
+	if raw is Dictionary:
+		return (raw as Dictionary).duplicate(true)
+	return {}
 
 
 static func get_extra_prince_bonus_ribbons() -> int:
@@ -222,9 +236,9 @@ func is_tier_open(tier: String) -> bool:
 	return open_tiers().has(tier.strip_edges().to_lower())
 
 
-func award_finish(place: int, prince_type: String = "") -> Dictionary:
+func award_finish(place: int, prince_type: String = "", ribbons_override: int = -1) -> Dictionary:
 	_ensure_economy_loaded()
-	var place_ribbons: int = get_ribbons_for_place(place)
+	var place_ribbons: int = ribbons_override if ribbons_override >= 0 else get_ribbons_for_place(place)
 	if place < 1 or place_ribbons <= 0:
 		return {
 			"ok": false,

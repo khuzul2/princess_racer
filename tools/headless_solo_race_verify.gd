@@ -12,7 +12,7 @@ extends SceneTree
 ##      and resumes with same speed,
 ##    - straight cut skipping road waypoints does NOT finish, shows return-to-road warning,
 ##    - backward crossing through an arch does NOT count,
-##    - full ride along the road spline through all waypoints finishes, pays 100 ribbons once,
+##    - full ride along the road spline through all waypoints finishes, pays 60 ribbons once,
 ##      keeps mount stopped with reset locomotion, saves best time, and opens result screen,
 ##    - no owned ground mount aborts cleanly with message and returns to main menu,
 ##    - race mode does NOT stick on next normal entry (free roam unchanged).
@@ -111,12 +111,12 @@ func _test_pure_rules_countdown_order_clock_and_payout() -> void:
 
 	var prog_std: Progression = Progression.new(CharacterRoster.MODE_STANDARD)
 	var pay1: Dictionary = r.settle_finish_payout(prog_std)
-	_assert(bool(pay1["paid"]) and int(pay1["ribbons_earned"]) == 100 and prog_std.ribbons == 100, "Standard princess earns 100 ribbons on finish")
+	_assert(bool(pay1["paid"]) and int(pay1["ribbons_earned"]) == 60 and prog_std.ribbons == 60, "Standard princess earns 60 ribbons on finish")
 	_assert(not bool(pay1["prince_awarded"]), "solo race awards no prince")
 	_assert(bool(pay1["is_new_best"]) and is_equal_approx(prog_std.solo_race_best_time_sec, finish_time), "first finish sets best time and flags new best")
 
 	var pay2: Dictionary = r.settle_finish_payout(prog_std)
-	_assert(not bool(pay2["paid"]) and prog_std.ribbons == 100, "settle_finish_payout refuses double payment")
+	_assert(not bool(pay2["paid"]) and prog_std.ribbons == 60, "settle_finish_payout refuses double payment")
 
 	_assert(not prog_std.record_solo_race_time(finish_time + 5.0), "slower time is not a new best")
 	_assert(is_equal_approx(prog_std.solo_race_best_time_sec, finish_time), "best time unchanged after slower run")
@@ -385,7 +385,7 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(is_equal_approx(r.locomotion.get_forward_speed_mps(), 0.0), "locomotion speed reset to 0 after finish")
 
 	var prog_after: Progression = sm.get("current_progression") as Progression
-	_assert(prog_after.ribbons == 100, "Standard princess paid 100 ribbons on finish (got %d)" % prog_after.ribbons)
+	_assert(prog_after.ribbons == 60, "Standard princess paid 60 ribbons on finish (got %d)" % prog_after.ribbons)
 	_assert(prog_after.solo_race_best_time_sec > 0.0, "best time recorded in progression (%.3fs)" % prog_after.solo_race_best_time_sec)
 	var total_princes: int = 0
 	for p_cnt: Variant in prog_after.princes.values():
@@ -393,12 +393,12 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(total_princes == 0, "no prince awarded in solo race (got %d)" % total_princes)
 
 	await _pass_racer_through_arch(r, arch0, true)
-	_assert(prog_after.ribbons == 100, "crossing finish arch again does NOT pay twice (got %d)" % prog_after.ribbons)
+	_assert(prog_after.ribbons == 60, "crossing finish arch again does NOT pay twice (got %d)" % prog_after.ribbons)
 
 	var roster: CharacterRoster = sm.get("character_roster") as CharacterRoster
 	var prog_path: String = roster.get_progression_path_for(active_id)
 	var reloaded: Progression = Progression.load_from_file(prog_path, CharacterRoster.MODE_STANDARD)
-	_assert(reloaded.ribbons == 100, "progression.json persisted 100 ribbons (got %d)" % reloaded.ribbons)
+	_assert(reloaded.ribbons == 60, "progression.json persisted 60 ribbons (got %d)" % reloaded.ribbons)
 	_assert(reloaded.solo_race_best_time_sec > 0.0, "progression.json persisted solo_race_best_time_sec (%.3fs)" % reloaded.solo_race_best_time_sec)
 
 	# Leave scene and re-enter normally -> must be free roam (race mode never sticks!)
