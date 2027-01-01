@@ -5168,6 +5168,7 @@ func _lay_reins_by_shape(sec: float, hands: PackedVector3Array = [], lift: float
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	_resting_reins.hair_lift = 0.04 if _gait_mode in [GaitMode.MOVE_SLOW, GaitMode.MOVE_FAST] else 0.30
+	_resting_reins.wing_beat = 2.0 if _gait_mode == GaitMode.SIGNATURE else (1.0 if _gait_mode != GaitMode.IDLE or _jump_active else 0.0)
 	_resting_reins.lay(_rein_array_mesh, global_transform.affine_inverse() * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052, sec, hands, lift, curves, free)
 	_rein_mesh_inst.mesh = _rein_array_mesh
 	_prev_rein_bl = Vector3(999.0, 999.0, 999.0)

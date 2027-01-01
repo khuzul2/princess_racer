@@ -11,6 +11,7 @@ extends RefCounted
 ##              leans per metre up and back
 ## over, ridge  with wings: the strap passes `over` the withers in front of the wing's root, from SaddleAnchor, and lies on the
 ##              back from there to `leave`: its height above the straight line at equal steps
+## rise         so much higher it lies there while the wings beat, because their roots swell up under it
 ## held         where it passes the withers in her hand, if the straight way there would lead through the wing's root
 const SPEC: Dictionary = {
 	"mount_horse": {"loop": Vector3(0.0, -0.0026, -0.2235), "leave": Vector3(0.085, -0.0266, -0.231), "length": 0.87, "ring": 0.0369},
@@ -20,8 +21,8 @@ const SPEC: Dictionary = {
 	"mount_pegasus": {"loop": Vector3(0.0, 0.0432, -0.1197), "leave": Vector3(0.0597, 0.0431, -0.1647), "length": 0.832, "over": Vector3(0.1159, 0.0659, -0.396), "ridge": [0.010, 0.007, -0.004, -0.002, -0.017, 0.011, 0.002], "ring": 0.0314},
 	"mount_alicorn": {"loop": Vector3(0.0, -0.003, -0.2391), "leave": Vector3(0.1178, -0.042, -0.3235), "length": 0.907, "over": Vector3(0.1946, -0.0309, -0.5228), "ridge": [0.012, 0.020, 0.009, 0.009, 0.006, -0.018, -0.007], "ring": 0.0308},
 	"mount_griffin": {"loop": Vector3(0.0, -0.0462, -0.2078), "leave": Vector3(0.13, -0.0413, -0.2818), "length": 0.892, "over": Vector3(0.1854, 0.0553, -0.5365), "ridge": [0.020, 0.025, 0.035, 0.021, 0.015, 0.007, 0.0], "ring": 0.0215, "middle": Vector3(-0.0024, -0.0010, -0.0199), "lean": Vector2(0.161, 0.376)},
-	"mount_dragon": {"loop": Vector3(0.0, -0.0496, -0.2092), "leave": Vector3(0.0554, -0.0482, -0.2606), "length": 0.964, "over": Vector3(0.2068, 0.1521, -0.5953), "ridge": [0.032, 0.056, 0.066, 0.061, 0.034, 0.005, -0.007], "held": Vector3(0.150, 0.190, -0.60), "ring": 0.0235, "middle": Vector3(0.0056, -0.0062, -0.0237), "lean": Vector2(0.917, 0.319)},
-	"mount_wyvern": {"loop": Vector3(0.0, -0.0043, -0.2273), "leave": Vector3(0.0503, 0.0191, -0.2735), "length": 0.984, "over": Vector3(0.1249, 0.1343, -0.54), "ridge": [0.019, 0.034, 0.048, 0.061, 0.060, 0.051, 0.019], "held": Vector3(0.120, 0.190, -0.56), "ring": 0.0235, "middle": Vector3(0.0040, 0.0, -0.0219), "lean": Vector2(0.827, 0.307)},
+	"mount_dragon": {"loop": Vector3(0.0, -0.0475, -0.2213), "leave": Vector3(0.0537, -0.0416, -0.2662), "length": 0.901, "over": Vector3(0.1887, 0.124, -0.5767), "ridge": [0.004, 0.032, 0.045, 0.043, 0.033, 0.006, -0.006], "rise": 0.014, "held": Vector3(0.150, 0.190, -0.60), "ring": 0.0235, "middle": Vector3(0.0056, -0.0062, -0.0237), "lean": Vector2(0.917, 0.319)},
+	"mount_wyvern": {"loop": Vector3(0.0, -0.0011, -0.2194), "leave": Vector3(0.05, 0.0174, -0.269), "length": 0.940, "over": Vector3(0.1262, 0.1251, -0.5427), "ridge": [0.013, 0.038, 0.056, 0.054, 0.062, 0.048, 0.015], "rise": 0.010, "held": Vector3(0.120, 0.190, -0.56), "ring": 0.0235, "middle": Vector3(0.0040, 0.0, -0.0219), "lean": Vector2(0.827, 0.307)},
 }
 
 const HANG: int = 18 ## rows from the bit to `leave`, closer together at both ends and where the strap bends over the withers
@@ -40,6 +41,7 @@ static var _index: PackedInt32Array = PackedInt32Array() # the same for every lo
 static var _index_cut: PackedInt32Array = PackedInt32Array() # without the part between her hands
 
 var hair_lift: float = 0.30 ## so far locks may lift the strap off the neck; what flies higher in the wind passes over it
+var wing_beat: float = 0.0 ## 0 the wings rest, 1 they beat, 2 they are thrown up
 
 var _share: PackedFloat32Array = PackedFloat32Array() # way from the bit to `leave`, for every row
 var _skel: Skeleton3D
@@ -51,6 +53,8 @@ var _ring_slope: Vector2 # way outward per metre up and back
 var _over: Vector3 = Vector3.INF # on the resting mount, right side
 var _held: Vector3 = Vector3.INF # the same point while she holds the loop
 var _ridge: PackedFloat32Array
+var _swell: float = 0.0 # rise
+var _rise: float = 0.0 # follows wing_beat
 var _chest: int
 var _bones: PackedInt32Array = PackedInt32Array()
 var _joints: PackedVector3Array = PackedVector3Array() # where they rest, and the end of the head
@@ -227,6 +231,7 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 		_over = anchor * (SPEC[mount_id]["over"] as Vector3)
 		_ridge = PackedFloat32Array([0.0] + (SPEC[mount_id]["ridge"] as Array) + [0.0])
 		_chest = skel.find_bone("Chest")
+		_swell = float(SPEC[mount_id].get("rise", 0.0))
 		if SPEC[mount_id].has("held"):
 			_held = anchor * (SPEC[mount_id]["held"] as Vector3)
 	_share_out(bit, leave)
@@ -332,6 +337,7 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF
 	if _lift > 0.0:
 		_hands = to_mount.affine_inverse() * hands
 	_hair = hair_lift if _drawn.is_empty() else move_toward(_hair, hair_lift, 0.5 * sec)
+	_rise = _swell * wing_beat if _drawn.is_empty() else move_toward(_rise, _swell * wing_beat, 0.08 * sec)
 	for bone: int in range(_moves.size()):
 		_moves[bone] = _skel.get_bone_global_pose(bone) * _from_rest[bone]
 	for i: int in range(_bones.size()):
@@ -448,15 +454,16 @@ func _over_withers(t: float, past: float, bit: Vector3, over: Vector3, leave: Ve
 
 
 func _with_corner(t: float, past: float, bit: Vector3, over: Vector3, leave: Vector3) -> Vector3:
+	var up: float = _rise * smoothstep(0.5 * past, past, t) * smoothstep(1.0, lerpf(past, 1.0, 0.4), t)
 	if t < past:
 		var ahead: float = bit.distance_to(over)
 		var spare: float = maxf(_length - ahead - over.distance_to(leave), SLACK * ahead)
 		t /= past
-		return bit.lerp(over, t) - Vector3(0.0, sqrt(0.375 * ahead * spare) * 4.0 * t * (1.0 - t), 0.0)
+		return bit.lerp(over, t) + Vector3(0.0, up - sqrt(0.375 * ahead * spare) * 4.0 * t * (1.0 - t), 0.0)
 	t = (t - past) / (1.0 - past)
 	var last: int = _ridge.size() - 1
 	var at: int = mini(floori(t * last), last - 1)
-	return over.lerp(leave, t) + Vector3(0.0, cubic_interpolate(_ridge[at], _ridge[at + 1], _ridge[maxi(at - 1, 0)], _ridge[mini(at + 2, last)], t * last - at), 0.0)
+	return over.lerp(leave, t) + Vector3(0.0, up + cubic_interpolate(_ridge[at], _ridge[at + 1], _ridge[maxi(at - 1, 0)], _ridge[mini(at + 2, last)], t * last - at), 0.0)
 
 
 ## Depth of the parabola from `bit` to `leave` that is as long as the strap. Where the neck stretches farther than that, the
