@@ -7,17 +7,21 @@ extends RefCounted
 ## loop, leave  middle of the loop and the point on the right where it leaves the saddle, from SaddleAnchor (metres)
 ## length       strap from the bit ring to `leave`
 ## ring         radius of the bit ring; the socket ReinBit_* is its point at the lower back
+## breast       the lion wears no bridle: his rings hang on the breast strap, with the socket at the upper back. His sheet
+##              shows no reins, so they are only there with a rider
 const SPEC: Dictionary = {
 	"mount_horse": {"loop": Vector3(0.0, -0.0026, -0.2235), "leave": Vector3(0.085, -0.0266, -0.231), "length": 0.87, "ring": 0.0369},
 	"mount_unicorn": {"loop": Vector3(0.0, 0.0479, -0.1309), "leave": Vector3(0.062, 0.0379, -0.1809), "length": 0.85, "ring": 0.0363},
 	"mount_kirin": {"loop": Vector3(0.0, 0.0455, -0.1179), "leave": Vector3(0.06, 0.031, -0.1599), "length": 0.765, "ring": 0.0328},
 	"mount_pony": {"loop": Vector3(0.0, 0.04, -0.0919), "leave": Vector3(0.062, 0.0155, -0.1299), "length": 0.581, "ring": 0.0231},
+	"mount_lion": {"loop": Vector3(0.0, 0.074, -0.144), "leave": Vector3(0.028, 0.070, -0.168), "length": 0.50, "ring": 0.0333, "breast": true},
 }
 
 const HANG: int = 18 ## rows from the bit to `leave`, closer together at both ends
 const HOOK: int = 5 ## rows from there to the middle of the loop
 const SEG: int = 4 ## corners of the strap
 const JOINTS: Array[String] = ["Spine_02", "Spine_03", "Chest", "Neck_01", "Neck_02", "Neck_03", "Head"]
+const TRUNK: Array[String] = ["Spine_02", "Spine_03", "Spine_04", "Spine_05"] # the same for rings on the breast strap
 const GAP: float = 0.007 ## from the middle of the strap to whatever it lies on
 const HAIR: float = 0.004 ## more for hair
 const SLACK: float = 0.02 ## share of its length that the strap always has to spare
@@ -182,8 +186,8 @@ class Relief:
 		return far
 
 
-static func fits(mount_id: String) -> bool:
-	return SPEC.has(mount_id)
+static func fits(mount_id: String, ridden: bool = false) -> bool:
+	return SPEC.has(mount_id) and (ridden or not SPEC[mount_id].has("breast"))
 
 
 func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], saddle: Node3D, bit_l: Node3D, bit_r: Node3D) -> void:
@@ -192,7 +196,7 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 	_length = float(SPEC[mount_id]["length"])
 	_ring = float(SPEC[mount_id]["ring"])
 	var bit: Vector3 = _at_rest(bit_r).origin
-	for joint: String in JOINTS:
+	for joint: String in (TRUNK if SPEC[mount_id].has("breast") else JOINTS):
 		_bones.append(skel.find_bone(joint))
 		_joints.append(skel.get_bone_global_rest(_bones[-1]).origin)
 	_joints.append(bit * Vector3(0.0, 1.0, 1.0))
@@ -225,7 +229,7 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 		_reliefs[mount_id] = [firm, hair]
 	_relief = _reliefs[mount_id]
 	_hold_to_leather(meshes)
-	_find_ring(meshes, _at_rest(bit_r).affine_inverse())
+	_find_ring(meshes, _at_rest(bit_r).affine_inverse(), Vector3(0.0, -0.68, -0.68) if SPEC[mount_id].has("breast") else Vector3(0.0, 0.50, -0.86))
 	_points.resize(2 * (HANG + HOOK) - 1)
 	_faces.resize(_points.size())
 	_verts.resize(_points.size() * SEG)
@@ -264,8 +268,8 @@ func _hold_to_leather(meshes: Array[MeshInstance3D]) -> void:
 
 
 ## The bit ring leans with the horse's jaw. Its socket is the point at the lower back, where the reins hang while the mount stands.
-func _find_ring(meshes: Array[MeshInstance3D], to_socket: Transform3D) -> void:
-	_ring_middle = Vector3(0.0, 0.50, -0.86) * _ring
+func _find_ring(meshes: Array[MeshInstance3D], to_socket: Transform3D, middle: Vector3) -> void:
+	_ring_middle = middle * _ring
 	var wire: PackedVector3Array = PackedVector3Array()
 	for mi: MeshInstance3D in meshes:
 		if String(mi.name).contains("Tack"):

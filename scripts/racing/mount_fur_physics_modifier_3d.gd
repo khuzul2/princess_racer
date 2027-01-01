@@ -2,14 +2,15 @@ class_name MountFurPhysicsModifier3D
 extends SkeletonModifier3D
 
 ## Multi-Zone Regional Fur & Mane Continuum Physics Modifier (Alt FM2 — Gate C).
-## Drives regional ManeDyn* (Crown, Side_L, Side_R, Dorsal, Brisket) and TailDyn* chains
+## Drives regional ManeDyn* (Crown, Temple, Cheek, Side, Brisket, every other one as Dorsal) and TailDyn* chains
 ## at 120 Hz (2 substeps, inextensible XPBD Cosserat chains) with:
 ##   - Per-zone stiffness, gravity, cone limits & headwind stagnation-streamline parting
 ##   - 3-phase feline jump inertia (launch tuck -> apex halo billow -> damped landing impact)
 ##   - Gait airspeed slipstream + smooth yaw centrifugal whip (ignoring instant camera-cut teleports)
-##   - 9-capsule analytical sliding collision manifold (Head, Neck, Chest, Barrel, SaddlePommel, Forelegs, ReinCorridors)
+##   - 11-capsule analytical sliding collision manifold (Head, Neck, Chest, Barrel, SaddlePommel, Forelegs, ReinCorridors, Breastplate)
 ##   - Exact 0.00000 mm frozen_for_turntable lock (Gate B G25 determinism)
-##   - 1:1 GPU CUSTOM0 wave & aero_jump_billow uniform sync across base + outline passes
+##   - 1:1 GPU CUSTOM0 wave & aero_jump_billow uniform sync across base + outline passes, or for a mane in one piece
+##     (`flowing`) the wind that runs through it (`shaders/mane_flow.gdshaderinc`)
 
 enum FurZone {
 	DORSAL = 0,
@@ -30,6 +31,7 @@ func _set_frozen_for_turntable(v: bool) -> void:
 		reset_simulation()
 
 var manual_step_mode: bool = false
+var flowing: bool = false # the mane hangs in one piece and the wind runs through it (`shaders/mane_flow.gdshaderinc`)
 var lod_throttled: bool = false
 
 var _mount_root: Node3D = null
@@ -68,6 +70,9 @@ var _col_a: PackedVector3Array = PackedVector3Array()
 var _col_b: PackedVector3Array = PackedVector3Array()
 var _col_r: PackedFloat32Array = PackedFloat32Array()
 var _last_contact_nrm: Vector3 = Vector3.ZERO
+
+var _flow_air: Vector3 = Vector3.ZERO
+var _flow_lift: float = 0.0
 
 var _last_gpu_amp: float = -1.0
 var _last_gpu_time: float = -1.0
@@ -140,7 +145,10 @@ func reset_simulation() -> void:
 		ch["vel_sk"] = vel_sk
 		ch["cur_q_locals"] = q_rest_locals.duplicate()
 		ch["has_prev_parent"] = false
+	_flow_air = Vector3.ZERO
+	_flow_lift = 0.0
 	_sync_gpu_uniforms(Vector3.ZERO, 0.0, 0.0)
+	_sync_flow(Vector3.ZERO, 0.0, 0.0)
 
 
 func rebuild_rest_chains() -> void:
@@ -314,10 +322,16 @@ func _process_modification_with_delta(delta: float) -> void:
 		var air_l1: Vector3 = _wind_mps_local + _slipstream_mps_local
 		var b_l1: float = 1.0 if (air_l1.length_squared() > 0.01 or absf(_jump_billow) > 0.01) else 0.0
 		_sync_gpu_uniforms(air_l1, b_l1, _jump_billow)
+		_sync_flow(air_l1, 1.0, clampf(delta, 0.0, 0.05))
 		return
 	if _was_lod_throttled:
 		_was_lod_throttled = false
-		_was_calm_locked = true
+		_was_calm_locked = true # the chains start anew from their rest pose
+		var waves: bool = (_wind_mps_local + _slipstream_mps_local).length_squared() > 0.01 or absf(_jump_billow) > 0.01 or _flow_air.length_squared() > 0.25
+		_activity_blend = 1.0 if waves else 0.0 # waves go on as they were far away, calm hair lies still at once
+		if not waves:
+			_sync_gpu_uniforms(Vector3.ZERO, 0.0, 0.0)
+			_sync_flow(Vector3.ZERO, 0.0, 1.0)
 	if manual_step_mode:
 		_apply_cached_chain_rotations()
 		return
@@ -368,6 +382,7 @@ func step_fur_physics(delta_in: float) -> void:
 				ch_r["cur_q_locals"] = q_rest_r.duplicate()
 				ch_r["has_prev_parent"] = false
 			_sync_gpu_uniforms(Vector3.ZERO, 0.0, 0.0)
+			_sync_flow(Vector3.ZERO, 0.0, 1.0)
 			_was_calm_locked = true
 		return
 
@@ -596,7 +611,7 @@ func step_fur_physics(delta_in: float) -> void:
 				var v_next: Vector3 = ((vel_sk[k] + acc * sub_dt) * damp_fac_k).limit_length(8.5)
 				pos_sk[k] = p_cur + v_next * sub_dt
 
-			# Inextensible XPBD cone + rest-calibrated 9-capsule collision projection
+			# Inextensible XPBD cone + rest-calibrated 11-capsule collision projection
 			var col_max_r: PackedFloat32Array = ch["col_max_r"] as PackedFloat32Array
 			var out_nrm_p: Vector3 = ch["out_nrm_in_parent"] as Vector3
 			var out_pen_tol_c: float = float(ch["out_pen_tol"])
@@ -681,6 +696,7 @@ func step_fur_physics(delta_in: float) -> void:
 
 	var spin_wind_sk: Vector3 = Vector3(-_yaw_omega * 0.45, 0.0, absf(_yaw_omega) * 0.18) if absf(_yaw_omega) > 0.12 else Vector3.ZERO
 	_sync_gpu_uniforms(total_air_sk + spin_wind_sk, _activity_blend, _jump_billow)
+	_sync_flow(total_air_sk + spin_wind_sk, _activity_blend, dt)
 
 
 func _apply_cached_chain_rotations() -> void:
@@ -818,7 +834,7 @@ func _push_capsule(p: Vector3, a: Vector3, b: Vector3, r: float) -> Vector3:
 
 
 func _sync_gpu_uniforms(wind_loc: Vector3, blend: float, jump_billow_val: float) -> void:
-	if _gpu_mats.is_empty():
+	if _gpu_mats.is_empty() or flowing:
 		return
 	var wmag: float = wind_loc.length()
 	var wave_gain: float = clampf(wmag / 10.2 + absf(jump_billow_val) * 0.92, 0.0, 1.65)
@@ -843,6 +859,22 @@ func _sync_gpu_uniforms(wind_loc: Vector3, blend: float, jump_billow_val: float)
 		sm.set_shader_parameter("hair_wave_time", t_send)
 		sm.set_shader_parameter("hair_wind_local", wind_loc)
 		sm.set_shader_parameter("aero_jump_billow", jb_send)
+
+
+## The wind on a mane in one piece follows the gait within a few tenths of a second, so that it doesn't jump where a gait begins.
+func _sync_flow(air: Vector3, blend: float, dt: float) -> void:
+	var skel: Skeleton3D = get_skeleton()
+	if not flowing or skel == null or _b_head < 0 or _b_chest < 0:
+		return
+	_flow_air = _flow_air.lerp(air, 1.0 - exp(-6.0 * dt))
+	_flow_lift = lerpf(_flow_lift, _jump_billow, 1.0 - exp(-20.0 * dt))
+	for sm: ShaderMaterial in _gpu_mats:
+		if sm == null or not is_instance_valid(sm):
+			continue
+		sm.set_shader_parameter("mane_wind", Vector4(_flow_air.x, _flow_air.y, _flow_air.z, _flow_lift) * blend)
+		sm.set_shader_parameter("mane_time", _sim_time)
+		sm.set_shader_parameter("mane_head", skel.get_bone_global_pose(_b_head).origin)
+		sm.set_shader_parameter("mane_chest", skel.get_bone_global_pose(_b_chest).origin)
 
 
 static func _discover_all_fur_chains(skel: Skeleton3D) -> Array[PackedInt32Array]:

@@ -44,6 +44,7 @@ var _spine_indices: PackedInt32Array = PackedInt32Array()
 var _idx_chest: int = -1
 var _foreleg_indices: PackedInt32Array = PackedInt32Array()
 var _foreleg_lean: PackedFloat32Array = PackedFloat32Array() # how far each foot stands beside its shoulder blade's own x axis
+var _foreleg_slant: PackedByteArray = PackedByteArray() # 1: the blade leans inwards so far (lion) that a scale along its own x axis would lift the foot
 var _neck_indices: PackedInt32Array = PackedInt32Array()
 var _idx_head: int = -1
 var _idx_jaw: int = -1
@@ -140,6 +141,7 @@ func _cache_bone_indices(skel: Skeleton3D) -> void:
 	_tail_indices.clear()
 	_foreleg_indices.clear()
 	_foreleg_lean.clear()
+	_foreleg_slant.clear()
 	_whisker_l_indices.clear()
 	_whisker_r_indices.clear()
 	_wing_l_flutter_indices.clear()
@@ -152,7 +154,9 @@ func _cache_bone_indices(skel: Skeleton3D) -> void:
 		if leg >= 0 and foot >= 0 and skel.get_bone_parent(leg) == _idx_chest:
 			_foreleg_indices.append(leg)
 			var reach: Vector3 = skel.get_bone_global_rest(leg).affine_inverse() * skel.get_bone_global_rest(foot).origin
-			_foreleg_lean.append((skel.get_bone_rest(leg).basis * (reach * Vector3(0.0, 1.0, 1.0))).x)
+			var slant: bool = absf(skel.get_bone_rest(leg).basis.x.normalized().x) < 0.995
+			_foreleg_slant.append(1 if slant else 0)
+			_foreleg_lean.append((skel.get_bone_rest(leg).basis * (reach * Vector3(1.0 if slant else 0.0, 1.0, 1.0))).x)
 	_idx_head = skel.find_bone("Head")
 	_idx_jaw = skel.find_bone("Jaw")
 	_idx_ear_l = skel.find_bone("Ear_L")
@@ -226,7 +230,8 @@ func _apply_breathing(skel: Skeleton3D) -> void:
 			for i: int in range(_foreleg_indices.size()):
 				var leg: int = _foreleg_indices[i]
 				skel.set_bone_pose_position(leg, (skel.get_bone_pose_position(leg) - Vector3(_foreleg_lean[i] * (expand_x - 1.0), 0.0, 0.0)) / Vector3(expand_x, 1.0, 1.0))
-				skel.set_bone_pose_scale(leg, skel.get_bone_pose_scale(leg) / Vector3(expand_x, 1.0, 1.0))
+				if _foreleg_slant[i] == 0:
+					skel.set_bone_pose_scale(leg, skel.get_bone_pose_scale(leg) / Vector3(expand_x, 1.0, 1.0))
 
 	if not _neck_indices.is_empty():
 		var n0: int = _neck_indices[0]

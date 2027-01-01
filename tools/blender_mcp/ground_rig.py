@@ -37,6 +37,8 @@ def strongest(weights, bones):
 class Rig:
     """Joint positions of one mount and the weight functions that belong to them."""
 
+    TRUNK = TRUNK
+
     def __init__(self, arm, t):
         """`t` is the template of the mount."""
         self.id, self.t = t.id, t
@@ -189,7 +191,7 @@ class Rig:
         torso, fr, re = self.torso(q), self.along("front", q), self.along("rear", q)
         out = []
         for i in range(len(q)):
-            w = {n: float(x * body[i] * (1 - blade[i])) for n, x in zip(TRUNK, torso[i]) if x > 1e-3}
+            w = {n: float(x * body[i] * (1 - blade[i])) for n, x in zip(self.TRUNK, torso[i]) if x > 1e-3}
             if blade[i] > 1e-3:
                 w["Scapula_R" if q[i, 0] > 0 else "Scapula_L"] = float(blade[i] * body[i])
             for side, half in (("_R", right[i]), ("_L", 1.0 - right[i])):
@@ -206,7 +208,7 @@ class Rig:
         _, blade = self.front_leg(q)
         torso, out = self.torso(q), []
         for i in range(len(q)):
-            w = {n: float(x * (1 - blade[i])) for n, x in zip(TRUNK, torso[i]) if x > 1e-3}
+            w = {n: float(x * (1 - blade[i])) for n, x in zip(self.TRUNK, torso[i]) if x > 1e-3}
             if blade[i] > 1e-3:
                 w["Scapula" + ("_R" if q[i, 0] > 0 else "_L")] = float(blade[i])
             out.append(w)

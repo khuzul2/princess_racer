@@ -10,7 +10,6 @@ const MOUNT_SURFACE_ATLAS_PATH: String = "res://assets/mounts/masks/tex_mount_su
 const MOUNT_PATTERN_ATLAS_PATH: String = "res://assets/mounts/masks/tex_mount_patterns_atlas.png"
 const TACK_MASK_TEX_PATH: String = "res://assets/mounts/masks/tex_mount_tack_mask.png"
 const TACK_ART_TEX_PATH: String = "res://assets/mounts/masks/%s_tack_%s.png"
-const LION_BODY_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_lion_detail_albedo.png"
 const LION_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_lion_mane_detail.png"
 const PONY_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_pony_mane_detail.png"
 const HORSE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_horse_mane_detail.png"
@@ -22,7 +21,8 @@ const FUR_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_fur_co
 const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_iris_mask_rgba.png"
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
-const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"] # built after their approved sheets
+const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"] # built after their approved sheets
+const LION_MANE_FLOW: float = 0.095 # metres that the wind of a gallop carries the loosest tips of his mane
 
 ## Where the wrist of her left hand is while it holds both reins, above the front of the saddle, and the right hand has sword
 ## or lance: from SaddleAnchor, for a rider of scale 1.
@@ -31,10 +31,11 @@ const ONE_HAND_GRIP: Dictionary = {
 	"mount_unicorn": Vector3(-0.095, 0.25, -0.18),
 	"mount_kirin": Vector3(-0.095, 0.25, -0.18),
 	"mount_pony": Vector3(-0.095, 0.27, -0.15),
+	"mount_lion": Vector3(-0.095, 0.26, -0.12),
 }
 
 ## The eye around the iris. On their approved sheets horse and kirin show no white, and the unicorn's is lilac.
-const EYE_WHITES: Dictionary = {"mount_horse": Color(0.17, 0.10, 0.075), "mount_unicorn": Color(0.80, 0.72, 0.86), "mount_kirin": Color(0.11, 0.15, 0.13)}
+const EYE_WHITES: Dictionary = {"mount_horse": Color(0.17, 0.10, 0.075), "mount_unicorn": Color(0.80, 0.72, 0.86), "mount_kirin": Color(0.11, 0.15, 0.13), "mount_lion": Color(0.20, 0.11, 0.07)}
 
 const LEFT_IRIS_UV: Vector4 = Vector4(0.75, 0.50, 0.20, 0.36)
 const RIGHT_IRIS_UV: Vector4 = Vector4(0.25, 0.50, 0.20, 0.36)
@@ -96,6 +97,7 @@ class RiderSeatedModifier3D:
 	# Rearing: how far she folds and slides forward.
 	var rear_fold_deg: float = 8.5
 	var rear_forward_m: float = 0.072
+	var pounce_fold: float = 0.0 # 0 to 1: how far she is in the seat of a leap while the lion pounces
 	const BRACE_LEAN_DEG: float = 12.5 # of the trunk while she rises to shoot or strike in a slower gait
 	# Trot and jump: share of the full rise out of the saddle, shift of the hips over a fence and how far the trunk folds there.
 	var rise_scale: float = 1.0
@@ -412,9 +414,9 @@ class RiderSeatedModifier3D:
 			elif is_sig:
 				# Heroic Rear / Dive live dynamic counter-balance: lean forward (+b_pitch_deg) & glide pelvis toward pommel in 1:1 phase with rear angle so boots stay 100% locked on stirrup treads!
 				var rear_up_u: float = clampf(b_pitch_deg / 34.0, 0.0, 1.25)
-				target_lift_m = (-0.012 * rear_up_u) * rig_scale
-				target_fwd_m = (rear_forward_m * rear_up_u) * rig_scale
-				target_hip_lean_extra_deg = rear_fold_deg * rear_up_u
+				target_lift_m = lerpf(-0.012 * rear_up_u, 0.103 * rise_scale, pounce_fold) * rig_scale # over a pounce as over a fence
+				target_fwd_m = lerpf(rear_forward_m * rear_up_u, 0.078 + jump_forward_m, pounce_fold) * rig_scale
+				target_hip_lean_extra_deg = lerpf(rear_fold_deg * rear_up_u, 10.0 + jump_fold_deg, pounce_fold) + (0.0 if equestrian_is_flying else 2.0)
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88, -24.0, 38.0)
 				target_pelvis_roll_deg = 4.5 * equestrian_combat_brace_side * brace_w
 				target_brace_x = (0.028 * equestrian_combat_brace_side * brace_w) * rig_scale
@@ -568,6 +570,8 @@ class MountJumpBasculeModifier3D:
 	var jump_active: bool = false
 	var jump_u: float = 0.0
 	var hoofed: bool = false ## uses HOOFED_JUMP
+	var feline: bool = false ## uses MountFelineLeap
+	var _feline_leap: MountFelineLeap = null
 
 	var _cached_id: int = 0
 	var _fwd_sign: float = -1.0
@@ -586,7 +590,7 @@ class MountJumpBasculeModifier3D:
 	var _r_shin_r: int = -1
 
 	## Jump of the mounts whose leg bones bend at the drawn knee, hock and fetlock, in degrees from the standing pose.
-	## The lion and the older winged rigs keep the values further down.
+	## The lion has a leap of his own in `mount_feline_leap.gd`, the older winged rigs keep the values further down.
 	## u, forearm, knee, fore fetlock, hip, stifle, hock, hind fetlock, neck, head
 	const HOOFED_JUMP: Array[Array] = [
 		[0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -615,18 +619,7 @@ class MountJumpBasculeModifier3D:
 		return found
 
 	static func _sample_hoofed_jump(u: float, column: int) -> float:
-		var last: int = HOOFED_JUMP.size() - 1
-		var i: int = 0
-		while i < last - 1 and u > float(HOOFED_JUMP[i + 1][0]):
-			i += 1
-		var a: Array = HOOFED_JUMP[maxi(i - 1, 0)]
-		var b: Array = HOOFED_JUMP[i]
-		var c: Array = HOOFED_JUMP[i + 1]
-		var d: Array = HOOFED_JUMP[mini(i + 2, last)]
-		var span: float = float(c[0]) - float(b[0])
-		var before: float = float(a[0]) - float(b[0]) if i > 0 else -span
-		var after: float = float(d[0]) - float(b[0]) if i + 2 <= last else span * 2.0
-		return cubic_interpolate_in_time(float(b[column]), float(c[column]), float(a[column]), float(d[column]), clampf((u - float(b[0])) / span, 0.0, 1.0), span, before, after)
+		return MountFelineLeap.sample(HOOFED_JUMP, u, column)
 
 	func _apply_hoofed_jump(skel: Skeleton3D, u: float, w: float) -> void:
 		for part: int in range(HOOFED_LIMBS.size()):
@@ -669,6 +662,7 @@ class MountJumpBasculeModifier3D:
 			_r_shin_r = skel.find_bone("RearShin_R")
 			_hoofed_left = _find_hoofed_limbs(skel, "L") if hoofed else PackedInt32Array()
 			_hoofed_right = _find_hoofed_limbs(skel, "R") if hoofed else PackedInt32Array()
+			_feline_leap = MountFelineLeap.new(skel) if feline else null
 			var pv: int = skel.find_bone("Pelvis")
 			if _head >= 0 and pv >= 0:
 				var dz: float = skel.get_bone_global_rest(_head).origin.z - skel.get_bone_global_rest(pv).origin.z
@@ -678,6 +672,9 @@ class MountJumpBasculeModifier3D:
 		# Envelope w rises smoothly across takeoff -> airborne bascule -> landing reach, returning cleanly to 0 at u=0 and u=1
 		var w: float = sin(clampf(u / 0.16, 0.0, 1.0) * PI * 0.5) if u < 0.16 else (1.0 if u < 0.78 else cos(clampf((u - 0.78) / 0.22, 0.0, 1.0) * PI * 0.5))
 		if w <= 0.001:
+			return
+		if _feline_leap != null:
+			_feline_leap.lay(skel, u, w)
 			return
 		if not _hoofed_left.is_empty() and not _hoofed_right.is_empty():
 			_apply_hoofed_jump(skel, u, w)
@@ -840,6 +837,7 @@ var _leaping: bool = false # the race itself lifts the mount, see follow_leap()
 var _leap_mps: float = 0.0
 var _leap_frame: int = 0 # physics frame in which the race last told how the flight goes on
 var _leap_rest: float = 0.0 # seconds on the ground since the leap began
+var _surge: MountSurge = MountSurge.new()
 var _jump_time: float = 0.0
 var _jump_vel_y: float = 0.0
 var _jump_acc_y: float = 0.0
@@ -902,6 +900,7 @@ func _sync_rider_equestrian_suspension() -> void:
 	_rider_seated_mod.equestrian_active = active_eq
 	_rider_seated_mod.equestrian_gait_mode = int(_gait_mode)
 	_rider_seated_mod.equestrian_stride_phase = _get_active_stride_phase()
+	_rider_seated_mod.pounce_fold = clampf(_pounce(MountFelineLeap.POUNCE_FOLD), 0.0, 1.0)
 	_rider_seated_mod.equestrian_is_flying = (_mount_data != null and _mount_data.has_wings)
 	_rider_seated_mod.equestrian_jump_active = active_eq and _jump_active
 	_rider_seated_mod.equestrian_jump_u = clampf(_jump_time / MOUNT_JUMP_DURATION, 0.0, 1.0) if _jump_active else 0.0
@@ -963,6 +962,13 @@ func _get_active_stride_phase() -> float:
 	return _wind_time_acc * TAU * 2.0
 
 
+## Wind, fold or throw of the lion's pounce at this moment of its clip; 0 for the others, which rear on the spot.
+func _pounce(column: int) -> float:
+	if _gait_mode != GaitMode.SIGNATURE or _jump_bascule_modifier == null or not _jump_bascule_modifier.feline:
+		return 0.0
+	return MountFelineLeap.sample(MountFelineLeap.POUNCE, clampf(_get_active_stride_phase() / TAU, 0.0, 1.0), column)
+
+
 func _compute_gait_slipstream_local(time_s: float) -> Vector3:
 	if _frozen_for_turntable or not _gait_slipstream_enabled:
 		return Vector3.ZERO
@@ -979,8 +985,8 @@ func _compute_gait_slipstream_local(time_s: float) -> Vector3:
 		var gal_pulse: float = 1.0 + 0.18 * sin(ph - 0.20)
 		return aft_local * (14.5 * gal_pulse) + right_local * (2.6 * sin(ph + 0.65)) + Vector3(0.0, 2.2 * sin(ph - 0.75), 0.0)
 	elif _gait_mode == GaitMode.SIGNATURE:
-		if _is_sheet_mount(): # rears on the spot: mane and tail hang and swing with the body
-			return aft_local * 1.1
+		if _is_sheet_mount(): # the hoofed mounts rear on the spot, so mane and tail hang and swing with the body; the lion has the wind of his leap
+			return aft_local * (1.1 + 11.0 * _pounce(MountFelineLeap.POUNCE_WIND))
 		var sig_pulse: float = 0.65 + 0.45 * sin(ph)
 		return aft_local * (8.4 * sig_pulse) + Vector3(0.0, 2.1 * sin(ph - 0.4), 0.0)
 	return Vector3.ZERO
@@ -1005,7 +1011,7 @@ func _compute_gait_stride_fur_heave() -> Vector3:
 		return Vector3(v_y_t, a_y_t, billow_t)
 	elif _gait_mode == GaitMode.SIGNATURE:
 		if _is_sheet_mount():
-			return Vector3.ZERO
+			return Vector3(0.0, 0.0, _pounce(MountFelineLeap.POUNCE_THROW))
 		var v_y_s: float = 1.25 * cos(ph * 0.5)
 		var a_y_s: float = -14.0 * sin(ph)
 		var billow_s: float = 0.52 * sin(ph * 0.5)
@@ -1132,9 +1138,7 @@ func _step_mount_aerodynamics(delta: float, step_fur_manually: bool) -> void:
 		var tot_air_sk: Vector3 = wind_local_mps + slip_local_mps
 		var tot_spd: float = tot_air_sk.length()
 		_rider_char.set_ambient_world_wind_mps(_ambient_world_wind_mps)
-		if _gait_mode == GaitMode.SIGNATURE and (_mount_data == null or not _mount_data.has_wings):
-			_rider_char.set_wind_vector(minf(tot_spd, 3.4), 0.0, 0.0)
-		elif tot_spd >= 0.05:
+		if tot_spd >= 0.05:
 			var r_comp: float = tot_air_sk.dot(right_local_w)
 			var a_comp: float = tot_air_sk.dot(aft_local_w)
 			var u_comp: float = tot_air_sk.y
@@ -1303,7 +1307,7 @@ func load_mount(md: MountData, cfg: Dictionary = {}) -> bool:
 	_configure_animations()
 	_measure_ground_gait_stride_speeds()
 	_cantle_height = _measure_cantle()
-	if MountRestingReins.fits(String(md.id)) and _saddle_anchor != null and _rein_bit_l != null and _rein_bit_r != null: # measures the neck while the mount loads, not when she first draws a sword
+	if MountRestingReins.fits(String(md.id), true) and _saddle_anchor != null and _rein_bit_l != null and _rein_bit_r != null: # measures the neck while the mount loads, not when she first draws a sword
 		_resting_reins = MountRestingReins.new(String(md.id), _skeleton, _mesh_instances, _saddle_anchor, _rein_bit_l, _rein_bit_r)
 
 	var merged_cfg: Dictionary = MountsProfile._normalize_config(MountsProfile.FALLBACK_CONFIG)
@@ -1512,13 +1516,15 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	config_applied.emit(_current_config)
 
 
-func set_gait_mode(mode: GaitMode) -> void:
+func set_gait_mode(mode: GaitMode, blend_sec: float = 0.25, from_sec: float = 0.0) -> void:
 	_gait_mode = mode
 	if _anim_player != null:
 		var target_name: String = GAIT_ANIM_NAMES[clampi(int(mode), 0, GAIT_ANIM_NAMES.size() - 1)]
 		var resolved: StringName = _resolve_animation_name(target_name)
 		if not resolved.is_empty():
-			_anim_player.play(resolved, 0.25)
+			_anim_player.play(resolved, blend_sec)
+			if from_sec > 0.0:
+				_anim_player.seek(from_sec)
 	_update_rider_seat_offset()
 	gait_changed.emit(_gait_mode)
 
@@ -1759,10 +1765,17 @@ func update_motion_visuals(
 	force_signature: bool = false
 ) -> void:
 	var norm_spd: float = clampf(speed_mps / maxf(1.0, max_speed_mps), 0.0, 1.4)
+	var winged: bool = _mount_data != null and _mount_data.has_wings
+	var was_leap: bool = _surge.now == MountSurge.LEAP
+	if not winged and _anim_player != null:
+		var playing: bool = _gait_mode == GaitMode.SIGNATURE and _anim_player.is_playing()
+		var at: float = _anim_player.current_animation_position if playing else 0.0
+		var left: float = _anim_player.current_animation_length - at if playing else 0.0
+		_surge.step(force_signature, speed_mps, _jump_bascule_modifier != null and _jump_bascule_modifier.feline, _leaping, at, left)
 	var desired_gait: GaitMode = GaitMode.IDLE
-	if force_signature:
+	if _surge.now != MountSurge.NONE or (force_signature and winged):
 		desired_gait = GaitMode.SIGNATURE
-	elif is_airborne_or_flying and (_mount_data != null and _mount_data.has_wings):
+	elif is_airborne_or_flying and winged:
 		desired_gait = GaitMode.MOVE_FAST if norm_spd >= 0.42 else GaitMode.MOVE_SLOW
 	else:
 		if speed_mps < 0.45:
@@ -1772,13 +1785,20 @@ func update_motion_visuals(
 		else:
 			desired_gait = GaitMode.MOVE_FAST
 
-	if desired_gait != _gait_mode:
-		set_gait_mode(desired_gait)
+	if _surge.now == MountSurge.LEAP and not was_leap:
+		set_gait_mode(desired_gait, MountSurge.LEAP_BLEND, MountSurge.LEAP_FROM)
+	elif desired_gait != _gait_mode:
+		if was_leap and desired_gait == GaitMode.MOVE_FAST and not _leaping:
+			set_gait_mode(desired_gait, MountSurge.LEAP_BLEND, MountSurge.GALLOP_FROM)
+		else:
+			set_gait_mode(desired_gait)
 
 	if _anim_player != null:
 		var anim_scale: float = 1.0
-		var is_ground_gait: bool = (not is_airborne_or_flying) and (_mount_data == null or not _mount_data.has_wings)
-		if is_ground_gait and (desired_gait == GaitMode.MOVE_SLOW or desired_gait == GaitMode.MOVE_FAST):
+		var is_ground_gait: bool = not is_airborne_or_flying and not winged
+		if _surge.now == MountSurge.LEAP:
+			anim_scale = MountSurge.LEAP_RATE
+		elif is_ground_gait and (desired_gait == GaitMode.MOVE_SLOW or desired_gait == GaitMode.MOVE_FAST):
 			var stride_m: float = float(_gait_stride_length_m.get(int(desired_gait), 0.0))
 			var clip_dur: float = float(_gait_clip_duration_s.get(int(desired_gait), 0.0))
 			if stride_m > 0.20 and clip_dur > 0.05:
@@ -1809,6 +1829,7 @@ func update_motion_visuals(
 
 func reset_motion_visuals(reset_sim: bool = true) -> void:
 	reset_jump_arc()
+	_surge.reset()
 	set_gait_mode(GaitMode.IDLE)
 	if _anim_player != null and is_instance_valid(_anim_player):
 		_anim_player.speed_scale = 1.0
@@ -2207,6 +2228,7 @@ func _clear_current_mount() -> void:
 	_active_spring_bones = 0
 	_jump_active = false
 	_leaping = false
+	_surge.reset()
 	_jump_time = 0.0
 	_jump_vel_y = 0.0
 	_jump_acc_y = 0.0
@@ -2311,7 +2333,6 @@ func _apply_mount_materials() -> void:
 	var surf_tex: Texture2D = _get_cached_tex(MOUNT_SURFACE_ATLAS_PATH)
 	var pat_atlas_tex: Texture2D = _get_cached_tex(MOUNT_PATTERN_ATLAS_PATH)
 	var ilm_tex: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_ilm_rgba.png" % String(_mount_data.id))
-	var lion_body_detail_tex: Texture2D = _get_cached_tex(LION_BODY_DETAIL_TEX_PATH)
 	var lion_mane_detail_tex: Texture2D = _get_cached_tex(LION_MANE_DETAIL_TEX_PATH)
 	var pony_mane_detail_tex: Texture2D = _get_cached_tex(PONY_MANE_DETAIL_TEX_PATH)
 	var horse_mane_detail_tex: Texture2D = _get_cached_tex(HORSE_MANE_DETAIL_TEX_PATH)
@@ -2357,9 +2378,10 @@ func _apply_mount_materials() -> void:
 		if is_mane_mesh and (not mi_name_l.contains("body")) and (not id_l.contains("wyvern")) and (not id_l.contains("dragon")):
 			var orig_am_mane: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_mane != null:
-				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life
-				var flutter: float = (0.15 if is_collar_mesh else 0.35) if is_sheet_coat else 1.0
-				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter)
+				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life.
+				# The lion's mane is one piece, and `mane_flow` moves all of its loose ends in full
+				var flutter: float = (0.15 if is_collar_mesh else 1.0 if id_l == "mount_lion" else 0.35) if is_sheet_coat else 1.0
+				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter, id_l == "mount_lion")
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
 			var mat_name_l: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
@@ -2440,6 +2462,7 @@ func _apply_mount_materials() -> void:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				smat.set_shader_parameter("is_hair", true)
 				smat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
+				smat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null and not is_sheet_coat)
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
@@ -2485,6 +2508,8 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
 					omat.set_shader_parameter("outline_width", 0.0036 if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
+					omat.set_shader_parameter("set_back", 0.035 if id_l == "mount_lion" else 0.0) # his locks lie close on each other, where a line would break up into dots
+					omat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 					if is_sheet_coat:
 						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
@@ -2577,7 +2602,7 @@ func _apply_mount_materials() -> void:
 					tack_mask = imported_tex
 				if is_sheet_coat and id_l != "mount_pony":
 					smat.set_shader_parameter("shade_tint", 0.35) # gold stays gold in the shade
-					smat.set_shader_parameter("gold_gleam", 0.30) # its reflections are drawn
+					smat.set_shader_parameter("gold_gleam", 0.0 if id_l == "mount_lion" else 0.30) # its reflections are drawn; the lion has broad gold that a flash would bleach
 				if tack_art != null:
 					smat.set_shader_parameter("albedo_tex", tack_art)
 					smat.set_shader_parameter("velvet_sheen", 0.0)
@@ -2622,9 +2647,10 @@ func _apply_mount_materials() -> void:
 				if is_sheet_coat:
 					smat.set_shader_parameter("terminator_glow", 0.25)
 					smat.set_shader_parameter("painted_shade", 1.0)
-					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.30) # or a brown coat turns crimson in the shade
+					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.0 if id_l == "mount_lion" else 0.30) # or a brown coat turns crimson in the shade, and the lion's tan mustard
 				if omat != null and is_sheet_coat:
 					omat.set_shader_parameter("trace_lift", 0.0)
+					omat.set_shader_parameter("set_back", 0.006 if id_l == "mount_lion" else 0.0)
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)
@@ -2645,7 +2671,8 @@ func _setup_alive_modifier() -> void:
 	_skeleton.add_child(_alive_modifier)
 	_jump_bascule_modifier = MountJumpBasculeModifier3D.new()
 	_jump_bascule_modifier.name = "MountJumpBasculeModifier3D"
-	_jump_bascule_modifier.hoofed = _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
+	_jump_bascule_modifier.feline = _mount_data != null and String(_mount_data.id) == "mount_lion"
+	_jump_bascule_modifier.hoofed = _is_sheet_mount() and not _jump_bascule_modifier.feline
 	_skeleton.add_child(_jump_bascule_modifier)
 	if MountRestingStirrupsModifier3D.fits(_skeleton):
 		_resting_stirrups = MountRestingStirrupsModifier3D.new()
@@ -2676,6 +2703,7 @@ func _setup_spring_simulator() -> void:
 		_spring_sim.set_setting_count(0)
 		_fur_modifier = MountFurPhysicsModifier3D.new()
 		_fur_modifier.name = "MountFurPhysicsModifier3D"
+		_fur_modifier.flowing = id_l == "mount_lion"
 		_skeleton.add_child(_fur_modifier)
 		_active_spring_bones = _fur_modifier.setup_fur_modifier(self, _fur_gpu_mats)
 	else:
@@ -3978,8 +4006,9 @@ static func _append_oriented_quad(
 
 
 ## `flutter` scales the waves that the shader adds to the hair on top of its spring bones. Short tufts need less of them.
-static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false, flutter: float = 1.0) -> ArrayMesh:
-	var cache_key: String = "%s::fet=%d:%.2f" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0, flutter]
+## With `as_one` the waves run through all its tiers alike, and each lock moves with its edges, also where those have no ink (alpha 0).
+static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false, flutter: float = 1.0, as_one: bool = false) -> ArrayMesh:
+	var cache_key: String = "%s::fet=%d:%.2f:%d" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0, flutter, 1 if as_one else 0]
 	if _fur_custom0_mesh_cache.has(cache_key):
 		var cached: Variant = _fur_custom0_mesh_cache[cache_key]
 		if cached is ArrayMesh and is_instance_valid(cached):
@@ -4063,7 +4092,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 		var idxs_v: Variant = orig_arr[Mesh.ARRAY_INDEX]
 		var idxs_arr: PackedInt32Array = idxs_v as PackedInt32Array if idxs_v is PackedInt32Array else PackedInt32Array()
 
-		# Weld 3D vertex positions across UV seams & run 4-pass Laplacian smoothing on lock_flex
+		# Weld 3D vertex positions across UV seams & run 2-pass Laplacian smoothing on lock_flex
 		# so UV-split vertices receive BIT-IDENTICAL CUSTOM0.y (0.000000 mm UV-seam cracking!)
 		var pos_to_weld: Dictionary = {}
 		var v_to_weld: PackedInt32Array = PackedInt32Array()
@@ -4113,7 +4142,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 		var comp_centroids: PackedVector3Array = PackedVector3Array()
 		var max_comp_sz: int = 0
 		var max_comp_idx: int = -1
-		for wi_r: int in range(nw):
+		for wi_r: int in range(0 if (is_fetlock_surf or as_one) else nw): # those have no islands
 			if w_visited[wi_r] == 1:
 				continue
 			var comp: PackedInt32Array = PackedInt32Array([wi_r])
@@ -4140,7 +4169,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 			if ci_chk != max_comp_idx:
 				second_max_sz = maxi(second_max_sz, (comps_list[ci_chk] as PackedInt32Array).size())
 		var has_large_base_cushion: bool = (max_comp_sz > maxi(64, second_max_sz * 2))
-		if (not is_fetlock_surf) and comps_list.size() > 1:
+		if (not is_fetlock_surf) and (not as_one) and comps_list.size() > 1:
 			for ci_isl: int in range(comps_list.size()):
 				if has_large_base_cushion and ci_isl == max_comp_idx:
 					continue
@@ -4161,7 +4190,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 		for vi: int in range(nv):
 			var wid2: int = v_to_weld[vi]
 			var p: Vector3 = verts[vi]
-			var col_a: float = colors[vi].a if vi < colors.size() else 1.0
+			var col_a: float = colors[vi].a if vi < colors.size() and not as_one else 1.0
 			var rim_ok: float = _smoothstep_f(0.08, 0.36, col_a) if w_is_clump[wid2] < 0.5 else 1.0
 			if is_fetlock_surf:
 				# Pinned at pastern skin seam (col_a < 0.08) -> lively tip recoil lag on all modular upward/downward fetlock plumes & cob feathers!
@@ -4178,6 +4207,8 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 			var lf: float = 0.0
 			if w_is_clump[wid2] > 0.5 and not is_tail_v:
 				lf = clampf(_smoothstep_f(0.015, 0.48, dyn_w_per_v[vi]), 0.0, 1.0) if max_dyn_w > 0.05 else 0.5
+			elif is_tail_v and as_one:
+				pass # its tuft swings on its springs alone
 			elif is_tail_v:
 				var hw_vt: float = clampf(((p - p_pv).length() - 0.50) / 0.52, 0.0, 1.0)
 				lf = clampf(_smoothstep_f(0.02, 0.38, dyn_w_per_v[vi]) * rim_ok, 0.0, 1.0) if max_dyn_w > 0.05 else (hw_vt * rim_ok)
@@ -4473,8 +4504,8 @@ func _update_rider_seat_offset() -> void:
 			seat_y_off = 0.075
 			seat_z_off = -0.058
 		elif mid_s == "mount_lion":
-			seat_y_off = 0.072
-			seat_z_off = -0.076
+			seat_y_off = 0.094
+			seat_z_off = 0.010
 		elif mid_s == "mount_griffin":
 			seat_y_off = 0.072
 			seat_z_off = -0.062
@@ -4503,7 +4534,7 @@ func _update_rider_seat_offset() -> void:
 			if is_winged_mount:
 				seat_y_off += 0.025
 		if _rider_seated_mod != null and is_instance_valid(_rider_seated_mod):
-			_rider_seated_mod.forward_lean_deg = 9.0 if (_gait_mode == GaitMode.SIGNATURE and not is_winged_mount) else (10.0 if (mid_s == "mount_wyvern" or mid_s == "mount_dragon") else (8.0 if is_winged_mount else 7.0))
+			_rider_seated_mod.forward_lean_deg = 10.0 if (mid_s == "mount_wyvern" or mid_s == "mount_dragon") else (8.0 if is_winged_mount else 7.0)
 		_rider_char.position = Vector3(0.0, -hips_y + seat_y_off * scale_y, seat_z_off)
 
 
@@ -4559,10 +4590,10 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.knee_counter_roll = 0.55
 		_rider_seated_mod.forward_lean_deg = 8.0
 	elif mid_s == "mount_lion":
-		_rider_seated_mod.thigh_splay_deg = 48.0
-		_rider_seated_mod.thigh_pitch_deg = 48.0
-		_rider_seated_mod.knee_bend_deg = -72.0
-		_rider_seated_mod.knee_counter_roll = 0.28
+		_rider_seated_mod.thigh_splay_deg = 42.0
+		_rider_seated_mod.thigh_pitch_deg = 44.0
+		_rider_seated_mod.knee_bend_deg = -64.0
+		_rider_seated_mod.knee_counter_roll = 0.36
 		_rider_seated_mod.forward_lean_deg = 7.0
 	elif mid_s == "mount_pony":
 		_rider_seated_mod.thigh_splay_deg = 43.0
@@ -4590,7 +4621,7 @@ func _attach_rider_ik() -> void:
 	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else (maxf(0.60, stirrup_span * 1.12) if mid_s == "mount_wyvern" else maxf(0.76, stirrup_span * 1.28))
 	var knee_pole_y: float = -0.20 if is_ground_equine else -0.06
 	var knee_pole_z: float = -0.36 if is_ground_equine else -0.24
-	if mid_s in ["mount_horse", "mount_unicorn", "mount_kirin"]:  # the thigh points forward along the flap; min_knee_lateral_m sets how far out it lies
+	if mid_s in ["mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"]:  # the thigh points forward along the flap; min_knee_lateral_m sets how far out it lies
 		knee_pole_x = 0.40
 		knee_pole_z = -0.60
 	if is_ground_equine:
@@ -4622,7 +4653,9 @@ func _attach_rider_ik() -> void:
 		min_knee_x_species = 0.322
 	elif mid_s in ["mount_pony", "mount_wyvern"]:
 		min_knee_x_species = 0.308
-	elif mid_s in ["mount_griffin", "mount_lion", "mount_dragon"]:
+	elif mid_s == "mount_lion":
+		min_knee_x_species = 0.338
+	elif mid_s in ["mount_griffin", "mount_dragon"]:
 		min_knee_x_species = 0.358
 	_rider_seated_mod.min_knee_lateral_m = min_knee_x_species
 	var knee_pole_l: Marker3D = Marker3D.new()
@@ -4680,7 +4713,7 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.foot_lateral_bias = -0.003
 		_rider_seated_mod.ball_forward_bias = 0.024
 		_rider_seated_mod.tread_up_extra = -0.006
-	elif mid_s == "mount_horse" or mid_s == "mount_unicorn":
+	elif mid_s in ["mount_horse", "mount_unicorn", "mount_lion"]:
 		_rider_seated_mod.foot_lateral_bias = -0.003
 		_rider_seated_mod.ball_forward_bias = 0.035
 		_rider_seated_mod.tread_up_extra = -0.015
@@ -4729,7 +4762,7 @@ func _on_rider_skeleton_updated() -> void:
 		_update_catenary_reins(get_process_delta_time() if is_processing() and can_process() else INF)
 
 
-## On pony, horse, unicorn and kirin: with sword or lance in the right hand the left one holds both reins, and for the bow
+## On a ground mount: with sword or lance in the right hand the left one holds both reins, and for the bow
 ## she lets them drop on the saddle. Without `sec` at once.
 func _step_rein_hold(sec: float = INF) -> void:
 	var want: Vector2 = Vector2.ZERO
@@ -4759,9 +4792,14 @@ func _update_rider_rein_grips() -> void:
 	var is_compact_pony: bool = (mid_rg == "mount_pony")
 	var rest_grip_l: Vector3 = Vector3(-0.16, 0.20, -0.22) if is_compact_pony else Vector3(-0.17, 0.17, -0.27)
 	var rest_grip_r: Vector3 = Vector3(0.16, 0.20, -0.22) if is_compact_pony else Vector3(0.17, 0.17, -0.27)
-	# While the mount rears, her hands go forward along the crest and leave the reins long.
-	var base_l: Vector3 = rest_grip_l.lerp(Vector3(-0.20, 0.12, -0.40), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
-	var base_r: Vector3 = rest_grip_r.lerp(Vector3(0.20, 0.12, -0.40), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
+	var ahead: Vector3 = Vector3(0.20, 0.12, -0.40)
+	if mid_rg == "mount_lion": # clear of his mane, which reaches back to the pommel
+		rest_grip_r = Vector3(0.19, 0.20, -0.15)
+		rest_grip_l = rest_grip_r * Vector3(-1.0, 1.0, 1.0)
+		ahead = Vector3(0.20, 0.19, -0.19)
+	# While the mount rears or leaps, her hands go forward along the crest and leave the reins long.
+	var base_l: Vector3 = rest_grip_l.lerp(ahead * Vector3(-1.0, 1.0, 1.0), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
+	var base_r: Vector3 = rest_grip_r.lerp(ahead, rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
 	var one: float = smoothstep(0.0, 1.0, _rein_hold.x) * (1.0 - rear_env)
 	if one > 0.0:
 		base_l = base_l.lerp((ONE_HAND_GRIP[mid_rg] as Vector3) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25), one)
@@ -5030,6 +5068,8 @@ func _rein_tint() -> Color:
 			return _plain_leather() * Color(1.043, 0.997, 0.959)
 		"mount_kirin":
 			return _plain_leather() * Color(0.956, 0.923, 0.958)
+		"mount_lion":
+			return (_current_config.get("tack_primary", Color(0.78, 0.53, 0.50)) as Color) * Color(0.86, 0.86, 0.86) # like his breast strap
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
 
 
@@ -5046,7 +5086,7 @@ func _is_sheet_mount() -> bool:
 	return _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
 
 
-## Without a rider the reins of the four ground mounts lie on the saddle, as long as it is to be seen.
+## Without a rider the reins of a ground mount lie on the saddle, as long as it is to be seen.
 func _reins_rest() -> bool:
 	if is_rider_visible() or _tack_nodes.is_empty() or not _tack_nodes[0].visible or _saddle_anchor == null or not _saddle_anchor.is_inside_tree():
 		return false
@@ -5236,14 +5276,14 @@ func _update_catenary_reins(sec: float = INF) -> void:
 	var p1_y_off: float = -0.022
 	var p2_y_off: float = -0.024
 	var p1_z_off: float = 0.0
-	if mid_l.contains("lion"):
-		neck_clear_x = 0.485
-		p1_t = 0.0
-		p2_t = 0.52
-		p2_x_mul = 1.18
-		p1_y_off = -0.014
-		p2_y_off = 0.026
-		p1_z_off = -0.026
+	if mid_l.contains("lion"): # from the ring of his breast strap up behind the tips of the mane
+		neck_clear_x = 0.087
+		p1_t = 0.47
+		p2_t = 0.81
+		p2_x_mul = 0.59
+		p1_y_off = 0.093
+		p2_y_off = 0.020
+		p1_z_off = 0.108
 	elif mid_l.contains("griffin"):
 		neck_clear_x = 0.165
 		p1_t = 0.28
@@ -5310,8 +5350,8 @@ func _update_catenary_reins(sec: float = INF) -> void:
 					_rein_indices_buf[i_off + 4] = r_b + kn_r
 					_rein_indices_buf[i_off + 5] = r_b + k_r
 					i_off += 6
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _is_sheet_mount())
-	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _is_sheet_mount())
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, 0, bit_l, p1_l, p2_l, hand_l, rein_rad, rein_sag, _is_sheet_mount(), mid_l == "mount_lion")
+	_write_catenary_ribbon_buffers(_rein_verts_buf, _rein_norms_buf, VERTS_PER_REIN, bit_r, p1_r, p2_r, hand_r, rein_rad, rein_sag, _is_sheet_mount(), mid_l == "mount_lion")
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
 	else:
@@ -5339,7 +5379,8 @@ static func _write_catenary_ribbon_buffers(
 	p3: Vector3,
 	rad: float,
 	sag: float,
-	on_edge: bool = false
+	on_edge: bool = false,
+	upright: bool = false
 ) -> void:
 	const N_ST: int = 16
 	const N_SEG: int = 6
@@ -5362,6 +5403,8 @@ static func _write_catenary_ribbon_buffers(
 			tang = Vector3.FORWARD
 		var ref_up: Vector3 = Vector3.RIGHT if absf(tang.dot(Vector3.UP)) > 0.95 else Vector3.UP
 		var side_v: Vector3 = tang.cross(ref_up).normalized()
+		if upright and absf(tang.x) < 0.95: # a rein that climbs steeply keeps its broad side to the outside, or it would twist where it stands upright
+			side_v = (Vector3.RIGHT - tang * tang.x).normalized()
 		var up_v: Vector3 = side_v.cross(tang).normalized()
 		var row_base: int = v_offset + i * N_SEG
 		for k: int in range(N_SEG):
@@ -5408,6 +5451,8 @@ func _sync_atmosphere_to_materials() -> void:
 		var eff_rim: float = minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity
 		if group == _tack_mats and is_drawn_tack:
 			eff_rim = 0.0 # a rim light would lie as a white bar on the side of every strap
+		elif group == _accent_mats and mid_rim == "mount_lion":
+			eff_rim = 0.0 # or the light from behind paints the corner of his open mouth white
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:

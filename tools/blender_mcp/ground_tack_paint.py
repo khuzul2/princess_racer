@@ -555,7 +555,7 @@ def paint(cells, mount_id, k):
         mask[:, int(lo * SIZE):int(hi * SIZE), SLOT[band_]] = 1.0
     for cell in cells.values():
         f = Field(cell)
-        LOOKS[cell["look"]](f, style)
+        (style.get("looks", {}).get(cell["look"]) or LOOKS[cell["look"]])(f, style)
         f.shade(style["tones"].get(cell["look"], 1.0))
         dye = style["dyes"].get(cell["look"])
         if dye:
