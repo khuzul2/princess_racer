@@ -5,6 +5,8 @@ can read the artist's own lines and colours from it instead of inventing some. U
 import bpy
 import numpy as np
 
+from ground_hair import curve
+
 ZOOM = 6  # dots of the picture for each pixel of the sheet
 LUM = np.array((0.299, 0.587, 0.114), np.float32)
 
@@ -101,33 +103,36 @@ def strokes(u, sure, *, length=3.0, steps=10, fine=0.45, wide=2.6, pace=0.4):
 
 class View:
     """One view of the sheet. `outline` runs around the part that is wanted, `holes` are left out of it, `leaders` are lines
-    drawn over it (from, to, half width), `dots` the ends of such lines (centre, radius). All in pixels of the sheet. What is
-    narrower than `broad` counts as a stroke, the rest as light and shade; `hand` says how the strokes are drawn, `rich` how much
-    stronger than drawn its light colours are wanted."""
+    drawn over it (from, to, half width), `dots` the ends of such lines (centre, radius), `added` the strands that they hide
+    (half width, how much lighter or darker, points). All in pixels of the sheet. What is narrower than `broad` counts as a
+    stroke, the rest as light and shade; `hand` says how the strokes are drawn, `rich` how much stronger than drawn its light
+    colours are wanted."""
 
-    def __init__(self, sheet, outline, holes=(), leaders=(), dots=(), *, margin=14, rim=2, broad=7.0, hue=3.5, paper=222.0, rich=1.0, hand={}):
+    def __init__(self, sheet, outline, holes=(), leaders=(), dots=(), added=(), *, margin=14, rim=2, broad=7.0, hue=3.5, paper=222.0, rich=1.0, hand={}):
         xs, ys = zip(*outline)
         self.x0, self.y0 = int(min(xs)) - margin, int(min(ys)) - margin
         part = sheet[self.y0 : int(max(ys)) + margin, self.x0 : int(max(xs)) + margin]
         light = part @ LUM
         y, x = np.mgrid[0 : part.shape[0], 0 : part.shape[1]] + 0.5
         x, y = x + self.x0, y + self.y0
-        good = inside(list(outline), x, y) & (blur((light > paper).astype(np.float32), 0.8) < 0.1)
+        over, ends = np.zeros(light.shape, bool), np.zeros(light.shape, bool)
+        for (ax, ay), (bx, by), half in leaders:
+            t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0.0, 1.0)
+            over |= np.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) <= half
+        for (ax, ay), r in dots:
+            ends |= np.hypot(x - ax, y - ay) <= r
+        good = inside(list(outline), x, y) & ((blur((light > paper).astype(np.float32), 0.8) < 0.1) | over | ends)
         self.within = blur(good.astype(np.float32), 1.6)
         for hole in holes:
             good &= ~inside(list(hole), x, y)
         for _ in range(rim):  # without the ink of the outline
             p = np.pad(good, 1)
             good = good & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
-        over = np.zeros(good.shape, bool)
-        for (ax, ay), (bx, by), half in leaders:
-            t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0.0, 1.0)
-            over |= np.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) <= half
-        for (ax, ay), r in dots:
-            over |= np.hypot(x - ax, y - ay) <= r
-        bare = good & ~over
-        soft = enlarge(self._bridged(self._filled(light, bare), bare, good & over), ZOOM)
+        bare = good & ~over & ~ends
+        soft = enlarge(self._bridged(self._filled(light, bare), bare, good & over & ~ends), ZOOM)
         self.whole = strokes(soft, np.clip(enlarge(blur(good.astype(np.float32), 0.7), ZOOM) * 2.0 - 1.0, 0.0, 1.0), **hand)
+        for half, much, *points in added:
+            self._add(half, much, points)
         self.broad = blur(self.whole, broad * ZOOM)
         self.hue = np.stack([blur(self._filled(part[..., c], bare), hue) for c in range(3)], axis=-1)
         shine = (self.hue @ LUM)[..., None]
@@ -173,6 +178,17 @@ class View:
                 (n0, v0), (n1, v1) = ends
                 new[i, j] = (v0 * n1 + v1 * n0) / (n0 + n1)
         return new
+
+    def _add(self, half, much, points):
+        """Draws one strand that ends in points."""
+        share = np.linspace(0.0, 1.0, 60)
+        line = (curve(points, share) - (self.x0, self.y0)) * ZOOM
+        (x0, y0), (x1, y1) = np.maximum(line.min(0) - half * ZOOM - 2, 0).astype(int), (line.max(0) + half * ZOOM + 3).astype(int)
+        y, x = np.mgrid[y0:y1, x0:x1] + 0.5
+        far = np.hypot(x[..., None] - line[:, 0], y[..., None] - line[:, 1])
+        near = far.argmin(axis=-1)
+        cover = np.clip((half * ZOOM * np.sin(np.pi * share**0.8) ** 0.7)[near] - far.min(axis=-1) + 0.5, 0.0, 1.0)
+        self.whole[y0:y1, x0:x1] += (much * cover).astype(np.float32)
 
     def _at(self, p, zoom, x, y):
         h, w = p.shape[:2]

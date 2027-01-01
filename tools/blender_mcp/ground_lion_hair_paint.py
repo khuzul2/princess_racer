@@ -42,6 +42,13 @@ TUFT_BACK = (
 TUFT_BEHIND = (  # from behind: its light middle and its edge, from the root to the tip
     (892.8, 541.2, 891.6, 538.0), (896.6, 535.4, 892.2, 530.0), (902.0, 528.0, 896.8, 520.6), (907.6, 521.4, 905.0, 513.6), (913.4, 516.0, 913.0, 512.0), (918.0, 509.0, 917.6, 507.0), (919.8, 501.0, 919.4, 500.6),
 )
+HIDDEN = (  # strands between ear and cheek that a leader line covers on the sheet: half width, lighter or darker, points
+    (0.75, -34.0, (383.8, 348.0), (386.4, 356.0), (387.8, 364.0), (388.6, 372.0), (390.2, 380.0)), (0.85, -38.0, (388.2, 343.0), (392.2, 350.5), (395.2, 358.0), (397.0, 366.0), (397.8, 376.0)),
+    (0.65, -30.0, (394.0, 344.0), (398.3, 351.0), (401.6, 358.5), (403.7, 366.0), (405.0, 375.0)), (0.80, -36.0, (383.4, 358.5), (386.3, 367.0), (389.1, 375.0), (392.2, 382.5), (395.4, 390.0)),
+    (0.70, -32.0, (397.2, 339.0), (401.0, 345.0), (404.0, 350.5), (406.6, 357.0), (408.4, 365.0)), (0.95, 17.0, (386.2, 345.5), (389.7, 353.5), (392.2, 361.0), (393.7, 369.0), (394.9, 379.0)),
+    (0.75, 15.0, (396.2, 348.0), (399.9, 355.5), (402.1, 363.0), (403.2, 371.0), (403.6, 379.0)), (0.55, -22.0, (391.0, 356.0), (392.6, 363.0), (393.2, 370.0), (394.6, 377.0), (397.0, 384.0)),
+    (0.60, 13.0, (384.2, 353.0), (385.0, 360.0), (385.4, 367.0), (386.6, 374.0)),
+)
 SMALL = dict(margin=8, rim=1, broad=5.0, hue=2.5, paper=215.0)  # how the small tufts are read
 GAME = np.array((  # colours that flat samples of the strand picture have in the game: tone 0 to 1, light above it 0, 0.3 and 0.7, shade below it 0 to 1
     (((32, 16, 10), (57, 25, 17), (82, 36, 26), (108, 48, 36), (133, 60, 47)), ((41, 24, 17), (75, 44, 35), (110, 65, 55), (141, 88, 75), (165, 109, 95)), ((54, 37, 30), (101, 71, 60), (142, 105, 92), (171, 135, 121), (192, 158, 145))),
@@ -100,7 +107,7 @@ class Shader:
 def views():
     """The drawn mane from the side, the light strands in front of the ear, the mane from the front and from behind."""
     sheet = ground_drawing.colours(SHEET)
-    return (ground_drawing.View(sheet, SIDE, [EAR], [((396.4, 355.4), (444.3, 268.0), 2.8)], [((394.7, 358.6), 4.4), ((389.6, 368.0), 6.9)]),
+    return (ground_drawing.View(sheet, SIDE, [EAR], [((396.4, 355.4), (444.3, 268.0), 3.2)], [((394.7, 358.6), 5.6), ((389.6, 368.0), 7.8)], HIDDEN),
             ground_drawing.View(sheet, EAR_FUR),
             ground_drawing.View(sheet, FRONT, (), [((201.5, 262.0), (201.5, 292.0), 1.6)], rich=1.15),  # the game's light takes some colour out of it there
             ground_drawing.View(sheet, BACK, (), [((837.6, 262.0), (837.6, 345.0), 1.6)], rich=1.25))
@@ -171,7 +178,7 @@ class Mane:
     def strands(self, seed=5):
         """Strokes for the places over the shoulder that the sheet doesn't show, below the strap and beyond the drawn hem: the
         dark lines that end there run out into a tip, and new ones begin. Each with place, share, length along the hair, half
-        width, bend, how much darker or lighter it is and whether it runs on from a drawn one."""
+        width, drift, bend, how much darker or lighter it is and whether it runs on from a drawn one."""
         rng, out = np.random.default_rng(seed), []
         at, shares = np.linspace(3.9, 9.9, 241), np.linspace(0.5, 1.0, 126)
         _, fine, shown = self.drawn(*np.meshgrid(at, shares, indexing="ij"))
@@ -184,34 +191,67 @@ class Mane:
         starts = np.flatnonzero(np.diff(np.concatenate([[0], dark.astype(int), [0]])))
         for a, b in starts.reshape(-1, 2):
             m = (a + b - 1) // 2
-            out.append((at[m], edge[m] - 0.015, 0.20, 0.5 * (b - a) * (at[1] - at[0]), 0.0, -34.0, True))
+            out.append((at[m], edge[m] - 0.015, 0.20, 0.5 * (b - a) * (at[1] - at[0]), 0.9, 0.0, -34.0, True))
         for step, rows, wide, much in ((9.0, 2, (1.4, 2.6), (9.0, 17.0)), (5.5, 3, (0.6, 1.3), (-42.0, -24.0))):
             for row in range(rows):
                 for x in np.arange(0.5 * step * (row % 2), far[-1], step) + rng.uniform(-0.35, 0.35, int(np.ceil((far[-1] - 0.5 * step * (row % 2)) / step))) * step:
                     a0 = np.interp(x, far, at)
                     first = np.interp(a0, at, edge) - 0.05 + 0.12 * row + rng.uniform(0.0, 0.10)
-                    out.append((a0, first, rng.uniform(0.16, 0.32), rng.uniform(*wide) / np.interp(a0, at, scale), rng.uniform(-0.08, 0.08), rng.uniform(*much), False))
+                    out.append((a0, first, rng.uniform(0.16, 0.32), rng.uniform(*wide) / np.interp(a0, at, scale), 0.9, rng.uniform(-0.08, 0.08), rng.uniform(*much), False))
         return out
 
     @staticmethod
     def stroked(a, s, strokes):
         """How much these strokes change the brightness at place `a` and share `s`."""
         out = np.zeros(a.shape)
-        for a0, first, long, wide, bend, much, runs_on in strokes:
+        for a0, first, long, wide, drift, bend, much, runs_on in strokes:
             t = (s - first) / long
             on = (t > 0.0) & (t < 1.0)
             if on.any():
                 u = np.clip(t, 0.0, 1.0)
                 half = wide * ((1.0 - u) ** 0.8 if runs_on else np.sin(np.pi * u**0.7) ** 0.8)
-                d = np.abs(a - a0 - 0.9 * long * u - bend * np.sin(np.pi * u))
+                d = np.abs(a - a0 - drift * long * u - bend * np.sin(np.pi * u))
                 cover = np.clip((half - d) / 0.016 + 0.5, 0.0, 1.0) * on * np.clip(half / 0.012, 0.0, 1.0)
                 out += (much - out) * cover
         return out
 
-    def spread(self, width, height, low, hems):
-        """The hood from the parting to the throat and from the root to the share `low` of the way to its rim."""
+    def tips(self, ways, seed=6):
+        """Strokes for the tips of the rim before the saddle, which reach farther than the drawn mane: they run beside the middle
+        line of each lock from where the drawing ends and meet in its tip. Each with points, half width in pixels of the sheet,
+        how much darker or lighter it is, and the pixels for one place and for the whole way down."""
+        rng, out, share = np.random.default_rng(seed), [], np.linspace(0.0, 1.0, 41)
+        for way in ways:
+            a, s = way[-3]
+            p = self.template.pixel(self.hood.on(np.array((a - 0.1, a + 0.1, a, a)), np.array((s, s, s - 0.05, s + 0.05))))
+            size = np.array((np.linalg.norm(p[1] - p[0]) / 0.2, np.linalg.norm(p[3] - p[2]) / 0.1))
+            line = curve(np.array(way[-4:]) * size, share)
+            flow = np.gradient(line, axis=0)
+            side = np.stack([-flow[:, 1], flow[:, 0]], axis=1) / np.linalg.norm(flow, axis=1, keepdims=True)
+            for off, half, much in ((-0.84, 1.0, -30.0), (-0.58, 1.8, 14.0), (-0.34, 0.8, -26.0), (-0.06, 2.0, 16.0), (0.22, 0.9, -30.0), (0.50, 1.6, 13.0), (0.76, 1.1, -32.0)):
+                t = np.linspace(rng.uniform(0.18, 0.40), rng.uniform(0.84, 1.0), 90)
+                at, across = (np.stack([np.interp(t, share, q[:, j]) for j in (0, 1)], axis=1) for q in (line, side))
+                fan = (off + rng.uniform(-0.08, 0.08)) * 0.36 * size[0] * (1.0 - t**3)
+                out.append(((at + fan[:, None] * across) / size, half * rng.uniform(0.85, 1.15), much, size))
+        return out
+
+    @staticmethod
+    def traced(a, s, lines):
+        """How much the strokes of `tips` change the brightness at place `a` and share `s`."""
+        out, at = np.zeros(a.shape), np.stack([a, s], axis=-1)
+        for points, half, much, size in lines:
+            on = ((at > points.min(axis=0) - 2.0 * half / size) & (at < points.max(axis=0) + 2.0 * half / size)).all(axis=-1)
+            if on.any():
+                gap = np.linalg.norm((at[on][:, None] - points) * size, axis=2)
+                u = np.linspace(0.0, 1.0, len(points))[gap.argmin(axis=1)]
+                cover = np.clip((half * np.sin(np.pi * u**0.6) ** 0.7 - gap.min(axis=1)) / 0.35 + 0.5, 0.0, 1.0)
+                out[on] += (much - out[on]) * cover
+        return out
+
+    def spread(self, width, height, low, hems, ways):
+        """The hood from the parting to the throat and from the root to the share `low` of the way to its rim. `hems` are the
+        free edges of its layers, `ways` the middle lines of the locks at the rim that get strokes of their own."""
         out, marks = np.empty((height, width, 3)), [(shadow, line, self.hood.place(locks[0][1][:1])[0, 0], *self.below(locks)) for shadow, line, locks in hems]
-        strokes = self.strands()
+        strokes, lines = self.strands(), self.tips(ways)
         a = ((np.arange(width) + 0.5) / width - 0.003) / 0.994 * (self.hood.count - 1.0)
         s = ((np.arange(height) + 0.5) / height * 0.75 - 0.002) / 0.745 * low
         for i in range(0, height, 128):
@@ -224,7 +264,7 @@ class Mane:
                 wide, near = (_between(q[..., None], x / self.step[0], y / self.step[1])[..., 0] * smoothstep(first, first + 1.2, x) for q in (wide, near))  # its side sinks into the hair below
                 shine = shine - shadow * wide - line * near * np.maximum(shine - INK, 0.0)
             shine = shine + (np.minimum(shine, 74.0) - shine) * past
-            shine = np.maximum(shine + self.stroked(x, y, strokes), np.minimum(shine, 44.0))
+            shine = np.maximum(shine + self.stroked(x, y, strokes) + self.traced(x, y, lines) * (1.0 - smoothstep(0.5, 1.0, shown)), np.minimum(shine, 44.0))
             out[i : i + 128] = self.shader.encode(self.colour(shine, broad, 1.0 - past[..., None]))
         return out
 
@@ -309,7 +349,7 @@ def paint(path, comb, cells, grid, low, size=2048):
     w, h = size // grid[0], size // grid[1]
     mane = Mane(comb.t, comb.hoods[1])
     img = np.repeat(mane.shader.encode(mane.colour(np.array([60.0]))), size * size, axis=0).reshape(size, size, 3)
-    img[: size - h] = mane.spread(size, size - h, low, comb.hems)
+    img[: size - h] = mane.spread(size, size - h, low, comb.hems, comb.rim)
     for cell, draw in cells:
         row, col = divmod(cell, grid[0])
         img[row * h : (row + 1) * h, col * w : (col + 1) * w] = draw(w, h, np.random.default_rng(100 + cell), mane)

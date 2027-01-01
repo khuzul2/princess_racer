@@ -135,6 +135,7 @@ class LionComb:
         self.surf = surf.earless()
         self.hoods = [Layer(t, HOOD, side) for side in (LEFT, RIGHT)]
         self.faces, self.hems = [], []  # those of the tiers, and where the free edges of their locks ended up, for the painter
+        self.rim = [way for way, *_ in MANTLE[1:6]]  # the locks that end before the saddle
         self.ear = ear_frame(*(t.at(*EAR_CUP[q]) for q in ("base", "tip")))
 
     def free(self, line, side=1):
@@ -531,23 +532,29 @@ def lion(c):
     beard = lambda a: 0.55 - 0.33 * float(smoothstep(6.0, 9.0, a))  # and below the chin, where it would press the golden tips into the breast
     first = len(mane.verts)
     c.tier(mane, MANTLE, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynCheekMid", sink=2.0, rise=0.4, grow=0.10, ridge=1.2, groove=0.6, over=1.6, under=1.4, ts=LONG, split=8, gain=hem, bare=0.80)
-    near = kdtree.KDTree(len(mane.verts))
-    for i in range(first, len(mane.verts)):
-        near.insert(Vector(mane.verts[i]), i)
-    near.balance()
+
+    def corners(first):
+        """Finds the nearest corner of the hair that was laid from this one on."""
+        tree = kdtree.KDTree(len(mane.verts) - first)
+        for i in range(first, len(mane.verts)):
+            tree.insert(Vector(mane.verts[i]), i)
+        tree.balance()
+        return tree
+
+    near = corners(first)
     places = np.linspace(0.0, 8.8, 19)
     for hood in c.hoods:
         for part in (places[:12], places[14:]):  # the breast strap passes between them
             c.lining(mane, hood, part, near)
     c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynCheekMid", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(12.0, 0.5))
     ring = len(mane.verts)
-    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynCheekMid", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(12.0, 0.6))
-    flames, hair = len(mane.verts), BVHTree.FromPolygons([Vector(v) for v in mane.verts], mane.faces)
+    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynCheekMid", rise=5.0, sink=1.2, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(12.0, 0.6))
+    flames, hair, chin = len(mane.verts), BVHTree.FromPolygons([Vector(v) for v in mane.verts], mane.faces), corners(ring)
     for sides, *what in FLAMES:
         for side in sides:
             tip, tag = what[0][-1], "LR"[side > 0]
             chain, loose = ("ManeDynCrown_02", 0.07 if tip[2] > 50 else 0.09) if tip[0] < 430 and tip[1] < 300 else ("ManeDynCheekMid_02", 0.3) if side == 0 else (f"ManeDynSideC_{tag}_02", 0.11) if tip[2] < 30 else (f"ManeDynSideA_{tag}_02", 0.55)
-            c.flame(mane, side, *what, chain, loose, near, hair)
+            c.flame(mane, side, *what, chain, loose, chin if "Cheek" in chain else near, hair)  # the one on the throat makes room for the lower jaw like the ring that it lies on
     c.spread(mane)
     c.clear_ears(mane, 0, ring)
     c.clear_ears(mane, ring, flames, down=True)

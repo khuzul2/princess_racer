@@ -198,9 +198,9 @@ class LionHead(Head):
     def mouth(self, up, low):
         """Inside of the mouth between the two lips, both from the corner to the middle: gums, palate, tongue and four fangs."""
         rows = {}
-        for name, ids, gum, mid in (("up", up, -4.6, -9.0), ("low", low, 3.6, -0.6)):
+        for name, ids, gum, mid, corner in (("up", up, -4.6, -9.0, (-4.6, 0.60)), ("low", low, 3.6, -0.6, (1.2, 0.46))):  # behind the corner it stays clear of the skin, which folds there
             px = [tuple(float(x[0]) for x in self.pixel(self.co[v])) for v in ids[:-1]]
-            rows[name] = [self.put([self.p(x + 1.4, y + gum, (0.80 if i else 0.60) * w) for i, (x, y, w) in enumerate(px)], "mouth"), self.put([self.p(x + 1.0, y + mid, 0.0) for x, y, w in px], "mouth")]
+            rows[name] = [self.put([self.p(x + 1.4, y + (gum if i else corner[0]), (0.80 if i else corner[1]) * w) for i, (x, y, w) in enumerate(px)], "mouth"), self.put([self.p(x + 1.0, y + mid, 0.0) for x, y, w in px], "mouth")]
         end = self.put([self.p(368.0, 386.0, 0.0)], "pit")[0]
         for name, ids in (("up", up), ("low", low)):
             gums, middle = rows[name]

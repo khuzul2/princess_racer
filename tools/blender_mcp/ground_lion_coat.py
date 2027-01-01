@@ -258,8 +258,8 @@ def paint(t, uv, part, body_path, ilm_path):
 
     out = np.abs(nrm[:, 0])
     hidden, below = np.zeros_like(sx), np.zeros_like(sx)
-    front = is_trunk & (sx < 506.0) | (region == "leg_f") & (sy < 528.0)
-    hidden[front], below[front] = below_mane(t, px[front], pos[front], nrm[front], leg[front])
+    front = is_trunk & (sx < 506.0) | (region == "leg_f") & (sy < 548.0)
+    hidden[front], below[front] = below_mane(t, px[front], pos[front], nrm[front], leg[front]) * np.where(leg[front], smooth(547.0, 527.0, sy[front]), 1.0)
 
     # the body as drawn: brightness and how pale it is. The inner sides of the legs, the groin and the skin between the thighs
     # are one tone darker and greyer, and so is the belly seen from below

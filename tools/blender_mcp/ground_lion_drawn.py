@@ -161,10 +161,15 @@ class Face:
         for view, canvas in self.bare.items():
             canvas.area(1.0, 0.6, *HAIR[view])
 
+    def _beside(self, x, y):
+        """The drawn hair from the side, with the light strands before the cup of the ear."""
+        hair, fur = tone_of(self.mane["side"], x, y), views()[1]
+        return hair + (tone_of(fur, x, y) - hair) * smooth(0.4, 0.9, fur.shows(x, y))
+
     def throat(self, px, step, nrm):
         """Skin behind the face under the mane: the drawn mane from the view that it faces."""
         def read(px, ahead):
-            side, front = tone_of(self.mane["side"], px[:, 0], px[:, 1]), tone_of(self.mane["front"], MIDDLE["front"] - np.abs(px[:, 2]), px[:, 1])
+            side, front = self._beside(px[:, 0], px[:, 1]), tone_of(self.mane["front"], MIDDLE["front"] - np.abs(px[:, 2]), px[:, 1])
             return side + (front - side) * ahead
         return averaged(read, px, step, self._ahead(nrm))
 
@@ -183,7 +188,7 @@ class Face:
     def _read(self, px, ahead):
         sx, sy, w = px.T
         side, front = (hair + (skin - hair) * self.bare[view].at(x, sy) for view, x, skin, hair in (
-            ("side", sx, tone_of(self.side, sx, sy, 0.65), tone_of(self.mane["side"], sx, sy)),
+            ("side", sx, tone_of(self.side, sx, sy, 0.65), self._beside(sx, sy)),
             ("front", np.abs(w), tone_of(self.front, MIDDLE["front"] - np.abs(w), sy, 0.65), tone_of(self.mane["front"], MIDDLE["front"] - np.abs(w), sy))))
         return side + (front - side) * ahead
 

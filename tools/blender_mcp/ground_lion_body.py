@@ -14,6 +14,7 @@ import ground_lion_coat as glc
 from ground_lion_rig import LionRig
 
 THIN = {"lid": 0.0, "fold": 0.0, "pit": 0.0, "mouth": 0.0, "teeth": 0.35}  # drawn outline of the parts, 0.85 elsewhere
+CREASE = ((351.0, 389.0, 8.0), (363.0, 397.0, 21.0))  # from and to, in pixels of the sheet: behind the corner of the mouth the skin folds when he roars, and its outline would come through
 
 
 def mirrored(weights):
@@ -55,6 +56,8 @@ def rebuild(arm, obj, mount_id, masks=None):
     uv, part = glc.layout(t)
     ground_coat.skin_uv(shape, uv)
     own, hollow = shape.index("mat_mount_accents"), {x[t.head_base + v] for x in (right, left) for v in t.head.around if t.head_base + v in x}
+    crease = np.flatnonzero(((t.pixel(np.array(t.co)) > CREASE[0]) & (t.pixel(np.array(t.co)) < CREASE[1])).all(axis=1))
+    hollow |= {x[v] for x in (right, left) for v in crease if v in x}
     for (r, l), q, name in zip(shape.twins, uv, part):
         for i in (r, l):
             shape.alpha[i] = [THIN.get(shape.part[v], 0.0 if v in hollow else 0.85) for v in shape.faces[i]]
