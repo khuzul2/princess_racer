@@ -12,6 +12,7 @@ import numpy as np
 from mathutils import Vector
 
 import tailored_tops as tops
+import waist_layers
 from tailoring import PLAIN, PLAIN_SIZE, PRIMARY, SECONDARY, TRIM, Cut, Edge, Rest, Skin, Tube, arc, curve, resample, settle, smooth, tighten, unit
 
 
@@ -20,10 +21,10 @@ class Trousers(Cut):
     Seat and legs as two grids "r" and "l" [row from the hem up][column], sewn together along the middle of the
     front and the back. Above the crotch a grid runs from the front seam round the hip to the back seam, below
     it round the leg, from the inner side over the front and back again. waist(degrees) and hem(outer side 0..1)
-    are heights. Edges: "waist", "hem+", "hem-".
+    are heights. Edges: "waist", "hem+", "hem-". band: height of a waistband that replaces the cloth there.
     """
 
-    def __init__(self, form, waist, hem, nc=18, up=8, down=8, rounds=34, rise=0.030, legs=None):
+    def __init__(self, form, waist, hem, nc=18, up=8, down=8, rounds=34, rise=0.030, legs=None, band=None):
         self.form, self.open, self.arms, self.names, self.where = form, False, (), ("r", "l"), "whole"
         self.skin = form.whole
         t = form.t
@@ -82,6 +83,7 @@ class Trousers(Cut):
             self.q[k], self.n[k] = q[::-1].copy(), unit(n[::-1])
         self.up, self.nr = up + 1, len(self.q["r"]) - 1
         self.cross = self.nr - self.up                                       # the row of the fork
+        self.bare = self.nr - (waist_layers.end_cloth(self, band) if band else 0)      # no cloth above this row
         self.off = {k: np.zeros(self.q[k].shape[:2]) for k in self.names}
         self.move = {k: np.zeros_like(self.q[k]) for k in self.names}
 
@@ -132,9 +134,12 @@ class Trousers(Cut):
             uv = np.stack(np.broadcast_arrays(np.linspace(0.0, u, q.shape[1])[None], vv[:, None]), axis=-1)
             out = np.abs(np.linspace(-1.0, 1.0, q.shape[1]))
             pick = lambda f: (lambda r, c: f(q[r:r + 2, c:c + 2, 2].mean(), 1.0 - out[c:c + 2].mean())) if callable(f) else f
+            stuff = lambda r, c: None if r + self.cross >= self.bare else pick(mat)(r + self.cross, c) if callable(mat) else mat
             with t.on("whole"):
-                t.cloth(p[self.cross:], uv[self.cross:], self.n[k][self.cross:], pal if not callable(pal) else (lambda r, c: pick(pal)(r + self.cross, c)),
-                        mat if not callable(mat) else (lambda r, c: pick(mat)(r + self.cross, c)), foot=q[self.cross:])
+                ids = t.cloth(p[self.cross:], uv[self.cross:], self.n[k][self.cross:], pal if not callable(pal) else (lambda r, c: pick(pal)(r + self.cross, c)),
+                              stuff, foot=q[self.cross:])
+            if self.bare < self.nr:
+                t.sunk.append((ids[self.bare - self.cross], self.n[k][self.bare]))
             with t.on("leg+" if s > 0 else "leg-"):
                 t.cloth(p[:self.cross + 1], uv[:self.cross + 1], self.n[k][:self.cross + 1], pick(pal), pick(mat), foot=q[:self.cross + 1])
         return self
@@ -185,12 +190,21 @@ def _hems(t, cut, width=None, pal=SECONDARY, cord=None, radius=0.0020, lip=SECON
                 t.piping(e, radius, cord)
 
 
+def _belt_of_cloth(t, e, width, pal, **more):
+    """The band at the waist. The cloth below it ends under it, and what else lies there follows it."""
+    first = len(t.foot)
+    t.band(e, width, pal, **more)
+    t.waists.append((first, len(t.foot)))
+    for row, n in t.sunk:
+        waist_layers.sink(row, n)
+
+
 def _waist(t, cut, width, pal=SECONDARY, cord=None, radius=0.0014, **more):
     e = cut.edge("waist")
     with t.on("whole"):
-        t.lip(e, thick=0.0014)
+        t.lip(e, thick=0.0014, fold=True)                             # folded: a flat one comes through where the waist bends
         if width:
-            t.band(e, width, pal, **more)
+            _belt_of_cloth(t, e, width, pal, **more)
         if cord is not None:
             t.piping(e, radius, cord)
 
@@ -210,13 +224,16 @@ def skirt_skin(t):
     return Skin(v, tris)
 
 
-def press(t, low, high, bridge=0.0022, top=None):
+def press(t, low, high, bridge=0.0022, top=None, row=True):
     """
     Make the panels of the older recipe hang like cloth: they span the cleft of the seat, and their upper edge lies
     flat below a waistband from `low` to `high`, there at most `bridge` over the furrow of the back.
-    `top` is the height of their upper edge.
+    `top` is the height of their upper edge. row: two rows of points just below the band let them fall from under it and keep
+    them off the belly, not for ruffles and plates that stand out at once.
     """
     hull, form = Hull(t.form), t.form
+    cloth = waist_layers.panels(t.gb, t.layer) if row else set()
+    t.rows = [z for z in (low - 0.004, low - 0.024) if row and waist_layers.cut_row(t.gb, cloth, z)]
     for vert in t.gb.bm.verts:
         if vert[t.layer] or vert.co.z < 0.72:
             continue
@@ -229,41 +246,52 @@ def press(t, low, high, bridge=0.0022, top=None):
         edge = hull.at(math.degrees(math.atan2(d[0], d[1])), z)[:2] - o
         want = np.linalg.norm(edge) + min(0.022, float(((p - q[0]) * n[0]).sum()))
         now = np.linalg.norm(d)
-        flat = float(smooth(low - 0.014, low + 0.003, p[2]))
+        flat = float(smooth(low - 0.022, low - 0.005, p[2]) if vert in cloth else smooth(low - 0.014, low + 0.003, p[2]))
         skin = np.linalg.norm(form.around(math.degrees(math.atan2(d[0], d[1])), z, form.whole)[:2] - o) if flat > 0.0 else 0.0
-        r = max(now, want) * (1.0 - flat) + (min(np.linalg.norm(edge), skin + bridge) + 0.0024 + 0.0005 * vert[t.gb.slayer]) * flat
+        over = 0.0024 + 0.0005 * vert[t.gb.slayer] + 0.0038 * float(smooth(low + 0.006, low - 0.003, p[2])) * (vert in cloth)      # room for a blouse
+        r = max(now, want) * (1.0 - flat) + (min(np.linalg.norm(edge), skin + bridge) + over) * flat
         vert.co.x, vert.co.y = o + d / now * r
 
 
-def waistband(t, low, high, pal=SECONDARY, cord=TRIM, mat="mat_cloth", off=0.0002, flare=0.0040, nc=44, most=0.030):
+def waistband(t, low, high, pal=SECONDARY, cord=TRIM, mat="mat_cloth", off=0.0002, flare=0.0040, nc=44, most=0.030, gap=0.0014):
     """Firm band at the top of a skirt, over the upper edge of its panels."""
     band = Tube(t.form, lambda d: low, lambda d: high, nc=nc, nr=3)
     band.ease(lambda q: t.off + off + flare * smooth(0.45 * high + 0.55 * low, low, q[:, 2])).taut(0.0075, rounds=20, edges=1.0)
     lie = band.off["all"].copy()
-    band.over(Rest(skirt_skin(t)), 0.0014)
-    band.off["all"][0] += 0.0026                                        # the lower edge stands clear of the pleats
+    rest = Rest(skirt_skin(t))
+    above, edge = (x.reshape(lie.shape) for x in waist_layers.above(rest, t.form.whole, band.points("all").reshape(-1, 3)))
+    band.over(rest, gap)
+    band.off["all"][above] = np.maximum(lie, edge + gap)[above]
+    band.off["all"][:2] += np.array([[0.0038], [0.0008]])              # the lower edge stands clear of the pleats
     off = np.minimum(band.off["all"], most)[:, :-1]                   # a firm band follows the panels in one even line
     off = np.max([np.roll(off, k, 1) for k in (-2, -1, 0, 1, 2)], axis=0)
     for _ in range(6):
         off = 0.25 * np.roll(off, 1, 1) + 0.5 * off + 0.25 * np.roll(off, -1, 1)
     band.off["all"] = np.maximum(np.concatenate([off, off[:, :1]], axis=1), lie)
     t.sublayer = 6
+    first = len(t.foot)
     t.top(band, pal, mat)
+    t.waists.append((first, len(t.foot)))
     t.laid = t.laid[-1:]                                              # what follows lies on the band, not on the bloomers
     t.lie_on_cloth()
     for which in ("top", "hem"):
         e = band.edge(which)
-        t.lip(e, thick=0.0012, pal=pal)
+        t.lip(e, thick=0.0012, depth=0.009 if which == "top" else 0.003, pal=pal, fold=which == "top")
         if cord is not None:
             t.piping(e, 0.0010 if which == "top" else 0.0014, cord, mat)
     return band
 
 
-def bloomers(t, pal=SECONDARY, waist=0.938, hem=0.690):
-    """Underwear below an open or short skirt."""
+def bloomers(t, low, pal=SECONDARY, waist=0.938, hem=0.690):
+    """Underwear below an open or short skirt. At its waistband, which starts at the height `low`, it lies below the panels."""
     cut = Trousers(t.form, waist, hem, nc=14, up=6, down=4)
-    cut.ease(t.off - 0.0012).taut(0.008)
+    cut.ease(lambda q: t.off - 0.0012 - 0.0026 * smooth(low - 0.024, low - 0.008, q[:, 2]))
+    lie = {k: cut.off[k].copy() for k in cut.names}
+    cut.taut(0.008)
+    for k in cut.names:                                               # no spanning of hollows where the panels are pressed to her
+        cut.off[k] += (lie[k] - cut.off[k]) * smooth(low - 0.032, low - 0.010, cut.q[k][..., 2])
     cut.puff(lambda z, o, a: 0.0060 * np.sin(math.pi * smooth(hem, 0.82, z)) * o)
+    waist_layers.under(cut, Rest(skirt_skin(t)), low)
     cut.sew(t, pal)
     _hems(t, cut, cord=pal, radius=0.0022, lip=pal)
     return cut
@@ -275,7 +303,7 @@ def bloomers(t, pal=SECONDARY, waist=0.938, hem=0.690):
 
 def _breeches(t):
     form = t.form
-    cut = Trousers(form, 0.985, 0.452, nc=18, up=9, down=10)
+    cut = Trousers(form, 0.985, 0.452, nc=18, up=9, down=10, band=0.036)
     cut.ease(t.off + 0.0012).taut(0.011)
     cut.puff(lambda z, o, a: 0.0135 * smooth(0.455, 0.56, z) * smooth(0.86, 0.66, z) * (0.35 + 0.65 * o))
     cut.sew(t)
@@ -299,7 +327,7 @@ def _breeches(t):
 
 def _bloomers(t):
     form = t.form
-    cut = Trousers(form, 0.960, 0.668, nc=32, up=7, down=8)
+    cut = Trousers(form, 0.960, 0.668, nc=32, up=7, down=8, band=0.032)
     cut.ease(t.off + 0.0012).taut(0.011)
     ball = lambda z: np.sin(math.pi * smooth(0.664, 0.900, z)) ** 0.8
     cut.puff(lambda z, o, a: ball(z) * (0.0290 * (0.22 + 0.78 * o) + 0.0052 * np.cos(8.0 * a) * (0.3 + 0.7 * o)))
@@ -359,7 +387,7 @@ def _sash_trousers(t):
 
 def _minishorts(t):
     form = t.form
-    cut = Trousers(form, 0.958, 0.712, nc=18, up=9, down=4)
+    cut = Trousers(form, 0.958, 0.712, nc=18, up=9, down=4, band=0.030)
     cut.ease(t.off + 0.0014).taut(0.012)
     cut.puff(lambda z, o, a: 0.0060 * smooth(0.82, 0.72, z) * (0.3 + 0.7 * o))
     cut.sew(t)
@@ -376,7 +404,7 @@ def _minishorts(t):
 
 def _hotpants(t):
     form = t.form
-    cut = Trousers(form, lambda d: 0.916 - 0.010 * math.cos(math.radians(d)) ** 2 * (abs(d) < 90.0), 0.722, nc=18, up=8, down=4)
+    cut = Trousers(form, lambda d: 0.916 - 0.010 * math.cos(math.radians(d)) ** 2 * (abs(d) < 90.0), 0.722, nc=18, up=8, down=4, band=0.024)
     cut.ease(t.off + 0.0014).taut(0.014)
     cut.puff(lambda z, o, a: 0.0050 * smooth(0.82, 0.73, z) * (0.3 + 0.7 * o))
     cut.sew(t)
@@ -393,7 +421,7 @@ def _hotpants(t):
 
 def _dolphin_shorts(t):
     form = t.form
-    cut = Trousers(form, 0.930, lambda o: 0.722 + 0.046 * smooth(0.35, 1.0, o) ** 1.3, nc=20, up=8, down=4)
+    cut = Trousers(form, 0.930, lambda o: 0.722 + 0.046 * smooth(0.35, 1.0, o) ** 1.3, nc=20, up=8, down=4, band=0.022)
     cut.ease(t.off + 0.0014).taut(0.014)
     cut.puff(lambda z, o, a: 0.0070 * smooth(0.84, 0.73, z) * (0.25 + 0.75 * o))
     cut.sew(t)
@@ -412,12 +440,13 @@ def _dolphin_shorts(t):
 
 def _leggings(t):
     form = t.form
-    cut = Trousers(form, lambda d: 0.968 - 0.016 * max(0.0, math.cos(math.radians(d))) ** 2, 0.096, nc=18, up=9, down=17)
+    wide = lambda f: 0.032 + 0.016 * max(0.0, math.cos(2.0 * math.pi * f)) ** 6
+    cut = Trousers(form, lambda d: 0.968 - 0.016 * max(0.0, math.cos(math.radians(d))) ** 2, 0.096, nc=18, up=9, down=17, band=wide)
     cut.ease(t.off + 0.0004).taut(0.010)
     cut.part()
     cut.sew(t)
     t.lie_on_cloth()
-    _waist(t, cut, lambda f: 0.032 + 0.016 * max(0.0, math.cos(2.0 * math.pi * f)) ** 6, SECONDARY, TRIM, steps=4)
+    _waist(t, cut, wide, SECONDARY, TRIM, steps=4)
     _hems(t, cut, 0.036, TRIM, None, lift=0.0028)
     for s in (1, -1):
         k = "r" if s > 0 else "l"
@@ -468,7 +497,7 @@ class Hull:
 def _pencil_skirt(t):
     form, hull = t.form, Hull(t.form)
     slit, top, hem, waist = -34.0, 0.700, 0.460, 0.972
-    heights = np.concatenate([np.linspace(waist, 0.84, 7), np.linspace(0.84, top, 6)[1:], np.linspace(top, hem, 9)[1:]])
+    heights = np.concatenate([[waist], np.linspace(waist - 0.036 + waist_layers.OVERLAP, 0.84, 6), np.linspace(0.84, top, 6)[1:], np.linspace(top, hem, 9)[1:]])
     n = 46
     q, p, m = [], [], []
     for z in heights:
@@ -486,14 +515,14 @@ def _pencil_skirt(t):
     along[closed, 0] = along[closed, -1] = (q[:, 1] - q[:, -2])[closed]
     m = unit(np.cross(along, np.array([0.0, 0.0, 1.0])))
     m = m * np.sign((m * (q - np.array([0.0, 0.0, 0.0])))[..., :2].sum(-1).mean())
-    high = t.off + 0.0018 + 0.0065 * smooth(0.90, 0.80, heights)
+    high = t.off + 0.0018 + 0.0022 * smooth(0.955, 0.945, heights) + 0.0043 * smooth(0.90, 0.80, heights)      # room for a blouse, but not inside a corset
     q[closed, -1] = q[closed, 0]
     p = q + m * high[:, None, None]
     foot = form.whole.near(q.reshape(-1, 3))[0].reshape(q.shape)
     way = (heights[0] - heights) / 0.70
     uv = np.stack(np.broadcast_arrays(np.linspace(0.0, 1.0, n + 1)[None], (-0.76 + 0.58 * way / way[-1])[:, None]), axis=-1)
     with t.on("whole"):
-        t.cloth(p, uv, m, PRIMARY, foot=foot)
+        t.cloth(p, uv, m, PRIMARY, lambda r, c: "mat_cloth" if r else None, foot=foot)      # the band replaces the top
     t.lie_on_cloth()
     first = int(np.nonzero(closed)[0][-1])
     edge = lambda a, b, c, k: Edge(a, b, unit(c), k, False)
@@ -501,8 +530,8 @@ def _pencil_skirt(t):
     low = Edge(p[-1], p[-2], m[-1], foot[-1], False)
     ring = Edge(p[0, :-1], p[1, :-1], m[0, :-1], foot[0, :-1], True)
     with t.on("whole"):
-        t.lip(ring, thick=0.0014)
-        t.band(ring, 0.036, TRIM, flower=0.050)
+        t.lip(ring, thick=0.0014, fold=True)
+        _belt_of_cloth(t, ring, 0.036, TRIM, flower=0.050)
         t.piping(ring, 0.0014, TRIM)
         t.lip(low)
         t.band(low, 0.024, TRIM, flower=0.050, lift=0.0024, steps=4, fine=2)
@@ -539,31 +568,31 @@ PIECES = {
 # =============================================================================
 
 def _ballgown_waist(t):
-    press(t, 0.903, 0.932)
-    waistband(t, 0.903, 0.932, TRIM, TRIM, flare=0.0140, nc=52, most=0.039)
+    press(t, 0.903, 0.932, row=False)
+    waistband(t, 0.903, 0.932, TRIM, TRIM, flare=0.0140, nc=52, most=0.039, gap=0.0032)
 
 
 def _skort_waist(t):
     press(t, 0.922, 0.988)
-    bloomers(t)
+    bloomers(t, 0.922)
     waistband(t, 0.922, 0.988)
 
 
 def _riding_waist(t):
     press(t, 0.932, 0.982)
-    bloomers(t)
+    bloomers(t, 0.932)
     waistband(t, 0.932, 0.982, TRIM, TRIM)
 
 
 def _handkerchief_waist(t):
     press(t, 0.932, 0.988, 0.0060, 0.9370)
-    bloomers(t, PRIMARY)
+    bloomers(t, 0.932, PRIMARY)
     waistband(t, 0.932, 0.984, TRIM, TRIM, flare=0.0030)
 
 
 def _idol_waist(t):
     press(t, 0.918, 0.986)
-    bloomers(t)
+    bloomers(t, 0.918)
     waistband(t, 0.918, 0.986, PRIMARY, SECONDARY)
     with t.on("whole"):
         p = t.form.around(-64.0, 0.952, t.form.whole)
@@ -573,7 +602,7 @@ def _idol_waist(t):
 
 def _micromini_waist(t):
     press(t, 0.912, 0.966)
-    bloomers(t)
+    bloomers(t, 0.912)
     waistband(t, 0.912, 0.966, PRIMARY, None, flare=0.0055)
     form = t.form
     tilt = lambda d: 0.927 - 0.005 * math.cos(math.radians(d - 28.0))
@@ -594,11 +623,12 @@ def _tiered_waist(t):
 
 
 def _tasset_waist(t):
-    press(t, 0.918, 0.988)
-    bloomers(t, PRIMARY)
+    press(t, 0.918, 0.988, row=False)
+    bloomers(t, 0.918, PRIMARY)
     gb = t.gb                                                         # plates in three overlapping tiers that lie on the skirt
     skirt = skirt_skin(t)
     before, gb.current_slayer = gb.current_slayer, 4
+    t.plates = 4
     share = np.array([-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0])
     for deg in (52.0, 118.0, -52.0, -118.0):
         for k in range(3):

@@ -29,6 +29,7 @@ from mathutils.kdtree import KDTree
 
 import body_shapes
 import shoe_lasts
+import waist_layers
 
 PRIMARY = (0.0, 0.0)
 SECONDARY = (1.0, 0.0)
@@ -971,6 +972,8 @@ class Tailor(shoe_lasts.Kit):
         self.loose = False                    # new points hang over the next layer: no tuck
         self.where = "whole"                  # part of the form that new points follow
         self.known, self.laid = {}, []
+        self.waists, self.sunk = [], []       # waistbands: first and last point of each; edges of the cloth below. See waist_layers.py
+        self.plates, self.rows = -1, ()       # sublayer of metal plates that hang from a waistband; heights of rows put into older panels
         self.sublayer = 0                     # 6: lies over the panels of an older recipe and is not compared with them
         gb.tailor = self
 
@@ -1637,7 +1640,22 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     tris = tris[~rigid[tris].any(1)]
     groups = _groups(foot, rigid)
     keep = np.where(tucked, KEEP.get(slot, 0.0016), 0.0130)
+    band = np.zeros(n, dtype=bool)
+    for first, last in tailor.waists:
+        band |= (k >= first) & (k < last)
+    held = waist_layers.Layers(Skin(base, tris[band[tris].all(1)]), base[~band & ~rigid], np.nonzero(~band & ~rigid)[0], 0.015) if band.any() else None
+    if held:
+        weights[held.i] = held.mix(weights[held.i], weights)
+        weights = _strongest(weights)
+        for d in delta.values():
+            d[held.i] = held.mix(d[held.i], d)
+    before = base
     base = _wear(obj.name, form, stacks, base, delta, weights, q, tris, groups, (a, b, degree, alone), keep)
+    if held:
+        base = base.copy()
+        base[held.i] = before[held.i] + held.mix((base - before)[held.i], base - before)
+        for d in delta.values():
+            d[held.i] = held.mix(d[held.i], d)
     sort = np.array(tailor.sort)[k]
     cloth = tris[(sort[tris] == CLOTH).all(1)]
     if slot in ("INNER_TOP", "MID_TOP"):         # close to the skin, with edges that are seen from near by
@@ -1677,6 +1695,10 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
         if name == "Tuck_Torso_Waist":           # an open vest or a harness shows it
             _stay_on_cloth(base, d, nrm, np.nonzero(tucked & (sort == TRIM_ON_CLOTH))[0], cloth)
         write(name, d)
+    if held and (ids <= 0).any():
+        metal = np.array(tailor.gb.last_slayers) == tailor.plates
+        for others, how in ((~metal, {"rows": tailor.rows}), (metal, {"fade": 0.120, "wide": 0.120})):
+            waist_layers.hang(obj, Skin(base, tris[band[tris].all(1)]), weights, delta, np.nonzero((ids <= 0) & others)[0], list(form.bone_names), **how)
     me.shape_keys.use_relative = True
     me.update()
 
