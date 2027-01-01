@@ -43,7 +43,6 @@ var _roll_timer: float = 0.0
 var _roll_cooldown: float = 0.0
 var combat_lock_target_ws: Vector3 = Vector3.ZERO
 var has_combat_lock: bool = false
-var is_charging_melee: bool = false
 var _lunge_dir_ws: Vector3 = Vector3.FORWARD
 var _lunge_speed_mps: float = 0.0
 var _lunge_timer: float = 0.0
@@ -386,8 +385,6 @@ func _physics_process(delta: float) -> void:
 		var max_move_spd: float = sprint_speed_mps if sprinting else run_speed_mps
 		if is_bow_aiming:
 			max_move_spd = walk_speed_mps * 1.25  # Poised 360-deg strafe speed while drawing Recurve Bow!
-		elif is_charging_melee:
-			max_move_spd = walk_speed_mps * 1.15  # Tactical stalking pace while coiling Charged Sword/Lance!
 		elif has_combat_lock and not sprinting:
 			max_move_spd = run_speed_mps * 0.88   # Agile duel strafe-orbit speed while Hard-Locked!
 		var target_top: float = (lerpf(0.0, walk_speed_mps, wish_mag / 0.55) if wish_mag < 0.55 else lerpf(walk_speed_mps, max_move_spd, (wish_mag - 0.55) / 0.45))
