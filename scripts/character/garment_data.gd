@@ -71,6 +71,10 @@ const SLOT_KEYS: PackedStringArray = [
 @export_range(-0.05, 0.25, 0.002) var hat_brim_y: float = 0.065
 @export var use_matcap: bool = false
 @export var is_sheer: bool = false
+## A dress: sits in the BOTTOM slot and replaces the inner top and corset as well.
+@export var one_piece: bool = false
+## Skirt radius where the quiver hangs, for a skirt whose train makes the shell radius too large there. 0 = use the shell.
+@export var quiver_skirt_radius: float = 0.0
 @export_range(0, 9, 1) var pattern_id: int = 0
 @export_range(0.0, 2.0, 0.02) var wind_flutter_strength: float = 0.0
 @export_range(0.05, 2.0, 0.05) var float_gravity_scale: float = 1.0
@@ -103,6 +107,10 @@ static func key_to_slot(key: String) -> GarmentSlot:
 	if upper == "ACCESSORY":
 		return GarmentSlot.EARRINGS
 	return GarmentSlot.INNER_TOP
+
+
+static func is_one_piece_id(item_id: StringName) -> bool:
+	return String(item_id).begins_with("dress_")
 
 
 static func is_socket_slot(s: GarmentSlot) -> bool:

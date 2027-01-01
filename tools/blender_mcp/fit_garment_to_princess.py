@@ -7900,6 +7900,10 @@ def main():
 
     os.makedirs(os.path.dirname(manifest_abs), exist_ok=True)
     merged_items = list(final_items)
+    if only_set is None and os.path.isfile(manifest_abs):
+        # The dresses come from build_dresses.py: a full rebuild keeps their entries.
+        with open(manifest_abs, "r", encoding="utf-8") as ef:
+            merged_items += [it for it in json.load(ef).get("items", []) if it.get("one_piece")]
     if only_set is not None and os.path.isfile(manifest_abs):
         try:
             with open(manifest_abs, "r", encoding="utf-8") as ef:
