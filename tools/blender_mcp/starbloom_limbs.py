@@ -9,13 +9,18 @@ Stockings and shoes use the second texture of the set, which runs around a limb 
 import contextlib
 import math
 
+import bmesh
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 import shoe_lasts
 import starbloom_kit as sk
 import starbloom_shapes as shapes
+import starbloom_sliders
 import tailored_limbs as limbs
+import tailoring
 from starbloom_kit import NIGHT, TRIM, lerp, light, smoothstep
 from tailored_bottoms import leg_axis, leg_part
 from tailoring import unit
@@ -217,7 +222,7 @@ def _glove_cuff(t, s):
 
     feet, outs = zip(*([ring(a) for a in snug] + [ring(CUFF_FROM + (tip - CUFF_FROM) * f) for f in shares]))
     feet, outs = np.array(feet), np.array(outs)
-    low = t.off + 0.0010
+    low = SNUG + 0.0010
     off = np.array([np.full(n, low)] * len(snug) + [low + opening(f, place) for f in shares])
     points = limbs._raise(feet, outs, off, skin)
     last, flare = len(points) - 1, len(snug) - 1
@@ -235,8 +240,8 @@ def _glove_cuff(t, s):
     with t.on("shirt"):
         sheet(t, points, feet, uv, lambda r, c, cell: light(0.34 * share[r] ** 1.5), out)
         # The lining, and a row of pointed petals of sheer cloth behind the gaps
-        inner = [last, last - 2, last - 4, flare]
-        sheet(t, [points[r] - outs[r] * (0.0016 if r > flare else 0.0004) for r in inner], [feet[r] for r in inner],
+        inner = [last, last - 1, last - 2]                            # further down, a strong arm pushes it through the cloth
+        sheet(t, [points[r] - outs[r] * 0.0016 for r in inner], [feet[r] for r in inner],
               lambda r, c, cell: shapes.small_uv(shapes.PLAIN_V, 0.2 + 0.6 * (c % 2), 0.1 + 0.25 * r), lambda r, c, cell: light(1.72, 0.66 - 0.16 * r), out, inside=True)
         behind = np.mod(np.arange(n) / STEPS + 0.5, 1.0) * 2.0 - 1.0
         far = CUFF_TIP - 0.0110 + 0.0240 * np.abs(behind) ** 1.5
@@ -250,16 +255,238 @@ def _glove_cuff(t, s):
         sheet(t, rows, under, lambda r, c, cell: shapes.small_uv(shapes.PLAIN_V, 0.2 + 0.6 * (c % 2), 0.1 + 0.4 * r),
               lambda r, c, cell: light(1.66, 0.62 + 0.14 * r), out, "mat_sheer")
         t.rope(points[last], outs[last], 0.0012, TRIM, closed=True, foot=feet[last], sides=4)
-    limbs._arm_band(t, s, WRIST_BAND - 0.0045, WRIST_BAND + 0.0045, 0.0028, 0.0014, pal=TRIM, mat="mat_metal", cord=TRIM)
-    at, normal, along = limbs._arm_point(t, s, WRIST_BAND, 180.0, 0.0068)
+    columns = 28
+    t.cuff(s, WRIST_BAND - 0.0045, WRIST_BAND + 0.0045, SNUG + 0.0030, 0.0014, n=columns, pal=TRIM, mat="mat_metal", rows=0)
+    for a in (WRIST_BAND - 0.0045, WRIST_BAND + 0.0045):
+        q, m = form.arm_ring(s, a, columns)
+        with t.on("shirt"):
+            t.rope(q + m * (SNUG + 0.0041), m, 0.0014, TRIM, "mat_metal", closed=True, foot=q, sides=4)
+    at, normal, along = limbs._arm_point(t, s, WRIST_BAND, 180.0, SNUG + 0.0070 - t.off)
     with t.on("shirt"), pinned(t, at) as bench:
         sk.star_crystal(bench, Vector(at), Vector(normal), 0.0205, 0, up_hint=Vector(-along), part=0, hue=1.1, waist=0.30)
+
+
+HAND_FROM = 0.4245                # the cloth of the hand begins here, under the white-gold band
+SNUG = 0.0018                     # distance of the hand's cloth from the skin. The snug part of the cuff and the band lie over it
+OVER_NAIL = 0.0008                # least distance of a fingertip's cloth from skin and nail
+NAIL_EDGE = 0.0009                # seen from below a nail, its cloth lies at most this far inside. The builder allows 1 mm
+TIP = 0.021                       # length of the cap over a fingertip and its nail
+HAND = "starbloom_hand"           # a mark on the points of the hands while the glove is built
+FINGERS = {"Thumb": "Proximal", "Index": "Intermediate", "Middle": "Intermediate", "Ring": "Intermediate", "Little": "Intermediate"}
+
+
+def _close_seam(mesh, border, reach=0.0025):
+    """Joins two borders that lie along each other and share only some of their points. border: gives their open edges."""
+    bmesh.ops.remove_doubles(mesh, verts=list({v for e in border() for v in e.verts}), dist=0.0009)
+
+    def points_on_edges():
+        edges = border()
+        for v in {v for e in edges for v in e.verts}:
+            for e in edges:
+                if v not in e.verts:
+                    a, b = (x.co for x in e.verts)
+                    x = (v.co - a).dot(b - a) / (b - a).length_squared
+                    gap = (v.co - a.lerp(b, x)).length
+                    if 0.0 < x < 1.0 and gap < reach:
+                        yield gap, tuple(v.co), x, v, e
+    while True:
+        best = min(points_on_edges(), key=lambda found: found[:3], default=None)
+        if best is None:
+            return
+        _, _, x, v, e = best
+        _, new = bmesh.utils.edge_split(e, e.verts[0], x)
+        bmesh.ops.weld_verts(mesh, targetmap={new: v})
+
+
+def _hand_of_skin(ref, shoulder, s):
+    """
+    The skin of a hand without the loose nails, and how much each point belongs to a finger. For measuring: the skin with the
+    nails, its points, the numbers that these points have on the body, which of them belong to a nail, and places all over it.
+    """
+    whole = bmesh.new()
+    finger, on_body = whole.verts.layers.float.new("finger"), whole.verts.layers.int.new("on_body")
+    number = {}
+    for poly, middle in zip(ref.polys, ref.poly_centers):
+        if middle.x * s < 0.40:
+            continue
+        for i in poly:
+            if i not in number:
+                number[i] = whole.verts.new(ref.verts[i])
+                number[i][on_body] = i
+                number[i][finger] = sum(w for b, w in ref.vert_weights[i] if any(f in b for f in FINGERS))
+        try:
+            whole.faces.new([number[i] for i in poly])
+        except ValueError:
+            pass
+    bmesh.ops.remove_doubles(whole, verts=whole.verts, dist=1e-5)
+    whole.verts.index_update()
+    left, parts = set(whole.verts), []
+    while left:
+        part, rest = [], [left.pop()]
+        while rest:
+            v = rest.pop()
+            part.append(v)
+            for e in v.link_edges:
+                o = e.other_vert(v)
+                if o in left:
+                    left.remove(o)
+                    rest.append(o)
+        parts.append(part)
+    parts.sort(key=len)
+    nails = {v.index for part in parts[:-1] for v in part}
+    with_nails, points, owner = BVHTree.FromBMesh(whole), [v.co.copy() for v in whole.verts], [v[on_body] for v in whole.verts]
+    places = points + [(e.verts[0].co + e.verts[1].co) * 0.5 for e in whole.edges] + [f.calc_center_median() for f in whole.faces]
+    bmesh.ops.delete(whole, geom=[v for part in parts[:-1] for v in part], context="VERTS")
+    # Hand and arm share only some of their points at the wrist, which leaves thin gaps. Two fingertips have a loose flap.
+    flaps = [f for f in whole.faces if sum(e.is_boundary for e in f.edges) == 2 and any(len(e.link_faces) > 2 for e in f.edges)]
+    bmesh.ops.delete(whole, geom=flaps, context="FACES")
+    seam = lambda: [e for e in whole.edges if e.is_boundary and min((v.co - shoulder).length for v in e.verts) > WRIST_BAND - 0.016]
+    _close_seam(whole, seam)
+    assert not seam(), "the glove still has a gap between arm and hand"
+    bmesh.ops.recalc_face_normals(whole, faces=whole.faces[:])
+    return whole, finger, with_nails, points, owner, nails, places
+
+
+def _fine_hand(t):
+    """
+    The hands of the glove as one even cloth. Over each nail it forms a smooth, pointed fingertip, and between the fingers, where
+    they nearly touch, it gets thinner. Returns which points of the body each of its points moves with, and their shares.
+    """
+    gb, ref, follow = t.gb, t.gb.ref, []
+    mark = gb.bm.verts.layers.int.new(HAND)
+    for s in (1, -1):
+        hand, finger, with_nails, points, owner, nails, places = _hand_of_skin(ref, Vector(t.form.joint[s]["shoulder"]), s)
+        at, along = (Vector(x) for x in t.form.limb(s, HAND_FROM)[:2])
+        bmesh.ops.bisect_plane(hand, geom=hand.verts[:] + hand.edges[:] + hand.faces[:], dist=1e-5, plane_co=at, plane_no=along, clear_inner=True)
+        bmesh.ops.triangulate(hand, faces=hand.faces[:])              # or the export folds a four-sided face along its other diagonal
+        hand.normal_update()
+        skin, find = BVHTree.FromBMesh(hand), KDTree(len(points))
+        for i, p in enumerate(points):
+            find.insert(p, i)
+        find.balance()
+        verts = list(hand.verts)
+        near = {v: [e.other_vert(v) for e in v.link_edges] for v in verts}
+        under = {v: find.find(v.co)[1] for v in verts}                # the point of skin or nail that each point of the cloth lies on
+
+        def even(value, rounds, share=0.5):
+            for _ in range(rounds):
+                value = {v: value[v] * (1.0 - share) + sum((value[o] for o in near[v]), value[v] * 0.0) * (share / len(near[v])) for v in verts}
+            return value
+        normal = {v: n.normalized() for v, n in even({v: v.normal.copy() for v in verts}, 2).items()}
+        on_finger = even({v: v[finger] for v in verts}, 4)
+        thick = {v: lerp(SNUG, 0.0010, smoothstep(0.15, 0.85, on_finger[v])) for v in verts}
+        for v in verts:
+            hit = skin.ray_cast(v.co + normal[v] * 0.0004, normal[v], 0.006)
+            if hit[0] is not None and on_finger[v] > 0.2:             # the next finger
+                thick[v] = min(thick[v], 0.34 * (hit[3] + 0.0004))
+        thick = {v: min(thick[v], e) for v, e in even(thick, 3).items()}
+        place = {v: v.co + normal[v] * thick[v] for v in verts}
+
+        # Caps: only the distance from the middle of the finger is evened out, and it stays above what finger and nail need
+        for name, before in FINGERS.items():
+            a = ref.bone_heads[("Right" if s > 0 else "Left") + name + "Distal"]
+            way = (a - ref.bone_heads[("Right" if s > 0 else "Left") + name + before]).normalized()
+            on_it = lambda p: ((p - a) - way * (p - a).dot(way)).length < 0.0115
+            end = max((v.co - a).dot(way) for v in verts if v[finger] > 0.5 and on_it(v.co))
+
+            def ray(p):
+                """The middle of the finger next to a point, the way out from there, and how far the point is out."""
+                middle = a + way * min((p - a).dot(way), end - 0.0065)
+                return middle, (p - middle).normalized(), (p - middle).length
+
+            def outermost(middle, out):
+                """How far skin and nail reach out from the middle of the finger."""
+                first = far = with_nails.ray_cast(middle, out, 0.014)[3]
+                while far is not None:
+                    more = with_nails.ray_cast(middle + out * (far + 0.00002), out, first + 0.0028 - far)[3]
+                    if more is None:
+                        return far
+                    far += more + 0.00002
+                return 0.0
+            cap = [v for v in verts if v[finger] > 0.5 and (v.co - a).dot(way) > end - TIP and on_it(v.co)]
+            rays = {v: ray(place[v]) for v in cap}
+            share = {v: 0.5 * smoothstep(end - TIP, end - 0.6 * TIP, (v.co - a).dot(way)) for v in cap}
+            skin_at = {v: outermost(*rays[v][:2]) for v in cap}
+            need = {v: skin_at[v] + OVER_NAIL for v in cap}
+            far = {v: max(rays[v][2], need[v]) for v in cap}
+            for _ in range(30):
+                far = {v: max(need[v], lerp(far[v], sum(far.get(o, far[v]) for o in near[v]) / len(near[v]), share[v])) for v in cap}
+            # Between its points the cap is flat: skin and nail must not come through there. At the sharp edge of a nail it stays close.
+            below = [ray(p) for p in places if (p - a).dot(way) > end - TIP and on_it(p)]
+            number = {v: i for i, v in enumerate(cap)}
+            tris = [[number[v] for v in f.verts] for f in hand.faces if all(v in number for v in f.verts)]
+            now = [rays[v][0] + rays[v][1] * far[v] for v in cap]
+            for _ in range(20):
+                for i, p in enumerate(now):
+                    edge, _, _, gap = ref.bvh.find_nearest(p)
+                    inside = max((edge - p).dot(n) for _, n, _, _ in ref.bvh.find_nearest_range(p, gap + 1e-5))
+                    if inside > NAIL_EDGE:
+                        now[i] = edge + (p - edge) * (NAIL_EDGE / inside)
+                cloth, more = BVHTree.FromPolygons(now, tris), [0.0] * len(cap)
+                for middle, out, length in below:
+                    hit = cloth.ray_cast(middle, out, 0.02)
+                    if hit[0] is not None and hit[3] < length + 0.6 * OVER_NAIL:
+                        for i in tris[hit[2]]:
+                            more[i] = max(more[i], length + 0.7 * OVER_NAIL - hit[3])
+                if not any(more):
+                    break
+                now = [p + rays[v][1] * x for v, p, x in zip(cap, now, more)]
+            for v, p in zip(cap, now):
+                place[v] = p
+                under[v] = find.find(rays[v][0] + rays[v][1] * skin_at[v])[1]
+
+        # A nail is stiff and the skin beside it is not. The cloth next to a nail moves with it, and the next points half.
+        beside = {v: next((under[o] for o in near[v] if under[o] in nails), None) for v in verts if under[v] not in nails}
+        half = {v: next((beside[o] for o in near[v] if beside.get(o) is not None), None) for v in verts if beside.get(v, 0) is None}
+        under.update({v: nail for v, nail in beside.items() if nail is not None})
+        made = {}
+        for v in verts:
+            made[v] = gb.bm.verts.new(place[v])
+            made[v][gb.wtag], made[v][mark] = 0, len(follow) + 1
+            nail = half.get(v)
+            follow.append((place[v].copy(), [(owner[under[v]], 1.0)] if nail is None else [(owner[under[v]], 0.5), (owner[nail], 0.5)]))
+        for f in hand.faces:
+            new = gb.bm.faces.new([made[v] for v in f.verts])
+            new.material_index, new.smooth = gb.mat_idx("mat_cloth"), True
+        hand.free()
+    return follow
+
+
+def _settle_gloves(worn, ref, follow):
+    """Last change of the gloves: the cloth of the hands moves with the very skin or nail below it, so that nothing comes through."""
+    me, mine = worn.obj.data, worn.mine
+    whole, _, moves = worn.others
+    number = np.zeros(len(whole), dtype=np.int32)
+    me.attributes[HAND].data.foreach_get("value", number)
+    me.attributes.remove(me.attributes[HAND])
+    hand = np.nonzero(number > 0)[0]                                  # the builder has moved these points and merged a few
+    follow = [follow[i - 1] for i in number[hand]]
+    place = np.array([p[:] for p, _ in follow])
+    assert len(hand) + len(mine) == len(whole), "a point belongs to nobody"
+    whole[hand] = place
+    weights = np.zeros((len(hand), len(worn.form.bone_names)))
+    for i, (_, shares) in enumerate(follow):
+        for k, x in shares:
+            for bone, w in ref.vert_weights[k]:
+                weights[i, worn.form.bones[bone]] += x * w
+    tailoring._weights(worn.obj, worn.form, hand, weights / weights.sum(1, keepdims=True))
+    for name, d in moves.items():
+        d[hand] = [sum(np.asarray(ref.morph_deltas[name][k], dtype=float) * x for k, x in shares) for _, shares in follow]
+
+    def write(data, to):
+        x = np.empty(len(whole) * 3, dtype=np.float32)
+        data.foreach_get("co", x)
+        x.reshape(-1, 3)[hand] = to
+        data.foreach_set("co", x)
+    write(me.vertices, place)
+    for key in me.shape_keys.key_blocks:
+        write(key.data, place + (moves[key.name][hand] if key.name in moves else 0.0))
 
 
 def _gloves(t):
     gb = t.gb
     first = len(gb.bm.faces)
-    limbs._hand(t, NIGHT)
+    follow = _fine_hand(t)
     for f in new_faces(gb, first):
         for loop in f.loops:
             p = loop.vert.co
@@ -268,6 +495,7 @@ def _gloves(t):
             loop[gb.uv1].uv = light(0.20 * smoothstep(0.49, 0.61, a))
     for s in (1, -1):
         _glove_cuff(t, s)
+    t.after = lambda worn: _settle_gloves(worn, gb.ref, follow)
 
 
 # --- Pumps -----------------------------------------------------------------------------------------------------------------------

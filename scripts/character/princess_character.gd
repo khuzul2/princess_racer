@@ -14,6 +14,7 @@ const COUTURE_TEX_DIR: String = "res://assets/characters/garments/textures"
 const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/socket_transforms.json"
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
+const WristFit = preload("res://scripts/character/wrist_fit.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -2490,17 +2491,7 @@ func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: Princes
 					or outer_b == &"outer_09a_cropped_racing_bomber"
 				)
 			)
-			var arm_morph: float = 0.0
-			if profile != null:
-				arm_morph = (
-					0.16 * maxf(0.0, profile.get_morph("Body_Arm_Tone"))
-					+ 0.20 * profile.fat_mass
-					+ 0.12 * profile.muscle_mass
-					+ 0.10 * maxf(0.0, profile.stocky_slender)
-					- 0.06 * maxf(0.0, -profile.stocky_slender)
-				)
-			var sleeve_mult: float = 1.24 if (has_gloves_b or has_long_sleeve) else 1.07
-			var wrist_rad_sc: float = clampf((1.0 + arm_morph) * sleeve_mult, 0.96, 1.58)
+			var wrist_rad_sc: float = 1.24 if (has_gloves_b or has_long_sleeve) else 1.07   # WristFit adds what her figure needs
 			var t_wrist: float = 0.85 if not has_gloves_b else 0.82
 			if profile.bracelet_side == 0 or profile.bracelet_side == 1:
 				var xf_wl: Transform3D = _compute_live_limb_ring_or_wrist_xform("LeftLowerArm", "LeftHand", t_wrist, true, wrist_rad_sc, 1.0)
@@ -2627,6 +2618,10 @@ func _refresh_socket_placements(profile: PrincessProfile) -> void:
 				var n3d: Node3D = nodes[i] as Node3D
 				if is_instance_valid(n3d):
 					n3d.transform = specs[i]["xform"] as Transform3D
+					if sk == "BRACELETS":
+						var gloves: Array[MeshInstance3D] = get_wardrobe_slot_meshes("GLOVES")
+						var on_arm: MeshInstance3D = gloves[0] if not gloves.is_empty() else _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
+						WristFit.fit(n3d, n3d.transform, on_arm, _skeleton, "Left" if specs[i]["tag"] == "left" else "Right")
 
 
 func update_wardrobe_slot_palette(slot_key: String, pal: PackedColorArray) -> void:

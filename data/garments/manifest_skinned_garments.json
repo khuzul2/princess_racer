@@ -4701,7 +4701,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 6962,
+      "tris": 6630,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
