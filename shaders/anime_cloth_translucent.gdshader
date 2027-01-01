@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_toon, specular_toon, ambient_light_disabled;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/cloth_arm_guard.gdshaderinc"
 
 // 100% Noise-Free Silky Translucent Pearl-Rose Glass-Organza & Delicate Chantilly Floral Lace Shader
 // Supports 3-channel UV2 palette recoloring, Fresnel silk-organza edge glow, gold filigree MatCap,
@@ -187,6 +188,13 @@ void vertex() {
 				VERTEX.xz = outer_skirt_env_bounds.xy + r_dir * r_target;
 			}
 		}
+	}
+	if (arm_guard_elbow_l.w > 0.0) {
+		vec3 arm_pos = VERTEX;
+		vec3 arm_nrm = NORMAL;
+		lay_over_arms(arm_pos, arm_nrm, 1.0 - lat_gate);
+		VERTEX = arm_pos;
+		NORMAL = arm_nrm;
 	}
 }
 

@@ -2989,7 +2989,10 @@ func _bind_continuum_cloth_meshes() -> void:
 			if n is MeshInstance3D and is_instance_valid(n):
 				if outer_has_cape or outer_has_skirt:
 					outer_meshes.append(n as MeshInstance3D)
-	_layered_cloth_mod.bind_continuum_meshes(skirt_meshes, outer_meshes, outer_uses_skirt_cage)
+	var sleeve_meshes: Array[MeshInstance3D] = []
+	for slot_key: String in ["INNER_TOP", "MID_TOP", "GLOVES"]:
+		sleeve_meshes.append_array(get_wardrobe_slot_meshes(slot_key))
+	_layered_cloth_mod.bind_continuum_meshes(skirt_meshes, outer_meshes, outer_uses_skirt_cage, sleeve_meshes)
 
 
 func _count_simulator_joints(sim: SpringBoneSimulator3D) -> int:
