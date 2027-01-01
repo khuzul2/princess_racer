@@ -122,7 +122,8 @@ def skeleton():
 
 # ---------------------------------------------------------------- wings
 ROOT = np.array([.262, .672, 1.085])
-WING = pegasus.WING.larger(1.03, ROOT, 46, primary=.98, shapes=(feathers.FINGER, feathers.LOBE))        # the wing of the winged horses, on the shoulder of the griffin
+WING = pegasus.WING.larger(1.03, ROOT, 46, primary=.98, shapes=(feathers.FINGER, feathers.LOBE), cuff=.08,        # the wing of the winged horses, on the shoulder of the griffin
+                           inner=((.276, 102, .325, .102, .004), (.220, 95, .222, .088, .005)))                    # whose innermost feathers stay between both sheets of the arm
 
 BROWN, CREAM, DARK = np.eye(3)
 _mix = feathers.mix
@@ -131,14 +132,14 @@ _row = lambda *a, **k: feathers.row(*a, **dict(dict(warm=.03, vary=.05, blend=(.
 WING_LOOK = {
     'root': (BROWN, .20, .38),                          # near the shoulder both sides are brown like the body, whose painting runs on over the sleeve
     'coat': dict(mix=(.72, .28, 0), tint=(1.0, .973, .981), ends=(.02, .15)), 'sparse': (.03, .09), 'young': (.62, .02, .34),
-    'top': dict(ground=BROWN, ground_tone=.78,
+    'top': dict(ground=BROWN, ground_tone=.90,
                 great=dict(base=_mix(.70, 0, .30), tip=_mix(.90, .06, .04), style=dict(tone=.86, dark=.44)),
                 rows=[_row(.740, .094, .330, _mix(.74, 0, .26), _mix(.90, .08, .02), .10, 0, tone=.87, dark=.46, shape=feathers.OVAL),
                       _row(.535, .078, .262, _mix(.84, 0, .16), _mix(.89, .11), .16, .2, 4, tone=.885, dark=.42, shape=feathers.OVAL),
                       _row(.350, .063, .198, _mix(.93, 0, .07), _mix(.91, .09), .24, .6, 9, tone=.905, dark=.36, shaft=.18, shape=feathers.OVAL),
                       _row(.200, .050, .145, _mix(.98, 0, .02), _mix(.93, .07), .36, .3, 17, tone=.925, dark=.28, shaft=.08, splits=0, line=.0018, barbs=.010, root_dark=.20, shape=feathers.OVAL),
                       _row(.088, .040, .105, _mix(1, 0), _mix(.95, .05), .55, .7, 27, tone=.935, dark=.22, shaft=0, splits=0, line=.0015, barbs=.005, root_dark=.12, shape=feathers.OVAL)]),
-    'low': dict(ground=BROWN, ground_tone=.80,
+    'low': dict(ground=BROWN, ground_tone=.90,
                 great=dict(base=_mix(.34, .60, .06), tip=_mix(.04, .96), style=dict(tone=.95, dark=.32)),
                 rows=[_row(.720, .096, .325, _mix(.26, .74), _mix(.02, .98), .12, 0, tone=.95, dark=.32, shape=feathers.OVAL),
                       _row(.505, .079, .255, _mix(.42, .58), _mix(.10, .90), .22, .2, 4, tone=.945, dark=.32, shape=feathers.OVAL),
@@ -290,7 +291,7 @@ def yoke(P):
     k = np.minimum((y - .27) / .07, (z - np.interp(y, [.30, .62, .78, .95], [1.00, 1.00, .955, .915]) + .010 * np.sin(y * 60)) / .060)
     ta, tb, _, tR, arc, _ = TRUNK.local(P)
     t = np.degrees(np.arctan2(np.abs(ta) / tR[:, 0], tb / np.where(tb >= 0, tR[:, 1], tR[:, 2])))
-    return np.where((arc < ring_at(-1)[1](t) + .075) & (TRUNK.dist(P) < .06) & (bib(P) < .004), np.minimum(k - 1, 0), -9)
+    return np.where((arc < ring_at(-1)[1](t) + .170) & (TRUNK.dist(P) < .06) & (bib(P) < .004), np.minimum(k - 1, 0), -9)
 
 
 def paint_body(c, shape, half):
@@ -398,11 +399,14 @@ def paint_body(c, shape, half):
     c.draw(np.where(ring, smoothstep(.0040, .0012, np.abs(z - hem) * .7), 0) * .60, (.44, .32, .28))
     c.draw(np.where(ring & (z > hem), smoothstep(.10, .02, 1 - saw) * smoothstep(.022, .004, z - hem), 0) * .35, (.52, .40, .35))
 
-    # --- paws: lines between the toes
-    for a, b in ((0, 1), (1, 2), (2, 3)):
-        m = .195 + .5 * (PAW[a][0] + PAW[b][0])
-        k = (y > -.17) & (y < -.02) & (z < .075) & (d_rear < .02)
-        c.draw(np.where(k, smoothstep(.0045, .0015, np.abs(P[:, 0] - m - (y + .10) * .10 * (m - .195) / .034)) * smoothstep(-.165, -.12, y), 0) * .7, (.50, .36, .32))
+    # --- paws: lines between the toes, and a short curve where each of them leaves the paw
+    k = np.flatnonzero((d_rear < .02) & (z < .09) & (y > -.20))
+    toe = np.sort(np.stack([q.dist(P[k]) for q in PTOE], 1), 1)
+    line_ = np.maximum(smoothstep(.0052, .0016, toe[:, 1] - toe[:, 0]) * smoothstep(-.170, -.125, y[k]),
+                       smoothstep(.0046, .0014, np.abs(toe[:, 0] - PAWS.dist(P[k]))) * smoothstep(.066, .044, z[k]))
+    lines = np.zeros(len(P))
+    lines[k] = line_
+    c.draw(lines * .74, (.48, .33, .28))
 
     # --- the tail leaves the rump in a crease that is drawn at its sides, with a short furrow beside it
     near = np.flatnonzero((y < -.33) & (z > .60) & (z < .87) & (np.abs(D(TAIL) - D(TRUNK, HLEG)) < .020))
@@ -429,16 +433,14 @@ def paint_body(c, shape, half):
     ta, tb, _, tR, arc, _ = TRUNK.local(P)
     t = np.degrees(np.arctan2(np.abs(ta) / tR[:, 0], tb / np.where(tb >= 0, tR[:, 1], tR[:, 2])))
     lo, hi = ring_at(-1)[1](t), ring_at(0)[0](t) - .030
-    deep = np.where(t < 110, .045, 0)                              # from behind one looks far under the points of the last ring
-    k = (smoothstep(lo + deep + .006, lo + deep + .030, arc) * smoothstep(hi + .012, hi - .004, arc) * (TRUNK.dist(P) < .06) * (y > .70))[:, None]
-    gold = smoothstep(ring_at(0)[1](t) + .010, ring_at(0)[1](t) - .030, arc)[:, None] * k                       # golden where the golden rings lie over it
-    c.tone[:] = c.tone * (1 - k) + (np.array([.95, .93, .90]) * (1 - gold) + np.array([.74, .65, .57]) * gold) * k
-    # the colours of the rings themselves above the notches of the last one, where a gap between two feathers may show the neck
-    notch = ring_at(-1)[0](t) + .55 * (lo - ring_at(-1)[0](t))
-    w = smoothstep(notch - .002, notch + .014, arc) * k[:, 0]
-    c.mask[:, 0] = np.maximum(c.mask[:, 0], w)
-    c.mask[:, 3] *= 1 - w
-    c.draw(smoothstep(lo + deep - .050, lo + deep + .010, arc) * (1 - k[:, 0]) * smoothstep(hi, hi - .05, arc) * (TRUNK.dist(P) < .06) * (y > .70) * .26, (.72, .65, .61))
+    notch = lo + .60 * (ring_at(-1)[0](t) - lo)                    # so far up one may look between the feathers of the last ring: there the plumage of breast and back goes on
+    near = (TRUNK.dist(P) < .06) & (y > .70)
+    k = (smoothstep(notch, notch + .030, arc) * smoothstep(hi + .012, hi - .004, arc) * near)[:, None]
+    gold = smoothstep(ring_at(0)[1](t) + .010, ring_at(0)[1](t) - .030, arc)[:, None] * k                       # creamy where the golden rings lie over it
+    c.tone[:] = c.tone * (1 - k) + (np.array([.95, .93, .90]) * (1 - gold) + np.array([.90, .83, .72]) * gold) * k
+    c.mask[:, 0] = np.maximum(c.mask[:, 0], k[:, 0])
+    c.mask[:, 3] *= 1 - k[:, 0]
+    c.draw(smoothstep(lo - .012, lo + .050, arc) * (1 - k[:, 0]) * smoothstep(hi, hi - .05, arc) * near * .34, (.74, .67, .62))      # the ring throws its shade on them
 
     # the rest of the stocking slider colours the legs further up
     leg_ = np.where(d_leg < .03, np.clip(.50 - (z - .36) * 1.1, 0, .5), np.where(d_rear < .03, np.clip(.50 - z * .80, 0, .5), 0))
@@ -483,7 +485,8 @@ GIRTH = .300                                          # close behind the elbows
 BIT = np.array([.131, 1.212, 1.318])
 REIN = np.array([.1420, 1.1977, 1.3150])              # behind the rear of the ring's wire, which hides the cut end of the rein
 # breastplate: places and heights at the side, then angles (0 = middle of the breast) and heights in front; between the root of the wing and the forelegs
-REAR = -.17, ((44, .846), (90, .806), (122, .756), (150, .7060), (180, .6815)), .0195, 8, 97      # seen from an upright line at this y: degrees from the front and heights, half width, rows, place of the boss
+REAR = dict(y=-.17, line=((44, .846), (90, .806), (122, .7604), (150, .716), (180, .6915)), half=.0195, rows=(44, 66, 88, 110, 130, 145, 158, 180), boss=97,     # seen from an
+            hold=((130, .9), (145, .8), (158, .3), (180, .1)))      # upright line at this y: degrees from the front and heights, half width, rows, place of the boss, share of the thighs
 STRAP = ((.391, .934), (.445, .936), (.545, .935), (.645, .928), (.725, .921)), (64, 48, 32, 16, 0), (.916, .890, .848, .805, .768)
 
 
@@ -506,12 +509,12 @@ def tack(fit):
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0046, look='gem')
     # rear strap: from the pad round the hip to below the tail, held by a strap over the croup; a gold boss where they meet
     from ..saddlery import around_hips
-    axis = np.array([0, REAR[0], 0])
+    axis = np.array([0, REAR['y'], 0])
     with t.on_thighs():
-        rows, fine, z, low_ = around_hips(t, axis, REAR[1], REAR[2], REAR[3], flat=152)
+        rows, fine, z, low_ = around_hips(t, axis, REAR['line'], REAR['half'], REAR['rows'], flat=152, hold=REAR['hold'])
         t.tack.now = 'hips'
         t.pair(lambda: t.tack.ribbon(rows, .0050, 'leather', 'edged', box=False, ends=(False, False), slope=.0012, scale=.42, studs=.055))
-        at = np.radians(REAR[4])
+        at = np.radians(REAR['boss'])
         knot = axis + [0, 0, np.interp(at, fine, z)] + np.array([np.sin(at), np.cos(at), 0]) * np.interp(at, fine, low_)
         over_ = fit.cast([[0, knot[1] + .01, q] for q in (knot[2] + .01, .86, .91)], [1, 0, 0])[0]
         ridge = fit.cast([[x_, knot[1] + .012, .80] for x_ in (.100, .050, 0.0)], [0, 0, 1])[0]

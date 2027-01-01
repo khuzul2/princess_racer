@@ -30,6 +30,14 @@ DEFAULTS = dict(
     ears=8.0, wind=1.6, jaw=26.0, dive=26.0, rear_up=26.0)
 
 
+def leaned(pose, root, degrees):
+    """The same resting pose of a wing (`Flap.folded`), turned back around its root."""
+    R = about(X, np.array([float(degrees)]))[0]
+    turn = lambda v: tuple(R @ np.asarray(v, float))
+    far = lambda p: root + R @ (np.asarray(p, float) - root)
+    return dict(pose, E=far(pose['E']), W=far(pose['W']), **{n: turn(pose[n]) for n in ('hand', 'arm_n', 'fore_n', 'hand_n')}, fan=[(s, *turn(d)) for s, *d in pose['fan']])
+
+
 class Flyer:
     def __init__(self, rig, wing, move):
         self.rig, self.wing, self.o = rig, wing, dict(DEFAULTS, **move)

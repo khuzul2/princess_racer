@@ -92,7 +92,7 @@
       "id": "mount_alicorn",
       "seed": "tools/blender_mcp/sky_mounts/species/alicorn.py",
       "domain": "sky",
-      "tris": 8923,
+      "tris": 8939,
       "budget": 11000,
       "bones": 107,
       "sockets": 7,

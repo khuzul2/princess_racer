@@ -81,8 +81,8 @@ TONGUE = ((1.300, 1.336, 1.300, 1.318, .026), (1.370, 1.331, 1.370, 1.314, .025)
 RIDGE = ((0, 1), (.52, .82), (.88, .26), (1, -.46), (.86, -.95), (0, -.84))
 TROUGH = ((0, .45), (.72, .98), (1, .72), (.93, -.15), (.56, -.86), (0, -1))
 #        lips from the side (pixels of the drawing): middle, half their height and their thickness in metres, from inside the beak to the corner of the mouth; they lie on the skin
-LIP_UP = ((172, 450, 29, .0060), (196, 458, 20, .0066), (216, 462.5, 11.5, .0066), (238, 462.5, 6.0, .0060), (268, 462, 5.0, .0056), (298, 462.2, 4.8, .0054), (315, 465.2, 3.4, .0040))
-LIP_LOW = ((172, 490, 7, .0050), (196, 487.5, 9.5, .0060), (216, 482.6, 9.0, .0066), (238, 475.2, 6.8, .0062), (268, 472.2, 5.5, .0058), (298, 471.6, 5.0, .0056), (315.5, 468.2, 3.4, .0040))
+LIP_UP = ((172, 450, 29, .0060), (196, 458, 20, .0066), (216, 460.5, 12.5, .0066), (238, 459.6, 7.4, .0062), (268, 461.8, 5.9, .0058), (298, 461.6, 5.6, .0057), (311, 463.4, 4.5, .0050))
+LIP_LOW = ((172, 490, 7, .0050), (196, 487.5, 9.5, .0060), (216, 480.6, 9.6, .0066), (238, 474.6, 7.0, .0063), (268, 474.3, 6.2, .0060), (298, 473.2, 5.8, .0058), (311, 470.8, 4.5, .0050))
 SIDE = dict(y=1.230, z=1.452, s=1.65, u=.52, v=.02)   # the beak lies in the texture as seen from the side ...
 LIPS = (.53, .985, .425, .485)                        # ... and the lips stretched out below it: u0, u1, v0, v1
 
@@ -143,7 +143,8 @@ def beak():
         x = np.append([0, 0], on_skin(q[2:, :2])) + q[:, 3] * .12
         x[:2] = .040, .5 * (.040 + x[2]) + .002                                                       # comes out of the side of the beak, which runs on in it
         mid = np.column_stack([x, q[:, :2]])
-        end = mid[-1] + (mid[-1] - mid[-2]) * .30
+        end = mid[-1] + (mid[-1] - mid[-2]) * .50
+        end[2] = side(0, 467)[1]                                                                    # both end in one round corner
         p = outward(tube('accents', np.vstack([np.column_stack([mid, q[:, 2], q[:, 3], q[:, 3]]), [*end, 0, 0, 0]]), 3, side=(0, 0, 1), section=((1, 0), (0, 1), (-1, 0)), crease=80, tag=tag))
         i = np.argmin(np.linalg.norm(p.V[:, None] - mid[None], axis=2), 1)
         p.uv = np.stack([LIPS[0] + (LIPS[1] - LIPS[0]) * i / (len(rows) - 1), .5 * (LIPS[2] + LIPS[3]) + sign * .5 * (LIPS[3] - LIPS[2]) * np.clip((p.V[:, 2] - mid[i, 2]) / q[i, 2], -1, 1)], 1)      # the edge at the mouth lies at LIPS[2]
@@ -244,31 +245,34 @@ def cheeks(strip):
 
 
 #        the single feathers of both: outline, direction, which of its sides are free (first and last corner of that part)
-EAR_FEATHERS = (([(486, 300), (530, 304), (566, 314), (583, 322), (553, 341), (510, 345), (478, 335)], (.93, .37), (1, 5)), ([(470, 288), (536, 268), (580, 257), (625, 256), (609, 289), (566, 318), (520, 318), (480, 312)], (.97, -.12), (1, 6)),
-                ([(480, 262), (540, 226), (596, 190), (648, 158), (640, 205), (621, 238), (600, 257), (545, 283), (490, 294)], (.86, -.50), (1, 7)),
-                ([(400, 226), (440, 199), (470, 180), (506, 167), (549, 146), (593, 102), (629, 57), (631, 108), (615, 157), (598, 189), (560, 226), (516, 254), (470, 274), (430, 282), (406, 262)], (.80, -.60), (3, 12)),
-                ([(424, 212), (463, 184), (513, 143), (506, 168), (484, 190), (446, 218)], (.80, -.60), (1, 4)))
+EAR_FEATHERS = (([(478, 300), (530, 306), (558, 313), (572, 316), (583, 322), (570, 333), (551, 340), (510, 346), (478, 336)], (.95, .30), (2, 7)),
+                ([(470, 290), (540, 285), (576, 267), (600, 260), (625, 255), (616, 275), (601, 293), (580, 306), (556, 316), (510, 317), (478, 311)], (.93, -.32), (2, 8)),
+                ([(480, 262), (540, 232), (595, 191), (611, 182), (648, 157), (644, 172), (639, 197), (626, 222), (606, 247), (582, 267), (540, 288), (490, 297)], (.86, -.50), (2, 9)),
+                ([(400, 226), (440, 199), (470, 180), (506, 167), (549, 146), (593, 102), (629, 57), (631, 108), (615, 157), (598, 189), (562, 217), (530, 238), (480, 262), (430, 276), (406, 262)], (.80, -.60), (3, 11)),
+                ([(440, 276), (470, 263), (500, 257), (518, 251), (535, 240), (528, 257), (506, 275), (470, 291)], (.93, -.36), (1, 6)),
+                ([(392, 222), (430, 204), (480, 196), (520, 194), (538, 198), (529, 215), (515, 232), (495, 245), (470, 256), (440, 264), (392, 272)], (.90, -.43), (4, 9)),
+                ([(424, 212), (463, 184), (513, 143), (506, 168), (484, 190), (446, 218)], (.80, -.60), (1, 4)),
+                ([(380, 252), (430, 247), (468, 254), (461, 270), (448, 285), (431, 298), (416, 303), (380, 300)], (.90, -.43), (2, 6)),
+                ([(440, 272), (490, 265), (529, 254), (521, 275), (506, 290), (488, 302), (446, 307)], (.93, -.36), (1, 5)),
+                ([(430, 303), (488, 299), (507, 305), (495, 316), (475, 324), (430, 326)], (1.0, .0), (1, 5)))
+EAR_WHITE = EAR_FEATHERS[-2:]                         # points of white feathers of the head over its lower root
 CHEEK_FEATHERS = (([(330, 512), (376, 520), (392, 540), (357, 556), (320, 536)], (.10, 1.0), (1, 4)), ([(376, 508), (424, 516), (432, 535), (423, 552), (380, 541)], (.45, .89), (1, 4)),
                   ([(410, 476), (470, 486), (485, 503), (477, 522), (424, 523), (396, 506)], (.80, .60), (1, 4)), ([(420, 428), (486, 432), (510, 445), (523, 466), (472, 491), (420, 478)], (.98, .20), (1, 4)),
                   ([(420, 388), (464, 386), (494, 393), (517, 412), (486, 436), (424, 434)], (.99, .05), (1, 4)), ([(410, 352), (446, 352), (482, 373), (462, 391), (420, 392)], (.96, .26), (1, 4)))
 
 
-#        small white feathers over the root of the ear, so that it grows out of the plumage of the head
-EAR_ROOTS = tuple(([(x - .30 * l * c + .5 * w * s_, y - .30 * l * s_ - .5 * w * c), (x + .35 * l * c + .52 * w * s_, y + .35 * l * s_ - .52 * w * c), (x + .78 * l * c + .28 * w * s_, y + .78 * l * s_ - .28 * w * c), (x + l * c, y + l * s_),
-                    (x + .78 * l * c - .30 * w * s_, y + .78 * l * s_ + .30 * w * c), (x + .35 * l * c - .52 * w * s_, y + .35 * l * s_ + .52 * w * c), (x - .30 * l * c - .5 * w * s_, y - .30 * l * s_ + .5 * w * c)], (c, s_), (1, 5))
-                  for x, y, l, w, c, s_ in ((474, 210, 48, 30, .82, -.57), (484, 238, 50, 30, .88, -.47), (488, 268, 48, 30, .95, -.31), (486, 296, 46, 30, .98, -.10), (446, 212, 44, 30, .82, -.57), (456, 236, 46, 30, .88, -.47),
-                                            (460, 264, 46, 30, .95, -.31), (460, 292, 42, 28, .98, -.05), (424, 226, 40, 28, .85, -.52), (430, 250, 42, 28, .90, -.43), (434, 276, 40, 28, .96, -.28)))
-
-
 def draw_ears(shape):
-    """White at the head, pale gold further out."""
+    """White at the head, pale gold further out, every feather with a darker lower side as in the drawing."""
     from .collar import feathers_of
-    tone = lambda X, Y: 1 - smoothstep(18, 108, np.hypot(X - 412, (Y - 268) * 1.05))
-    look = dict(tip=.05, side=.20, streak=.05, edge=.16, ink=.62, line=1.5, cast=.30, light=.30, reach=16)
-    hard, soft = (feathers_of(shape, EAR_BOX, EAR_FEATHERS + EAR_ROOTS, tone, dict(look, **more)) for more in ({}, dict(side=.10, ink=.30, cast=.20, edge=.08)))
-    Y, X = (np.indices(shape) + .5) / np.array(shape)[:, None, None]
-    w = smoothstep(135, 80, np.hypot(EAR_BOX[0] + X * (EAR_BOX[2] - EAR_BOX[0]) - 408, EAR_BOX[1] + Y * (EAR_BOX[3] - EAR_BOX[1]) - 262))      # fainter lines at the root
-    return tuple(a * (1 - w) + b * w for a, b in zip(hard, soft))
+    from .strokes import patch
+
+    def tone(X, Y):
+        k = 1 - smoothstep(38, 158, np.hypot(X - 388, (Y - 258) * 1.05))
+        for line, _, _ in EAR_WHITE:
+            k = np.maximum(k, patch(np.array(line, float), X, Y, .8))
+        return k
+    look = dict(tip=.05, side=.10, two=.20, streak=.05, edge=.10, ink=.62, line=1.5, cast=.34, light=.30, reach=17)
+    return feathers_of(shape, EAR_BOX, EAR_FEATHERS, tone, look)
 
 
 def draw_cheeks(shape):
@@ -374,7 +378,7 @@ def paint_face(c, wet=(.40, .16, .16)):
         tint(np.where(side_, pen(line, X, Y, w, 1.8), 0) * a, (.50, .40, .37))
     # below the tail of the brow a grey brown wedge runs out to the back, and a tan stroke below it
     d, t = to_line(WEDGE + WEDGE[:1], X, Y)
-    tint(np.where(side_, smoothstep(-1.3, 1.3, np.where(inside(WEDGE, X, Y), d, -d)), 0) * (.90 - .62 * smoothstep(345, 425, X)), (.60, .535, .495))
+    tint(np.where(side_, smoothstep(-2.6, 3.4, np.where(inside(WEDGE, X, Y), d, -d)), 0) * (.66 - .46 * smoothstep(345, 425, X)), (.64, .575, .535))
     tint(np.where(side_, pen(((350, 375), (387, 360), (420, 336), (445, 313)), X, Y, 5.5, 3.0), 0) * .62, (.86, .80, .74))
     # dark in the corner of the eye towards the beak
     tint(np.where(side_, smoothstep(34, 6, np.hypot((X - 250) * .80, (Y - 366) * 1.5)), 0) * below * .72, (.56, .505, .475))

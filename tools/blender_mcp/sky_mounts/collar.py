@@ -117,7 +117,7 @@ def ring(skin, line, row, root, end, lift, strip, belly=.55, soft=.94, tag='ruff
 
 # ---------------------------------------------------------------- the picture of a ring
 GOLD = dict(tone=(.34, .02), tip=.26, side=.13, ink=.66, line=.0017, cast=.34, light=.34, quill=.10, root=.30, streak=.045, border=.34)
-WHITE = dict(tone=(1.0, 1.0), tip=.05, side=.15, ink=.40, line=.0014, cast=.24, light=0.0, quill=.05, root=.10, streak=.040, border=.10, crown=((.235, 15, .26), (.120, 15, .22)))
+WHITE = dict(tone=(1.0, 1.0), tip=.05, side=.15, ink=.40, line=.0014, cast=.24, light=0.0, quill=.05, root=.10, streak=.040, border=.10, crown=((.345, 11, .34), (.205, 12, .36), (.055, 11, .38)))
 
 
 def feather(U, K, left, right, tip, size, shoulder=None):
@@ -183,15 +183,18 @@ def draw(shape, row, look, size, seed=0):
         D[s_] = D[s_] * (1 - on) + np.maximum(shade, fine) * on
         L[s_] = L[s_] * (1 - on) + shine * (1 - fine) * on
     for j, (top, n, ink) in enumerate(look.get('crown', ())):                       # small feathers of the skin above hang over the root of the sheet, so that no straight edge shows
-        q = (X * n + .5 * (j % 2)) % 1 * 2 - 1
-        c = np.floor(X * n + .5 * (j % 2))
+        u = X * n + .5 * (j % 2)
+        c = np.floor(u)
+        u = u + .20 * (np.vectorize(lambda z: hash01(int(z), seed, 35 + j))(c[:1]) - .5) * (c > 0) * (c < n - 1)
+        q = np.clip((u - c) * 2 - 1, -1, 1)
         at = top * (1 + .30 * (np.vectorize(lambda z: hash01(int(z), seed, 31 + j))(c[:1]) - .5))
-        far = (at * (1 - .62 * np.abs(q) ** 1.7) - K) * size[1]                     # metres above its lower edge
+        far = (at - .175 * (.45 * np.abs(q) + .55 * np.abs(q) ** 2.4) - K) * size[1]           # metres above its lower edge
         on = smoothstep(-.0006, .0006, far)
-        cast = smoothstep(-.0100, -.0005, far) * (1 - on)
-        D = np.maximum(D, .55 * look['cast'] * cast)
-        fine = ink * smoothstep(look['line'] + .0008, look['line'] - .0004, far) * (.5 + .5 * smoothstep(-.9, .5, q))
-        D = D * (1 - on) + np.maximum(.02 + .11 * smoothstep(.024, .002, far), fine) * on
+        cast = smoothstep(-.0110, -.0005, far) * (1 - on)
+        D = np.maximum(D, look['cast'] * cast)
+        fine = ink * smoothstep(look['line'] + .0008, look['line'] - .0004, far) * (.55 + .45 * smoothstep(-.9, .5, q))
+        shade = .02 + .13 * smoothstep(.022, .002, far) + .08 * smoothstep(.1, .9, q)
+        D = D * (1 - on) + np.maximum(shade, fine) * on
         T, L = T * (1 - on) + look['tone'][0] * on, L * (1 - on)
     return np.clip(T, 0, 1), L, np.clip(D, 0, 1)
 
@@ -244,6 +247,7 @@ def feathers_of(shape, box, pieces, tone, look):
         hair = .5 + .5 * np.sin(q * 9 + 1.8 * np.sin(s * 3 + k) + 1.9 * k)
         shade = look['tip'] * smoothstep(.45, 1, s) + look['side'] * smoothstep(-.1, 1.0, q) * smoothstep(.1, .5, s) + look['streak'] * smoothstep(.6, .95, hair) * smoothstep(.15, .5, s)
         shade = shade + look['edge'] * smoothstep(9, 1, d) * smoothstep(-.2, .6, q)
+        shade = shade + look.get('two', 0) * smoothstep(.12, .24, q + .10 * np.sin(s * 5 + k)) * smoothstep(.22, .42, s)      # its lower side in flat shade
         fine = look['ink'] * smoothstep(look['line'] + .7, look['line'] - .7, d)
         shine = look['light'] * smoothstep(-.15, -.5, q) * smoothstep(-.95, -.7, q) * smoothstep(.25, .5, s) * smoothstep(.95, .75, s)
         D = D * (1 - on) + np.maximum(shade, fine) * on

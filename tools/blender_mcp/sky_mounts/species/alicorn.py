@@ -2,6 +2,7 @@
 import functools
 import numpy as np
 from .. import equine, feathers
+from ..flight import leaned
 from . import pegasus
 import ground_styles as gs
 import ground_tack_paint as gp
@@ -21,11 +22,13 @@ BODY = dict(sheet=7, k=.0055, saddle=(515.9, .031), ground=652.0, eye=(338.0, 31
             ear=dict(base=(366.0, 259, 20.0), tip=(355.5, 218.5, 26.5), width=9.2, depth=6.4, bend=1.6, face=(.34, .93, .05), sink=10.0))
 ANCHOR = np.array([0, .0311, 1.6225])
 ROOT = ANCHOR + [.250, .433, -.066]
-WING = pegasus.WING.larger(1.09, ROOT, 50, primary=1.05, shapes=(feathers.PLUME, feathers.LOBE))        # round ends as on sheet 2
+SIZE = .84                                          # the wings of the Pegasus, as large as on sheet 2, with its round ends, and more arched: so no part of them is a mere line from half behind
+WING = pegasus.WING.larger(SIZE, ROOT, 50, shapes=(feathers.PLUME, feathers.LOBE), arch=(.095, .80, .050, .90), thumb=((1.105, 11, .235, .060, .060), (1.085, 9, .160, .052, .050)), cuff=.08, inner=(
+    (.420, 94, .460, .126), (.346, 95, .370, .118), (.276, 94, .280, .100, .004), (.220, 88, .190, .086, .005)))         # short enough for the rider's knee
 WING.flare = (.076, .071, .020, .036)               # behind the arm the sleeve ends before the saddle pad
 
 HARNESS = dict(
-    **{'pad room': .002, 'pad steps back': ((356, 366, 392, 412, 428), (0, 3.2, 3.6, 2.2, 0))}, stirrup=(.380, -.62), rosette=(368, 298, 4.8), bit=(323.6, 351.6, 5.6),
+    **{'throat rows': (0, .33, .57, .69, .78, .86, .935, 1), 'pad room': .002, 'pad steps back': ((356, 366, 392, 412, 428), (0, 3.2, 3.6, 2.2, 0))}, stirrup=(.380, -.62), rosette=(368, 298, 4.8), bit=(323.6, 351.6, 5.6),
     climb=((0.0, .08, .17, .27, .36), (.0240, .0240, .0185, .0060, .0035)), end=6.6,
     breast=('flank', (481.5, 392.6), (470, 396), (455, 402.5), (438, 413), (422, 424), 'front', (38, 430), (28, 440), (15, 449), (0, 455)),
     band=((0.0, .05, .7, 1.0), (5.0, 5.4, 6.0, 6.0)), medal=(455.5, 'heart'), chest=('leather', 462),
@@ -76,6 +79,7 @@ LOCKS = (                                          # half width, place around th
     (11.4, -104, .22, .56, ((676, 497, -30), (677.5, 515, -34), (683, 533, -34.5), (689, 549, -30), (692.5, 563.5, -24), (690, 575, -19)), dict(belly=.58, power=1.3)),
     (9.6, 154, .22, .54, ((661, 500, 3), (664, 517, -1), (670.5, 532, -4), (679, 543, -5), (690, 547.5, -4)), dict(belly=.60, power=1.4)),
 )
+WHITE = 14                                         # cell of the strand picture for the nearly white feathers at the fetlocks
 TUFT = (                                           # small wing at the fetlock: half width, ridge, line of (back, up, out) in cm: they leave the leg to the rear and sweep upwards
     (2.9, 1.0, ((-1.0, -2.0, -.8), (1.9, 2.4, 1.4), (4.2, 7.2, 2.3), (5.5, 12.2, 3.2), (5.6, 17.4, 4.3))),
     (2.8, 1.0, ((-.4, -3.0, -.8), (3.2, .4, 1.5), (6.4, 4.0, 2.5), (8.5, 8.2, 3.6), (9.3, 12.8, 4.8))),
@@ -113,29 +117,30 @@ def hair(c):
         c.curls(mane, ((width, [(x, y, -side * d) for x, y, d in line], on),), gap=2.8, head=.8, v=(.02, .42))
     c.plume(mane, chains, TAIL, LOCKS, ridges=5, rings=15, look=dict(rings=10, height=4.0, belly=.52, power=1.6, root=.30, lining=OUTER[1]))
     tufts = HairMesh()
-    c.tufts(tufts, TUFT)
+    c.tufts(tufts, TUFT, cells=(WHITE,) * 4, turn=(50, 33, 16, 0))
     return chains, {'mane': mane, 'fetlocks': tufts}
 
 
 # ---------------------------------------------------------------- painting
 TRESSES = dict(tones=((.17, .30, .64), (.20, .42, .68), (.18, .34, .66), (.18, .34, .62)), light=.90, shade=.32, line=.42, seam=.66, crown=.8, seed=71)
 FADE = (dict(cells=(0, 1, 2, 3, 4), at=(0, .16, .28, .40, .50, .60, .68, 1), red=(.17, .20, .28, .41, .52, .62, .67, .69), sway=.13),        # rose, lilac, periwinkle and sky blue along every lock that lies on top
+        dict(cells=(WHITE,), at=(0, .40, .75, 1), red=(.24, .28, .46, .58), sway=.10),
         dict(cells=OUTER, at=(0, .12, .30, .48, .66, .84, 1), red=(.28, .17, .24, .58, .42, .46, .66), sway=.16))        # the tail turns to mint in the middle and to lilac again before its ends
-LOOK = dict(fade=FADE, wings=pegasus.wing_look(under=.46, glow=(.0, .0)), tresses=TRESSES,
+PALE = (dict(cells=(WHITE,), at=(0, .35, .70, 1), light=(.90, .84, .70, .60)),)        # with a breath of lilac and blue towards their points (sheet 2, C)
+LOOK = dict(fade=FADE, pale=PALE, wings=pegasus.wing_look(under=.46, glow=(.0, .0)), tresses=TRESSES,
             tack=dict(scroll=gp.SCROLL, pommel=((513.4, 345.6), (510.6, 350.4), (506.8, 355.2), (503.4, 359.6), (501.3, 364.4), (500.6, 372.0)), looks={'band': 'jewel band', 'brow': 'jewel band', 'nose': 'jewel band', 'rosette': 'boss', 'heart': 'heart gem', 'drop': 'drop gem'},
                       tones={n: .92 for n in ('girth top', 'girth', 'chest', 'crown', 'throat', 'cheek')}))
 
 
 # ---------------------------------------------------------------- movement
 MOVE = dict(pegasus.MOVE, pivot=(0, .03, 1.38),
-    # at rest the wings rise steeply beside the princess and lean back, the hand opens to a wide fan, as on the sheet
-    fold=dict(E=ROOT + [.310, -.310, .478], W=ROOT + [.445, -.352, 1.045], hand=(.17, -.58, .80), arm_n=(-.80, -.20, .50), fore_n=(-.94, -.28, .16), hand_n=(-.92, -.34, 0), bend=-8.0,
-              fan=[(.315, .38, -.92, -.10), (.51, .36, -.93, -.03), (.70, .33, -.94, .06), (.90, .30, -.93, .19), (1.05, .26, -.90, .34), (1.10, .24, -.87, .43), (1.17, .20, -.78, .59), (1.23, .17, -.68, .71), (1.285, .10, -.52, .86)],
-              feather_n=None, trim=((-5.5, 4.6), (-1.7, 1.3), (1.6, 1.5), (8.2, .2), (6, .7), (5.2, 1.6), (6.8, 1.5), (5.2, .3), (2, -1.3), (-.5, -2.3), (2.1, -2.3))),
+    # at rest the wings rise beside the princess and lean back, the hand opens to a wide fan, as on the sheet
+    fold=leaned(dict(E=ROOT + SIZE * np.array([.284, -.284, .4385]), W=ROOT + SIZE * np.array([.408, -.323, .9587]), hand=(.17, -.58, .80), arm_n=(-.80, -.20, .50), fore_n=(-.94, -.28, .16), hand_n=(-.92, -.34, 0),
+                     fan=[(s * SIZE, *d) for s, *d in ((.315, .38, -.92, -.10), (.51, .36, -.93, -.03), (.70, .33, -.94, .06), (.90, .30, -.93, .19), (1.05, .26, -.90, .34), (1.10, .24, -.87, .43), (1.17, .20, -.78, .59), (1.23, .17, -.68, .71), (1.285, .10, -.52, .86))],
+                     bend=-8.0, feather_n=None, trim=((4.1, -.2), (2.9, .5), (6.5, 1.3), (8.7, 0), (6.8, -.3), (7.1, .2), (13.3, .5), (13.4, 0), (12.5, -1), (10.1, -1.1), (10.5, .5))), ROOT, 12),
     rise_back=(-6, -2),
-    stoop=dict(E=ROOT + [.447, -.375, .171], W=ROOT + [.455, -.950, .289], hand=(-.02, -.965, .26), arm_n=(-.36, .05, .93), fore_n=(-.42, .16, .89), hand_n=(-.42, .23, .87), bend=-3.0,
-               fan=[(s * 1.09, *d) for s, *d in pegasus.MOVE['stoop']['fan']], feather_n=(-.42, .20, .88)))
-MOVE['fold']['fan'] = [(s * 1.09, *d) for s, *d in MOVE['fold']['fan']]
+    stoop=dict(E=ROOT + SIZE * np.array([.410, -.344, .157]), W=ROOT + SIZE * np.array([.417, -.8716, .265]), hand=(-.02, -.965, .26), arm_n=(-.36, .05, .93), fore_n=(-.42, .16, .89), hand_n=(-.42, .23, .87), bend=-3.0,
+               fan=[(s * SIZE, *d) for s, *d in pegasus.MOVE['stoop']['fan']], feather_n=(-.42, .20, .88)))
 
 
 @functools.lru_cache(1)

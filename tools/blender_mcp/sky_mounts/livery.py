@@ -260,6 +260,18 @@ def fade(strands, cells, at, red, sway=0.0):
         part[..., :3] = encoded(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1))
 
 
+def pale(strands, cells, at, light):
+    """Strands of `cells` that are nearly white: `light`, at the places `at` from root to tip, is how much of their colour goes."""
+    H, W = strands.shape[0] // 2, strands.shape[1] // 8
+    for cell in cells:
+        part = strands[cell // 8 * H:cell // 8 * H + H, cell % 8 * W:cell % 8 * W + W]
+        rgb = linear(part[..., :3])
+        r = rgb[..., 0]
+        now = np.clip((rgb[..., 1] - r) / np.maximum(1 - r, .02), 0, 1)
+        rgb[..., 1] = r + (1 - r) * (1 - (1 - now) * (1 - np.interp((np.arange(H) + .5) / H, at, light)[:, None]))
+        part[..., :3] = encoded(rgb)
+
+
 class _Plane(gp.Field):
     """A plane of its own for the distances of `ground_tack_paint.Field`."""
 

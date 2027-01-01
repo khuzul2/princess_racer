@@ -174,7 +174,7 @@ class Harness(gk.Harness):
         def hang(line, half, band, look, count, *more, **given):
             """The throat strap has most of its rows where it goes round under the throat, or it hangs there as a V."""
             if look == 'throat':
-                given.setdefault('ts', (0, .30, .55, .72, .83, .92, 1))
+                given.setdefault('ts', self.style.get('throat rows', (0, .30, .55, .72, .83, .92, 1)))
             return strap(line, half, band, look, count, *more, **given)
         self.tack.ring, self.strap = wire, hang
         try:
@@ -397,9 +397,10 @@ class Comb(gs.Comb):
             mesh.lock(self.free([(x, y, -side * w) for x, y, w in line]), width * self.k, high * self.k, self.out, lambda t, p: self.skin(p), ts=(0, .16, .34, .54, .76, 1), sides=3,
                       stamp=gs.OVER[cell], v0=v[0], v1=v[1], root=.55, belly=.40, power=1.25, cup=.45, soft=.8)
 
-    def tufts(self, mesh, feathers, cells=(1, 3, 2, 4), v=(.08, .96)):
+    def tufts(self, mesh, feathers, cells=(1, 3, 2, 4), v=(.08, .96), turn=None):
         """A small wing of single curved feathers on the outer side of every fetlock, swept back and up. feathers: half width, height of the ridge, line
-        of (back, up, out) in cm from the skin there, from the upper one down."""
+        of (back, up, out) in cm from the skin there, from the upper one down. turn: by how many degrees each of them faces the rear: with different ones
+        the tuft has body from every side."""
         for foot, next_ in (('front', 'knee'), ('rear', 'hock')):
             j = self.rig.legs[foot, 1]
             up = unit(j[next_] - j['fetlock'])
@@ -410,10 +411,11 @@ class Comb(gs.Comb):
                 def weight(_, p):
                     w = self.rig.along(foot, np.array([[abs(p[0]), p[1], p[2]]]))
                     return {n + ('_R' if side > 0 else '_L'): float(x[0]) for n, x in w.items()}
-                look = unit(out - .30 * back + .15 * up) * [side, 1, 1]
-                for (wide, high, line), cell in zip(feathers, cells):
+                for (wide, high, line), cell, a in zip(feathers, cells, turn or [None] * len(feathers)):
+                    look = unit((out - .30 * back if a is None else out * np.cos(np.radians(a)) - back * np.sin(np.radians(a))) + .15 * up) * [side, 1, 1]
+                    stamp = gs.OVER[cell] if cell < len(gs.OVER) else cell
                     path = [(skin + (back * b + up * h + out * o) * .01) * [side, 1, 1] for b, h, o in line]
-                    mesh.lock(path, wide * .01, high * .01, lambda p: look, weight, ts=(0, .30, .58, .82, 1), sides=3, stamp=gs.OVER[cell], lining=gs.OVER[cell], v0=v[0], v1=v[1], root=.45, belly=.40, power=1.35,
+                    mesh.lock(path, wide * .01, high * .01, lambda p, look=look: look, weight, ts=(0, .30, .58, .82, 1), sides=3, stamp=stamp, lining=stamp, v0=v[0], v1=v[1], root=.45, belly=.40, power=1.35,
                               cup=.22, soft=.6, surf=self.surf, gap=.002, free=.25)
 
 
@@ -865,4 +867,6 @@ class Horse:
                 bpy.data.images.remove(image)
         for run in look.get('fade', ()):
             livery.fade(out['mane_detail'], **run)
+        for run in look.get('pale', ()):
+            livery.pale(out['mane_detail'], **run)
         return out

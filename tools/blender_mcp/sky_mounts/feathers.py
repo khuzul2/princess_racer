@@ -72,10 +72,14 @@ class Wing:
         self.V = self.A + self.d * c[:, 4:5]
         self.layout()
 
-    def larger(self, k, root, dihedral, primary=1.0, front=None, shapes=None):
+    def larger(self, k, root, dihedral, primary=1.0, front=None, shapes=None, inner=(), cuff=None, arch=None, thumb=None):
         """The same wing `k` times as large on another root; `primary` makes the feathers of the hand longer still. front: other places of the front
-        edge for single columns of the panel, before the change of size; shapes: other outlines of the feathers."""
+        edge for single columns of the panel, before the change of size; shapes: other outlines of the feathers; inner: other innermost feathers; cuff: from which
+        place on the arm has its own shape; arch, thumb: another arch, other feathers on the hand."""
         q = dict(self.plan, panel=[tuple((front or {}).get(j, x) if i == 2 else x for i, x in enumerate(c)) for j, c in enumerate(self.plan['panel'])])
+        q['flight'] = [*q['flight'][:len(q['flight']) - len(inner)], *(('tertial', *x) for x in inner)]
+        q['cuff'] = (q['cuff'][0], cuff, q['cuff'][2]) if cuff else q['cuff']
+        q['arch'], q['thumb'] = arch or q['arch'], thumb or q['thumb']
         plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop', 'droop')}
         plan['sweep'], plan['thumb'] = q['sweep'], [(s * k, a, l * k, w * k, x * k) for s, a, l, w, x in q['thumb']]
         plan['end'], plan['arch'] = q['end'] and q['end'] * k, q['arch'] and tuple(x * k for x in q['arch'])

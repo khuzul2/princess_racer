@@ -433,9 +433,11 @@ class Saddler(gt.Harness):
         return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (detail, mask)]
 
 
-def around_hips(h, axis, line, half, rows=8, flat=None):
+def around_hips(h, axis, line, half, rows=8, flat=None, hold=()):
     """Rows of a band round the hip to below the tail, one ring over the cleft of the thighs, for the tack of `h`. line: degrees from the front and heights, seen
-    from an upright line in the pelvis at `axis`. flat: from this angle on the band runs straight across behind both thighs, below the root of the tail.
+    from an upright line in the pelvis at `axis`. rows: their number or their angles. flat: from this angle on the band runs straight across behind both thighs,
+    below the root of the tail. hold: degrees and the share of the thigh bone there, for the rows from the first of them on: with the skin's own share the band would be
+    lifted off for the poses in which the thighs swing back.
     Also the angles at which the skin was measured, the height there and how far the lower edge lies from the line."""
     fine = np.radians(np.arange(40, 181, 2.0))
     z = np.interp(np.degrees(fine), *zip(*line))
@@ -447,7 +449,9 @@ def around_hips(h, axis, line, half, rows=8, flat=None):
     bare = low, high
     for _ in range(3):                                          # bridges the hollows
         low, high = (np.maximum(q, np.convolve(np.concatenate([q[8:0:-1], q, q[-2:-10:-1]]), np.full(17, 1 / 17), 'valid')) for q in (low, high))
-    turns = np.radians(np.linspace(line[0][0], 180, rows))
+    if flat:                                                    # behind the thighs it stays as close as it was
+        low, high = (np.where(fine > np.radians(flat - 12), b + (q - b) * smoothstep(np.radians(flat), np.radians(flat - 12), fine), q) for q, b in zip((low, high), bare))
+    turns = np.radians(np.linspace(line[0][0], 180, rows) if np.ndim(rows) == 0 else rows)
     inside = fine[(fine > turns[0]) & (fine < turns[-1])]
     lifted, out = [], []
     for q in (low, high):                                       # the straight pieces between two rows clear the round of the thigh
@@ -469,7 +473,12 @@ def around_hips(h, axis, line, half, rows=8, flat=None):
         along = np.array([np.cos(a), -np.sin(a), 0])
         side = unit(q - p)
         base = h.coat.near(.5 * (p + q))[0]
-        out.append(dict(mid=.5 * (p + q), side=side, out=unit(np.cross(along, side)) * np.sign(np.cross(along, side) @ way), half=half, base=base, w=h.coat.weights(base)))
+        w = h.coat.weights(base)
+        if hold and np.degrees(a) > hold[0][0] - .5:
+            share, rest = np.interp(np.degrees(a), *zip(*hold)), {k: v for k, v in w.items() if 'Thigh' not in k}
+            w = {k: v * (1 - share) / sum(rest.values()) for k, v in rest.items()}
+            w |= {'RearThigh_R': share} if a < np.pi - .01 else {'RearThigh_R': share / 2, 'RearThigh_L': share / 2}
+        out.append(dict(mid=.5 * (p + q), side=side, out=unit(np.cross(along, side)) * np.sign(np.cross(along, side) @ way), half=half, base=base, w=w))
     return out, fine, z, low
 
 

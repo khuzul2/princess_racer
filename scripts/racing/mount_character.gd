@@ -35,7 +35,7 @@ const WINGED_REINS: Dictionary = {
 	"mount_wyvern": [[0.03, 0.302, 0.712, 0.598, -0.017, 0.11], [0.19, 0.477, 0.608, 0.377, 0.058, 0.194]],
 	"mount_griffin": [[0.153, 0.238, 0.631, 0.257, -0.004, 0.02], [0.206, 0.156, 0.606, 0.417, 0.08, 0.098]],
 	"mount_pegasus": [[0.049, 0.171, 0.945, 1.0, 0.016, -0.2], [0.159, 0.507, 0.999, 2.378, 0.042, 0.279]],
-	"mount_alicorn": [[0.087, 0.218, 0.674, 0.77, -0.028, -0.2], [0.21, 0.32, 0.962, 1.317, -0.03, 0.397]],
+	"mount_alicorn": [[0.044, 0.129, 0.928, 2.79, -0.021, -0.247], [0.21, 0.32, 0.962, 1.317, -0.03, 0.397]],
 }
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
