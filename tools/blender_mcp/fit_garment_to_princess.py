@@ -47,6 +47,7 @@ import clean_and_decimate as cad
 import shoe_lasts
 import tailored_bottoms
 import tailored_coats
+import tailored_limbs
 import tailored_tops
 import tailoring
 
@@ -133,15 +134,15 @@ SLOT_TRI_BUDGETS = {
     "GLOVES": 1400,
     "SHOES": 4000,
 }
-# Pieces from tailored_tops.py and tailored_bottoms.py. Their colour borders follow the threads of the mesh,
+# Pieces from the tailored_*.py files. Their colour borders follow the threads of the mesh,
 # so they are never decimated.
 TAILORED_TRI_BUDGETS = {
     "INNER_TOP": 7500,
     "MID_TOP": 7500,
     "OUTER_COAT": 7500,
     "BOTTOM": 7000,
-    "LEGWEAR": 3600,
-    "GLOVES": 3600,
+    "LEGWEAR": 4500,
+    "GLOVES": 7500,
 }
 
 SKIRT_CHAINS = [
@@ -2506,7 +2507,8 @@ def _torso_pred(z_min, z_max, x_max=0.168, open_v_neck=0.0, sweetheart=False,
 
 def tailored_pattern(item_id: str):
     """The function that cuts this piece on the dress form, or None for a piece of the older recipes."""
-    return tailored_tops.PIECES.get(item_id) or tailored_coats.PIECES.get(item_id) or tailored_bottoms.PIECES.get(item_id)
+    return tailored_tops.PIECES.get(item_id) or tailored_coats.PIECES.get(item_id) or tailored_bottoms.PIECES.get(item_id) \
+        or tailored_limbs.PIECES.get(item_id)
 
 
 def tri_budget(item_id: str, slot: str) -> int:
@@ -2525,7 +2527,7 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
     if slot == "SHOES":
         shoe_lasts.build_shoe(item_id, gb, ref)
         return gb, z_waist, z_skirt_bot, z_cape_top, z_cape_bot
-    # So is every piece with a pattern in tailored_tops.py or tailored_bottoms.py.
+    # So is every piece with a pattern in one of the tailored_*.py files.
     pattern = tailored_pattern(item_id)
     if pattern is not None:
         cages = pattern(tailoring.Tailor(gb, tailoring.form_of(ref), off)) or (z_waist, z_skirt_bot, z_cape_top, z_cape_bot)
@@ -7804,7 +7806,7 @@ def main():
                 ("athletic_curvy", dict(ATHLETIC_CURVY_MORPHS)), ("fat_bust", {m: 1.0 for m in FAT_BUST_MORPHS}),
             ]
             tucks = (["Tuck_Torso_Waist", "Tuck_Waistband"] if tuck_torso else []) \
-                + (["Tuck_Sleeves"] if tuck_sleeves else []) + (["Tuck_Lower_Cuff"] if tuck_cuff else [])
+                + (["Tuck_Sleeves"] if tuck_sleeves or slot == "GLOVES" else []) + (["Tuck_Lower_Cuff"] if tuck_cuff else [])
             tailoring.rig(mesh_obj, ref, tailored, slot, BODY_HEIGHT_MORPHS, stacks, tucks)
         layer_tier, skirt_shell_radii, rear_bustle_pad = compute_shell_profile_metadata(
             mesh_obj, slot, z_w, z_sb, active_chains, ref,

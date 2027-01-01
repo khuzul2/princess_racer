@@ -1591,20 +1591,22 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     for name in morphs:
         write(name, delta[name])
     for name in tucks:
-        d = _tuck(name, base, q, nrm, height)
+        d = _tuck(name, base, q, nrm, height, slot)
         d[~tucked] = (q + nrm * np.minimum(height, 0.0030)[:, None] - base)[~tucked] * (name == "Tuck_Torso_Waist")
         write(name, _keep_clear(base, d, tris, form))
     me.shape_keys.use_relative = True
     me.update()
 
 
-def _tuck(name, base, q, n, height):
+def _tuck(name, base, q, n, height, slot):
     """Shrink under another layer: down to a thin layer on the form, thinner parts stay as they are."""
     x, z = np.abs(base[:, 0]), base[:, 2]
     if name == "Tuck_Torso_Waist":           # under a corset or vest
         to, w = np.where(z < 0.985, 0.0018, 0.0025), smooth(1.236, 1.204, z) * smooth(0.66, 0.70, z) * smooth(0.215, 0.180, x)
     elif name == "Tuck_Waistband":           # under a skirt or trousers
         to, w = np.full(len(z), 0.0019), smooth(0.990, 0.960, z) * smooth(0.66, 0.70, z) * smooth(0.28, 0.24, x)
+    elif name == "Tuck_Sleeves" and slot == "GLOVES":        # puffs, frills and bows under a coat sleeve, in their order
+        to, w = np.minimum(0.0048 + 0.22 * (height - 0.0048), 0.0074), smooth(0.442, 0.405, x)
     elif name == "Tuck_Sleeves":             # under a coat sleeve or a glove
         to, w = np.where(x < 0.36, 0.0052, 0.0042), smooth(0.145, 0.245, x) * (z > 0.85)
     else:                                    # Tuck_Lower_Cuff: trousers in boots

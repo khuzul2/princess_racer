@@ -152,15 +152,15 @@ def _fur_roll(t, path, normal, radius, step=0.0135, pal=SECONDARY, tips=9, sides
     t._loop(core, uv, o, pal, "mat_cloth", np.stack([f] * 9))
 
 
-def _fur_cuff(t, s, a0, a1, off, pal=SECONDARY, tips=7, seed=3):
+def _fur_cuff(t, s, a0, a1, off, pal=SECONDARY, tips=7, seed=3, loft=0.0115, core=0.0060):
     rings, outs, feet = [], [], []
     for a in np.linspace(a0, a1, 3):
         q, o = t.form.arm_ring(s, a, 16)
         d = t.form.limb(s, a)[1]
-        rings.append((q + o * off, q + o * (off + 0.0115) + d * 0.022))
+        rings.append((q + o * off, q + o * (off + loft) + d * 0.022))
         outs.append(o)
         feet.append(q)
-    t.cuff(s, a0, a1 + 0.012, off, 0.0060, n=14, pal=pal, rows=0)
+    t.cuff(s, a0, a1 + 0.012, off, core, n=14, pal=pal, rows=0)
     with t.on("shirt"):
         _strip(t, rings, outs, feet, pal, tips, seed)
 
