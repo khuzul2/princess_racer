@@ -45,6 +45,9 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import clean_and_decimate as cad
 import shoe_lasts
+import tailored_bottoms
+import tailored_tops
+import tailoring
 
 # =============================================================================
 # CONSTANTS & FROZEN CONTRACTS
@@ -129,6 +132,16 @@ SLOT_TRI_BUDGETS = {
     "GLOVES": 1400,
     "SHOES": 4000,
 }
+# Pieces from tailored_tops.py and tailored_bottoms.py. Their colour borders follow the threads of the mesh,
+# so they are never decimated.
+TAILORED_TRI_BUDGETS = {
+    "INNER_TOP": 7500,
+    "MID_TOP": 7500,
+    "OUTER_COAT": 7500,
+    "BOTTOM": 7000,
+    "LEGWEAR": 3600,
+    "GLOVES": 3600,
+}
 
 SKIRT_CHAINS = [
     ("Skirt_F_L", math.radians(110.0)),   # Front-Left  (-X, +Y)
@@ -159,6 +172,7 @@ class PrincessRef:
     """Read-only cache of Princess_Body geometry, bone weights, shape keys, and BVH."""
 
     def __init__(self, cage_blend: str):
+        self.cage_path = cage_blend
         bpy.ops.wm.open_mainfile(filepath=cage_blend)
         self.arm_obj = next(o for o in bpy.data.objects if o.type == "ARMATURE")
         self.body_obj = bpy.data.objects["Princess_Body"]
@@ -2489,6 +2503,15 @@ def _torso_pred(z_min, z_max, x_max=0.168, open_v_neck=0.0, sweetheart=False,
     return pred
 
 
+def tailored_pattern(item_id: str):
+    """The function that cuts this piece on the dress form, or None for a piece of the older recipes."""
+    return tailored_tops.PIECES.get(item_id) or tailored_bottoms.PIECES.get(item_id)
+
+
+def tri_budget(item_id: str, slot: str) -> int:
+    return SLOT_TRI_BUDGETS[slot] if tailored_pattern(item_id) is None else TAILORED_TRI_BUDGETS[slot]
+
+
 def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
     """Dispatch geometry construction for all 57 user-selected Milestone 2 items."""
     off = SLOT_OFFSETS[slot]
@@ -2500,6 +2523,12 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
     if slot == "SHOES":
         shoe_lasts.build_shoe(item_id, gb, ref)
         return gb, z_waist, z_skirt_bot, z_cape_top, z_cape_bot
+    # So is every piece with a pattern in tailored_tops.py or tailored_bottoms.py.
+    pattern = tailored_pattern(item_id)
+    if pattern is not None:
+        cages = pattern(tailoring.Tailor(gb, tailoring.form_of(ref), off)) or (z_waist, z_skirt_bot, z_cape_top, z_cape_bot)
+        assert sum(len(f.verts) - 2 for f in gb.bm.faces) <= tri_budget(item_id, slot), f"{item_id}: too many triangles"
+        return (gb,) + tuple(cages)
 
     # =========================================================================
     # LAYER 1: INNER_TOP (9 items — ALL Sternum-Bridged Couture Torso Lofts, ZERO raw body shells!)
@@ -7770,10 +7799,12 @@ def main():
 
         assert 0 <= hidden_zones < 127, f"{item_id}: invalid hidden_body_zones={hidden_zones} (must be 0..126)"
         arm_copy = clone_armature(ref.arm_obj)
-        max_tris = SLOT_TRI_BUDGETS[slot]
+        max_tris = tri_budget(item_id, slot)
 
         gb, z_w, z_sb, z_ct, z_cb = build_item_geometry(item_id, slot, ref)
         mesh_obj, wtags = gb.finalize_object(max_tris)
+        tailored = tailoring.claim(mesh_obj, gb)
+        all_tailored = tailored is not None and tailored["all"]
 
         # Post-decimation Patch-Coherent foldClearance + Welded Body BVH Outward Pushout Pass (guarantees 0 neutral clipping!)
         # Note: On shoe_03a_court_ribbon_heels, keep delicate ankle satin ribbons snug (+3.4 mm over stocking) instead of 9.6 mm thick boot offset!
@@ -7782,7 +7813,7 @@ def main():
             else (0.0145 if item_id == "outer_06a_gossamer_fairy_shawl"
                   else (0.0034 if item_id == "shoe_03a_court_ribbon_heels" else SLOT_OFFSETS[slot]))
         )
-        if slot != "SHOES":  # shoes keep their distance to the skin by construction
+        if slot != "SHOES" and not all_tailored:  # these keep their distance to the skin by construction
             enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
 
         active_chains = list(ACTIVE_CLOTH_CHAINS.get(item_id, []))
@@ -7792,7 +7823,7 @@ def main():
         _assign_couture_barycentric_skinning(mesh_obj, arm_copy, ref, wtags, z_w, z_sb, z_ct, z_cb, sides=gb.last_sides)
         if slot == "SHOES":
             shoe_lasts.rig_shoe(mesh_obj, ref, BODY_HEIGHT_MORPHS)
-        else:
+        elif not all_tailored:
             transfer_morphs_and_tucks(
                 mesh_obj, ref,
                 min_clear=clear_m,
@@ -7805,6 +7836,14 @@ def main():
             )
         enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045)
         verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)
+        if tailored is not None:
+            stacks = [
+                ("extreme", {m: 1.0 for m in EXTREME_STACK_MORPHS}), ("tall_slender", {m: 1.0 for m in TALL_SLENDER_MORPHS}),
+                ("athletic_curvy", dict(ATHLETIC_CURVY_MORPHS)), ("fat_bust", {m: 1.0 for m in FAT_BUST_MORPHS}),
+            ]
+            tucks = (["Tuck_Torso_Waist", "Tuck_Waistband"] if tuck_torso else []) \
+                + (["Tuck_Sleeves"] if tuck_sleeves else []) + (["Tuck_Lower_Cuff"] if tuck_cuff else [])
+            tailoring.rig(mesh_obj, ref, tailored, slot, BODY_HEIGHT_MORPHS, stacks, tucks)
         layer_tier, skirt_shell_radii, rear_bustle_pad = compute_shell_profile_metadata(
             mesh_obj, slot, z_w, z_sb, active_chains, ref,
         )
@@ -7867,6 +7906,7 @@ def main():
     tall_slender_bvh = ref.tall_slender_bvh
     athletic_curvy_bvh = ref.athletic_curvy_bvh
     shoe_bodies = shoe_lasts.test_bodies(ref)
+    tailored_bodies = tailoring.test_bodies(ref)
     final_items = []
     for rec in manifest_entries:
         expected_tucks = []
@@ -7879,8 +7919,8 @@ def main():
             expected_tucks.append("Tuck_Lower_Cuff")
 
         stats = verify_exported_glb(
-            rec["glb_abs"], expected_bones, SLOT_TRI_BUDGETS[rec["slot"]], expected_tucks,
-            **(shoe_bodies if rec["slot"] == "SHOES" else dict(
+            rec["glb_abs"], expected_bones, tri_budget(rec["id"], rec["slot"]), expected_tucks,
+            **(shoe_bodies if rec["slot"] == "SHOES" else tailored_bodies if tailored_pattern(rec["id"]) else dict(
                 body_bvh=body_bvh, extreme_bvh=extreme_bvh, tall_slender_bvh=tall_slender_bvh,
                 athletic_curvy_bvh=athletic_curvy_bvh)),
         )
@@ -7888,7 +7928,7 @@ def main():
         out_rec.update(stats)
         final_items.append(out_rec)
         print(
-            f"[GarmentKit] PASS {rec['id']:38s} tris={stats['tris']:4d}/{SLOT_TRI_BUDGETS[rec['slot']]} "
+            f"[GarmentKit] PASS {rec['id']:38s} tris={stats['tris']:4d}/{tri_budget(rec['id'], rec['slot'])} "
             f"bones={stats['bone_count']} morphs={len(stats['shape_keys'])} pen=(0/0) fc={rec['fabric_class']} chains={len(rec['active_cloth_chains'])}"
         )
 

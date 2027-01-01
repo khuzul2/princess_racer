@@ -36,7 +36,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 5814,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -98,10 +98,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6068,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -159,7 +160,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6728,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -222,11 +223,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 5972,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_metal"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -284,7 +284,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1036,
+      "tris": 5844,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -344,10 +344,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 7294,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -405,9 +406,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6784,
       "bone_count": 99,
       "materials": [
+        "mat_cloth",
         "mat_metal",
         "mat_sheer"
       ],
@@ -467,7 +469,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1256,
+      "tris": 4698,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -528,7 +530,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1320,
+      "tris": 4880,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -590,7 +592,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1592,
+      "tris": 5906,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -652,7 +654,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1296,
+      "tris": 4332,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -713,7 +715,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 5704,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -774,10 +776,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1152,
+      "tris": 4302,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
+        "mat_metal",
         "mat_sheer"
       ],
       "shape_keys": [
@@ -835,7 +838,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 5550,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -896,7 +899,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 7046,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -956,7 +959,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 6620,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1015,7 +1018,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 680,
+      "tris": 7276,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1074,9 +1077,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 7392,
       "bone_count": 99,
       "materials": [
+        "mat_cloth",
         "mat_metal"
       ],
       "shape_keys": [
@@ -1132,7 +1136,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1352,
+      "tris": 7292,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1191,7 +1195,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 5762,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1250,7 +1254,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1320,
+      "tris": 7216,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1309,7 +1313,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 172,
+      "tris": 3650,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1368,7 +1372,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6798,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1428,7 +1432,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1408,
+      "tris": 5310,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1487,7 +1491,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1556,
+      "tris": 4822,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
