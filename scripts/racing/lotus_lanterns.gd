@@ -47,7 +47,7 @@ func _flower() -> ArrayMesh:
 	var mesh: ArrayMesh = st.commit()
 	st.clear()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_round(st, SHINE_M, 0.030, Color.WHITE)
+	_add_round(st, SHINE_M, -0.045, Color.WHITE) # below the leaf also where that dips with the waves
 	return st.commit(mesh)
 
 

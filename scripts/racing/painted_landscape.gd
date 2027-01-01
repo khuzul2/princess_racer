@@ -55,6 +55,7 @@ var _hedge_spots: Array[Node3D] = []
 var _valley_crowns: Array[Vector3] = [] # x, z and radius
 var _hill_crowns: Array[Vector3] = []
 var _crown_rows: Image = Image.create(220, 220, false, Image.FORMAT_RGBA8) # trees from above for the brook, a dot for 2 x 2 m
+var _trunks: Image = Image.create(880, 880, false, Image.FORMAT_R8) # and their trunks, a dot for half a metre
 var _trunk_tops: PackedVector3Array = PackedVector3Array() # where the lowest boughs of every tree begin
 var _valley_domes: Array[Array] = [] # the crowns of the valley: middle, half their height, radius and palette row
 var _forest_body: StaticBody3D = StaticBody3D.new()
@@ -609,13 +610,11 @@ func _map_crowns() -> void:
 					dot.a = maxf(dot.a, _height_as_color(middle.y + half_high * (0.25 + 0.85 * round_part)))
 					_crown_rows.set_pixel(x, y, dot)
 	for top: Vector3 in _trunk_tops:
-		var place: Vector2i = Vector2i(floori(top.x * 0.5) + 110, floori(top.z * 0.5) + 110).clampi(0, 219)
-		var dot: Color = _crown_rows.get_pixelv(place) + Color(0.5, 0.0, 0.5, 0.5) / 255.0
-		dot.g = _height_as_color(top.y)
-		_crown_rows.set_pixelv(place, dot)
+		_trunks.fill_rect(Rect2i(roundi(top.x * 2.0) + 438, roundi(top.z * 2.0) + 438, 4, 4), Color(_height_as_color(top.y), 0.0, 0.0))
 	_valley_domes.clear()
 	_trunk_tops.clear()
 	PaintedLook.share(&"crown_rows", ImageTexture.create_from_image(_crown_rows))
+	PaintedLook.share(&"trunks", ImageTexture.create_from_image(_trunks))
 
 
 ## A height between -4 and 47 m as a part of a colour of _crown_rows.

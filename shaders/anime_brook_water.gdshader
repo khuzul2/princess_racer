@@ -10,9 +10,10 @@ render_mode blend_mix, depth_draw_always, cull_disabled, ambient_light_disabled,
 
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
-// Every tree from above, 440 x 440 m. r: the palette row of its crown, b and a: its lowest and highest leaves, and only where
-// its trunk stands g: how high that is bare. Heights are 0 at -4 m and 1 at 47 m.
+// Every tree from above, 440 x 440 m. r: the palette row of its crown, b and a: its lowest and highest leaves. trunks: how high
+// each trunk is bare. Heights are 0 at -4 m and 1 at 47 m.
 uniform sampler2D crown_rows : filter_linear, repeat_disable, hint_default_black;
+uniform sampler2D trunks : filter_nearest, repeat_disable, hint_default_black;
 uniform sampler2D flora_palette : source_color, filter_linear, repeat_disable;
 uniform vec3 sun_dir_ws = vec3(-0.42, -0.56, -0.71); // the way of the sunlight
 uniform float evening = 0.0; // 0 by day to 1 at night
@@ -44,8 +45,9 @@ vec2 on_screen(vec3 spot, mat4 proj) {
 }
 
 bool in_crown(vec3 spot) {
-	vec2 reach = textureLod(crown_rows, spot.xz / 440.0 + 0.5, 0.0).ba * 51.0 - 4.0;
-	return spot.y > reach.x && spot.y < reach.y;
+	vec2 place = spot.xz / 440.0 + 0.5;
+	vec2 reach = textureLod(crown_rows, place, 0.0).ba * 51.0 - 4.0;
+	return spot.y > reach.x && spot.y < reach.y && place == clamp(place, 0.0, 1.0); // beyond the map stand no trees
 }
 
 // Follows the look that the water throws back until it meets something in the picture drawn so far, or the crown of a tree,
@@ -119,7 +121,7 @@ vec3 plant_paint(vec3 spot, vec3 way_ws) {
 	vec2 place = clamp((spot.xz + (dab - 0.5) * 3.0) / 440.0 + 0.5, 0.0, 0.999);
 	float row = floor(texelFetch(crown_rows, ivec2(place * 220.0), 0).r * 255.0 + 0.5);
 	vec4 tree = texelFetch(crown_rows, ivec2(clamp(spot.xz / 440.0 + 0.5, 0.0, 0.999) * 220.0), 0) * 51.0 - 4.0;
-	row = spot.y + dab * 0.8 < tree.g ? BARK_ROW : row;
+	row = spot.y + dab * 0.8 < textureLod(trunks, spot.xz / 440.0 + 0.5, 0.0).r * 51.0 - 4.0 ? BARK_ROW : row;
 	float petals = step(5.5, row) * step(row, 15.5);
 	float lit = smoothstep(-0.30, 0.80, dot(normalize(vec3(-way_ws.x, 0.35, -way_ws.z)), -normalize(sun_dir_ws))) * 0.8;
 	lit *= tree.b < tree.a ? mix(0.35, 1.0, smoothstep(0.0, 0.5, (spot.y - tree.b) / (tree.a - tree.b))) : 1.0; // from below crowns are in their own shade

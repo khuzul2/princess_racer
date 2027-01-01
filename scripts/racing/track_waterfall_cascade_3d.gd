@@ -391,7 +391,7 @@ func _build_rising_plunge_mist(fwd_dir: Vector3, bottom_width_m: float, drop_h: 
 	var size: float = clampf(drop_h / 14.0, 0.5, 1.6)
 	var puff: QuadMesh = QuadMesh.new()
 	puff.size = Vector2(3.4, 2.5) * size
-	puff.material = PaintedLook.make("painted_mist.gdshader", {"dense": 0.30 + 0.19 * size})
+	puff.material = PaintedLook.make("painted_mist.gdshader", {"dense": 0.30 + 0.19 * size, "water_y": global_position.y})
 	puff.material.render_priority = 0
 
 	var mist: CPUParticles3D = CPUParticles3D.new()

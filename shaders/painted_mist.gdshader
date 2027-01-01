@@ -8,6 +8,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabl
 
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform float dense : hint_range(0.0, 1.0) = 0.42;
+uniform float water_y = 0.0; // depth_tex lacks the water, which would cut the puffs off in a straight line
 
 const vec3 TOP = vec3(0.880, 0.940, 0.965); // colours on the finished picture (linear)
 const vec3 BELOW = vec3(0.520, 0.700, 0.810);
@@ -33,6 +34,7 @@ void fragment() {
 	float raw = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 	vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
 	there *= raw > 0.00001 ? clamp((VERTEX.z - behind.z / behind.w) / 0.8, 0.0, 1.0) : 1.0;
+	there *= smoothstep(0.0, 0.7, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y - water_y);
 	ALPHA = there * smoothstep(0.8, 3.0, -VERTEX.z);
 	ALBEDO = light_for_picture(mix(BELOW, TOP, smoothstep(-0.55, 0.45, v_corner.y + clumps - 0.5)) * mix(mood_shade, mood_sun, 0.75));
 }
