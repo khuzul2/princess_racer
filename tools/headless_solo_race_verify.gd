@@ -326,7 +326,12 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(not r.physics_frozen, "mount unfroze after closing game menu")
 
 	# --- Check 3a: Straight cut skipping road waypoints does NOT finish ---
+	var pivot: Node3D = r.get_node("MountVisualPivot") as Node3D
+	pivot.rotation = Vector3(0.3, 0.2, 0.1)
+	r.mount_character.set_gait_mode(MountCharacter.GaitMode.MOVE_FAST)
 	pg.solo_race.restart_race(false)
+	_assert(pivot.rotation == Vector3.ZERO, "restart levels the mount")
+	_assert(r.mount_character.get("_gait_mode") == MountCharacter.GaitMode.IDLE, "restart stands the mount idle")
 	await physics_frame
 	_assert((sm.get("current_progression") as Progression).ribbons == 0, "restart pays 0 ribbons")
 	_assert(pg.solo_race.rules.state == SoloRace.SoloRaceRules.State.COUNTDOWN, "restart returns to countdown")

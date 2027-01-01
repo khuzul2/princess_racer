@@ -752,6 +752,7 @@ func _place_racer_at_start_line() -> void:
 	r.global_position = start_pos
 	r.global_rotation = Vector3(0.0, start_yaw, 0.0)
 	r.velocity = Vector3.ZERO
+	r.reset_visual_pose()
 	r.finish_vault_immediately()
 	if r.locomotion != null:
 		r.locomotion.reset_state()
@@ -878,6 +879,7 @@ func _finish_race() -> void:
 		_grounds.active_racer.velocity = Vector3.ZERO
 		if _grounds.active_racer.locomotion != null:
 			_grounds.active_racer.locomotion.reset_state()
+		_grounds.active_racer.reset_visual_pose()
 
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	var prog: Progression = null
