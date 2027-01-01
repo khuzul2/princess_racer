@@ -3749,7 +3749,9 @@ func _is_shut_in(feet: Vector3, walled: Array[Vector3]) -> bool:
 			var to: Vector2i = from + way
 			if floors.has(to):
 				continue
-			var y: float = _standing_height(Vector2(feet.x + to.x, feet.z + to.y), floors[from] + CLIMB_M - BELLY_M, false)
+			# a stone step higher than BELLY_M counts as a wall here, a slope only above CLIMB_M: over 1.3 m of stone a way would lead
+			# out of the yard of the north castle
+			var y: float = _standing_height(Vector2(feet.x + to.x, feet.z + to.y), floors[from], false)
 			if y - floors[from] > CLIMB_M:
 				continue
 			var belly: Vector3 = Vector3(feet.x + from.x, maxf(y, floors[from]) + BELLY_M, feet.z + from.y)
