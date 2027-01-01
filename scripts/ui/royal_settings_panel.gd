@@ -492,6 +492,9 @@ func _populate_graphics_controls(col: VBoxContainer, include_display_section: bo
 
 	# V5.1 Optical Lens, Pro-Mist Soft Glow, Aerial Haze & Gradual Camera-Lens Blur
 	col.add_child(RoyalAtelierThemeBuilder.make_section_header("Optical Lens & Atmosphere", _font_sans, "Nikki Dream"))
+	var op_note: Label = _make_row_label("Changes show at once. Blur, haze and paint strokes are seen in the Proving Grounds, not on menu screens.")
+	op_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(op_note)
 	var op_grid: GridContainer = GridContainer.new()
 	op_grid.columns = 3
 	op_grid.add_theme_constant_override("h_separation", 5)
