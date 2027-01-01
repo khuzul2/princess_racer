@@ -42,6 +42,7 @@ static func apply(mat: ShaderMaterial, gdata: GarmentData, masks: Texture2D, fla
 	if GarmentData.is_jewelry_slot(gdata.slot) or masks == null:
 		# The only sheer parts of the jewellery are the lenses, which have a look of their own, and the glow of the halo
 		mat.set_shader_parameter("use_couture_atlas", false)
+		mat.set_shader_parameter("lens_reflection", 0.4)
 		if gdata.slot == GarmentData.GarmentSlot.CROWN:
 			mat.set_shader_parameter("base_opacity", 0.55)
 			mat.set_shader_parameter("fresnel_opacity_boost", 0.0)

@@ -15,6 +15,7 @@ const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/so
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
 const WristFit = preload("res://scripts/character/wrist_fit.gd")
+const NeckFit = preload("res://scripts/character/neck_fit.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -2539,16 +2540,8 @@ func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: Princes
 					or profile.get_equipped_item("BOTTOM") == &"dress_04a_ranger_riding_dress"
 				)
 			)
-			var neck_morph: float = 0.0
-			if profile != null:
-				neck_morph = (
-					0.15 * profile.fat_mass
-					+ 0.07 * maxf(0.0, profile.stocky_slender)
-					+ 0.05 * profile.muscle_mass
-					+ (0.04 * maxf(0.0, profile.get_morph("Body_Bust_Size")) if not is_choker else 0.0)
-				)
 			var collar_boost: float = (0.075 if is_choker else 0.090) if has_high_collar else 0.0
-			var rad_sc_n: float = clampf(1.005 + neck_morph + collar_boost, 0.98, 1.38)
+			var rad_sc_n: float = 1.005 + collar_boost   # NeckFit adds what her figure needs
 			xf_n.basis = xf_n.basis * Basis.from_scale(Vector3(rad_sc_n, 1.0, rad_sc_n))
 			specs.append({
 				"parent": _neck_attach if is_choker else _chest_attach,
@@ -2622,6 +2615,9 @@ func _refresh_socket_placements(profile: PrincessProfile) -> void:
 						var gloves: Array[MeshInstance3D] = get_wardrobe_slot_meshes("GLOVES")
 						var on_arm: MeshInstance3D = gloves[0] if not gloves.is_empty() else _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
 						WristFit.fit(n3d, n3d.transform, on_arm, _skeleton, "Left" if specs[i]["tag"] == "left" else "Right")
+					elif sk == "NECKLACE":
+						var body: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
+						NeckFit.fit(n3d, n3d.transform, body, _skeleton, _skeleton.find_bone((specs[i]["parent"] as BoneAttachment3D).bone_name))
 
 
 func update_wardrobe_slot_palette(slot_key: String, pal: PackedColorArray) -> void:

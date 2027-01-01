@@ -7,6 +7,8 @@ extends RefCounted
 ## standard figure, and every point of the bracelet goes out or in by the difference. Where its bands would lie in the cloth
 ## of a glove, they come out of it. Crystals, roses and other solid parts keep their shape and only move and lean with the arm.
 
+const SkinPatch = preload("res://scripts/character/skin_patch.gd")
+
 ## The arm is measured in rings with this distance, this many to each side of the middle of the bracelet, in sectors.
 const ROW: float = 0.005
 const ROWS_EACH_SIDE: int = 5
@@ -24,25 +26,9 @@ const MOST_OUT: float = 0.0065
 const AS_MADE: StringName = &"wrist_fit_as_made"
 const DONE_FOR: StringName = &"wrist_fit_done_for"
 
-static var _limbs: Dictionary = {}
+## Measures of the standard figure by glove, hand and place of the bracelet
+static var _standard: Dictionary = {}
 static var _bracelets: Dictionary = {}
-
-
-## What a glove or the body has around one wrist.
-class Limb extends RefCounted:
-	var points: PackedVector3Array = PackedVector3Array()
-	var tris: PackedInt32Array = PackedInt32Array()
-	## For every point `influences` binds of the skin and their weights.
-	var influences: int = 4
-	var binds: PackedInt32Array = PackedInt32Array()
-	var weights: PackedFloat32Array = PackedFloat32Array()
-	## Blend shape -> how far it moves each point. Those that leave the wrist alone are not here.
-	var moves: Dictionary = {}
-	## Measures of the standard figure by the place of the bracelet
-	var standard: Dictionary = {}
-	## From the mesh into the space of the lower arm, and the way from elbow to wrist there, on the standard figure
-	var to_arm: Transform3D = Transform3D.IDENTITY
-	var arm: Vector3 = Vector3.ZERO
 
 
 ## A bracelet as it was modelled. Kept, because reading a mesh back from the graphics card makes the game wait for the picture.
@@ -60,14 +46,18 @@ static func fit(bracelet: Node3D, place: Transform3D, cloth: MeshInstance3D, ske
 	var hand: int = skel.find_bone(side + "Hand")
 	if cloth == null or cloth.skin == null or not (cloth.mesh is ArrayMesh) or lower < 0 or hand < 0:
 		return
-	var done_for: PackedFloat32Array = PackedFloat32Array([place.origin.length(), place.basis.x.length(), float(cloth.mesh.get_instance_id() % 1000003)])
-	for b: int in range(cloth.get_blend_shape_count()):
-		done_for.append(cloth.get_blend_shape_value(b))
+	var done_for: PackedFloat32Array = SkinPatch.figure(cloth)
+	done_for.append_array([place.origin.length(), place.basis.x.length()])
 	if bracelet.has_meta(DONE_FOR) and bracelet.get_meta(DONE_FOR) == done_for:
 		return
 	bracelet.set_meta(DONE_FOR, done_for)
-	var limb: Limb = _limb_of(cloth, skel, side, lower, hand)
-	var rings: Array[PackedFloat32Array] = _growth(limb, cloth, skel, lower, hand, place)
+	var arm: Vector3 = SkinPatch.standard_place(cloth, skel, lower).affine_inverse() * SkinPatch.standard_place(cloth, skel, hand).origin
+	var axis: Vector3 = arm.normalized()
+	var around_wrist: Callable = func(p: Vector3) -> bool:
+		var along: float = p.dot(axis)
+		return absf(along - 0.85 * arm.length()) < KEPT_ALONG and (p - axis * along).length() < KEPT_AROUND
+	var limb: SkinPatch = SkinPatch.of(cloth, skel, lower, "wrist " + side, around_wrist)
+	var rings: Array[PackedFloat32Array] = _growth(limb, cloth, skel, arm, hand, place)
 	for n: Node in bracelet.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = n as MeshInstance3D
 		if not mi.has_meta(AS_MADE):
@@ -80,96 +70,15 @@ static func fit(bracelet: Node3D, place: Transform3D, cloth: MeshInstance3D, ske
 		mi.mesh = _moulded(mi.get_meta(AS_MADE) as ArrayMesh, Transform3D(Basis.from_scale(place.basis.get_scale()), Vector3.ZERO) * to_bracelet, rings[0], rings[1])
 
 
-static func _limb_of(cloth: MeshInstance3D, skel: Skeleton3D, side: String, lower: int, hand: int) -> Limb:
-	var mesh: ArrayMesh = cloth.mesh as ArrayMesh
-	var key: String = "%s %s" % [mesh.resource_path if not mesh.resource_path.is_empty() else str(mesh.get_instance_id()), side]
-	if _limbs.has(key):
-		return _limbs[key] as Limb
-	var limb: Limb = Limb.new()
-	var from_hand: Transform3D = Transform3D.IDENTITY
-	for i: int in range(cloth.skin.get_bind_count()):
-		var bone: int = _bone_of_bind(cloth.skin, i, skel)
-		if bone == lower:
-			limb.to_arm = cloth.skin.get_bind_pose(i)
-		elif bone == hand:
-			from_hand = cloth.skin.get_bind_pose(i).affine_inverse()
-	limb.arm = limb.to_arm * from_hand.origin
-	var axis: Vector3 = limb.arm.normalized()
-	for s: int in range(mesh.get_surface_count()):
-		var arrays: Array = mesh.surface_get_arrays(s)
-		var all: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-		limb.influences = bones.size() / all.size()
-		var number: PackedInt32Array = PackedInt32Array()
-		number.resize(all.size())
-		var kept: PackedInt32Array = PackedInt32Array()
-		for i: int in range(all.size()):
-			var p: Vector3 = limb.to_arm * all[i]
-			var along: float = p.dot(axis)
-			number[i] = -1
-			if absf(along - 0.85 * limb.arm.length()) < KEPT_ALONG and (p - axis * along).length() < KEPT_AROUND:
-				number[i] = limb.points.size()
-				limb.points.append(all[i])
-				limb.binds.append_array(bones.slice(i * limb.influences, (i + 1) * limb.influences))
-				limb.weights.append_array(weights.slice(i * limb.influences, (i + 1) * limb.influences))
-				kept.append(i)
-		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-		for t: int in range(0, index.size(), 3):
-			if number[index[t]] >= 0 and number[index[t + 1]] >= 0 and number[index[t + 2]] >= 0:
-				limb.tris.append_array([number[index[t]], number[index[t + 1]], number[index[t + 2]]])
-		if kept.is_empty():
-			continue
-		var shapes: Array = mesh.surface_get_blend_shape_arrays(s)
-		for b: int in range(shapes.size()):
-			var moved: PackedVector3Array = shapes[b][Mesh.ARRAY_VERTEX]
-			var moves: PackedVector3Array = limb.moves.get(mesh.get_blend_shape_name(b), PackedVector3Array())
-			for i: int in kept:
-				moves.append(moved[i] - (all[i] if mesh.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_NORMALIZED else Vector3.ZERO))
-			limb.moves[mesh.get_blend_shape_name(b)] = moves
-	for shape: StringName in limb.moves.keys():
-		var most: float = 0.0
-		for move: Vector3 in limb.moves[shape] as PackedVector3Array:
-			most = maxf(most, move.length_squared())
-		if most < 1e-10:
-			limb.moves.erase(shape)
-	_limbs[key] = limb
-	return limb
-
-
-static func _bone_of_bind(skin: Skin, i: int, skel: Skeleton3D) -> int:
-	return skel.find_bone(skin.get_bind_name(i)) if not skin.get_bind_name(i).is_empty() else skin.get_bind_bone(i)
-
-
 ## [How much thicker than on the standard figure her arm is, how thick it is there], for every ring and sector
-static func _growth(limb: Limb, cloth: MeshInstance3D, skel: Skeleton3D, lower: int, hand: int, place: Transform3D) -> Array[PackedFloat32Array]:
+static func _growth(limb: SkinPatch, cloth: MeshInstance3D, skel: Skeleton3D, arm: Vector3, hand: int, place: Transform3D) -> Array[PackedFloat32Array]:
 	var axes: Basis = place.basis.orthonormalized()
 	var share: float = place.origin.length() / maxf(0.01, skel.get_bone_rest(hand).origin.length())
-	var spot: String = "%.3f %.2v %.2v" % [share, axes.y, axes.z]
-	if not limb.standard.has(spot):
-		limb.standard[spot] = _rings(limb.to_arm * limb.points, limb.tris, Transform3D(axes, limb.arm * share))
-	var before: PackedFloat32Array = (limb.standard[spot] as PackedFloat32Array).duplicate()
-
-	var worn: PackedVector3Array = limb.points.duplicate()
-	for shape: StringName in limb.moves:
-		var w: float = cloth.get_blend_shape_value(cloth.find_blend_shape_by_name(shape))
-		if absf(w) > 0.0001:
-			var moves: PackedVector3Array = limb.moves[shape]
-			for i: int in range(worn.size()):
-				worn[i] += moves[i] * w
-	# With her own proportions and without a pose
-	var to_arm: Array[Transform3D] = []
-	var from_rest: Transform3D = skel.get_bone_global_rest(lower).affine_inverse()
-	for i: int in range(cloth.skin.get_bind_count()):
-		var bone: int = _bone_of_bind(cloth.skin, i, skel)
-		to_arm.append(from_rest * skel.get_bone_global_rest(bone) * cloth.skin.get_bind_pose(i) if bone >= 0 else limb.to_arm)
-	for i: int in range(worn.size()):
-		var p: Vector3 = Vector3.ZERO
-		for j: int in range(i * limb.influences, (i + 1) * limb.influences):
-			if limb.weights[j] > 0.0:
-				p += (to_arm[limb.binds[j]] * worn[i]) * limb.weights[j]
-		worn[i] = p
-	var now: PackedFloat32Array = _rings(worn, limb.tris, Transform3D(axes, place.origin))
+	var spot: String = "%d %.3f %.2v %.2v" % [limb.get_instance_id(), share, axes.y, axes.z]
+	if not _standard.has(spot):
+		_standard[spot] = _rings(limb.standard, limb.tris, Transform3D(axes, arm * share))
+	var before: PackedFloat32Array = (_standard[spot] as PackedFloat32Array).duplicate()
+	var now: PackedFloat32Array = _rings(limb.worn(cloth, skel), limb.tris, Transform3D(axes, place.origin))
 	var growth: PackedFloat32Array = PackedFloat32Array()
 	growth.resize(ROWS * SECTORS)
 	for i: int in range(growth.size()):
@@ -303,8 +212,8 @@ static func _moulded(mesh: ArrayMesh, to_wrist: Transform3D, growth: PackedFloat
 	var out: ArrayMesh = ArrayMesh.new()
 	for s: int in range(made.surfaces.size()):
 		var arrays: Array = made.surfaces[s].duplicate()
-		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL].duplicate()
 		var part_of: PackedInt32Array = made.part_of[s]
 		for i: int in range(points.size()):
 			var p: Vector3 = to_wrist * points[i]
@@ -366,7 +275,7 @@ static func _made_of(mesh: ArrayMesh, to_wrist: Transform3D) -> Made:
 		var root: int = _root(parent, i)
 		if not members.has(root):
 			members[root] = PackedInt32Array()
-		(members[root] as PackedInt32Array).append(i)
+		members[root].append(i)
 	var part_of: PackedInt32Array = PackedInt32Array()
 	part_of.resize(places.size())
 	part_of.fill(-1)

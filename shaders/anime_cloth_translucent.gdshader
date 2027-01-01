@@ -29,6 +29,8 @@ uniform sampler2D couture_filigree_lace_tex : filter_linear_mipmap, repeat_enabl
 uniform sampler2D couture_ilm_ao_tex : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform bool is_lace_mode = false;
 uniform bool is_eyewear_lens = false;
+// How much a lens mirrors and veils the eye behind it
+uniform float lens_reflection : hint_range(0.0, 1.0, 0.01) = 1.0;
 uniform float filigree_intensity : hint_range(0.0, 1.5, 0.02) = 0.95;
 uniform vec2 couture_uv_scale = vec2(1.0, 1.0);
 
@@ -330,9 +332,9 @@ void fragment() {
 		float lens_diag = (v_local_pos.x * 0.82 + v_local_pos.y * 0.65) * 28.0 + VIEW.x * 0.45;
 		float slash_main = (1.0 - smoothstep(0.08, 0.20, abs(fract(lens_diag) - 0.42))) * (1.0 - v_uv2_trim);
 		float slash_thin = (1.0 - smoothstep(0.03, 0.09, abs(fract(lens_diag) - 0.62))) * (1.0 - v_uv2_trim);
-		float slash_glare = clamp(slash_main * 0.85 + slash_thin * 0.65, 0.0, 1.0);
+		float slash_glare = clamp(slash_main * 0.85 + slash_thin * 0.65, 0.0, 1.0) * lens_reflection;
 		col = mix(col, vec3(1.0, 0.99, 1.0), slash_glare * 0.88 + fres * 0.30);
-		alpha_out = mix(clamp(0.14 + fres * 0.16 + slash_glare * 0.44, 0.10, 0.68), 0.94, v_uv2_trim);
+		alpha_out = mix(clamp(0.14 + fres * 0.16 + slash_glare * 0.44, 0.10, 0.68) * mix(0.5, 1.0, lens_reflection), 0.94, v_uv2_trim);
 	} else {
 		alpha_out = is_lace_mode
 			? clamp(max(lace_a, max(max(v_uv2_trim, pat_motif_a), fil_m)), 0.16, 1.0)
