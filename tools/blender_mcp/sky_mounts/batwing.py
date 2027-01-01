@@ -69,6 +69,7 @@ class BatWing:
         e, tip = edge, self.dg[-1]['C'][-1]
         self.feet, self.hold, self.rise = np.array([p[1:] for p in e['feet']], float), e.get('hold', (.70, 1.3)), e.get('rise', .009)
         corner = np.column_stack([(self.feet - self.o) @ self.ex, (self.feet - self.o) @ self.ey])
+        self.sole = corner                                   # where it stands on the flank
         (a0, l0), (a1, l1), rings = e['arc']
         g = lambda a: np.array([np.cos(np.radians(a)), np.sin(np.radians(a))])
         t = np.linspace(0, 1, 200)[:, None]
@@ -77,6 +78,7 @@ class BatWing:
         self.arc = lambda u: np.stack([np.interp(np.asarray(u, float) * way[-1], way, line[:, j]) for j in (0, 1)], -1)
         x = np.arange(1, len(rings) + 1) / (len(rings) + 1)
         self.edge = [(r, np.array([a, b])) for r, a, b in e['hole']] + [(p[0], c) for p, c in zip(e['feet'], corner)] + [(r, p) for r, p in zip(rings, self.arc(x))]
+        self.mid_web = .5 * self.arc([.5])[0] + .25 * (self.E + self.W)      # somewhere in the middle of that skin
         self.held = len(e['hole'])                           # the first column that ends on the flank
         self.web_bones = [((a, b), 'WingShoulder' if i < 2 else 'WingElbow') for i, (a, b) in enumerate(e['bones'])]
 
@@ -670,6 +672,12 @@ class BatWing:
             T = T * (1 + .10 * smoothstep(.0145, .0075, edge) * smoothstep(.0035, .0060, edge))[..., None]
             glow = L.get('glow', .8) * smoothstep(.004, .06, gap) * smoothstep(.002, .012, edge)
             solid = np.zeros(T.shape[:2])
+            # --- where it grows out of the flank the scales of the body run up the skin and come to an end
+            i, tint, k = self.scaly(fine, L.get('arm', .86))
+            if len(i[0]):
+                T[i] = T[i] * (1 - k) + (ramp(tint, L['hue']) if 'hue' in L else tint[:, None]) * k
+                C[i] = C[i] * (1 - k) + np.array(L.get('bone', (1.0, 0, 0))) * k
+                ink[i], glow[i] = ink[i] * (1 - k[:, 0]), glow[i] * (1 - k[:, 0])
             # --- bones: rounded, the arm with the scales of the body, the fingers smooth with a knuckle, an ink line at both sides
             for n, (a, t, h) in enumerate(B):
                 x = np.clip(np.abs(a) / h, 0, 1.5)
@@ -703,6 +711,35 @@ class BatWing:
             ink = np.maximum(ink * (1 - kk[..., 0]), .5 * smoothstep(.07, .02, np.abs(d - 1)) * (1 - solid))
             S.put((slice(0, r), slice(x0, x1)), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), look.get('ink', INK))
         return S.maps()
+
+    def scaly(self, fine, tone, reach=.42, size=.054):
+        """The scales that run from the flank onto the skin behind the arm, close by close there and single ones further out.
+        fine: places of the texels (rows, columns, 2). Returns the texels that they reach, their grey and how far they cover the skin."""
+        a, b = self.sole
+        e, mid = b - a, .5 * (a + b)
+        def foot(q):
+            to = q - a - np.clip((q - a) @ e / (e @ e), 0, 1)[:, None] * e
+            return np.linalg.norm(to, axis=1), to
+        i = np.nonzero(np.abs(fine - mid).max(-1) < reach + .5 * np.linalg.norm(e))
+        q = fine[i]
+        on = foot(q)[0] < reach
+        i, q = tuple(j[on] for j in i), q[on]
+        far = np.array([3.0, 0])                             # away from the middle plane of the body, where scales are mirrored
+        flat = lambda q: np.column_stack([q, np.zeros(len(q))])
+        root = lambda Q: foot(Q[:, :2] - far)
+        c = SimpleNamespace(P1=flat(q + far), N1=np.tile([0.0, 0, 1], (len(q), 1)), px=np.full(len(q), 1.25 / self.k / self.res), tone=np.full((len(q), 3), float(tone)), mask=np.zeros((len(q), 4)))
+        n, r = 9, np.linspace(-1, 1, 9) * (reach + .5 * np.linalg.norm(e))
+        V = flat(far + mid + np.stack(np.meshgrid(r, r, indexing='ij'), -1).reshape(-1, 2))
+        F = np.array([t for x in range(n - 1) for y in range(n - 1) for o in (x * n + y,) for t in ((o, o + n, o + n + 1), (o, o + n + 1, o + 1))])
+        away = self.mid_web - mid
+        def way(Q):
+            d, to = root(Q)
+            return flat(unit(.6 * unit(away) + .4 * to / np.maximum(d, 1e-6)[:, None]))
+        thin = lambda Q: np.random.default_rng(5).random(len(Q)) < smoothstep(.74 * reach, .30 * reach, root(Q)[0])
+        scales.lay(c, SimpleNamespace(worn=V, V=V.copy(), F=F), lambda Q: size * (1 - .35 * root(Q)[0] / reach), way, lambda Q, N: thin(Q), lambda Q: np.ones((len(Q), 4)),
+                   bold=lambda Q: 1 - .5 * root(Q)[0] / reach, hint=0, sharp=(1.25, .25), turn=7, facet=.115, tone=tone + .005, firm=.74, dark=.24, shadow=.007, order=lambda Q: -root(Q)[0])
+        k = np.maximum(c.mask[:, 0], smoothstep(.36 * reach, .18 * reach, foot(q)[0]))
+        return i, np.clip(c.tone.mean(1), 0, 1), np.clip(k, 0, 1)[:, None]
 
     def along(self, P):
         """Places along the arm in metres from the shoulder, and how far they belong to the forearm."""

@@ -2,7 +2,8 @@
 
 Its two free edges keep the bow that they have in the spread wing, however near their ends come to each other, and between
 arm, finger, flank and edges the skin lies like a net. Hidden bones carry it there: in every frame they get the turn, place and
-stretch, and once for all frames the skin gets the weights, with which it comes nearest to that.
+stretch, and once for all frames the skin gets the weights, with which it comes nearest to that. Each free edge has a bone
+of its own, which carries it exactly: an edge that only comes near its bow shows steps.
 """
 import numpy as np
 from .shapes import unit
@@ -51,6 +52,21 @@ class Web:
         k = np.diag(self.net[self.free].sum(1)) - self.net[np.ix_(self.free, self.free)]
         self.belly[self.free] = np.linalg.solve(k, np.ones(len(self.free)))
         self.belly /= self.belly.max()
+        # the bones of the two edges: the one behind it carries the rear edge, the foremost of the others the one before the flank
+        d = [[np.linalg.norm(self.P[q[1:-1]].mean(0) - rig.pos(n)) for n in self.bones] for q in self.edges]
+        arc = int(np.argmin(d[1]))
+        self.ruled = [min((c for c in range(len(self.bones)) if c != arc), key=lambda c: d[0][c]), arc]
+        self.top = [max(q[1:-1], key=lambda i: np.linalg.norm(np.cross(self.P[i] - self.P[q[0]], self.P[q[-1]] - self.P[q[0]]))) for q in self.edges]
+
+    def edged(self, X):
+        """Maps of the two bones that carry the free edges to their places X: (frames, 3, 4) each."""
+        out = []
+        for q, i in zip(self.edges, self.top):
+            A0, l0 = self.bow(self.P[q[0]], self.P[q[-1]], self.P[i])
+            A1, l1 = self.bow(X[:, q[0]], X[:, q[-1]], X[:, i])
+            A = (l1 / l0)[..., None] * A1 @ A0.T             # the same stretch in all directions: any other would need a bone that lies in the plane of the edge
+            out.append(np.concatenate([A, (X[:, q[0]] - A @ self.P[q[0]])[..., None]], -1))
+        return out
 
     def between(self, places, held):
         """Shares with which places hang on the held ones."""
@@ -101,29 +117,35 @@ class Web:
         return X + N * self.belly[:, None] * lift[:, None, None], N
 
     # ------------------------------------------------------------ bones and weights
-    def learn(self, motions, step=8, rounds=24, calm=.03):
-        """Weights with which the hidden bones carry the skin best through all these motions. calm: how much every place follows its neighbours."""
+    def learn(self, motions, step=8, rounds=24, calm=.03, fold=0.0):
+        """Weights with which the hidden bones carry the skin best through all these motions. calm: how much every place follows its neighbours; fold: how much more a folded wing counts than a spread one."""
         seen = [(self.bound(m), m) for m in motions]
         seen = [(B[::step], *(x[::step] for x in self.places(m, B))) for B, m in seen]
         B, X, N = (np.concatenate(q) for q in zip(*seen))
+        big = np.linalg.norm(X[:, self.edges[1][0]] - X[:, self.edges[1][-1]], axis=1) ** -float(fold)      # a folded wing is small, but seen from near
+        big = np.repeat(big / np.sqrt((big ** 2).sum()), 3)
         b, h = len(self.holders), len(self.bones)
-        # to begin with every bone rules at its own place
-        own = []
-        for n in self.bones:
-            d = np.linalg.norm(self.P - self.rig.pos(n), axis=1)
-            d[[*self.fixed, *own]] = 9
-            own.append(int(d.argmin()))
+        # to begin with every bone rules at its own place, and for good on its edge
         w = np.zeros((len(self.P), b + h))
-        w[self.fixed, :b], w[own, b + np.arange(h)] = self.grip, 1
+        w[self.fixed, :b] = self.grip
+        own = []
+        for c, n in enumerate(self.bones):
+            if c in self.ruled:
+                at = self.edges[self.ruled.index(c)][1:-1]
+            else:
+                free = np.setdiff1d(self.inner, own)
+                at = [int(free[np.linalg.norm(self.P[free] - self.rig.pos(n), axis=1).argmin()])]
+            w[at] = np.eye(b + h)[b + c]
+            own += at
         rest = np.setdiff1d(self.free, own)
         w[rest] = self.between(rest, [*self.fixed, *own]) @ w[[*self.fixed, *own]]
         self.w = few(w)
         T, near = self.fit(B, X, N), self.net / self.net.sum(1, keepdims=True)
         for _ in range(rounds):
             A, w, mean = np.concatenate([B, T], 1), self.w.copy(), near @ self.w
-            G = (np.einsum('tbij,vj->vtib', A[..., :3], self.P[self.free], optimize=True) + np.einsum('tbi->tib', A[..., 3])).reshape(len(self.free), -1, b + h) / np.sqrt(len(X))
-            for g, v in zip(G, self.free):
-                y = X[:, v].ravel() / np.sqrt(len(X))
+            G = (np.einsum('tbij,vj->vtib', A[..., :3], self.P[self.inner], optimize=True) + np.einsum('tbi->tib', A[..., 3])).reshape(len(self.inner), -1, b + h) * big[:, None]
+            for g, v in zip(G, self.inner):
+                y = X[:, v].ravel() * big
                 o = np.argsort(shares(g, y, calm, mean[v]))[-4:]
                 w[v] = 0
                 w[v, o] = shares(g[:, o], y, calm, mean[v, o])
@@ -145,10 +167,14 @@ class Web:
         v2 = np.where(np.isin(self.free, self.rim), self.keen, 1.0) ** 2
         left = X[:, self.free] - hung(w[:, :b], B, P)
         T = np.repeat(B[:, [self.holders.index('WingShoulder_R')]], h, 1) if T is None else T.copy()
+        for c, A in zip(self.ruled, self.edged(X)):
+            T[:, c] = A
         part = [hung(w[:, [b + c]], T[:, [c]], P) for c in range(h)]
         axes = [self.rig.R[self.rig.idx[n]] for n in self.bones]
         for _ in range(rounds):
             for c, Q in enumerate(axes):
+                if c in self.ruled:
+                    continue
                 q = w[:, b + c]
                 qv = q * v2
                 s2 = (q * qv).sum()

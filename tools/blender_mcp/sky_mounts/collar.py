@@ -326,19 +326,19 @@ def draw_flame(shape, seed=0):
         wide = half * np.sin(np.pi * s ** .8) ** blunt + 1e-5
         return np.where((s > 0) & (s < 1), smoothstep(wide * (1 + soft) + .004, wide * (1 - soft), np.abs(bend - at - lean * (t - top))), 0)
     crisp = lambda edge, width=.012: smoothstep(-width, width, t - edge)
-    D = np.full(shape, .44)                                                # the fur of the tail
-    D += .14 * crisp(points(5, .03, .40, 1))                               # which runs out into the tuft
-    D += .11 * crisp(.62 - points(6, 0, .30, 3, .3))                       # darker towards the tip, in points that reach back to the thick of the tuft
-    D += .09 * crisp(.86 - points(7, 0, .22, 5, .6))
+    D = np.full(shape, .66)                                                # the fur of the tail
+    D += .24 * crisp(points(5, .03, .40, 1))                               # which runs out into the dark brown tuft
+    D += .04 * crisp(.62 - points(6, 0, .30, 3, .3))                       # darker still towards the tip, in points that reach back to the thick of the tuft
+    D += .03 * crisp(.86 - points(7, 0, .22, 5, .6))
     L = np.zeros(shape)
     for k in range(6):                                                     # locks: the shade beside a line, pointed like it
         at, top = (k + .5 + .5 * (r(k, 1) - .5)) / 6, .16 + .22 * r(k, 2)
         end = .74 + .24 * r(k, 3)
-        D = D + .11 * stroke(at + .034, top + .03, end, .050, .02, .25)
-        D = np.maximum(D, .88 * stroke(at, top, end, .0070, .02, .6))
+        D = D + .07 * stroke(at + .034, top + .03, end, .050, .02, .25)
+        D = np.maximum(D, .98 * stroke(at, top, end, .0070, .02, .6))
     for k in range(7):                                                     # the band of light, every point of it as long as chance has it
         at = (k + .5 + .6 * (r(k, 5) - .5)) / 7
         top = .22 + .12 * r(k, 6)
         L = np.maximum(L, (.07 + .07 * r(k, 9)) * stroke(at, top, top + .18 + .22 * r(k, 7), .022 + .020 * r(k, 8), -.02, .30))
-    L = L * (1 - smoothstep(.70, .84, D))
+    L = L * (1 - smoothstep(.93, .99, D))
     return np.full(shape, .56), L, np.clip(D * (1 - .8 * L), 0, 1)
