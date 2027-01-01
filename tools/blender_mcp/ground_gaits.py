@@ -481,7 +481,7 @@ def skeleton_of(arm):
     return Skeleton({b.name: b.head_local[:] for b in bones}, {b.name: b.parent.name if b.parent else None for b in bones})
 
 
-def bake(arm, mount_id):
+def bake(arm, mount_id, gaits=None, gait=Gait):
     """Replace all clips of the armature by the four movements of this mount, one key per frame at 60 Hz."""
     import bpy
 
@@ -491,10 +491,10 @@ def bake(arm, mount_id):
     bpy.context.scene.render.fps = FPS
     anim, sk = arm.animation_data_create(), skeleton_of(arm)
     rest = {b.name: np.array(b.matrix_local.to_3x3()) for b in arm.data.bones}
-    for name, make in GAITS.items():
+    for name, make in (gaits or GAITS).items():
         g = make(mount_id)
         n = g["frames"]
-        pose, _ = Gait(sk, g).frames(n)
+        pose, _ = gait(sk, g).frames(n)
         action = bpy.data.actions.new(name)
         slot = action.slots.new(id_type="OBJECT", name=arm.name)
         bag = action.layers.new("Layer").strips.new(type="KEYFRAME").channelbag(slot, ensure=True)

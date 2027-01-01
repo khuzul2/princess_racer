@@ -745,7 +745,7 @@ class Saddle:
                 below = tack.coat.ray((max(q[0], 1e-4), q[1], q[2] + 0.2), (0.0, 0.0, -1.0))
                 row.append(tack.put(q, tack.coat.weights(below)))
             rows.append(row)
-        core = [self.px(sx, 377.0) for sx in (512.0, 568.0)]
+        core = [self.px(sx, self.style.get("core", 377.0)) for sx in (512.0, 568.0)]
         across, share, drawn = [0.0], [], []  # field of the seat: from the edge of the skirt to the middle, and along every ring
         for n, row in enumerate(rows):
             q = np.array([tack.co[v] for v in row])
@@ -920,15 +920,15 @@ class Harness:
         They stand out as they do on a boot. While nobody rides, the game lets them hang by the bones of `hang_stirrups`."""
         k, s, t = self.k, self.saddle, self.t
         out, drop = self.style["stirrup"]
-        seat = t.at(t.spec["saddle"][0], 357.0)
-        tread = np.array([out, s.px(517.0, 0)[1], seat[2] + drop])
+        seat, column = t.at(t.spec["saddle"][0], self.style.get("seat row", 357.0)), self.style.get("leathers", 517.0)
+        tread = np.array([out, s.px(column, 0)[1], seat[2] + drop])
         fine = min(1.0, k / 0.00449)  # thinner wire for the pony, whose irons are as wide as the others: they take the same boot
         a = math.radians(20.0)  # turned a little to the horse's side: it shows its shape from there and still takes a boot, 100 mm wide
         wide, ahead = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0])
         up = np.array([0.0, 0.0, 1.0])
 
         def make():
-            rows = self.tack.lay(s.path((517, "skirt"), (517, 410), (517, 442)), 4.0 * k, ts=(0.0, 0.33, 0.66, 1.0), over=s.flat)
+            rows = self.tack.lay(s.path((column, "skirt"), (column, 410), (column, 442)), 4.0 * k, ts=(0.0, 0.33, 0.66, 1.0), over=s.flat)
             last, eye = rows[-1], tread + up * 0.146
             way = np.array([0.0, math.copysign(1.0, last["side"][1]), 0.0])
             for f in (0.34, 1.0):

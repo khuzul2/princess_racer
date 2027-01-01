@@ -154,6 +154,8 @@ class Head(Loft):
     (pixels that the edge of the lip moves up, width factors), `bridge` rounds the bridge of the nose (width factors of the
     points 1 and 2), `slant` turns the upper end of the nostrils outward (degrees)."""
 
+    JAW, JOINT = (366.0, 318.0), (371.0, 294.0)  # hinge of the jaw and joint of the skull
+
     def __init__(self, eye, scale, tilt=0.0, slim=1.0, muzzle=None):
         super().__init__()
         self.eye, self.s, self.a, self.slim = np.array(eye, float), scale, math.radians(tilt), slim

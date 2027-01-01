@@ -12,6 +12,8 @@ const MIN_ANIM_FPS: float = 59.0
 const MIN_GROUND_BONES: int = 58
 const MIN_SKY_BONES: int = 72
 const MIN_UPSTREAM_SEED_FILES: int = 4
+const UNBRIDLED: PackedStringArray = ["mount_lion"] # the approved sheet shows no bridle: the reins run from the rings of the breast strap
+const CAT_FOLD: Dictionary = {"mount_lion": -0.60} # in the swing a cat closes its elbow and its stifle to about 55 degrees; a horse's knee and stifle never fold like that
 
 const NON_EQUINE_IDS: PackedStringArray = [
 	"mount_kirin", "mount_lion", "mount_griffin", "mount_wyvern", "mount_dragon",
@@ -1062,6 +1064,25 @@ func _mesh_local_aabb(mi: MeshInstance3D, inv_mc: Transform3D) -> AABB:
 	return aabb
 
 
+## 1 for every vertex of a skinned surface that hangs mostly on one of these bones; empty when the skeleton lacks them
+func _rides_on(surface: Dictionary, bones: Array[int]) -> PackedByteArray:
+	var out: PackedByteArray = PackedByteArray()
+	if bones.has(-1) or not bool(surface["is_skinned"]):
+		return out
+	var bind: PackedInt32Array = surface["bind_to_skel"] as PackedInt32Array
+	var index: PackedInt32Array = surface["bones"] as PackedInt32Array
+	var weight: PackedFloat32Array = surface["weights"] as PackedFloat32Array
+	var stride: int = int(surface["stride"])
+	out.resize(index.size() / stride)
+	for v: int in range(out.size()):
+		var share: float = 0.0
+		for k: int in range(v * stride, (v + 1) * stride):
+			if weight[k] > 0.0001 and index[k] >= 0 and index[k] < bind.size() and bones.has(bind[index[k]]):
+				share += weight[k]
+		out[v] = 1 if share > 0.5 else 0
+	return out
+
+
 func _audit_v6_probes(mc: MountCharacter, md: MountData, findings: Array[String]) -> void:
 	var id_str: String = String(md.id)
 	var skel: Skeleton3D = mc.get_skeleton()
@@ -1157,6 +1178,21 @@ func _audit_v6_probes(mc: MountCharacter, md: MountData, findings: Array[String]
 						if pair.x == pair.y:
 							continue
 						edge_cnt[pair] = int(edge_cnt.get(pair, 0)) + 1
+				# An edge that another surface of the same mesh closes is no hole: the lion's lips pass into the lining of his open mouth.
+				for s: int in range(body_mi.mesh.get_surface_count()):
+					if s == body_surf:
+						continue
+					var next_arr: Array = body_mi.mesh.surface_get_arrays(s)
+					var next_pts: PackedVector3Array = next_arr[Mesh.ARRAY_VERTEX]
+					var next_idx: PackedInt32Array = next_arr[Mesh.ARRAY_INDEX]
+					for i: int in range(next_idx.size()):
+						var ends: PackedInt32Array = PackedInt32Array()
+						for c: int in [i, i + 1 if i % 3 < 2 else i - 2]:
+							var q: Vector3 = to_mc * next_pts[next_idx[c]]
+							ends.append(int(pos_id_map.get(Vector3i(roundi(q.x * 2000.0), roundi(q.y * 2000.0), roundi(q.z * 2000.0)), -1)))
+						var shared: Vector2i = Vector2i(mini(ends[0], ends[1]), maxi(ends[0], ends[1]))
+						if edge_cnt.has(shared):
+							edge_cnt[shared] = int(edge_cnt[shared]) + 1
 				var open_edges: int = 0
 				for ek: Variant in edge_cnt.keys():
 					if int(edge_cnt[ek]) == 1:
@@ -2879,7 +2915,16 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 						head_tack_tri_samples.append((p1 + p2) * 0.5)
 						head_tack_tri_samples.append((p2 + p0) * 0.5)
 
-			if head_tack_pts.size() < 12:
+			if head_tack_pts.is_empty() and id_str in UNBRIDLED:
+				for ring: String in ["ReinBit_L", "ReinBit_R"]:
+					var bit_node: Node3D = mc.find_child(ring, true, false) as Node3D
+					var gap: float = INF
+					for ts: Dictionary in tack_surfs:
+						for tp: Vector3 in _skin_surface_to_local(ts, skel, inv_mc):
+							gap = minf(gap, tp.distance_to(inv_mc * bit_node.global_position)) if bit_node != null else INF
+					if gap > 0.03:
+						findings.append("G24c FAIL: %s has no bridle, and its %s hangs %.0f mm beside the breast strap (> 30 mm)." % [id_str, ring, gap * 1000.0])
+			elif head_tack_pts.size() < 12:
 				findings.append("G24c FAIL: %s missing conformal bridle (only %d Head-weighted Mount_Tack verts; need >= 12)." % [id_str, head_tack_pts.size()])
 			else:
 				# Compute left & right eyeball centroids from eye_surfs for >= 32 mm 3D & >= 44 mm 2D (Y,Z) profile eye clearance
@@ -3333,6 +3378,7 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var tidx: PackedInt32Array = ts["indices"] as PackedInt32Array
 				if tuvs.size() != tsv.size():
 					continue
+				var hung: PackedByteArray = _rides_on(ts, [skel.find_bone("Iron_L"), skel.find_bone("Iron_R")])
 				for ti: int in range(tidx.size() / 3):
 					var i0: int = tidx[ti * 3]
 					var i1: int = tidx[ti * 3 + 1]
@@ -3341,7 +3387,7 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					var u_mid: float = (tuvs[i0].x + tuvs[i1].x + tuvs[i2].x) * (1.0 / 3.0)
 					var near_st_l_31: bool = (tc.x * st_l_p_31.x > 0.0 and absf(tc.z - st_l_p_31.z) <= 0.095 and tc.y >= st_l_p_31.y - 0.045 and tc.y <= st_l_p_31.y + 0.165)
 					var near_st_r_31: bool = (tc.x * st_r_p_31.x > 0.0 and absf(tc.z - st_r_p_31.z) <= 0.095 and tc.y >= st_r_p_31.y - 0.045 and tc.y <= st_r_p_31.y + 0.165)
-					var is_st_iron: bool = (u_mid > 0.70 and (near_st_l_31 or near_st_r_31))
+					var is_st_iron: bool = (u_mid > 0.70 and (near_st_l_31 or near_st_r_31) and (hung.is_empty() or hung[i0] == 1)) # not the ring of the girth close behind it
 					var is_bp: bool = (u_mid > 0.70 and not is_st_iron and (tc.z - sad_p_31.z) * fwd_s_31 > 0.16 and tc.y < head_y_31 - 0.14)
 					var is_flap: bool = (not is_st_iron and not is_bp and absf(tc.z - sad_p_31.z) <= 0.26 and absf(tc.x) >= 0.15 and tc.y >= g28_belly_y + 0.10 and tc.y <= sad_p_31.y - 0.06)
 					var is_girth: bool = (u_mid <= 0.34 and absf(tc.z - sad_p_31.z) <= 0.28 and tc.y < g28_belly_y + 0.12)
@@ -3949,8 +3995,9 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 						var dl: Vector3 = p_l - p_m
 						if du.length() > 0.03 and dl.length() > 0.03:
 							var jdot: float = (du / du.length()).dot(dl / dl.length())
-							if jdot < -0.32:
-								findings.append("G33a FAIL: %s limb joint '%s' jackknife fold at %s@f%d (seg_dot=%.2f < -0.32) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, skel.get_bone_name(bt33[1]), g33_anim, f33, jdot, p_m.x, -p_m.z, p_m.y])
+							var fold_limit: float = float(CAT_FOLD.get(id_str, -0.32)) if String(skel.get_bone_name(bt33[1])).get_slice("_", 0) in ["FrontShin", "RearShin"] else -0.32
+							if jdot < fold_limit:
+								findings.append("G33a FAIL: %s limb joint '%s' jackknife fold at %s@f%d (seg_dot=%.2f < %.2f) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, skel.get_bone_name(bt33[1]), g33_anim, f33, jdot, fold_limit, p_m.x, -p_m.z, p_m.y])
 								g33a_failed = true
 								break
 				for lsd: Dictionary in limb_surf_data:
@@ -4462,11 +4509,7 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 		skel.force_update_all_bone_transforms()
 
 	# G36-G38: Dynamic Ground Gait Body Motion, Planted-Hoof Anti-Slide & Rider Absorption Gates
-	# Enforced on mount_pony, mount_horse, mount_unicorn, mount_kirin.
-	# mount_lion stays as approved and is explicitly left out of G36-G38 per user directive.
-	if md.domain == MountData.MountDomain.GROUND and id_str == "mount_lion":
-		print("[headless_mount_audit] G36-G38 INFO: mount_lion stays as approved (exempt from new ground gait gates).")
-	elif md.domain == MountData.MountDomain.GROUND and pelv_i >= 0 and chest_i >= 0:
+	if md.domain == MountData.MountDomain.GROUND and pelv_i >= 0 and chest_i >= 0:
 		mc.set_frozen_for_turntable(true)
 		skel.reset_bone_poses()
 		skel.force_update_all_bone_transforms()
