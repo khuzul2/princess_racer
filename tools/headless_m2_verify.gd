@@ -1101,13 +1101,14 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 
 		var cache: Dictionary = {} # key -> bundle Dictionary
 
-		var slots_to_eval: PackedStringArray = ["INNER_TOP", "MID_TOP", "OUTER_COAT", "BOTTOM", "LEGWEAR", "SHOES"]
+		var slots_to_eval: PackedStringArray = ["INNER_TOP", "MID_TOP", "BOTTOM", "LEGWEAR", "SHOES"]
 		var max_n: int = 0
 		for sk: String in slots_to_eval:
 			max_n = maxi(max_n, (items_by_slot[sk] as Array).size())
 
 		for bi: int in range(max_n):
 			var prof: PrincessProfile = _make_preset_profile(mp)
+			prof.set_equipped_item("OUTER_COAT", &"outer_09a_cropped_racing_bomber") # sleeved so INNER_TOP tucks sleeves without cutting standalone MID_TOP
 			var batch_ids: Dictionary = {}
 			for sk: String in slots_to_eval:
 				var slist: Array = items_by_slot[sk] as Array
@@ -1127,6 +1128,9 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 				if sk_s == "SHOES" and gid.begins_with("shoe_03"):
 					continue
 				cache[gid] = _eval_garment_mesh_bundle(smap.get(sk_s, []) as Array, skel)
+		for cid: StringName in long_coat_ids:
+			var worn_c: Dictionary = await _wear(pc, mp, {"OUTER_COAT": cid})
+			cache[String(cid)] = _seen_bundle(worn_c, "OUTER_COAT", skel)
 
 		# 1. BOTTOM trousers (tucked) x boot SHOES
 		for tid: StringName in trouser_ids:
@@ -1187,8 +1191,17 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 					violations += _check_layer_pair(pname, iid, String(cid), cache[iid] as Dictionary, cache[String(cid)] as Dictionary, b_verts, body_tris, b_grid)
 					pairs_checked += 1
 
+		# 4b. All sealed MID_TOP (cut/tucked as worn) x long-sleeve OUTER_COAT
+		for mid_id: StringName in sealed_mid_ids:
+			var m_str: String = String(mid_id)
+			for cid: StringName in long_coat_ids:
+				var worn_mc: Dictionary = await _wear(pc, mp, {"MID_TOP": mid_id, "OUTER_COAT": cid})
+				violations += _check_layer_pair(pname, m_str, String(cid), _seen_bundle(worn_mc, "MID_TOP", skel), cache[String(cid)] as Dictionary, b_verts, body_tris, b_grid)
+				pairs_checked += 1
+
 		violations += _count_unmeasured(pname, "bottom", sealed_mid_ids) + _count_unmeasured(pname, "leg", boot_ids) + _count_unmeasured(pname, "leg", trouser_ids) \
-			+ _count_unmeasured(pname, "inner", sealed_mid_ids) + _count_unmeasured(pname, "inner", trouser_ids) + _count_unmeasured(pname, "inner", long_coat_ids)
+			+ _count_unmeasured(pname, "inner", sealed_mid_ids) + _count_unmeasured(pname, "inner", trouser_ids) + _count_unmeasured(pname, "inner", long_coat_ids) \
+			+ _count_unmeasured(pname, "mid", long_coat_ids)
 
 	print("[headless_m2_verify] Audited %d inter-layer garment pairs across Neutral & Fat_Bust (violations: %d)." % [pairs_checked, violations])
 
@@ -1243,6 +1256,13 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 				var sb: Dictionary = _eval_garment_mesh_bundle(sm2.get("BOTTOM", []) as Array, skel)
 				var cb: Dictionary = _eval_garment_mesh_bundle(sm2.get("OUTER_COAT", []) as Array, skel)
 				violations += _check_layer_pair(epname + "/CapeOverSkirt", String(sid), String(cid), sb, cb, bv, body_tris, bg, 0.15, 0.92)
+				ext_pairs += 1
+		# Mid top under long coat across Curvy, MaxStacked and Tall_Slender in Royal Idle
+		for cid: StringName in long_coat_ids:
+			var cb_mc: Dictionary = _seen_bundle(await _wear(pc, emp, {"OUTER_COAT": cid}), "OUTER_COAT", skel)
+			for mid_id: StringName in sealed_mid_ids:
+				var worn_mc2: Dictionary = await _wear(pc, emp, {"MID_TOP": mid_id, "OUTER_COAT": cid})
+				violations += _check_layer_pair(epname + "/MidUnderCoat", String(mid_id), String(cid), _seen_bundle(worn_mc2, "MID_TOP", skel), cb_mc, bv, body_tris, bg)
 				ext_pairs += 1
 	pc.set_pose_mode(prev_pose_l)
 	print("[headless_m2_verify] Audited %d extended 5-morph RoyalIdle + Cape-over-Skirt pairs (total violations: %d)." % [ext_pairs, violations])

@@ -4951,15 +4951,8 @@ def verify_inter_layer_overlaps(out_root: str, ref=None):
 
     pair_specs = [
         # (inner_id, inner_tucks, outer_id, z_min, z_max, label)
-        ("leg_03b_goldpiped_velvet_tights", [], "shoe_01a_courser_buckled_boots", 0.08, 0.42, "leg03b_vs_shoe01a"),
-        ("leg_03b_goldpiped_velvet_tights", [], "shoe_01b_brocade_laced_tallboots", 0.08, 0.44, "leg03b_vs_shoe01b"),
-        ("leg_03b_goldpiped_velvet_tights", [], "shoe_02a_valkyrie_winged_sabatons", 0.08, 0.48, "leg03b_vs_shoe02a"),
-        ("leg_04b_ribbed_anklewamer_tights", [], "shoe_01b_brocade_laced_tallboots", 0.08, 0.44, "leg04b_vs_shoe01b"),
-        ("leg_08a_knight_maille_chausses", [], "shoe_02a_valkyrie_winged_sabatons", 0.08, 0.48, "leg08a_vs_shoe02a"),
-        ("bottom_04b_aristocrat_knee_breeches", ["Tuck_Lower_Cuff"], "shoe_01b_brocade_laced_tallboots", 0.44, 0.46, "bot04b_vs_shoe01b"),
-        ("bottom_04b_aristocrat_knee_breeches", ["Tuck_Lower_Cuff"], "shoe_02a_valkyrie_winged_sabatons", 0.44, 0.49, "bot04b_vs_shoe02a"),
-        ("bottom_08a_swashbuckler_sash_trousers", ["Tuck_Lower_Cuff"], "shoe_01a_courser_buckled_boots", 0.12, 0.42, "bot08a_vs_shoe01a"),
-        ("bottom_08a_swashbuckler_sash_trousers", ["Tuck_Lower_Cuff"], "shoe_01b_brocade_laced_tallboots", 0.12, 0.44, "bot08a_vs_shoe01b"),
+        # legwear/trousers x boots (legwear_foot.gd) and mid tops x long coats (mid_under_coat.gd) are cut at runtime
+        # and audited as worn in tools/headless_m2_verify.gd.
         ("bottom_04b_aristocrat_knee_breeches", [], "mid_02a_courser_leather_vest", 0.94, 1.00, "bot04b_vs_mid02a"),
         ("bottom_08a_swashbuckler_sash_trousers", [], "mid_02a_courser_leather_vest", 0.94, 1.00, "bot08a_vs_mid02a"),
         ("bottom_04b_aristocrat_knee_breeches", [], "mid_01a_royal_brocade_corset", 0.94, 1.00, "bot04b_vs_mid01a"),
@@ -4968,7 +4961,6 @@ def verify_inter_layer_overlaps(out_root: str, ref=None):
         ("inner_04a_duelist_sleeveless_knit", ["Tuck_Torso_Waist"], "mid_02a_courser_leather_vest", 0.95, 1.20, "in04a_vs_mid02a"),
         ("inner_04a_duelist_sleeveless_knit", ["Tuck_Waistband"], "bottom_04b_aristocrat_knee_breeches", 0.90, 0.98, "in04a_vs_bot04b"),
         ("inner_01a_royal_jabot_poet", ["Tuck_Torso_Waist", "Tuck_Sleeves"], "outer_01a_open_cavalier_longcoat", 0.98, 1.20, "in01a_vs_out01a"),
-        ("mid_02a_courser_leather_vest", [], "outer_01a_open_cavalier_longcoat", 0.98, 1.20, "mid02a_vs_out01a"),
     ]
 
     presets = [

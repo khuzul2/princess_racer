@@ -14,6 +14,7 @@ const COUTURE_TEX_DIR: String = "res://assets/characters/garments/textures"
 const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/socket_transforms.json"
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
+const MidUnderCoat = preload("res://scripts/character/mid_under_coat.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -2231,6 +2232,12 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 				elif String(gdata.id).begins_with("bottom_04b"):
 					narrower = 0.0045 if LegwearFoot.reaches_breeches(StringName(shoe_s)) else 0.0030 # the first boots hide the stockings
 				mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, StringName(shoe_s), narrower, see_through)
+			elif slot_key == "MID_TOP" and mi.mesh is ArrayMesh and profile != null:
+				var outer_id: StringName = profile.get_equipped_item("OUTER_COAT")
+				if MidUnderCoat.is_long_coat(outer_id):
+					var body_mi_c: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
+					var coat_glass: bool = profile.resolve_effective_fabric(outer_id, null) == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
+					mi.mesh = MidUnderCoat.under_coat(mi.mesh as ArrayMesh, outer_id, body_mi_c.mesh as ArrayMesh if body_mi_c != null else null, coat_glass)
 			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
