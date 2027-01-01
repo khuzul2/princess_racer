@@ -11,14 +11,20 @@ import math
 
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 import dress_coat_tucks
 import starbloom_kit as sk
 import starbloom_shapes as shapes
+import starbloom_sliders
 from starbloom_kit import NIGHT, TRIM, gauss, lerp, light, smoothstep
 
 TRI_BUDGET = 12000
 BROOCH = Vector((0.0, 0.1270, 1.2440))
+BOW_Z = 1.064                    # height of the knot
+FROM_OUTSIDE = {"drapes": 0, "upper_tier": 1, "middle_tier": 2, "long_tier": 3, "short_back": 4, "petticoat": 5}
+BUILT = []                       # the points of the last skirt that was built, and the layer of each of them
+LINING = []                      # the points of the lining of the last collar, and the point of the cloth over each of them
 
 # Cloth angle -> angle in the skirt cage. The long back is open in the middle, and each half hangs on its own side alone.
 OPEN_SHARE = ((0.0, 0.0), (20.0, 20.0), (44.0, 60.0), (100.0, 60.0), (130.0, 120.0), (157.0, 160.0), (180.0, 160.0))
@@ -52,6 +58,23 @@ class Skirt:
         self.cut, self.gb, self.form, self.top = cut, gb, form, top
         self.shell = cut.SkirtShell(form, gb.base_offset, cut.Curve(list(self.FLARE + self.WAIST)), bustle=0.016, hands=0.40)
 
+    def sew(self, makers: dict) -> list:
+        """Makes the layers, {name: arguments}. Returns the layer of each point, counted from the outside, -1 for anything else."""
+        verts, layers, sizes = self.gb.bm.verts, [], []
+        count = lambda: sum(len(f.verts) - 2 for f in self.gb.bm.faces)
+        for name, more in makers.items():
+            before = count()
+            getattr(self, name)(**more)
+            sizes.append(f"{name} {count() - before}")
+            layers += [FROM_OUTSIDE.get(name, -1)] * (len(verts) - len(layers))
+        print("[Starbloom] skirt triangles:", ", ".join(sizes))
+        return layers
+
+    def note(self, layers: list):
+        """Keeps the layers of the finished piece for `one_movement`. All that was made after the skirt belongs to none of them."""
+        verts = self.gb.bm.verts
+        BUILT[:] = [np.array([v.co[:] for v in verts]), np.array(layers + [-1] * (len(verts) - len(layers)))]
+
     def layer(self, name: str):
         """A surface function for one of the layers."""
         at_waist, full = self.LAYERS[name]
@@ -81,7 +104,7 @@ class Skirt:
     def upper_tier(self, last: float = 152.0, front_rows=None):
         """Seven petals. Each one lies over the petal in front of it. `front_rows` = own rows for the three in front."""
         surface, tag = self.layer("upper"), self.cut.TAG_OPEN
-        half, rows = last / 7.0, (0.0, 0.16, 0.34, 0.52, 0.68, 0.82)
+        half, rows = last / 7.0, (0.0, 0.07, 0.15, 0.24, 0.34, 0.52, 0.68, 0.82)        # closer together below the sheer drapes
         for k in range(-3, 4):
             side = -1.0 if k < 0 else 1.0
             mid = 2.0 * half * k
@@ -241,20 +264,21 @@ class Skirt:
                     phi = side * rad(deg)
                     z = lerp(self.top(phi) - self.DROP, low(deg), s)
                     swell = smoothstep(4.0, 40.0, deg) * smoothstep(164.0, 130.0, deg)
-                    row.append(surface(z, phi, (folds[r] + 0.006 * s) * swell))
+                    free = 0.0075 * smoothstep(105.0, 145.0, deg) * smoothstep(0.02, 0.25, s)      # full hips press the petals up there
+                    row.append(surface(z, phi, (folds[r] + 0.006 * s) * swell + free))
                 rows.append(row)
             sk.grid(self.gb, rows, lambda r, c, cell: sk.ribbon_uv(0.1 + 0.8 * shares[r], 0.04 + 0.5 * c / n, True),
                     lambda r, c, cell: light(1.42 - 0.10 * shares[r], 0.74 if cell[0] >= last - 1 else tones[r]),
                     cut.TAG_OPEN, mat="mat_sheer", outward=lambda p: Vector((p.x, p.y, 0.0)))
             sk.small_star(self.gb, lambda z, phi, extra: surface(z, phi, 0.0115 + extra), 0.868, side * rad(47.0), 0.021, cut.TAG_OPEN)
 
-    def bow(self, size: float = 0.116, z: float = 1.064, short: float = 0.0):
+    def bow(self, size: float = 0.116, z: float = BOW_Z, short: float = 0.0):
         """
         A bow that sits high enough to stay clear of the saddle, and on each side a ribbon with a fold.
         `short` = length of plain ribbons with a notch at their end, instead.
         """
         cut, gb = self.cut, self.gb
-        start = z - 0.034
+        start = z - 0.010                                              # behind the knot
         for side in (-1.0, 1.0):
             def path(z0, z1, spread, lift, width, steps):
                 pts, facing, widths = [], [], []
@@ -529,17 +553,19 @@ def puff_sleeves(cut, gb, ref, colour, frill, band=TRIM, n: int = 16):
 def build_gown(cut, ref, form):
     gb = cut.kit.GarmentBuilder("dress_05a", ref, 0.0065)
     skirt = Skirt(cut, gb, form, waist_line)
-    skirt.petticoat()
-    skirt.short_back()
-    skirt.long_tier()
-    skirt.middle_tier()
-    skirt.upper_tier()
-    skirt.drapes()
+    layers = skirt.sew({name: {} for name in ("petticoat", "short_back", "long_tier", "middle_tier", "upper_tier", "drapes")})
     bodice(cut, gb, form, waist_line)
+    before = len(gb.bm.faces)
     puff_sleeves(cut, gb, ref, lambda s: light(0.20 * s), lambda s: light(0.12 + 0.22 * s))
-    collar(cut, gb, ref, lambda s: light(0.52 * smoothstep(0.30, 1.0, s)), lift=0.011, form=form, under=gb.base_offset)
+    gb.bm.verts.index_update()
+    gb.bm.faces.ensure_lookup_table()
+    sleeves = BVHTree.FromPolygons([v.co.copy() for v in gb.bm.verts], [[v.index for v in f.verts] for f in gb.bm.faces[before:]])
+    LINING.clear()
+    collar(cut, gb, ref, lambda s: light(0.52 * smoothstep(0.30, 1.0, s)), lift=0.011, form=form, under=gb.base_offset, over=((sleeves, 0.0060),),
+           mate=lambda low, v: LINING.append((low.co.copy(), v.co.copy())))
     skirt.bow()
     sk.star_crystal(gb, BROOCH, Vector((0.0, 1.0, 0.36)), 0.039, cut.TAG_TORSO, wide=0.74, waist=0.34, hue=1.20, pale=0.32)
+    skirt.note(layers)
     return gb
 
 
@@ -548,6 +574,34 @@ def tuck_brooch(cut, obj, wtags):
     inside = BROOCH - Vector((0.0, 0.07, 0.0))
     mine = [tag == cut.TAG_TORSO and (v.co - BROOCH).length < 0.06 for v, tag in zip(obj.data.vertices, wtags)]
     dress_coat_tucks.add_key(obj, "Tuck_Brooch", np.array([inside - v.co if star else (0.0, 0.0, 0.0) for v, star in zip(obj.data.vertices, mine)]))
+
+
+def figures(cut) -> list:
+    """The mixtures of sliders on which all pieces of this game are tried on."""
+    kit = cut.kit
+    return [dict.fromkeys(kit.FAT_BUST_MORPHS, 1.0), dict.fromkeys(kit.TALL_SLENDER_MORPHS, 1.0), dict(kit.ATHLETIC_CURVY_MORPHS),
+            dict.fromkeys(kit.EXTREME_STACK_MORPHS, 1.0)]
+
+
+def one_movement(cut, obj, ref, form, wtags, bow_at: float):
+    """All layers of the skirt move together when her figure changes."""
+    tags = np.array(wtags)
+    behind = np.array([v.co.y < 0.0 for v in obj.data.vertices])
+    names = cut.kit.BODY_HEIGHT_MORPHS
+    starbloom_sliders.even_sliders(obj, ref, form, names, ~np.isin(tags, (cut.TAG_SLEEVE, cut.TAG_FRILL, cut.TAG_TORSO)), bow_at,
+                                   (tags == cut.TAG_TORSO) & behind)
+    hips = [{name: 1.0} for name in ("Body_Hip_Width", "Body_Glute_Volume", "Body_Thigh_Fullness", "Body_Fat_Mass", "Body_Muscle_Mass", "Body_Frame_Stocky")]
+    starbloom_sliders.keep_order(obj, ref, names, starbloom_sliders.layer_of_pieces(obj, *BUILT), hips + figures(cut))
+
+
+def settle_gown(cut, obj, ref, form, wtags):
+    """The skirt moves together, and the collar stays outside of the sleeves and the bodice."""
+    one_movement(cut, obj, ref, form, wtags, BOW_Z)
+    tags, names = np.array(wtags), cut.kit.BODY_HEIGHT_MORPHS
+    front = np.array([v.co.y > 0.0 for v in obj.data.vertices])
+    collar_points = tags == cut.TAG_FRILL
+    starbloom_sliders.lift_collar(obj, ref, names, collar_points, ~collar_points & (tags != cut.TAG_TORSO), (tags == cut.TAG_TORSO) & front, LINING,
+                                  [{name: 1.0} for name in names] + figures(cut))
 
 
 def dresses(cut) -> dict:
@@ -563,11 +617,12 @@ def dresses(cut) -> dict:
             "hidden_body_zones": 2,
             "wind_flutter_strength": 0.75,
             "float_gravity_scale": 0.85,
-            "cloth_from": (0.955, 0.865),
+            "cloth_from": (0.980, 0.840),                              # slowly, or the petals move through the drapes
             "open_share": OPEN_SHARE,
             "tuck_sleeves": True,
             "tuck_cape": "shoulders",
-            "more_keys": lambda obj, wtags: tuck_brooch(cut, obj, wtags),
+            "after_sliders": lambda obj, ref, form, wtags: settle_gown(cut, obj, ref, form, wtags),
+            "more_keys": lambda obj, wtags, ref, form: tuck_brooch(cut, obj, wtags),
             "default_palette": ["#2A2974", "#58D6CC", "#F1EBDD"],
         },
     }

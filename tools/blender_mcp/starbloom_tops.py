@@ -7,6 +7,7 @@ the collar is the one of the gown.
 """
 import functools
 import math
+import os
 import types
 
 import numpy as np
@@ -16,6 +17,7 @@ from mathutils.bvhtree import BVHTree
 import starbloom_gown as gown
 import starbloom_kit as sk
 import starbloom_shapes as shapes
+import starbloom_sliders
 import tailored_tops as tops
 from starbloom_kit import TRIM, lerp, light, smoothstep
 from starbloom_limbs import SHADE, Bench, new_faces, pinned, shade, sheet
@@ -35,8 +37,12 @@ class _Near:
 
 CLOTH = types.SimpleNamespace(NearBVH=_Near, TAG_FRILL=0)          # what the collar asks of build_dresses.py
 
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+UNDER_COLLAR = ("mid_01a_", "mid_05a_", "mid_07b_", "mid_08b_", "mid_10a_")      # the star collar hangs over these
+
 # The collar of the gown with shorter steps, because it lies over the cloth of the bust and over the puff sleeves
-NODES = tuple((a, b, n) for (a, b, _), n in zip(gown.COLLAR_NODES, (0, 11, 3, 5, 5, 4, 5, 5)))
+NODES = [(a, b, n) for (a, b, _), n in zip(gown.COLLAR_NODES, (0, 11, 3, 5, 5, 4, 5, 5))]
+NODES[2] = ((0.1200, 0.0185, 1.3295),) + NODES[2][1:]              # further forward, off the fold of her skin there
 
 
 def night_collar(s: float):
@@ -124,7 +130,8 @@ def _star_corset(t):
     at = lambda d, f: form.around(d, lerp(high(d), hem(d), f), form.torso)
     with t.on("chest"):
         for edge, radius in ((body.edge("top"), 0.0027), (body.edge("hem"), 0.0031)):
-            t.lip(edge, pal=light(0.20))
+            for v in t.lip(edge, pal=light(0.20))[-1]:             # the inner side moves like the cloth over it, not like the edge
+                t.foot[v[t.layer] - 1] = np.array(v.co)
             t.piping(edge, radius, TRIM)
         for s in (1.0, -1.0):
             for marks, radius in ((((0.0, 42.0), (0.55, 37.0), (1.0, 31.0)), 0.0017), (((0.0, 92.0), (1.0, 92.0)), 0.0013),
@@ -228,11 +235,12 @@ def _star_blouse(t):
     shade(gb, new_faces(gb, first), pearl)
     respot(gb, new_faces(gb, torso))
     dusted(gb, list(new_faces(gb, first))[:torso - first])
-    t.over_corset = (0.420, 0.0044)                                 # the cups of a corset bulge between the points of the collar
+    t.over_corset = (0.140, 0.0014)                                 # under a vest there is no more room; see `Lift_Collar`
+    t.after = lambda worn: starbloom_sliders.settle_collar(worn, [path for path in starbloom_sliders.corsets(REPO) if any(x in path for x in UNDER_COLLAR)])
     with t.on("shirt"), t.hanging(0.0036):                          # also over the edge of a corset
         gown.collar(CLOTH, Bench(t), form.ref, night_collar, edge_zone=light(1.62, 0.84), lift=0.0110, width=0.0078, rim=(TRIM, 0.0030), part=0,
                     nodes=NODES, over=((silk, 0.0062), (corset_tree(form), 0.0100)), lining=functools.partial(t.hanging, 0.0014),
-                    mate=t.line_with, shares=(0.0, 0.09, 0.26, 0.42, 0.58, 0.76, 1.0))
+                    mate=t.line_with, shares=(0.0, 0.09, 0.25, 0.40, 0.55, 0.70, 0.85, 1.0))
         at = Vector((0.0, 0.1290, 1.2440))
         with pinned(t, at) as bench:
             sk.star_crystal(bench, at, Vector((0.0, 1.0, 0.36)), 0.042, 0, part=0, wide=0.74, short=0.56, waist=0.30, hue=1.20, pale=0.32)

@@ -959,7 +959,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 4968,
+      "tris": 5120,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -982,7 +982,9 @@
         "Height_Tall",
         "Tuck_Torso_Waist",
         "Tuck_Waistband",
-        "Tuck_Sleeves"
+        "Tuck_Sleeves",
+        "Collar_Shoulders",
+        "Lift_Collar"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -5791,7 +5793,7 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.3026,
+        0.3016,
         0.3991,
         0.4934,
         0.5098
@@ -5826,7 +5828,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 10326,
+      "tris": 10614,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -5867,7 +5869,7 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.3001,
+        0.2975,
         0.3913,
         0.4456,
         0.4786
@@ -5902,7 +5904,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 8098,
+      "tris": 8274,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -5922,7 +5924,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Corset"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,

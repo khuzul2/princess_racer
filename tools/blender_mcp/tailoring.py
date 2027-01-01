@@ -21,6 +21,7 @@ tailored_tops.py and tailored_bottoms.py.
 
 import contextlib
 import math
+import types
 
 import numpy as np
 from mathutils import Vector
@@ -950,6 +951,7 @@ class Tailor(shoe_lasts.Kit):
         self.over_corset = OVER_A_CORSET      # how much further than the skin they move out with the body
         self.mates = {}                       # point of a lining -> point of the cloth over it
         self.sways = False                    # cloth 5 to 9 cm off the form follows the cloth around it instead of the nearest limb
+        self.after = None                     # a function for the last changes of this garment; gets what `rig` has worked out
         self.where = "whole"                  # part of the form that new points follow
         self.known, self.laid = {}, []
         self.sublayer = 0                     # 6: lies over the panels of an older recipe and is not compared with them
@@ -1660,12 +1662,17 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
 
     for name in morphs:
         write(name, delta[name])
+    laid = {}
     for name in tucks:
         knee = obj.name.startswith("bottom_04b")     # breeches leave room for stockings; under long trousers in boots the game shows none
         d = _tuck(name, base, q, nrm, height, slot, 0.0052 if knee else 0.0036)
         d[~tucked] = (q + nrm * np.minimum(height, flat)[:, None] - base)[~tucked] * (name == "Tuck_Torso_Waist")
         gap = {"BOTTOM": 0.0047 if knee else 0.0026}.get(slot, 0.0012)
-        write(name, _keep_clear(base, d, tris, form, np.broadcast_to(gap, len(form.body))))
+        laid[name] = _keep_clear(base, d, tris, form, np.broadcast_to(gap, len(form.body)))
+        write(name, laid[name])
+    if tailor.after:
+        tailor.after(types.SimpleNamespace(form=form, stacks=stacks, base=base, skin=q, out=nrm, delta=delta, tris=tris, threads=(a, b, degree), flat=flat,
+                                           rigid=rigid, tucks=laid, write=write, mates=(i, j) if tailor.mates else (np.zeros(0, int),) * 2))
     me.shape_keys.use_relative = True
     me.update()
 

@@ -2752,6 +2752,16 @@ const STAR_COLLARS: Array[StringName] = [&"inner_12a_starbloom_star_blouse"]
 ## cape, and the brooch of a dress gives way to the clasp.
 const CAPES_WITH_SHOULDER_PIECE: Array[StringName] = [&"outer_10a_starbloom_aurora_cape"]
 
+## The petal skirt lies flat under corsets and vests (`Tuck_Corset`), but not under these: their edge was made for its petals,
+## or they are only straps.
+const MIDS_OVER_FULL_PETALS: Array[StringName] = [&"mid_10a_starbloom_star_corset", &"mid_07b_sky_aviator_harness"]
+
+
+## How far a star collar is lifted over the edge of a corset (`Lift_Collar`): on a full figure the corset comes out further.
+static func _collar_lift(profile: PrincessProfile) -> float:
+	return clampf(0.60 * (profile.get_morph("Body_Bust_Size") + profile.fat_mass)
+			+ 0.10 * (profile.muscle_mass + maxf(profile.stocky_slender, 0.0)), 0.0, 1.0)
+
 
 static func get_mid_top_cup_arch(mid_id: StringName) -> float:
 	if (
@@ -2961,6 +2971,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		# its flounce hangs over corsets and belts, but lies flat below a vest or a coat
 		tuck_torso = has_sleeved_outer or flat_under_cape or (has_sealed_mid and not _is_strapless_mid(mid_id))
 	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if tuck_torso else 0.0)
+	_set_slot_morph("INNER_TOP", "Lift_Collar", _collar_lift(profile) if has_mid_top and not tuck_torso else 0.0)
+	_set_slot_morph("INNER_TOP", "Collar_Shoulders", 1.0 if tuck_torso and not has_sleeved_outer and not flat_under_cape else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
@@ -2970,6 +2982,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Brooch", 1.0 if CAPES_WITH_SHOULDER_PIECE.has(outer_id) else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Corset", 1.0 if has_mid_top and not MIDS_OVER_FULL_PETALS.has(mid_id) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
 	var trousers: GarmentData = wdb.call("get_garment", profile.get_equipped_item("BOTTOM")) as GarmentData if wdb != null and has_bottom else null
 	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)

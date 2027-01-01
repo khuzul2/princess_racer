@@ -7,15 +7,17 @@ build_dresses.py takes it in with `DRESSES.update(starbloom_skirt.skirts(module)
 """
 import math
 
-from mathutils import Vector
+import numpy as np
 
 import starbloom_kit as sk
 import starbloom_shapes as shapes
-from starbloom_gown import OPEN_SHARE, Skirt, rad, waist_line
+import starbloom_sliders
+from starbloom_gown import BUILT, OPEN_SHARE, Skirt, one_movement, rad, waist_line
 from starbloom_kit import NIGHT, TRIM, lerp, light, smoothstep
 
 TRI_BUDGET = 9000
 BAND = (0.976, 1.004)            # lower and upper edge of the waistband
+BOW_Z = 1.006                    # height of the knot
 # The lower edge of the Starbloom corset: its point in front, its height at the sides and behind. It hides the waistband.
 CORSET_HEM = dict(point=0.926, side=0.974, back=0.976)
 
@@ -40,7 +42,9 @@ class PetalSkirt(Skirt):
             if flat <= 0.0:
                 return p
             axis = self.form.axis(z)
-            reach = lerp((p - axis).length, self.form.radius(z, phi) + near + 0.15 * extra, flat)
+            # Below the edge of the corset the petals spread quickly, and there the sheer drape keeps off their corners
+            free = 0.0034 * smoothstep(hem - 0.004, hem - 0.016, z) if name == "drape" else 0.0
+            reach = lerp((p - axis).length, self.form.radius(z, phi) + near + free + 0.15 * extra, flat)
             return axis + self.form.direction(phi) * reach
         return surface
 
@@ -62,17 +66,19 @@ class PetalSkirt(Skirt):
 def build_skirt(cut, ref, form):
     gb = cut.kit.GarmentBuilder("bottom_13a", ref, 0.0065)
     skirt = PetalSkirt(cut, gb, form)
-    count = lambda: sum(len(f.verts) - 2 for f in gb.bm.faces)
-    sizes, before = [], 0
-    makers = {"petticoat": {"top": 0.905}, "short_back": {}, "long_tier": {}, "middle_tier": {}, "drapes": {}, "waistband": {},
-              "upper_tier": {"front_rows": (0.0, 0.05, 0.10, 0.15, 0.20, 0.26, 0.34, 0.46, 0.59, 0.72, 0.85)}}
-    for name, more in makers.items():
-        getattr(skirt, name)(**more)
-        sizes.append(f"{name} {count() - before}")
-        before = count()
-    skirt.bow(size=0.098, z=1.006, short=0.175)
-    print("[Starbloom] skirt triangles:", ", ".join(sizes), f"bow {count() - before}")
+    layers = skirt.sew({"petticoat": {"top": 0.905}, "short_back": {}, "long_tier": {}, "middle_tier": {}, "drapes": {}, "waistband": {},
+                        "upper_tier": {"front_rows": (0.0, 0.05, 0.10, 0.15, 0.20, 0.26, 0.34, 0.46, 0.59, 0.72, 0.85)}})
+    skirt.bow(size=0.098, z=BOW_Z, short=0.175)
+    skirt.note(layers)
     return gb
+
+
+def tuck_under_corsets(cut, ref, form, obj, wtags):
+    """`Tuck_Corset`: lies flat under every corset and vest but the Starbloom corset, whose edge was made for these petals."""
+    paths = starbloom_sliders.corsets(cut.REPO_ROOT, without=("mid_10a_starbloom_star_corset", "mid_07b_sky_aviator_harness"))
+    sewn = np.array([tag != cut.TAG_TORSO for tag in wtags])
+    layers = starbloom_sliders.layer_of_pieces(obj, *BUILT)
+    starbloom_sliders.add_corset_tuck(obj, ref, form, sewn & ~starbloom_sliders.ribbons(obj, sewn, BOW_Z), layers, paths)
 
 
 def skirts(cut) -> dict:
@@ -93,6 +99,8 @@ def skirts(cut) -> dict:
             "cloth_from": (0.930, 0.850),
             "open_share": OPEN_SHARE,
             "tuck_sleeves": False,
+            "after_sliders": lambda obj, ref, form, wtags: one_movement(cut, obj, ref, form, wtags, BOW_Z),
+            "more_keys": lambda obj, wtags, ref, form: tuck_under_corsets(cut, ref, form, obj, wtags),
             "default_palette": ["#2A2974", "#58D6CC", "#F1EBDD"],
         },
     }

@@ -1940,7 +1940,7 @@ def build_ranger_dress(ref, form):
 # `chain_share` = how the cloth is shared among the chains of the skirt cage, CLOSED_SHARE unless the skirt has slits.
 # `tuck_cape` = gets the key `Tuck_Cape` of dress_coat_tucks.py, with "shoulders" only for sleeves and frills. The ballgown's
 # puffs lie below the edge of every cape.
-# `more_keys` = a function that adds further shape keys.
+# `more_keys` = a function that adds further shape keys, `after_sliders` = one that reworks the body sliders.
 DRESSES = {
     "dress_01a_rose_court_ballgown": {
         "display_name": "Rose Court Ballgown",
@@ -2168,12 +2168,14 @@ def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
                spec.get("open_share", CLOSED_SHARE))
     kit.transfer_morphs_and_tucks(obj, ref, min_clear=DRESS_CLEARANCE, slayers=kit_slayers, wtags=wtags)
     settle_sliders(obj, ref, wtags, slayers)
+    if spec.get("after_sliders"):
+        spec["after_sliders"](obj, ref, form, wtags)
     if spec["tuck_sleeves"]:
         add_tuck_sleeves(obj, ref, wtags)
     if spec.get("tuck_cape"):
         dress_coat_tucks.add_cape_tuck(obj, ref, form, [tag == TAG_SLEEVE for tag in wtags], [tag == TAG_FRILL for tag in wtags], spec["tuck_cape"] != "shoulders")
     if spec.get("more_keys"):
-        spec["more_keys"](obj, wtags)
+        spec["more_keys"](obj, wtags, ref, form)
     if spec.get("one_piece", True):
         dress_coat_tucks.add_coat_tucks(obj, ref, form, [tag not in (TAG_SLEEVE, TAG_FRILL) for tag in wtags], long_coats())
     layer_tier, radii, bustle = kit.compute_shell_profile_metadata(
