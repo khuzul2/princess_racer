@@ -1245,9 +1245,9 @@ func _gate_charge_at_high_frame_rate() -> void:
 	var in_whirl: int = 0
 	for _i: int in range(100 * FASTER):
 		await _frames(1)
-		in_whirl += int(ac._state_clip == LanceAttackPose.WHIRL_CLIP)
+		in_whirl += int(ac._charge_pose.clip == LanceAttackPose.WHIRL_CLIP)
 		if in_whirl > 14 * FASTER:
-			least = minf(least, ac._state_time_sec / wound_sec)
+			least = minf(least, ac._charge_pose.time_sec / wound_sec)
 	Input.action_release(PRIMARY)
 	Engine.time_scale = 1.0
 	Engine.physics_ticks_per_second = 60
@@ -1729,14 +1729,14 @@ func _gate_early_release() -> void:
 			await _frames(hold_frames)
 			Input.action_press(move)
 			await _frames(3)
-			var ac: PrincessAnimationController = _cc.get_active_anim_controller()
-			_assert(not ac.is_melee_charging() and _read_glow() < 0.01, "%s ends a charge of %d frames (glow %.2f)" % [move, hold_frames, _read_glow()])
+			if hold_frames > 11:
+				_assert(_read_glow() > 0.5, "%s keeps a charge of %d frames (glow %.2f)" % [move, hold_frames, _read_glow()])
 			await _frames(20)
+			_assert(_read_glow() > 0.4, "After %s a held press of %d frames is still charged (glow %.2f)" % [move, hold_frames, _read_glow()])
 			Input.action_release(move)
 			Input.action_release(PRIMARY)
 			await _frames(70)
-			# The charge stance of the long press counts as a swing.
-			_assert(_swings == (1 if hold_frames > 11 else 0) and _hits.is_empty(), "Letting go of the button after %s doesn't strike (%d swings, held for %d frames before it)" % [move, _swings, hold_frames])
+			_assert(_swings >= 1 and not _hits.is_empty(), "Letting go of the button after %s strikes (%d swings, %d hits, held for %d frames before it)" % [move, _swings, _hits.size(), hold_frames])
 	# At a high frame rate a roll or a jump starts some frames after its key. Letting go in between doesn't strike either.
 	Engine.physics_ticks_per_second = 15
 	for move: StringName in [&"action_dodge_roll", &"action_jump_drift"]:

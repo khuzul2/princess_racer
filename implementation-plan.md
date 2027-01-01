@@ -10,7 +10,7 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 **Mounting lag (2026-12-31):** pressing E froze the game twice for about 1.4 s. The mounted cloth now settles on the GPU (`warm_start_mounted_drape`); worst frame 30-41 ms. The headless checks still run the CPU path, so judge the mounted drape in a windowed run.
 
-**Charged power moves (2026-12-31, approved by the owner):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it.
+**Charged power moves (2026-12-31, approved by the owner):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it. A charge lasts as long as the button is held, also while she runs, jumps, rolls or rides (2027-01-01): `charge_carry_pose.gd`, checked by `headless_held_charge_verify.gd`.
 
 **New shoes (2027-01-01):** 12 remodelled pairs, stockings with a foot; approved, in `main`.
 
