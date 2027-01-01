@@ -47,7 +47,7 @@ TAIL = Loft(TAILP, cap=(.05, .012))
 WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.62, 54), (20, 1.36, 41), (46, 1.14, 27), (74, .97, 12)], cuff=True, bow=2.0,
                        arm=[(-.065, .154, .142, .128, .110), (-.045, .124, .124, .107, .094), (.015, .115, .113, .104, .090), (.095, .108, .104, .100, .082), (.33, .097, .104, .089, .083), (.62, .064, .076, .061, .061), (.90, .071, .092, .067, .065), (1.12, .066, .084, .061, .059),
                             (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.215, .22, .23), thumb=(.12, .80, .34),
-                       edge=[(.224, -.234), (.376, -.342), (.514, -.486), (.744, -.734), (.983, -.705), (1.174, -.724), (1.344, -.800)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.905, .975, .60, .65))
+                       edge=dict(hole=[(4, .245, -.255), (5, .258, -.365), (5, .215, -.485), (6, .085, -.610)], feet=[(6, .230, -.060, .955), (7, .215, -.245, 1.005)], arc=((30, .75), (50, .42), (7, 7, 8, 9, None)), bones=[(.05, -.80), (.34, -.66), (.68, -.60), (1.05, -.40)]), palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=3, web=(.905, .975, .60, .65))
 WING.lay.update(least=.0062, reach=(-.02, .22))              # the skin of the shoulder swells under it as it breathes; the arm rises in a long curve
 
 
@@ -253,7 +253,7 @@ def plates(c, side, half):
 
 def paint_body(c, shape, half):
     drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, lambda c, side: plates(c, side, half), WING,
-                         bold=lambda R: .22 + .78 * firm(R), hint=lambda R: .72 - .64 * firm(R), facet=.10, tone=.862, line=.0055, ink=.82)
+                         hip=((HLEG, THIGH), (TRUNK, TAIL)), bold=lambda R: .22 + .78 * firm(R), hint=lambda R: .72 - .64 * firm(R), facet=.10, tone=.862, line=.0055, ink=.82)
     for q, d, l, r in ELBOW_SPIKES + HEEL_SPIKES:            # shade at the foot of the spikes, longer on the side they lean to
         a = c.P1 - on_skin(np.array(q))[0]
         c.draw(smoothstep(2.3 * r, .9 * r, np.linalg.norm(a - np.outer(np.clip(a @ unit(d), 0, .8 * r), unit(d)), axis=1)) * .62, (.50, .40, .44))
@@ -342,10 +342,10 @@ REST_N = (-.891, -.437, .12)                          # where the upper side of 
 REST = batwing.fan(REST_N, (20, 8, 26, 45, 66))        # palm and fingers: how far they hang below the horizontal
 MOVE = dict(
     # resting wings (sheet 03): the arm rises beside the princess, the wrist with its claw is the highest point, the fingers open outwards and hang in a bow like the ribs of an umbrella
-    fold=dict(E=(.72, .16, 1.55), W=(.84, -.04, 2.12), hand=REST[0], digits=REST[1:], arm_n=(-.72, -.56, .16), fore_n=(-.80, -.58, .0), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90, 1.0, 1.06, 1.06, 1.06), thumb=(.10, .45, .85)),
+    fold=dict(E=(.72, .16, 1.55), W=(.84, -.04, 2.12), hand=REST[0], digits=REST[1:], arm_n=(-.72, -.56, .16), fore_n=(-.80, -.58, .0), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(1.06, 1.06, 1.06), thumb=(.10, .45, .85)),
     # in the dive the fingers close to an arrow beside the princess
     stoop=dict(E=(0.73, 0.25, 1.35), W=(0.78, 0.95, 1.43), hand=(-.02, -.985, .17), digits=[(-.02, -.96, .27), (-.04, -.985, .13), (-.06, -.998, -.01), (-.08, -.99, -.13)],
-               arm_n=(0.53, 0.69, 0.49), fore_n=(-.45, .10, .89), hand_n=(-.62, .12, .77), digit_n=(-.62, .12, .77), sag=-4.0, gather=(.40, .50)),
+               arm_n=(0.53, 0.69, 0.49), fore_n=(-.45, .10, .89), hand_n=(-.62, .12, .77), digit_n=(-.62, .12, .77), sag=-4.0),
     beat=dict(up=(40, 8, -30, -18, 14, 36), back=(2, -4, -10, 4, 10, 8), twist=(-2, -12, -6, 8, 14, 6), elbow=(4, 0, 6, 38, 50, 22), wrist=(4, 0, 10, 56, 74, 30), close=(0, -.05, .05, .50, .74, .25),
               bend=(4, 6, 0, -8, -6, 2), hand=(16, 10, -8, -14, -14, 2), flex=(2, 24, 12, -12, -16, -6), slot=(0,) * 6, wash=(-4, 8, 5, -4, -8, -6)),
     height=1.34, fast_height=1.24, heave=.055, pivot=(0, .25, .95),
@@ -355,6 +355,8 @@ MOVE = dict(
     front_slow=(-22, 50, 10, -12), front_fast=(-26, 54, 8, -16), front_call=(27, 62, 62, 58), front_foot=('FrontFoot', 12.0, -18.0), foot_call=100.0,
     rear_slow=(8, -58, -28, -20), rear_fast=(-40, -90, -88, -90), rear_call=(20, -42, -12, -6), rear_foot=('RearFoot', 35.0, -60.0), curl=(32, 35),
     toes=[(p + 'Toe' + n, np.cross(toe_dir(T[k][0]), UP)) for p, T in (('Front', FTOES), ('Rear', HTOES)) for n, k in (('Inner', 0), ('Mid', 1), ('Outer', 3))])
+
+WING.move = MOVE
 
 
 def motions(rig):

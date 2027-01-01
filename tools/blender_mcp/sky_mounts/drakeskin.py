@@ -8,6 +8,7 @@ player picks.
 import numpy as np
 from .strokes import pen, patch, to_line, Brush
 from .drakehead import SHEET
+from .shapes import unit
 from .surface import Nearest
 from .uvpaint import smoothstep, hash01, ramp
 from . import scales
@@ -26,8 +27,8 @@ def grade(c, main, pale):
     c.mask[:, 0] = np.clip(1 - (1 - k[:, 0]) / np.maximum(1 - c.mask[:, 1], 1e-3), 0, 1)        # the game lays the jaw's colour over the belly's: without this the first colour shines through where they meet
 
 
-def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacing, plates, wing, bold, hint=lambda P: np.full(len(P), .15), main=RED, pale=CREAM, sharp=(1.25, .25), size=(1.95, 1.50), facet=.115, tone=.86, line=.0026, ink=.74):
-    """toes, feet, legs, trunk: the shapes they consist of; zone, flow, spacing: colour, direction and distance of the scales; bold: how
+def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacing, plates, wing, bold, hint=lambda P: np.full(len(P), .15), main=RED, pale=CREAM, sharp=(1.25, .25), size=(1.95, 1.50), facet=.115, tone=.86, line=.0026, ink=.74, hip=None):
+    """toes, feet, legs, trunk: the shapes they consist of; hip: those of the thigh, and those of the trunk beside it; zone, flow, spacing: colour, direction and distance of the scales; bold: how
     firmly they are drawn; plates(c, side): draws the broad plates of the belly, side tells what belongs to the trunk; wing: where it grows out
     of the shoulder there is no shade, and its last scales are kept for it, so that nobody sees where one ends and the other begins."""
     P = c.P
@@ -59,6 +60,10 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
     # --- shade at the foot of horns and spikes, soft hollows, light on the ridges
     c.draw(head.contact(c.P1) ** 1.5 * .60, .52 ** (1 + hue(head)))
     c.draw(smoothstep(.95, .25, open_) * .52, (.60, .60, .60))
+    if hip:                                              # the fold between thigh, flank and tail; in the dark of the light map the game shows no light on the edges (painted_shade)
+        k = c.coarse(lambda Q, _: crease(Q, *hip))
+        c.draw(k * .45, (.62, .56, .60))
+        c.shade(k, .30)
     c.tone *= 1 + ((.085 * smoothstep(.25, .75, c.ridges(shape)) - .02) * (1 - seam))[:, None]
     # --- feet: plates across the toes, dark between them
     at = np.flatnonzero((d_toe < .012) & (z < .13))
@@ -70,6 +75,8 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
         pl, top = np.mod(tarc / .034, 1), (np.abs(g) < 72) & (tarc > .004)           # the first plate has no line behind it, where the toe leaves the foot
         k = np.zeros(len(P))
         k[i] = np.where(top, np.maximum(smoothstep(.12, .03, pl), smoothstep(7, 2, np.abs(np.abs(g) - 72)) * .6), 0) * .55
+        low = np.mod(tarc / .026 + .5 * (np.abs(g) > 101), 1)                        # two rows of small scales at the sides, drawn more softly
+        k[i] = np.maximum(k[i], (np.abs(g) > 72) * (tarc > .004) * np.maximum(smoothstep(.13, .03, low) * smoothstep(132, 118, np.abs(g)), .7 * np.maximum(smoothstep(8, 2, np.abs(np.abs(g) - 101)), smoothstep(8, 2, np.abs(np.abs(g) - 130)))) * .34)
         c.draw(k, DARK)
         c.tone[i] *= 1 + np.where(top, .12 * smoothstep(.15, .5, pl) * smoothstep(1.0, .7, pl) - .05 * smoothstep(.6, 1, pl), 0)[:, None]
     foot = np.minimum(d_toe, d_hand) < .02
@@ -77,6 +84,17 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
     grade(c, main, pale)
     inside(c, shape, head)
     c.tone[:] = np.clip(c.tone, 0, 1)
+
+
+def crease(Q, one, two, near=.085, h=.004):
+    """Where two groups of shapes meet at an angle: 1 in the fold, 0 from `near` on."""
+    dist = [lambda R, k=k: np.min([s.dist(R) for s in k], 0) for k in (one, two)]
+    k = np.zeros(len(Q))
+    d = np.maximum(*(f(Q) for f in dist))
+    i = np.flatnonzero(d < near)
+    way = [unit(np.stack([f(Q[i] + h * e) - f(Q[i] - h * e) for e in np.eye(3)], 1)) for f in dist]
+    k[i] = smoothstep(near, .020, d[i]) * smoothstep(.85, .35, (way[0] * way[1]).sum(1))
+    return k
 
 
 def crown(c, half, head):

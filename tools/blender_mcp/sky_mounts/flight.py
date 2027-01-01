@@ -42,8 +42,14 @@ class Flyer:
     def __init__(self, rig, wing, move):
         self.rig, self.wing, self.o = rig, wing, dict(DEFAULTS, **move)
 
+    def moves(self):
+        return {'anim_idle': self.idle(), 'anim_move_slow': self.slow(), 'anim_move_fast': self.fast(), 'anim_signature': self.signature()}
+
     def clips(self):
-        self.motions = {'anim_idle': self.idle(), 'anim_move_slow': self.slow(), 'anim_move_fast': self.fast(), 'anim_signature': self.signature()}
+        self.motions = self.moves()
+        if hasattr(self.wing, 'tie'):
+            for m in self.motions.values():
+                self.wing.tie(m)
         return {k: m.clip() for k, m in self.motions.items()}
 
     # ------------------------------------------------------------ building blocks

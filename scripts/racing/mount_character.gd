@@ -1466,6 +1466,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		or id_w_l.contains("griffin")
 		or id_w_l.contains("alicorn")
 	)
+	var wings_are_painted: bool = is_feathered_w_mount or (_mount_data != null and _resolve_mount_mask("res://assets/mounts/masks/%s_wing_detail.png" % String(_mount_data.id)) != null)
 	for wm: ShaderMaterial in _wing_mats:
 		var has_w_pat_tex: bool = wm.get_shader_parameter("mount_pattern_tex") != null
 		wm.set_shader_parameter("primary_color", wing_primary)
@@ -1475,7 +1476,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		# Option W-A single-feather UV0 plumes carry baked 1024px barb masks: disable corduroy surface-atlas striping on feathered avian wings!
 		var has_w_surf_tex: bool = wm.get_shader_parameter("mount_surface_tex") != null
 		wm.set_shader_parameter("use_mount_surface_tex", (not is_feathered_w_mount) and has_w_surf_tex)
-		wm.set_shader_parameter("mount_texture_relief", 0.0 if is_feathered_w_mount else texture_relief * 0.72)
+		wm.set_shader_parameter("mount_texture_relief", 0.0 if wings_are_painted else texture_relief * 0.72)
 		wm.set_shader_parameter("mount_surface_uv_scale", 2.8 if is_feathered_w_mount else (12.0 if eff_wing_surface >= 4 else 14.0))
 		wm.set_shader_parameter("use_mount_pattern", has_w_pat_tex and wing_pattern_enabled and pattern_style > 0 and pattern_intensity > 0.001)
 		wm.set_shader_parameter("mount_pattern_style", pattern_style)
@@ -2677,6 +2678,8 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.30) # or a brown coat turns crimson in the shade
 					if omat != null:
 						omat.set_shader_parameter("trace_lift", 0.0)
+				elif id_l == "mount_dragon" or id_l == "mount_wyvern":
+					smat.set_shader_parameter("painted_shade", 1.0) # no light on the edges in the fold between thigh and tail
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)
@@ -4629,7 +4632,7 @@ func _attach_rider_ik() -> void:
 	# Facing -Z in _rider_mount_root space: Left = -X, Right = +X, Forward = -Z, Back = +Z
 	# Aim knee poles forward-and-downward along the saddle knee-rolls on Ground equines so thighs drape naturally around the barrel (never 160-deg horizontal split!)
 	var is_ground_equine: bool = mid_s in SHEET_MOUNTS
-	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else (maxf(0.60, stirrup_span * 1.12) if mid_s == "mount_wyvern" else maxf(0.76, stirrup_span * 1.28))
+	var knee_pole_x: float = maxf(0.50, stirrup_span * 0.94) if is_ground_equine else maxf(0.76, stirrup_span * 1.28)
 	var knee_pole_y: float = -0.20 if is_ground_equine else -0.06
 	var knee_pole_z: float = -0.36 if is_ground_equine else -0.24
 	if mid_s in ["mount_horse", "mount_unicorn", "mount_kirin"]:  # the thigh points forward along the flap; min_knee_lateral_m sets how far out it lies
@@ -5072,8 +5075,12 @@ func _rein_tint() -> Color:
 			return _plain_leather() * Color(1.043, 0.997, 0.959)
 		"mount_kirin":
 			return _plain_leather() * Color(0.956, 0.923, 0.958)
-		"mount_griffin", "mount_dragon", "mount_wyvern", "mount_pegasus", "mount_alicorn":
-			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color).darkened(0.12)
+		"mount_griffin":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(1.0, 1.08, 1.18)
+		"mount_dragon", "mount_wyvern":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.81, 0.87, 0.94)
+		"mount_pegasus", "mount_alicorn":
+			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color) * Color(0.87, 0.94, 1.02)
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
 
 
@@ -5133,9 +5140,8 @@ func _ensure_rein_mesh_node() -> void:
 	_rein_mat.set_shader_parameter("use_palette_mask", false)
 	_rein_mat.set_shader_parameter("velvet_sheen", 0.14)
 	_rein_mat.set_shader_parameter("is_tack_gold_matcap", not _has_leather_reins())
-	if _is_sheet_mount():
-		_rein_mat.set_shader_parameter("shade_tint", 1.0 if String(_mount_data.id) == "mount_pony" else 0.35)
 	if _has_leather_reins():
+		_rein_mat.set_shader_parameter("shade_tint", 1.0 if String(_mount_data.id) == "mount_pony" else 0.35)
 		_rein_mat.set_shader_parameter("velvet_sheen", 0.0)
 		_rein_mat.set_shader_parameter("terminator_glow", 0.0)
 	if out_sh != null:

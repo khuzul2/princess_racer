@@ -17,11 +17,11 @@ const SPEC: Dictionary = {
 	"mount_unicorn": {"loop": Vector3(0.0, 0.0479, -0.1309), "leave": Vector3(0.062, 0.0379, -0.1809), "length": 0.85, "ring": 0.0363},
 	"mount_kirin": {"loop": Vector3(0.0, 0.0455, -0.1179), "leave": Vector3(0.06, 0.031, -0.1599), "length": 0.765, "ring": 0.0328},
 	"mount_pony": {"loop": Vector3(0.0, 0.04, -0.0919), "leave": Vector3(0.062, 0.0155, -0.1299), "length": 0.581, "ring": 0.0231},
-	"mount_pegasus": {"loop": Vector3(0.0, 0.0439, -0.1252), "leave": Vector3(0.0422, 0.045, -0.1526), "length": 0.892, "over": Vector3(0.1558, 0.0339, -0.4384), "ridge": [-0.008, 0.001, -0.011, -0.007, -0.020, -0.020, -0.010], "ring": 0.0314},
-	"mount_alicorn": {"loop": Vector3(0.0, -0.0023, -0.2308), "leave": Vector3(0.093, -0.0355, -0.2861), "length": 0.940, "over": Vector3(0.1921, -0.0363, -0.4986), "ridge": [-0.003, -0.003, 0.027, 0.012, 0.024, -0.002, -0.002], "ring": 0.0308},
-	"mount_griffin": {"loop": Vector3(0.0, -0.0394, -0.2095), "leave": Vector3(0.0977, -0.048, -0.2538), "length": 0.926, "over": Vector3(0.1705, 0.0579, -0.554), "ridge": [-0.029, 0.004, -0.002, 0.007, 0.009, 0.003, -0.007], "ring": 0.0215, "middle": Vector3(-0.0024, -0.0010, -0.0199), "lean": Vector2(0.161, 0.376)},
-	"mount_dragon": {"loop": Vector3(0.0, -0.0512, -0.2103), "leave": Vector3(0.0841, -0.0489, -0.2687), "length": 0.987, "over": Vector3(0.1844, 0.0899, -0.6549), "ridge": [0.028, 0.049, 0.037, 0.055, 0.051, 0.047, 0.001], "held": Vector3(0.150, 0.190, -0.60), "ring": 0.0235, "middle": Vector3(0.0056, -0.0062, -0.0237), "lean": Vector2(0.917, 0.319)},
-	"mount_wyvern": {"loop": Vector3(0.0, -0.0109, -0.2095), "leave": Vector3(0.0891, 0.0158, -0.274), "length": 1.065, "over": Vector3(0.1232, 0.1118, -0.5803), "ridge": [0.023, 0.046, 0.057, 0.075, 0.066, 0.047, 0.019], "held": Vector3(0.120, 0.190, -0.56), "ring": 0.0235, "middle": Vector3(0.0040, 0.0, -0.0219), "lean": Vector2(0.827, 0.307)},
+	"mount_pegasus": {"loop": Vector3(0.0, 0.0412, -0.1176), "leave": Vector3(0.0523, 0.0455, -0.1642), "length": 0.859, "over": Vector3(0.1258, 0.0303, -0.4538), "ridge": [-0.003, -0.002, -0.012, 0.001, -0.006, -0.006, -0.003], "ring": 0.0314},
+	"mount_alicorn": {"loop": Vector3(0.0, -0.0017, -0.2458), "leave": Vector3(0.1142, -0.0388, -0.3168), "length": 0.946, "over": Vector3(0.194, -0.0103, -0.5234), "ridge": [-0.004, 0.016, 0.010, -0.001, 0.030, -0.006, -0.005], "ring": 0.0308},
+	"mount_griffin": {"loop": Vector3(0.0, -0.0375, -0.2091), "leave": Vector3(0.0925, -0.0344, -0.2584), "length": 0.932, "over": Vector3(0.1609, 0.0649, -0.5607), "ridge": [-0.021, 0.010, 0.001, 0.002, 0.009, -0.007, -0.009], "ring": 0.0215, "middle": Vector3(-0.0024, -0.0010, -0.0199), "lean": Vector2(0.161, 0.376)},
+	"mount_dragon": {"loop": Vector3(0.0, -0.0436, -0.2074), "leave": Vector3(0.0756, -0.0457, -0.2694), "length": 0.983, "over": Vector3(0.1743, 0.1191, -0.6095), "ridge": [0.025, 0.048, 0.039, 0.058, 0.045, 0.029, -0.008], "held": Vector3(0.150, 0.190, -0.60), "ring": 0.0235, "middle": Vector3(0.0056, -0.0062, -0.0237), "lean": Vector2(0.917, 0.319)},
+	"mount_wyvern": {"loop": Vector3(0.0, -0.0125, -0.2116), "leave": Vector3(0.0831, 0.0168, -0.282), "length": 1.055, "over": Vector3(0.14, 0.1359, -0.5682), "ridge": [0.007, 0.036, 0.055, 0.057, 0.056, 0.047, 0.014], "held": Vector3(0.120, 0.190, -0.56), "ring": 0.0235, "middle": Vector3(0.0040, 0.0, -0.0219), "lean": Vector2(0.827, 0.307)},
 }
 
 const HANG: int = 18 ## rows from the bit to `leave`, closer together at both ends
@@ -385,8 +385,10 @@ func _lay_side(side: float, share: float) -> void:
 	var middle: Vector3 = _ring_middle * Vector3(side, 1.0, 1.0)
 	var sag: float = _sag(socket * middle, leave)
 	var pull: Vector3 = socket.basis.inverse() * (leave - socket * middle + Vector3(0.0, -4.0 * sag, 0.0))
+	pull = Vector3(0.0, pull.y, pull.z).normalized() * _ring
 	pull.x = side * (pull.y * _ring_slope.x + pull.z * _ring_slope.y)
-	pull = pull.normalized() * _ring
+	if _over.is_finite(): # on these mounts the rings lean so far that the strap would come off the wire
+		pull = pull.normalized() * _ring
 	var bit: Vector3 = socket * (middle + pull) # the strap slides along the ring
 	sag = _sag(bit, leave)
 	var spots: PackedVector3Array = PackedVector3Array()
@@ -409,13 +411,17 @@ func _lay_side(side: float, share: float) -> void:
 			var s: float = t / past if t < past else (1.0 - t) / (1.0 - past)
 			p = _over_withers(t, past, bit, over, leave).lerp(p + bump * s * (2.0 - s), _lift)
 		spots.append(p)
+		var free: float = smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0
+		if t > past: # it lies on top, where nothing pushes it outward
+			free *= 0.0 if _held.is_finite() else _lift
+		if free == 0.0:
+			least.append(0.0)
+			hard.append(0.0)
+			continue
 		var rest: Vector3 = _back_to_rest(p)
 		var none: float = side * p.x - GAP
 		var firm: float = (_relief[0] as Relief).reach(number, p, rest, _moves, none)
 		var far: float = maxf(firm, minf((_relief[1] as Relief).reach(number, p, rest, _moves, none - HAIR) + HAIR, firm + _hair))
-		var free: float = smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0
-		if t > past: # it lies on top, where nothing pushes it outward
-			free *= 0.0 if _held.is_finite() else _lift
 		least.append(maxf(0.0, far + GAP - side * p.x) * free)
 		hard.append((firm + GAP - side * p.x) * free)
 	var out: PackedFloat32Array = _stretch(least)

@@ -23,8 +23,6 @@ uniform float clean_iris : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform vec2 clean_pupil = vec2(0.34, 0.34);
 // Place (x, y) and size of the light in it: a low lid hides the usual one.
 uniform vec3 clean_light = vec3(-0.32, -0.34, 0.27);
-// How much the clean iris darkens from its lower rim up into the shade of a brow (0 = evenly towards its rim).
-uniform float clean_shade : hint_range(0.0, 1.0, 0.01) = 0.0;
 // The small lights at the lower and the rear rim (1 = as on the princess)
 uniform float small_lights : hint_range(0.0, 1.0, 0.01) = 1.0;
 uniform vec3 white_color = vec3(0.93, 0.92, 0.95); // around the iris, linear; horses have it dark
@@ -132,11 +130,10 @@ void fragment() {
 
 	if (clean_iris > 0.0) {
 		float even_t = smoothstep(0.30, 0.82, r + 0.22 * smoothstep(0.10, -0.60, p_inner.y));
-		even_t = mix(even_t, smoothstep(0.50, -0.62, p_inner.y), clean_shade);
 		vec3 even = mix(iris_bottom_color.rgb, iris_top_color.rgb, even_t);
 		col = mix(col, even, clean_iris);
 		vec2 p_at = p_inner / clean_pupil;
-		float slit = smoothstep(1.12, 0.84, abs(p_at.x) / max(1.0 - p_at.y * p_at.y, 0.02)); // runs out into a point above and below
+		float slit = smoothstep(1.12, 0.84, abs(p_at.x) / max(1.0 - p_at.y * p_at.y, 0.02)) * step(abs(p_at.y), 1.0); // runs out into a point above and below
 		pupil_mask = mix(pupil_mask, clean_pupil.x < 0.5 * clean_pupil.y ? slit : smoothstep(1.10, 0.92, length(p_at)), clean_iris);
 	}
 
@@ -148,8 +145,8 @@ void fragment() {
 	float limbal_inner = mix(0.81, 0.72, smoothstep(0.15, -0.55, p_inner.y));
 	float limbal_ring = smoothstep(limbal_inner - 0.04, limbal_inner + 0.05, r);
 	float limbal_combined = clamp(max(limbal_ring, m.g * smoothstep(0.62, 0.82, r)), 0.0, 1.0);
-	vec3 limbal_col = mix(pupil_color.rgb, iris_top_color.rgb * 0.18, 0.30 * (1.0 - clean_shade));
-	col = mix(col, limbal_col, limbal_combined * mix(0.94, 1.0, clean_shade));
+	vec3 limbal_col = mix(pupil_color.rgb, iris_top_color.rgb * 0.18, 0.30);
+	col = mix(col, limbal_col, limbal_combined * 0.94);
 
 	// Layer 4: Upper Eyelid Cast Shadow across top 35% of iris
 	float lid_shadow = smoothstep(-0.08, -0.56, p_cornea.y);
@@ -157,7 +154,7 @@ void fragment() {
 
 	// Layer 6: Subtle cornea fresnel gloss (before catchlights)
 	float cornea_fresnel = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.2);
-	col += highlight_color.rgb * cornea_fresnel * 0.16 * (1.0 - lid_shadow * 0.5) * (1.0 - clean_shade);
+	col += highlight_color.rgb * cornea_fresnel * 0.16 * (1.0 - lid_shadow * 0.5);
 
 	// Layer 5: Razor-Sharp Analytical Vector Cornea Catchlights (UN-SHADOWED on top!)
 	// Large glossy upper-left pure-white oval catchlight (~25% boosted) overlapping pupil/limbal edge

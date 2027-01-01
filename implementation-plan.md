@@ -94,7 +94,7 @@ How they were built, their checks and which later milestone reuses each part of 
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
 * All five rebuilt with `build_sky_mounts.py`, mane and fur too (Gate B); movement (Gate C) is next.
-* 2027-01-01, on `claude/project-thread-mxd26z`: Pegasus passed Neon's review, the others are reworked. Next: Neon's second look, Opus audit, films.
+* 2027-01-01, on `claude/project-thread-mxd26z`: Neon passed Pegasus, griffin and alicorn; dragon and wyvern are reworked. Next: its second look, Opus audit, films.
 
 ##### Approvals by the owner (state of 2027-01-01)
 | Mount | A: references | B: model on video | C: animations on video |

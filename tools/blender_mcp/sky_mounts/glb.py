@@ -98,7 +98,7 @@ class Writer:
 
 
 def write(path, rig, objects, clips, fps=60):
-    """objects: list of (node name, mesh name, [Part per material]); clips: {name: (local R (t, joint, 3, 3), local p (t, joint, 3), stretch along the bone (t, joint))}."""
+    """objects: list of (node name, mesh name, [Part per material]); clips: {name: (local R (t, joint, 3, 3), local p (t, joint, 3), stretch along its axes (t, joint, 3))}."""
     w = Writer()
     nodes = [{'name': 'MountSkeleton', 'children': []}]
     mats, meshes = [], []
@@ -161,8 +161,7 @@ def write(path, rig, objects, clips, fps=60):
                     q[a] = -q[a]
             if q[0] @ qr[i] < 0:
                 q = -q
-            size = np.stack([np.ones(n), long[:, k], np.ones(n)], 1)
-            for path_, A, ref in (('rotation', q, qr[i]), ('translation', pk, local[i, :3, 3]), ('scale', size, np.ones(3))):
+            for path_, A, ref in (('rotation', q, qr[i]), ('translation', pk, local[i, :3, 3]), ('scale', long[:, k], np.ones(3))):
                 if np.abs(A - ref).max() < 1e-5:
                     continue
                 still = np.abs(A - A[0]).max() < 1e-6

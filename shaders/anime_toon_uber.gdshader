@@ -685,11 +685,19 @@ void fragment() {
 	// (open coat linings, flared skirts, fairy shawls) to render shaded undersides cleanly.
 	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
 	bool in_mouth = is_face_sdf && mouth_line_shown < 0.98 && (!FRONT_FACING || v_uv2.x > 0.3);
-	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && wing_translucency_strength <= 0.001 && !FRONT_FACING && !in_mouth) {
+	// Thin wing skin (`wing_shadow_through`, without an outline: COLOR.a) has a sheet of its own for each side, and only the one whose side looks at the
+	// camera may show. Its smooth normal counts more than the single face, or the other side would show as dashes where the skin creases.
+	// The two limits overlap a little, so that nowhere both are left out.
+	bool thin_skin = wing_shadow_through > 0.001 && COLOR.a < 0.02;
+	vec3 skin_normal = normalize((VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz);
+	bool from_behind = thin_skin ? dot(skin_normal, VIEW) < (FRONT_FACING ? -0.4 : 0.33) : !FRONT_FACING;
+	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && (wing_translucency_strength <= 0.001 || wing_shadow_through > 0.001) && from_behind && !in_mouth) {
 		discard;
 	}
 	// Flip view-space NORMAL on two-sided garment inner linings, wings & sculpted fur/hair locks so Fresnel rim, velvet fuzz & ndotl evaluate cleanly!
-	if ((use_uv2_palette || is_hair || wing_translucency_strength > 0.001) && !FRONT_FACING) {
+	if (thin_skin) {
+		NORMAL = skin_normal;
+	} else if ((use_uv2_palette || is_hair || wing_translucency_strength > 0.001) && !FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
 	// Compute glTF V-aware trim weight once so lace, tartan, quilted, and ermine all match UV2 convention
@@ -1116,7 +1124,7 @@ void fragment() {
 		}
 	}
 
-	if (!FRONT_FACING && wing_translucency_strength > 0.001) {
+	if (from_behind && wing_translucency_strength > 0.001) {
 		col *= 0.88;
 	}
 
@@ -1526,6 +1534,9 @@ void fragment() {
 	}
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
+	}
+	if (thin_skin) {
+		NORMAL = skin_normal;
 	}
 	if (in_mouth) { // as dark as the rest of it, in any light
 		ALBEDO = vec3(0.0);
