@@ -154,7 +154,7 @@ void fragment() {
 		cliff = cliff_from_sides(0.0728, warp, w, dx, dy);
 		cliff = mix(cliff, cliff_from_sides(0.0728 * 0.37, warp * 0.37 + vec2(0.41, 0.19), w, dx, dy), 0.35);
 		cliff *= mix(vec3(0.94, 0.93, 0.91), vec3(1.04, 1.02, 0.98), n_macro) * vec3(1.02, 0.97, 0.92);
-		float rain = min(level, own_level + 0.06) + (n_mid - 0.5) * 0.34 + n_edge * 0.4;
+		float rain = min(level, own_level + 0.06) + (n_mid - 0.5) * 0.22 + n_edge * 0.4;
 		cliff = mix(cliff, meadow * 0.90, smoothstep(0.62, 0.66, rain) * 0.80); // moss only where rain stays
 	}
 

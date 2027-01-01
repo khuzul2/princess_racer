@@ -8,9 +8,10 @@ after a change of the hill:
   blender --background --factory-startup --python-exit-code 1 --python build_eyrie_cliff.py
 
 It writes kit_eyrie_cliff.glb to assets/tracks/kit/, with two parts:
-  kit_eyrie_cliff                  the rocks for shaders/painted_stone.gdshader, as in build_rocks.py (COLOR, UV2.y)
-  kit_eyrie_cliff_body-colonly     the same rocks without worn edges. Godot makes the body from it that one bumps into,
-                                   and PaintedLandscape finds the ledges on it, where plants grow.
+  kit_eyrie_cliff                  the rocks for shaders/painted_stone.gdshader, as in build_rocks.py (COLOR, UV2.y);
+                                   UV2.x says where no grass grows. Its value "plants" lists what PaintedLandscape
+                                   plants on the ledges and around the rocks, see eyrie_cliff_plants.py.
+  kit_eyrie_cliff_body-colonly     the same rocks without worn edges. Godot makes the body from it that one bumps into.
 Z is up, the middle of the platform is at 0, 0 and the height is that of the track.
 """
 
@@ -402,6 +403,23 @@ def stones(cliff, levels, gap, widths, where):
     return count
 
 
+def without_teeth(cliff):
+    """Leaves out rocks that lie in the ground, and those that hardly look out of the steep flank of the ramp, where the
+    slope cuts them into teeth. At the end, so that all others stay where they are."""
+    keep, way = [], RAMP_B - RAMP_A
+    for k, (p, _) in enumerate(cliff.body):
+        place = np.stack([p[:, 0] + PLATFORM[0], PLATFORM[1] - p[:, 1]], -1)
+        out = p[:, 2] > cliff.ground.many(*place.T)
+        if out.any():
+            middle = place[out].mean(0)
+            river = way[0] * (middle[1] - RAMP_A[1]) < way[1] * (middle[0] - RAMP_A[0])
+            if not (river and ramp_far(middle) < 10.0 and ramp_way(middle) < 0.60):
+                keep.append(k)
+    cliff.round_ones = {new for new, k in enumerate(keep) if k in cliff.round_ones}
+    cliff.hulls, cliff.body = [cliff.hulls[k] for k in keep], [cliff.body[k] for k in keep]
+    cliff.mesh = cliff.mesh.only(keep)
+
+
 def without_hidden(cliff):
     """Leaves out the triangles inside another rock or below the ground: nobody can see them."""
     p, n, uv, f, color, flag, way = cliff.mesh.arrays()
@@ -453,6 +471,7 @@ def build():
         return np.linalg.norm(q - PLATFORM) < 41.0 and slope(q, 1.0) > 0.45
 
     count.append(stones(cliff, (12.5, 9.2, 5.2, 2.0, 0.4), (5.0, 15.0), (0.7, 1.9), hillside))
+    without_teeth(cliff)
     return cliff, count
 
 

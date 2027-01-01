@@ -63,6 +63,14 @@ class Mesh:
         self.ways.append(np.zeros((n, 4)) if way is None else np.asarray(way, float))
         self.count += n
 
+    def only(self, keep):
+        """A copy with these pieces alone."""
+        out, first = Mesh(), np.cumsum([0] + [len(p) for p in self.points])
+        for k in keep:
+            rest = (self.colors[k], self.flags[k], self.ways[k])
+            out.add(self.points[k], self.normals[k], self.uvs[k], self.faces[k] - first[k], *rest)
+        return out
+
     def arrays(self):
         parts = (self.points, self.normals, self.uvs, self.faces)
         return [np.concatenate(x) for x in (*parts, self.colors, self.flags, self.ways)]

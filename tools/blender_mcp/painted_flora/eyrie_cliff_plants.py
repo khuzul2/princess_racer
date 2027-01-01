@@ -50,7 +50,8 @@ def plants(cliff, middle, kept_free, rng):
     there = (s.away > FROM) & (s.away < TO) & ~s.stone
     level = there & (s.slope < np.where(s.rock, 0.75, 1.7)) & (s.edge > 0.2)
     bare = np.where((s.x < 54.0) & (s.z < -36.0), 33.0, 27.5)  # so far the ground is painted as rock
-    steep = there & ~s.rock & (s.away > bare) & (s.slope > 1.4) & (s.slope < 3.5)  # mostly the flanks of the ramp
+    flank = (s.away > bare) & (s.away < 44.5) & (s.slope > 1.4) & (s.slope < 3.5)  # mostly those of the ramp
+    steep = flank & ~s.rock & ~s.stone
     sunny = s.x - middle[0] + 0.6 * (s.z - middle[1]) > 6.0  # the side of the morning
     beds = np.sin(s.x * 0.41 + 1.3 * np.sin(s.z * 0.23)) * np.cos(s.z * 0.37 - 0.6)  # where flowers grow together
 
@@ -88,9 +89,9 @@ def plants(cliff, middle, kept_free, rng):
     scatter(room > 0.7, 50, 3.2, ["bush_round"], (0.5, 0.9), wide=1.0, squash=(0.7, 0.9), sunk=0.10)
     scatter(s.rock & sunny & (s.edge > 0.35) & (s.edge < 1.3), 20, 3.4, ["rose_low", "rose_wide", "rose_low"], (0.75, 1.1), wide=0.9, sunk=0.05)
     scatter(s.rock & ~sunny & (s.edge > 0.35) & (s.edge < 1.3), 12, 5.5, ["hydrangea", "rose_low"], (0.7, 1.0), wide=0.9, sunk=0.05)
-    scatter(True, 45, 2.3, ["bush_round", "bush_round", "rose_low"], (0.7, 1.2), wide=1.0, squash=(0.8, 1.0), sunk=0.35, ground=steep)
-    scatter(True, 520, 0.7, ["grass_tuft", "grass_tuft", "fern"], (1.0, 1.7), sunk=0.12, ground=steep)
-    scatter(True, 60, 0.9, ["lupine", "daisy"], (0.7, 1.0), sunk=0.10, ground=steep)
+    scatter(True, 52, 2.3, ["bush_round", "bush_round", "rose_low"], (0.7, 1.2), wide=1.0, squash=(0.8, 1.0), sunk=0.35, ground=steep)
+    scatter(True, 600, 0.7, ["grass_tuft", "grass_tuft", "fern"], (1.0, 1.7), sunk=0.12, ground=steep)
+    scatter(True, 70, 0.9, ["lupine", "daisy"], (0.7, 1.0), sunk=0.10, ground=steep)
     scatter(s.wall < 0.8, 460, 0.65, ["fern"], (0.8, 1.4))
     scatter((beds > 0.25) & (s.wall > 0.35), 560, 0.42, ["daisy", "cosmos", "daisy"], (0.75, 1.15))
     scatter((beds < -0.45) & (s.wall > 0.35) & (s.edge > 0.5), 80, 0.55, ["lupine"], (0.65, 1.0))
