@@ -68,7 +68,9 @@ Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part 
 **Landscape in the look of an anime film** (the owner chose it on 2026-12-31): the Royal Proving Grounds have painted trees, bushes and flowers of 18 kinds, painted ground, stone and mountains, a brook that mirrors its banks and the sky, brush strokes on the distant meadow, and dabs of paint on distant things (three sliders in the graphics settings). Castle, aqueduct, the rocks at the brook, and cliff and terrace of the flying mounts' platform are new models; build both again when their hill changes (`build_eyrie_*.py`). Code: `scripts/racing/paint*.gd`, `fine_ground.gd`, `shaders/painted_*`; `tools/blender_mcp/painted_flora/` builds the models and their pictures. Another track gets the look by building a `PaintedLandscape` as `royal_proving_grounds.gd` does. In `tools/headless_proving_grounds_verify.gd`, gate C1.i keeps the road free, and M1.o to M1.r check that a called mount finds room and a way out, and that water splashes only in the brook.
 
 Fixed between the steps: the quiver lies on her right hip (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`). On foot, mantles, capes and long coats hang around her body when she runs and turns, and her legs don't jump at the start and end of a sprint (`continuum_cloth_lattice.gd`, `layered_cloth_physics_modifier.gd`, `cloth_arm_guard.gd` and `princess_animation_controller.gd` in `scripts/character/`, check `headless_cloth_run_verify`). Small audit leftovers: a gown shows through the mantle for a moment after she stops or rolls, a knee through the front of short light skirts in a sprint, the sword handle through the mantle.
-Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). Open: body sliders below zero are not fitted (a slit in the court ballgown at very narrow hips, skin spots in the star gown at a very small bust). The dresses tuck under long coats and capes (`tools/blender_mcp/dress_coat_tucks.py`); in the saddle short skirts still lie over the coat at the thighs.
+Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). The dresses tuck under long coats and capes (`tools/blender_mcp/dress_coat_tucks.py`); in the saddle short skirts still lie over the coat at the thighs.
+
+**Outfit fit** (the owner's playtest, 2027-01-01): `scripts/character/garment_body_fit.gd` pushes every garment out of her body and of the layers under it for her body shape, on foot and in the creator (once a dragged handle is let go), and her back hair lies over the mantle (`tools/headless_outfit_fit_verify.gd`). Open: hair is fitted to the hanging mantle, not the moving one; tops meet her only roughly behind the armpit at full softness.
 
 ---
 
@@ -79,7 +81,13 @@ The owner approved the plan on 2027-01-01 (Claude Doc "Princes, outfit tiers and
 
 ## Races: Tension and Tactics
 
-Asked by the owner on 2027-01-01 after trying the race. `[x]` 1 limited sprint in Solo and Tailor Race, rivals too (`data/racing/sprint_stamina.json`; he has not yet judged the feel) · `[ ]` 2 obstacles to jump or dodge · `[ ]` 3 mobs that slow riders and fight rivals · `[ ]` 4 princesses bump and attack each other.
+Asked by the owner on 2027-01-01 after trying the race. `[x]` 1 limited sprint in Solo and Tailor Race, rivals too (`data/racing/sprint_stamina.json`; he has not yet judged the feel) · `[x]` 2 obstacles to jump or dodge (`data/racing/obstacles.json`) · `[ ]` 3 mobs that slow riders and fight rivals · `[ ]` 4 princesses bump and attack each other.
+
+Noted by the owner on 2027-01-01, not yet analysed: `[ ]` easy, medium and hard difficulty for races. Found in his second test: the mount stops dead at the broken river crossing and on low road edges; wanted as options: a guide to the next gate and railroading like Mario Kart (proposals first).
+
+## Audio Phase: All Sounds and Music
+
+Noted by the owner on 2027-01-01, not yet analysed: `[ ]` a phase that adds all sound effects (the princesses too, for example when hit) and music. Allowed sources: CC0 assets, the Suno MCP and the ElevenLabs API.
 
 ## Finished: Milestones 0–2, Sprints 3.1–3.4 and the Royal Proving Grounds
 How they were built, their checks and which later milestone reuses each part of the Proving Grounds: `docs/milestones_archive.md`.
