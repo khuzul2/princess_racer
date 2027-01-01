@@ -343,7 +343,7 @@ BROWN = (  # on the breast and below the shoulder
 )
 MANTLE = (  # from the hairline on the forehead, and below the ring from under it, to the rim over withers, shoulders and breast, whose tips bend back like claws
     (((0, 0.00), (0, 0.25), (0, 0.50), (0, 0.76), (0, 1.02)), 0.90, 3), (((0.55, 0.00), (0.72, 0.25), (0.88, 0.50), (0.98, 0.74), (0.94, 0.90), (0.78, 0.96), (0.50, 1.01)), 0.90, 5),
-    (((1.25, 0.00), (1.46, 0.25), (1.66, 0.50), (1.80, 0.74), (1.78, 0.89), (1.58, 0.96), (1.24, 1.01)), 0.90, 5), (((2.05, 0.00), (2.20, 0.25), (2.38, 0.50), (2.50, 0.74), (2.50, 0.89), (2.32, 0.96), (1.98, 1.01)), 0.90, 5),
+    (((1.25, 0.00), (1.46, 0.25), (1.66, 0.50), (1.80, 0.74), (1.78, 0.89), (1.58, 0.96), (1.24, 1.01)), 0.90, 5), (((2.05, 0.00), (2.20, 0.25), (2.38, 0.50), (2.50, 0.74), (2.50, 0.88), (2.33, 0.945), (2.02, 0.985)), 0.90, 5),
     (((2.85, 0.00), (2.95, 0.25), (3.02, 0.50), (3.10, 0.75), (3.14, 0.90), (2.98, 0.97), (2.66, 1.02)), 0.90, 5), (((3.60, 0.18), (3.68, 0.38), (3.76, 0.58), (3.88, 0.77), (3.98, 0.91), (3.84, 0.97), (3.54, 1.02)), 0.90, 5),
     (((4.35, 0.18), (4.50, 0.38), (4.68, 0.57), (4.88, 0.74), (5.00, 0.86), (4.98, 0.94), (4.74, 1.03)), 0.80, 4), (((5.20, 0.18), (5.38, 0.38), (5.58, 0.58), (5.76, 0.76), (5.88, 0.87), (5.86, 0.95), (5.62, 1.05)), 0.79, 4),
     (((6.10, 0.18), (6.34, 0.38), (6.56, 0.57), (6.74, 0.74), (6.85, 0.84), (6.84, 0.92), (6.62, 1.01)), 0.79, 4), (((7.15, 0.18), (7.36, 0.38), (7.56, 0.58), (7.72, 0.76), (7.81, 0.87), (7.79, 0.94), (7.60, 1.02)), 0.82, 4),
@@ -527,7 +527,7 @@ def lion(c):
         chains.append((f"ManeDynSideC_{tag}", "Neck_01", line(((446, 308, 20), (466, 336, 24), (480, 366, 25)), side)))
     meet = lambda a, width: math.exp(-(((a - 5.4) / width) ** 2))  # locks beside each other that hang on different springs are pulled wide where these swing apart
     calm = lambda a: 0.30 if a < 3.2 else 0.55 - 0.34 * meet(a, 1.6)  # less wind in the locks before the saddle and her hands
-    hem = lambda a: 0.12 + 0.18 * float(smoothstep(2.6, 4.2, a)) + 0.25 * float(smoothstep(6.0, 8.0, a)) - 0.17 * meet(a, 1.2)  # and in the hem over the shoulders, which would stand off like cloth
+    hem = lambda a: 0.075 + 0.225 * float(smoothstep(3.0, 4.6, a)) + 0.25 * float(smoothstep(6.0, 8.0, a)) - 0.17 * meet(a, 1.2)  # still less beside her hands and reins, and in the hem over the shoulders, which would stand off like cloth
     beard = lambda a: 0.55 - 0.33 * float(smoothstep(6.0, 9.0, a))  # and below the chin, where it would press the golden tips into the breast
     first = len(mane.verts)
     c.tier(mane, MANTLE, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynCheekMid", sink=2.0, rise=0.4, grow=0.10, ridge=1.2, groove=0.6, over=1.6, under=1.4, ts=LONG, split=8, gain=hem, bare=0.80)

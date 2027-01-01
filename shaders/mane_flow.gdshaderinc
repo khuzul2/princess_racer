@@ -19,6 +19,6 @@ vec3 mane_flow_offset(vec3 p, float loose) {
 	float beat = run + 3.8 * p.x - 12.6 * mane_time, sway = 0.6 * run - 4.6 * p.x - 9.7 * mane_time;
 	vec3 wave = away * (0.30 + 0.30 * sin(beat)) + back * (0.35 * sin(sway)) + cross(away, back) * (0.30 * cos(sway));
 	float lift = mane_wind.w;
-	vec3 thrown = (lift > 0.0 ? away * 0.016 + vec3(0.0, 0.026, 0.0) : vec3(0.0, 0.022, 0.0)) * lift;
+	vec3 thrown = lift > 0.0 ? away * (0.028 * lift * lift) + vec3(0.0, 0.026 * lift, 0.0) : vec3(0.0, 0.022 * lift, 0.0);
 	return ((back + wave) * (mane_flow * min(speed / 15.0, 1.3)) + thrown) * loose;
 }

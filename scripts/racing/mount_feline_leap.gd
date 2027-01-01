@@ -25,6 +25,24 @@ const BACK_COLUMN: int = 10
 const BACK: Dictionary[String, float] = {"Pelvis": 0.62, "Spine_01": -0.46, "Spine_02": -0.16, "Spine_03": -0.08, "Spine_04": -0.07, "Spine_05": -0.09, "Chest": -0.14}
 const NECK: Dictionary[String, float] = {"Neck_01": 0.45, "Neck_02": 0.35, "Neck_03": 0.20}
 const LEAD: float = 0.02 # one leg of each pair goes a little ahead of the other
+## What his pounce (`anim_signature`) does to hair and rider, because the clip stays in place: share of the clip, the wind of the leap
+## and how far she rises and folds forward (both 0 to 1), and how far his mane is thrown up; below 0 it is pressed down.
+const POUNCE: Array[Array] = [
+	[0.00, 0.0, 0.0, 0.0],
+	[0.12, 0.0, 0.0, 0.0],
+	[0.22, 0.0, 0.22, 0.0],
+	[0.30, 0.08, 0.48, -0.25],
+	[0.37, 0.60, 0.70, -0.50],
+	[0.44, 1.0, 0.82, 0.45],
+	[0.51, 1.0, 0.82, 1.20],
+	[0.58, 0.90, 0.75, 1.35],
+	[0.65, 0.45, 0.50, 0.70],
+	[0.72, 0.05, 0.26, -0.50],
+	[0.80, 0.0, 0.07, -0.10],
+	[0.90, 0.0, 0.0, 0.0],
+	[1.00, 0.0, 0.0, 0.0],
+]
+enum {POUNCE_WIND = 1, POUNCE_FOLD, POUNCE_THROW}
 
 var _left: PackedInt32Array = PackedInt32Array()
 var _right: PackedInt32Array = PackedInt32Array()

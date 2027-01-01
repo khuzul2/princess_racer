@@ -186,7 +186,7 @@ def trot():
         croup=lambda ph: two(ph, 0.020, 0.43) - 0.035, withers=lambda ph: two(ph, 0.028, 0.35) - 0.020,
         bend=lambda ph: two(ph, 1.6, 0.40) + 1.0,
         sway=lambda ph: wave(ph, 0.012, 0.22), roll=lambda ph: wave(ph, 2.0, 0.72), yaw=lambda ph: wave(ph, 3.0, 0.95),
-        neck=lambda ph: two(ph, 2.6, 0.03) - 45.0, head=lambda ph: two(ph, 1.0, 0.08) - 5.0,
+        neck=lambda ph: two(ph, 2.6, 0.03) - 49.5, head=lambda ph: two(ph, 1.0, 0.08) - 5.5,
         front=dict(
             reach=0.36, length=0.72, track=0.120, toe=0.060, off=0.70, roll=30.0, heel=Curve([(0, 10), (0.40, 8), (0.75, -10), (1, -34)], (0, -100)),
             blade=Curve([(0.0, 12), (0.16, 1), (0.34, -1), (0.45, -2), (0.70, 2), (0.90, 12)]), rise=Curve([(0.0, 0.004), (0.22, 0.040), (0.50, 0.006), (0.75, -0.012)]),

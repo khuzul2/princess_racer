@@ -22,7 +22,7 @@ const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"] # built after their approved sheets
-const LION_MANE_FLOW: float = 0.055 # metres that the wind of a gallop carries the loosest tips of his mane
+const LION_MANE_FLOW: float = 0.095 # metres that the wind of a gallop carries the loosest tips of his mane
 
 ## Where the wrist of her left hand is while it holds both reins, above the front of the saddle, and the right hand has sword
 ## or lance: from SaddleAnchor, for a rider of scale 1.
@@ -97,6 +97,7 @@ class RiderSeatedModifier3D:
 	# Rearing: how far she folds and slides forward.
 	var rear_fold_deg: float = 8.5
 	var rear_forward_m: float = 0.072
+	var pounce_fold: float = 0.0 # 0 to 1: how far she is in the seat of a leap while the lion pounces
 	const BRACE_LEAN_DEG: float = 12.5 # of the trunk while she rises to shoot or strike in a slower gait
 	# Trot and jump: share of the full rise out of the saddle, shift of the hips over a fence and how far the trunk folds there.
 	var rise_scale: float = 1.0
@@ -413,9 +414,9 @@ class RiderSeatedModifier3D:
 			elif is_sig:
 				# Heroic Rear / Dive live dynamic counter-balance: lean forward (+b_pitch_deg) & glide pelvis toward pommel in 1:1 phase with rear angle so boots stay 100% locked on stirrup treads!
 				var rear_up_u: float = clampf(b_pitch_deg / 34.0, 0.0, 1.25)
-				target_lift_m = (-0.012 * rear_up_u) * rig_scale
-				target_fwd_m = (rear_forward_m * rear_up_u) * rig_scale
-				target_hip_lean_extra_deg = rear_fold_deg * rear_up_u
+				target_lift_m = lerpf(-0.012 * rear_up_u, 0.103 * rise_scale, pounce_fold) * rig_scale # over a pounce as over a fence
+				target_fwd_m = lerpf(rear_forward_m * rear_up_u, 0.078 + jump_forward_m, pounce_fold) * rig_scale
+				target_hip_lean_extra_deg = lerpf(rear_fold_deg * rear_up_u, 10.0 + jump_fold_deg, pounce_fold)
 				target_pitch_comp_deg = clampf(b_pitch_deg * 0.88, -24.0, 38.0)
 				target_pelvis_roll_deg = 4.5 * equestrian_combat_brace_side * brace_w
 				target_brace_x = (0.028 * equestrian_combat_brace_side * brace_w) * rig_scale
@@ -898,6 +899,7 @@ func _sync_rider_equestrian_suspension() -> void:
 	_rider_seated_mod.equestrian_active = active_eq
 	_rider_seated_mod.equestrian_gait_mode = int(_gait_mode)
 	_rider_seated_mod.equestrian_stride_phase = _get_active_stride_phase()
+	_rider_seated_mod.pounce_fold = clampf(_pounce(MountFelineLeap.POUNCE_FOLD), 0.0, 1.0)
 	_rider_seated_mod.equestrian_is_flying = (_mount_data != null and _mount_data.has_wings)
 	_rider_seated_mod.equestrian_jump_active = active_eq and _jump_active
 	_rider_seated_mod.equestrian_jump_u = clampf(_jump_time / MOUNT_JUMP_DURATION, 0.0, 1.0) if _jump_active else 0.0
@@ -959,6 +961,13 @@ func _get_active_stride_phase() -> float:
 	return _wind_time_acc * TAU * 2.0
 
 
+## Wind, fold or throw of the lion's pounce at this moment of its clip; 0 for the others, which rear on the spot.
+func _pounce(column: int) -> float:
+	if _gait_mode != GaitMode.SIGNATURE or _jump_bascule_modifier == null or not _jump_bascule_modifier.feline:
+		return 0.0
+	return MountFelineLeap.sample(MountFelineLeap.POUNCE, clampf(_get_active_stride_phase() / TAU, 0.0, 1.0), column)
+
+
 func _compute_gait_slipstream_local(time_s: float) -> Vector3:
 	if _frozen_for_turntable or not _gait_slipstream_enabled:
 		return Vector3.ZERO
@@ -976,7 +985,7 @@ func _compute_gait_slipstream_local(time_s: float) -> Vector3:
 		return aft_local * (14.5 * gal_pulse) + right_local * (2.6 * sin(ph + 0.65)) + Vector3(0.0, 2.2 * sin(ph - 0.75), 0.0)
 	elif _gait_mode == GaitMode.SIGNATURE:
 		if _is_sheet_mount(): # rears on the spot: mane and tail hang and swing with the body
-			return aft_local * 1.1
+			return aft_local * (1.1 + 11.0 * _pounce(MountFelineLeap.POUNCE_WIND))
 		var sig_pulse: float = 0.65 + 0.45 * sin(ph)
 		return aft_local * (8.4 * sig_pulse) + Vector3(0.0, 2.1 * sin(ph - 0.4), 0.0)
 	return Vector3.ZERO
@@ -1001,7 +1010,7 @@ func _compute_gait_stride_fur_heave() -> Vector3:
 		return Vector3(v_y_t, a_y_t, billow_t)
 	elif _gait_mode == GaitMode.SIGNATURE:
 		if _is_sheet_mount():
-			return Vector3.ZERO
+			return Vector3(0.0, 0.0, _pounce(MountFelineLeap.POUNCE_THROW))
 		var v_y_s: float = 1.25 * cos(ph * 0.5)
 		var a_y_s: float = -14.0 * sin(ph)
 		var billow_s: float = 0.52 * sin(ph * 0.5)
@@ -1129,7 +1138,7 @@ func _step_mount_aerodynamics(delta: float, step_fur_manually: bool) -> void:
 		var tot_spd: float = tot_air_sk.length()
 		_rider_char.set_ambient_world_wind_mps(_ambient_world_wind_mps)
 		if _gait_mode == GaitMode.SIGNATURE and (_mount_data == null or not _mount_data.has_wings):
-			_rider_char.set_wind_vector(minf(tot_spd, 3.4), 0.0, 0.0)
+			_rider_char.set_wind_vector(minf(tot_spd, 3.4 + 8.0 * _pounce(MountFelineLeap.POUNCE_WIND)), 0.0, 0.0)
 		elif tot_spd >= 0.05:
 			var r_comp: float = tot_air_sk.dot(right_local_w)
 			var a_comp: float = tot_air_sk.dot(aft_local_w)
@@ -4588,9 +4597,6 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.rise_scale = 0.60
 		_rider_seated_mod.jump_forward_m = -0.060
 		_rider_seated_mod.jump_fold_deg = 30.0
-		if mid_s == "mount_lion": # his pounce is a leap: she folds forward with him
-			_rider_seated_mod.rear_fold_deg = 24.0
-			_rider_seated_mod.rear_forward_m = 0.030
 	var min_knee_x_species: float = 0.340
 	if mid_s == "mount_horse":
 		min_knee_x_species = 0.348
