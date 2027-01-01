@@ -380,6 +380,7 @@ var prince_banner_post: Node3D = null
 var current_place: int = 1
 var player_stamina: RaceStamina = null
 var stamina_bar: RaceStaminaBar = null
+var mount_bumping: MountBumping = MountBumping.new()
 
 var _grounds: RoyalProvingGrounds = null
 var _arches_by_cp: Dictionary = {}
@@ -566,10 +567,14 @@ func _setup_tailor_race_elements() -> void:
 
 func _exit_tree() -> void:
 	_clear_player_stamina()
+	if mount_bumping != null:
+		mount_bumping.reset()
 
 
 func _abort_to_main_menu() -> void:
 	_clear_player_stamina()
+	if mount_bumping != null:
+		mount_bumping.reset()
 	if _grounds != null and is_instance_valid(_grounds):
 		_grounds._on_return_to_menu()
 
@@ -797,6 +802,8 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 	_apply_default_race_handling(_grounds.active_racer)
 	if player_stamina != null:
 		player_stamina.reset()
+	if mount_bumping != null:
+		mount_bumping.reset()
 	rules.start_countdown(COUNTDOWN_DURATION_SEC)
 	_waiting_for_ready = wait_for_scene_ready and not _is_scene_ready_for_countdown()
 	_go_banner_timer = 0.0
@@ -895,6 +902,8 @@ func handle_arch_crossed(racer: RacerEntity, cp_idx: int) -> void:
 func _finish_race() -> void:
 	if _grounds == null:
 		return
+	if mount_bumping != null:
+		mount_bumping.reset()
 	if _return_beacon != null:
 		_return_beacon.visible = false
 	if _grounds.combat_controller != null and is_instance_valid(_grounds.combat_controller):
@@ -941,7 +950,7 @@ func _finish_race() -> void:
 	_show_result_modal(payout)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _grounds == null or aborted_no_mount or not _grounds._build_complete or _grounds._is_exiting_to_menu:
 		return
 	if _grounds.active_racer == null or not is_instance_valid(_grounds.active_racer):
@@ -966,6 +975,8 @@ func _physics_process(_delta: float) -> void:
 			player_stamina.drafting = RaceStamina.is_drafting(_player_progress_m, r_progs, player_stamina.draft_range_m)
 		else:
 			player_stamina.drafting = false
+	if is_tailor_race() and mount_bumping != null:
+		mount_bumping.step_race(delta, rules.is_racing(), _grounds.active_racer, rivals)
 
 
 func _process(delta: float) -> void:

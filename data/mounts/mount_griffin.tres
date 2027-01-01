@@ -6,9 +6,8 @@
 script = ExtResource("1_mount_data")
 id = &"mount_griffin"
 display_name = "Suncrest Griffin"
-subtitle = "Royal Raptor · Base Flying"
+subtitle = "Royal Raptor · Flying"
 domain = 1
-tier = 0
 scene_path = "res://assets/mounts/sky/mount_griffin.glb"
 body_mask_path = "res://assets/mounts/masks/mount_griffin_body_mask.png"
 wing_mask_path = "res://assets/mounts/masks/mount_griffin_wing_mask.png"

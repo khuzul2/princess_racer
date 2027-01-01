@@ -6,9 +6,8 @@
 script = ExtResource("1_mount_data")
 id = &"mount_lion"
 display_name = "Sun-Mane Royal Lion"
-subtitle = "Solar Sovereign · Elite Sovereign Terrestrial"
+subtitle = "Sun-Mane Lion · Terrestrial"
 domain = 0
-tier = 1
 scene_path = "res://assets/mounts/ground/mount_lion.glb"
 body_mask_path = "res://assets/mounts/masks/mount_lion_body_mask.png"
 wing_mask_path = ""

@@ -6,9 +6,8 @@
 script = ExtResource("1_mount_data")
 id = &"mount_unicorn"
 display_name = "Starhorn Unicorn"
-subtitle = "Arcane Courser · Base Terrestrial"
+subtitle = "Arcane Courser · Terrestrial"
 domain = 0
-tier = 0
 scene_path = "res://assets/mounts/ground/mount_unicorn.glb"
 body_mask_path = "res://assets/mounts/masks/mount_unicorn_body_mask.png"
 wing_mask_path = ""

@@ -6,9 +6,8 @@
 script = ExtResource("1_mount_data")
 id = &"mount_wyvern"
 display_name = "Stormscale Wyvern"
-subtitle = "Draconic Bruiser · Base Flying"
+subtitle = "Draconic Bruiser · Flying"
 domain = 1
-tier = 0
 scene_path = "res://assets/mounts/sky/mount_wyvern.glb"
 body_mask_path = "res://assets/mounts/masks/mount_wyvern_body_mask.png"
 wing_mask_path = "res://assets/mounts/masks/mount_wyvern_wing_mask.png"

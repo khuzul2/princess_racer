@@ -116,25 +116,32 @@ func step(delta: float, wants_sprint: bool) -> bool:
 
 static func load_config(p_mount_id: StringName = &"", config_path: String = CONFIG_PATH) -> Dictionary:
 	var merged: Dictionary = BUILTIN_DEFAULTS.duplicate()
-	if config_path.is_empty() or not FileAccess.file_exists(config_path):
-		return merged
+	var root: Dictionary = {}
+	if not config_path.is_empty() and FileAccess.file_exists(config_path):
+		var f: FileAccess = FileAccess.open(config_path, FileAccess.READ)
+		if f != null:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			f.close()
+			if parsed is Dictionary:
+				root = parsed as Dictionary
 
-	var f: FileAccess = FileAccess.open(config_path, FileAccess.READ)
-	if f == null:
-		return merged
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if not (parsed is Dictionary):
-		return merged
-
-	var root: Dictionary = parsed as Dictionary
 	var defs: Variant = root.get("defaults", null)
 	if defs is Dictionary:
 		for k: Variant in (defs as Dictionary).keys():
 			merged[k] = (defs as Dictionary)[k]
 
-	var mounts: Variant = root.get("mounts", null)
 	var mid_str: String = String(p_mount_id)
+	if not mid_str.is_empty():
+		var m_stats: Dictionary = MountStats.get_stats(p_mount_id)
+		if not m_stats.is_empty():
+			if m_stats.has("sprint_mps"):
+				merged["sprint_speed"] = float(m_stats["sprint_mps"])
+			if m_stats.has("sprint_s"):
+				merged["sprint_seconds"] = float(m_stats["sprint_s"])
+			if m_stats.has("refill_s"):
+				merged["refill_seconds"] = float(m_stats["refill_s"])
+
+	var mounts: Variant = root.get("mounts", null)
 	if not mid_str.is_empty() and mounts is Dictionary:
 		var m_ovr: Variant = (mounts as Dictionary).get(mid_str, null)
 		if m_ovr is Dictionary:

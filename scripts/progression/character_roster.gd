@@ -12,8 +12,8 @@ const DEFAULT_MODE: String = "free"
 const MODE_FREE: String = "free"
 const MODE_STANDARD: String = "standard"
 const VALID_CASTLES: PackedStringArray = ["palace", "tower", "cottage"]
-const STARTER_GROUND_MOUNTS: PackedStringArray = ["mount_pony", "mount_horse", "mount_unicorn"]
-const STARTER_FLYING_MOUNTS: PackedStringArray = ["mount_pegasus", "mount_griffin", "mount_wyvern"]
+const STARTER_GROUND_MOUNTS: PackedStringArray = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"]
+const STARTER_FLYING_MOUNTS: PackedStringArray = ["mount_pegasus", "mount_griffin", "mount_wyvern", "mount_alicorn", "mount_dragon"]
 const STANDARD_STARTER_OUTFIT: Dictionary = {
 	"INNER_TOP": &"inner_11a_tiefront_puff_crop",
 	"BOTTOM": &"bottom_12b_sleek_riding_leggings",

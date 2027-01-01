@@ -36,6 +36,9 @@ var _last_turn_rate: float = 0.0
 
 var race_stamina: RaceStamina = null
 var _was_race_sprinting: bool = false
+var _bump_push_vel: Vector3 = Vector3.ZERO
+var _bump_push_decay_mps2: float = 0.0
+var _applied_bump_vel: Vector3 = Vector3.ZERO
 
 
 func setup_controller(racer: CharacterBody3D, profile: MountHandlingProfile) -> void:
@@ -61,6 +64,9 @@ func reset_state() -> void:
 	_visual_bank = 0.0
 	_visual_drift_yaw = 0.0
 	_was_race_sprinting = false
+	_bump_push_vel = Vector3.ZERO
+	_bump_push_decay_mps2 = 0.0
+	_applied_bump_vel = Vector3.ZERO
 	if race_stamina != null:
 		race_stamina.sprinting = false
 		race_stamina.drafting = false
@@ -73,6 +79,16 @@ func apply_external_boost(bonus_mps: float, duration_sec: float) -> void:
 	_boost_bonus_mps = maxf(_boost_bonus_mps, bonus_mps)
 	_boost_timer = maxf(_boost_timer, duration_sec)
 	_forward_speed = maxf(_forward_speed, (_profile.top_speed_mps if _profile != null else 18.0) * 0.88 + bonus_mps * 0.6)
+
+
+func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_sec: float = 0.4) -> void:
+	var loss: float = clampf(speed_loss_fraction, 0.0, 0.35)
+	_forward_speed *= (1.0 - loss)
+	var flat_push: Vector3 = Vector3(push_vel_ws.x, 0.0, push_vel_ws.z)
+	_bump_push_vel += flat_push
+	var mag: float = _bump_push_vel.length()
+	if mag > 1e-4:
+		_bump_push_decay_mps2 = maxf(_bump_push_decay_mps2, mag / maxf(0.05, push_duration_sec))
 
 
 func apply_jump_ramp_impulse(up_mps: float, forward_bonus_mps: float) -> void:
@@ -285,12 +301,18 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	# Velocity integration with lateral drift slip vs grip
 	var fwd_dir: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
 	var desired_planar: Vector3 = fwd_dir * _forward_speed
-	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
 	var grip_k: float = clampf(_profile.drift_grip * _profile.tune_drift_grip, 0.35, 0.98) if _is_drifting else 0.94
 	var lateral_lerp: float = minf(1.0, delta * lerpf(5.5, 22.0, grip_k))
 	var next_planar: Vector3 = cur_planar.lerp(desired_planar, lateral_lerp)
-	_racer.velocity.x = next_planar.x
-	_racer.velocity.z = next_planar.z
+	_applied_bump_vel = _bump_push_vel
+	_racer.velocity.x = next_planar.x + _applied_bump_vel.x
+	_racer.velocity.z = next_planar.z + _applied_bump_vel.z
+	if _bump_push_vel.length_squared() > 1e-6:
+		_bump_push_vel = _bump_push_vel.move_toward(Vector3.ZERO, _bump_push_decay_mps2 * delta)
+		if _bump_push_vel.length_squared() <= 1e-6:
+			_bump_push_vel = Vector3.ZERO
+			_bump_push_decay_mps2 = 0.0
 
 	if grounded and _racer.velocity.y <= 0.0:
 		_racer.velocity.y = -0.45

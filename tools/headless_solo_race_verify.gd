@@ -517,7 +517,8 @@ func _run_real_input_sprint_comparison(pg: RoyalProvingGrounds) -> void:
 		peak_first_4s = maxf(peak_first_4s, meter_speeds[idx])
 	_assert(peak_first_4s > top_spd + 3.0, "with meter: speed rises above top_speed during sprint (peak=%.2f, top=%.2f)" % [peak_first_4s, top_spd])
 	_assert(not bool(series_meter["saw_signature_gait"]), "with meter: player mount gait is never SIGNATURE while race sprinting")
-	_assert(sprint_end_sec >= 3.8 and sprint_end_sec <= 4.3, "with meter: sprint ends after about 4 s (ended at %.2fs)" % sprint_end_sec)
+	var expected_sprint_s: float = gloco.race_stamina.sprint_seconds if gloco.race_stamina != null else 4.0
+	_assert(sprint_end_sec >= expected_sprint_s - 0.2 and sprint_end_sec <= expected_sprint_s + 0.3, "with meter: sprint ends after about %.1f s (ended at %.2fs)" % [expected_sprint_s, sprint_end_sec])
 	if meter_speeds.size() >= 12:
 		_assert(meter_speeds[10] <= top_spd + 1.5, "with meter: speed dropped back near top_speed after sprint ended at 5.5s (got %.2f, top=%.2f)" % [meter_speeds[10], top_spd])
 

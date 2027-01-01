@@ -486,7 +486,7 @@ func _step_flight_substep(sub_dt: float, input_state: Dictionary, is_first_subst
 	if bow_aim_active and _airspeed_mps > 7.5:
 		target_spd = minf(target_spd, 7.5)
 
-	var accel_rate: float = (18.5 if target_spd < _airspeed_mps else 14.0) * _profile.tune_accel_surge
+	var accel_rate: float = (18.5 if target_spd < _airspeed_mps else _profile.accel_mps2) * _profile.tune_accel_surge
 	_airspeed_mps = move_toward(_airspeed_mps, target_spd, accel_rate * sub_dt)
 
 	# Dive kinetic surge bonus in Skyriding / Hybrid Cruise when aiming nose down!

@@ -6,9 +6,8 @@
 script = ExtResource("1_mount_data")
 id = &"mount_alicorn"
 display_name = "Astral Alicorn"
-subtitle = "Radiant Winged Sovereign · Elite Sovereign Flying"
+subtitle = "Winged Astral Steed · Flying"
 domain = 1
-tier = 1
 scene_path = "res://assets/mounts/sky/mount_alicorn.glb"
 body_mask_path = "res://assets/mounts/masks/mount_alicorn_body_mask.png"
 wing_mask_path = "res://assets/mounts/masks/mount_alicorn_wing_mask.png"

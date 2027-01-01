@@ -6,9 +6,8 @@
 script = ExtResource("1_mount_data")
 id = &"mount_dragon"
 display_name = "Sovereign Dragon"
-subtitle = "Reedcrown Sovereign · Elite Sovereign Flying"
+subtitle = "Reedcrown Dragon · Flying"
 domain = 1
-tier = 1
 scene_path = "res://assets/mounts/sky/mount_dragon.glb"
 body_mask_path = "res://assets/mounts/masks/mount_dragon_body_mask.png"
 wing_mask_path = "res://assets/mounts/masks/mount_dragon_wing_mask.png"

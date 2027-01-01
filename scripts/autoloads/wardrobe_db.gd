@@ -69,8 +69,6 @@ func get_mounts_by_domain(domain: MountData.MountDomain) -> Array[MountData]:
 		if item != null and item.domain == domain:
 			result.append(item)
 	result.sort_custom(func(a: MountData, b: MountData) -> bool:
-		if int(a.tier) != int(b.tier):
-			return int(a.tier) < int(b.tier)
 		var oa: int = int(MOUNT_DISPLAY_ORDER.get(a.id, 999))
 		var ob: int = int(MOUNT_DISPLAY_ORDER.get(b.id, 999))
 		if oa != ob:

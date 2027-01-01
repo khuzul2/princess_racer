@@ -6,16 +6,10 @@ enum MountDomain {
 	SKY = 1,
 }
 
-enum MountTier {
-	CORE = 0,
-	MASTER_SOVEREIGN = 1,
-}
-
 @export var id: StringName = &""
 @export var display_name: String = ""
 @export var subtitle: String = ""
 @export var domain: MountDomain = MountDomain.GROUND
-@export var tier: MountTier = MountTier.CORE
 
 @export var scene_path: String = ""
 @export var body_mask_path: String = ""
