@@ -52,26 +52,33 @@ TAIL = (  # middle of the tail from its root to where the tuft covers it: column
 )
 
 # --------------------------------------------------------------------------------------------------
-# Legs, a row at a time: row, front edge, back edge, half width, distance from the middle, sharpness behind. Paws: middle and
-# shape of their rings, see `paw`.
+# Legs, a row at a time: row, front edge, back edge, half width, distance from the middle, sharpness behind. The last row lies
+# on top of the paw.
 # --------------------------------------------------------------------------------------------------
 
 FRONT = (
     (509.0, 433.4, 479.0, 20.6, 37.4, 0.74), (521.0, 435.4, 476.0, 19.6, 37.4, 0.72), (534.0, 436.3, 473.2, 17.6, 37.0, 0.70), (547.0, 437.0, 470.4, 15.6, 36.0, 0.68),
-    (560.0, 437.0, 467.8, 14.4, 34.6, 0.68), (573.0, 436.4, 466.0, 14.4, 33.4, 0.68), (585.0, 434.6, 465.4, 15.0, 32.8, 0.70), (595.0, 431.0, 464.0, 16.4, 33.4, 0.72),
+    (560.0, 437.0, 467.8, 14.4, 34.6, 0.68), (573.0, 436.4, 466.0, 14.4, 33.4, 0.68), (585.0, 434.6, 465.4, 15.0, 32.8, 0.70), (594.0, 433.4, 464.8, 15.8, 33.2, 0.72),
+    (602.0, 429.6, 461.0, 17.0, 34.4, 0.76),
 )
 REAR = (
     (508.0, 608.8, 663.0, 19.4, 35.6, 0.66), (520.0, 615.4, 664.4, 17.0, 35.0, 0.60), (532.0, 627.0, 669.0, 14.8, 34.7, 0.54), (543.5, 638.0, 675.6, 13.2, 34.4, 0.48), (553.0, 646.4, 681.6, 12.4, 34.0, 0.44),
-    (562.0, 652.0, 682.8, 12.8, 33.8, 0.48), (572.0, 655.2, 681.8, 12.9, 33.9, 0.56), (584.0, 656.4, 680.0, 12.0, 34.8, 0.62), (595.0, 654.6, 677.6, 12.8, 36.6, 0.66),
+    (562.0, 652.0, 682.8, 12.8, 33.8, 0.48), (572.0, 655.2, 681.8, 12.9, 33.9, 0.56), (584.0, 656.4, 680.0, 12.0, 34.8, 0.62), (594.0, 654.6, 678.2, 12.2, 36.4, 0.66),
+    (602.0, 650.4, 677.0, 13.0, 38.4, 0.72),
 )
 PAW = {  # middle of the sole, ahead, behind, half width, turn outward in degrees
-    "front": (434.2, 38.2, 24.6, 22.4, 22.6, 4.0), "rear": (653.0, 41.6, 22.2, 21.0, 18.6, 9.0),
+    "front": (434.2, 38.2, 24.6, 22.4, 22.6, 0.0), "rear": (653.0, 41.6, 22.2, 21.0, 18.6, 5.0),
 }
-SPLITS = (-20.0, 16.0, 52.0)  # between the toes, in degrees from straight ahead over the outer side
-TOES = (-4.0, 8.0, 16.0, 25.0, 43.0, 52.0, 62.0, 84.0, 114.0, 147.0, 180.0, 213.0, 246.0, 278.0, 303.0, 331.0, 340.0, 349.0)  # places around a paw
-CREASE = (0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0)  # places between two toes
-PAW_ROWS = (  # row above the ground, size of toes, depth of the creases between them, size of sides and heel
-    (21.6, 0.66, 0.06, 0.76), (18.2, 0.90, 0.16, 0.92), (9.6, 1.02, 0.20, 1.00), (0.5, 0.90, 0.12, 0.90),
+# A paw from above, from the middle toe over the outer side and the heel: place across in half widths, + is outside, and ahead in
+# the lengths of PAW, and the number of its toe. The places between two toes have none, the heel and its sides are 9.
+PLAN = (
+    (-0.01, 1.01, 1), (0.19, 0.95, 1), (0.285, 0.79, 0), (0.41, 0.89, 2), (0.60, 0.82, 2), (0.745, 0.61, 2), (0.715, 0.31, 0), (0.925, 0.33, 3), (1.02, 0.07, 3), (0.99, -0.26, 3),
+    (0.79, -0.70, 9), (0.39, -1.00, 9), (-0.05, -1.08, 9), (-0.45, -1.01, 9), (-0.72, -0.79, 9), (-0.97, -0.26, 9), (-1.02, 0.25, 9),
+    (-1.00, 0.58, 4), (-0.83, 0.84, 4), (-0.61, 0.92, 4), (-0.42, 0.87, 4), (-0.32, 0.76, 0), (-0.22, 0.94, 1),
+)
+TOES = {1: (-0.01, 0.56, 1.0), 2: (0.49, 0.47, 0.97), 3: (0.70, -0.06, 0.84), 4: (-0.69, 0.52, 0.96)}  # where the top of each toe lies and how high it is
+PAW_ROWS = (  # height above the ground and size: toes, the places between them, heel and sides
+    ((20.6, 0.34), (16.0, 0.86), (17.0, 0.98)), ((14.6, 0.90), (10.6, 0.96), (11.0, 1.00)), ((6.2, 1.00), (5.0, 0.98), (4.6, 0.97)), ((0.5, 0.60), (3.4, 0.90), (0.5, 0.84)),
 )
 JOINTS = {  # joints of the skeleton: side view and distance from the middle
     "Pelvis": (633.0, 410.0, 0.0), "Spine_01": (602.0, 404.0, 0.0), "Spine_02": (571.0, 405.0, 0.0), "Spine_03": (540.0, 406.0, 0.0), "Spine_04": (512.0, 405.0, 0.0), "Spine_05": (488.0, 402.0, 0.0),
@@ -93,26 +100,27 @@ SKULL = (
     ((355.5, 314.5, 0), (355.5, 316, 9.5), (356, 321.5, 17.5), (356, 330, 22), (354, 340.5, 21), (354.5, 351.5, 26), (354, 363, 30.5), (353, 375.5, 29.5), (353.5, 388.5, 23), (352.5, 394.5, 18.5), (352, 398.5, 10), (352, 400, 0)),
 )
 SNOUT = (
-    ((345, 324.5, 0), (345, 326, 7.8), (345, 331.5, 12.8), (344, 339.5, 12.2), (343.5, 348.5, 14.2), (344.5, 357.5, 20.5), (343.5, 368, 26), (343.5, 379.5, 26.3), (344.4, 390.2, 20.5)),
-    ((336.8, 336.4, 0), (336.8, 337.0, 7.8), (336.3, 341.3, 12.4), (337.0, 348.5, 14.0), (338.5, 356, 16.6), (339, 364, 21.2), (336.4, 373, 25.4), (336, 382.5, 24.2), (336.6, 390.2, 17.2)),
-    ((327, 349.4, 0), (327, 350.2, 7.4), (327.8, 353.0, 12.6), (331.0, 357.4, 15.4), (334.4, 364, 18.0), (332.6, 370.6, 21.0), (328.2, 377, 22.2), (328.6, 383.6, 19.8), (330.6, 388.6, 12.2)),
-    ((319.2, 357.2, 0), (319.6, 357.6, 6.4), (322.0, 359.2, 11.4), (327.0, 361.8, 14.8), (330.6, 367.2, 16.0), (326.8, 372.6, 16.4), (321.4, 378.0, 14.2), (322.6, 383.4, 12.8), (326.2, 387.4, 6.6)),
+    ((345, 324.5, 0), (345, 326, 7.8), (345, 331.5, 12.8), (344, 339.5, 12.2), (343.5, 348.5, 14.2), (344.5, 357.5, 20.5), (343.5, 368, 26), (343.5, 379.5, 26.3), (344.6, 390.2, 21.0)),
+    ((336.8, 336.4, 0), (336.8, 337.0, 7.8), (336.3, 341.3, 12.4), (337.0, 348.5, 14.0), (338.5, 356, 16.6), (339, 364, 21.2), (336.4, 373, 25.4), (336, 383.0, 24.2), (336.8, 391.4, 17.6)),
+    ((327, 349.4, 0), (327, 350.2, 7.4), (327.8, 353.0, 12.6), (331.0, 357.4, 15.4), (334.4, 364, 18.0), (332.6, 370.6, 21.0), (328.2, 377, 22.2), (328.4, 384.4, 19.6), (330.4, 390.8, 12.8)),
+    ((319.2, 357.2, 0), (319.6, 357.6, 6.4), (322.0, 359.2, 11.4), (327.0, 361.8, 14.8), (330.6, 367.2, 16.0), (326.8, 372.6, 16.4), (321.4, 378.0, 14.2), (322.6, 383.6, 12.8), (325.8, 387.8, 6.4)),
 )
 MUZZLE = dict(  # points of the nose (a, b, c) and of the lip below it, in front of the last ring
-    a0=(314.4, 365.6, 0), a1=(315.2, 365.8, 5.4), a2=(318.6, 366.2, 10.4), a3=(326.4, 365.4, 14.6),
-    b0=(315.8, 370.2, 0), b1=(316.6, 370.6, 5.0), b2=(320.6, 372.0, 8.6), b3=(324.4, 369.2, 12.6),
-    c0=(320.6, 377.0, 0), c1=(320.4, 374.6, 4.8), d0=(322.6, 381.4, 0), d1=(320.6, 380.2, 5.6), e0=(325.4, 386.2, 0),
+    a0=(314.6, 366.6, 0), a1=(315.4, 366.4, 5.2), a2=(317.8, 366.4, 8.6), a3=(322.0, 366.8, 11.2),
+    b0=(315.8, 370.2, 0), b1=(316.6, 370.6, 5.0), b2=(320.0, 372.4, 7.4), b3=(322.6, 370.6, 10.4),
+    c0=(320.6, 377.0, 0), c1=(320.4, 374.6, 4.8), d0=(322.6, 381.4, 0), d1=(320.6, 380.2, 5.6), e0=(325.8, 385.2, 0),
 )
 JAW = (
-    ((345.2, 389.4, 18.8), (344.6, 395.5, 19.0), (344.0, 401.6, 0)),
-    ((337.0, 389.6, 15.4), (336.4, 396.4, 18.0), (336.2, 403.6, 0)),
-    ((330.6, 388.4, 10.4), (329.2, 395.6, 13.6), (331.0, 403.8, 0)),
-    ((327.0, 387.0, 5.0), (325.8, 393.8, 6.6), None),
+    ((345.2, 389.6, 19.2), (344.6, 395.4, 18.4), (344.0, 401.6, 0)),
+    ((337.2, 390.6, 15.6), (336.2, 396.6, 17.0), (336.2, 403.6, 0)),
+    ((330.8, 390.0, 10.8), (329.4, 396.4, 12.8), (332.0, 403.8, 0)),
+    ((327.2, 387.2, 5.0), (326.0, 395.0, 6.6), None),
 )
-CHIN = ((326.4, 386.6, 0), (325.0, 393.6, 0))  # lower lip and chin in the middle
+CHIN = ((327.0, 385.8, 0), (325.2, 394.6, 0))  # lower lip and chin in the middle
+ROUND = ((345.6, 399.0, 17.6), (337.2, 401.8, 15.6), (330.6, 402.4, 11.4), (327.6, 401.8, 5.8), (326.8, 401.6, 0))  # where the chin turns under
 BEARD = (  # lower edge of the chin from the throat to the middle in front: hollows and tips of its short beard by turns
-    (346.8, 398.6, 17.6), (345.0, 404.6, 16.6), (342.4, 401.6, 16.2), (340.4, 408.0, 14.4), (337.8, 403.8, 14.2), (335.6, 410.2, 11.2),
-    (333.4, 405.0, 11.2), (332.0, 410.0, 7.6), (330.0, 404.4, 7.8), (329.4, 408.8, 3.8), (327.6, 402.8, 4.2), (328.0, 408.4, 0.0),
+    (347.0, 399.4, 16.8), (344.6, 402.6, 16.0), (343.0, 402.6, 14.8), (339.4, 407.2, 12.6), (338.6, 405.0, 11.6), (336.8, 406.8, 10.6),
+    (335.8, 406.0, 8.8), (333.0, 409.8, 6.4), (333.0, 407.2, 5.2), (332.2, 408.6, 3.6), (331.8, 407.4, 2.0), (330.8, 410.4, 0.0),
 )
 EYE = dict(
     at=(353.7, 340.4), iris=(4.6, 4.4),
@@ -121,7 +129,7 @@ EYE = dict(
     lashes=(((6.6, -2.2), (10.8, -2.6)),),
 )
 CORNER = (353.5, 388.5, 23.0)  # of the mouth
-EAR = dict(base=(390.5, 329.0, 38.5), tip=(394.0, 299.6, 48.0), width=17.0, depth=8.6)
+EAR = dict(base=(396.5, 326.0, 39.5), tip=(400.0, 299.6, 47.5), width=17.5, depth=8.6)
 
 
 class LionHead(Head):
@@ -166,7 +174,10 @@ class LionHead(Head):
             self.quad(a[0], a[1], b[1], b[0])
         f = lower[-1]
         self.faces += [(f[0], f[1], mid), (f[0], mid, lip)]
-        self.zip_open([eye[9]] + hem, [eye[9]] + [r[1] for r in lower[1:]] + [mid])
+        side, low = [eye[9]] + [r[1] for r in lower[1:]] + [mid], [eye[9]] + self.put([self.p(*q) for q in ROUND], "chin")
+        for i in range(5):
+            self.quad(low[i], low[i + 1], side[i + 1], side[i])
+        self.zip_open([eye[9]] + hem, low)
         self.zip_open(eye[10:12] + [r[2] for r in lower[1:4]], [eye[9]] + hem)
         self.faces = [f for f in self.faces if len(set(f)) == 3]
         self.mouth([r[8] for r in upper] + [self.lip_mid], [r[0] for r in lower] + [lip])
@@ -220,7 +231,7 @@ class LionHead(Head):
         around = [u1[4], u1[3], over[3], behind[3], behind[4], behind[5], over[5], u1[5]]
         patch = set(around) | {over[4]}
         self.faces = [f for f in self.faces if not patch.issuperset(f)]
-        self.around = around + [r[i] for r in (over, u1, upper[2]) for i in (2, 3, 4)]  # the hollow beside the bridge of the nose
+        self.around = around + [r[i] for r in (over, u1, upper[2]) for i in (2, 3, 4)] + [upper[2][5], upper[3][3], upper[3][4]]  # the hollow beside the bridge of the nose
         rim = self.put([self.eye_at(x, y, 0.5) for x, y in self.look["rim"]], "lid")
         fold = self.put(self.lid_fold(), "fold")
         end = self.put([self.eye_at(0.0, 0.0, -13.0)], "pit")[0]
@@ -366,26 +377,24 @@ class LionTemplate(Loft):
         self.paw(side, prev)
 
     def paw(self, side, prev):
-        """Paw with four toes: rings of eighteen points from the wrist down to the sole."""
+        """Paw with four round toes: rings of points along PLAN from the top of the toes down to the sole."""
         cx, off, ahead, behind, half, turn = PAW[side]
-        leg = self.pixel(np.array([self.co[v] for v in prev]))
-        top = np.array([leg[:, 0].mean(), leg[:, 2].mean()])
         c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
-        for j, (high, toe, crease, rest) in enumerate(PAW_ROWS):
-            pts, near = [], 0.45 * (1 - j / 2) if j < 2 else 0.0  # the upper rings lie closer to the leg
-            for deg, gap in zip(TOES, CREASE):
-                a = math.radians(deg)
-                x, y = math.sin(a) * half, math.cos(a) * (ahead if math.cos(a) > 0 else behind)
-                front = min(1.0, max(0.0, (math.cos(a) + 0.15) / 0.35))
-                size = (toe - crease * gap) * front + rest * (1 - front)
-                x, y = x * size, y * size
-                w, sx = x * c + y * s, x * s - y * c  # turned outward
-                pts.append(self.at(cx * (1 - near) + top[0] * near + sx, GROUND - high, off * (1 - near) + top[1] * near + w))
+        for j, (toe, gap, heel) in enumerate(PAW_ROWS):
+            pts = []
+            for u, v, n in PLAN:
+                high, size = toe if n in TOES else gap if n == 0 else heel
+                u0, v0, tall = TOES.get(n, (0.0, 0.0, 1.0))
+                x, y = (u0 + (u - u0) * size) * half, v0 + (v - v0) * size
+                y *= ahead if y > 0 else behind
+                pts.append(self.at(cx + x * s - y * c, GROUND - high * (tall if j < 2 else 1.0), off + x * c + y * s))  # turned outward
             cur = self.put(pts, "paw")
             (self.zipper if j == 0 else self.bridge)(prev, cur)
             self.rows[f"paw_{side}{j}"] = cur
             prev = cur
-        self.cap(prev)
+        middle = self.put([self.at(cx, GROUND - PAW_ROWS[-1][0][0], off)], "paw")[0]
+        self.faces += [(middle, a, b) for a, b in zip(prev, prev[1:] + prev[:1])]
+        self.rows[f"paw_{side}3"] = prev + [middle]
 
     def add_head(self):
         head = LionHead(self.at)

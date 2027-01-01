@@ -41,10 +41,7 @@ STRANDS = {  # tones: upper locks, lower locks, outer and inner locks of the tai
 
 
 def paint_hair(mount_id, path):
-    if mount_id == LION:
-        ground_lion_hair.paint(path)
-    else:
-        (gh.paint_strands if mount_id == "mount_pony" else gh.paint_silk)(path, **STRANDS[mount_id])
+    (gh.paint_strands if mount_id == "mount_pony" else gh.paint_silk)(path, **STRANDS[mount_id])
 
 
 def open_mount(path):
@@ -103,7 +100,8 @@ def dress(arm, mount_id, masks):
         drop_mesh(o)
     surf = gh.RestSurface(body, arm)
     if lion:
-        chains, parts = ground_lion_hair.lion(ground_lion_hair.LionComb(t, rig, surf))
+        comb = ground_lion_hair.LionComb(t, rig, surf)
+        chains, parts = ground_lion_hair.lion(comb)
     else:
         chains, parts = getattr(gs, mount_id.replace("mount_", ""))(gs.Comb(t, rig, surf))
     gh.replace_spring_bones(arm, chains)
@@ -115,7 +113,8 @@ def dress(arm, mount_id, masks):
     for name, q in sockets.items():
         gb.place_socket(name, q)
     if masks:
-        paint_hair(mount_id, os.path.join(masks, f"{mount_id}_mane_detail.png"))
+        strands = os.path.join(masks, f"{mount_id}_mane_detail.png")
+        ground_lion_hair.draw(strands, comb) if lion else paint_hair(mount_id, strands)
         if mount_id in ground_ruff.RUFFS:
             ground_ruff.paint(os.path.join(masks, f"{mount_id}_collar_detail.png"), mount_id)
         gp.save(tack.paper.cells, mount_id, t.k, masks)

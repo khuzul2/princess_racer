@@ -196,18 +196,21 @@ def trot():
             reach=0.40, length=0.72, track=0.140, toe=0.060, off=0.70, roll=40.0, heel=Curve([(0, 14), (0.40, 12), (0.75, -4), (1, -28)], (0, -110)),
             air=dict(a=((0.18, -18), (0.48, 14), (0.78, 28)), fold=((0.18, -20), (0.46, -40), (0.76, -18)),
                      ankle=((0.18, 0), (0.44, 34), (0.76, 14)), sole=((0.25, -14), (0.5, -20), (0.8, 2)), lean=((0.35, 0), (0.7, -3)))),
-        extra={"Tail_01": [("x", lambda ph: two(ph, 1.5, 0.45) - 16.0), ("z", lambda ph: wave(ph, 5.0, 0.2))], "Tail_02": [("x", lambda ph: 0 * ph - 8.0), ("z", lambda ph: wave(ph, 6.0, 0.3))],
-               "Tail_03": [("y", lambda ph: wave(ph, 7.0, 0.4))], "Tail_04": [("y", lambda ph: wave(ph, 7.0, 0.5))], "Tail_05": [("x", lambda ph: 0 * ph + 14.0), ("y", lambda ph: wave(ph, 6.0, 0.6))],
+        extra={"Tail_01": [("x", lambda ph: two(ph, 1.5, 0.45) - 30.0), ("z", lambda ph: wave(ph, 5.0, 0.2))], "Tail_02": [("x", lambda ph: 0 * ph - 12.0), ("z", lambda ph: wave(ph, 6.0, 0.3))],
+               "Tail_03": [("y", lambda ph: wave(ph, 7.0, 0.4))], "Tail_04": [("y", lambda ph: wave(ph, 7.0, 0.5))], "Tail_05": [("x", lambda ph: 0 * ph + 18.0), ("y", lambda ph: wave(ph, 6.0, 0.6)), ("z", lambda ph: wave(ph, 10.0, 0.58))],
+               "Tail_06": [("z", lambda ph: wave(ph, 13.0, 0.66))], "Tail_07": [("z", lambda ph: wave(ph, 13.0, 0.74))],
                "Ear": [("x", lambda ph: two(ph, 1.5, 0.5))]},
     )
 
 
 def stand():
-    """Two seconds of rest: one deep breath, a look around, a flick of each ear, and the end of the tail twitches as a cat's does."""
+    """Two seconds of rest: one deep breath, a look around, a flick of each ear, and the end of the tail swings from side to side as a cat's does."""
     still = lambda t: 0.0 * t
     flick = lambda at, back: lambda ph: back * pulse(ph, at, 0.035, 0.02, 0.085)
     swish = Curve([(0, 0), (0.12, 4), (0.30, -4), (0.46, -16), (0.60, 17), (0.78, -6)])
     late = lambda share, lag: lambda ph: share * (swish(ph - lag) - swish(-lag))  # the tail hangs as drawn at the start
+    swing = Curve([(0, 0), (0.12, 0.72), (0.24, 1.0), (0.36, 0.72), (0.52, -0.35), (0.66, -1.0), (0.80, -0.95), (0.92, -0.42)])
+    side = lambda much, lag: lambda ph: much * (swing(ph - lag) - swing(-lag) * np.cos(np.pi * ph) ** 6)  # its tuft comes into view from behind
     return dict(
         frames=120,
         steps={(side, s): (0.0, 1.0) for side in ("Front", "Rear") for s in "RL"},
@@ -217,8 +220,8 @@ def stand():
         look=lambda ph: 6.0 * np.sin(2 * np.pi * ph) + 1.2 * np.sin(4 * np.pi * ph),
         front=dict(reach=0.0, length=0.0, track=None, toe=0.060, off=0.9, roll=0.0, heel=still, blade=still, rise=lambda t: wave(t, 0.0015, 0.5) - 0.0015),
         rear=dict(reach=0.0, length=0.0, track=None, toe=0.060, off=0.9, roll=0.0, heel=still),
-        extra={"Tail_01": [("x", lambda ph: wave(ph, 1.2, 0.3) - 1.2)], "Tail_02": [("z", late(0.25, 0.0))], "Tail_03": [("y", late(0.5, 0.0))], "Tail_04": [("y", late(0.8, 0.02))],
-               "Tail_05": [("y", late(1.1, 0.045))], "Tail_06": [("y", late(1.4, 0.07))], "Tail_07": [("y", late(1.6, 0.10))],
+        extra={"Tail_01": [("x", lambda ph: wave(ph, 1.2, 0.3) - 1.2)], "Tail_02": [("z", late(0.25, 0.0))], "Tail_03": [("y", late(0.5, 0.0))], "Tail_04": [("y", late(0.5, 0.02)), ("z", side(8.0, 0.02))],
+               "Tail_05": [("y", late(0.5, 0.045)), ("z", side(18.0, 0.045))], "Tail_06": [("y", late(0.5, 0.07)), ("z", side(21.0, 0.07))], "Tail_07": [("y", late(0.5, 0.10)), ("z", side(21.0, 0.10))],
                "Ear_R": [("x", flick(0.28, 16.0)), ("z", flick(0.28, -14.0))], "Ear_L": [("x", flick(0.66, 16.0)), ("z", flick(0.66, 14.0))]},
     )
 
@@ -232,6 +235,7 @@ def pounce():
     height = path((0, 0), (0.06, -0.015), (0.12, -0.085), (0.17, -0.120), (0.27, -0.125), (0.32, -0.108), (0.36, -0.020), (0.40, 0.125), (0.455, 0.275), (0.51, 0.325), (0.56, 0.275), (0.60, 0.155), (0.63, 0.045), (0.67, -0.058), (0.72, -0.097), (0.78, -0.080), (0.86, -0.028), (0.94, -0.002), (1, 0))
     jaw = path((0, 0), (0.20, 0), (0.33, -4), (0.39, -26), (0.45, -56), (0.52, -65), (0.59, -62), (0.66, -44), (0.73, -14), (0.80, -2), (0.90, 0), (1, 0))
     wiggle = lambda ph: np.sin(4 * np.pi * (ph - 0.145) / 0.17) * pulse(ph, 0.145, 0.04, 0.09, 0.05)
+    flying = lambda ph: pulse(ph, 0.33, 0.11, 0.12, 0.16)
     swish = Curve([(0, 0), (0.14, 6), (0.30, -14), (0.46, 16), (0.62, -14), (0.78, 9), (0.90, -3)])
     return dict(
         frames=120,
@@ -258,8 +262,8 @@ def pounce():
                             ankle=((0.16, -26), (0.36, -18), (0.60, 20), (0.82, 20)), sole=((0.2, -34), (0.45, -34), (0.72, -24), (0.90, -12)), lean=((0.40, 0), (0.70, -4))),
                      L=dict(a=((0.16, -46), (0.36, -52), (0.60, -24), (0.82, 5)), fold=((0.16, 12), (0.36, 8), (0.60, -28), (0.82, -26)),
                             ankle=((0.16, -28), (0.36, -24), (0.60, 16), (0.82, 20)), sole=((0.2, -34), (0.45, -36), (0.72, -24), (0.90, -12)), lean=((0.40, 0), (0.70, -4))))),
-        extra={"Tail_01": [("x", lambda ph: -0.75 * pitch(ph))], "Tail_02": [("x", lambda ph: -0.45 * pitch(ph - 0.025))], "Tail_03": [("y", swish)],
-               "Tail_04": [("y", lambda ph: 0.8 * swish(ph - 0.03))], "Tail_05": [("y", lambda ph: 0.7 * swish(ph - 0.06))], "Jaw": [("x", jaw)],
+        extra={"Tail_01": [("x", lambda ph: -0.75 * pitch(ph) - 36.0 * flying(ph) + 110.0 * np.minimum(height(ph), 0.0))], "Tail_02": [("x", lambda ph: -0.45 * pitch(ph - 0.025) - 14.0 * flying(ph - 0.02))], "Tail_03": [("y", swish)],
+               "Tail_04": [("x", lambda ph: 9.0 * flying(ph - 0.04)), ("y", lambda ph: 0.8 * swish(ph - 0.03))], "Tail_05": [("x", lambda ph: 9.0 * flying(ph - 0.06)), ("y", lambda ph: 0.7 * swish(ph - 0.06))], "Jaw": [("x", jaw)],
                "Ear": [("x", path((0, 0), (0.08, 4), (0.24, 0), (0.36, 20), (0.46, 30), (0.60, 30), (0.70, 18), (0.82, 8), (0.92, -2), (1, 0)))]},
     )
 

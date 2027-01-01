@@ -32,6 +32,13 @@ def part_tail(shape, corners):
             a, b = shape.co[f[(k + 1) % 3]] - shape.co[v], shape.co[f[k - 1]] - shape.co[v]
             n = np.cross(a, b)
             acc[v, tail[i]] = acc.get((v, tail[i]), 0.0) + n / np.linalg.norm(n) * math.atan2(np.linalg.norm(n), float(a @ b))
+    around = {}  # the rump goes on there as it is beside the tail, without the fold that the tail hides
+    for i in near:
+        for v in corners & set(shape.faces[i]) if not tail[i] else ():
+            around.setdefault(v, []).extend(n for u, n in zip(shape.faces[i], shape.nrm[i]) if u not in corners)
+    for v, seen in around.items():
+        if seen:
+            acc[v, False] = np.sum(seen, axis=0)
     for i in near:
         shape.nrm[i] = [acc[v, tail[i]] / np.linalg.norm(acc[v, tail[i]]) if v in corners else n for v, n in zip(shape.faces[i], shape.nrm[i])]
         if not tail[i]:

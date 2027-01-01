@@ -2459,6 +2459,7 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("is_hair", true)
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
 					omat.set_shader_parameter("outline_width", 0.0036 if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
+					omat.set_shader_parameter("set_back", 0.010 if id_l == "mount_lion" else 0.0) # his locks lie close on each other
 					if is_sheet_coat:
 						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
@@ -2596,9 +2597,10 @@ func _apply_mount_materials() -> void:
 				if is_sheet_coat:
 					smat.set_shader_parameter("terminator_glow", 0.25)
 					smat.set_shader_parameter("painted_shade", 1.0)
-					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.30) # or a brown coat turns crimson in the shade
+					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.0 if id_l == "mount_lion" else 0.30) # or a brown coat turns crimson in the shade, and the lion's tan mustard
 				if omat != null and is_sheet_coat:
 					omat.set_shader_parameter("trace_lift", 0.0)
+					omat.set_shader_parameter("set_back", 0.006 if id_l == "mount_lion" else 0.0)
 				if omat != null:
 					smat.next_pass = omat
 					_body_outline_mats.append(omat)

@@ -26,8 +26,8 @@ label_mane = "Sun-Crest Mane & Tuft"
 label_wings = "Wings"
 label_accents = "Nose & Shine"
 default_config = {
-"accent_primary": Color(0.62, 0.43, 0.41, 1),
-"accent_secondary": Color(0.8, 0.63, 0.59, 1),
+"accent_primary": Color(0.68, 0.57, 0.57, 1),
+"accent_secondary": Color(0.82, 0.74, 0.72, 1),
 "body_primary": Color(0.865, 0.69, 0.465, 1),
 "body_secondary": Color(0.95, 0.87, 0.74, 1),
 "body_trim": Color(0.43, 0.23, 0.19, 1),
@@ -43,7 +43,7 @@ default_config = {
 "pattern_intensity": 0.0,
 "pattern_scale": 1.0,
 "pattern_style": 0,
-"paw_tips_color": Color(0.95, 0.85, 0.69, 1),
+"paw_tips_color": Color(0.96, 0.84, 0.65, 1),
 "show_tack": true,
 "stocking_height": 0.32,
 "surface_texture": 2,
