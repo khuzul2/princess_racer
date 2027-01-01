@@ -102,6 +102,9 @@ var _look: Look = Look.CALM
 var _look_left_sec: float = 0.0
 var _look_strength: float = 1.0
 var _mood_strength: float = 1.0
+var _next_look: Look = Look.CALM
+var _next_hold_sec: float = 0.0
+var _next_in_sec: float = 0.0
 var _now: PackedFloat32Array = PackedFloat32Array()
 var _goal: PackedFloat32Array = PackedFloat32Array()
 
@@ -181,11 +184,19 @@ func show_look(look: Look, hold_sec: float, strength: float = 1.0, at_once: bool
 	_look = look
 	_look_left_sec = hold_sec
 	_look_strength = strength
+	_next_in_sec = 0.0
 	if at_once:
 		_set_goal(look, strength)
 		_now = _goal.duplicate()
 		_blink_age = -1.0
 		_blink_wait = maxf(_blink_wait, 0.8)
+
+
+## Shows a look a moment later, unless another one comes before it.
+func show_look_soon(look: Look, wait_sec: float, hold_sec: float) -> void:
+	_next_look = look
+	_next_in_sec = wait_sec
+	_next_hold_sec = hold_sec
 
 
 func end_look() -> void:
@@ -239,6 +250,9 @@ func _process_modification_with_delta(delta: float) -> void:
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null or _face == null:
 		return
+	if not _face.is_visible_in_tree():
+		_facing_before = INF
+		return
 	var dt: float = 0.0 if still else clampf(delta, 0.0, 0.1)
 	_ease_look(dt)
 	_step_blink(dt)
@@ -274,14 +288,24 @@ func _set_goal(look: Look, strength: float) -> void:
 
 
 func _ease_look(dt: float) -> void:
+	if still:
+		_look_left_sec = 0.0
+		_next_in_sec = 0.0
+		_set_goal(Look.CALM, 1.0)
+		_now = _goal.duplicate()
+		return
+	if _next_in_sec > 0.0:
+		_next_in_sec -= dt
+		if _next_in_sec <= 0.0:
+			show_look(_next_look, _next_hold_sec)
 	var held: bool = _look_left_sec > 0.0
-	var look: Look = Look.CALM if still else get_look()
+	var look: Look = get_look()
 	_look_left_sec -= dt
 	_set_goal(look, _look_strength if held else _mood_strength)
 	for i: int in CHANNELS:
 		var comes: bool = absf(_goal[i]) > absf(_now[i])
 		var sec: float = (SNAP_SEC if comes else LEAVE_SEC) if held and look not in SOFT_LOOKS else MOOD_SEC
-		_now[i] = lerpf(_now[i], _goal[i], 1.0 if still else 1.0 - exp(-dt / sec))
+		_now[i] = lerpf(_now[i], _goal[i], 1.0 - exp(-dt / sec))
 
 
 func _step_blink(dt: float) -> void:
@@ -304,7 +328,8 @@ func _blink_now() -> float:
 
 
 func _turn_eyes_and_head(skel: Skeleton3D, dt: float) -> void:
-	var facing: float = skel.global_transform.basis.get_euler().y
+	var back: Vector3 = skel.global_basis.z
+	var facing: float = atan2(back.x, back.z)
 	if _facing_before != INF and dt > 0.0:
 		var turned: float = clampf(angle_difference(_facing_before, facing) / dt, -8.0, 8.0)
 		_turn_rad_sec = lerpf(_turn_rad_sec, turned, 1.0 - exp(-dt / 0.12))

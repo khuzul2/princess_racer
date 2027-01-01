@@ -653,6 +653,7 @@ func _gate_full_charge_in_game() -> void:
 	var slow_frames: int = 0
 	var saw_cut_in: bool = false
 	var saw_face: bool = false
+	var kept_cry: bool = true
 	for _i: int in range(60):
 		await _frames(1)
 		slow_frames += int(Engine.time_scale < 0.9)
@@ -662,6 +663,8 @@ func _gate_full_charge_in_game() -> void:
 			saw_cut_in = true
 			if _cm.get_cut_in()._with_face:
 				saw_face = true
+				_pg._show_look(PrincessLivingFace.Look.WINCE, 0.5) # as if she bumped into a dummy just now
+				kept_cry = kept_cry and _cc.get_active_princess().living_face.get_look() == PrincessLivingFace.Look.SHOUT
 	var scale_after: float = Engine.time_scale
 	var cut_in_after: bool = _cm.get_cut_in().is_on()
 	print("  full_charge_in_game (1st): min_scale=%.2f, cut_in=%s, face=%s, at_60f_scale=%.2f, at_60f_cut_in=%s" % [
@@ -669,6 +672,7 @@ func _gate_full_charge_in_game() -> void:
 	])
 	_assert(min_scale < 0.5, "Time slows down after freeze (min_scale=%.3f, SLOW_SCALE=%.2f)" % [min_scale, ChargedMoves3D.SLOW_SCALE])
 	_assert(saw_cut_in and saw_face, "First full charge shows cut-in with close-up (on=%s, face=%s)" % [str(saw_cut_in), str(saw_face)])
+	_assert(kept_cry, "She keeps her battle cry as long as the close-up shows her face")
 	_assert(is_equal_approx(scale_after, 1.0) and not cut_in_after, "60 frames after hit time_scale is 1.0 (%.3f) and cut-in is off (%s)" % [scale_after, str(cut_in_after)])
 
 	# Second full charge within CUT_IN_PAUSE_SEC on CourtyardPatrolKnight_01 (well outside the 1st whirl's reach).

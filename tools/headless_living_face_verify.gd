@@ -13,6 +13,9 @@ var _failed: int = 0
 var _princess: PrincessCharacter = null
 var _lf: PrincessLivingFace = null
 var _face: MeshInstance3D = null
+var _skel: Skeleton3D = null
+var _head_seen: Vector2 = Vector2.ZERO # how far her head and eyes are really turned, in degrees to her left and up
+var _eyes_seen: Vector2 = Vector2.ZERO
 
 
 func _initialize() -> void:
@@ -24,6 +27,8 @@ func _initialize() -> void:
 	_princess.apply_profile(PrincessProfile.new(), true)
 	_lf = _princess.living_face
 	_face = _princess.get_rig_root().find_child("Princess_Face", true, false) as MeshInstance3D
+	_skel = _lf.get_skeleton()
+	_skel.skeleton_updated.connect(_see_bones)
 	await _frames(10)
 	_check_own_face()
 	await _check_looks()
@@ -43,6 +48,18 @@ func _assert(ok: bool, what: String) -> void:
 	print("  %s  %s" % ["PASS" if ok else "FAIL", what])
 	if not ok:
 		_failed += 1
+
+
+## Only inside this signal the bones hold what the modifiers did to them.
+func _see_bones() -> void:
+	var head: int = _skel.find_bone("Head")
+	_head_seen = _degrees(_skel.get_bone_pose_rotation(head) * _skel.get_bone_rest(head).basis.get_rotation_quaternion().inverse())
+	_eyes_seen = _degrees(_skel.get_bone_pose_rotation(_skel.find_bone("Eye_L")))
+
+
+func _degrees(turn: Quaternion) -> Vector2:
+	var way: Vector3 = turn * Vector3.FORWARD
+	return Vector2(rad_to_deg(atan2(-way.x, -way.z)), rad_to_deg(asin(clampf(way.y, -1.0, 1.0))))
 
 
 func _shape(shape: String) -> float:
@@ -82,23 +99,43 @@ func _point(arrays: Array, i: int) -> Array:
 
 
 func _check_looks() -> void:
+	_lf._blink_age = -1.0
+	_lf._blink_wait = 1000.0 # a blink would hide the shapes of her eyes
 	for look: PrincessLivingFace.Look in PrincessLivingFace.LOOKS:
-		var wanted: Dictionary = PrincessLivingFace.LOOKS[look]
 		_lf.show_look(look, 5.0)
 		await _frames(50)
-		var off: float = 0.0
-		for shape: StringName in PrincessLivingFace.SHAPES:
-			if shape != &"Mouth_Smirk_R" and not String(shape).begins_with("Expr_Eye"): # a blink may hide the eyes' shapes
-				off = maxf(off, absf(_shape(shape) - float(wanted.get(shape, 0.0))))
-		var look_name: String = PrincessLivingFace.Look.keys()[look]
-		_assert(off < 0.02 and _lf.get_look() == look, "F2 %s shows (off by %.3f)" % [look_name, off])
+		var off: float = _off_from(look)
+		var from_calm: float = _off_from(PrincessLivingFace.Look.CALM)
+		_assert(off < 0.02 and _lf.get_look() == look and (look == PrincessLivingFace.Look.CALM or from_calm > 0.3), "F2 %s shows (off by %.3f, %.2f from her calm face)" % [PrincessLivingFace.Look.keys()[look], off, from_calm])
 	_lf.end_look()
 	await _frames(60)
-	var calm: Dictionary = PrincessLivingFace.LOOKS[PrincessLivingFace.Look.CALM]
-	var left: float = 0.0
-	for shape: StringName in PrincessLivingFace.SHAPES:
-		left = maxf(left, absf(_shape(shape) - float(calm.get(shape, 0.0))))
+	var left: float = _off_from(PrincessLivingFace.Look.CALM)
 	_assert(left < 0.02 and _lf.get_look() == PrincessLivingFace.Look.CALM, "F2 the last look has left her face (%.3f)" % left)
+	_lf.show_look_soon(PrincessLivingFace.Look.SMIRK, 0.2, 1.0)
+	await _frames(6)
+	var waits: bool = _lf.get_look() == PrincessLivingFace.Look.CALM
+	await _frames(12)
+	_assert(waits and _lf.get_look() == PrincessLivingFace.Look.SMIRK, "F2 a look can come a moment later")
+	_lf.show_look_soon(PrincessLivingFace.Look.SMIRK, 0.2, 1.0)
+	_lf.show_look(PrincessLivingFace.Look.WINCE, 1.0)
+	await _frames(20)
+	_assert(_lf.get_look() == PrincessLivingFace.Look.WINCE, "F2 a look that waits gives way to a newer one")
+	_lf.end_look()
+	_lf._blink_wait = 1.0
+
+
+## The largest difference between what her face shows and what the look asks for, with her own brows and blush below it
+func _off_from(look: PrincessLivingFace.Look) -> float:
+	var wanted: Dictionary = PrincessLivingFace.LOOKS[look]
+	var off: float = 0.0
+	for shape: StringName in PrincessLivingFace.SHAPES:
+		off = maxf(off, absf(_shape(shape) - float(wanted.get(shape, 0.0))))
+	var own: PrincessProfile = _princess.current_profile
+	var skin: ShaderMaterial = _princess.get_face_materials()[0]
+	off = maxf(off, absf(float(skin.get_shader_parameter("brow_arch")) - own.get_morph("Brow_Arch") - float(wanted.get(PrincessLivingFace.ARCH, 0.0))))
+	off = maxf(off, absf(float(skin.get_shader_parameter("brow_tilt")) - own.get_morph("Brow_Tilt") - float(wanted.get(PrincessLivingFace.TILT, 0.0))))
+	off = maxf(off, absf(float(skin.get_shader_parameter("brow_pos_y")) - own.brow_pos_y - float(wanted.get(PrincessLivingFace.HEIGHT, 0.0))))
+	return maxf(off, absf(float(skin.get_shader_parameter("blush_intensity")) - clampf(own.blush_intensity + float(wanted.get(PrincessLivingFace.BLUSH, 0.0)), 0.0, 1.0)))
 
 
 func _check_blink() -> void:
@@ -151,9 +188,9 @@ func _check_turn() -> void:
 			_lf.look_into_turn(side)
 			await process_frame
 			if i == 3:
-				eyes_at_3 = _lf._eyes_deg.x * side
-				head_at_3 = _lf._head_deg.x * side
-		var head: float = _lf._head_deg.x * side
+				eyes_at_3 = _eyes_seen.x * side
+				head_at_3 = _head_seen.x * side
+		var head: float = _head_seen.x * side
 		_assert(eyes_at_3 > 4.0 and head_at_3 < eyes_at_3 * 0.5 and head > 8.0, "F4 turn to her %s: after 4 frames eyes %.1f and head %.1f degrees, later head %.1f" % ["left" if side > 0.0 else "right", eyes_at_3, head_at_3, head])
 	# Taps on a steering key, as with a keyboard: 4 frames pressed, 12 frames free. Her eyes must not jump with each of them.
 	var least: float = INF
@@ -165,9 +202,16 @@ func _check_turn() -> void:
 			_lf.look_into_turn(0.0)
 		await process_frame
 		if i >= 96:
-			least = minf(least, _lf._eyes_deg.x + _lf._head_deg.x)
-			most = maxf(most, _lf._eyes_deg.x + _lf._head_deg.x)
+			least = minf(least, _eyes_seen.x + _head_seen.x)
+			most = maxf(most, _eyes_seen.x + _head_seen.x)
 	_assert(least > 3.0 and most - least < 8.0, "F4 taps on a steering key: her gaze stays between %.1f and %.1f degrees" % [least, most])
+	# Nothing else moves her head now, so a turn that adds up from frame to frame would show.
+	_princess.idle_motion_enabled = false
+	_lf._glance_left_sec = 5.0
+	_lf._glance_deg = Vector2(15.0, 0.0)
+	await _frames(200)
+	_assert(_head_seen.x > 5.0 and _head_seen.x < PrincessLivingFace.HEAD_MOST.x + 1.0, "F4 her head stays where she looks (%.1f degrees)" % _head_seen.x)
+	_princess.idle_motion_enabled = true
 
 
 func _check_place_and_stillness() -> void:
@@ -181,12 +225,14 @@ func _check_place_and_stillness() -> void:
 	_lf.show_look(PrincessLivingFace.Look.LAUGH, 5.0)
 	await _frames(2)
 	var moved: float = 0.0
+	var looked: float = 0.0
 	var before: PackedFloat32Array = PackedFloat32Array()
 	for i: int in _face.get_blend_shape_count():
 		before.append(_face.get_blend_shape_value(i))
 	for _i: int in 60 * 6:
 		await process_frame
-	for i: int in _face.get_blend_shape_count():
-		moved = maxf(moved, absf(before[i] - _face.get_blend_shape_value(i)))
-	_assert(moved < 0.001 and _shape("Expr_Mouth_Joy") < 0.01, "F5 for card pictures she holds still (%.4f)" % moved)
+		for i: int in before.size():
+			moved = maxf(moved, absf(before[i] - _face.get_blend_shape_value(i)))
+		looked = maxf(looked, _eyes_seen.length())
+	_assert(moved < 0.001 and looked < 0.1 and _off_from(PrincessLivingFace.Look.CALM) < 0.02, "F5 for card pictures she holds still (%.4f, eyes %.2f degrees)" % [moved, looked])
 	_lf.still = false

@@ -1234,6 +1234,7 @@ func _apply_canonical_materials() -> void:
 				or mat_name_l.contains("highlight")
 				or mat_name_l.contains("white")
 				or mat_name_l.contains("line")
+				or mat_name_l.contains("sweat")
 			)
 
 			if mat_name_l.contains("white") and sclera_shader != null:

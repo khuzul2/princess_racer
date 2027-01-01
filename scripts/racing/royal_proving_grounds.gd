@@ -3584,16 +3584,20 @@ func _on_combat_bow_aim_changed(is_aiming: bool, draw_ratio: float) -> void:
 		hud.set_bow_reticle_state(is_aiming, draw_ratio)
 
 
-## Her face answers to what has just happened.
-func _show_look(look: PrincessLivingFace.Look, hold_sec: float) -> void:
+## Her face answers to what has just happened. In the close-up of a finisher she keeps her battle cry.
+func _show_look(look: PrincessLivingFace.Look, hold_sec: float, wait_sec: float = 0.0) -> void:
 	var her: PrincessCharacter = combat_controller.get_active_princess() if combat_controller != null else null
-	if her != null and her.living_face != null:
+	if her == null or her.living_face == null or (charged_moves != null and charged_moves.get_cut_in().shows_her_face()):
+		return
+	if wait_sec > 0.0:
+		her.living_face.show_look_soon(look, wait_sec, hold_sec)
+	else:
 		her.living_face.show_look(look, hold_sec)
 
 
 func _on_combat_hit_scored(_world_pos: Vector3, headline: String, subline: String, is_critical: bool) -> void:
 	if is_critical: # first she finishes the shout of her blow
-		get_tree().create_timer(0.3).timeout.connect(_show_look.bind(PrincessLivingFace.Look.SMIRK, 0.9))
+		_show_look(PrincessLivingFace.Look.SMIRK, 0.9, 0.3)
 	if camera_rig != null and combat_controller != null and combat_controller.active_weapon_id == &"wooden_bow":
 		camera_rig.trigger_boost_shake(0.28 if is_critical else 0.14)
 	if hud != null:
