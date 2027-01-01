@@ -50,6 +50,7 @@ var _tree_spots: Array[Node3D] = []
 var _hedge_spots: Array[Node3D] = []
 var _valley_crowns: Array[Vector3] = [] # x, z and radius
 var _hill_crowns: Array[Vector3] = []
+var _crown_rows: Image = Image.create(220, 220, false, Image.FORMAT_R8) # the palette row of every crown from above, a dot for 2 x 2 m
 var _forest_body: StaticBody3D = StaticBody3D.new()
 var _hill_body: StaticBody3D = StaticBody3D.new()
 var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
@@ -203,6 +204,7 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 	await meadow.build(loader)
 	for list: Variant in [_small_kinds, _small_places, _small_looks, _bushes, _props, _tree_spots, _hedge_spots]:
 		list.clear()
+	PaintedLook.share(&"crown_rows", ImageTexture.create_from_image(_crown_rows)) # for the trees that the brook mirrors
 	_build_mountains()
 
 
@@ -529,6 +531,9 @@ func _note_crown(crowns: Array[Vector3], kind: String, foot: Vector3, size: floa
 	if absf(foot.x) < VALLEY_HALF_M + 9.0 and absf(foot.z) < VALLEY_HALF_M + 9.0:
 		var radius: float = clampf(float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.15, 2.2, 8.6)
 		crowns.append(Vector3(foot.x, foot.z, radius))
+		var row: int = int(PaintedFlora.KINDS[kind].get("petal_row", PaintedFlora.KINDS[kind]["leaf_row"]))
+		var wide: Vector2 = Vector2.ONE * float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.25
+		_crown_rows.fill_rect(Rect2i(Rect2((Vector2(foot.x, foot.z) - wide) * 0.5 + Vector2.ONE * 110.0, wide)), Color((row + 0.5) / 255.0, 0.0, 0.0))
 
 
 ## x, z and radius of all crowns that stand in the valley now.
