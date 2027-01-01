@@ -1,8 +1,8 @@
 class_name MountSurge
 extends RefCounted
-## What a ground mount plays during a burst of speed (Shift in a race). From a stand it rears, and the lion pounces, to the end of the clip.
-## On the run it would slide over the ground like that: there the hoofed mounts gallop on, and the lion leaps out of his gallop with a roar
-## and gallops on from his forepaws.
+## What a ground mount plays during a burst of speed (Shift in a race). The rearing and the pounce are made for a mount that stands, on the
+## run it would slide over the ground with them: there the hoofed mounts gallop on, and the lion leaps out of his gallop with a roar and
+## gallops on from his forepaws. A mount that stands all the same plays its clip to the end; in the race Shift sets it off at once.
 
 enum {NONE, ON_THE_SPOT, LEAP}
 
@@ -35,5 +35,5 @@ func step(burst: bool, speed_mps: float, leaps: bool, in_air: bool, at: float, l
 		now = ON_THE_SPOT if speed_mps < RUN_MPS else (LEAP if leaps else NONE)
 	elif now == ON_THE_SPOT and (speed_mps >= RUN_MPS or left <= FADE):
 		now = NONE
-	elif now == LEAP and at >= LEAP_TO:
+	elif now == LEAP and (at >= LEAP_TO or at < LEAP_FROM - 0.05): # landed, or the clip ran on without the race, in a pause or a hitch
 		now = NONE
