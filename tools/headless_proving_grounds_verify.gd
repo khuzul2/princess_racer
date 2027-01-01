@@ -1010,13 +1010,13 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 			_assert(float(r2["damage"]) > float(r1["damage"]) and float(r1["damage"]) > float(r0["damage"]), "Gate H1.b %s (%s) damage scales monotonically (%.0f < %.0f < %.0f)" % [String(w_id), "RMB" if is_sec else "LMB", float(r0["damage"]), float(r1["damage"]), float(r2["damage"])])
 			_assert(float(r2["reach_m"]) > float(r0["reach_m"]), "Gate H1.c %s (%s) Tier 2 charge expands attack reach (%.2fm > %.2fm)" % [String(w_id), "RMB" if is_sec else "LMB", float(r2["reach_m"]), float(r0["reach_m"])])
 
-	# Verify Alt Dodge-Roll cancels active charge cleanly
+	# Her charge pose gives way to a dodge-roll. The charge itself goes on, see headless_held_charge_verify.gd.
 	var ac_h1: PrincessAnimationController = pg.combat_controller.get_active_anim_controller()
 	if ac_h1 != null:
 		ac_h1.begin_melee_charge(&"wooden_sword", false, true)
 		_assert(ac_h1.is_melee_charging(), "Gate H1.d Coiled charge stance enters cleanly")
 		ac_h1.trigger_dodge_roll()
-		_assert(not ac_h1.is_melee_charging(), "Gate H1.e Dodge-Roll [Alt] cancels active melee charge immediately")
+		_assert(not ac_h1.is_melee_charging(), "Gate H1.e Dodge-Roll [Alt] takes the charge pose down immediately")
 
 	# -------------------------------------------------------------------------
 	# Gate F2: World-Space Flight Bank-Direction Proof (Left Turn => Left Wing Down!)
