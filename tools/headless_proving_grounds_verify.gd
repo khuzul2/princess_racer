@@ -48,14 +48,19 @@ func _check_her_face_on_foot(pg: RoyalProvingGrounds) -> void:
 	var face: PrincessLivingFace = pg.combat_controller.get_active_princess().living_face
 	var dummy: TrainingDummyTarget3D = pg.dummy_targets[0]
 	var looks: Array[PrincessLivingFace.Look] = []
-	for way: Array in [[Vector3(0.0, 6.5, 0.0), 0.0], [Vector3(0.0, 0.0, -8.4), 0.3], [Vector3(0.0, 0.0, -5.0), 0.0]]:
+	for way: Array in [[Vector3(0.0, 6.5, 0.0), 0.0], [Vector3(0.0, 0.0, -8.4), 0.3], [Vector3.ZERO, 0.001], [Vector3(0.0, 0.0, -5.0), 0.0]]:
 		face.show_look(PrincessLivingFace.Look.SMILE, 1.0)
 		dummy._hit_cooldown = 0.0
 		pg.explorer.velocity = way[0]
 		pg.explorer._roll_timer = way[1]
+		pg.explorer._is_fast_step = false
+		if way[0] == Vector3.ZERO: # the last step of a roll
+			pg.explorer._physics_process(1.0 / 60.0)
+			_assert(pg.explorer._roll_timer == 0.0 and pg.explorer.velocity.length() > 4.5, "The last step of a dodge roll is still fast")
 		dummy._on_body_entered(pg.explorer)
 		looks.append(face.get_look())
-	_assert(looks == [PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.WINCE], "On foot she winces when she runs into a dummy, not when she jumps or rolls beside it")
+	var smile: PrincessLivingFace.Look = PrincessLivingFace.Look.SMILE
+	_assert(looks == [smile, smile, smile, PrincessLivingFace.Look.WINCE], "On foot she winces when she runs into a dummy, not when she jumps or rolls beside it")
 	pg.explorer.velocity = Vector3.ZERO
 	pg.explorer._roll_timer = 0.0
 	face.end_look()

@@ -50,6 +50,7 @@ var _lunge_timer: float = 0.0
 var _lunge_distance_m: float = 0.0
 var _lunge_planned_m: float = 0.0
 var _lunge_duration: float = 0.0
+var _is_fast_step: bool = false # the last step of a roll or a dash is still fast when its time has already run out
 
 var _collider: CollisionShape3D = null
 var _visual_pivot: Node3D = null
@@ -186,7 +187,7 @@ func cancel_combat_step() -> void:
 
 ## A dodge roll, a step of a blow or the dash of a finisher: she means to be that fast.
 func is_rolling_or_dashing() -> bool:
-	return _roll_timer > 0.0 or _lunge_timer > 0.0
+	return _roll_timer > 0.0 or _lunge_timer > 0.0 or _is_fast_step
 
 
 func face_combat_direction(dir_ws: Vector3) -> void:
@@ -212,6 +213,7 @@ func handoff_princess_for_mounting() -> PrincessCharacter:
 		foot_modifier.active = false
 		foot_modifier.influence = 0.0
 	_roll_timer = 0.0
+	_is_fast_step = false
 	cancel_combat_step()
 	is_active_explorer = false
 	visible = false
@@ -362,6 +364,7 @@ func _physics_process(delta: float) -> void:
 	var horiz_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	var ctrl_k: float = 1.0 if is_on_floor() else air_control_factor
 
+	_is_fast_step = _roll_timer > 0.0 or _lunge_timer > 0.0
 	if _roll_timer > 0.0:
 		_roll_timer = maxf(0.0, _roll_timer - delta)
 		_lunge_timer = 0.0
