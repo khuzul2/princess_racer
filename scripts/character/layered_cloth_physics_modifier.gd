@@ -400,7 +400,7 @@ func set_wind_forcing(wind_world: Vector3, jump_billow_val: float) -> void:
 	_jump_billow = clampf(jump_billow_val, -1.0, 1.5)
 
 
-func _is_skirt_on_bones_in_saddle() -> bool:
+func is_skirt_on_bones_in_saddle() -> bool:
 	return _skirt_lattice != null and _skirt_lattice.is_initialized and (skirt_is_made_for_bones_in_saddle or _skirt_lattice.y_top - _skirt_lattice.y_bot < 0.42)
 
 
@@ -798,7 +798,7 @@ func _step_cloth_solver(delta_in: float) -> void:
 	# - Legacy Polar Barrier: Standing Hero < 12m (mounted riders fall back to post-IK 32-bone Skirt_* W3 chain solver).
 	# - Planar-DAT Modes: Runs full 2D Continuum Cloth Lattice for standing garments & long mounted gowns/coats (>= 0.42 m drop);
 	#   short mounted pleated skorts/mini-skirts (< 0.42 m drop) use the post-IK 32-bone Skirt_* seated straddle cone + GPU saddle envelope so 0 waist accordion-buckling occurs!
-	var skirt_is_short_mounted: bool = is_mounted_rider and _is_skirt_on_bones_in_saddle()
+	var skirt_is_short_mounted: bool = is_mounted_rider and is_skirt_on_bones_in_saddle()
 	var outer_is_short_mounted: bool = is_mounted_rider and _outer_lattice != null and _outer_lattice.is_initialized and (_outer_lattice.y_top - _outer_lattice.y_bot) < 0.42
 	var use_skirt_lat: bool = (_skirt_lattice != null and _skirt_lattice.is_initialized and not skirt_is_short_mounted)
 	var use_outer_lat: bool = (_outer_lattice != null and _outer_lattice.is_initialized and not outer_is_short_mounted)
@@ -1148,7 +1148,7 @@ func _compute_static_equilibrium_poses(skel: Skeleton3D, skirt_p: Dictionary, ca
 	var back_horiz: Vector3 = -fwd_horiz
 	var sk_extra_pad: float = float(skirt_p.get("shell_thickness_m", 0.008)) + 0.008
 
-	var is_short_mounted_sk: bool = is_mounted_eq and _is_skirt_on_bones_in_saddle()
+	var is_short_mounted_sk: bool = is_mounted_eq and is_skirt_on_bones_in_saddle()
 
 	for si_idx: int in _active_skirt_indices:
 		var ch_s: Dictionary = _active_chains[si_idx]
@@ -1479,7 +1479,7 @@ func _resolve_body_collisions_calibrated(
 	var n_c: int = _col_a.size()
 	var has_caps: bool = (not is_cape) and (bind_caps.size() >= (node_k + 1) * 14)
 	var morph_exp: float = maxf(0.0, _fat_mass * 0.022 + _hip_morph * 0.018 + _glute_morph * 0.018 + _thigh_morph * 0.016)
-	var is_short_mounted_verlet: bool = (not is_cape) and n_c > 14 and _is_skirt_on_bones_in_saddle()
+	var is_short_mounted_verlet: bool = (not is_cape) and n_c > 14 and is_skirt_on_bones_in_saddle()
 	for ci: int in range(n_c):
 		if is_short_mounted_verlet and ci >= 14:
 			continue

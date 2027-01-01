@@ -4,6 +4,7 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/painted_hair.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
+#include "res://shaders/mounted_layers.gdshaderinc"
 #include "res://shaders/anime_couture_weave.gdshaderinc"
 #include "res://shaders/anime_aurora_band.gdshaderinc"
 
@@ -605,7 +606,7 @@ void vertex() {
 		// rests, as under short skirts and at a distance
 		float hangs = clamp(abs(CUSTOM0.z), 0.0, 1.0);
 		vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float toff = mounted_tier_offset;
+		float toff = mounted_tier_offset + mounted_layer_offset(CUSTOM0.w, wp_m, mat3(MODEL_MATRIX) * NORMAL, mount_env_a0, mount_env_b0);
 		for (int iter_m = 0; iter_m < 2; iter_m++) {
 			wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);

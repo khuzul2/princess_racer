@@ -594,13 +594,13 @@ def build_neck(b, lm):
         q = p + origin
         loc, nrm, _i, _d = bvh.find_nearest(q)
         return (loc + nrm * room if loc is not None and (q - loc).dot(nrm) < room else q) - origin
-    star = clear(front + Vector((0.0, 0.004, -0.0165)), 0.0052)
+    star = clear(front + Vector((0.0, 0.004, -0.0215)), 0.0062)
     b.register_chain("PendantDyn", [front, star], 1)
     tag = gb.on("PendantDyn")
     _loc, nrm, _i, _d = bvh.find_nearest(star + origin)
     look = (nrm * 0.75 + Vector((0.0, 0.25, 0.0))).normalized()
     prism(gb, front.lerp(star, 0.22), Vector((0.0, 0.0, 1.0)), look, 0.0036, 0.0060, 0.0019, sides=4, hue=0.0, pale=0.0, outline=THIN)
-    cut_star(gb, star, look, 0.0092, wide=0.78, waist=0.30, tag=tag, hue=1.30, pale=0.40)
+    cut_star(gb, star, look, 0.0140, wide=0.78, waist=0.30, tag=tag, hue=1.30, pale=0.40)
     # At the nape
     nape = line[0]
     bead(gb, nape + Vector((0.0, -0.0012, 0.0)), 0.0036, up=Vector((1.0, 0.0, 0.0)), long=1.8)

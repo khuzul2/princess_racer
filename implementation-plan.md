@@ -14,6 +14,8 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 **New shoes (2027-01-01):** 12 remodelled pairs, stockings with a foot; approved, in `main`.
 
+**Aurora "Starbloom" (2027-01-01):** 15 platinum pieces are modelled on `claude/aurora-starbloom` and wait for the owner's model review. Then: Opus audit, ids into `outfit_tiers.json`, merge.
+
 **Wardrobe fixes (2026-12-31):** custom colour pickers no longer crash the wardrobe or Royal Stables, makeup pickers stay open, 13 blank outfit cards are redrawn, and the gloves and wrists view shows the hands. Checked by `tools/headless_wardrobe_ui_verify.gd`. Open: dresses that replace top and skirt (another conversation).
 
 | Area / Milestone | Status | Verified Checks & Current Notes |

@@ -18,7 +18,6 @@ from mathutils.kdtree import KDTree
 import shoe_lasts
 import starbloom_kit as sk
 import starbloom_shapes as shapes
-import starbloom_sliders
 import tailored_limbs as limbs
 import tailoring
 from starbloom_kit import NIGHT, TRIM, lerp, light, smoothstep
@@ -171,17 +170,23 @@ def _lace_top(t, s):
               lambda r, c, cell: tones[r][c % COLUMNS], out, "mat_sheer")
 
 
-def _stocking_colour(p):
-    """Violet at the thigh, a curtain of green light on the calf: the hue is in the texture, here is how much of it."""
-    z = p.z
-    return light(float(np.interp(z, (0.180, 0.250, 0.330, 0.410, 0.500, 0.570), (0.60, 0.64, 0.55, 0.40, 0.29, 0.34))))
+def _stocking_colour(faces):
+    """Night blue, with a curtain of green light on the shin: the hue is in the texture, here is how much of it."""
+    leg = np.array([v.co[:] for f in faces for v in f.verts])
+
+    def colour(p):
+        ring = leg[np.abs(leg[:, 2] - p.z) < 0.014, 1]
+        front = smoothstep(0.42, 1.0, (p.y - ring.min()) / max(1e-4, np.ptp(ring)))
+        return light(float(np.interp(p.z, (0.410, 0.570), (0.25, 0.32))) + front * float(np.interp(p.z, (0.150, 0.250, 0.330, 0.450), (0.0, 0.17, 0.21, 0.0))))
+    return colour
 
 
 def _stockings(t):
     for s in (1, -1):
         first = len(t.bm.faces)
         limbs._leg(t, s, limbs.SOCK_HEM, LACE_Z + 0.002, 0.0002, rows=18, n=24, pal=SHADE, v=(-0.640, -0.308))
-        shade(t.gb, new_faces(t.gb, first), _stocking_colour)
+        leg = list(new_faces(t.gb, first))
+        shade(t.gb, leg, _stocking_colour(leg))
         limbs._leg_band(t, s, BAND_Z - 0.0050, BAND_Z + 0.0050, 0.0012, 0.0017, pal=TRIM, mat="mat_metal")
         _lace_top(t, s)
         at, n = limbs._leg_point(t, s, BAND_Z, 0.36, 0.93, 0.0052)
@@ -509,7 +514,7 @@ def _shoe_uv(u, metres):
 def _galaxy(u):
     """How much light lies on the upper: most over the toes, a little more again at the heel."""
     d = abs((u + 0.5) % 1.0 - 0.5)
-    return light(0.34 + 0.34 * math.exp(-(d / 0.10) ** 2) + 0.10 * math.exp(-((0.5 - d) / 0.10) ** 2))
+    return light(0.17 + 0.15 * math.exp(-(d / 0.10) ** 2) + 0.08 * math.exp(-((0.5 - d) / 0.10) ** 2))
 
 
 @shoe_lasts._ornament
@@ -540,7 +545,7 @@ def _wing(kit, at, normal, size, feathers, out, flare, star):
 
 
 def _winged_pumps(gb, leg):
-    """Starbloom Winged Pumps: round toe, galaxy leather, a white-gold platform, sturdy heel and a wing at the ankle."""
+    """Starbloom Winged Pumps: round toe, galaxy leather, a line of white gold over a dark sole, sturdy heel and a wing at the ankle."""
     last = shoe_lasts.Last(leg, "round", gap_foot=0.0034, gap_shaft=0.0044, z_top=0.165, toe_z=0.0050, toe_spring=0.0022,
                            feather=[(-0.08, 0.0030), (0.010, 0.0034), (0.060, 0.0078), (0.14, 0.0084)])
     kit = shoe_lasts.Kit(gb, last)
@@ -567,7 +572,7 @@ def _winged_pumps(gb, leg):
             u = u + 1.0 if max(known) - u > 0.5 else u            # across the toe the turns go on after 1
             loop[gb.uv0].uv, loop[gb.uv1].uv = _shoe_uv(u, metres), _galaxy(u)
     first = len(gb.bm.faces)
-    kit.sole(lambda y: kit.sole_z(y, shank=0.0032, spring=0.0045, flat_from=0.062), pal=TRIM, bottom=light(1.55, 0.40), cols=cols,
+    kit.sole(lambda y: kit.sole_z(y, shank=0.0032, spring=0.0045, flat_from=0.062), pal=lambda band: TRIM if band == 0 else light(0.12), bottom=light(1.55, 0.40), cols=cols, bands=((0.34, 0.0),),
              welt=kit.by_y([(-0.08, 0.0010), (-0.03, 0.0006), (0.02, 0.0008), (0.07, 0.0020), (0.14, 0.0022)]))
     kit.heel(-0.035, (0.0128, 0.0215), -0.0745, lambda q: 1.0 - (1.0 - q) ** 1.9, pal=SHADE, lift=0.0028)
     for side, u, size, star in ((1, 0.350, 0.088, 0.0110), (-1, 0.640, 0.056, 0.0085)):

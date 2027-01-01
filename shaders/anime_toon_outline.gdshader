@@ -3,6 +3,7 @@ render_mode cull_front, unshaded, depth_draw_opaque;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
+#include "res://shaders/mounted_layers.gdshaderinc"
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.14, 1.0);
 uniform float outline_width : hint_range(0.0, 0.02, 0.0002) = 0.0022;
@@ -315,7 +316,7 @@ void vertex() {
 		if (mounted_envelope_active) {
 			float hangs = clamp(abs(CUSTOM0.z), 0.0, 1.0); // see anime_toon_uber.gdshader
 			vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-			float toff = mounted_tier_offset;
+			float toff = mounted_tier_offset + mounted_layer_offset(CUSTOM0.w, wp_m, mat3(MODEL_MATRIX) * NORMAL, mount_env_a0, mount_env_b0);
 			for (int iter_m = 0; iter_m < 2; iter_m++) {
 				wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 				wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);

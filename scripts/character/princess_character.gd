@@ -830,8 +830,7 @@ func equip_hair_slots(scalp_id: StringName, bangs_id: StringName, back_id: Strin
 ## How far the skirt of a dress goes in under a long coat. In the saddle a short skirt follows the bones, and her thighs
 ## come through it when it is pressed all the way.
 func _coat_skirt_share() -> float:
-	var grid: ContinuumClothLattice = _layered_cloth_mod.get_skirt_lattice() if _layered_cloth_mod != null else null
-	return 0.5 if (_mounted_env_active and grid != null and grid.y_top - grid.y_bot < 0.42) else 1.0
+	return 0.5 if (_mounted_env_active and _layered_cloth_mod != null and _layered_cloth_mod.is_skirt_on_bones_in_saddle()) else 1.0
 
 
 func set_mounted_collision_envelope(
@@ -2117,8 +2116,8 @@ static func build_couture_garment_material(
 	omat.set_shader_parameter("wind_flutter_strength", gdata.wind_flutter_strength)
 	omat.set_shader_parameter("invert_flutter_v", flip_v)
 	if AuroraSetLook.covers(gdata):
-		AuroraSetLook.lay_over_veils(mat, gdata)
-		AuroraSetLook.lay_over_veils(omat, gdata)
+		AuroraSetLook.keep_layers_apart(mat, gdata)
+		AuroraSetLook.keep_layers_apart(omat, gdata)
 	mat.next_pass = omat
 	return mat
 
@@ -2477,7 +2476,7 @@ func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: Princes
 				var xf_er: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(ear_x, ear_y, ear_z))
 				specs.append({"parent": _head_attach, "xform": xf_er, "mirror_x": false, "tag": "right"})
 		GarmentData.GarmentSlot.BRACELETS:
-			var has_gloves_b: bool = _is_slot_equipped(profile, "GLOVES")
+			var has_gloves_b: bool = _is_slot_equipped(profile, "GLOVES") and not _mannequin_peek_enabled
 			var inner_b: StringName = profile.get_equipped_item("INNER_TOP") if profile != null else &""
 			var outer_b: StringName = profile.get_equipped_item("OUTER_COAT") if profile != null else &""
 			var has_long_sleeve: bool = (
@@ -2620,7 +2619,7 @@ func _refresh_socket_placements(profile: PrincessProfile) -> void:
 					n3d.transform = specs[i]["xform"] as Transform3D
 					if sk == "BRACELETS":
 						var gloves: Array[MeshInstance3D] = get_wardrobe_slot_meshes("GLOVES")
-						var on_arm: MeshInstance3D = gloves[0] if not gloves.is_empty() else _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
+						var on_arm: MeshInstance3D = gloves[0] if not gloves.is_empty() and not _mannequin_peek_enabled else _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
 						WristFit.fit(n3d, n3d.transform, on_arm, _skeleton, "Left" if specs[i]["tag"] == "left" else "Right")
 					elif sk == "NECKLACE":
 						var body: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
@@ -2920,7 +2919,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_enforce_spring_bone_budget()
 	_apply_pose_and_idle(0.0)
 	_sync_material_flutter_scales()
-	_refresh_socket_placements(profile)
 
 	# Hide painted starter bandeau/shorts on Princess_Body whenever an opaque outer top or bottom is worn (unless Mannequin/Base Peek or Fairy Sheer is active)
 	var inner_opaque: bool = has_inner_top and (int(_equipped_wardrobe_fabrics.get("INNER_TOP", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
@@ -2978,15 +2976,16 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
 	_set_slot_morph("GLOVES", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
+	_refresh_socket_placements(profile)   # bracelets lie on the gloves as they are now
 	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
-	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
 	# A skirt with the key `Saddle_Hips` is made for the skirt bones in the saddle and gets rounder there beside her thighs.
 	_set_slot_morph("BOTTOM", "Saddle_Hips", 1.0 if _mounted_env_active else 0.0)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.skirt_is_made_for_bones_in_saddle = get_wardrobe_slot_meshes("BOTTOM").any(
 				func(mi: MeshInstance3D) -> bool: return mi.find_blend_shape_by_name(&"Saddle_Hips") >= 0)
+	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Brooch", 1.0 if CAPES_WITH_SHOULDER_PIECE.has(outer_id) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Corset", 1.0 if has_mid_top and not MIDS_OVER_FULL_PETALS.has(mid_id) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
@@ -3063,6 +3062,8 @@ func _sync_layer_contact_bands(
 				leg_hem_y = appearance.get_shaped_height(0.49)
 			&"bottom_06a_armored_tasset_skirt":
 				leg_hem_y = appearance.get_shaped_height(0.58)
+			&"dress_05a_starbloom_aurora_gown", &"bottom_13a_starbloom_petal_skirt":
+				leg_hem_y = appearance.get_shaped_height(0.60)
 			_:
 				leg_hem_y = appearance.get_shaped_height(0.55)
 	var leg_bands: Vector4 = Vector4(leg_hem_y, -10.0, -10.0, 1.0 if leg_hem_y > 0.0 else 0.0)
@@ -3138,6 +3139,8 @@ func _bind_continuum_cloth_meshes() -> void:
 	var sleeve_meshes: Array[MeshInstance3D] = []
 	for slot_key: String in ["INNER_TOP", "MID_TOP", "GLOVES"]:
 		sleeve_meshes.append_array(get_wardrobe_slot_meshes(slot_key))
+	if current_profile != null and GarmentData.is_one_piece_id(current_profile.get_equipped_item("BOTTOM")):
+		sleeve_meshes.append_array(get_wardrobe_slot_meshes("BOTTOM"))   # a dress brings its own sleeves
 	_layered_cloth_mod.bind_continuum_meshes(skirt_meshes, outer_meshes, outer_uses_skirt_cage, sleeve_meshes)
 
 

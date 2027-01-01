@@ -65,6 +65,7 @@ static func fit(necklace: Node3D, place: Transform3D, body: MeshInstance3D, skel
 		for node: Node3D in chain:
 			to_bone = to_bone * node.transform
 		var bones: Skeleton3D = mi.get_node_or_null(mi.skeleton) as Skeleton3D
+		_put_back(bones)
 		var made: Made = _made_of(mesh, to_bone, bones, body, skel, bone)
 		_lay(mi, made, to_bone, bones, body, skel)
 
@@ -168,6 +169,21 @@ static func _height(surface: TriangleMesh, p: Vector3, out: Vector3) -> float:
 
 
 ## Takes the mesh apart: which points move together, and where the middle of each part is.
+## The bones of the pendants were moved for the figure before: everything is measured from where they were modelled.
+static func _put_back(bones: Skeleton3D) -> void:
+	if bones == null:
+		return
+	if not bones.has_meta(AS_MADE):
+		var rests: Array[Transform3D] = []
+		for b: int in range(bones.get_bone_count()):
+			rests.append(bones.get_bone_rest(b))
+		bones.set_meta(AS_MADE, rests)
+	var as_made: Array[Transform3D] = bones.get_meta(AS_MADE)
+	for b: int in range(as_made.size()):
+		if bones.get_bone_rest(b) != as_made[b]:
+			bones.set_bone_rest(b, as_made[b])
+
+
 static func _find_parts(made: Made, mesh: ArrayMesh, to_bone: Transform3D, bones: Skeleton3D) -> void:
 	var top_of: PackedInt32Array = PackedInt32Array()
 	if bones != null:

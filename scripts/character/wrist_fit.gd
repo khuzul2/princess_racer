@@ -209,6 +209,8 @@ static func _moulded(mesh: ArrayMesh, to_wrist: Transform3D, growth: PackedFloat
 		var down: int = i - SECTORS if i >= SECTORS else i
 		slopes[i] = (growth[up] - growth[down]) * SECTORS / (ROW * (up - down))
 	var back: Transform3D = to_wrist.affine_inverse()
+	var spin: Basis = to_wrist.basis.orthonormalized()
+	var spin_back: Basis = spin.inverse()
 	var out: ArrayMesh = ArrayMesh.new()
 	for s: int in range(made.surfaces.size()):
 		var arrays: Array = made.surfaces[s].duplicate()
@@ -217,7 +219,7 @@ static func _moulded(mesh: ArrayMesh, to_wrist: Transform3D, growth: PackedFloat
 		var part_of: PackedInt32Array = made.part_of[s]
 		for i: int in range(points.size()):
 			var p: Vector3 = to_wrist * points[i]
-			var n: Vector3 = normals[i]
+			var n: Vector3 = spin * normals[i]
 			if part_of[i] >= 0:
 				var middle: Vector3 = made.middles[part_of[i]]
 				var turn: float = atan2(middle.x, -middle.z)
@@ -234,7 +236,7 @@ static func _moulded(mesh: ArrayMesh, to_wrist: Transform3D, growth: PackedFloat
 				n.y -= n.dot(outwards) * _at(slopes, turn, p.y)
 				p += outwards * _at(growth, turn, p.y)
 			points[i] = back * p
-			normals[i] = n.normalized()
+			normals[i] = (spin_back * n).normalized()
 		arrays[Mesh.ARRAY_VERTEX] = points
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		var format: int = Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if (arrays[Mesh.ARRAY_BONES] is PackedInt32Array and (arrays[Mesh.ARRAY_BONES] as PackedInt32Array).size() == 8 * points.size()) else 0

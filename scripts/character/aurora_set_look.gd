@@ -30,9 +30,11 @@ static func masks_of(gdata: GarmentData) -> String:
 
 
 ## For opaque cloth and its outline
-static func lay_over_veils(mat: ShaderMaterial, gdata: GarmentData) -> void:
+static func keep_layers_apart(mat: ShaderMaterial, gdata: GarmentData) -> void:
 	if gdata.slot == GarmentData.GarmentSlot.OUTER_COAT:
 		mat.set_shader_parameter("arm_guard_over", OVER_THE_VEILS)
+	elif gdata.slot == GarmentData.GarmentSlot.BOTTOM:
+		mat.set_shader_parameter("mounted_layer_share", 1.0)
 
 
 ## `own_fabric` = the player did not choose another fabric in the styling panel.
@@ -54,16 +56,16 @@ static func apply(mat: ShaderMaterial, gdata: GarmentData, masks: Texture2D, fla
 	mat.set_shader_parameter("couture_uv_scale", Vector2.ONE)
 	mat.set_shader_parameter("use_couture_normal", false)
 	mat.set_shader_parameter("use_couture_baked_ao", false)
-	if not own_fabric:
-		return
-	# Opaque cloth
-	mat.set_shader_parameter("couture_filigree_intensity", 1.0)
-	mat.set_shader_parameter("couture_damask_intensity", 0.70)
-	mat.set_shader_parameter("couture_silk_sheen", 0.34)
+	# The masks keep the hue of the light where the couture atlas keeps its ink
 	mat.set_shader_parameter("couture_ink_intensity", 0.0)
-	mat.set_shader_parameter("couture_glint_intensity", 0.0)
-	# Sheer cloth
+	# Sheer cloth stays as thin as it was designed, whatever fabric she chooses for the rest
 	mat.set_shader_parameter("filigree_intensity", 1.0)
 	mat.set_shader_parameter("base_opacity", SHEER_OPACITY.get(gdata.slot, 0.36))
 	mat.set_shader_parameter("fresnel_opacity_boost", 0.16)
 	mat.set_shader_parameter("pearl_sheen_intensity", 0.45)
+	if not own_fabric:
+		return
+	mat.set_shader_parameter("couture_filigree_intensity", 1.0)
+	mat.set_shader_parameter("couture_damask_intensity", 0.70)
+	mat.set_shader_parameter("couture_silk_sheen", 0.34)
+	mat.set_shader_parameter("couture_glint_intensity", 0.0)
