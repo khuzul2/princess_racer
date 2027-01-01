@@ -2797,7 +2797,9 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	# follow after the bind: the skirt keeps its full width in the grid, or her legs come through it.
 	_dress_under_long_coat = outer_chain.begins_with("Skirt_") and GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM"))
 	var under_coat: float = 1.0 if _dress_under_long_coat else 0.0
-	var under_cape: bool = outer_chain.begins_with("Cape_") and cape_fclass != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
+	var outer_data: GarmentData = (wdb.call("get_garment", outer_id) as GarmentData) if (wdb != null and _is_slot_equipped(profile, "OUTER_COAT")) else null
+	# A see-through cape hides nothing, whatever fabric she picks for it.
+	var under_cape: bool = outer_chain.begins_with("Cape_") and cape_fclass != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE) and not (outer_data != null and outer_data.is_sheer)
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
