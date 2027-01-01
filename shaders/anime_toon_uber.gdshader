@@ -46,6 +46,7 @@ uniform float rim_power : hint_range(1.0, 12.0, 0.1) = 4.2;
 uniform float rim_intensity : hint_range(0.0, 1.5, 0.01) = 0.20;
 uniform float backlight_rim_intensity : hint_range(0.0, 2.0, 0.01) = 0.28;
 uniform vec4 backlight_rim_color : source_color = vec4(1.0, 0.93, 0.82, 1.0);
+uniform float painted_shade : hint_range(0.0, 1.0, 0.01) = 0.0; // 1: where the ILM picture's red is low, such as a mount's inner legs, the coat is one tone darker and has no rim light
 uniform float shadow_depth : hint_range(0.2, 1.4, 0.01) = 1.0;
 uniform float dapple_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float dapple_offset : hint_range(-1.0, 1.0, 0.01) = 0.0;
@@ -60,6 +61,9 @@ uniform vec4 hemi_sky_color : source_color = vec4(0.82, 0.90, 1.0, 1.0);
 uniform vec4 hemi_ground_color : source_color = vec4(0.42, 0.36, 0.62, 1.0);
 uniform float hemi_strength : hint_range(0.0, 1.0, 0.01) = 0.28;
 uniform float velvet_sheen : hint_range(0.0, 1.5, 0.01) = 0.26;
+uniform float terminator_glow : hint_range(0.0, 1.0, 0.01) = 1.0; // warm light that shines through cloth and coat where the shade begins; 0 for leather and metal
+uniform float shade_tint : hint_range(0.0, 1.0, 0.01) = 1.0; // how far the shade turns towards the colour of its surroundings and gains colour; browns go brick-red at 1
+uniform float gold_gleam : hint_range(0.0, 1.0, 0.01) = 1.0; // white flash on gold trim in the sun; lower where the gold has its light painted in
 uniform bool is_tack_gold_matcap = false;
 uniform bool is_accent_gold = false;
 
@@ -150,6 +154,7 @@ uniform float brow_pos_y : hint_range(-1.0, 1.0, 0.01) = 0.0;
 group_uniforms HairShading;
 uniform bool is_hair = false;
 uniform bool use_seamfree_fur_detail = false;
+uniform float painted_light : hint_range(0.0, 1.0) = 0.0; // strand picture with the tone in red, light in green above it, shade and ink in blue below it
 uniform bool is_shaved_stubble = false;
 uniform bool is_bare_cranium = false;
 uniform vec4 stubble_skin_color : source_color = vec4(1.0, 0.94, 0.91, 1.0);
@@ -305,11 +310,11 @@ vec3 compute_anime_chromatic_shadow(vec3 alb, vec3 env_shadow_tint, bool is_skin
 	// If near-white/achromatic (like Alicorn coat), adopt luminous periwinkle-lavender shadow chroma directly
 	if (hsv.y < 0.14) {
 		hsv.x = target_cool_h;
-		hsv.y = clamp(hsv.y + sat_boost * 1.15, 0.16, 0.42);
+		hsv.y = clamp(hsv.y + sat_boost * 1.15 * shade_tint, 0.16 * shade_tint, 0.42);
 	} else {
-		float max_shift = 0.055; // ~20 deg
+		float max_shift = 0.055 * shade_tint; // ~20 deg
 		hsv.x = fract(hsv.x + clamp(dh_c, -max_shift, max_shift));
-		hsv.y = clamp(hsv.y + sat_boost, 0.0, 0.92);
+		hsv.y = clamp(hsv.y + sat_boost * shade_tint, 0.0, 0.92);
 	}
 	float v_floor = mix(0.08, min(0.08, hsv.z * 0.58), clamp(dark_dye_fold_lift, 0.0, 1.0));
 	hsv.z = clamp(hsv.z * val_scale, max(0.0025, v_floor), 0.94);
@@ -587,15 +592,19 @@ void vertex() {
 		NORMAL = arm_nrm;
 	}
 	if (mounted_envelope_active) {
+		// What fits the body stays on it: trousers, a vest or a tucked blouse would open and show the skin if the saddle or the
+		// rider's own back (the fourth capsule) pushed them. Cloth hangs where it is bound to the lattice, also while that
+		// rests, as under short skirts and at a distance
+		float hangs = clamp(abs(CUSTOM0.z), 0.0, 1.0);
 		vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float toff = mounted_tier_offset;
 		for (int iter_m = 0; iter_m < 2; iter_m++) {
 			wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);
 			wp_m = _push_out_capsule(wp_m, mount_env_a2, mount_env_b2, mount_env_r2 + toff);
-			wp_m = _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff);
+			wp_m = mix(wp_m, _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), hangs);
 		}
-		VERTEX = (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz;
+		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, hangs);
 	}
 	if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 		float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
@@ -791,6 +800,12 @@ void fragment() {
 			float dark_w = 1.0 - smoothstep(0.05, 0.22, tip_lum);
 			vec3 matte_ridge = hair_tip_color.rgb * 1.15 + vec3(0.04, 0.02, 0.01);
 			col = mix(col, matte_ridge, smoothstep(0.54, 0.88, det_r) * dark_w * 0.55);
+			if (painted_light > 0.0) {
+				vec3 drawn = mix(hair_root_color.rgb, hair_tip_color.rgb, smoothstep(0.18, 0.62, tex_albedo.r));
+				drawn = mix(drawn, mix(sqrt(drawn), vec3(1.0), 0.3), clamp((tex_albedo.g - tex_albedo.r) / max(1.0 - tex_albedo.r, 0.02), 0.0, 1.0));
+				drawn *= mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0));
+				col = mix(col, drawn, painted_light);
+			}
 			if (use_hair_flow) {
 				vec4 hflow_sf = texture(hair_flow_tex, vec2(fract(UV.x * 0.55), clamp(UV.y, 0.0, 1.0)));
 				col *= mix(0.95, 1.03, hflow_sf.r) * mix(0.93, 1.0, hflow_sf.b);
@@ -830,6 +845,11 @@ void fragment() {
 		}
 	} else {
 		vec3 effective_tint = use_skin_mask ? mix(vec3(1.0), base_tint.rgb, texture(skin_mask_tex, UV).r) : base_tint.rgb;
+		if (is_tack_gold_matcap && use_palette_mask) { // only plain leather: what the palette and, by a quarter of alpha, the tack's own colours leave over
+			vec4 share = texture(palette_mask_tex, UV);
+			float black = 1.0 - clamp(share.r + share.g + share.b, 0.0, 1.0);
+			effective_tint = mix(vec3(1.0), base_tint.rgb, clamp((black - 4.0 * share.a) / max(black, 0.01), 0.0, 1.0));
+		}
 		col = tex_albedo.rgb * effective_tint;
 	}
 
@@ -1012,7 +1032,8 @@ void fragment() {
 
 	// Royal Tack Craft Relief: 3D Diamond-Quilted Velvet Shabrack (u in [0.36..0.64], G channel) + Supple Calfskin Saddle Leather (u < 0.36, R channel)
 	if (is_tack_gold_matcap && use_palette_mask) {
-		vec3 tk_mask = texture(palette_mask_tex, UV).rgb;
+		vec4 tk_tex = texture(palette_mask_tex, UV);
+		vec3 tk_mask = tk_tex.rgb * step(0.5, tk_tex.a); // tack with a drawing of its own has a low alpha and takes no woven relief
 		if (tk_mask.g > 0.45 && UV.x >= 0.36 && UV.x <= 0.64) {
 			vec2 s_uv = clamp(vec2((UV.x - 0.40) / 0.20, (UV.y - 0.06) / 0.88), vec2(0.0), vec2(1.0));
 			vec2 q_grid = s_uv * vec2(7.0, 9.0);
@@ -1527,6 +1548,9 @@ void light() {
 	float ilm_curv = ilm.g;
 	float ilm_matclass = ilm.b;
 	float ilm_ink = ilm.a;
+	float deep_shade = painted_shade * (1.0 - smoothstep(0.20, 0.75, ilm_ao));
+	float drawn_black = painted_shade * (1.0 - smoothstep(0.02, 0.10, ilm.r)); // 0 in the picture's red: drawn in black, such as nostrils
+	float rim_open = 1.0 - deep_shade;
 
 	if (is_hair && use_seamfree_fur_detail) {
 		float det_l = clamp(texture(albedo_tex, v_uv).r, 0.18, 1.0);
@@ -1751,7 +1775,7 @@ void light() {
 			float opp_s1 = smoothstep(-0.10, 0.35, dot(NORMAL, -LIGHT));
 			float sh_g1 = clamp(1.0 - lit_factor * 0.82, 0.0, 1.0);
 			float up_g1 = smoothstep(-0.35, 0.35, w_norm.y + 0.25); // as in style 0: none on a belly
-			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.82) * LIGHT_COLOR * (rim_s1 * opp_s1 * sh_g1 * up_g1 * backlight_rim_intensity * 1.45);
+			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.82) * LIGHT_COLOR * (rim_s1 * opp_s1 * sh_g1 * up_g1 * backlight_rim_intensity * 1.45 * rim_open);
 		}
 	} else if (g_anime_shader_style == 2) {
 		// =====================================================================
@@ -1819,7 +1843,7 @@ void light() {
 			float side_w = mix(0.42, 1.45, clamp(1.0 - band_lit2 * 0.75, 0.0, 1.0));
 			vec3 jewel_rim = mix(ALBEDO * 1.25 + vec3(0.22, 0.38, 0.62), backlight_rim_color.rgb, 0.48);
 			float up_g2 = smoothstep(-0.35, 0.35, w_norm.y + 0.25);
-			SPECULAR_LIGHT += jewel_rim * LIGHT_COLOR * (rim_j * side_w * up_g2 * backlight_rim_intensity * 1.40);
+			SPECULAR_LIGHT += jewel_rim * LIGHT_COLOR * (rim_j * side_w * up_g2 * backlight_rim_intensity * 1.40 * rim_open);
 		}
 	} else if (g_anime_shader_style == 3) {
 		// =====================================================================
@@ -1873,7 +1897,7 @@ void light() {
 		if (backlight_rim_intensity > 0.001 && !is_bare_cranium) {
 			float rim_wc = smoothstep(0.42, 0.90, 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0));
 			float sh_g3 = clamp(1.0 - lit_factor * 0.60, 0.0, 1.0);
-			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.88) * LIGHT_COLOR * (rim_wc * sh_g3 * backlight_rim_intensity * 0.45);
+			SPECULAR_LIGHT += vec3(1.0, 0.96, 0.88) * LIGHT_COLOR * (rim_wc * sh_g3 * backlight_rim_intensity * 0.45 * rim_open);
 		}
 	} else if (g_anime_shader_style == 4) {
 		// =====================================================================
@@ -1932,7 +1956,7 @@ void light() {
 			float sh_g4 = clamp(1.0 - lit_factor * 0.65, 0.0, 1.0);
 			vec3 hdr_rim4 = mix(backlight_rim_color.rgb, vec3(1.0, 0.82, 0.40), 0.52) * 1.60;
 			float up_g4 = smoothstep(-0.35, 0.35, w_norm.y + 0.25);
-			SPECULAR_LIGHT += hdr_rim4 * LIGHT_COLOR * (rim_s4 * opp_s4 * sh_g4 * up_g4 * backlight_rim_intensity * 1.90);
+			SPECULAR_LIGHT += hdr_rim4 * LIGHT_COLOR * (rim_s4 * opp_s4 * sh_g4 * up_g4 * backlight_rim_intensity * 1.90 * rim_open);
 		}
 	} else if (!theatrical_twilight_mode) {
 		// ALT 3 / V3 — Style 0: Royal Atelier / Infinity Nikki Subsurface Couture & Velvety Creature Hybrid
@@ -2007,11 +2031,12 @@ void light() {
 				vec3 wc_ink = compute_anime_chromatic_shadow(ALBEDO, shadow_color.rgb, is_skin_px, 0.26, 0.42);
 				final_c = mix(final_c, wc_ink, clamp(ilm_ink * 0.48, 0.0, 0.48));
 			}
+			final_c *= mix(vec3(1.0), vec3(0.56, 0.55, 0.60), deep_shade) * (1.0 - 0.62 * drawn_black);
 		}
 
 		// Porcelain Subsurface Skin Terminator Band + Backlit Couture Chiffon/Petticoat Hem Translucency!
 		vec3 sss3 = (!is_hair)
-			? ((is_skin_px ? vec3(0.20, 0.072, 0.058) : vec3(0.11, 0.042, 0.036)) * (cel_step * (1.0 - cel_step) * 4.0) * atten_band)
+			? ((is_skin_px ? vec3(0.20, 0.072, 0.058) : vec3(0.11, 0.042, 0.036) * terminator_glow) * (cel_step * (1.0 - cel_step) * 4.0) * atten_band)
 			: vec3(0.0);
 		if (!is_skin_px && !is_hair && (garment_layer_tier >= 1 || use_uv2_palette)) {
 			float back_cloth = max(0.0, dot(-NORMAL, LIGHT));
@@ -2045,7 +2070,7 @@ void light() {
 					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, vec3(1.0, 0.88, 0.52), 0.45) : vec3(1.0, 0.86, 0.48))
 					: (ALBEDO * 1.22 + vec3(0.06));
 				vec3 gold_c = mix(metal_base, vec3(1.0, 0.98, 0.93), clamp(g2, 0.0, 1.0));
-				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78;
+				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78 * (is_trim_gold ? gold_gleam : 1.0);
 				SPECULAR_LIGHT += gold_c * LIGHT_COLOR * ((g1 * 0.38 + g2 * 0.78) * metal_str * (0.38 + 0.62 * atten_band) * back_spec_scale);
 			} else if ((!disable_fur_pearl_ring && is_mount_coat) || wing_translucency_strength > 0.01) {
 				// V4 Velvety Brushed Equine/Feline Groom Sheen: Anisotropic satin muscle gleam + warm peach-gold grazing peach-fuzz (white_damp prevents RGB 255 blowout on snow-white Unicorn/Pegasus/Alicorn!)
@@ -2056,6 +2081,7 @@ void light() {
 				// Broad directional satin muscle-groom highlight + velvety golden silhouette peach-fuzz scatter (V4 Pillar 4!)
 				float aniso_band = smoothstep(0.50, 0.88, ndh_f) * (0.65 + 0.35 * sin(v_uv.x * 18.0 + NORMAL.y * 4.0));
 				float coat_luma_f = dot(ALBEDO, vec3(0.299, 0.587, 0.114));
+				white_damp *= 1.0 - drawn_black;
 				float coat_sheen = (pow(max(0.0001, ndh_f), 8.0) * 0.28 + aniso_band * 0.12) * lit_factor * white_damp;
 				float fur_fuzz = pow(max(0.0001, 1.0 - ndv_f), 3.1) * (0.28 + 0.72 * lit_factor) * 0.24 * white_damp;
 				vec3 coat_rim_tint = backlight_rim_color.rgb * mix(ALBEDO * 2.10 + vec3(0.055, 0.030, 0.014), vec3(1.0), smoothstep(0.22, 0.72, coat_luma_f));
@@ -2111,7 +2137,7 @@ void light() {
 				? mix(ALBEDO * 1.34 + vec3(0.035, 0.020, 0.008), mount_rim_tint, 0.42)
 				: mix(ALBEDO * 1.25 + vec3(0.14), backlight_rim_color.rgb, 0.78);
 			float rim_scale = is_mount_coat ? (0.48 * mount_white_rim_guard) : 1.0;
-			SPECULAR_LIGHT += rim_col * LIGHT_COLOR * (rim_fres * opp_side * up_gate * sh_gate * backlight_rim_intensity * (is_hair ? 1.35 : 1.0) * 1.28 * rim_scale);
+			SPECULAR_LIGHT += rim_col * LIGHT_COLOR * (rim_fres * opp_side * up_gate * sh_gate * backlight_rim_intensity * (is_hair ? 1.35 : 1.0) * 1.28 * rim_scale * rim_open);
 		}
 	} else {
 		// ALT 4 — Twilight Cinema (60% Shadow Coverage + Deep Cobalt-Indigo + Blazing 1.75x HDR Rim)
@@ -2163,7 +2189,7 @@ void light() {
 			float opp_side = smoothstep(-0.30, 0.45, dot(NORMAL, -LIGHT));
 			float sh_gate = clamp(1.0 - lit_factor * 0.64, 0.0, 1.0);
 			vec3 hdr_rim = mix(backlight_rim_color.rgb, vec3(1.0, 0.82, 0.46), 0.45) * 1.45;
-			SPECULAR_LIGHT += hdr_rim * LIGHT_COLOR * (rim_fres * opp_side * sh_gate * backlight_rim_intensity * 1.75);
+			SPECULAR_LIGHT += hdr_rim * LIGHT_COLOR * (rim_fres * opp_side * sh_gate * backlight_rim_intensity * 1.75 * rim_open);
 		}
 	}
 

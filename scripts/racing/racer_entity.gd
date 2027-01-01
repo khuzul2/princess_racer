@@ -120,6 +120,7 @@ func return_to_home_station() -> void:
 		wake_ribbon.clear_trail()
 	_stop_motion_vfx()
 	if mount_character != null:
+		mount_character.reset_jump_arc()
 		mount_character.set_gait_mode(MountCharacter.GaitMode.IDLE)
 		mount_character.set_wind_vector(0.0, 0.0, 0.0)
 
@@ -371,6 +372,7 @@ func _physics_process(delta: float) -> void:
 		var is_fly: bool = bool(tele.get("is_flying", false))
 		var is_sig: bool = bool(tele.get("is_signature_active", false))
 		if mount_character != null:
+			mount_character.follow_leap(velocity.y, bool(tele.get("is_airborne", false)), delta)
 			mount_character.update_motion_visuals(spd_mps, locomotion.get_max_reference_speed_mps(), is_fly, is_sig)
 			var face_of: PrincessCharacter = mount_character.get_rider_character()
 			if face_of != null and face_of.living_face != null:
@@ -539,6 +541,8 @@ func _rebuild_locomotion_controller() -> void:
 	locomotion.jump_or_wingbeat_triggered.connect(func(_is_air: bool) -> void:
 		if mount_character != null and mount_character.get_rider_character() != null:
 			mount_character.get_rider_character().trigger_jump_billow()
+		if mount_character != null:
+			mount_character.leap()
 	)
 
 

@@ -3,20 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://byg0tngm2m0k3"
-path="res://.godot/imported/mount_horse_ilm_rgba.png-9633e3977e54e72ef46a0aaca424ef2c.ctex"
+path.bptc="res://.godot/imported/mount_horse_ilm_rgba.png-9633e3977e54e72ef46a0aaca424ef2c.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/mounts/masks/mount_horse_ilm_rgba.png"
-dest_files=["res://.godot/imported/mount_horse_ilm_rgba.png-9633e3977e54e72ef46a0aaca424ef2c.ctex"]
+dest_files=["res://.godot/imported/mount_horse_ilm_rgba.png-9633e3977e54e72ef46a0aaca424ef2c.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
