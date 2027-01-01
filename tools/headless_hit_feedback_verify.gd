@@ -691,6 +691,7 @@ func _gate_saddle_timing() -> void:
 	var second: Node3D = hidden.filter(func(d: Node3D) -> bool: return d is TrainingDummyTarget3D and not d is DynamicPatrolDummy3D)[0]
 	var second_home: Vector3 = second.global_position
 	var needed: Dictionary = {}
+	var saddle_m: float = (racer.mount_character.get_saddle_anchor_world_position() - racer.global_position).dot(ahead)
 	var own_pace: Vector2 = Vector2.ONE
 	var fast: Vector2 = Vector2(2.0, 2.3)
 	# Case, weapon, speed at the click, place of the target then (to her right, ahead of her), whether the blow hits, and
@@ -725,7 +726,7 @@ func _gate_saddle_timing() -> void:
 		var kept: bool = true
 		while _hit_frames == 0 and frames < 120:
 			if case.begins_with("stays ahead") or (case == "gets away" and frames < 14):
-				at.y = 1.1 + racer.velocity.length() * 0.50
+				at.y = saddle_m + 0.55 + racer.velocity.length() * 0.50
 				_dummy.global_position = racer.global_position + side * at.x + ahead * at.y
 			elif case == "gets away":
 				_dummy.global_position = far_away
@@ -791,6 +792,13 @@ func _gate_saddle_timing() -> void:
 	var dive_sec: float = _cc._get_sec_to_pass(_dummy, 1.75)
 	_assert(absf(dive_sec - 0.5) < 0.01, "In a dive a blow is timed for a target far below (%.2f s of 0.50 s)" % dive_sec)
 	racer.velocity = Vector3.ZERO
+	# A mount that tips over carries saddle, rider and sword forward or back.
+	var skel: Skeleton3D = ac.get_skeleton()
+	for tip_deg: float in [-35.0, 0.0, 35.0]:
+		racer._visual_pivot.rotation.x = deg_to_rad(tip_deg)
+		var hips_m: float = (skel.global_transform * skel.get_bone_global_pose(skel.find_bone("Hips")).origin - racer.global_position).dot(ahead)
+		var counted_m: float = _cc._get_saddle_ahead_m()
+		_assert(absf(counted_m - hips_m) < 0.12, "A blow counts from where she sits, also with the mount at %.0f degrees (%.2f m ahead of its middle, her hips %.2f m)" % [tip_deg, counted_m, hips_m])
 	_dummy.global_position = home
 	ac.melee_hit_frame_reached.disconnect(counter)
 	for d: Node3D in hidden:

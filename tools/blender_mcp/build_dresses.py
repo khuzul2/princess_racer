@@ -29,6 +29,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clean_and_decimate as cad  # noqa: E402
+import dress_coat_tucks  # noqa: E402
 import fit_garment_to_princess as kit  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -1932,6 +1933,7 @@ def build_ranger_dress(ref, form):
 
 # `cloth_from` = the two heights between which the cloth changes from the hips to the moving skirt.
 # `chain_share` = how the cloth is shared among the chains of the skirt cage, CLOSED_SHARE unless the skirt has slits.
+# `tuck_cape` = gets the key `Tuck_Cape` of dress_coat_tucks.py. The ballgown's puffs lie below the edge of every cape.
 DRESSES = {
     "dress_01a_rose_court_ballgown": {
         "display_name": "Rose Court Ballgown",
@@ -1957,6 +1959,7 @@ DRESSES = {
         "float_gravity_scale": 1.0,
         "cloth_from": (0.935, 0.870),
         "tuck_sleeves": True,
+        "tuck_cape": True,
         "default_palette": ["#FFD04F", "#FFFDF6", "#F2705E"],
     },
     "dress_03a_midnight_star_gown": {
@@ -1986,6 +1989,7 @@ DRESSES = {
         "cloth_from": (0.935, 0.870),
         "chain_share": SLIT_SHARE,
         "tuck_sleeves": True,
+        "tuck_cape": True,
         "default_palette": ["#2F6B4F", "#FFFCF4", "#A8733F"],
     },
 }
@@ -2124,6 +2128,14 @@ def add_tuck_sleeves(obj, ref, wtags):
     kb.value = 0.0
 
 
+def long_coats():
+    """Files of the finished coats that hang over a skirt. They have the chains of the skirt, capes have their own."""
+    with open(os.path.join(REPO_ROOT, "data/garments/manifest_skinned_garments.json"), "r", encoding="utf-8") as fh:
+        items = json.load(fh)["items"]
+    return [os.path.join(REPO_ROOT, item["glb_path"].removeprefix("res://")) for item in items
+            if item["slot"] == "OUTER_COAT" and any(name.startswith("Skirt_") for name in item["active_cloth_chains"])]
+
+
 def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
     spec = DRESSES[dress_id]
     arm_copy = kit.clone_armature(ref.arm_obj)
@@ -2140,6 +2152,9 @@ def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
     settle_sliders(obj, ref, wtags, slayers)
     if spec["tuck_sleeves"]:
         add_tuck_sleeves(obj, ref, wtags)
+    if spec.get("tuck_cape"):
+        dress_coat_tucks.add_cape_tuck(obj, ref, form, [tag == TAG_SLEEVE for tag in wtags], [tag == TAG_FRILL for tag in wtags])
+    dress_coat_tucks.add_coat_tucks(obj, ref, form, [tag not in (TAG_SLEEVE, TAG_FRILL) for tag in wtags], long_coats())
     layer_tier, radii, bustle = kit.compute_shell_profile_metadata(
         obj, "BOTTOM", 0.96, min(v.co.z for v in obj.data.vertices), ALL_SKIRT_CHAINS, ref)
     # The bodice uses texture rows below 0, so the outline must not be thinned by UV.y
@@ -2200,7 +2215,8 @@ def check_dress(record: dict, glb_abs: str, bones, body_bvhs: dict, cage_abs: st
     Import the finished GLB again and check it like every other garment: 99 bones, budget, texture layers, morphs, and no
     point inside the body. That holds for the neutral body, for three extreme body shapes and with lowered arms.
     """
-    tucks = ["Tuck_Sleeves"] if record["tuck_sleeves"] else []
+    spec = DRESSES[record["id"]]
+    tucks = ["Tuck_Coat", "Tuck_Coat_Skirt"] + [name for name in ("Tuck_Sleeves", "Tuck_Cape") if spec.get(name.lower())]
     record.update(kit.verify_exported_glb(glb_abs, bones, DRESS_TRI_BUDGET, tucks, **body_bvhs))
     inside = kit._verify_royal_idle_arm_clearance(cage_abs, glb_abs, record["id"])
     assert inside == 0, f"{record['id']}: {inside} points of the dress are inside the lowered arms"

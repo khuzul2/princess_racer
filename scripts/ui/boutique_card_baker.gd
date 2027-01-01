@@ -72,6 +72,7 @@ func ensure_rig_ready() -> void:
 	_princess.pose_mode = PrincessCharacter.PoseMode.POSE_ROYAL_IDLE
 	_stage.add_child(_princess)
 	_princess.ensure_initialized()
+	_princess.living_face.still = true
 
 	var mannequin_shader: Shader = Shader.new()
 	mannequin_shader.code = """
@@ -280,7 +281,7 @@ func render_garment_sticker_image(
 		var local_y_max: float = -10.0
 		var has_gb: bool = false
 		for gmi: MeshInstance3D in garment_meshes:
-			var raw_bb: AABB = gmi.get_aabb()
+			var raw_bb: AABB = _rest_bounds(gmi) if gd.one_piece else gmi.get_aabb()
 			local_y_min = minf(local_y_min, raw_bb.position.y)
 			local_y_max = maxf(local_y_max, raw_bb.end.y)
 			var w_bb: AABB = gmi.global_transform * raw_bb
@@ -349,6 +350,17 @@ func render_garment_sticker_image(
 	_princess.visible = false
 	_socket_pedestal.visible = false
 	return post_process_anime_sticker(raw_512)
+
+
+## Bounds without the shape keys. `get_aabb()` counts them, and the tuck of a long dress reaches far above its neckline.
+static func _rest_bounds(mi: MeshInstance3D) -> AABB:
+	var box: AABB = AABB()
+	var empty: bool = true
+	for si: int in range(mi.mesh.get_surface_count()):
+		for p: Vector3 in (mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			box = AABB(p, Vector3.ZERO) if empty else box.expand(p)
+			empty = false
+	return box
 
 
 static func post_process_anime_sticker(raw_512: Image) -> Image:

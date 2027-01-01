@@ -2,6 +2,7 @@ extends Node3D
 
 const CHARACTER_CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
 const MOUNTS_CONFIGURATOR_SCENE: String = "res://scenes/ui/mounts_configurator.tscn"
+const CHARACTER_LIST_SCENE: String = "res://scenes/ui/character_list.tscn"
 const ROYAL_PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
 const PRINCESS_CHAR_SCENE: PackedScene = preload("res://scenes/entities/princess_character.tscn")
 const UI_ART_DIR: String = "res://scenes/ui/art"
@@ -86,6 +87,8 @@ var _btn_mounts: Button = null
 var _btn_race: Button = null
 var _btn_graphics: Button = null
 var _btn_quit: Button = null
+var _btn_princesses: Button = null
+var _princesses_sub_label: Label = null
 
 var _settings_open: bool = false
 var _settings_panel: RoyalSettingsPanel = null
@@ -464,6 +467,7 @@ func _spawn_princess(loader: RoyalLoadingScreen = null) -> void:
 		if loader.should_yield():
 			await loader.yield_frame()
 	princess.set_pose_mode(PrincessCharacter.PoseMode.POSE_ROYAL_IDLE)
+	princess.living_face.smiles_at_camera = true
 	princess.apply_profile(profile, true)
 	_sync_sun_to_princess()
 
@@ -597,6 +601,10 @@ func _build_hud() -> void:
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Royal Courtyard", _font_sans, "Tournament Edition"))
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
+	var roster_slot: VBoxContainer = VBoxContainer.new()
+	roster_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_vb.add_child(roster_slot)
+
 	var primary_stack: VBoxContainer = VBoxContainer.new()
 	primary_stack.add_theme_constant_override("separation", 8)
 	primary_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -656,6 +664,16 @@ func _build_hud() -> void:
 		"",
 		_on_quit_pressed
 	)
+	_btn_princesses = _add_glass_blade(
+		roster_slot,
+		"Princesses",
+		"Playing as Princess Aurelia",
+		"icon_menu_crown.png",
+		BLADE_SYSTEM_H,
+		"Switch",
+		_on_princesses_pressed
+	)
+	_princesses_sub_label = _blade_subs[_blade_subs.size() - 1]
 	_setup_focus_chain()
 
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
@@ -1177,12 +1195,18 @@ func _update_mount_pill_positions() -> void:
 
 
 func _setup_focus_chain() -> void:
-	var n: int = _blade_buttons.size()
+	var ordered: Array[Button] = []
+	if _btn_princesses != null:
+		ordered.append(_btn_princesses)
+	for b: Button in _blade_buttons:
+		if b != _btn_princesses:
+			ordered.append(b)
+	var n: int = ordered.size()
 	for i: int in range(n):
 		var prev_idx: int = (i - 1 + n) % n
 		var next_idx: int = (i + 1) % n
-		_blade_buttons[i].focus_neighbor_top = _blade_buttons[i].get_path_to(_blade_buttons[prev_idx])
-		_blade_buttons[i].focus_neighbor_bottom = _blade_buttons[i].get_path_to(_blade_buttons[next_idx])
+		ordered[i].focus_neighbor_top = ordered[i].get_path_to(ordered[prev_idx])
+		ordered[i].focus_neighbor_bottom = ordered[i].get_path_to(ordered[next_idx])
 
 
 func _is_blade_active(i: int) -> bool:
@@ -1299,6 +1323,8 @@ func _update_nameplate_text() -> void:
 	if pname.is_empty():
 		pname = "Princess Aurelia"
 	_nameplate_label.text = pname
+	if _princesses_sub_label != null:
+		_princesses_sub_label.text = "Playing as %s" % pname
 	if _nameplate_sub != null:
 		var preset: Dictionary = RoyalStageBackdrop.get_preset_by_index(_mood_index)
 		var world_lbl: String = String(preset.get("label", "Royal Rose Garden"))
@@ -1421,6 +1447,13 @@ func _on_creator_pressed() -> void:
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), CHARACTER_CREATOR_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Persona (error %d)" % err)
+
+
+func _on_princesses_pressed() -> void:
+	_close_popovers()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), CHARACTER_LIST_SCENE)
+	if err != OK:
+		_show_toast("Failed to open Princesses (error %d)" % err)
 
 
 func _on_mounts_pressed() -> void:

@@ -34,6 +34,11 @@ A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whip
 * **Star Oats:** Earned from racing and slaying track mobs. Spent in the Stables and High Eyrie to unlock mounts and level them up (Rank 1 → 5), increasing Max HP, Attack Damage, and visual evolutions.
 * **Collected Princes (Meta-Progression):** Unlock higher Championship Cups, equippable passive perks, and Master-Tier Sovereign mounts (**Alicorn** & **Dragon**).
 
+### Outfit & Accessory Tiers
+Every outfit and accessory slot offers **40 options** in five tiers: **4 base, 8 bronze, 16 silver, 8 gold and 4 platinum**. This holds for every such slot, including new ones and the mount tack slots. The one exception is lingerie: all of it is base.
+Each item feels like its tier: base pieces are basic but still nice, and platinum pieces are super cool, flashy and awesome.
+Metal colour follows the tier: no metal on base, copper on bronze, silver on silver, and gold only from gold up.
+
 ---
 
 ## 4. Dual Health System & Combat (*Road Rash* Core)

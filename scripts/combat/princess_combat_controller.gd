@@ -71,13 +71,13 @@ const QUICK_RUN_UP_SHARE: float = 0.35
 ## The couched lance hits when its point is this near to the target. A gallop covers twice as much in one frame.
 const JOUST_LEAD_M: float = 0.15
 const MELEE_RELEASE_GLOW_FADE_SEC: float = 0.15
-## On a mount: how far ahead of its middle each blow lands, and from which speed on the blow waits until she is there.
+## On a mount: how far ahead of her saddle each blow lands, and from which speed on the blow waits until she is there.
 const MOUNTED_BLOW_AHEAD_M: Dictionary = {
-	&"anim_mount_sword_sweep_R": 1.1,
-	&"anim_mount_sword_sweep_L": 1.2,
-	&"anim_sky_mount_sword_strike_R": 1.75,
-	&"anim_sky_mount_sword_strike_L": 1.8,
-	&"anim_mount_lance_jab": 3.3,
+	&"anim_mount_sword_sweep_R": 0.55,
+	&"anim_mount_sword_sweep_L": 0.65,
+	&"anim_sky_mount_sword_strike_R": 1.33,
+	&"anim_sky_mount_sword_strike_L": 1.38,
+	&"anim_mount_lance_jab": 2.75,
 }
 const RIDE_BY_MIN_MPS: float = 4.0
 const RIDE_BY_LONGEST_SEC: float = 0.75
@@ -867,6 +867,12 @@ func _get_way_to_target(target: Node3D, sec: float) -> Vector3:
 	return way + walked + ahead * maxf(0.0, minf(way.length(), CLOSEST_MEETING_M) - (way + walked).dot(ahead))
 
 
+## How far ahead of the mount's middle she sits. From one mount to the next that differs by more than half a metre.
+func _get_saddle_ahead_m() -> float:
+	var mount: MountCharacter = active_racer_ref.mount_character
+	return (mount.get_saddle_anchor_world_position() - get_carrier_world_position()).dot(get_carrier_forward_world()) if mount != null else 0.0
+
+
 ## Seconds until the mount has carried her so far that a target is beside a weapon that strikes `ahead_m` in front of the
 ## middle of the mount. Without end if she is too slow, or if the target stays out of reach.
 func _get_sec_to_pass(target: Node3D, ahead_m: float) -> float:
@@ -889,8 +895,9 @@ func _get_mounted_target() -> Node3D:
 		return _locked_target
 	var next: Node3D = null
 	var soonest_sec: float = RIDE_BY_LONGEST_SEC
+	var ahead_m: float = _get_saddle_ahead_m() + 0.5
 	for cand: Node3D in _gather_combat_targets():
-		var sec: float = _get_sec_to_pass(cand, 1.0)
+		var sec: float = _get_sec_to_pass(cand, ahead_m)
 		if sec > -0.04 and sec < soonest_sec and not _is_mounted_blow_too_late(cand):
 			soonest_sec = sec
 			next = cand
@@ -911,7 +918,7 @@ func _time_ride_by_blow(ac: PrincessAnimationController) -> void:
 		return
 	var sec: float = INF
 	if _ride_by_target != null and is_instance_valid(_ride_by_target) and _ride_by_target.is_inside_tree() and not _is_mounted_blow_too_late(_ride_by_target):
-		sec = _get_sec_to_pass(_ride_by_target, float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 1.0)))
+		sec = _get_sec_to_pass(_ride_by_target, _get_saddle_ahead_m() + float(MOUNTED_BLOW_AHEAD_M.get(ac.get_active_melee_clip(), 0.5)))
 	ac.meet_mounted_target_in(sec)
 
 

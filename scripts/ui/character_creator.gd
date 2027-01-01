@@ -369,6 +369,7 @@ var _persona_sec: int = 0 # 0 = Body & Skin, 1 = Face, 2 = Eyes, 3 = Hair & Make
 var _persona_sub: int = 0
 var _paperdoll_idx: int = 0 # 0..13 into PAPERDOLL_SLOTS
 var _under_sub: int = 0 # 0 = Upper Tops (8), 1 = Lower Shorts (8)
+var _wardrobe_tier_filter: String = "" # "" = All, or base|bronze|silver|gold|platinum
 
 # Synchronized legacy index for Cholesky 3D Landmark Sculpting & select_tab() compatibility
 var _active_cat: int = 0
@@ -416,6 +417,7 @@ var _fps_label: Label = null
 var _show_fps_badge: bool = false
 var _nameplate_panel: PanelContainer = null
 var _name_edit: LineEdit = null
+var _last_valid_princess_name: String = "Princess Aurelia"
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
@@ -608,6 +610,8 @@ func _ready() -> void:
 		profile = sm.call("load_profile") as PrincessProfile
 	else:
 		profile = PrincessProfile.new()
+	if profile != null and not profile.princess_name.strip_edges().is_empty():
+		_last_valid_princess_name = profile.princess_name.strip_edges().left(CharacterRoster.MAX_NAME_LENGTH)
 
 	if loader != null:
 		loader.set_stage("Summoning Royal Princess...", 0.35, 0.55)
@@ -1119,6 +1123,7 @@ func _spawn_princess() -> void:
 	_stage_anchor.add_child(princess)
 	_stage_anchor.rotation_degrees = Vector3(0.0, _turntable_yaw_deg, 0.0)
 	princess.ensure_initialized()
+	princess.living_face.head_follows = false # so that her face holds still while it is shaped
 	princess.set_pose_mode(PrincessCharacter.PoseMode.POSE_ROYAL_IDLE)
 
 
@@ -1549,6 +1554,7 @@ func _build_shell_ui() -> void:
 	_name_edit = LineEdit.new()
 	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_edit.max_length = CharacterRoster.MAX_NAME_LENGTH
 	_name_edit.placeholder_text = "Enter Princess Name..."
 	_name_edit.tooltip_text = "Click to rename your Princess"
 	if _font_serif != null:
@@ -3238,6 +3244,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 	var has_equipped: bool = (not equipped_id.is_empty() and equipped_id != &"none")
 	var equipped_gdata: GarmentData = (wdb.call("get_garment", equipped_id) as GarmentData) if (wdb != null and has_equipped) else null
 	var items: Array[GarmentData] = _tile_items(active_meta, wdb)
+	var visible_items: Array[GarmentData] = OutfitTiers.filter_items(items, _wardrobe_tier_filter)
 
 	# 3. Active Slot Header + [ ✨ Style Piece ] (when paintbox closed) + [ Unequip ]
 	var slot_hdr_hb: HBoxContainer = HBoxContainer.new()
@@ -3245,7 +3252,7 @@ func _build_wardrobe_paperdoll_mode() -> void:
 	_wardrobe_Host.add_child(slot_hdr_hb)
 
 	var slot_lbl: Label = Label.new()
-	slot_lbl.text = "%s  (%d)" % [String(active_meta["title"]), items.size()]
+	slot_lbl.text = "%s  (%d)" % [String(active_meta["title"]), visible_items.size()]
 	slot_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_sans(slot_lbl, 12, RoyalAtelierThemeBuilder.GLASS_SEC_LABEL)
 	slot_hdr_hb.add_child(slot_lbl)
@@ -3276,56 +3283,69 @@ func _build_wardrobe_paperdoll_mode() -> void:
 		)
 		slot_hdr_hb.add_child(uneq_btn)
 
-	# 4. Spacious Full-Height 3-Column Boutique Anime Sticker Garment Cards (146px tall!)
+	# 4. Tier Filter Row + Spacious Full-Height 3-Column Boutique Anime Sticker Garment Cards (146px tall!)
+	_wardrobe_Host.add_child(OutfitTiers.make_filter_row(
+		items,
+		_wardrobe_tier_filter,
+		func(tier_key: String) -> void:
+			_wardrobe_tier_filter = tier_key
+			_populate_active_content()
+			_sync_ui_from_profile(),
+		_font_sans
+	))
+
 	var item_scroll: ScrollContainer = ScrollContainer.new()
 	item_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	item_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_wardrobe_Host.add_child(item_scroll)
 
-	var grid: GridContainer = _make_card_grid(3)
-	grid.add_theme_constant_override("h_separation", 7)
-	grid.add_theme_constant_override("v_separation", 7)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	item_scroll.add_child(grid)
+	if visible_items.is_empty() and not _wardrobe_tier_filter.is_empty():
+		item_scroll.add_child(OutfitTiers.make_empty_notice(_wardrobe_tier_filter, _font_sans))
+	else:
+		var grid: GridContainer = _make_card_grid(3)
+		grid.add_theme_constant_override("h_separation", 7)
+		grid.add_theme_constant_override("v_separation", 7)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		item_scroll.add_child(grid)
 
-	for gd: GarmentData in items:
-		var cap_gd: GarmentData = gd
-		var is_sel: bool = (equipped_id == cap_gd.id)
-		var card_tex: Texture2D = _resolve_garment_card_tex(cap_gd) if is_sel else _icon_tex(cap_gd.icon_path)
-		if not is_sel and _compute_garment_style_sig(cap_gd) != "DEFAULT" and _live_card_cache.has(cap_gd.id):
-			card_tex = (_live_card_cache[cap_gd.id] as Dictionary)["tex"] as Texture2D
-		grid.add_child(_make_boutique_wardrobe_card(
-			cap_gd.id,
-			cap_gd.display_name,
-			card_tex,
-			is_sel,
-			func() -> void:
-				if equipped_id == cap_gd.id:
-					if not _restyle_paintbox_open or (_studio_drawer != null and _studio_drawer.visible):
-						set_restyle_paintbox_open(true)
-						_populate_active_content()
+		for gd: GarmentData in visible_items:
+			var cap_gd: GarmentData = gd
+			var is_sel: bool = (equipped_id == cap_gd.id)
+			var card_tex: Texture2D = _resolve_garment_card_tex(cap_gd) if is_sel else _icon_tex(cap_gd.icon_path)
+			if not is_sel and _compute_garment_style_sig(cap_gd) != "DEFAULT" and _live_card_cache.has(cap_gd.id):
+				card_tex = (_live_card_cache[cap_gd.id] as Dictionary)["tex"] as Texture2D
+			grid.add_child(_make_boutique_wardrobe_card(
+				cap_gd.id,
+				cap_gd.display_name,
+				card_tex,
+				is_sel,
+				func() -> void:
+					if equipped_id == cap_gd.id:
+						if not _restyle_paintbox_open or (_studio_drawer != null and _studio_drawer.visible):
+							set_restyle_paintbox_open(true)
+							_populate_active_content()
+						else:
+							_push_undo_snapshot()
+							profile.set_equipped_item(active_skey, &"")
+							_mark_dirty(true)
+							_apply_profile_to_princess(false)
+							_populate_active_content()
+							_set_toast("Unequipped %s" % cap_gd.display_name)
 					else:
 						_push_undo_snapshot()
-						profile.set_equipped_item(active_skey, &"")
+						profile.set_equipped_item(active_skey, cap_gd.id)
+						_restyle_paintbox_open = true
+						if _studio_drawer != null and _studio_drawer.visible:
+							_studio_drawer.visible = false
+							if _studio_toggle_btn != null:
+								_studio_toggle_btn.text = "Studio ▾"
+								RoyalAtelierThemeBuilder.apply_glass_pill_button(_studio_toggle_btn, false, _font_sans, 12, true)
 						_mark_dirty(true)
 						_apply_profile_to_princess(false)
 						_populate_active_content()
-						_set_toast("Unequipped %s" % cap_gd.display_name)
-				else:
-					_push_undo_snapshot()
-					profile.set_equipped_item(active_skey, cap_gd.id)
-					_restyle_paintbox_open = true
-					if _studio_drawer != null and _studio_drawer.visible:
-						_studio_drawer.visible = false
-						if _studio_toggle_btn != null:
-							_studio_toggle_btn.text = "Studio ▾"
-							RoyalAtelierThemeBuilder.apply_glass_pill_button(_studio_toggle_btn, false, _font_sans, 12, true)
-					_mark_dirty(true)
-					_apply_profile_to_princess(false)
-					_populate_active_content()
-					_set_toast("Equipped %s" % cap_gd.display_name)
-		))
+						_set_toast("Equipped %s" % cap_gd.display_name)
+			))
 
 	# 5. Contextual Socket Placement Controls (Crown / Glasses / Bilateral Jewels)
 	if slot_enum == GarmentData.GarmentSlot.EYEWEAR:
@@ -4286,26 +4306,32 @@ func _build_wardrobe_base_undergarment_view() -> void:
 		for st: Dictionary in UNDER_TOP_STYLES:
 			var idx: int = int(st["idx"])
 			var png_top: String = "__NONE__" if idx < 0 else ("under_top_%d.png" % idx)
-			g.add_child(_make_portrait_card(String(st["label"]), png_top, "under_top", idx, func() -> void:
+			var ucard: Control = _make_portrait_card(String(st["label"]), png_top, "under_top", idx, func() -> void:
 				_push_undo_snapshot()
 				profile.under_top_style = idx
 				_mark_dirty(true)
 				_apply_profile_to_princess(false)
 				_populate_active_content()
 				_sync_ui_from_profile()
-			))
+			)
+			if idx >= 0:
+				ucard.add_child(OutfitTiers.make_badge("base", _font_sans))
+			g.add_child(ucard)
 	else:
 		for st: Dictionary in UNDER_BOTTOM_STYLES:
 			var idx: int = int(st["idx"])
 			var png_bot: String = "__NONE__" if idx < 0 else ("under_bot_%d.png" % idx)
-			g.add_child(_make_portrait_card(String(st["label"]), png_bot, "under_bot", idx, func() -> void:
+			var ucard: Control = _make_portrait_card(String(st["label"]), png_bot, "under_bot", idx, func() -> void:
 				_push_undo_snapshot()
 				profile.under_bottom_style = idx
 				_mark_dirty(true)
 				_apply_profile_to_princess(false)
 				_populate_active_content()
 				_sync_ui_from_profile()
-			))
+			)
+			if idx >= 0:
+				ucard.add_child(OutfitTiers.make_badge("base", _font_sans))
+			g.add_child(ucard)
 
 	var edit_bot_colors: bool = (_under_sub == 1 and not profile.match_bottom_to_top)
 	var cur_prim_c: Color = profile.under_bottom_primary if edit_bot_colors else profile.under_top_primary
@@ -4528,6 +4554,10 @@ func _make_boutique_wardrobe_card(
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(tr)
 		_wardrobe_card_tex_rects[item_id] = tr
+
+	var item_tier: String = OutfitTiers.tier_of(String(item_id))
+	if not item_tier.is_empty():
+		card.add_child(OutfitTiers.make_badge(item_tier, _font_sans))
 
 	if selected:
 		var badge: PanelContainer = PanelContainer.new()
@@ -5705,11 +5735,22 @@ func _on_reset_pressed_internal() -> void:
 
 
 func _on_save_pressed() -> void:
+	if profile != null:
+		var clean_name: String = profile.princess_name.strip_edges().left(CharacterRoster.MAX_NAME_LENGTH)
+		if clean_name.is_empty():
+			clean_name = _last_valid_princess_name if not _last_valid_princess_name.is_empty() else "Princess Aurelia"
+		profile.princess_name = clean_name
+		if _name_edit != null and _name_edit.text != clean_name:
+			_suppress_callbacks = true
+			_name_edit.text = clean_name
+			_suppress_callbacks = false
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	var err: Error = sm.call("save_profile", profile) if (sm != null and sm.has_method("save_profile")) else ERR_UNAVAILABLE
 	if err == OK:
+		if profile != null and not profile.princess_name.strip_edges().is_empty():
+			_last_valid_princess_name = profile.princess_name.strip_edges()
 		_mark_dirty(false)
-		_set_toast("Saved Royal Persona to user://princess_profile.json!")
+		_set_toast("Saved %s!" % profile.princess_name)
 	else:
 		_set_toast("Save failed (error %d)." % err)
 

@@ -1292,6 +1292,7 @@ func _run_ui_cards_capture() -> void:
 	pc.idle_motion_enabled = false
 	stage.add_child(pc)
 	await process_frame
+	pc.living_face.still = true # no blink on a card
 	pc.set_pose_mode(PrincessCharacter.PoseMode.POSE_ROYAL_IDLE)
 
 	var base_p: Callable = func(clear_bangs: bool = false) -> PrincessProfile:
