@@ -9,6 +9,9 @@ extends Node3D
 
 const CLOUD_SHADER_PATH: String = "res://shaders/anime_gaussian_cloud_puff.gdshader"
 const CLOUD_ATLAS_PATH: String = "res://assets/tracks/textures/tex_anime_cloud_puff_atlas_rgba.png"
+const SEA_TO_ROAD_M: float = 56.0 # the valley's banks of cloud keep this far from the road
+
+var to_road_m: Callable = Callable() # gives the distance of a place to the road, set before this enters the tree
 
 var _cloud_mat: ShaderMaterial = null
 var _chunk_nodes: Array[MultiMeshInstance3D] = []
@@ -222,11 +225,14 @@ func build_proving_grounds_hybrid_ac() -> void:
 			var tile_id: int = _pick_tile(PackedInt32Array([12, 13, 14, 15]), rng)
 			var expo: float = clampf(0.56 + h_u * 0.38 + (1.0 - r_u) * 0.10, 0.28, 1.0)
 			var dens_code: float = clampf(rng.randf_range(0.35, 0.46) * lerpf(1.04, 0.78, r_u), 0.31, 0.47)
-			dst_arr.append({
+			var puff: Dictionary = {
 				"pos": Vector3(px, py, pz),
 				"scale": Vector3(w_rad, h_rad, w_rad),
 				"custom": Color(h_u, _pack_tile_seed(tile_id, rng), expo, dens_code),
-			})
+			}
+			# These banks lie on the ground. Next to the road they would stand in front of trees and cut through them.
+			if not to_road_m.is_valid() or float(to_road_m.call(Vector3(px, 0.0, pz))) - w_rad > SEA_TO_ROAD_M:
+				dst_arr.append(puff)
 
 	for si2: int in range(sea_ring_sectors):
 		var sp_list: Array = sector_puffs[si2] as Array

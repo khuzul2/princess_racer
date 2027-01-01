@@ -14,6 +14,8 @@ uniform vec4 mist_backlight_color : source_color = vec4(0.92, 0.98, 1.00, 1.0);
 uniform float cascade_speed : hint_range(0.4, 5.0, 0.05) = 2.15;
 uniform float foam_density : hint_range(0.2, 1.8, 0.05) = 1.22;
 uniform float opacity_scale : hint_range(0.3, 1.0, 0.02) = 0.98;
+uniform float streaks_along : hint_range(1.0, 4.0, 0.1) = 1.0; // more for a stream that falls farther than about 11 m
+uniform float foot_fade : hint_range(0.001, 0.3, 0.001) = 0.12; // share of the stream that fades out at its foot, less for a longer stream
 
 varying vec3 v_world_pos;
 varying vec4 v_vert_col;
@@ -94,7 +96,7 @@ void fragment() {
 		ALPHA = clamp(radial_alpha * opacity_scale, 0.0, 0.94);
 	} else {
 		// Option W1: Silky Vertical Studio Ghibli Cascade Threads, Aerated White Foam Crests/Shelf-Splash, & Organic Noise-Feathered Spray Edges!
-		float v_grav = UV.y + 0.48 * UV.y * UV.y;
+		float v_grav = (UV.y + 0.48 * UV.y * UV.y) * streaks_along;
 		float domain_warp = (wf_noise(vec2(UV.x * 3.8, v_grav * 0.85 - t * 0.90)) - 0.5) * 0.18;
 		// High-aspect vertical liquid filaments (UV.x * 16..30 vs v_grav * 0.6..1.2 -> long silky falling water threads, ZERO boxy horizontal camo blotches!)
 		vec2 uv_ribbon_macro = vec2(UV.x * 15.5 + domain_warp, v_grav * 0.62 - t * 1.45);
@@ -122,7 +124,7 @@ void fragment() {
 		float edge_wisps = (f_froth - 0.5) * 0.20 + (f_macro - 0.5) * 0.10;
 		float side_mask = smoothstep(0.02, 0.30, UV.x + edge_wisps) * (1.0 - smoothstep(0.70, 0.98, UV.x - edge_wisps)) * mix(0.45, 1.0, edge_feather);
 		float top_feather = smoothstep(crest_notch_curve, crest_notch_curve + 0.10, UV.y);
-		float bot_feather = 1.0 - smoothstep(0.88, 1.0, UV.y);
+		float bot_feather = 1.0 - smoothstep(1.0 - foot_fade, 1.0, UV.y);
 
 		float water_core_alpha = 0.78 + 0.16 * silk_strands;
 		float raw_alpha = side_mask * top_feather * bot_feather * mix(water_core_alpha, 0.98, anime_foam);

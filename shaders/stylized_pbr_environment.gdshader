@@ -36,8 +36,6 @@ uniform vec3 sun_dir_ws = vec3(-0.42, -0.56, -0.71);
 uniform vec4 shadow_chroma_floor : source_color = vec4(0.70, 0.68, 0.84, 1.0);
 uniform vec4 aerial_mist_color : source_color = vec4(0.80, 0.89, 0.98, 1.0);
 uniform float aerial_mist_amount : hint_range(0.0, 0.8, 0.01) = 0.0;
-uniform float impostor_lod_fade_near_m = 0.0;
-uniform float impostor_lod_fade_far_m = 0.0;
 uniform bool enable_silk_ribbon_wind = false;
 uniform float ribbon_pin_y = 3.55;
 
@@ -98,24 +96,6 @@ void fragment() {
 		NORMAL = -NORMAL;
 	}
 	float cam_dist = distance(v_world_pos, CAMERA_POSITION_WORLD);
-	if (impostor_lod_fade_far_m > impostor_lod_fade_near_m + 0.5) {
-		float keep_t = 1.0 - smoothstep(impostor_lod_fade_near_m, impostor_lod_fade_far_m, cam_dist);
-		if (keep_t <= 0.001) {
-			discard;
-		}
-		if (keep_t < 0.999) {
-			ivec2 ip_lod = ivec2(mod(floor(FRAGCOORD.xy), 4.0));
-			const float bm_lod[16] = float[16](
-				0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
-				12.0/16.0, 4.0/16.0, 14.0/16.0,  6.0/16.0,
-				3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
-				15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
-			);
-			if (keep_t < bm_lod[ip_lod.y * 4 + ip_lod.x]) {
-				discard;
-			}
-		}
-	}
 	float detail_fade = (detail_material_mode == 4)
 		? (1.0 - smoothstep(55.0, 135.0, cam_dist))
 		: (1.0 - smoothstep(26.0, 72.0, cam_dist));

@@ -35,8 +35,6 @@ uniform float sss_strength : hint_range(0.0, 2.0, 0.05) = 0.58;
 uniform float wind_speed : hint_range(0.0, 6.0, 0.05) = 1.85;
 uniform float wind_sway_amp : hint_range(0.0, 0.8, 0.01) = 0.12;
 uniform float inherit_up_normal : hint_range(0.0, 1.0, 0.05) = 0.92;
-uniform float impostor_lod_fade_near_m = 0.0;
-uniform float impostor_lod_fade_far_m = 0.0;
 
 global uniform vec4 g_world_wind_vec;
 global uniform vec4 g_world_wind_travel;
@@ -208,24 +206,6 @@ void fragment() {
 	}
 	if (is_canopy_foliage && should_discard_sightline(v_world_pos, CAMERA_POSITION_WORLD, FRAGCOORD.xy)) {
 		discard;
-	}
-	if (impostor_lod_fade_far_m > impostor_lod_fade_near_m + 0.5) {
-		float keep_t = 1.0 - smoothstep(impostor_lod_fade_near_m, impostor_lod_fade_far_m, distance(v_world_pos, CAMERA_POSITION_WORLD));
-		if (keep_t <= 0.001) {
-			discard;
-		}
-		if (keep_t < 0.999) {
-			ivec2 ip_lod = ivec2(mod(floor(FRAGCOORD.xy), 4.0));
-			const float bm_lod[16] = float[16](
-				0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
-				12.0/16.0, 4.0/16.0, 14.0/16.0,  6.0/16.0,
-				3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
-				15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
-			);
-			if (keep_t < bm_lod[ip_lod.y * 4 + ip_lod.x]) {
-				discard;
-			}
-		}
 	}
 
 	if (is_butterfly_wing) {
