@@ -832,6 +832,11 @@ void fragment() {
 		}
 	} else {
 		vec3 effective_tint = use_skin_mask ? mix(vec3(1.0), base_tint.rgb, texture(skin_mask_tex, UV).r) : base_tint.rgb;
+		if (is_tack_gold_matcap && use_palette_mask) { // only plain leather: what the palette and, by a quarter of alpha, the tack's own colours leave over
+			vec4 share = texture(palette_mask_tex, UV);
+			float black = 1.0 - clamp(share.r + share.g + share.b, 0.0, 1.0);
+			effective_tint = mix(vec3(1.0), base_tint.rgb, clamp((black - 4.0 * share.a) / max(black, 0.01), 0.0, 1.0));
+		}
 		col = tex_albedo.rgb * effective_tint;
 	}
 

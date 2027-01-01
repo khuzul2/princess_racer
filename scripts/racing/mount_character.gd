@@ -1339,6 +1339,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 		tm.set_shader_parameter("primary_color", tack_primary)
 		tm.set_shader_parameter("secondary_color", tack_secondary)
 		tm.set_shader_parameter("trim_color", tack_trim)
+		tm.set_shader_parameter("base_tint", _plain_leather() if _mount_data != null and _mount_data.has_wings else Color.WHITE)
 	for om: ShaderMaterial in _tack_outline_mats:
 		om.set_shader_parameter("outline_color", tack_outline_col)
 
@@ -4748,6 +4749,13 @@ func _rein_tint() -> Color:
 		"mount_griffin", "mount_dragon", "mount_wyvern", "mount_pegasus", "mount_alicorn":
 			return (_current_config.get("tack_primary", Color(0.46, 0.22, 0.14)) as Color).darkened(0.12)
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
+
+
+## Leather in no colour of the stable: the tone of the trim, darker and paler. The black places of a painted tack mask have it,
+## such as the edges of jewelled straps.
+func _plain_leather() -> Color:
+	var trim: Color = _current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color
+	return Color.from_hsv(trim.h, trim.s * 0.864, trim.v * 0.75)
 
 
 func _has_leather_reins() -> bool:
