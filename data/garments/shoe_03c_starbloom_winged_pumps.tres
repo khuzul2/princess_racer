@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_lrb4u"]
+
+[resource]
+script = ExtResource("1_lrb4u")
+id = &"shoe_03c_starbloom_winged_pumps"
+display_name = "Starbloom Winged Pumps"
+slot = 6
+sort_order = 130
+scene_path = "res://assets/characters/garments/shoes/shoe_03c_starbloom_winged_pumps.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/shoe_03c_starbloom_winged_pumps.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 4
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

@@ -423,11 +423,11 @@ def bow(gb, centre, forward, size: float, colour, tag: int, droop: float = 0.10,
 
 def star_crystal(gb, centre, forward, size: float, tag: int, up_hint=Vector((0.0, 0.0, 1.0)), wide: float = 0.62, short: float = 0.36,
                  setting: bool = True, part: int = PART_ORNAMENT, hue: float = 1.0, mat: str = "mat_metal", thick: float = 0.26,
-                 both_sides: bool = False, turn: float = 0.0, pale: float = 0.45, waist: float = 0.24):
+                 both_sides: bool = False, turn: float = 0.0, pale: float = 0.45, waist: float = 0.24, place=None):
     """
     A cut crystal star with four long and four short rays. Its facets lie at different places of the band of light.
     `size` = length of its upper ray, `waist` = how full it is between the rays. `setting` = a white-gold star with slightly longer
-    rays behind it. `hue` = its main colour, and the facets differ from it a little.
+    rays behind it. `hue` = its main colour, and the facets differ from it a little. `place` = a smooth spot of the texture.
     """
     fwd = forward.normalized()
     right = fwd.cross(up_hint).normalized()
@@ -445,7 +445,8 @@ def star_crystal(gb, centre, forward, size: float, tag: int, up_hint=Vector((0.0
         return pts
 
     hues = [hue + d for d in (-0.10, 0.12, 0.34, 0.02, 0.20, 0.44, 0.06, 0.26)]
-    u, v = plain_uv(0.5, 0.5)
+    u, v = place or plain_uv(0.5, 0.5)
+    spot = [(u, v), (u + 0.002, v), (u, v + 0.002)]                                # a facet without a slope in its texture place is lit wrong
     first = len(gb.bm.verts)
     for side in ((1.0, -1.0) if both_sides else (1.0,)):
         rim = [new_vert(gb, p, tag, part) for p in ring(0.84 if setting else 1.0, waist * 0.92, 0.10 * size * side if setting else 0.0)]
@@ -454,7 +455,7 @@ def star_crystal(gb, centre, forward, size: float, tag: int, up_hint=Vector((0.0
             a, b = rim[k], rim[(k + 1) % 16]
             bright = k % 2 == 0
             zone = light(1.0 + (hues[k // 2] - 1.0) % 1.0, pale + (0.28 if bright else -0.10))
-            face(gb, [new_vert(gb, a.co, tag, part), new_vert(gb, b.co, tag, part), tip], [(u, v)] * 3, [zone] * 3, mat,
+            face(gb, [new_vert(gb, a.co, tag, part), new_vert(gb, b.co, tag, part), tip], spot, [zone] * 3, mat,
                  flip=side < 0.0, flat=True)
         for bv in rim:
             gb.bm.verts.remove(bv)
@@ -462,10 +463,10 @@ def star_crystal(gb, centre, forward, size: float, tag: int, up_hint=Vector((0.0
         rim = ring(1.0, waist * 1.16, 0.0)
         for k in range(16):
             tri = [new_vert(gb, p, tag, part) for p in (rim[k], rim[(k + 1) % 16], centre + fwd * (0.15 * size))]
-            face(gb, tri, [(u, v)] * 3, [TRIM] * 3, mat, flat=True)
+            face(gb, tri, spot, [TRIM] * 3, mat, flat=True)
             if both_sides:
                 tri = [new_vert(gb, p, tag, part) for p in (rim[k], rim[(k + 1) % 16], centre - fwd * (0.15 * size))]
-                face(gb, tri, [(u, v)] * 3, [TRIM] * 3, mat, flip=True, flat=True)
+                face(gb, tri, spot, [TRIM] * 3, mat, flip=True, flat=True)
     return first
 
 

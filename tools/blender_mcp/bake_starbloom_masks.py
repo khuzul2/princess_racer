@@ -17,6 +17,7 @@ import starbloom_shapes as shapes  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OUT = os.path.join(REPO_ROOT, "assets/characters/garments/textures/tex_starbloom_masks_rgba.png")
+OUT_LIMBS = os.path.join(REPO_ROOT, "assets/characters/garments/textures/tex_starbloom_limbs_rgba.png")
 SIZE = 2048
 
 
@@ -24,11 +25,12 @@ class Field:
     """A part of the texture with its own measures: x = metres across (0 at the left edge), y = metres from the lower edge."""
 
     def __init__(self, image, strip, v, width: float, height: float, mirror_x: bool = True):
-        edge = shapes.EDGE
-        self.x0, self.x1 = int(round(strip[0] * SIZE)), int(round(strip[1] * SIZE))
-        self.y0, self.y1 = int(round(v[0] * SIZE)), int(round(v[1] * SIZE))
-        inner = (strip[1] - strip[0] - 2.0 * edge) * SIZE
-        xs = (np.arange(self.x0, self.x1) + 0.5 - (strip[0] + edge) * SIZE) / inner * width
+        high, wide = image.shape[:2]
+        edge = shapes.EDGE if strip != (0.0, 1.0) else 0.0
+        self.x0, self.x1 = int(round(strip[0] * wide)), int(round(strip[1] * wide))
+        self.y0, self.y1 = int(round(v[0] * high)), int(round(v[1] * high))
+        inner = (strip[1] - strip[0] - 2.0 * edge) * wide
+        xs = (np.arange(self.x0, self.x1) + 0.5 - (strip[0] + edge) * wide) / inner * width
         ys = (np.arange(self.y0, self.y1) + 0.5 - self.y0) / (self.y1 - self.y0) * height
         # At the left edge the picture is mirrored, so that no neighbour shines through in the middle of a petal
         self.x, self.y = np.meshgrid(np.abs(xs) if mirror_x else xs, ys)
@@ -333,6 +335,86 @@ def small_parts(image, rng):
         f.stroke(spline([(x + 0.020, 0.0145), (x + 0.030, 0.0140), (x + 0.040, 0.0100)]) + curl((x + 0.040, 0.0100), -0.75, 0.0068, -5.0), (0.0006, 0.0019, 0.0007))
 
 
+def limbs(image, rng):
+    """
+    For stockings and shoes, seamless around the limb. Rows from below, as shares of the height:
+    SHOE_V the upper of a shoe, unrolled from the toe (u = 0) over the heel (0.5) back to the toe; then the stocking from the
+    toes up to the thigh; LIMB_PLAIN_V smooth cloth; LIMB_LACE_V the lace top of the stocking.
+    """
+    width, height = shapes.LIMB_WIDTH, shapes.LIMB_HEIGHT
+    f = Field(image, (0.0, 1.0), (0.0, 1.0), width, height, mirror_x=False)
+    row, turn = f.y / height, f.x / width
+    around = lambda x0: np.mod(turn - x0 + 0.5, 1.0) - 0.5                        # in turns
+    bump = lambda x0, r0, w, h, lean=0.0: np.exp(-((around(x0) - lean * (row - r0)) / w) ** 2 - ((row - r0) / h) ** 2)
+
+    # The stocking: violet at the thigh, a curtain of green light on the calf, violet toes
+    light = np.zeros_like(row)
+    hue = np.interp(row, (0.18, 0.22, 0.28, 0.33, 0.39, 0.46, 0.53, 0.60, 0.67, 0.74), (0.84, 0.80, 0.56, 0.30, 0.10, 0.02, 0.08, 0.44, 0.74, 0.80))
+    for k in range(26):
+        thin = k % 3 == 2
+        r0, w, h = rng.uniform(0.36, 0.62), rng.uniform(0.010, 0.016) if thin else rng.uniform(0.030, 0.060), rng.uniform(0.07, 0.15)
+        ray = bump(rng.random(), r0, w, h, rng.uniform(-0.16, 0.16))
+        light += ray * rng.uniform(0.5, 1.1) * (1.0 if k % 4 else -0.7)
+        hue += ray * rng.uniform(-0.12, 0.12)
+
+    # The shoe: a gleam over the toes, and clouds of stars behind it
+    low, high = shapes.SHOE_V
+    shoe = (row < high + 0.012)
+    r = (row - low) / (high - low)
+    gleam = np.zeros_like(row)
+    for x0, r0, w, h, size in ((0.0, 0.46, 0.055, 0.20, 1.7), (0.945, 0.40, 0.050, 0.16, 0.7), (0.17, 0.66, 0.060, 0.13, 0.9), (0.83, 0.66, 0.060, 0.13, 0.8),
+                               (0.33, 0.52, 0.045, 0.22, 0.8), (0.67, 0.52, 0.045, 0.22, 0.8), (0.50, 0.62, 0.030, 0.30, 0.8)):
+        gleam += size * np.exp(-(around(x0) / w) ** 2 - ((r - r0) / h) ** 2)
+    tint = 0.46 - 0.46 * np.exp(-(around(0.0) / 0.10) ** 2)
+    for k in range(38):
+        x0, r0, w, h = rng.uniform(0.10, 0.90), rng.uniform(0.0, 1.0), rng.uniform(0.018, 0.050), rng.uniform(0.12, 0.30)
+        cloud = np.exp(-(around(x0) / w) ** 2 - ((r - r0) / h) ** 2)
+        gleam += cloud * rng.uniform(-0.6, 0.9)
+        tint += cloud * rng.uniform(-0.25, 0.50)
+    light, hue = np.where(shoe, gleam, light), np.where(shoe, tint, hue)
+    image[:, :, 1] = np.clip(0.5 + 0.42 * np.tanh(light), 0.05, 1.0)
+    image[:, :, 3] = 0.1 + 0.9 * np.clip(hue, 0.0, 1.0)
+    seam = lambda x, y: x < 0.006 or x > width - 0.010                            # no cut star at the seam
+    dust(f, rng, 54, (0.0, width, 0.012, 0.090), lambda x, y: 0.9, seam, 0.0052)
+    dust(f, rng, 34, (0.0, width, 0.240, 0.520), lambda x, y: 0.7, seam, 0.0060)
+    dust(f, rng, 62, (0.0, width, 0.520, 0.900), lambda x, y: 0.25 + 0.75 * abs(y - 0.70) / 0.20, seam, 0.0085)
+
+    low, high = shapes.LIMB_PLAIN_V
+    plain = (row > low - 0.012) & (row < high + 0.006)
+    image[plain] = (0.0, 0.5, 0.0, 0.1)
+
+    # Lace, 90 mm high: a border, a net with two rows of blossoms on leaves, and a rim of arches
+    low, high = shapes.LIMB_LACE_V
+    y0, y1 = int((low - 0.008) * image.shape[0]), image.shape[0]
+    y = (row[y0:y1] - low) / (high - low) * 0.090
+    x = turn[y0:y1] * 0.480                                                       # metres around a thigh
+    period = 0.480 / shapes.LACE_ARCHES
+    cell = lambda shift: (np.mod(x / period + shift, 1.0) - 0.5) * period
+    ring = lambda value, half, soft=0.0003: np.clip((half - np.abs(value)) / soft + 0.5, 0.0, 1.0)
+    net = np.maximum(ring(np.mod((x + y * 1.15) / 0.0040, 1.0) - 0.5, 0.11, 0.10), ring(np.mod((x - y * 1.15) / 0.0040, 1.0) - 0.5, 0.11, 0.10))
+    solid = net * 0.62
+    for shift, middle, size in ((0.0, 0.026, 1.0), (0.5, 0.050, 1.0), (0.0, 0.0715, 0.72)):
+        px = cell(shift)
+        far, angle = np.hypot(px, y - middle), np.arctan2(y - middle, px)
+        petals = size * (0.0052 + 0.0022 * np.cos(5.0 * angle - math.pi / 2.0))
+        clear = np.clip((petals + 0.0016 - far) / 0.0004, 0.0, 1.0)               # a gap in the net around each blossom
+        solid = solid * (1.0 - clear)
+        solid = np.maximum(solid, np.clip((petals - far) / 0.0004, 0.0, 1.0) * np.clip((far - 0.0011 * size) / 0.0003, 0.0, 1.0))
+        for side in (-1.0, 1.0):                                                  # two leaves beside it
+            u = (px * side - 0.0088 * size) * 0.80 + (y - middle + 0.0035) * 0.60
+            w = (y - middle + 0.0035) * 0.80 - (px * side - 0.0088 * size) * 0.60
+            solid = np.maximum(solid, np.clip((1.0 - (u / (0.0042 * size)) ** 2 - (w / (0.0017 * size)) ** 2) * 3.0, 0.0, 1.0) * 0.95)
+    for at, half in ((0.0015, 0.0014), (0.0075, 0.0006), (0.0125, 0.0006)):
+        solid = np.maximum(solid, ring(y - at, half))
+    solid = np.maximum(solid, np.clip((0.0017 - np.hypot(np.mod(x / 0.006, 1.0) * 0.006 - 0.003, y - 0.0100)) / 0.0003, 0.0, 1.0))
+    rim = shapes.lace_rim(cell(0.0) / period)
+    solid = np.where(y > rim - 0.0052, np.maximum(ring(y - rim + 0.0045, 0.0007), np.maximum(ring(y - rim + 0.0012, 0.0013), 0.30)), solid)
+    image[y0:y1, :, 0] = solid                                                    # threads in the trim colour on a pale lining
+    image[y0:y1, :, 1] = 0.5
+    image[y0:y1, :, 2] = solid
+    image[y0:y1, :, 3] = 0.1
+
+
 def write_png(path: str, rgba):
     """8-bit RGBA file without any other library. The first row of the array is UV.y = 0, the lowest row of the picture."""
     data = (np.clip(rgba[::-1], 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
@@ -361,17 +443,23 @@ def flip(field_fn):
 
 
 def main():
-    image = np.zeros((SIZE, SIZE, 4), dtype=np.float32)
-    image[:, :, 1] = 0.5
-    image[:, :, 3] = 0.1
-    flip(petal_star)(image, shapes.PETAL_STAR, np.random.default_rng(11))
-    flip(petal_scroll)(image, shapes.PETAL_SCROLL, np.random.default_rng(12))
-    flip(ribbon)(image, shapes.RIBBON, np.random.default_rng(13))
-    flip(bodice)(image, shapes.BODICE, np.random.default_rng(14))
-    collar(image, np.random.default_rng(15))
-    small_parts(image, np.random.default_rng(16))
-    write_png(OUT, image)
-    print("[Starbloom] wrote", OUT)
+    """Without an argument both textures, with --limbs only the one for stockings and shoes."""
+    if "--limbs" not in sys.argv:
+        image = np.zeros((SIZE, SIZE, 4), dtype=np.float32)
+        image[:, :, 1] = 0.5
+        image[:, :, 3] = 0.1
+        flip(petal_star)(image, shapes.PETAL_STAR, np.random.default_rng(11))
+        flip(petal_scroll)(image, shapes.PETAL_SCROLL, np.random.default_rng(12))
+        flip(ribbon)(image, shapes.RIBBON, np.random.default_rng(13))
+        flip(bodice)(image, shapes.BODICE, np.random.default_rng(14))
+        collar(image, np.random.default_rng(15))
+        small_parts(image, np.random.default_rng(16))
+        write_png(OUT, image)
+        print("[Starbloom] wrote", OUT)
+    image = np.zeros((SIZE, SIZE // 2, 4), dtype=np.float32)
+    limbs(image, np.random.default_rng(17))
+    write_png(OUT_LIMBS, image)
+    print("[Starbloom] wrote", OUT_LIMBS)
 
 
 if __name__ == "__main__":

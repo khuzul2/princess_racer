@@ -1940,7 +1940,7 @@ static func build_couture_garment_material(
 			tmat.set_shader_parameter("shadow_depth", clampf(sh_depth, 0.2, 1.2))
 			tmat.set_shader_parameter("shadow_color", sh_color)
 			if AuroraSetLook.covers(gdata):
-				AuroraSetLook.apply(tmat, gdata, _get_cached_couture_tex(AuroraSetLook.MASKS), _get_flat_couture_ilm(), override_fabric_class < 0)
+				AuroraSetLook.apply(tmat, gdata, _get_cached_couture_tex(AuroraSetLook.masks_of(gdata)), _get_flat_couture_ilm(), override_fabric_class < 0)
 			return tmat
 
 	var uber_shader: Shader = ResourceLoader.load(UBER_SHADER_PATH) as Shader
@@ -2062,7 +2062,7 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("couture_ink_intensity", 0.0)
 
 	if AuroraSetLook.covers(gdata):
-		AuroraSetLook.apply(mat, gdata, _get_cached_couture_tex(AuroraSetLook.MASKS), _get_flat_couture_ilm(), override_fabric_class < 0)
+		AuroraSetLook.apply(mat, gdata, _get_cached_couture_tex(AuroraSetLook.masks_of(gdata)), _get_flat_couture_ilm(), override_fabric_class < 0)
 	if sparkle_enabled:
 		mat.set_shader_parameter("couture_glint_intensity", 1.25)
 	mat.set_shader_parameter("backlight_rim_intensity", rim_intensity)

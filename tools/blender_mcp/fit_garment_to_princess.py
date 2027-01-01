@@ -45,6 +45,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import clean_and_decimate as cad
 import shoe_lasts
+import starbloom_limbs
 import tailored_bottoms
 import tailored_coats
 import tailored_limbs
@@ -2510,6 +2511,11 @@ def _torso_pred(z_min, z_max, x_max=0.168, open_v_neck=0.0, sweetheart=False,
     return pred
 
 
+# The set "Starbloom" has its patterns in files of its own.
+tailored_limbs.PIECES.update(starbloom_limbs.LIMBS)
+shoe_lasts.SHOES.update(starbloom_limbs.SHOES)
+
+
 def tailored_pattern(item_id: str):
     """The function that cuts this piece on the dress form, or None for a piece of the older recipes."""
     return tailored_tops.PIECES.get(item_id) or tailored_coats.PIECES.get(item_id) or tailored_bottoms.PIECES.get(item_id) \
@@ -4578,6 +4584,7 @@ FABRIC_CLASS_MAP = {
     "leg_09a_frilly_lace_ankle_socks": 0,
     "leg_09b_diamond_fishnet_tights": 5,
     "leg_10a_jeweled_thigh_garter": 5,
+    "leg_11a_starbloom_aurora_stockings": 0,
     # GLOVES (10)
     "glove_01b_bridal_lace_sleeves": 5,
     "glove_02b_cuffed_falconer_gauntlets": 3,
@@ -4589,6 +4596,7 @@ FABRIC_CLASS_MAP = {
     "glove_08b_aristocrat_bow_gloves": 1,
     "glove_09a_satin_opera_gloves": 0,
     "glove_09b_detached_puff_armwarmers": 0,
+    "glove_10a_starbloom_wrist_gloves": 0,
     # SHOES (12)
     "shoe_01a_courser_buckled_boots": 3,
     "shoe_01b_brocade_laced_tallboots": 1,
@@ -4596,6 +4604,7 @@ FABRIC_CLASS_MAP = {
     "shoe_02b_paladin_heeled_halfgreaves": 4,
     "shoe_03a_court_ribbon_heels": 0,
     "shoe_03b_jewel_maryjane_pumps": 0,
+    "shoe_03c_starbloom_winged_pumps": 0,
     "shoe_04a_swashbuckler_buckle_ankles": 3,
     "shoe_04b_aviator_shearling_boots": 3,
     "shoe_05a_strappy_stiletto_sandals": 0,
@@ -4676,6 +4685,7 @@ CATALOG = [
     ("leg_09a_frilly_lace_ankle_socks", "Frilly Lace Ankle Socks", "LEGWEAR", 90, 0, False, False, False, False, True, 2, 0.22, 1.0, ["#FFF9FB", "#F4BFD1", "#E6C15A"]),
     ("leg_09b_diamond_fishnet_tights", "Diamond Fishnet Tights", "LEGWEAR", 100, 0, False, False, False, False, True, 4, 0.0, 1.0, ["#1C1622", "#382844", "#E6C15A"]),
     ("leg_10a_jeweled_thigh_garter", "Jeweled Thigh Garter", "LEGWEAR", 110, 0, False, False, False, False, True, 2, 0.25, 1.0, ["#FFF5F8", "#D81E5B", "#E6C15A"]),
+    ("leg_11a_starbloom_aurora_stockings", "Starbloom Aurora Stockings", "LEGWEAR", 120, 0, False, False, False, False, False, 0, 0.05, 1.0, ["#2A2974", "#58D6CC", "#F1EBDD"]),
 
     # Layer 5B: GLOVES (10)
     ("glove_01b_bridal_lace_sleeves", "Bridal Lace Fingerless Gloves", "GLOVES", 10, 0, False, False, False, False, True, 2, 0.12, 1.0, ["#FAF6F2", "#EBDCE4", "#E6C15A"]),
@@ -4688,6 +4698,7 @@ CATALOG = [
     ("glove_08b_aristocrat_bow_gloves", "Aristocrat Bow Court Gloves", "GLOVES", 80, 0, False, False, False, False, True, 2, 0.20, 1.0, ["#FAF5F0", "#E8C5D4", "#D4AF37"]),
     ("glove_09a_satin_opera_gloves", "Satin Elbow Opera Gloves", "GLOVES", 90, 0, False, False, False, False, False, 0, 0.05, 1.0, ["#FFF7FA", "#F2D4E0", "#E6C15A"]),
     ("glove_09b_detached_puff_armwarmers", "Detached Puff Arm-Warmers", "GLOVES", 100, 0, False, False, False, False, True, 0, 0.35, 0.95, ["#FCE4EC", "#E84A7F", "#E6C15A"]),
+    ("glove_10a_starbloom_wrist_gloves", "Starbloom Star Gloves", "GLOVES", 110, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#2A2974", "#58D6CC", "#F1EBDD"]),
 
     # Footwear: SHOES (12) — 0-indexed bitmask: Zone 7 (Shins/Ankles/Feet) = 1 << 6 = 64 ONLY on over-knee sabatons
     ("shoe_01a_courser_buckled_boots", "Courser Buckled Riding Boots", "SHOES", 10, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#4D2E1E", "#78482F", "#D4A843"]),
@@ -4702,6 +4713,7 @@ CATALOG = [
     ("shoe_05b_overknee_thigh_boots", "Over-Knee Heeled Thigh Boots", "SHOES", 100, 0, False, False, False, False, False, 0, 0.12, 1.0, ["#221B28", "#7A1E3A", "#E6C15A"]),
     ("shoe_06a_platform_ribbon_loafers", "Platform Ribbon Loafers", "SHOES", 110, 0, False, False, False, False, False, 0, 0.08, 1.0, ["#281E29", "#F4C2D4", "#E6C15A"]),
     ("shoe_06b_winged_racing_sneakers", "Winged Racing Sneakers", "SHOES", 120, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#FAF7FA", "#E63968", "#F2C94C"]),
+    ("shoe_03c_starbloom_winged_pumps", "Starbloom Winged Pumps", "SHOES", 130, 0, False, False, False, False, False, 0, 0.0, 1.0, ["#2A2974", "#58D6CC", "#F1EBDD"]),
 ]
 
 

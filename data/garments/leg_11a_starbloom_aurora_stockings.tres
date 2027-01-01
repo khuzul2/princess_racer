@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_t43bf"]
+
+[resource]
+script = ExtResource("1_t43bf")
+id = &"leg_11a_starbloom_aurora_stockings"
+display_name = "Starbloom Aurora Stockings"
+slot = 4
+sort_order = 120
+scene_path = "res://assets/characters/garments/layer5a_legwear/leg_11a_starbloom_aurora_stockings.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/leg_11a_starbloom_aurora_stockings.png"
+active_cloth_chains = PackedStringArray()
+wind_flutter_strength = 0.05
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

@@ -7,10 +7,21 @@ extends RefCounted
 const NAME: String = "starbloom"
 ## Masks drawn by tools/blender_mcp/bake_starbloom_masks.py, with the channels of the couture atlas.
 const MASKS: String = "tex_starbloom_masks_rgba.png"
+## The same for stockings and shoes: this one runs around a limb without a seam.
+const LIMB_MASKS: String = "tex_starbloom_limbs_rgba.png"
+
+## How dense the sheer cloth of a piece is, where it is not as thin as the drapes of the gown.
+const SHEER_OPACITY: Dictionary[int, float] = {
+	GarmentData.GarmentSlot.HAT: 0.74, GarmentData.GarmentSlot.GLOVES: 0.74, GarmentData.GarmentSlot.LEGWEAR: 0.90,
+}
 
 
 static func covers(gdata: GarmentData) -> bool:
 	return String(gdata.id).contains(NAME)
+
+
+static func masks_of(gdata: GarmentData) -> String:
+	return LIMB_MASKS if gdata.slot in [GarmentData.GarmentSlot.LEGWEAR, GarmentData.GarmentSlot.SHOES] else MASKS
 
 
 ## `own_fabric` = the player did not choose another fabric in the styling panel.
@@ -41,6 +52,6 @@ static func apply(mat: ShaderMaterial, gdata: GarmentData, masks: Texture2D, fla
 	mat.set_shader_parameter("couture_glint_intensity", 0.0)
 	# Sheer cloth
 	mat.set_shader_parameter("filigree_intensity", 1.0)
-	mat.set_shader_parameter("base_opacity", 0.74 if gdata.slot == GarmentData.GarmentSlot.HAT else 0.36)
+	mat.set_shader_parameter("base_opacity", SHEER_OPACITY.get(gdata.slot, 0.36))
 	mat.set_shader_parameter("fresnel_opacity_boost", 0.16)
 	mat.set_shader_parameter("pearl_sheen_intensity", 0.45)

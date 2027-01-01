@@ -23,6 +23,14 @@ LACE_V = (0.28, 0.47)             # lace with a scalloped edge at the higher val
 DUST_V = (0.53, 0.72)             # smooth cloth with star dust
 BAND_V = (0.78, 0.97)             # a band with a wave of scrolls
 
+# The second texture runs around a limb without a seam, for stockings and shoes. Its rows in UV.y:
+LIMB_WIDTH, LIMB_HEIGHT = 0.40, 1.25   # its size in metres
+SHOE_V = (0.004, 0.078)           # the upper of a shoe: u = 0 at the toe, 0.5 at the heel
+STOCKING_V = (0.18, 0.74)         # from the toes to the thigh
+LIMB_PLAIN_V = (0.765, 0.800)     # smooth cloth
+LIMB_LACE_V = (0.828, 0.992)      # lace of 90 mm, its rim at the higher value
+LACE_ARCHES = 20                  # arches of its rim around the thigh
+
 EDGE = 0.005                      # part of a strip that is left free at both sides, in UV.x
 
 PETAL_HALF = 0.150                # metres across half a petal strip
@@ -43,6 +51,11 @@ def petal_hem(a: float, half: float = PETAL_WIDE, depth: float = PETAL_DEPTH) ->
     a = abs(a)
     x = min(1.0, a / (1.03 * half))
     return 0.013 * (1.0 - math.exp(-a / 0.011)) + depth * (1.0 - math.sqrt(1.0 - x * x))
+
+
+def lace_rim(x):
+    """Height of the rim of the lace top in metres, x = -0.5..0.5 across one of its arches."""
+    return 0.0800 + 0.0100 * (1.0 - (2.0 * x) ** 2) ** 0.5
 
 
 def strip_u(strip, share: float) -> float:

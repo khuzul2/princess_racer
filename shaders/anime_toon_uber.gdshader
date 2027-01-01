@@ -309,7 +309,12 @@ vec3 compute_anime_chromatic_shadow(vec3 alb, vec3 env_shadow_tint, bool is_skin
 		hsv.y = clamp(hsv.y + sat_boost * 1.15, 0.16, 0.42);
 	} else {
 		float max_shift = 0.055; // ~20 deg
-		hsv.x = fract(hsv.x + clamp(dh_c, -max_shift, max_shift));
+		float shift = clamp(dh_c, -max_shift, max_shift);
+		if (aurora_band > 0.0) {
+			// Opposite the target the way around the colour circle turns over, and a band of light would break there in a hard edge.
+			shift *= 1.0 - smoothstep(0.30, 0.47, abs(dh_c));
+		}
+		hsv.x = fract(hsv.x + shift);
 		hsv.y = clamp(hsv.y + sat_boost, 0.0, 0.92);
 	}
 	float v_floor = mix(0.08, min(0.08, hsv.z * 0.58), clamp(dark_dye_fold_lift, 0.0, 1.0));
