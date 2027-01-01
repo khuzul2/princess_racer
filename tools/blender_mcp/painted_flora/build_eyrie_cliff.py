@@ -222,7 +222,10 @@ class Cliff:
                 worn[corners] = 0.0
         bm.free()
         tone = u(0.90, 1.05) * u(0.985, 1.015, 3) * (1 + 0.15 * worn[:, None]) / 1.25
-        self.mesh.add(p, unit(n), np.zeros((len(p), 2)), faces, tone, (bare, 1.0))
+        n = unit(n)
+        broken = np.where(worn > 0, n[:, 2] < 0.60, (n[:, 2] > 0.33) & (n[:, 2] < 0.78))  # too steep for grass: clean stone
+        flags = np.stack([np.where(broken, 1.0, bare), np.ones(len(p))], 1)
+        self.mesh.add(p, n, np.zeros((len(p), 2)), faces, tone, flags)
 
     def _keep_plain(self, bm):
         plain = bm.copy()
