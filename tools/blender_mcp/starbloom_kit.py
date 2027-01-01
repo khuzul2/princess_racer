@@ -109,11 +109,11 @@ def grid(gb, rows, uv, zone, tag: int, part: int = PART_CLOTH, mat: str = "mat_c
     return made
 
 
-def keep_outside(rows, tree, room: float, outward, reach: float = 0.045, rounds: int = 14):
+def keep_outside(rows, tree, room: float, outward, reach: float = 0.045, rounds: int = 14, closed: bool = True, fixed: int = 1):
     """
-    Moves the points of a closed grid out until the flat faces between them, too, lie `room` outside of the cloth in `tree`, and
+    Moves the points of a grid out until the flat faces between them, too, lie `room` outside of the cloth in `tree`, and
     takes the points around them along, so that no dents remain. `outward(p)` = the direction away from the body. Cloth that lies
-    farther than `reach` above a point is not meant. The first row stays where it is.
+    farther than `reach` above a point is not meant. The first rows, `fixed` of them, stay where they are.
     """
     steps = [i / 4.0 for i in range(5)]
     weights = [((1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b) for a in steps for b in steps]
@@ -122,7 +122,8 @@ def keep_outside(rows, tree, room: float, outward, reach: float = 0.045, rounds:
     rise = [[0.0] * n_c for _ in range(n_r)]
     at = lambda r, c: rows[r][c] + way[r][c] * rise[r][c]
     ring = lambda r, c: ((r, c), (r + 1, c), (r + 1, (c + 1) % n_c), (r, (c + 1) % n_c))
-    busy = [(r, c) for r in range(n_r - 1) for c in range(n_c)]
+    busy = [(r, c) for r in range(n_r - 1) for c in range(n_c if closed else n_c - 1)]
+    beside = lambda c: (c - 1, (c + 1) % n_c) if closed else (max(0, c - 1), min(n_c - 1, c + 1))
     for _ in range(rounds):
         need = {}
         for r, c in busy:
@@ -140,12 +141,12 @@ def keep_outside(rows, tree, room: float, outward, reach: float = 0.045, rounds:
         if not need:
             break
         for (r, c), up in need.items():
-            rise[r][c] += 0.85 * up if r else 0.0
+            rise[r][c] += 0.85 * up if r >= fixed else 0.0
         busy = [(r, c) for r, c in busy if any(k in need for k in ring(r, c))]
     least = [row[:] for row in rise]
     for _ in range(10):
-        rise = [rise[0]] + [[max(least[r][c], 0.25 * (rise[r][c - 1] + rise[r][(c + 1) % n_c] + rise[r - 1][c] + rise[min(r + 1, n_r - 1)][c]))
-                             for c in range(n_c)] for r in range(1, n_r)]
+        rise = rise[:fixed] + [[max(least[r][c], 0.25 * (rise[r][beside(c)[0]] + rise[r][beside(c)[1]] + rise[max(r - 1, 0)][c] + rise[min(r + 1, n_r - 1)][c]))
+                                for c in range(n_c)] for r in range(fixed, n_r)]
     for r in range(n_r):
         for c in range(n_c):
             rows[r][c] = at(r, c)

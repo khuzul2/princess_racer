@@ -258,10 +258,10 @@ def share_under_cape(ref, co) -> float:
     return 1.0 - float(smoothstep(flat, full, t))
 
 
-def add_cape_tuck(obj, ref, form, sleeve, frill):
+def add_cape_tuck(obj, ref, form, sleeve, frill, seat: bool = True):
     """
     `Tuck_Cape`, for a short dress with cloth on the shoulders. `sleeve` and `frill` tell which points belong to one. Their
-    flat shape comes from `Tuck_Sleeves`.
+    flat shape comes from `Tuck_Sleeves`. Without `seat` the skirt stays as it is.
     """
     flat = obj.data.shape_keys.key_blocks["Tuck_Sleeves"].data
     points = [v.co.copy() for v in obj.data.vertices]
@@ -278,6 +278,6 @@ def add_cape_tuck(obj, ref, form, sleeve, frill):
             loc, nrm, _i, _d = ref.bvh.find_nearest(flat[vi].co)
             lift = max(0.0, (flat[vi].co - loc).dot(nrm) - CAPE_SLEEVE_M)
             moves[vi] = (flat[vi].co - nrm * lift - co) * (1.0 if frill[vi] else share_under_cape(ref, co))
-        elif co.z < CAPE_SEAT_Z[0]:
+        elif seat and co.z < CAPE_SEAT_Z[0]:
             moves[vi] = move_over_skin(ref, form, co, under_cape)
     add_key(obj, "Tuck_Cape", moves)

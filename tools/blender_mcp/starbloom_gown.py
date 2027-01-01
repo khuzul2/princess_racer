@@ -9,13 +9,16 @@ the separate Starbloom skirt has the same petals.
 import contextlib
 import math
 
+import numpy as np
 from mathutils import Vector
 
+import dress_coat_tucks
 import starbloom_kit as sk
 import starbloom_shapes as shapes
 from starbloom_kit import NIGHT, TRIM, gauss, lerp, light, smoothstep
 
 TRI_BUDGET = 12000
+BROOCH = Vector((0.0, 0.1270, 1.2440))
 
 # Cloth angle -> angle in the skirt cage. The long back is open in the middle, and each half hangs on its own side alone.
 OPEN_SHARE = ((0.0, 0.0), (20.0, 20.0), (44.0, 60.0), (100.0, 60.0), (130.0, 120.0), (157.0, 160.0), (180.0, 160.0))
@@ -371,13 +374,15 @@ COLLAR_NODES = (
 
 def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, under: float = 0.0, tag=None, width: float = 0.0068,
            rim=None, part: int = sk.PART_CLOTH, nodes=COLLAR_NODES, over=(), lining=contextlib.nullcontext, mate=None,
-           shares=(0.0, 0.09, 0.30, 0.52, 0.75, 1.0)):
+           shares=(0.0, 0.09, 0.30, 0.52, 0.75, 1.0), level=None):
     """
     The star-point collar: seven points around the shoulders, open at the neck. `colour(s)` = place in the band of light,
     s = 0 at the neck, 1 at the edge. `lift` = room for a sleeve or a blouse below it. With `form` it also stays outside of a
     bodice that stands `under` metres off the dressmaker's form. `rim` = (colour, width) of a second, narrow edge inside the first.
-    `shares` = its rows from the neck to the edge. `over` = cloth that it has to cover: pairs of a BVH tree and the distance to it. The inside is made in the context `lining()`,
-    and `mate(point of the lining, point of the cloth)` may tie the two together.
+    `shares` = its rows from the neck to the edge. `over` = cloth that it has to cover: pairs of a BVH tree and the distance to it.
+    The inside is made in the context `lining()`, and `mate(point of the lining, point of the cloth)` may tie the two together.
+    Cloth far from the body is moved away from the middle at the height 1.20, or at the height `level(point)`.
+    Returns the points of the cloth, row by row from the neck.
     """
     tag = cut.TAG_FRILL if tag is None else tag
     body = cut.NearBVH(ref.bvh)
@@ -414,7 +419,7 @@ def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, u
 
     def outward(p):
         loc, nrm, _i, _d = ref.bvh.find_nearest(p)
-        return nrm if (p - loc).length < 0.03 else (p - Vector((0.0, 0.0, 1.20))).normalized()
+        return nrm if (p - loc).length < 0.03 else (p - Vector((0.0, 0.0, level(p) if level else 1.20))).normalized()
 
     rows = []
     for s in shares:
@@ -479,6 +484,7 @@ def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, u
     spot = lambda r, c, cell: sk.plain_uv(0.3 + 0.1 * ((c + cell[1]) % 2) + 0.01 * r, 0.2 + 0.5 * (r - cell[0]))
     sk.grid(gb, [made[last], under], spot, lambda r, c, cell: edge_zone, tag, part, closed=True, outward=lambda p: p - Vector((p.x * 0.5, p.y * 0.5, 1.5)))
     sk.grid(gb, [under] + deep, spot, lambda r, c, cell: light(0.25), tag, part, closed=True, outward=outward, inside=True, bulge=-1.0)
+    return points
 
 
 def puff_sleeves(cut, gb, ref, colour, frill, band=TRIM, n: int = 16):
@@ -533,8 +539,15 @@ def build_gown(cut, ref, form):
     puff_sleeves(cut, gb, ref, lambda s: light(0.20 * s), lambda s: light(0.12 + 0.22 * s))
     collar(cut, gb, ref, lambda s: light(0.52 * smoothstep(0.30, 1.0, s)), lift=0.011, form=form, under=gb.base_offset)
     skirt.bow()
-    sk.star_crystal(gb, Vector((0.0, 0.1270, 1.2440)), Vector((0.0, 1.0, 0.36)), 0.039, cut.TAG_TORSO, wide=0.74, waist=0.34, hue=1.20, pale=0.32)
+    sk.star_crystal(gb, BROOCH, Vector((0.0, 1.0, 0.36)), 0.039, cut.TAG_TORSO, wide=0.74, waist=0.34, hue=1.20, pale=0.32)
     return gb
+
+
+def tuck_brooch(cut, obj, wtags):
+    """`Tuck_Brooch`: the star of the gown disappears in her chest, where the clasp of the aurora cape takes its place."""
+    inside = BROOCH - Vector((0.0, 0.07, 0.0))
+    mine = [tag == cut.TAG_TORSO and (v.co - BROOCH).length < 0.06 for v, tag in zip(obj.data.vertices, wtags)]
+    dress_coat_tucks.add_key(obj, "Tuck_Brooch", np.array([inside - v.co if star else (0.0, 0.0, 0.0) for v, star in zip(obj.data.vertices, mine)]))
 
 
 def dresses(cut) -> dict:
@@ -553,6 +566,8 @@ def dresses(cut) -> dict:
             "cloth_from": (0.955, 0.865),
             "open_share": OPEN_SHARE,
             "tuck_sleeves": True,
+            "tuck_cape": "shoulders",
+            "more_keys": lambda obj, wtags: tuck_brooch(cut, obj, wtags),
             "default_palette": ["#2A2974", "#58D6CC", "#F1EBDD"],
         },
     }

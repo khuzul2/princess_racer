@@ -45,6 +45,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import clean_and_decimate as cad
 import shoe_lasts
+import starbloom_cape
 import starbloom_limbs
 import starbloom_tops
 import tailored_bottoms
@@ -2513,6 +2514,7 @@ def _torso_pred(z_min, z_max, x_max=0.168, open_v_neck=0.0, sweetheart=False,
 
 
 # The set "Starbloom" has its patterns in files of its own.
+tailored_coats.PIECES.update(starbloom_cape.COATS)
 tailored_limbs.PIECES.update(starbloom_limbs.LIMBS)
 tailored_tops.PIECES.update(starbloom_tops.TOPS)
 shoe_lasts.SHOES.update(starbloom_limbs.SHOES)
@@ -4504,6 +4506,7 @@ ACTIVE_CLOTH_CHAINS = {
     "outer_06a_gossamer_fairy_shawl": ["Cape_L", "Cape_C", "Cape_R"],
     "outer_07a_sky_captain_shearling_coat": ["Skirt_F_L", "Skirt_F_R", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
     "outer_08a_valkyrie_winged_surcoat": ["Cape_L", "Cape_C", "Cape_R"],
+    "outer_10a_starbloom_aurora_cape": ["Cape_L", "Cape_C", "Cape_R"],
     "bottom_01a_highlow_ballgown_skirt": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
     "bottom_02b_boxpleat_laced_skort": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
     "bottom_03a_centersplit_riding_skirt": ["Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R"],
@@ -4559,6 +4562,7 @@ FABRIC_CLASS_MAP = {
     "outer_08a_valkyrie_winged_surcoat": 2,
     "outer_09a_cropped_racing_bomber": 3,
     "outer_09b_fluffy_fur_boa_stole": 2,
+    "outer_10a_starbloom_aurora_cape": 5,
     # BOTTOM (16)
     "bottom_01a_highlow_ballgown_skirt": 1,
     "bottom_02b_boxpleat_laced_skort": 0,
@@ -4660,6 +4664,7 @@ CATALOG = [
     ("outer_08a_valkyrie_winged_surcoat", "Valkyrie Winged Surcoat", "OUTER_COAT", 80, 0, False, False, False, False, False, 0, 0.75, 1.0, ["#8A1529", "#DCE3EE", "#E8C55A"]),
     ("outer_09a_cropped_racing_bomber", "Cropped Racing Bomber", "OUTER_COAT", 90, 0, False, False, False, False, False, 0, 0.18, 1.0, ["#D81E5B", "#FAF6F8", "#F2C94C"]),
     ("outer_09b_fluffy_fur_boa_stole", "Fluffy Royal Fur Boa Stole", "OUTER_COAT", 100, 0, False, False, False, False, False, 5, 0.30, 1.0, ["#FFF8FA", "#F4B8CE", "#E6C15A"]),
+    ("outer_10a_starbloom_aurora_cape", "Starbloom Aurora Cape", "OUTER_COAT", 110, 0, False, False, False, False, False, 0, 0.0, 0.45, ["#2A2974", "#58D6CC", "#F1EBDD"]),
 
     # Layer 4: BOTTOM (16)
     ("bottom_01a_highlow_ballgown_skirt", "High-Low Ballgown Cascade", "BOTTOM", 10, 0, False, False, False, False, False, 0, 0.72, 1.0, ["#8C1832", "#F7E9EE", "#E6C15A"]),
@@ -6196,6 +6201,9 @@ def _add_modest_under_bloomers(gb: GarmentBuilder, ref: PrincessRef, slot_off: f
     return bl_grids
 
 
+ON_SHOULDER = 50
+
+
 def _assign_couture_barycentric_skinning(
     obj, arm_obj, ref: PrincessRef, wtags,
     z_waist: float = 0.96, z_skirt_bot: float = 0.28,
@@ -6209,6 +6217,7 @@ def _assign_couture_barycentric_skinning(
          with zero arm-through-flounce clipping when arms lower into Royal Idle!)
       - wtag in {1..4,6}: 32-bone radial split-skirt cage
       - wtag==5: 12-bone dorsal cape cage
+      - wtag>=ON_SHOULDER: the same, and by twentieths above that mark the cloth follows shoulder and arm below it
     """
     obj.parent = arm_obj
     mod = obj.modifiers.new(name="Armature", type="ARMATURE")
@@ -6216,6 +6225,7 @@ def _assign_couture_barycentric_skinning(
 
     vg_map = {bn: obj.vertex_groups.new(name=bn) for bn in ref.bone_names}
     me = obj.data
+    veil, off_body = {}, {}
 
     for vi, v in enumerate(me.vertices):
         co = v.co
@@ -6356,7 +6366,7 @@ def _assign_couture_barycentric_skinning(
             else:
                 weights["UpperChest"] = 1.0
 
-        elif wt == 5:
+        elif wt == 5 or wt >= ON_SHOULDER:
             t_len = max(0.0, min(1.0, (z_cape_top - co.z) / max(0.10, z_cape_top - z_cape_bot)))
             if t_len < 0.16:
                 pin_w = 1.0 - (t_len / 0.16) * 0.55
@@ -6378,6 +6388,17 @@ def _assign_couture_barycentric_skinning(
                 b1 = f"{cname}_{i1 + 1:02d}"
                 weights[b0] = weights.get(b0, 0.0) + cw * (1.0 - frac)
                 weights[b1] = weights.get(b1, 0.0) + cw * frac
+            held = max(0.0, (wt - ON_SHOULDER) / 20.0)
+            loc, _, fidx, dist = ref.bvh.find_nearest(co) if held > 0.0 else (None,) * 4
+            if loc is not None:
+                off_body[vi] = dist
+                weights = {bn: w * (1.0 - held) for bn, w in weights.items()}
+                corners = ref.tris[fidx]
+                for b_idx, bary in zip(corners, _barycentric_weights(loc, *(ref.verts[i] for i in corners))):
+                    for bn, w in ref.vert_weights[b_idx]:
+                        weights[bn] = weights.get(bn, 0.0) + held * bary * w
+            veil[vi] = weights
+            continue
 
         top4 = sorted(weights.items(), key=lambda x: -x[1])[:4]
         tot = sum(w for _, w in top4)
@@ -6386,6 +6407,12 @@ def _assign_couture_barycentric_skinning(
                 vg_map[bn].add([vi], w / tot, "REPLACE")
         else:
             vg_map["Hips"].add([vi], 1.0, "REPLACE")
+
+    for vi, weights in starbloom_cape.even_out(me, veil, off_body).items():
+        top4 = sorted(weights.items(), key=lambda x: -x[1])[:4]
+        tot = sum(w for _, w in top4)
+        for bn, w in top4:
+            vg_map[bn].add([vi], w / tot, "REPLACE")
 
 
 def _apply_blender_cloth_drape(
@@ -7942,9 +7969,9 @@ def main():
     os.makedirs(os.path.dirname(manifest_abs), exist_ok=True)
     merged_items = list(final_items)
     if only_set is None and os.path.isfile(manifest_abs):
-        # The dresses come from build_dresses.py: a full rebuild keeps their entries.
+        # The dresses and some skirts come from build_dresses.py: a full rebuild keeps their entries.
         with open(manifest_abs, "r", encoding="utf-8") as ef:
-            merged_items += [it for it in json.load(ef).get("items", []) if it.get("one_piece")]
+            merged_items += [it for it in json.load(ef).get("items", []) if "one_piece" in it]
     if only_set is not None and os.path.isfile(manifest_abs):
         try:
             with open(manifest_abs, "r", encoding="utf-8") as ef:

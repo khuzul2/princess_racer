@@ -2748,6 +2748,9 @@ const HANGING_COLLARS: Dictionary[StringName, Vector3] = {
 }
 ## Those with a wide collar of points: it also lies flat under a cape without sleeves, and the edge of a corset casts no shadow on it.
 const STAR_COLLARS: Array[StringName] = [&"inner_12a_starbloom_star_blouse"]
+## Sheer capes with a firm shoulder piece and a clasp. The collar and the sleeves of a dress lie down under it as under any other
+## cape, and the brooch of a dress gives way to the clasp.
+const CAPES_WITH_SHOULDER_PIECE: Array[StringName] = [&"outer_10a_starbloom_aurora_cape"]
 
 
 static func get_mid_top_cup_arch(mid_id: StringName) -> float:
@@ -2894,6 +2897,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var outer_data: GarmentData = (wdb.call("get_garment", outer_id) as GarmentData) if (wdb != null and _is_slot_equipped(profile, "OUTER_COAT")) else null
 	# A see-through cape hides nothing, whatever fabric she picks for it.
 	var under_cape: bool = outer_chain.begins_with("Cape_") and cape_fclass != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE) and not (outer_data != null and outer_data.is_sheer)
+	under_cape = under_cape or CAPES_WITH_SHOULDER_PIECE.has(outer_id)
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat if _mounted_env_active else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
@@ -2965,6 +2969,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Brooch", 1.0 if CAPES_WITH_SHOULDER_PIECE.has(outer_id) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
 	var trousers: GarmentData = wdb.call("get_garment", profile.get_equipped_item("BOTTOM")) as GarmentData if wdb != null and has_bottom else null
 	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)

@@ -949,6 +949,7 @@ class Tailor(shoe_lasts.Kit):
         self.loose = 0.0                      # above 0: new points hang over the next layer, no tuck; see `hanging`
         self.over_corset = OVER_A_CORSET      # how much further than the skin they move out with the body
         self.mates = {}                       # point of a lining -> point of the cloth over it
+        self.sways = False                    # cloth 5 to 9 cm off the form follows the cloth around it instead of the nearest limb
         self.where = "whole"                  # part of the form that new points follow
         self.known, self.laid = {}, []
         self.sublayer = 0                     # 6: lies over the panels of an older recipe and is not compared with them
@@ -1598,9 +1599,13 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     low = np.nonzero(taut[:, 0] < 1.0)[0]
     _, _, near, part_of = Skin(form.body, form.t).near(q[low])
 
+    sway = np.where(alone, 0.0, 0.7 * smooth(0.05, 0.09, np.linalg.norm(base - q, axis=1)))[:, None]
+
     def follow(given, skin, rounds):
         x = even(given, rounds)
         x[low] = taut[low] * x[low] + (1.0 - taut[low]) * skin
+        for _ in range(60 if tailor.sways else 0):
+            x = x + sway * (np.stack([np.bincount(a, weights=x[b, j], minlength=n) for j in range(x.shape[1])], 1) / degree - x)
         return x
 
     over = np.where(tucked, 0.0, smooth(0.003, 0.010, height))[:, None]

@@ -178,20 +178,41 @@ def dusted(gb, faces):
             loop[gb.uv0].uv = shapes.small_uv(shapes.DUST_V, 0.02 + 0.96 * turn, 0.05 + 0.90 * smoothstep(1.00, 1.30, p.z))
 
 
+def blouse_cut(form, off: float):
+    cut = Cut(form, hem=[(0, 1.030), (90, 1.034), (180, 1.030)], **tops.CREW, tip=0.120, under=1.192, nc=12, nr=18,
+              sleeves=(0.100, 0.114, 0.127, 0.139, 0.150))
+    cut.ease(off)
+    return cut
+
+
+def puff_sleeve(t, s, cut):
+    """Points of a puff sleeve, its directions and the points on the form."""
+    puff = lambda w, top: (0.006 + 0.021 * top) * smooth(0.05, 0.45, w) * smooth(1.0, 0.74, w) ** 0.8
+    return t.sleeve(s, cut, 0.0060, puff, (9, lambda w: 0.0020 * smooth(0.05, 0.4, w) * smooth(1.0, 0.8, w)))
+
+
+def sleeves_tree(t):
+    """The puff sleeves as a surface, for what has to hang over them."""
+    cut = blouse_cut(t.form, 0.0030)
+    points, quads = [], []
+    for s in (1, -1):
+        p = puff_sleeve(t, s, cut)[0]
+        first, (rows, cols) = len(points), p.shape[:2]
+        points += [Vector(x) for x in p.reshape(-1, 3)]
+        quads += [tuple(first + i * cols + j % cols for i, j in ((r, c), (r + 1, c), (r + 1, c + 1), (r, c + 1))) for r in range(rows - 1) for c in range(cols)]
+    return BVHTree.FromPolygons(points, quads)
+
+
 def _star_blouse(t):
     """Short pearl silk blouse with puff sleeves under the collar of star points."""
     form, gb = t.form, t.gb
     first = len(gb.bm.faces)
-    cut = Cut(form, hem=[(0, 1.030), (90, 1.034), (180, 1.030)], **tops.CREW, tip=0.120, under=1.192, nc=12, nr=18,
-              sleeves=(0.100, 0.114, 0.127, 0.139, 0.150))
-    cut.ease(t.off)
+    cut = blouse_cut(form, t.off)
     under_collar = lambda k: 1.252 if k[0] == "f" else 1.266       # the collar hides what lies above
     t.top(cut, SHADE, mat=lambda k, r, c: None if cut.q[k][r:r + 2, c:c + 2, 2].mean() > under_collar(k) else "mat_cloth")
     torso = len(gb.bm.faces)
     for s in (1, -1):
-        puff = lambda w, top: (0.006 + 0.021 * top) * smooth(0.05, 0.45, w) * smooth(1.0, 0.74, w) ** 0.8
-        p, n, q = t.sleeve(s, cut, 0.0060, puff, (9, lambda w: 0.0020 * smooth(0.05, 0.4, w) * smooth(1.0, 0.8, w)))
-        t.tube(p, n, q, SHADE, turns=0.5, crisp=False)
+        t.tube(*puff_sleeve(t, s, cut), SHADE, turns=0.5, crisp=False)
         t.cuff(s, 0.1490, 0.1565, 0.0046, 0.0022, pal=TRIM)
         tops._wrist_frill(t, s, 0.1560, 0.0048, 0.0270, 9, 0.0065, rows=3, per_wave=4, pal=SHADE, flare=0.40)
     silk = BVHTree.FromBMesh(gb.bm)                                 # what the collar lies over

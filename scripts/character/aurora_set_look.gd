@@ -13,6 +13,7 @@ const LIMB_MASKS: String = "tex_starbloom_limbs_rgba.png"
 ## How dense the sheer cloth of a piece is, where it is not as thin as the drapes of the gown.
 const SHEER_OPACITY: Dictionary[int, float] = {
 	GarmentData.GarmentSlot.HAT: 0.74, GarmentData.GarmentSlot.GLOVES: 0.74, GarmentData.GarmentSlot.LEGWEAR: 0.90,
+	GarmentData.GarmentSlot.OUTER_COAT: 0.66,
 }
 
 

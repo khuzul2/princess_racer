@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "base_princess_sha256": "C310044C27F52B6295A27B16997FAE0A93624811C4F38FF26E84CC82942C215B",
-  "total_items": 95,
+  "total_items": 96,
   "items": [
     {
       "id": "inner_01a_royal_jabot_poet",
@@ -2243,6 +2243,70 @@
       "bone_count": 99,
       "materials": [
         "mat_cloth"
+      ],
+      "shape_keys": [
+        "Body_Bust_Size",
+        "Body_Waist_Taper",
+        "Body_Waist_Fullness",
+        "Body_Hip_Width",
+        "Body_Glute_Volume",
+        "Body_Thigh_Fullness",
+        "Body_Shoulder_Width",
+        "Body_Arm_Tone",
+        "Body_Muscle_Mass",
+        "Body_Fat_Mass",
+        "Body_Frame_Stocky",
+        "Body_Frame_Slender",
+        "Height_Short",
+        "Height_Tall"
+      ],
+      "nan_count": 0,
+      "neutral_penetrations_1mm": 0,
+      "extreme_penetrations_1mm": 0
+    },
+    {
+      "id": "outer_10a_starbloom_aurora_cape",
+      "display_name": "Starbloom Aurora Cape",
+      "slot": "OUTER_COAT",
+      "fabric_class": 5,
+      "layer_tier": 5,
+      "skirt_shell_radii": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rear_bustle_pad": 0.0,
+      "sort_order": 110,
+      "glb_path": "res://assets/characters/garments/layer3_outer/outer_10a_starbloom_aurora_cape.glb",
+      "scene_path": "res://assets/characters/garments/layer3_outer/outer_10a_starbloom_aurora_cape.glb",
+      "hidden_body_zones": 0,
+      "tuck_torso_waist": false,
+      "tuck_sleeves": false,
+      "tuck_lower_cuff": false,
+      "use_matcap": false,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 0.45,
+      "default_palette": [
+        "#2A2974",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "active_cloth_chains": [
+        "Cape_L",
+        "Cape_C",
+        "Cape_R"
+      ],
+      "uses_skirt_cage": false,
+      "uses_cape_cage": true,
+      "tris": 3988,
+      "bone_count": 99,
+      "materials": [
+        "mat_cloth",
+        "mat_metal",
+        "mat_sheer"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -5785,6 +5849,8 @@
         "Height_Short",
         "Height_Tall",
         "Tuck_Sleeves",
+        "Tuck_Cape",
+        "Tuck_Brooch",
         "Tuck_Coat",
         "Tuck_Coat_Skirt"
       ],
