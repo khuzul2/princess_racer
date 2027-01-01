@@ -158,6 +158,11 @@ func _test_scene_tailor_race_flow() -> void:
 	var sr: SoloRace = pg.solo_race
 	_assert(sr.rivals.size() == 3, "Tailor Race spawned 3 rivals (got %d)" % sr.rivals.size())
 	_assert(sr.prince_banner_post != null and is_instance_valid(sr.prince_banner_post), "Prince billboard banner post spawned near finish arch")
+	var player_gloco: GroundLocomotionController = pg.active_racer.locomotion as GroundLocomotionController
+	_assert(player_gloco != null and player_gloco.race_stamina != null and player_gloco.race_stamina == sr.player_stamina, "Tailor Race attaches RaceStamina to player ground controller")
+	_assert(sr.stamina_bar != null and sr.stamina_bar.visible, "Tailor Race shows RaceStaminaBar during countdown")
+	for rv_init: TailorRaceRival in sr.rivals:
+		_assert(rv_init.race_stamina != null and is_equal_approx(rv_init.race_stamina.fill, 1.0), "rival %d starts with full RaceStamina" % rv_init.rival_index)
 
 	# Verify differing mounts, differing outfits, and zero collision shapes on rivals
 	var mount_ids: Dictionary = {}
@@ -242,12 +247,25 @@ func _test_scene_tailor_race_flow() -> void:
 			break
 	_assert(sr.rules.is_racing(), "Tailor Race transitioned to RACING after countdown")
 
-	# Rivals move while racing & follow spline/terrain height
+	# Rivals move while racing & follow spline/terrain height, and sprint/drain their stamina meters
+	var any_rival_sprinted: bool = false
+	var any_rival_signature_gait: bool = false
 	for _m: int in range(60):
 		await physics_frame
 		await process_frame
+		for rv_chk: TailorRaceRival in sr.rivals:
+			if rv_chk.race_stamina != null and rv_chk.race_stamina.sprinting:
+				any_rival_sprinted = true
+				if rv_chk.mount_character != null and rv_chk.mount_character.get_gait_mode() == MountCharacter.GaitMode.SIGNATURE:
+					any_rival_signature_gait = true
+	var any_rival_drained: bool = false
 	for i: int in range(sr.rivals.size()):
 		_assert(sr.rivals[i].lap_s > countdown_s_before[i] + 3.0, "rival %d advanced along spline while racing (lap_s=%.2f)" % [i, sr.rivals[i].lap_s])
+		if sr.rivals[i].race_stamina != null and sr.rivals[i].race_stamina.fill < 0.99:
+			any_rival_drained = true
+	_assert(any_rival_sprinted and any_rival_drained, "Tailor Race rivals sprint and drain their stamina meters (sprinted=%s, drained=%s)" % [str(any_rival_sprinted), str(any_rival_drained)])
+	_assert(not any_rival_signature_gait, "Tailor Race rivals never enter SIGNATURE gait while sprinting")
+	_assert(sr.stamina_bar != null and sr.stamina_bar.visible, "Tailor Race shows RaceStaminaBar while racing")
 	_assert(sr.rivals[0].lap_s > sr.rivals[1].lap_s and sr.rivals[1].lap_s > sr.rivals[2].lap_s, "faster rivals pull ahead of slower rivals")
 	_assert(sr.rules.get_expected_arch_index() == 1, "rivals crossing Arch 0 do NOT trigger player arch progression")
 
@@ -267,6 +285,7 @@ func _test_scene_tailor_race_flow() -> void:
 		await process_frame
 	for i: int in range(sr.rivals.size()):
 		_assert(is_equal_approx(sr.rivals[i].lap_s, pause_s[i]), "rival %d stayed frozen during pause" % i)
+	_assert(sr.stamina_bar != null and not sr.stamina_bar.visible, "Tailor Race hides RaceStaminaBar while paused")
 	pg.hud.set_game_menu_open(false)
 	await physics_frame
 	await process_frame
@@ -297,6 +316,7 @@ func _test_scene_tailor_race_flow() -> void:
 	# Trigger finish arch from slightly before Arch 0 center so player progress < rival 0 progress
 	await _pass_racer_through_arch(pg.active_racer, arch0, true, sr)
 	_assert(sr.rules.is_finished() and sr.is_result_open(), "Run 1 finished and opened result screen")
+	_assert(sr.stamina_bar != null and not sr.stamina_bar.visible, "Tailor Race hides RaceStaminaBar on result overlay")
 	var prog_after_2nd: Progression = sm.get("current_progression") as Progression
 	_assert(prog_after_2nd.ribbons == 75, "2nd place paid 75 ribbons when unfinished rival was ahead at finish trigger (got %d)" % prog_after_2nd.ribbons)
 	_assert(prog_after_2nd.get_prince_count("tailor") == 0, "2nd place awarded 0 Tailor Princes (got %d)" % prog_after_2nd.get_prince_count("tailor"))
@@ -317,6 +337,8 @@ func _test_scene_tailor_race_flow() -> void:
 
 	# --- Run 2: Restart and finish in 1st place (0 rivals finished) ---
 	sr.restart_race(false)
+	for rv_rst: TailorRaceRival in sr.rivals:
+		_assert(rv_rst.race_stamina != null and is_equal_approx(rv_rst.race_stamina.fill, 1.0), "restart reset rival %d stamina meter to 1.0" % rv_rst.rival_index)
 	for _c2: int in range(195):
 		await physics_frame
 		await process_frame

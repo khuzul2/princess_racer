@@ -7,7 +7,9 @@ render_mode depth_draw_opaque, ambient_light_disabled, specular_disabled;
 
 uniform sampler2D dirt_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cliff_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec2 eyrie_center_xz = vec2(64.0, -58.0);
+uniform vec2 eyrie_center_xz = vec2(64.0, -58.0); // the platform of the flying mounts
+uniform vec4 ramp = vec4(17.0, -13.0, 47.0, -42.0); // x and z of its foot and of its top
+uniform vec2 ramp_rise = vec2(0.55, 22.0); // the heights of both; the top is as high as the platform
 uniform vec4 bridge = vec4(9999.0, 9999.0, 0.0, 1.0); // x and z of its middle, x and z of its direction
 
 varying vec3 v_world_pos;
@@ -83,24 +85,41 @@ void fragment() {
 	float n_mid = paint_noise(xz * 0.19);
 	float n_edge = (paint_noise(xz * 0.85) - 0.5) * 0.26;
 
-	// bare rock on steep slopes only at the eyrie and at the waterfall; all other hills stay green
+	// bare rock on steep slopes only at the eyrie, there down to the foot on the side of the river, and at the waterfall
+	float to_platform = distance(xz, eyrie_center_xz);
+	float new_rocks = 1.0 - smoothstep(40.0, 46.0, to_platform); // around them rock, grass and moss meet in painted lines, not at the brook and the mill
+	float river_side = (1.0 - smoothstep(48.0, 56.0, xz.x)) * (1.0 - smoothstep(-40.0, -32.0, xz.y));
 	float cliffs = max(
-		1.0 - smoothstep(26.0, 38.0, distance(xz, eyrie_center_xz)),
+		1.0 - smoothstep(mix(24.0, 26.0, river_side), mix(30.0, 38.0, river_side), to_platform),
 		1.0 - smoothstep(14.0, 25.0, distance(xz, vec2(-46.0, -64.0)))
 	);
 	// at the edge of the platform the smoothed normal is still level where the triangle itself already falls down the cliff
 	vec3 side = cross(dx, dy);
-	float own_level = abs(side.y) / max(length(side), 1e-9);
+	side *= (side.y < 0.0 ? -1.0 : 1.0) / max(length(side), 1e-9);
+	float own_level = side.y;
 	float level = v_world_nrm.y - max(v_world_nrm.y - 0.12 - own_level, 0.0) * cliffs * smoothstep(11.0, 15.0, v_world_pos.y);
+	// The paving of the platform and its ramp ends below the balustrades, and sooner where the ground falls. Its corners
+	// lie too far apart for that line, so it is drawn here; only the courtyard takes its paving from its corners.
+	vec2 way = ramp.zw - ramp.xy;
+	float along = clamp(dot(xz - ramp.xy, way) / dot(way, way), 0.0, 1.0);
+	float ramp_y = mix(ramp_rise.x, ramp_rise.y, along * along * (3.0 - 2.0 * along));
+	float off_ramp = distance(xz, ramp.xy + way * along) + max(ramp_y - v_world_pos.y - 0.3, 0.0) * 4.0;
+	float off_platform = to_platform - 14.1 + max(ramp_rise.y - v_world_pos.y - 0.3, 0.0) * 4.0;
 	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0);
-	float falls = cliffs * (1.0 - smoothstep(0.60, 0.78, own_level)); // no paving down a cliff, but bare rock in its place
-	float rocky = max(cliffs * (1.0 - smoothstep(0.56, 0.79, level)), w_stone * falls);
-	w_stone *= 1.0 - falls;
+	w_stone = max(w_stone, 1.0 - smoothstep(5.0, 5.3, min(off_ramp, off_platform) + n_edge * 0.8));
+	float line_noise = (n_mid - 0.5) * 0.30 + n_edge * 0.6;
+	float rocky = cliffs * (1.0 - smoothstep(0.56, 0.79, level));
+	rocky = mix(rocky, smoothstep(0.46, 0.54, rocky + line_noise), new_rocks) * (1.0 - w_stone);
 	// the ground shows in the gap between the bridge and the road: stone there, no strip of grass
 	vec2 off_bridge = abs(vec2(dot(xz - bridge.xy, bridge.zw), dot(xz - bridge.xy, vec2(-bridge.w, bridge.z))));
 	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
 	float w_dirt = clamp(v_splat.g + n_edge * v_splat.g * (1.0 - v_splat.g), 0.0, 1.0) * (1.0 - w_stone * 0.85);
-	float w_cliff = clamp(max(v_splat.b, rocky) + n_edge * 0.35 * rocky, 0.0, 1.0);
+	// a steep bank below the cliff is bare rock, no mud
+	float bank = new_rocks * (1.0 - smoothstep(0.80, 0.93, own_level)) * smoothstep(0.15, 0.40, w_dirt);
+	rocky = max(rocky, bank);
+	w_dirt *= 1.0 - rocky * new_rocks;
+	float bed = mix(v_splat.b, smoothstep(0.47, 0.53, v_splat.b + line_noise), 1.0 - smoothstep(26.0, 38.0, to_platform));
+	float w_cliff = clamp(max(bed, rocky) + n_edge * 0.35 * rocky, 0.0, 1.0);
 	float w_meadow = 1.0 - clamp(max(w_stone + w_cliff, w_dirt), 0.0, 1.0); // no grass between paving and bare rock
 
 	vec2 strokes = vec2(0.5);
@@ -130,13 +149,15 @@ void fragment() {
 	}
 	vec3 cliff = meadow;
 	if (w_cliff > 0.005) {
-		vec3 w = max(abs(v_world_nrm) - vec3(0.2), vec3(0.001));
+		vec3 w = pow(abs(mix(v_world_nrm, side, bank)), vec3(5.0)) + vec3(0.0001); // almost always one side alone: two pictures on top of each other blur
 		w /= w.x + w.y + w.z;
-		vec2 warp = (vec2(n_mid, n_macro) - 0.5) * 0.42;
+		vec2 warp = (vec2(n_mid, n_macro) - 0.5) * 0.16;
 		cliff = cliff_from_sides(0.0728, warp, w, dx, dy);
-		cliff = mix(cliff, cliff_from_sides(0.0728 * 0.37, warp * 0.37 + vec2(0.41, 0.19), w, dx, dy), 0.55);
-		cliff *= mix(vec3(0.94, 0.93, 0.91), vec3(1.04, 1.02, 0.98), n_macro) * vec3(1.02, 0.96, 0.90);
-		cliff = mix(cliff, meadow * 0.90, smoothstep(0.32, 0.66, level + (n_mid - 0.5) * 0.28) * 0.58);
+		cliff = mix(cliff, cliff_from_sides(0.0728 * 0.37, warp * 0.37 + vec2(0.41, 0.19), w, dx, dy), 0.35);
+		cliff *= mix(vec3(0.94, 0.93, 0.91), vec3(1.04, 1.02, 0.98), n_macro) * vec3(1.02, 0.97, 0.92);
+		float rain = min(level, own_level + 0.06) + (n_mid - 0.5) * 0.22 + n_edge * 0.4;
+		float moss = mix(smoothstep(0.32, 0.66, level + (n_mid - 0.5) * 0.28) * 0.58, smoothstep(0.62, 0.66, rain) * 0.80, new_rocks);
+		cliff = mix(cliff, meadow * 0.90, moss); // moss only where rain stays
 	}
 
 	// Light parts of a layer stand higher, so one ground runs out into the joints and hollows of the next.
@@ -159,16 +180,8 @@ void fragment() {
 	// cast none, the crowns in the canopy mask paint one calm shape of shade.
 	float leaves = tree_shade(xz);
 	float close = 1.0 - smoothstep(9.0, 26.0, cam_dist);
-	float rim = 0.0;
 	vec2 ray = sun_ray_xz(v_world_pos);
-	if (r < 27.0) {
-		// the shade of the trees around the courtyard reaches in from its rim
-		float big = paint_noise(ray * 0.17 + 3.0) * 0.62 + paint_noise(ray * 0.39 + 8.0) * 0.38;
-		float leaf = paint_noise(ray * 1.9) * 0.6 + paint_noise(ray * 4.4) * 0.4;
-		float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0);
-		rim = smoothstep(0.50, 0.57, big * 0.55 + reach * 0.50 + (leaf - 0.5) * mix(0.05, 0.26, close) - 0.06) * b.z;
-		rim *= 1.0 - smoothstep(9.0, 22.0, -from_cam.y);
-	}
+	float rim = court_shade(v_world_pos, ray, close, -from_cam.y) * b.z;
 	float dots = 0.0;
 	if (max(leaves - 0.02, rim) > 0.01) {
 		dots = sun_dots(ray) * mix(0.10, 1.0, close) * max(smoothstep(0.02, 0.25, leaves), step(0.01, rim));
