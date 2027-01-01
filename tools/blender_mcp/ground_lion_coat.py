@@ -381,7 +381,9 @@ def below_mane(t, px, pos, nrm, leg):
         return wisps(at, np.linalg.norm(off, axis=1), strands)
 
     rng = np.random.default_rng(11)
-    out = np.maximum(fringe(24, 0, 12, rng, 4.0, 9.0), smooth(26.0, 16.0, px[:, 2]) * (px[:, 0] > 478.0) * (px[:, 1] < 420.0))  # up to the saddle
+    hem = np.random.default_rng(13).uniform(((0.5, 496.0), (0.5, 503.0)) * 15, ((2.4, 501.0), (2.4, 506.0)) * 15)  # points and gaps of uneven width and length
+    tips = np.interp(px[:, 2], np.cumsum(hem[:, 0]), hem[:, 1])
+    out = np.maximum(fringe(24, 0, 12, rng, 4.0, 9.0), smooth(26.0, 16.0, px[:, 2]) * (px[:, 0] > 478.0) * (px[:, 1] < 420.0) * smooth(0.5, -0.5, px[:, 0] - tips))  # up to the saddle
     out = np.maximum(out, fringe(19, 29, places, np.random.default_rng(12), 6.0, 14.0) * (px[:, 0] < 430.0)) * ~leg  # and on the breast
     lines = np.stack([curve(np.array(row, float), np.linspace(0.0, 1.0, 33)) for row in HOOD])  # strands follow the nearest lines of the hood
     place = np.zeros(len(px))
@@ -398,7 +400,7 @@ def below_mane(t, px, pos, nrm, leg):
         j, n = divmod(hit[2] % len(quads), places - 1)
         a, c = flat[quads[j * (places - 1) + n][0]], flat[quads[j * (places - 1) + n][3]]
         down = (j + np.clip((np.array((abs(hit[0][0]), *hit[0][1:])) - a) @ (c - a) / ((c - a) @ (c - a)), 0, 1)) / 24.0
-        end = np.interp(place[i] * 16.0, np.arange(200), ends) if leg[i] or place[i] > 1.7 else 1.1
+        end = np.interp(place[i] * 16.0, np.arange(200), ends) if leg[i] or n >= 12 else 1.1  # on the withers down to the strands
         if not leg[i]:  # the strands on the breast
             end += (0.80 - end) * float(smooth(4.7, 5.0, place[i]))
         out[i] = max(out[i], min(1.0, 8.0 * down) * float(smooth(0.03, -0.03, down - end)))
