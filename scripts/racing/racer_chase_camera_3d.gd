@@ -63,6 +63,7 @@ var _initialized_pose: bool = false
 var _crease_quad: MeshInstance3D = null
 var _crease_mat: ShaderMaterial = null
 var _cam_attrs: CameraAttributesPractical = null
+var _paint_strokes: PaintStrokes3D = null
 var _ambient_particles: CPUParticles3D = null
 var _ambient_particle_mat: StandardMaterial3D = null
 var _petal_tex: ImageTexture = null
@@ -101,8 +102,12 @@ func _setup_optical_bokeh_dof() -> void:
 		_cam_attrs.dof_blur_far_distance = 24.0
 		_cam_attrs.dof_blur_far_transition = 165.0
 		_cam_attrs.dof_blur_near_enabled = false
-		_cam_attrs.dof_blur_amount = 0.046
+		_cam_attrs.dof_blur_amount = 0.023
 	camera.attributes = _cam_attrs
+	_paint_strokes = PaintStrokes3D.new()
+	camera.add_child(_paint_strokes)
+	if gm != null:
+		_paint_strokes.apply(gm.call("get_paint_strokes"))
 
 
 func _setup_screen_crease_quad() -> void:
@@ -113,6 +118,7 @@ func _setup_screen_crease_quad() -> void:
 		return
 	_crease_mat = ShaderMaterial.new()
 	_crease_mat.shader = crease_sh
+	_crease_mat.render_priority = -2 # before the plants with soft edges, which may stand in front of her
 	# Whisper-delicate Infinity Nikki couture inner crease relief only on close character/mount silhouettes (zero world cartoon lines!)
 	_crease_mat.set_shader_parameter("line_opacity", 0.12)
 	_crease_mat.set_shader_parameter("min_world_y", -25.0)
@@ -589,7 +595,9 @@ func _physics_process(delta: float) -> void:
 			_cam_attrs.dof_blur_near_enabled = false
 			_cam_attrs.dof_blur_far_distance = 40.0 if is_fly_dof else 24.0
 			_cam_attrs.dof_blur_far_transition = 210.0 if is_fly_dof else 165.0
-			_cam_attrs.dof_blur_amount = 0.039 if is_fly_dof else 0.046
+			_cam_attrs.dof_blur_amount = 0.0195 if is_fly_dof else 0.023
+		if gm != null:
+			_paint_strokes.apply(gm.call("get_paint_strokes", cur_speed_mps, is_fly_dof))
 	if absf(h_offset_norm) > 0.001:
 		var vp: Viewport = get_viewport()
 		var aspect: float = 16.0 / 9.0

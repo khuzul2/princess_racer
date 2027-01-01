@@ -9,7 +9,7 @@ const EXPECTED_SLOT_COUNTS: Dictionary = {
 	"INNER_TOP": 15,
 	"MID_TOP": 10,
 	"OUTER_COAT": 10,
-	"BOTTOM": 16,
+	"BOTTOM": 20,
 	"LEGWEAR": 11,
 	"GLOVES": 10,
 	"SHOES": 12,
@@ -1079,6 +1079,8 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 
 		# 3. All BOTTOM x sealed MID_TOP (fitted trousers/bloomers full overlap; flared skirts waistband y >= 0.94)
 		for bt: GarmentData in (items_by_slot["BOTTOM"] as Array[GarmentData]):
+			if bt.one_piece:
+				continue # a dress is never worn with a corset
 			var b_str: String = String(bt.id)
 			var is_fitted_bot: bool = (b_str == "bottom_04b_aristocrat_knee_breeches" or b_str == "bottom_05b_lace_pumpkin_bloomers" or b_str == "bottom_08a_swashbuckler_sash_trousers")
 			var min_y_bot: float = -10.0 if is_fitted_bot else 0.94

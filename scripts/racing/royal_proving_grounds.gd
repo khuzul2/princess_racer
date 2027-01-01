@@ -24,6 +24,7 @@ const TERRAIN_GRID_N: int = 208
 const EYRIE_CENTER_XZ: Vector2 = Vector2(64.0, -58.0)
 const EYRIE_HEIGHT_M: float = 22.0
 const WATER_SURFACE_Y: float = -1.48
+const CASTLE_FLAG: Vector3 = Vector3(0.9, 43.75, -7.4) # on the pole of the castle model's great tower
 
 const GROUND_MOUNT_IDS: Array[StringName] = [
 	&"mount_pony",
@@ -48,7 +49,6 @@ var rim_light: DirectionalLight3D = null
 var sky_material: ShaderMaterial = null
 var terrain_material: ShaderMaterial = null
 var brook_material: ShaderMaterial = null
-var _alpine_mountain_mat: ShaderMaterial = null
 var _komorebi_beam_mats: Array[StandardMaterial3D] = []
 var _waterfalls: Array[TrackWaterfallCascade3D] = []
 var _streetlamp_lights: Array[OmniLight3D] = []
@@ -56,14 +56,11 @@ var _river_lantern_mats: Array[StandardMaterial3D] = []
 var _wind_road_ribbon_mi: MeshInstance3D = null
 var _wind_road_ribbon_mat: ShaderMaterial = null
 var gaussian_clouds: StylizedGaussianCloudField3D = null
-var _forest_glb_holders: Array[Node3D] = []
-var _forest_imp_parity_holders: Array[Node3D] = []
-var _forest_imp_lush_holders: Array[Node3D] = []
-var _distant_forest_mode: int = 2 # 0=Full .glb (Before), 1=Mode P 1x Impostors, 2=Mode Q 2x Lush Ridges (Approved Default)
+var painted_landscape: PaintedLandscape = null
+var _distant_forest_mode: int = 2 # 0 full models far out, 1 trees in the valley only, 2 valley and outer hills
 var _real_canopy_mask_img: Image = null
 var _real_canopy_mask_tex: ImageTexture = null
 var _placed_tree_xz_radii: Array[Vector3] = []
-var _foliage_canopy_mats: Array[ShaderMaterial] = []
 
 var explorer: OnFootExplorerController = null
 var active_racer: RacerEntity = null
@@ -108,6 +105,7 @@ var _build_complete: bool = false
 
 func _ready() -> void:
 	RoyalInputBindings.ensure_registered()
+	TrackKitBuilder.clear_caches() # the main menu leaves its own stone and plants in them, which are not painted
 	if is_inside_tree() and get_world_3d() != null and get_world_3d().space.is_valid():
 		PhysicsServer3D.space_set_active(get_world_3d().space, true)
 	# Gate R12: Pre-warm Main Menu PackedScene asynchronously in background for < 60 ms Option E2 ESC return!
@@ -253,6 +251,7 @@ func _ready() -> void:
 
 	_begin_8azimuth_gpu_warmup()
 	_build_complete = true
+	sync_optical_settings_from_graphics_manager() # what the player changed while the track was being built
 	if loader != null:
 		loader.finish_scene_build()
 
@@ -527,7 +526,8 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	var ab: Vector2 = ramp_b - ramp_a
 	var t_ramp: float = clampf((p - ramp_a).dot(ab) / maxf(0.01, ab.length_squared()), 0.0, 1.0)
 	var d_ramp_axis: float = p.distance_to(ramp_a + ab * t_ramp)
-	var ramp_mask: float = (1.0 - smoothstep(5.4, 11.5, d_ramp_axis)) * smoothstep(0.0, 0.05, t_ramp) * (1.0 - smoothstep(0.95, 1.0, t_ramp))
+	# its upper end reaches into the platform, or a gap 11 m deep would open in front of the gate
+	var ramp_mask: float = (1.0 - smoothstep(5.4, 11.5, d_ramp_axis)) * smoothstep(0.0, 0.05, t_ramp)
 	var ramp_h: float = lerpf(0.55, EYRIE_HEIGHT_M, t_ramp * t_ramp * (3.0 - 2.0 * t_ramp))
 
 	var h: float = roll_h + base_terrace_h
@@ -549,6 +549,13 @@ static func sample_terrain_height(x: float, z: float) -> float:
 		+ (1.0 - smoothstep(0.0, 9.5, p.distance_to(Vector2(-53.8, sample_brook_center_z(-53.8) + 1.4)))) * 3.6
 	var brook_carve: float = (1.0 - smoothstep(3.4 + plunge_pool_widen - bridge_abut_pinch * 0.35, 9.6 + plunge_pool_widen - bridge_abut_pinch, d_brook_eff)) * brook_gate
 	h = lerpf(h, -2.72, brook_carve)
+
+	# Between the bridge and the cascade the meadow lies lower than the water in places: a low bank holds the brook there.
+	var bank_y: float = WATER_SURFACE_Y + 0.30
+	if h < bank_y and d_brook < 24.0:
+		var bank: float = smoothstep(6.5, 9.6, d_brook_eff) * (1.0 - smoothstep(14.5, 24.0, d_brook)) \
+			* smoothstep(-50.0, -40.0, x) * (1.0 - smoothstep(34.0, 40.0, x))
+		h = lerpf(h, bank_y, bank)
 
 	return h
 
@@ -582,7 +589,8 @@ func _setup_environment_and_3point_lighting() -> void:
 		sky_material.set_shader_parameter("vista_panorama_tex", ResourceLoader.load(vista_path))
 		sky_material.set_shader_parameter("use_vista_panorama", true)
 		sky_material.set_shader_parameter("vista_repeat_count", 2.0)
-		sky_material.set_shader_parameter("vista_yaw_offset", 0.785)
+		sky_material.set_shader_parameter("vista_yaw_offset", 0.1277)
+		sky_material.set_shader_parameter("painted_sky", true)
 	var sky: Sky = Sky.new()
 	sky.sky_material = sky_material
 
@@ -684,6 +692,7 @@ func _setup_environment_and_3point_lighting() -> void:
 		rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		rp.intensity = 0.44
 		rp.max_distance = 120.0
+		rp.blend_distance = 8.0 # otherwise the edge of a zone shows as a line across the river
 		rp.size = rp_spec[2] as Vector3
 		rp.position = rp_spec[1] as Vector3
 		add_child(rp)
@@ -770,34 +779,6 @@ func apply_lighting_preset(preset_id: String) -> void:
 		sky_material.set_shader_parameter("sun_direction", key_light.global_transform.basis.z.normalized())
 
 	var light_fwd: Vector3 = -key_light.global_transform.basis.z if key_light != null else Vector3(0.0, -0.6, -0.8)
-	var komo_val: float = clampf(float(p["dapple"]) * 0.85 + 0.24, 0.28, 0.58)
-	if terrain_material != null:
-		terrain_material.set_shader_parameter("shadow_tint", shadow_col)
-		terrain_material.set_shader_parameter("horizon_haze_color", sky_hor)
-		terrain_material.set_shader_parameter("komorebi_strength", komo_val)
-		terrain_material.set_shader_parameter("sun_dir_ws", light_fwd)
-	if _alpine_mountain_mat != null:
-		_alpine_mountain_mat.set_shader_parameter("shadow_tint", shadow_col.lerp(sky_hor, 0.35))
-		_alpine_mountain_mat.set_shader_parameter("horizon_haze_color", sky_hor)
-		_alpine_mountain_mat.set_shader_parameter("komorebi_strength", komo_val * 0.45)
-		_alpine_mountain_mat.set_shader_parameter("sun_dir_ws", light_fwd)
-
-	if spline_track != null:
-		if spline_track._road_mesh_inst != null:
-			var rmat: ShaderMaterial = spline_track._road_mesh_inst.material_override as ShaderMaterial
-			if rmat != null:
-				rmat.set_shader_parameter("shadow_tint", shadow_col)
-				rmat.set_shader_parameter("horizon_haze_color", sky_hor)
-				rmat.set_shader_parameter("komorebi_strength", komo_val)
-				rmat.set_shader_parameter("sun_dir_ws", light_fwd)
-		if spline_track._curb_mesh_inst != null:
-			var cmat: ShaderMaterial = spline_track._curb_mesh_inst.material_override as ShaderMaterial
-			if cmat != null:
-				cmat.set_shader_parameter("shadow_tint", shadow_col)
-				cmat.set_shader_parameter("horizon_haze_color", sky_hor)
-				cmat.set_shader_parameter("komorebi_strength", komo_val)
-				cmat.set_shader_parameter("sun_dir_ws", light_fwd)
-
 	if brook_material != null:
 		brook_material.set_shader_parameter("sky_reflection_tint", sky_top.lerp(sky_hor, 0.38))
 		brook_material.set_shader_parameter("sun_dir_ws", light_fwd)
@@ -868,6 +849,7 @@ func apply_lighting_preset(preset_id: String) -> void:
 
 	if hud != null:
 		hud.set_world_label(String(p.get("short_label", "Meadowbrook")))
+	_apply_painted_look()
 
 
 func sync_optical_settings_from_graphics_manager() -> void:
@@ -887,7 +869,9 @@ func sync_optical_settings_from_graphics_manager() -> void:
 		if gm.has_method("apply_haze_to_environment"):
 			gm.call("apply_haze_to_environment", world_env.environment, fog_tint, is_twilight)
 	if camera_rig != null and camera_rig._cam_attrs != null and gm != null and gm.has_method("apply_dof_to_camera_attributes"):
-		gm.call("apply_dof_to_camera_attributes", camera_rig._cam_attrs, 0.0, camera_rig.camera_mode == RacerChaseCamera3D.CameraMode.AERIAL_FLIGHT, 10.0)
+		var in_flight: bool = camera_rig.camera_mode == RacerChaseCamera3D.CameraMode.AERIAL_FLIGHT
+		gm.call("apply_dof_to_camera_attributes", camera_rig._cam_attrs, 0.0, in_flight, 10.0)
+		camera_rig._paint_strokes.apply(gm.call("get_paint_strokes", 0.0, in_flight))
 	if gaussian_clouds != null and is_instance_valid(gaussian_clouds) and gm != null:
 		gaussian_clouds.sync_quality_preset(int(gm.get("current_preset")))
 		var gm_clouds: bool = bool(gm.get("volumetric_clouds_enabled"))
@@ -897,13 +881,32 @@ func sync_optical_settings_from_graphics_manager() -> void:
 		var gm_forest: int = clampi(int(gm.get("distant_forest_mode")), 0, 2)
 		if _distant_forest_mode != gm_forest:
 			set_distant_forest_mode(gm_forest, false)
+	_apply_painted_look()
+
+
+## Last step after every change of the light mood or the settings, because those write the same values.
+func _apply_painted_look() -> void:
+	if painted_landscape == null or world_env == null or key_light == null:
+		return
+	_apply_plant_settings()
+	painted_landscape.apply_mood(_active_lighting_id, world_env.environment, sky_material, gaussian_clouds, -key_light.global_transform.basis.z)
+
+
+func _apply_plant_settings() -> void:
+	if painted_landscape == null:
+		return
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	painted_landscape.apply_settings(_distant_forest_mode, int(gm.get("cloth_lod_tier")) if gm != null else 2)
+	if _real_canopy_mask_img != null and _placed_tree_xz_radii.size() != painted_landscape.tree_crowns().size():
+		_bake_and_bind_real_canopy_mask() # the trees on the hills came or went, and with them their shade
 
 
 func _build_stylized_gaussian_clouds() -> void:
 	gaussian_clouds = StylizedGaussianCloudField3D.new()
 	gaussian_clouds.name = "StylizedGaussianClouds"
-	add_child(gaussian_clouds)
-	gaussian_clouds.build_proving_grounds_hybrid_ac()
+	if spline_track != null:
+		gaussian_clouds.to_road_m = func(at: Vector3) -> float: return float(spline_track.project_world_point(at).get("lateral_dist_m", INF))
+	add_child(gaussian_clouds) # which builds it
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null:
 		gaussian_clouds.sync_quality_preset(int(gm.get("current_preset")))
@@ -939,27 +942,18 @@ func is_gaussian_clouds_enabled() -> bool:
 
 func set_distant_forest_mode(mode: int, sync_gm: bool = true) -> void:
 	_distant_forest_mode = clampi(mode, 0, 2)
-	var use_imp: bool = (_distant_forest_mode >= 1)
-	var use_lush: bool = (_distant_forest_mode >= 2)
-	# Overlapping solid cross-fade: Impostors reach 100% opaque at 114->124m while full .glb stays 100% solid until 122->130m -> ZERO see-through stipple holes!
-	TrackKitBuilder.set_forest_glb_lod_cutoff(122.0 if use_imp else 0.0, 130.0 if use_imp else 0.0, _forest_glb_holders, 620.0)
-	for h_p: Node3D in _forest_imp_parity_holders:
-		if h_p != null and is_instance_valid(h_p):
-			h_p.visible = use_imp
-	for h_l: Node3D in _forest_imp_lush_holders:
-		if h_l != null and is_instance_valid(h_l):
-			h_l.visible = use_lush
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	_apply_plant_settings()
 	if sync_gm:
-		var gm: Node = get_node_or_null("/root/GraphicsManager")
 		if gm != null and gm.has_method("set_distant_forest_mode") and int(gm.get("distant_forest_mode")) != _distant_forest_mode:
 			gm.call("set_distant_forest_mode", _distant_forest_mode)
 	if hud != null:
 		hud.set_distant_forest_mode_state(_distant_forest_mode)
 		if sync_gm:
 			var labels: PackedStringArray = PackedStringArray([
-				"Distant Forests [F7]: Full 3D .glb Out to 318 m",
-				"Distant Forests [F7]: 1× Parity Octahedral Impostors (>114 m)",
-				"Distant Forests [F7]: 2× Lush Ghibli Outer-Ridge Forests (>114 m)",
+				"Distant Forests [F7]: Full Detail Far Out",
+				"Distant Forests [F7]: Valley Only",
+				"Distant Forests [F7]: Valley and Hills",
 			])
 			hud.show_toast(labels[_distant_forest_mode], 2.6)
 
@@ -1006,7 +1000,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var ab: Vector2 = ramp_b - ramp_a
 			var tr: float = clampf((p2 - ramp_a).dot(ab) / maxf(0.01, ab.length_squared()), 0.0, 1.0)
 			var dr: float = p2.distance_to(ramp_a + ab * tr)
-			var w_ramp_cob: float = (1.0 - smoothstep(4.0, 6.2, dr)) * smoothstep(0.0, 0.04, tr) * (1.0 - smoothstep(0.96, 1.0, tr))
+			var w_ramp_cob: float = (1.0 - smoothstep(4.0, 6.2, dr)) * smoothstep(0.0, 0.04, tr)
 
 			# Village cottage yards along South-East Tudor Hamlet get subtle mossy cobble/dirt blend
 			var w_hamlet_yard: float = (1.0 - smoothstep(18.0, 42.0, p2.distance_to(Vector2(16.0, 34.0)))) * 0.42
@@ -1064,33 +1058,17 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		loader.set_stage_fraction(0.76)
 		await loader.yield_frame()
 	st.generate_tangents()
-	var terrain_sh: Shader = ResourceLoader.load("res://shaders/anime_terrain_splat.gdshader") as Shader
-	terrain_material = ShaderMaterial.new()
-	terrain_material.shader = terrain_sh
-	terrain_material.set_shader_parameter("eyrie_center_xz", EYRIE_CENTER_XZ)
-
-	var surf_map: Array[Array] = [
-		["flagstone", "tex_flagstone_courtyard"],
-		["cobble", "tex_cobble_village_road"],
-		["dirt", "tex_golden_dirt_track"],
-		["turf", "tex_meadow_clover_turf"],
-		["cliff", "tex_chalk_limestone_cliff"],
-	]
-	for pair: Array in surf_map:
-		var u_prefix: String = String(pair[0])
-		var f_prefix: String = TEX_DIR.path_join(String(pair[1]))
-		if ResourceLoader.exists(f_prefix + "_albedo.png"):
-			terrain_material.set_shader_parameter(u_prefix + "_albedo_tex", ResourceLoader.load(f_prefix + "_albedo.png"))
-			terrain_material.set_shader_parameter(u_prefix + "_normal_tex", ResourceLoader.load(f_prefix + "_normal.png"))
-			terrain_material.set_shader_parameter(u_prefix + "_hao_tex", ResourceLoader.load(f_prefix + "_height_ao.png"))
-		if loader != null and loader.should_yield():
-			loader.set_stage_fraction(0.82)
-			await loader.yield_frame()
-	if ResourceLoader.exists(TEX_DIR.path_join("tex_detail_stone_plaster_normal.png")):
-		terrain_material.set_shader_parameter("detail_stone_normal_tex", ResourceLoader.load(TEX_DIR.path_join("tex_detail_stone_plaster_normal.png")))
-	if ResourceLoader.exists(TEX_DIR.path_join("tex_komorebi_canopy_gobo.png")):
-		terrain_material.set_shader_parameter("use_komorebi_gobo", true)
-		terrain_material.set_shader_parameter("komorebi_gobo_tex", ResourceLoader.load(TEX_DIR.path_join("tex_komorebi_canopy_gobo.png")))
+	var gm: Node = get_node_or_null("/root/GraphicsManager")
+	if gm != null:
+		_distant_forest_mode = clampi(int(gm.get("distant_forest_mode")), 0, 2)
+	painted_landscape = PaintedLandscape.new(self)
+	add_child(painted_landscape)
+	painted_landscape.take_ground(verts_grid)
+	TrackKitBuilder.painted_landscape = painted_landscape
+	terrain_material = PaintedLook.make_ground("anime_terrain_splat.gdshader", {
+		"eyrie_center_xz": EYRIE_CENTER_XZ,
+		"cliff_albedo_tex": load(TEX_DIR.path_join("tex_chalk_limestone_cliff_albedo.png")),
+	})
 
 	var terrain_mi: MeshInstance3D = MeshInstance3D.new()
 	terrain_mi.name = "ValleyTerrainMesh"
@@ -1169,6 +1147,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	brook_mi.mesh = wst.commit()
 	brook_material = ShaderMaterial.new()
 	brook_material.shader = ResourceLoader.load("res://shaders/anime_brook_water.gdshader") as Shader
+	brook_material.set_shader_parameter("paint_grid", load(PaintedLook.FLORA + "paint_grid.png"))
 	var peb_path: String = TEX_DIR.path_join("tex_cobble_village_road_albedo.png")
 	if ResourceLoader.exists(peb_path):
 		brook_material.set_shader_parameter("riverbed_pebble_tex", ResourceLoader.load(peb_path))
@@ -1197,6 +1176,7 @@ func _build_figure8_spline_track() -> void:
 	spline_track.bridge_clear_radius_m = 7.80
 	spline_track.bridge_deck_y = 0.95
 	spline_track.bridge_axis_dir = bridge_perp_dir
+	terrain_material.set_shader_parameter("bridge", Vector4(br_center.x, br_center.z, bridge_perp_dir.x, bridge_perp_dir.z))
 	spline_track.bridge_inner_half_width_m = 3.74
 	# Gate R2 Dead-Straight Collinear 5-Point Bridge Corridor ([-22m, -8.2m, 0m, +8.2m, +22m] along bridge_perp_dir -> 0.000 deg yaw error & 0.000m lateral offset, with wide sweeping lead-in/lead-out arcs!)
 	var pts: PackedVector3Array = PackedVector3Array([
@@ -1426,14 +1406,15 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		[-164.0, true, 1.14],
 		[166.0, false, 1.12],
 		[138.0, true, 1.06],
-		[104.0, false, 1.10],
+		[78.0, false, 1.10, 16.3], # behind the road that runs along the balustrade here
 		[62.0, true, 1.08],
 		[-62.0, true, 1.04],
 		[-12.0, false, 1.08],
 	]:
 		var ca_rad: float = deg_to_rad(float(can_spec[0]))
-		var tx_c: float = cos(ca_rad) * (bal_rad + 2.65)
-		var tz_c: float = sin(ca_rad) * (bal_rad + 2.65)
+		var out_m: float = float(can_spec[3]) if can_spec.size() > 3 else 2.65
+		var tx_c: float = cos(ca_rad) * (bal_rad + out_m)
+		var tz_c: float = sin(ca_rad) * (bal_rad + out_m)
 		var ty_c: float = sample_terrain_height(tx_c, tz_c) - 0.18
 		var is_sak: bool = bool(can_spec[1])
 		var tr_sc: float = float(can_spec[2])
@@ -1648,7 +1629,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 
 	# 3D Sculpted Hilltop Fairy-Tale Royal Castle Citadels (with Ghibli Aerial-Perspective Mist!) & Storybook Countryside Windmills!
 	# 1) North Royal Castle Citadel framed cleanly INSIDE the Climbing-Rose Triumphal Start Arch opening (0 pediment or tree collision!)
-	var castle_n_y: float = sample_terrain_height(-7.2, -196.0) - 0.5
+	var castle_n_y: float = sample_terrain_height(-7.2, -196.0) - 2.0 # its gate, on the slope to the valley, stands on the ground
 	var castle_n: Node3D = TrackKitBuilder.instantiate_glb_prop(
 		_kit_container, TrackKitBuilder.KIT_ROYAL_CASTLE_GLB,
 		Vector3(-7.2, castle_n_y, -196.0), Vector3(0.0, 12.0, 0.0), Vector3.ONE * 0.65, 0.0007, false, true, 650.0
@@ -1658,7 +1639,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		TrackKitBuilder.apply_aerial_perspective_to_hierarchy(castle_n, 0.38)
 		RoyalPennantFlag3D.create_pennant(
 			castle_n,
-			Vector3(0.0, 29.5, 0.0),
+			CASTLE_FLAG,
 			Color(0.78, 0.14, 0.24, 1.0),
 			Color(0.96, 0.80, 0.36, 1.0),
 			Color(0.98, 0.94, 0.86, 1.0),
@@ -1673,17 +1654,18 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 		await loader.yield_frame()
 
 	# 2) East Royal Castle Keep crowning the forested hilltop straight down the Tudor Hamlet Jousting Street (Shot 4 — soft Ghibli aerial mist!)
-	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 0.8
+	# It stands west of the hill's top, so that the road past it stays free, with its gate on the ground of that slope.
+	var castle_e_y: float = sample_terrain_height(148.0, 60.0) - 1.0
 	var castle_e: Node3D = TrackKitBuilder.instantiate_glb_prop(
 		_kit_container, TrackKitBuilder.KIT_ROYAL_CASTLE_GLB,
-		Vector3(148.0, castle_e_y, 60.0), Vector3(0.0, -102.0, 0.0), Vector3.ONE * 0.88, 0.0007, false, true, 650.0
+		Vector3(140.0, castle_e_y, 60.0), Vector3(0.0, -90.0, 0.0), Vector3.ONE * 0.88, 0.0007, false, true, 650.0
 	)
 	if castle_e != null:
 		castle_e.name = "HamletVistaRoyalCastleKeep"
 		TrackKitBuilder.apply_aerial_perspective_to_hierarchy(castle_e, 0.34)
 		RoyalPennantFlag3D.create_pennant(
 			castle_e,
-			Vector3(0.0, 29.5, 0.0),
+			CASTLE_FLAG,
 			Color(0.16, 0.36, 0.76, 1.0),
 			Color(0.96, 0.80, 0.36, 1.0),
 			Color(0.98, 0.94, 0.86, 1.0),
@@ -1699,7 +1681,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 
 	# 3) Three 3D Storybook Countryside Windmills dotting the pastoral valley ridges (Shots 1, 3, 5, 6!)
 	for wm_spec: Array in [
-		[Vector2(-86.0, -116.0), 34.0, 1.15],
+		[Vector2(-116.0, -122.0), 34.0, 1.15],
 		[Vector2(14.0, -118.0), -22.0, 1.10],
 		[Vector2(86.0, 18.0), -118.0, 1.05],
 	]:
@@ -2253,396 +2235,13 @@ func _build_wooden_armory_and_archery_range(loader: RoyalLoadingScreen = null) -
 
 
 # =============================================================================
-# 7. 16,500 GPU-Instanced 4-Species 3D Wildflower Clusters & 64 Ghibli Oak Groves
+# 7. Places of the forest; PaintedLandscape plants trees, bushes, flowers and grass there
 # =============================================================================
-static func _create_crossed_botanical_tuft_mesh(w: float = 0.96, h: float = 0.68) -> ArrayMesh:
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw: float = w * 0.56
-	# 3 outward-flared (40 deg) bouquet planes so Blue Lupines, Pink Roses, White Lilies & Golden Daffodils read lushly from BOTH ground & aerial flight!
-	for plane_i: int in range(3):
-		var ang: float = float(plane_i) * (TAU / 3.0) + 0.30
-		var rx: float = cos(ang) * hw
-		var rz: float = sin(ang) * hw
-		var tilt_x: float = -sin(ang) * 0.44
-		var tilt_z: float = cos(ang) * 0.44
-		var bl: Vector3 = Vector3(-rx * 0.72, -0.04, -rz * 0.72)
-		var br: Vector3 = Vector3(rx * 0.72, -0.04, rz * 0.72)
-		var tr: Vector3 = Vector3(rx + tilt_x, h, rz + tilt_z)
-		var tl: Vector3 = Vector3(-rx + tilt_x, h, -rz + tilt_z)
-		var nrm: Vector3 = Vector3(-sin(ang) * 0.42, 0.90, cos(ang) * 0.42).normalized()
-
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(bl)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(br)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(tr)
-
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(bl)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(tr)
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(tl)
-	st.generate_tangents()
-	return st.commit()
-
-
-static func _create_tapered_ghibli_grass_clump_mesh() -> ArrayMesh:
-	# Lush 7-blade arched Studio Ghibli / Infinity Nikki ankle-deep velvet meadow grass & clover fan (0.24-0.36m arched blades, plush curb-to-meadow coverage!)
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for bi: int in range(7):
-		var ang: float = float(bi) * (TAU / 7.0) + 0.22
-		var rad_off: float = 0.095 if (bi % 2 == 0) else 0.045
-		var bx: float = cos(ang) * rad_off
-		var bz: float = sin(ang) * rad_off
-		var tx: float = -sin(ang) * 0.041
-		var tz: float = cos(ang) * 0.041
-		var lean_x: float = cos(ang) * 0.19
-		var lean_z: float = sin(ang) * 0.19
-		var bh: float = 0.24 + float(bi % 3) * 0.055
-		var bl: Vector3 = Vector3(bx - tx, -0.02, bz - tz)
-		var br: Vector3 = Vector3(bx + tx, -0.02, bz + tz)
-		var ml: Vector3 = Vector3(bx + lean_x * 0.38 - tx * 0.62, bh * 0.58, bz + lean_z * 0.38 - tz * 0.62)
-		var mr: Vector3 = Vector3(bx + lean_x * 0.38 + tx * 0.62, bh * 0.58, bz + lean_z * 0.38 + tz * 0.62)
-		var tip: Vector3 = Vector3(bx + lean_x, bh, bz + lean_z)
-		var nrm: Vector3 = Vector3(cos(ang) * 0.16, 0.987, sin(ang) * 0.16).normalized()
-
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(bl)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 0.45)); st.add_vertex(mr)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(br)
-
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(bl)
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 0.45)); st.add_vertex(ml)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 0.45)); st.add_vertex(mr)
-
-		st.set_normal(nrm); st.set_uv(Vector2(0.0, 0.45)); st.add_vertex(ml)
-		st.set_normal(nrm); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(tip)
-		st.set_normal(nrm); st.set_uv(Vector2(1.0, 0.45)); st.add_vertex(mr)
-	st.generate_tangents()
-	return st.commit()
-
-
 func _build_botanical_wildflowers_and_ghibli_groves(loader: RoyalLoadingScreen = null) -> void:
-	var tuft_mesh: ArrayMesh = _create_crossed_botanical_tuft_mesh(1.12, 0.76)
 	var bot_sh: Shader = ResourceLoader.load("res://shaders/anime_foliage_wind.gdshader") as Shader
-	var bot_mat: ShaderMaterial = ShaderMaterial.new()
-	bot_mat.shader = bot_sh
-	var atlas_path: String = TEX_DIR.path_join("tex_botanical_atlas_rgba.png")
-	if ResourceLoader.exists(atlas_path):
-		bot_mat.set_shader_parameter("use_botanical_atlas", true)
-		bot_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(atlas_path))
-		bot_mat.set_shader_parameter("alpha_scissor", 0.40)
-	var wf_turf_path: String = TEX_DIR.path_join("tex_meadow_clover_turf_albedo.png")
-	if ResourceLoader.exists(wf_turf_path):
-		bot_mat.set_shader_parameter("terrain_turf_tex", ResourceLoader.load(wf_turf_path))
-	bot_mat.set_shader_parameter("wind_sway_amp", 0.13)
-	tuft_mesh.surface_set_material(0, bot_mat)
-
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = tuft_mesh
-	var target_count: int = 9600
-	mm.instance_count = target_count
-
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 20261225
-	var placed: int = 0
-	var tries: int = 0
-	while placed < target_count and tries < target_count * 4:
-		tries += 1
-		if loader != null and (tries & 255) == 0 and loader.should_yield():
-			loader.set_stage_fraction(0.18 * float(placed) / float(target_count))
-			await loader.yield_frame()
-		var core_bias: bool = (rng.randf() < 0.74)
-		var span: float = 82.0 if core_bias else 128.0
-		var gx: float = rng.randf_range(-span, span)
-		var gz: float = rng.randf_range(-span, span)
-		var p2: Vector2 = Vector2(gx, gz)
-
-		# Keep central Courtyard Flagstones (< 26.0m, except lush inner balustrade garden borders!) & High Eyrie Plateau (< 39.0m) clean!
-		var r_len: float = p2.length()
-		var in_courtyard_planter: bool = false
-		if r_len >= 22.35 and r_len <= 23.75:
-			var ang_d: float = rad_to_deg(atan2(p2.y, p2.x))
-			in_courtyard_planter = (ang_d >= -74.0 and ang_d <= -52.0) or (ang_d >= -24.0 and ang_d <= 14.0) or (ang_d >= 46.0 and ang_d <= 96.0)
-		if (r_len < 26.0 and not in_courtyard_planter) or p2.distance_to(EYRIE_CENTER_XZ) < 39.0:
-			continue
-		# Keep Ascending Eyrie Causeway deck clean
-		var ra: Vector2 = Vector2(17.0, -13.0)
-		var rb: Vector2 = Vector2(47.0, -42.0)
-		var rab: Vector2 = rb - ra
-		var rt_c: float = clampf((p2 - ra).dot(rab) / maxf(0.01, rab.length_squared()), 0.0, 1.0)
-		if p2.distance_to(ra + rab * rt_c) < 6.0:
-			continue
-
-		var gy: float = sample_terrain_height(gx, gz)
-		var in_brook_wf: bool = (gx < 44.0 and absf(gz - sample_brook_center_z(gx)) < 9.6)
-		if in_brook_wf and gy < WATER_SURFACE_Y + 0.24:
-			continue
-
-		var lat_road: float = 99.0
-		if spline_track != null:
-			var prj: Dictionary = spline_track.project_world_point(Vector3(gx, gy, gz))
-			lat_road = float(prj.get("lateral_dist_m", 99.0))
-			if lat_road < 4.98:
-				continue
-
-		var near_terrace_or_road: bool = (p2.length() < 33.0 or (lat_road >= 5.00 and lat_road < 10.5))
-		# Organic Ghibli Gouache Flower Drifts (clusters open-meadow wildflowers into cohesive 10-18m painted botanical drifts instead of uniform confetti speckles!)
-		var drift_wave: float = 0.5 + 0.30 * sin(gx * 0.085 + gz * 0.065 + 0.7) * cos(gx * 0.062 - gz * 0.092 - 1.2) + 0.20 * sin(gx * 0.16 - gz * 0.13 + 2.1)
-		if not near_terrace_or_road and not in_courtyard_planter and drift_wave < 0.51 and rng.randf() < 0.86:
-			continue
-		var sc: float = rng.randf_range(0.76, 1.38)
-		if near_terrace_or_road:
-			sc *= 1.12
-		var xf: Transform3D = Transform3D(
-			Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc, sc * rng.randf_range(0.88, 1.15), sc)),
-			Vector3(gx, gy, gz)
-		)
-		mm.set_instance_transform(placed, xf)
-
-		# Cohesive species drift patches by world region (pink rose drifts, blue lupine/buttercup drifts, white daisy/clover drifts!)
-		var species_field: float = 0.5 + 0.5 * sin(gx * 0.072 - gz * 0.058 + 1.8)
-		var r_sp: float = rng.randf()
-		var q_code: float = 0.25
-		if near_terrace_or_road and r_sp < 0.28:
-			q_code = 0.75
-		elif species_field < 0.36:
-			q_code = 0.25 if r_sp < 0.80 else 0.00
-		elif species_field < 0.72:
-			q_code = 0.50 if r_sp < 0.80 else 0.25
-		else:
-			q_code = 0.75 if r_sp < 0.76 else 0.00
-
-		mm.set_instance_custom_data(placed, Color(q_code, rng.randf(), rng.randf(), 1.0))
-		placed += 1
-
-	mm.visible_instance_count = placed
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.name = "MeadowWildflowerBotanicalMultiMesh"
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = 64.0
-	mmi.visibility_range_end_margin = 10.0
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-	add_child(mmi)
-	_foliage_canopy_mats.append(bot_mat)
-
-	# Option G1: Poly Haven CC0 Plush Clover & Bermuda Meadow Patches + 1:1 Dynamic Terrain-Color Aerial Blend (0 aerial grass spikes!)
-	var grass_mesh: Mesh = null
-	var ph_patch_ps: PackedScene = TrackKitBuilder.load_cached_glb(TrackKitBuilder.KIT_PH_CLOVER_PATCH_GLB)
-	if ph_patch_ps != null:
-		var tmp_gp: Node3D = ph_patch_ps.instantiate() as Node3D
-		if tmp_gp != null:
-			var gp_entries: Array[Dictionary] = []
-			TrackKitBuilder._collect_glb_mesh_surfaces(tmp_gp, Transform3D.IDENTITY, gp_entries)
-			if not gp_entries.is_empty():
-				grass_mesh = (gp_entries[0]["mesh_inst"] as MeshInstance3D).mesh.duplicate() as Mesh
-			tmp_gp.free()
-	if grass_mesh == null:
-		grass_mesh = _create_tapered_ghibli_grass_clump_mesh()
-
-	var grass_mat: ShaderMaterial = ShaderMaterial.new()
-	grass_mat.shader = bot_sh
-	grass_mat.set_shader_parameter("is_polyhaven_meadow_patch", ResourceLoader.exists(TrackKitBuilder.TEX_PH_FOLIAGE_ATLAS))
-	if ResourceLoader.exists(TrackKitBuilder.TEX_PH_FOLIAGE_ATLAS):
-		grass_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(TrackKitBuilder.TEX_PH_FOLIAGE_ATLAS))
-	if ResourceLoader.exists(TrackKitBuilder.TEX_PH_FOLIAGE_NORMAL):
-		grass_mat.set_shader_parameter("has_foliage_normal", true)
-		grass_mat.set_shader_parameter("foliage_normal_tex", ResourceLoader.load(TrackKitBuilder.TEX_PH_FOLIAGE_NORMAL))
-	var turf_tex_path: String = TEX_DIR.path_join("tex_meadow_clover_turf_albedo.png")
-	if ResourceLoader.exists(turf_tex_path):
-		grass_mat.set_shader_parameter("terrain_turf_tex", ResourceLoader.load(turf_tex_path))
-	grass_mat.set_shader_parameter("base_color", Color(0.28, 0.50, 0.21, 1.0))
-	grass_mat.set_shader_parameter("tip_color", Color(0.54, 0.72, 0.32, 1.0))
-	grass_mat.set_shader_parameter("sss_backlight_tint", Color(0.88, 0.98, 0.46, 1.0))
-	grass_mat.set_shader_parameter("sss_strength", 0.54)
-	grass_mat.set_shader_parameter("wind_sway_amp", 0.08)
-	grass_mat.set_shader_parameter("inherit_up_normal", 0.95)
-	grass_mesh.surface_set_material(0, grass_mat)
-
-	var grass_holder: Node3D = Node3D.new()
-	grass_holder.name = "MeadowGhibliGrassChunkGrid"
-	add_child(grass_holder)
-
-	# 8x8 spatial chunks (30m x 30m covering [-120m..+120m]) + 48m visibility range (patches dissolve 100% into terrain color by 44m -> ZERO aerial spikes & +30% faster GPU!)
-	var chunk_xfs: Array[Array] = []
-	var chunk_cols: Array[PackedColorArray] = []
-	for _ci: int in range(64):
-		var empty_xf: Array[Transform3D] = []
-		chunk_xfs.append(empty_xf)
-		chunk_cols.append(PackedColorArray())
-
-	var g_target: int = 24000
-	var g_placed: int = 0
-	var g_tries: int = 0
-	var sp_pts_cnt: int = spline_track._sampled_points.size() if (spline_track != null) else 0
-	while g_placed < g_target and g_tries < g_target * 3:
-		g_tries += 1
-		if loader != null and (g_tries & 255) == 0 and loader.should_yield():
-			loader.set_stage_fraction(0.18 + 0.26 * float(g_placed) / float(g_target))
-			await loader.yield_frame()
-		var x_g: float = 0.0
-		var z_g: float = 0.0
-		var roll_band: float = rng.randf()
-		if sp_pts_cnt > 4 and roll_band < 0.32:
-			var sp_idx_c: int = rng.randi_range(0, sp_pts_cnt - 2)
-			var sp_pc: Vector3 = spline_track._sampled_points[sp_idx_c]
-			var sp_rc: Vector3 = spline_track._sampled_rights[sp_idx_c]
-			var sp_tc: Vector3 = spline_track._sampled_tangents[sp_idx_c]
-			var side_sc: float = -1.0 if (rng.randf() < 0.5) else 1.0
-			var lat_tight: float = 4.92 + pow(rng.randf(), 1.30) * 2.15
-			var cand_tight: Vector3 = spline_track.to_global(sp_pc + sp_rc * (side_sc * lat_tight) + sp_tc * rng.randf_range(-1.2, 1.2))
-			x_g = cand_tight.x
-			z_g = cand_tight.z
-		elif sp_pts_cnt > 4 and roll_band < 0.72:
-			var sp_idx: int = rng.randi_range(0, sp_pts_cnt - 2)
-			var sp_p: Vector3 = spline_track._sampled_points[sp_idx]
-			var sp_r: Vector3 = spline_track._sampled_rights[sp_idx]
-			var sp_t: Vector3 = spline_track._sampled_tangents[sp_idx]
-			var side_sg: float = -1.0 if (rng.randf() < 0.5) else 1.0
-			var lat_off: float = 6.50 + pow(rng.randf(), 1.40) * 16.5
-			var along_off: float = rng.randf_range(-1.2, 1.2)
-			var cand_ws: Vector3 = spline_track.to_global(sp_p + sp_r * (side_sg * lat_off) + sp_t * along_off)
-			x_g = cand_ws.x
-			z_g = cand_ws.z
-		else:
-			x_g = rng.randf_range(-112.0, 112.0)
-			z_g = rng.randf_range(-112.0, 112.0)
-		var p2g: Vector2 = Vector2(x_g, z_g)
-		var r_len_g: float = p2g.length()
-		var in_courtyard_planter_g: bool = false
-		if r_len_g >= 22.30 and r_len_g <= 23.80:
-			var ang_dg: float = rad_to_deg(atan2(p2g.y, p2g.x))
-			in_courtyard_planter_g = (ang_dg >= -74.5 and ang_dg <= -51.5) or (ang_dg >= -24.5 and ang_dg <= 14.5) or (ang_dg >= 45.5 and ang_dg <= 96.5)
-		if (r_len_g < 26.0 and not in_courtyard_planter_g) or p2g.distance_to(EYRIE_CENTER_XZ) < 40.0:
-			continue
-		var ra2: Vector2 = Vector2(17.0, -13.0)
-		var rb2: Vector2 = Vector2(47.0, -42.0)
-		var rab2: Vector2 = rb2 - ra2
-		var rtc2: float = clampf((p2g - ra2).dot(rab2) / maxf(0.01, rab2.length_squared()), 0.0, 1.0)
-		if p2g.distance_to(ra2 + rab2 * rtc2) < 6.4:
-			continue
-		var y_g: float = sample_terrain_height(x_g, z_g)
-		var in_brook_g: bool = (x_g < 44.0 and absf(z_g - sample_brook_center_z(x_g)) < 9.4)
-		if in_brook_g and y_g < WATER_SURFACE_Y + 0.14:
-			continue
-		var g_slope: float = absf(sample_terrain_height(x_g + 0.5, z_g) - y_g) + absf(sample_terrain_height(x_g, z_g + 0.5) - y_g)
-		if g_slope > 0.78:
-			continue
-		var lat_g: float = 99.0
-		if spline_track != null:
-			lat_g = float(spline_track.project_world_point(Vector3(x_g, y_g, z_g)).get("lateral_dist_m", 99.0))
-			var d_br_g: float = p2g.distance_to(spline_track.bridge_center_xz)
-			var min_clear_g: float = 4.45 if d_br_g < 18.0 else 5.05
-			if lat_g < min_clear_g:
-				continue
-		var sc_g: float = rng.randf_range(0.95, 1.48)
-		var gxf: Transform3D = Transform3D(
-			Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc_g, sc_g * rng.randf_range(0.85, 1.12), sc_g)),
-			Vector3(x_g, y_g, z_g)
-		)
-		var is_clover: bool = (rng.randf() < 0.16)
-		var c_data: Color = Color(0.90, 0.92, 0.74, 0.25) if is_clover else Color(0.38, 0.62, 0.26, rng.randf() * 0.10)
-		var cx_idx: int = clampi(int(floorf((x_g + 120.0) / 30.0)), 0, 7)
-		var cz_idx: int = clampi(int(floorf((z_g + 120.0) / 30.0)), 0, 7)
-		var c_flat: int = cz_idx * 8 + cx_idx
-		(chunk_xfs[c_flat] as Array[Transform3D]).append(gxf)
-		chunk_cols[c_flat].append(c_data)
-		g_placed += 1
-
-	for c_idx: int in range(64):
-		var c_list: Array[Transform3D] = chunk_xfs[c_idx]
-		var col_list: PackedColorArray = chunk_cols[c_idx]
-		if c_list.is_empty():
-			continue
-		var c_mm: MultiMesh = MultiMesh.new()
-		c_mm.transform_format = MultiMesh.TRANSFORM_3D
-		c_mm.use_custom_data = true
-		c_mm.mesh = grass_mesh
-		c_mm.instance_count = c_list.size()
-		for gi: int in range(c_list.size()):
-			c_mm.set_instance_transform(gi, c_list[gi])
-			c_mm.set_instance_custom_data(gi, col_list[gi])
-		var g_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		g_mmi.name = "MeadowGrassChunk_%02d" % c_idx
-		g_mmi.multimesh = c_mm
-		g_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		g_mmi.visibility_range_end = 66.0
-		g_mmi.visibility_range_end_margin = 10.0
-		g_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		grass_holder.add_child(g_mmi)
-		if loader != null and loader.should_yield():
-			loader.set_stage_fraction(0.45)
-			await loader.yield_frame()
-	_foliage_canopy_mats.append(grass_mat)
-
-	# Option G1 Aerial Pasture Enrichment: 480 Rounded 3D Poly Haven CC0 `shrub_sorrel_01` + `celandine_01` Cushions edging hillsides, riverbanks & groves!
-	var ph_shrub_ps: PackedScene = TrackKitBuilder.load_cached_glb(TrackKitBuilder.KIT_PH_SHRUB_CUSHION_GLB)
-	if ph_shrub_ps != null and ResourceLoader.exists(TrackKitBuilder.TEX_PH_FOLIAGE_ATLAS):
-		var tmp_sh: Node3D = ph_shrub_ps.instantiate() as Node3D
-		if tmp_sh != null:
-			var sh_entries: Array[Dictionary] = []
-			TrackKitBuilder._collect_glb_mesh_surfaces(tmp_sh, Transform3D.IDENTITY, sh_entries)
-			if not sh_entries.is_empty():
-				var sh_mesh: Mesh = (sh_entries[0]["mesh_inst"] as MeshInstance3D).mesh.duplicate() as Mesh
-				var sh_mat: ShaderMaterial = ShaderMaterial.new()
-				sh_mat.shader = bot_sh
-				sh_mat.set_shader_parameter("is_direct_uv_foliage", true)
-				sh_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(TrackKitBuilder.TEX_PH_FOLIAGE_ATLAS))
-				if ResourceLoader.exists(TrackKitBuilder.TEX_PH_FOLIAGE_NORMAL):
-					sh_mat.set_shader_parameter("has_foliage_normal", true)
-					sh_mat.set_shader_parameter("foliage_normal_tex", ResourceLoader.load(TrackKitBuilder.TEX_PH_FOLIAGE_NORMAL))
-				if ResourceLoader.exists(turf_tex_path):
-					sh_mat.set_shader_parameter("terrain_turf_tex", ResourceLoader.load(turf_tex_path))
-				sh_mat.set_shader_parameter("alpha_scissor", 0.30)
-				sh_mat.set_shader_parameter("wind_sway_amp", 0.05)
-				sh_mesh.surface_set_material(0, sh_mat)
-				_foliage_canopy_mats.append(sh_mat)
-
-				var sh_xfs: Array[Transform3D] = []
-				var sh_tries: int = 0
-				while sh_xfs.size() < 460 and sh_tries < 2200:
-					sh_tries += 1
-					if loader != null and (sh_tries & 255) == 0 and loader.should_yield():
-						loader.set_stage_fraction(0.48)
-						await loader.yield_frame()
-					var sx_c: float = rng.randf_range(-168.0, 148.0)
-					var sz_c: float = rng.randf_range(-168.0, 148.0)
-					var sp2: Vector2 = Vector2(sx_c, sz_c)
-					if sp2.length() < 28.0 or sp2.distance_to(EYRIE_CENTER_XZ) < 40.0:
-						continue
-					var sy_c: float = sample_terrain_height(sx_c, sz_c)
-					var near_brook: bool = (sx_c < 40.0 and absf(sz_c - sample_brook_center_z(sx_c)) < 16.5 and absf(sz_c - sample_brook_center_z(sx_c)) > 5.8)
-					if sy_c < WATER_SURFACE_Y + 0.35:
-						continue
-					var gf_s: float = eval_ghibli_grove_field(sx_c, sz_c)
-					# Nestle strictly under woodland tree-grove canopies (gf_s > 0.54) so open pastures have 0 brown sorrel clumps!
-					if gf_s < 0.54:
-						continue
-					if spline_track != null and float(spline_track.project_world_point(Vector3(sx_c, sy_c, sz_c)).get("lateral_dist_m", 99.0)) < 6.4:
-						continue
-					var c_sc: float = rng.randf_range(0.95, 1.55)
-					sh_xfs.append(Transform3D(
-						Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(c_sc * 1.15, c_sc * rng.randf_range(0.75, 1.05), c_sc * 1.15)),
-						Vector3(sx_c, sy_c - 0.06, sz_c)
-					))
-				if not sh_xfs.is_empty():
-					var sh_mm: MultiMesh = MultiMesh.new()
-					sh_mm.transform_format = MultiMesh.TRANSFORM_3D
-					sh_mm.use_custom_data = true
-					sh_mm.mesh = sh_mesh
-					sh_mm.instance_count = sh_xfs.size()
-					for si_c: int in range(sh_xfs.size()):
-						sh_mm.set_instance_transform(si_c, sh_xfs[si_c])
-						sh_mm.set_instance_custom_data(si_c, Color(0.5, rng.randf(), rng.randf(), 1.0))
-					var sh_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-					sh_mmi.name = "PolyHavenMeadowShrubCushionMultiMesh"
-					sh_mmi.multimesh = sh_mm
-					sh_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					sh_mmi.visibility_range_end = 62.0
-					sh_mmi.visibility_range_end_margin = 10.0
-					sh_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-					add_child(sh_mmi)
-			tmp_sh.free()
+	rng.state = -7424982229727574570 # keeps the forest where it stood when the same numbers also placed flowers and grass
 
 	# 34 Near-Track Collidable Ghibli Oak Trees + 240 GPU-Instanced Midrange & Horizon Forest Ridge Oak Trees!
 	var tree_spots: Array[Vector2] = [
@@ -2680,7 +2279,7 @@ func _build_botanical_wildflowers_and_ghibli_groves(loader: RoyalLoadingScreen =
 			continue
 		if spline_track != null and float(spline_track.project_world_point(Vector3(ts.x, ty, ts.y)).get("lateral_dist_m", 99.0)) < 8.8:
 			continue
-		var t_scale: float = 0.96 + float(ti % 4) * 0.16
+		var t_scale: float = 0.96 + float(ti % 4) * 0.16 if ti != 3 else 1.13 # the crown of tree 3 stands beside the golden sky road
 		var is_sak_spot: bool = (ti % 3 == 0)
 		TrackKitBuilder.add_countryside_tree(_kit_container, Vector3(ts.x, ty - 0.12, ts.y), t_scale, ti, is_sak_spot)
 		# Skirt near-track woodland trees with 2 sculpted Ghibli leafy understory shrubs so trunks never sit on bare polygons!
@@ -2817,40 +2416,9 @@ func _build_botanical_wildflowers_and_ghibli_groves(loader: RoyalLoadingScreen =
 			loader.set_stage_fraction(0.66)
 			await loader.yield_frame()
 
-	_forest_glb_holders.clear()
-	_forest_imp_parity_holders.clear()
-	_forest_imp_lush_holders.clear()
+	painted_landscape.plant_forest(forest_oak_xfs, forest_sak_xfs, forest_shrub_xfs, false)
 
-	var glb_oak_h: Node3D = TrackKitBuilder.build_multimesh_glb_forest(_kit_container, TrackKitBuilder.KIT_OAK_TREE_GLB, forest_oak_xfs, 0.0, 620.0)
-	if loader != null and loader.should_yield():
-		loader.set_stage_fraction(0.68)
-		await loader.yield_frame()
-	var glb_sak_h: Node3D = TrackKitBuilder.build_multimesh_glb_forest(_kit_container, TrackKitBuilder.KIT_SAKURA_TREE_GLB, forest_sak_xfs, 0.0, 480.0)
-	if loader != null and loader.should_yield():
-		loader.set_stage_fraction(0.69)
-		await loader.yield_frame()
-	var glb_shr_h: Node3D = TrackKitBuilder.build_multimesh_glb_understory_shrubs(_kit_container, forest_shrub_xfs, 520.0)
-	for gh: Node3D in [glb_oak_h, glb_sak_h, glb_shr_h]:
-		if gh != null:
-			_forest_glb_holders.append(gh)
-	if loader != null and loader.should_yield():
-		loader.set_stage_fraction(0.71)
-		await loader.yield_frame()
-
-	# Workstream 2 Mode P (1x Parity): Exact matching octahedral impostor MultiMeshes reaching 100% solid across 114..124m (overlap-locked with 122..130m .glb fade -> 0 stipple!)
-	var imp_oak_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "ghibli_oak", forest_oak_xfs, 114.0, 124.0, 720.0, false, 0.0)
-	if loader != null and loader.should_yield():
-		await loader.yield_frame()
-	var imp_sak_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "sakura_tree", forest_sak_xfs, 114.0, 124.0, 660.0, false, 0.0)
-	var imp_shr_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "ghibli_shrub", forest_shrub_xfs, 114.0, 124.0, 660.0, false, 0.0)
-	for ih: Node3D in [imp_oak_h, imp_sak_h, imp_shr_h]:
-		if ih != null:
-			_forest_imp_parity_holders.append(ih)
-	if loader != null and loader.should_yield():
-		loader.set_stage_fraction(0.73)
-		await loader.yield_frame()
-
-	# Workstream 2 Mode Q (2x Lush Ghibli Outer Ridges + V11 Alpine Foothill Belt): ~1,480 2-tri impostor trees blanketing ALL outer valley slopes out to r = 375 m (0 bare green shelf!)
+	# Trees on ALL outer valley slopes out to r = 375 m (0 bare green shelf!)
 	var lush_oak_xfs: Array[Transform3D] = []
 	var lush_sak_xfs: Array[Transform3D] = []
 	var lush_shr_xfs: Array[Transform3D] = []
@@ -2916,56 +2484,37 @@ func _build_botanical_wildflowers_and_ghibli_groves(loader: RoyalLoadingScreen =
 			))
 		lush_placed += 1
 
-	var lush_oak_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "ghibli_oak", lush_oak_xfs, 114.0, 134.0, 760.0, false, 0.14)
-	var lush_sak_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "sakura_tree", lush_sak_xfs, 114.0, 134.0, 740.0, false, 0.14)
-	var lush_shr_h: Node3D = TrackKitBuilder.build_multimesh_octahedral_impostor_forest(_kit_container, "ghibli_shrub", lush_shr_xfs, 114.0, 134.0, 720.0, false, 0.14)
-	for lh: Node3D in [lush_oak_h, lush_sak_h, lush_shr_h]:
-		if lh != null:
-			_forest_imp_lush_holders.append(lh)
+	painted_landscape.plant_forest(lush_oak_xfs, lush_sak_xfs, lush_shr_xfs, true)
 
-	var gm_init_f: Node = get_node_or_null("/root/GraphicsManager")
-	if gm_init_f != null:
-		_distant_forest_mode = clampi(int(gm_init_f.get("distant_forest_mode")), 0, 2)
-	set_distant_forest_mode(_distant_forest_mode, false)
-
-	# Infinity Nikki Cascading English Ivy & Pastel Wisteria Wall Garlands + Airy Overhanging Blossom Bough Cards + 140 3D Fluttering Iridescent Butterflies!
+	# Infinity Nikki Cascading English Ivy & Pastel Wisteria Wall Garlands + 140 3D Fluttering Iridescent Butterflies!
 	if loader != null:
 		loader.set_stage_fraction(0.81)
 		if loader.should_yield():
 			await loader.yield_frame()
-		await _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh, rng, loader)
+		await _build_cascading_ivy_and_butterflies(bot_sh, rng, loader)
 		loader.set_stage_fraction(0.85)
 		if loader.should_yield():
 			await loader.yield_frame()
-		await _build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh, rng, loader)
+		_build_sakura_petal_drifts(bot_sh, rng)
 		loader.set_stage_fraction(0.90)
 		if loader.should_yield():
 			await loader.yield_frame()
-		await _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh, loader)
+		await _build_v9_infinity_nikki_pastures(loader)
+		await painted_landscape.plant(loader)
 	else:
-		_build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh, rng)
-		_build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh, rng)
-		_build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh)
+		_build_cascading_ivy_and_butterflies(bot_sh, rng)
+		_build_sakura_petal_drifts(bot_sh, rng)
+		_build_v9_infinity_nikki_pastures()
+		painted_landscape.plant()
+	_bake_and_bind_real_canopy_mask()
 
 
-func _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh: Shader, rng: RandomNumberGenerator, loader: RoyalLoadingScreen = null) -> void:
-	var can_atlas_path: String = TEX_DIR.path_join("tex_canopy_foliage_atlas_rgba.png")
-	var can_nrm_path: String = TEX_DIR.path_join("tex_canopy_foliage_normal.png")
-	if ResourceLoader.exists(can_atlas_path):
+func _build_cascading_ivy_and_butterflies(bot_sh: Shader, rng: RandomNumberGenerator, loader: RoyalLoadingScreen = null) -> void:
+	if ResourceLoader.exists(PaintedLook.VINE_ATLAS):
 		# 1. Cascading English Ivy & Pastel Wisteria Garlands draped over Courtyard Balustrades, Tudor Retaining Walls & Eyrie Rim!
 		var vine_qm: QuadMesh = QuadMesh.new()
 		vine_qm.size = Vector2(1.95, 1.55)
-		var vine_mat: ShaderMaterial = ShaderMaterial.new()
-		vine_mat.shader = bot_sh
-		vine_mat.set_shader_parameter("use_botanical_atlas", true)
-		vine_mat.set_shader_parameter("is_hanging_vine", true)
-		vine_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(can_atlas_path))
-		if ResourceLoader.exists(can_nrm_path):
-			vine_mat.set_shader_parameter("has_foliage_normal", true)
-			vine_mat.set_shader_parameter("foliage_normal_tex", ResourceLoader.load(can_nrm_path))
-		vine_mat.set_shader_parameter("alpha_scissor", 0.34)
-		vine_mat.set_shader_parameter("wind_sway_amp", 0.07)
-		vine_qm.material = vine_mat
+		vine_qm.material = PaintedLook.vines()
 
 		var vine_xfs: Array[Transform3D] = []
 		# Drape along Courtyard Balustrade interior & exterior rails!
@@ -3020,83 +2569,7 @@ func _build_cascading_ivy_canopy_sprays_and_butterflies(bot_sh: Shader, rng: Ran
 		if loader != null and loader.should_yield():
 			await loader.yield_frame()
 
-		# 2. Airy Overhanging Sakura, Broadleaf Oak & Golden Ginkgo Bough Clouds (casts real lacy dappled leaf shadows onto cobblestones & characters!)
-		var bough_mesh: ArrayMesh = _create_crossed_botanical_tuft_mesh(3.1, 2.2)
-		var bough_mat: ShaderMaterial = ShaderMaterial.new()
-		bough_mat.shader = bot_sh
-		bough_mat.set_shader_parameter("use_botanical_atlas", true)
-		bough_mat.set_shader_parameter("is_canopy_foliage", true)
-		bough_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(can_atlas_path))
-		if ResourceLoader.exists(can_nrm_path):
-			bough_mat.set_shader_parameter("has_foliage_normal", true)
-			bough_mat.set_shader_parameter("foliage_normal_tex", ResourceLoader.load(can_nrm_path))
-		bough_mat.set_shader_parameter("alpha_scissor", 0.36)
-		bough_mat.set_shader_parameter("sss_strength", 0.85)
-		bough_mat.set_shader_parameter("wind_sway_amp", 0.16)
-		bough_mesh.surface_set_material(0, bough_mat)
-		TrackKitBuilder._sightline_mats.append(bough_mat)
-
-		var bough_specs: Array[Dictionary] = []
-		# Strictly tree-anchored overhanging boughs on the 8 real Courtyard canopy trees (r = 25.4..26.8m -> ZERO detached floating sky foliage clumps!)
-		for ca_tree_spec: Array in [
-			[-132.0, 0.0], [-164.0, 0.0], [166.0, 0.25], [138.0, 0.0],
-			[104.0, 0.25], [62.0, 0.0], [-62.0, 0.0], [-12.0, 0.25],
-		]:
-			var cr: float = deg_to_rad(float(ca_tree_spec[0]))
-			var q_sp: float = float(ca_tree_spec[1])
-			var tx_cr: float = cos(cr) * 25.6
-			var tz_cr: float = sin(cr) * 25.6
-			var ty_cr: float = sample_terrain_height(tx_cr, tz_cr) + 6.3
-			for cr_i: int in range(6):
-				var cr_ang: float = float(cr_i) * (TAU / 6.0) + rng.randf_range(-0.22, 0.22)
-				var cr_off: Vector3 = Vector3(cos(cr_ang) * 1.85, rng.randf_range(-0.15, 1.35), sin(cr_ang) * 1.85)
-				bough_specs.append({"pos": Vector3(tx_cr, ty_cr, tz_cr) + cr_off, "q": q_sp, "sc": rng.randf_range(0.94, 1.24)})
-		# Strictly tree-anchored overhanging boughs on the real Tudor Hamlet avenue trees (hw_idx 0..5 -> 100% connected to real trunks!)
-		for hw_b: int in range(6):
-			var hx_t: float = -34.0 + float(hw_b) * 18.0
-			if spline_track != null:
-				var prj_b: Dictionary = spline_track.project_world_point(Vector3(hx_t, 0.0, 32.0))
-				var cw_b: Vector3 = prj_b.get("closest_ws", Vector3(hx_t, 0.0, 32.0)) as Vector3
-				var tw_b: Vector3 = (prj_b.get("tangent_ws", Vector3.RIGHT) as Vector3).normalized()
-				var rw_b: Vector3 = tw_b.cross(Vector3.UP).normalized()
-				for side_b2: float in [-1.0, 1.0]:
-					if hw_b % 2 != (0 if side_b2 < 0.0 else 1):
-						continue
-					var tp_b: Vector3 = cw_b + rw_b * (9.2 * side_b2) + tw_b * 4.2
-					var ty_b: float = sample_terrain_height(tp_b.x, tp_b.z) + 5.5
-					var use_sak_b: bool = ((hw_b + int(side_b2 > 0.0)) % 2 == 0)
-					var q_av: float = 0.0 if use_sak_b else (0.50 if (hw_b == 3) else 0.25)
-					for sb2: int in range(5):
-						bough_specs.append({
-							"pos": Vector3(tp_b.x, ty_b, tp_b.z) + Vector3(rng.randf_range(-1.9, 1.9), rng.randf_range(-0.7, 1.2), rng.randf_range(-1.9, 1.9)),
-							"q": q_av,
-							"sc": rng.randf_range(0.95, 1.28),
-						})
-
-		var b_mm: MultiMesh = MultiMesh.new()
-		b_mm.transform_format = MultiMesh.TRANSFORM_3D
-		b_mm.use_custom_data = true
-		b_mm.mesh = bough_mesh
-		b_mm.instance_count = bough_specs.size()
-		for bi: int in range(bough_specs.size()):
-			var bsp: Dictionary = bough_specs[bi]
-			var bsc: float = float(bsp["sc"])
-			var b_rot: Basis = Basis(Vector3.UP, rng.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, rng.randf_range(-0.28, 0.28))
-			b_mm.set_instance_transform(bi, Transform3D(b_rot.scaled(Vector3.ONE * bsc), bsp["pos"] as Vector3))
-			b_mm.set_instance_custom_data(bi, Color(float(bsp["q"]), rng.randf(), rng.randf(), 1.0))
-		var b_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		b_mmi.name = "AiryOverhangingBlossomBoughsMultiMesh"
-		b_mmi.multimesh = b_mm
-		# Casts REAL lacy blossom & leaf shadows onto cobblestones, balustrades, mounts & Princess!
-		b_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		b_mmi.visibility_range_end = 135.0
-		b_mmi.visibility_range_end_margin = 22.0
-		b_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		add_child(b_mmi)
-		if loader != null and loader.should_yield():
-			await loader.yield_frame()
-
-	# 3. 140 3D GPU-Flapping Iridescent Blue Morpho & Rose-Gold Swallowtail Butterflies (Infinity Nikki Ref 1 living ecosystem!)
+	# 2. 140 3D GPU-Flapping Iridescent Blue Morpho & Rose-Gold Swallowtail Butterflies (Infinity Nikki Ref 1 living ecosystem!)
 	var bf_tex_path: String = TEX_DIR.path_join("tex_butterfly_wing_rgba.png")
 	if ResourceLoader.exists(bf_tex_path):
 		var bf_st: SurfaceTool = SurfaceTool.new()
@@ -3319,14 +2792,11 @@ func _spawn_floral_fountain_with_jet(pos_ws: Vector3, sc_f: float, with_collider
 
 
 static func _sample_alpine_ring_height(ang_rad: float, r_m: float, base_ground_y: float) -> float:
-	# Option B1 — Towering 360-deg Multi-Shoulder Snow-Dusted Alpine Cathedral Massifs across ALL 4 Quadrants (N/E/S/W)!
-	# Peaks rise cleanly to +145..205 m ABOVE the y = 65..82 m Shinkai clouds so EVERY direction frames majestic snowy peaks!
+	# The wooded hills in front of the painted mountains
 	var t_in: float = smoothstep(286.0, 342.0, r_m)
 	var p1_env: float = pow(sin(clampf((r_m - 305.0) / 415.0, 0.0, 1.0) * PI), 1.08)
-	var p2_env: float = pow(sin(clampf((r_m - 580.0) / 640.0, 0.0, 1.0) * PI), 1.02)
 
 	# 4-Quadrant Hero Cathedral Massifs (North twin flanking Royal Castle, East twin, South massif, West gorge cathedral!)
-	# All 4 cardinals soar proudly ABOVE the y = 65..82 m cloud deck so every horizon view reveals crisp snowy Alpine peaks!
 	var hero_massifs: float = 0.0
 	for m_spec: Array in [
 		[-PI * 0.50 - 0.28, 92.0, 0.26],  # North-West Cathedral Peak framing left of Royal Castle
@@ -3357,25 +2827,19 @@ static func _sample_alpine_ring_height(ang_rad: float, r_m: float, base_ground_y
 
 	var fg_peaks: float = (42.0 + hero_massifs + ridge_a + ridge_b + ridge_c + ridge_d + crag_d) * north_arch_col * west_canyon_notch * p1_env
 
-	var far_ridge_a: float = pow(1.0 - absf(sin(ang_rad * 5.0 - 1.15)), 1.28) * 64.0
-	var far_ridge_b: float = pow(1.0 - absf(cos(ang_rad * 9.0 + 0.65)), 1.36) * 48.0
-	var far_ridge_c: float = pow(1.0 - absf(sin(ang_rad * 16.0 - 0.30)), 1.32) * 26.0
-	var bg_peaks: float = (64.0 + hero_massifs * 0.55 + far_ridge_a + far_ridge_b + far_ridge_c) * p2_env
-
-	var skirt_floor: float = lerpf(base_ground_y - 0.35, 30.0, t_in)
-	return skirt_floor + maxf(fg_peaks, bg_peaks * 0.98) * t_in
+	return lerpf(base_ground_y - 0.35, 30.0, t_in) + fg_peaks * t_in
 
 
 func _build_alpine_cathedral_horizon_ring(loader: RoyalLoadingScreen = null) -> void:
-	# Seamless 360-deg Polar Alpine Cathedral Ring spanning r = 286 m -> 1,240 m (zero square cutoff, zero sky void!)
+	# Hills with woods from r = 286 m to r = 392 m; behind them stand the painted mountains of PaintedLandscape
 	var sh_path: String = "res://shaders/anime_alpine_horizon.gdshader"
 	if not ResourceLoader.exists(sh_path):
 		return
 
 	var a_steps: int = 168
-	var r_steps: int = 32
+	var r_steps: int = 8
 	var r_inner: float = 286.0
-	var r_outer: float = 1240.0
+	var r_outer: float = 392.0
 
 	var verts: Array[PackedVector3Array] = []
 	var nrms: Array[PackedVector3Array] = []
@@ -3383,7 +2847,7 @@ func _build_alpine_cathedral_horizon_ring(loader: RoyalLoadingScreen = null) -> 
 
 	for ri: int in range(r_steps + 1):
 		var tr: float = float(ri) / float(r_steps)
-		var r_m: float = lerpf(r_inner, r_outer, pow(tr, 1.38))
+		var r_m: float = lerpf(r_inner, r_outer, tr)
 		var row_v: PackedVector3Array = PackedVector3Array()
 		var row_n: PackedVector3Array = PackedVector3Array()
 		var row_c: PackedColorArray = PackedColorArray()
@@ -3453,19 +2917,10 @@ func _build_alpine_cathedral_horizon_ring(loader: RoyalLoadingScreen = null) -> 
 			await loader.yield_frame()
 
 	st.generate_tangents()
-	_alpine_mountain_mat = ShaderMaterial.new()
-	_alpine_mountain_mat.shader = ResourceLoader.load(sh_path) as Shader
-	if ResourceLoader.exists(TEX_DIR.path_join("tex_meadow_clover_turf_albedo.png")):
-		_alpine_mountain_mat.set_shader_parameter("turf_albedo_tex", ResourceLoader.load(TEX_DIR.path_join("tex_meadow_clover_turf_albedo.png")))
-	if ResourceLoader.exists(TEX_DIR.path_join("tex_chalk_limestone_cliff_albedo.png")):
-		_alpine_mountain_mat.set_shader_parameter("cliff_albedo_tex", ResourceLoader.load(TEX_DIR.path_join("tex_chalk_limestone_cliff_albedo.png")))
-	if ResourceLoader.exists(TEX_DIR.path_join("tex_chalk_limestone_cliff_normal.png")):
-		_alpine_mountain_mat.set_shader_parameter("cliff_normal_tex", ResourceLoader.load(TEX_DIR.path_join("tex_chalk_limestone_cliff_normal.png")))
-
 	_alpine_horizon_ring_mi = MeshInstance3D.new()
 	_alpine_horizon_ring_mi.name = "AlpineCathedralHorizonRing"
 	_alpine_horizon_ring_mi.mesh = st.commit()
-	_alpine_horizon_ring_mi.material_override = _alpine_mountain_mat
+	_alpine_horizon_ring_mi.material_override = PaintedLook.make("anime_alpine_horizon.gdshader")
 	_alpine_horizon_ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_alpine_horizon_ring_mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(_alpine_horizon_ring_mi)
@@ -3531,6 +2986,7 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 			[Vector2(-72.0, -174.0), Vector2(-24.0, -190.0)],
 			[Vector2(80.0, -154.0), Vector2(128.0, -114.0)],
 		]
+		var tower_feet: Dictionary[Vector2, float] = {} # where two rows of arches meet, and at every end
 		for v_seg: Array in viaduct_chains:
 			var va: Vector2 = v_seg[0] as Vector2
 			var vb: Vector2 = v_seg[1] as Vector2
@@ -3538,12 +2994,14 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 			var span_len: float = va.distance_to(vb)
 			var min_gy: float = minf(sample_terrain_height(va.x, va.y), minf(sample_terrain_height(vb.x, vb.y), sample_terrain_height(v_mid.x, v_mid.y)))
 			var base_vy: float = min_gy - 6.8
+			for v_end: Vector2 in [va, vb]:
+				tower_feet[v_end] = maxf(base_vy, tower_feet.get(v_end, -INF))
 			var viad: Node3D = TrackKitBuilder.instantiate_glb_prop(
 				_kit_container,
 				TrackKitBuilder.KIT_ROYAL_VIADUCT_GLB,
 				Vector3(v_mid.x, base_vy, v_mid.y),
 				Vector3.ZERO,
-				Vector3(1.25, 1.55, span_len / 39.6),
+				Vector3(1.25, 1.55, span_len / 40.5),
 				0.0,
 				false,
 				false,
@@ -3555,6 +3013,11 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 			if loader != null and loader.should_yield():
 				loader.set_stage_fraction(0.50)
 				await loader.yield_frame()
+		for t_at: Vector2 in tower_feet:
+			TrackKitBuilder.instantiate_glb_prop(
+				_kit_container, TrackKitBuilder.KIT_ROYAL_VIADUCT_TOWER_GLB, Vector3(t_at.x, tower_feet[t_at], t_at.y),
+				Vector3(0.0, 90.0 - rad_to_deg(t_at.angle()), 0.0), Vector3(1.25, 1.55, 1.25), 0.0, false, false, 680.0
+			)
 
 	# 3. Watertight Ivory-and-Azure Hilltop Sanctuary Castles Solidly Anchored on Forested Valley Ridges (replaces porous dark-window Tripo spires!)
 	var sanctuary_glb: String = TrackKitBuilder.KIT_ROYAL_CASTLE_GLB if ResourceLoader.exists(TrackKitBuilder.KIT_ROYAL_CASTLE_GLB) else TrackKitBuilder.KIT_CELESTIAL_SPIRE_GLB
@@ -3598,29 +3061,6 @@ func _build_outer_alpine_mountain_and_celestial_landmarks(loader: RoyalLoadingSc
 					TrackKitBuilder.apply_aerial_perspective_to_hierarchy(ped, float(sp_spec[3]))
 			if loader != null and loader.should_yield():
 				loader.set_stage_fraction(0.75)
-				await loader.yield_frame()
-
-	# 4. Sculpted Limestone Cliff Buttresses Armoring the +22m High Eyrie Escarpment (strictly below plateau rim y = 21.1m!)
-	if ResourceLoader.exists(TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB):
-		for cb_deg: float in [-162.0, -124.0, -82.0, -38.0, 14.0, 62.0, 104.0, 168.0]:
-			var cb_rad: float = deg_to_rad(cb_deg)
-			var cbx: float = EYRIE_CENTER_XZ.x + cos(cb_rad) * 24.8
-			var cbz: float = EYRIE_CENTER_XZ.y + sin(cb_rad) * 24.8
-			var cliff_b: Node3D = TrackKitBuilder.instantiate_glb_prop(
-				_kit_container,
-				TrackKitBuilder.KIT_CLIFF_BUTTRESS_GLB,
-				Vector3(cbx, -1.85, cbz),
-				Vector3(0.0, -cb_deg + 90.0, 0.0),
-				Vector3(0.96, 0.94, 0.92),
-				0.0,
-				false,
-				true,
-				480.0
-			)
-			if cliff_b != null:
-				cliff_b.name = "HighEyrieCliffButtress"
-			if loader != null and loader.should_yield():
-				loader.set_stage_fraction(0.95)
 				await loader.yield_frame()
 
 
@@ -3698,7 +3138,8 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			float(wfs["top_w"]),
 			float(wfs["bot_w"]),
 			float(wfs["spd"]),
-			true
+			true,
+			painted_landscape.height_at if String(wfs["name"]).begins_with("HighEyrie") else Callable() # those two run down over the hill
 		)
 		_waterfalls.append(wf)
 		if loader != null and loader.should_yield():
@@ -3839,134 +3280,12 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 		add_child(l_mmi)
 
 
-func _build_wow_meadow_lilies_root_collars_and_petal_drifts(bot_sh: Shader, rng: RandomNumberGenerator, loader: RoyalLoadingScreen = null) -> void:
+func _build_sakura_petal_drifts(bot_sh: Shader, rng: RandomNumberGenerator) -> void:
 	var wow_atlas_path: String = TEX_DIR.path_join("tex_water_meadow_wow_atlas_rgba.png")
 	if not ResourceLoader.exists(wow_atlas_path) or bot_sh == null:
 		return
 
-	# 1. Knee-Deep Translucent Meadow-Star Lilies, Golden Buttercups & Mossy Tree-Root Fern/Dandelion/Mushroom Collars!
-	var wow_tuft: ArrayMesh = _create_crossed_botanical_tuft_mesh(1.18, 0.84)
-	var wow_mat: ShaderMaterial = ShaderMaterial.new()
-	wow_mat.shader = bot_sh
-	wow_mat.set_shader_parameter("use_botanical_atlas", true)
-	wow_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(wow_atlas_path))
-	wow_mat.set_shader_parameter("alpha_scissor", 0.36)
-	wow_mat.set_shader_parameter("sss_strength", 0.82)
-	wow_mat.set_shader_parameter("wind_sway_amp", 0.14)
-	wow_tuft.surface_set_material(0, wow_mat)
-	_foliage_canopy_mats.append(wow_mat)
-
-	var root_xfs: Array[Transform3D] = []
-	var root_cols: PackedColorArray = PackedColorArray()
-
-	# Mossy Root Collars around all 8 Courtyard Canopy Trees & Tudor Hamlet Avenue Trees!
-	var collar_centers: Array[Vector2] = []
-	for c_deg: float in [-132.0, -164.0, 166.0, 138.0, 104.0, 62.0, -62.0, -12.0]:
-		var cr: float = deg_to_rad(c_deg)
-		collar_centers.append(Vector2(cos(cr) * 27.05, sin(cr) * 27.05))
-	var bz_c: float = sample_brook_center_z(-62.0)
-	var dz_dx_c: float = (sample_brook_center_z(-61.0) - sample_brook_center_z(-63.0)) * 0.5
-	var b_tang_c: Vector3 = Vector3(dz_dx_c, 0.0, -1.0).normalized()
-	var b_right_c: Vector3 = b_tang_c.cross(Vector3.UP).normalized()
-	var sak_c_ws: Vector3 = Vector3(-62.0, 0.0, bz_c) - b_tang_c * 11.4 + b_right_c * 9.2
-	var shot3_sak_xz: Vector2 = Vector2(sak_c_ws.x, sak_c_ws.z)
-	collar_centers.append(shot3_sak_xz)
-	# Nestle dense white meadow-star lilies, golden buttercups & woodland ferns directly in Shot 3 bottom-right around the streetlamp, urn & gnarled mossy Sakura roots!
-	for s3_i: int in range(48):
-		var s3_along: float = rng.randf_range(9.4, 17.6)
-		var s3_lat: float = rng.randf_range(4.4, 9.6)
-		var s3_ws: Vector3 = Vector3(-62.0, 0.0, bz_c) - b_tang_c * s3_along + b_right_c * s3_lat
-		var s3_x: float = s3_ws.x
-		var s3_z: float = s3_ws.z
-		var s3_y: float = sample_terrain_height(s3_x, s3_z)
-		if s3_y > WATER_SURFACE_Y + 0.25:
-			var s3_sc: float = rng.randf_range(1.22, 1.58)
-			root_xfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * s3_sc), Vector3(s3_x, s3_y, s3_z)))
-			root_cols.append(Color(0.50 if (s3_i % 4 != 0) else 0.75, rng.randf(), rng.randf(), 1.0))
-	if spline_track != null:
-		for hw_c: int in range(6):
-			var hxc: float = -34.0 + float(hw_c) * 18.0
-			var prj_c: Dictionary = spline_track.project_world_point(Vector3(hxc, 0.0, 32.0))
-			var c_ws_c: Vector3 = prj_c.get("closest_ws", Vector3(hxc, 0.0, 32.0)) as Vector3
-			var t_ws_c: Vector3 = (prj_c.get("tangent_ws", Vector3.RIGHT) as Vector3).normalized()
-			var r_ws_c: Vector3 = t_ws_c.cross(Vector3.UP).normalized()
-			for side_c: float in [-1.0, 1.0]:
-				if hw_c % 2 == (0 if side_c < 0.0 else 1):
-					var tp_c: Vector3 = c_ws_c + r_ws_c * (10.6 * side_c) + t_ws_c * 4.2
-					collar_centers.append(Vector2(tp_c.x, tp_c.z))
-
-	for tc2: Vector2 in collar_centers:
-		for ci_r: int in range(14):
-			var ang_r2: float = float(ci_r) * (TAU / 14.0) + rng.randf_range(-0.18, 0.18)
-			var rad_r2: float = rng.randf_range(0.95, 2.45)
-			var fx_r: float = tc2.x + cos(ang_r2) * rad_r2
-			var fz_r: float = tc2.y + sin(ang_r2) * rad_r2
-			var fy_r: float = sample_terrain_height(fx_r, fz_r)
-			if fy_r < WATER_SURFACE_Y + 0.25:
-				continue
-			var sc_r: float = rng.randf_range(0.82, 1.24)
-			root_xfs.append(Transform3D(
-				Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * sc_r),
-				Vector3(fx_r, fy_r, fz_r)
-			))
-			# q = 0.75 -> Woodland ferns, dandelion puffballs & mushrooms; q = 0.50 -> White meadow-star lilies & buttercups!
-			var q_rc: float = 0.75 if (ci_r % 3 != 0) else 0.50
-			root_cols.append(Color(q_rc, rng.randf(), rng.randf(), 1.0))
-
-	# Lush Knee-Deep Foreground Meadow-Star Lily & Dandelion Verges framing Track, Bridge & Village Shoulders!
-	var verge_tries: int = 0
-	var verge_added: int = 0
-	while verge_added < 3200 and verge_tries < 11000:
-		verge_tries += 1
-		if loader != null and (verge_tries & 255) == 0 and loader.should_yield():
-			await loader.yield_frame()
-		var vx: float = rng.randf_range(-96.0, 96.0)
-		var vz: float = rng.randf_range(-96.0, 96.0)
-		var vp2: Vector2 = Vector2(vx, vz)
-		if vp2.length() < 26.2 or vp2.distance_to(EYRIE_CENTER_XZ) < 39.5:
-			continue
-		var ra_v: Vector2 = Vector2(17.0, -13.0)
-		var rb_v: Vector2 = Vector2(47.0, -42.0)
-		var rab_v: Vector2 = rb_v - ra_v
-		var rt_v: float = clampf((vp2 - ra_v).dot(rab_v) / maxf(0.01, rab_v.length_squared()), 0.0, 1.0)
-		if vp2.distance_to(ra_v + rab_v * rt_v) < 6.2:
-			continue
-		var vy_m: float = sample_terrain_height(vx, vz)
-		var in_brook_v: bool = (vx < 44.0 and absf(vz - sample_brook_center_z(vx)) < 9.6)
-		if in_brook_v and vy_m < WATER_SURFACE_Y + 0.26:
-			continue
-		if spline_track != null:
-			var lat_v: float = float(spline_track.project_world_point(Vector3(vx, vy_m, vz)).get("lateral_dist_m", 99.0))
-			if lat_v < 5.04:
-				continue
-		var sc_v: float = rng.randf_range(0.84, 1.36)
-		root_xfs.append(Transform3D(
-			Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc_v, sc_v * rng.randf_range(0.92, 1.18), sc_v)),
-			Vector3(vx, vy_m, vz)
-		))
-		var q_v: float = 0.50 if (rng.randf() < 0.64) else 0.75
-		root_cols.append(Color(q_v, rng.randf(), rng.randf(), 1.0))
-		verge_added += 1
-
-	if not root_xfs.is_empty():
-		var wow_mm: MultiMesh = MultiMesh.new()
-		wow_mm.transform_format = MultiMesh.TRANSFORM_3D
-		wow_mm.use_custom_data = true
-		wow_mm.mesh = wow_tuft
-		wow_mm.instance_count = root_xfs.size()
-		for wi2: int in range(root_xfs.size()):
-			wow_mm.set_instance_transform(wi2, root_xfs[wi2])
-			wow_mm.set_instance_custom_data(wi2, root_cols[wi2])
-		var wow_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		wow_mmi.name = "MeadowStarLiliesAndRootFernsMultiMesh"
-		wow_mmi.multimesh = wow_mm
-		wow_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		wow_mmi.visibility_range_end = 82.0
-		wow_mmi.visibility_range_end_margin = 16.0
-		wow_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		add_child(wow_mmi)
-
-	# 2. Fallen Pink Sakura Petal Drifts Hugging Courtyard Balustrades, Fountain Basin & Tudor Cobblestone Curbs (Infinity Nikki Ref 1!)
+	# Fallen Pink Sakura Petal Drifts Hugging Courtyard Balustrades, Fountain Basin & Tudor Cobblestone Curbs (Infinity Nikki Ref 1!)
 	var drift_st: SurfaceTool = SurfaceTool.new()
 	drift_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var dhs: float = 0.68
@@ -4657,15 +3976,12 @@ func _is_pasture_prop_spot_clear(
 	return true
 
 
-func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader, loader: RoyalLoadingScreen = null) -> void:
+func _build_v9_infinity_nikki_pastures(loader: RoyalLoadingScreen = null) -> void:
 	if _kit_container == null:
 		return
 	var v9_root: Node3D = Node3D.new()
 	v9_root.name = "V9InfinityNikkiPastureDressing"
 	_kit_container.add_child(v9_root)
-
-	var rng_v9: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng_v9.seed = 20261227
 
 	# 1. Option P1-B: Florawish Garden Walk Wisteria Pergola, Tangent-Parallel Cream Balustrades, Hilltop Oak+Rose Copses & Classical Marble Colonnade Overlook!
 	if ResourceLoader.exists(TrackKitBuilder.KIT_FLORAL_PERGOLA_GLB):
@@ -4917,155 +4233,10 @@ func _build_v9_infinity_nikki_pastures_and_canopy_mask(bot_sh: Shader, loader: R
 			if loader != null and loader.should_yield():
 				await loader.yield_frame()
 
-	# 4. 5,600 Real 3D Solid-Petal Poly Haven CC0 `flower_gazania` Multi-Species Flower-Sea Clusters!
-	var gaz_ps: PackedScene = TrackKitBuilder.load_cached_glb(TrackKitBuilder.KIT_PH_GAZANIA_CLUSTER_GLB)
-	if gaz_ps != null and bot_sh != null and ResourceLoader.exists(TrackKitBuilder.TEX_PH_GAZANIA_RGBA):
-		var tmp_gz: Node3D = gaz_ps.instantiate() as Node3D
-		if tmp_gz != null:
-			var gz_entries: Array[Dictionary] = []
-			TrackKitBuilder._collect_glb_mesh_surfaces(tmp_gz, Transform3D.IDENTITY, gz_entries)
-			if not gz_entries.is_empty():
-				var gz_mesh: Mesh = (gz_entries[0]["mesh_inst"] as MeshInstance3D).mesh.duplicate() as Mesh
-				var gz_mat: ShaderMaterial = ShaderMaterial.new()
-				gz_mat.shader = bot_sh
-				gz_mat.set_shader_parameter("is_polyhaven_blooming_flower", true)
-				gz_mat.set_shader_parameter("botanical_atlas_tex", ResourceLoader.load(TrackKitBuilder.TEX_PH_GAZANIA_RGBA))
-				var turf_p_v9: String = TEX_DIR.path_join("tex_meadow_clover_turf_albedo.png")
-				if ResourceLoader.exists(turf_p_v9):
-					gz_mat.set_shader_parameter("terrain_turf_tex", ResourceLoader.load(turf_p_v9))
-				gz_mat.set_shader_parameter("wind_sway_amp", 0.085)
-				gz_mat.set_shader_parameter("inherit_up_normal", 0.88)
-				gz_mesh.surface_set_material(0, gz_mat)
-				_foliage_canopy_mats.append(gz_mat)
 
-				var species_palette: Array[Color] = [
-					Color(1.00, 0.99, 0.93, 1.0), # Sunlit Cream-White Alpine Daisy
-					Color(1.00, 0.88, 0.26, 1.0), # Luminous Golden-Buttercup
-					Color(1.00, 0.74, 0.86, 1.0), # Soft Pastel Sakura-Blossom Pink
-					Color(0.70, 0.85, 1.00, 1.0), # Luminous Sky-Periwinkle Blue
-				]
-				var gz_xfs: Array[Transform3D] = []
-				var gz_cols: PackedColorArray = PackedColorArray()
-				var gz_target: int = 3800
-				var gz_tries: int = 0
-				while gz_xfs.size() < gz_target and gz_tries < gz_target * 6:
-					gz_tries += 1
-					if loader != null and (gz_tries & 255) == 0 and loader.should_yield():
-						loader.set_stage_fraction(0.92 + 0.05 * float(gz_xfs.size()) / float(gz_target))
-						await loader.yield_frame()
-					var fx: float = 0.0
-					var fz: float = 0.0
-					var zone_roll: float = rng_v9.randf()
-					if zone_roll < 0.36:
-						# Florawish North-Gorge & Windmill Flower-Sea Meadows (Shot 6 foreground & right-midground!)
-						fx = rng_v9.randf_range(-124.0, 26.0)
-						fz = rng_v9.randf_range(-144.0, -76.0)
-					elif zone_roll < 0.74:
-						# Breezy Meadow Across-River & Western Pastures (Shot 6 center & left hillsides!)
-						fx = rng_v9.randf_range(-142.0, -24.0)
-						fz = rng_v9.randf_range(-76.0, 44.0)
-					else:
-						fx = rng_v9.randf_range(-138.0, 118.0)
-						fz = rng_v9.randf_range(-138.0, 118.0)
-
-					var f_u: float = fx * 0.16 + fz * 0.12 + sin(fz * 0.09 - fx * 0.08) * 1.6
-					if absf(sin(f_u * 2.0)) < 0.24:
-						continue
-					var fp2: Vector2 = Vector2(fx, fz)
-					if fp2.length() < 27.5 or fp2.distance_to(EYRIE_CENTER_XZ) < 41.0:
-						continue
-					var fy_g: float = sample_terrain_height(fx, fz)
-					if fy_g <= WATER_SURFACE_Y + 0.30:
-						continue
-					if fx < 42.0 and absf(fz - sample_brook_center_z(fx)) < 8.5:
-						continue
-					if fx >= -56.0 and fx <= 12.0 and fz >= -122.0 and fz <= -86.0:
-						if absf(fz - _eval_florawish_garden_path_z(fx)) < 2.05:
-							continue
-					var f_slope_g: float = absf(sample_terrain_height(fx + 0.6, fz) - fy_g) + absf(sample_terrain_height(fx, fz + 0.6) - fy_g)
-					if f_slope_g > 0.76:
-						continue
-					if spline_track != null and float(spline_track.project_world_point(Vector3(fx, fy_g, fz)).get("lateral_dist_m", 99.0)) < 5.35:
-						continue
-
-					var d_sp: int = posmod(int(floorf(f_u / (PI * 0.5))), 4)
-					var base_c: Color = species_palette[d_sp]
-					var jit: float = rng_v9.randf_range(-0.03, 0.03)
-					var inst_c: Color = Color(
-						clampf(base_c.r + jit, 0.05, 1.0),
-						clampf(base_c.g + jit, 0.05, 1.0),
-						clampf(base_c.b + rng_v9.randf_range(-0.035, 0.035), 0.05, 1.0),
-						1.0
-					)
-					var sc_fl: float = rng_v9.randf_range(0.88, 1.48)
-					gz_xfs.append(Transform3D(
-						Basis(Vector3.UP, rng_v9.randf_range(0.0, TAU)).scaled(Vector3(sc_fl, sc_fl * rng_v9.randf_range(0.86, 1.16), sc_fl)),
-						Vector3(fx, fy_g - 0.03, fz)
-					))
-					gz_cols.append(inst_c)
-
-				if not gz_xfs.is_empty():
-					var gz_mm: MultiMesh = MultiMesh.new()
-					gz_mm.transform_format = MultiMesh.TRANSFORM_3D
-					gz_mm.use_custom_data = true
-					gz_mm.mesh = gz_mesh
-					gz_mm.instance_count = gz_xfs.size()
-					for gi_f: int in range(gz_xfs.size()):
-						gz_mm.set_instance_transform(gi_f, gz_xfs[gi_f])
-						gz_mm.set_instance_custom_data(gi_f, gz_cols[gi_f])
-					var gz_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-					gz_mmi.name = "PolyHavenFlowerSeaMultiMesh"
-					gz_mmi.multimesh = gz_mm
-					gz_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					gz_mmi.visibility_range_end = 66.0
-					gz_mmi.visibility_range_end_margin = 10.0
-					gz_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-					add_child(gz_mmi)
-			tmp_gz.free()
-
-	# 5. Bake & bind exact 256x256 world-space Placed-Tree Canopy Mask (eliminates 100% of treeless dark pasture swamp blotches!)
-	if loader != null:
-		await _bake_and_bind_real_canopy_mask(loader)
-	else:
-		_bake_and_bind_real_canopy_mask()
-
-
-func _collect_placed_trees_recursive(node: Node) -> void:
-	if node == null:
-		return
-	var nm: String = node.name
-	if nm.begins_with("MultiMeshForest_kit_ghibli_oak_tree") or nm.begins_with("MultiMeshForest_kit_sakura_canopy_tree"):
-		for ch_m: Node in node.get_children():
-			if ch_m is MultiMeshInstance3D and ch_m.name.begins_with("ForestBatch_00_"):
-				var mmi: MultiMeshInstance3D = ch_m as MultiMeshInstance3D
-				if mmi.multimesh != null:
-					var cnt: int = mmi.multimesh.instance_count
-					for ii: int in range(cnt):
-						var xf: Transform3D = mmi.global_transform * mmi.multimesh.get_instance_transform(ii)
-						var sc_x: float = xf.basis.x.length()
-						var rad_m: float = clampf(4.4 * sc_x, 3.6, 8.6)
-						_placed_tree_xz_radii.append(Vector3(xf.origin.x, xf.origin.z, rad_m))
-		return
-
-	if node is Node3D:
-		var n3: Node3D = node as Node3D
-		if nm.begins_with("SakuraCanopyTree") or nm.begins_with("BroadleafOakTree"):
-			var sc_t: float = maxf(0.75, n3.scale.x)
-			_placed_tree_xz_radii.append(Vector3(n3.global_position.x, n3.global_position.z, clampf(5.2 * sc_t, 3.8, 8.6)))
-			return
-		var scene_p: String = n3.scene_file_path
-		if scene_p.contains("kit_sakura_canopy_tree") or scene_p.contains("kit_ghibli_oak_tree"):
-			var sc_p: float = maxf(0.75, n3.global_transform.basis.x.length())
-			_placed_tree_xz_radii.append(Vector3(n3.global_position.x, n3.global_position.z, clampf(5.2 * sc_p, 3.8, 8.6)))
-			return
-
-	for ch: Node in node.get_children():
-		_collect_placed_trees_recursive(ch)
-
-
-func _bake_and_bind_real_canopy_mask(loader: RoyalLoadingScreen = null) -> void:
-	_placed_tree_xz_radii.clear()
-	_collect_placed_trees_recursive(_kit_container)
+## 256x256 map of the ground that lies below tree crowns
+func _bake_and_bind_real_canopy_mask() -> void:
+	_placed_tree_xz_radii = painted_landscape.tree_crowns()
 
 	const MASK_RES: int = 256
 	const HALF_SPAN_M: float = 220.0
@@ -5076,12 +4247,7 @@ func _bake_and_bind_real_canopy_mask(loader: RoyalLoadingScreen = null) -> void:
 	grid.resize(MASK_RES * MASK_RES)
 	grid.fill(0.0)
 
-	var tree_i: int = 0
 	for tr_v: Vector3 in _placed_tree_xz_radii:
-		tree_i += 1
-		if loader != null and (tree_i & 127) == 0 and loader.should_yield():
-			loader.set_stage_fraction(0.98)
-			await loader.yield_frame()
 		var tx: float = tr_v.x
 		var tz: float = tr_v.y
 		var rad: float = minf(tr_v.z, 8.6)
@@ -5112,10 +4278,5 @@ func _bake_and_bind_real_canopy_mask(loader: RoyalLoadingScreen = null) -> void:
 	_real_canopy_mask_img = Image.create_from_data(MASK_RES, MASK_RES, false, Image.FORMAT_RF, raw_bytes)
 	_real_canopy_mask_tex = ImageTexture.create_from_image(_real_canopy_mask_img)
 
-	if terrain_material != null:
-		terrain_material.set_shader_parameter("has_real_canopy_mask", true)
-		terrain_material.set_shader_parameter("real_canopy_mask_tex", _real_canopy_mask_tex)
-	for sm_f: ShaderMaterial in _foliage_canopy_mats:
-		if sm_f != null and is_instance_valid(sm_f):
-			sm_f.set_shader_parameter("has_real_canopy_mask", true)
-			sm_f.set_shader_parameter("real_canopy_mask_tex", _real_canopy_mask_tex)
+	PaintedLook.share(&"has_real_canopy_mask", true)
+	PaintedLook.share(&"real_canopy_mask_tex", _real_canopy_mask_tex)

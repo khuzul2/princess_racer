@@ -148,6 +148,8 @@ func get_equipped_item(slot_key: String) -> StringName:
 func set_equipped_item(slot_key: String, item_id: StringName) -> void:
 	var prev_id: StringName = get_equipped_item(slot_key)
 	equipped_wardrobe[slot_key] = item_id
+	if not item_id.is_empty() and item_id != &"none":
+		_keep_one_piece_exclusive(slot_key, item_id)
 	if prev_id != item_id:
 		var id_s: String = String(item_id)
 		if not id_s.is_empty() and wardrobe_item_palettes.has(id_s):
@@ -158,6 +160,16 @@ func set_equipped_item(slot_key: String, item_id: StringName) -> void:
 				wardrobe_palettes.erase(slot_key)
 		else:
 			wardrobe_palettes.erase(slot_key)
+
+
+## A dress takes the place of top, corset and skirt: putting one on removes the tops,
+## and putting a top or corset on removes the dress.
+func _keep_one_piece_exclusive(slot_key: String, item_id: StringName) -> void:
+	if slot_key == "BOTTOM" and GarmentData.is_one_piece_id(item_id):
+		set_equipped_item("INNER_TOP", &"")
+		set_equipped_item("MID_TOP", &"")
+	elif (slot_key == "INNER_TOP" or slot_key == "MID_TOP") and GarmentData.is_one_piece_id(get_equipped_item("BOTTOM")):
+		set_equipped_item("BOTTOM", &"")
 
 
 func get_item_palette(item_id: StringName, fallback: PackedColorArray = PackedColorArray()) -> PackedColorArray:
@@ -309,6 +321,12 @@ func sanitize_unknown_wardrobe_items(wdb: Node) -> bool:
 			if wdb.call("get_garment", eq_id) == null:
 				equipped_wardrobe[sk] = &""
 				wardrobe_palettes.erase(sk)
+				cleaned = true
+	# A hand-edited save could hold a dress together with a top.
+	if GarmentData.is_one_piece_id(get_equipped_item("BOTTOM")):
+		for top_key: String in ["INNER_TOP", "MID_TOP"]:
+			if not get_equipped_item(top_key).is_empty():
+				set_equipped_item(top_key, &"")
 				cleaned = true
 	return cleaned
 
