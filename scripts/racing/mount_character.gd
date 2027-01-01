@@ -1388,6 +1388,8 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var eye_top: Color = _current_config.get("eye_top", Color(0.18, 0.28, 0.56, 1.0)) as Color
 	var eye_bottom: Color = _current_config.get("eye_bottom", Color(0.45, 0.76, 0.98, 1.0)) as Color
 	var iris_style: int = clampi(int(_current_config.get("iris_style", 0)), 0, 5)
+	if _mount_data != null and CLEAN_EYES.has(String(_mount_data.id)): # one plain kind of eye, whatever "Randomize" or an old save says
+		iris_style = clampi(int(_mount_data.default_config.get("iris_style", 0)), 0, 5)
 
 	var accent_primary: Color = _current_config.get("accent_primary", Color(0.22, 0.18, 0.17, 1.0)) as Color
 	var accent_secondary: Color = _current_config.get("accent_secondary", Color(0.95, 0.84, 0.50, 1.0)) as Color

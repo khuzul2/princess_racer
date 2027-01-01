@@ -1730,7 +1730,7 @@ func _build_mount_coat_and_wings() -> void:
 			_push_undo_snapshot()
 			_active_config["surface_texture"] = sidx
 			_refresh_surface_texture_buttons()
-			if float(_active_config.get("texture_relief", 0.68)) < 0.02: # as on dragon and wyvern, where nothing would show
+			if sidx > 0 and float(_active_config.get("texture_relief", 0.68)) < 0.02: # as on dragon, wyvern and lion, where nothing would show
 				_active_config["texture_relief"] = 0.3
 				_sync_ui_from_config()
 			_commit_config_change()

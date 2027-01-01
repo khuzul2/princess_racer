@@ -691,7 +691,7 @@ void vertex() {
 	v_world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	if (covert_lift > 0.0 && PROJECTION_MATRIX[3][3] < 0.5) { // along the line of sight, so that nothing moves in the picture; the shadow map of the sun keeps the real place
 		vec3 sight = CAMERA_POSITION_WORLD - v_world_pos;
-		float far = length(sight);
+		float far = max(length(sight), 0.0001);
 		float lift = min(covert_lift, far * 0.1) * COLOR.a * smoothstep(-0.02, 0.06, dot(v_world_normal, sight / far));
 		VERTEX += (inverse(MODEL_MATRIX) * vec4(sight / far * lift, 0.0)).xyz;
 	}
@@ -706,14 +706,13 @@ void fragment() {
 	// camera may show. The single face tells which: the carried normal looks away from the real side where a folding wing swings the skin far round an arm bone.
 	bool thin_skin = wing_shadow_through > 0.001 && COLOR.a < 0.02;
 	vec3 skin_normal = NORMAL;
-	bool from_behind = !FRONT_FACING;
-	if (thin_skin) {
+	if (wing_shadow_through > 0.001) { // the whole wing, not `thin_skin` alone: dFdx needs four neighbouring pixels that all come this way
 		skin_normal = normalize((VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz + vec3(0.0, 0.0, 0.00001));
-		vec3 flat_normal = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+		vec3 flat_normal = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)) + vec3(0.0, 0.0, 1e-12));
 		flat_normal *= dot(flat_normal, VIEW) < 0.0 ? -1.0 : 1.0;
 		skin_normal = normalize(mix(flat_normal, skin_normal, smoothstep(0.0, 0.5, dot(flat_normal, skin_normal)))); // there the real surface lights it
 	}
-	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && !use_vertex_color && (wing_translucency_strength <= 0.001 || wing_shadow_through > 0.001) && from_behind && !in_mouth) {
+	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && !use_vertex_color && (wing_translucency_strength <= 0.001 || wing_shadow_through > 0.001) && !FRONT_FACING && !in_mouth) {
 		discard;
 	}
 	// Flip view-space NORMAL on two-sided garment inner linings, wings & sculpted fur/hair locks so Fresnel rim, velvet fuzz & ndotl evaluate cleanly!
@@ -1156,7 +1155,7 @@ void fragment() {
 		}
 	}
 
-	if (from_behind && wing_translucency_strength > 0.001) {
+	if (!FRONT_FACING && wing_translucency_strength > 0.001) {
 		col *= 0.88;
 	}
 
@@ -1577,9 +1576,6 @@ void fragment() {
 	}
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
-	}
-	if (thin_skin) {
-		NORMAL = skin_normal;
 	}
 	if (in_mouth) { // as dark as the rest of it, in any light
 		ALBEDO = vec3(0.0);
