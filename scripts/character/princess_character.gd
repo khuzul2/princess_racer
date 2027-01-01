@@ -15,6 +15,7 @@ const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/so
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
 const MidUnderCoat = preload("res://scripts/character/mid_under_coat.gd")
+const GarmentBodyFit = preload("res://scripts/character/garment_body_fit.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
 	"Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR",
@@ -88,6 +89,7 @@ var _active_guard_sets: Array[Dictionary] = []
 
 var _cloth_cage_sim: SpringBoneSimulator3D = null
 var _layered_cloth_mod: LayeredClothPhysicsModifier3D = null
+var _sculpt_dragging: bool = false
 var _anim_controller: PrincessAnimationController = null
 var _hair_physics_modifiers: Array[AnimeHairPhysicsModifier3D] = []
 var _wardrobe_skinned_nodes: Dictionary = {} # slot_key -> Array[MeshInstance3D]
@@ -777,8 +779,13 @@ func update_hair_colors(root_color: Color, tip_color: Color, trim_color: Color, 
 
 
 func set_live_sculpt_drag_active(dragging: bool) -> void:
+	var ended: bool = _sculpt_dragging and not dragging
+	_sculpt_dragging = dragging
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.set_live_sculpt_drag_active(dragging)
+	# the clothes are fitted to the new shape once she is let go: fitting every step of a drag stutters
+	if ended and current_profile != null:
+		_apply_wardrobe_tucks_and_zones(current_profile)
 
 
 func set_hidden_body_zones(bitmask: int) -> void:
@@ -820,6 +827,7 @@ func equip_hair_slots(scalp_id: StringName, bangs_id: StringName, back_id: Strin
 			sim.reset()
 
 	_enforce_spring_bone_budget()
+	_sync_hair_back_cover()
 	_sync_atmosphere_to_materials()
 	if _mounted_env_active:
 		_sync_mounted_hair_guards()
@@ -2908,6 +2916,15 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat if _mounted_env_active else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
+	# The fit follows the tucked sleeves
+	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
+	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
+	_set_slot_morph("GLOVES", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
+	# Before the cloth bind, which takes its rest shape from the meshes
+	# (a drag whose release never arrived must not leave the fit off)
+	if not (_sculpt_dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		GarmentBodyFit.fit(_skeleton.get_node_or_null("Princess_Body") as MeshInstance3D, _wardrobe_skinned_nodes, not bot_has_skirt_chains)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
@@ -2969,10 +2986,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		tuck_torso = has_sleeved_outer or (has_sealed_mid and not _is_strapless_mid(mid_id))
 	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if tuck_torso else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
-	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
-	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
-	_set_slot_morph("GLOVES", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
@@ -3121,6 +3134,18 @@ func _bind_continuum_cloth_meshes() -> void:
 	for slot_key: String in ["INNER_TOP", "MID_TOP", "GLOVES"]:
 		sleeve_meshes.append_array(get_wardrobe_slot_meshes(slot_key))
 	_layered_cloth_mod.bind_continuum_meshes(skirt_meshes, outer_meshes, outer_uses_skirt_cage, sleeve_meshes)
+	_sync_hair_back_cover()
+
+
+func _sync_hair_back_cover() -> void:
+	var cape: ContinuumClothLattice = _layered_cloth_mod.get_outer_lattice() if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod) else null
+	var drape: TriangleMesh = cape.drape_surface() if cape != null and not _wardrobe_skinned_nodes.get("OUTER_COAT", []).is_empty() else null
+	for hmod: AnimeHairPhysicsModifier3D in _hair_physics_modifiers:
+		if is_instance_valid(hmod):
+			if drape != null:
+				hmod.set_back_cover(drape, cape.parent_bone_idx, cape.parent_bind_inv)
+			else:
+				hmod.set_back_cover(null)
 
 
 func _count_simulator_joints(sim: SpringBoneSimulator3D) -> int:

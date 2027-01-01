@@ -567,8 +567,9 @@ func set_combat_charge_state(is_charging: bool, ratio: float, tier: int, is_seco
 		_charge_lbl_node.add_theme_color_override("font_color", lc)
 
 
-func set_solo_race_mode(active: bool) -> void:
+func set_solo_race_mode(active: bool, race_label: String = "Solo Race") -> void:
 	_solo_race_mode = active
+	var mode_label: String = race_label if not race_label.is_empty() else "Solo Race"
 	if _whistle_btn != null:
 		_whistle_btn.visible = not active
 	if _tp_btn != null:
@@ -580,9 +581,9 @@ func set_solo_race_mode(active: bool) -> void:
 	if _esc_feel_btn != null:
 		_esc_feel_btn.visible = not active
 	if _esc_reset_btn != null:
-		_esc_reset_btn.text = "Restart Solo Race  [F5]" if active else "Reset to Royal Courtyard"
+		_esc_reset_btn.text = ("Restart %s  [F5]" % mode_label) if active else "Reset to Royal Courtyard"
 	if _esc_menu_resume_btn != null:
-		_esc_menu_resume_btn.text = "Resume Solo Race" if active else "Resume Proving Grounds"
+		_esc_menu_resume_btn.text = ("Resume %s" % mode_label) if active else "Resume Proving Grounds"
 	if _toast_panel != null:
 		_toast_panel.offset_top = 152.0 if active else 68.0
 		_toast_panel.offset_bottom = 188.0 if active else 104.0
@@ -733,7 +734,10 @@ func _update_live_telemetry() -> void:
 			else:
 				_controls_hint_lbl.text = "Mouse Aim Flight • W/S Surge & Hover • A/D Bank • Space Climb/Drift • Ctrl Land • Hold Alt Free-Look • E Dismount"
 		else:
-			_controls_hint_lbl.text = "Mouse Look • WASD Ride • Space Jump/Drift • Tap/Hold LMB/RMB Attack & Charge • [Q] Lock • 1-3 Weapons • E Dismount"
+			if _solo_race_mode:
+				_controls_hint_lbl.text = "Mouse Look • WASD Ride • Hold Shift: sprint • Space Jump/Drift • Tap/Hold LMB/RMB Attack"
+			else:
+				_controls_hint_lbl.text = "Mouse Look • WASD Ride • Space Jump/Drift • Tap/Hold LMB/RMB Attack & Charge • [Q] Lock • 1-3 Weapons • E Dismount"
 	elif _bound_camera != null and _bound_camera.target_explorer != null:
 		var ex: OnFootExplorerController = _bound_camera.target_explorer
 		var spd: float = Vector2(ex.velocity.x, ex.velocity.z).length()

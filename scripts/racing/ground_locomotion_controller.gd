@@ -13,6 +13,7 @@ var _forward_speed: float = 0.0
 var _heading_yaw: float = 0.0
 var _boost_bonus_mps: float = 0.0
 var _boost_timer: float = 0.0
+var _sprint_bonus_mps: float = 0.0
 var _signature_timer: float = 0.0
 var _signature_cooldown: float = 0.0
 
@@ -33,6 +34,12 @@ var _visual_bank: float = 0.0
 var _visual_drift_yaw: float = 0.0
 var _last_turn_rate: float = 0.0
 
+var race_stamina: RaceStamina = null
+var _was_race_sprinting: bool = false
+var _stumble_timer: float = 0.0
+var _stumble_duration: float = 1.0
+var _stumble_speed_keep_factor: float = 0.60
+
 
 func setup_controller(racer: CharacterBody3D, profile: MountHandlingProfile) -> void:
 	super.setup_controller(racer, profile)
@@ -44,6 +51,7 @@ func reset_state() -> void:
 	_forward_speed = 0.0
 	_boost_bonus_mps = 0.0
 	_boost_timer = 0.0
+	_sprint_bonus_mps = 0.0
 	_signature_timer = 0.0
 	_signature_cooldown = 0.0
 	_is_drifting = false
@@ -55,6 +63,13 @@ func reset_state() -> void:
 	_visual_pitch = 0.0
 	_visual_bank = 0.0
 	_visual_drift_yaw = 0.0
+	_was_race_sprinting = false
+	_stumble_timer = 0.0
+	_stumble_duration = 1.0
+	_stumble_speed_keep_factor = 0.60
+	if race_stamina != null:
+		race_stamina.sprinting = false
+		race_stamina.drafting = false
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 		_racer.velocity = Vector3.ZERO
@@ -72,6 +87,29 @@ func apply_jump_ramp_impulse(up_mps: float, forward_bonus_mps: float) -> void:
 	_racer.velocity.y = maxf(_racer.velocity.y, up_mps)
 	apply_external_boost(forward_bonus_mps, 1.35)
 	jump_or_wingbeat_triggered.emit(false)
+
+
+func apply_obstacle_stumble(speed_keep_factor: float = 0.60, duration_sec: float = 1.0) -> void:
+	var keep: float = clampf(speed_keep_factor, 0.1, 0.95)
+	_stumble_speed_keep_factor = keep
+	_forward_speed *= keep
+	if _racer != null:
+		_racer.velocity.x *= keep
+		_racer.velocity.z *= keep
+	_boost_timer = 0.0
+	_boost_bonus_mps = 0.0
+	_sprint_bonus_mps = 0.0
+	_is_drifting = false
+	_drift_dir = 0.0
+	_drift_charge_sec = 0.0
+	_drift_tier = 0
+	_stumble_duration = maxf(0.1, duration_sec)
+	_stumble_timer = _stumble_duration
+	_landing_compress = maxf(_landing_compress, 0.85)
+
+
+func is_stumbling() -> bool:
+	return _stumble_timer > 0.0
 
 
 func set_surface_type(is_road_surface: bool, is_shallow_water: bool) -> void:
@@ -131,6 +169,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var jump_held: bool = bool(input_state.get("jump_held", false))
 	var brake_held: bool = bool(input_state.get("brake_held", false))
 	var sig_just_pressed: bool = bool(input_state.get("signature_just_pressed", false))
+	var sig_held: bool = bool(input_state.get("signature_held", false))
 
 	# Cooldowns & boost decay
 	if _boost_timer > 0.0:
@@ -144,12 +183,29 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		_signature_timer = maxf(0.0, _signature_timer - delta)
 	if _signature_cooldown > 0.0:
 		_signature_cooldown = maxf(0.0, _signature_cooldown - delta)
+	if _stumble_timer > 0.0:
+		_stumble_timer = maxf(0.0, _stumble_timer - delta)
+	var stumbling: bool = _stumble_timer > 0.0
 
-	if sig_just_pressed and _signature_cooldown <= 0.0:
-		_signature_cooldown = _profile.signature_cooldown_sec
-		_signature_timer = 1.25
-		apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
-		signature_burst_triggered.emit(_profile.mount_id)
+	var is_race_sprinting: bool = false
+	if race_stamina != null:
+		var wants_sprint: bool = (not stumbling) and sig_held and throttle_in > 0.05 and not brake_held
+		is_race_sprinting = race_stamina.step(delta, wants_sprint)
+		if is_race_sprinting:
+			_sprint_bonus_mps = race_stamina.get_sprint_bonus_mps(_profile.top_speed_mps, _profile.signature_burst_bonus_mps, _profile.tune_accel_surge)
+			if not _was_race_sprinting:
+				signature_burst_triggered.emit(_profile.mount_id)
+		else:
+			_sprint_bonus_mps = move_toward(_sprint_bonus_mps, 0.0, 14.0 * delta)
+		_was_race_sprinting = is_race_sprinting
+	else:
+		_was_race_sprinting = false
+		_sprint_bonus_mps = move_toward(_sprint_bonus_mps, 0.0, 14.0 * delta)
+		if sig_just_pressed and _signature_cooldown <= 0.0:
+			_signature_cooldown = _profile.signature_cooldown_sec
+			_signature_timer = 1.25
+			apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
+			signature_burst_triggered.emit(_profile.mount_id)
 
 	var grounded: bool = _racer.is_on_floor()
 	if grounded and not _was_on_floor:
@@ -166,15 +222,23 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		surf_mult = _profile.offroad_speed_mult
 	if _is_shallow_water and _boost_timer <= 0.05:
 		surf_mult = minf(surf_mult, 0.91)
-	var eff_top_speed: float = _profile.top_speed_mps * surf_mult + _boost_bonus_mps
-	var eff_accel: float = _profile.accel_mps2 * _profile.tune_accel_surge
+	var eff_bonus_mps: float = maxf(_boost_bonus_mps, _sprint_bonus_mps)
+	var eff_top_speed: float = _profile.top_speed_mps * surf_mult + eff_bonus_mps
+	var eff_accel: float = _profile.accel_mps2 * _profile.tune_accel_surge * (1.55 if is_race_sprinting else 1.0)
 
 	# Throttle & braking
 	if brake_held:
 		_forward_speed = move_toward(_forward_speed, 0.0, _profile.brake_decel_mps2 * delta)
 	elif throttle_in > 0.05:
 		var target_spd: float = eff_top_speed * throttle_in
-		if _forward_speed > target_spd and _boost_timer > 0.0:
+		if stumbling:
+			var stumble_cap: float = _profile.top_speed_mps * surf_mult * _stumble_speed_keep_factor
+			var stumbled_target: float = minf(target_spd, stumble_cap)
+			if _forward_speed > stumbled_target:
+				_forward_speed = move_toward(_forward_speed, stumbled_target, _profile.coast_decel_mps2 * 0.45 * delta)
+			else:
+				_forward_speed = move_toward(_forward_speed, stumbled_target, eff_accel * 0.65 * delta)
+		elif _forward_speed > target_spd and _boost_timer > 0.0:
 			_forward_speed = move_toward(_forward_speed, target_spd, _profile.coast_decel_mps2 * 0.45 * delta)
 		else:
 			_forward_speed = move_toward(_forward_speed, target_spd, eff_accel * delta)
@@ -199,7 +263,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			jump_or_wingbeat_triggered.emit(true)
 
 	# 3-Tier Drift-Gallop state machine (hold Jump/Drift while turning at >= 7.0 m/s on ground)
-	var can_sustain_drift: bool = grounded and jump_held and _forward_speed >= 6.8
+	var can_sustain_drift: bool = grounded and jump_held and _forward_speed >= 6.8 and not stumbling
 	if not _is_drifting:
 		if can_sustain_drift and absf(steer_in) > 0.28 and _forward_speed >= 7.8:
 			_is_drifting = true
@@ -207,7 +271,12 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			_drift_charge_sec = 0.0
 			_drift_tier = 0
 	else:
-		if not jump_held or _forward_speed < 5.5:
+		if stumbling:
+			_is_drifting = false
+			_drift_dir = 0.0
+			_drift_charge_sec = 0.0
+			_drift_tier = 0
+		elif not jump_held or _forward_speed < 5.5:
 			# Release accumulated drift boost!
 			if _drift_tier > 0:
 				var tier_bonuses: PackedFloat32Array = PackedFloat32Array([0.0, 4.4, 7.0, 9.8])
@@ -313,9 +382,12 @@ func _sample_ground_slope_pitch(fwd_dir: Vector3) -> float:
 
 func get_telemetry() -> Dictionary:
 	var spd: float = absf(_forward_speed)
+	var sig_active: bool = _signature_timer > 0.05
 	var gait_lbl: String = "IDLE"
-	if _signature_timer > 0.05:
+	if sig_active:
 		gait_lbl = "SIGNATURE SURGE"
+	elif _was_race_sprinting:
+		gait_lbl = "SPRINT"
 	elif not (_racer != null and _racer.is_on_floor()):
 		gait_lbl = "VAULT"
 	elif _is_drifting:
@@ -324,6 +396,11 @@ func get_telemetry() -> Dictionary:
 		gait_lbl = "GALLOP"
 	elif spd >= 0.45:
 		gait_lbl = "TROT"
+
+	var stumble_u: float = (_stumble_timer / maxf(0.01, _stumble_duration)) if _stumble_timer > 0.0 else 0.0
+	var stumble_pitch: float = -0.15 * stumble_u
+	var stumble_bank: float = sin((1.0 - stumble_u) * PI * 5.0) * 0.14 * stumble_u
+	var stumble_comp: float = 0.095 * stumble_u
 
 	return {
 		"speed_mps": spd,
@@ -334,10 +411,12 @@ func get_telemetry() -> Dictionary:
 		"is_airborne": _racer != null and not _racer.is_on_floor(),
 		"is_flying": false,
 		"is_skim_rush": false,
-		"is_signature_active": _signature_timer > 0.05,
+		"is_signature_active": sig_active,
+		"is_race_sprinting": _was_race_sprinting,
+		"is_stumbling": _stumble_timer > 0.0,
 		"gait_label": gait_lbl,
-		"visual_bank_rad": _visual_bank,
-		"visual_pitch_rad": _visual_pitch,
+		"visual_bank_rad": _visual_bank + stumble_bank,
+		"visual_pitch_rad": _visual_pitch + stumble_pitch,
 		"visual_drift_yaw_rad": _visual_drift_yaw,
-		"landing_compression_m": sin(_landing_compress * PI) * 0.085,
+		"landing_compression_m": sin(_landing_compress * PI) * 0.085 + stumble_comp,
 	}

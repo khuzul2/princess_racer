@@ -12,7 +12,7 @@ extends SceneTree
 ##      and resumes with same speed,
 ##    - straight cut skipping road waypoints does NOT finish, shows return-to-road warning,
 ##    - backward crossing through an arch does NOT count,
-##    - full ride along the road spline through all waypoints finishes, pays 100 ribbons once,
+##    - full ride along the road spline through all waypoints finishes, pays 60 ribbons once,
 ##      keeps mount stopped with reset locomotion, saves best time, and opens result screen,
 ##    - no owned ground mount aborts cleanly with message and returns to main menu,
 ##    - race mode does NOT stick on next normal entry (free roam unchanged).
@@ -111,12 +111,12 @@ func _test_pure_rules_countdown_order_clock_and_payout() -> void:
 
 	var prog_std: Progression = Progression.new(CharacterRoster.MODE_STANDARD)
 	var pay1: Dictionary = r.settle_finish_payout(prog_std)
-	_assert(bool(pay1["paid"]) and int(pay1["ribbons_earned"]) == 100 and prog_std.ribbons == 100, "Standard princess earns 100 ribbons on finish")
+	_assert(bool(pay1["paid"]) and int(pay1["ribbons_earned"]) == 60 and prog_std.ribbons == 60, "Standard princess earns 60 ribbons on finish")
 	_assert(not bool(pay1["prince_awarded"]), "solo race awards no prince")
 	_assert(bool(pay1["is_new_best"]) and is_equal_approx(prog_std.solo_race_best_time_sec, finish_time), "first finish sets best time and flags new best")
 
 	var pay2: Dictionary = r.settle_finish_payout(prog_std)
-	_assert(not bool(pay2["paid"]) and prog_std.ribbons == 100, "settle_finish_payout refuses double payment")
+	_assert(not bool(pay2["paid"]) and prog_std.ribbons == 60, "settle_finish_payout refuses double payment")
 
 	_assert(not prog_std.record_solo_race_time(finish_time + 5.0), "slower time is not a new best")
 	_assert(is_equal_approx(prog_std.solo_race_best_time_sec, finish_time), "best time unchanged after slower run")
@@ -240,6 +240,15 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(is_equal_approx(pg.active_racer.handling_profile.tune_turn_authority, 1.0) and is_equal_approx(pg.active_racer.handling_profile.tune_accel_surge, 1.0), "default handling multipliers enforced in solo race")
 	_assert(pg.courtyard_sky_lift == null or not pg.courtyard_sky_lift.lift_enabled, "golden sky-lift disabled during solo race")
 
+	# Verify RaceStamina attached to ground controller and RaceStaminaBar visible during countdown
+	var init_gloco: GroundLocomotionController = pg.active_racer.locomotion as GroundLocomotionController
+	_assert(init_gloco != null and init_gloco.race_stamina != null and init_gloco.race_stamina == pg.solo_race.player_stamina, "RaceStamina attached to player ground controller in solo race")
+	_assert(pg.solo_race.stamina_bar != null and pg.solo_race.stamina_bar.visible, "RaceStaminaBar exists and is visible during countdown")
+	# Verify controller rebuild preserves race_stamina
+	pg.active_racer.call("_rebuild_locomotion_controller")
+	var rebuilt_gloco: GroundLocomotionController = pg.active_racer.locomotion as GroundLocomotionController
+	_assert(rebuilt_gloco != null and rebuilt_gloco.race_stamina == pg.solo_race.player_stamina, "RaceStamina stays attached after _rebuild_locomotion_controller")
+
 	# Verify Feel Lab cannot open during solo race & toast does not overlap race clock
 	pg.hud.set_feel_drawer_open(true)
 	_assert(not pg.hud.is_feel_drawer_open(), "Feel Lab stays unavailable during solo race")
@@ -284,6 +293,10 @@ func _test_scene_solo_race_full_flow() -> void:
 			break
 	_assert(pg.solo_race.rules.is_racing(), "race transitioned from countdown to RACING")
 	_assert(not pg.solo_race.is_input_blocked() and not pg.active_racer.input_blocked, "input unblocked after GO")
+	_assert(pg.solo_race.stamina_bar != null and pg.solo_race.stamina_bar.visible, "RaceStaminaBar visible during RACING")
+
+	# --- Real-input 12 s driving test holding Shift: (1) race_stamina = null vs (2) with meter ---
+	await _run_real_input_sprint_comparison(pg)
 
 	# --- Check 1: Game menu pause freezes mount completely (no coasting, no drift release, no arch crossing) ---
 	var r: RacerEntity = pg.active_racer
@@ -309,6 +322,7 @@ func _test_scene_solo_race_full_flow() -> void:
 		await process_frame
 	_assert(r.global_position.distance_to(pos_at_pause) < 0.001, "mount did NOT move/coast while game menu paused (moved %.4fm)" % r.global_position.distance_to(pos_at_pause))
 	_assert(is_equal_approx(pg.solo_race.rules.elapsed_sec, clock_at_pause), "race clock did NOT advance while paused")
+	_assert(pg.solo_race.stamina_bar != null and not pg.solo_race.stamina_bar.visible, "RaceStaminaBar hidden while paused")
 	if gloco != null:
 		_assert(bool(gloco.get("_is_drifting")) and int(gloco.get("_drift_tier")) == 2, "drift was NOT released while paused")
 		_assert(is_equal_approx(gloco.get_forward_speed_mps(), speed_before_pause), "forward speed preserved while paused (before=%.3f after=%.3f)" % [speed_before_pause, gloco.get_forward_speed_mps()])
@@ -326,7 +340,12 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(not r.physics_frozen, "mount unfroze after closing game menu")
 
 	# --- Check 3a: Straight cut skipping road waypoints does NOT finish ---
+	var pivot: Node3D = r.get_node("MountVisualPivot") as Node3D
+	pivot.rotation = Vector3(0.3, 0.2, 0.1)
+	r.mount_character.set_gait_mode(MountCharacter.GaitMode.MOVE_FAST)
 	pg.solo_race.restart_race(false)
+	_assert(pivot.rotation == Vector3.ZERO, "restart levels the mount")
+	_assert(r.mount_character.get("_gait_mode") == MountCharacter.GaitMode.IDLE, "restart stands the mount idle")
 	await physics_frame
 	_assert((sm.get("current_progression") as Progression).ribbons == 0, "restart pays 0 ribbons")
 	_assert(pg.solo_race.rules.state == SoloRace.SoloRaceRules.State.COUNTDOWN, "restart returns to countdown")
@@ -371,6 +390,7 @@ func _test_scene_solo_race_full_flow() -> void:
 
 	_assert(pg.solo_race.rules.is_finished(), "full road ride through all waypoints and arches finished the solo race")
 	_assert(pg.solo_race.is_result_open(), "result screen opened on finish")
+	_assert(pg.solo_race.stamina_bar != null and not pg.solo_race.stamina_bar.visible, "RaceStaminaBar hidden on result overlay")
 	_assert(pg.solo_race.is_input_blocked() and r.input_blocked, "input stopped on finish")
 	_assert(pg.combat_controller != null and pg.combat_controller.input_blocked, "combat blocked on result screen")
 	var btn_again: Button = pg.solo_race.get("_btn_race_again") as Button
@@ -385,7 +405,7 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(is_equal_approx(r.locomotion.get_forward_speed_mps(), 0.0), "locomotion speed reset to 0 after finish")
 
 	var prog_after: Progression = sm.get("current_progression") as Progression
-	_assert(prog_after.ribbons == 100, "Standard princess paid 100 ribbons on finish (got %d)" % prog_after.ribbons)
+	_assert(prog_after.ribbons == 60, "Standard princess paid 60 ribbons on finish (got %d)" % prog_after.ribbons)
 	_assert(prog_after.solo_race_best_time_sec > 0.0, "best time recorded in progression (%.3fs)" % prog_after.solo_race_best_time_sec)
 	var total_princes: int = 0
 	for p_cnt: Variant in prog_after.princes.values():
@@ -393,12 +413,12 @@ func _test_scene_solo_race_full_flow() -> void:
 	_assert(total_princes == 0, "no prince awarded in solo race (got %d)" % total_princes)
 
 	await _pass_racer_through_arch(r, arch0, true)
-	_assert(prog_after.ribbons == 100, "crossing finish arch again does NOT pay twice (got %d)" % prog_after.ribbons)
+	_assert(prog_after.ribbons == 60, "crossing finish arch again does NOT pay twice (got %d)" % prog_after.ribbons)
 
 	var roster: CharacterRoster = sm.get("character_roster") as CharacterRoster
 	var prog_path: String = roster.get_progression_path_for(active_id)
 	var reloaded: Progression = Progression.load_from_file(prog_path, CharacterRoster.MODE_STANDARD)
-	_assert(reloaded.ribbons == 100, "progression.json persisted 100 ribbons (got %d)" % reloaded.ribbons)
+	_assert(reloaded.ribbons == 60, "progression.json persisted 60 ribbons (got %d)" % reloaded.ribbons)
 	_assert(reloaded.solo_race_best_time_sec > 0.0, "progression.json persisted solo_race_best_time_sec (%.3fs)" % reloaded.solo_race_best_time_sec)
 
 	# Leave scene and re-enter normally -> must be free roam (race mode never sticks!)
@@ -413,6 +433,9 @@ func _test_scene_solo_race_full_flow() -> void:
 		await process_frame
 	_assert(pg_free.solo_race == null, "normal entry after solo race is free roam (race mode did not stick)")
 	_assert(pg_free.active_racer == null and pg_free.explorer != null and pg_free.explorer.is_active_explorer, "normal entry starts on foot in free roam")
+	for fr: RacerEntity in pg_free.all_racers:
+		if fr != null and fr.locomotion is GroundLocomotionController:
+			_assert((fr.locomotion as GroundLocomotionController).race_stamina == null, "free roam mount %s has race_stamina == null" % String(fr.mount_id))
 	_assert(pg_free.courtyard_sky_lift == null or pg_free.courtyard_sky_lift.lift_enabled, "golden sky-lift remains enabled in free roam")
 	pg_free.queue_free()
 	await process_frame
@@ -455,6 +478,134 @@ func _test_scene_no_owned_ground_mount_aborts() -> void:
 	if current_scene != null and is_instance_valid(current_scene):
 		current_scene.queue_free()
 	await process_frame
+
+
+func _run_real_input_sprint_comparison(pg: RoyalProvingGrounds) -> void:
+	var r: RacerEntity = pg.active_racer
+	var gloco: GroundLocomotionController = r.locomotion as GroundLocomotionController
+	if r == null or gloco == null:
+		_assert(false, "real-input sprint test requires active ground racer")
+		return
+
+	# Pass 1: race_stamina = null (old behaviour)
+	pg.solo_race.restart_race(false)
+	for _c1: int in range(195):
+		await physics_frame
+		await process_frame
+		if pg.solo_race.rules.is_racing():
+			break
+	gloco = r.locomotion as GroundLocomotionController
+	gloco.race_stamina = null
+	var series_null: Dictionary = await _drive_road_holding_shift_real_input(pg, r, 12.0, "race_stamina=null")
+
+	# Pass 2: with RaceStamina meter
+	pg.solo_race.restart_race(false)
+	for _c2: int in range(195):
+		await physics_frame
+		await process_frame
+		if pg.solo_race.rules.is_racing():
+			break
+	gloco = r.locomotion as GroundLocomotionController
+	_assert(gloco.race_stamina != null and is_equal_approx(gloco.race_stamina.fill, 1.0), "RaceStamina reset to 1.0 on restart before pass 2")
+	var series_meter: Dictionary = await _drive_road_holding_shift_real_input(pg, r, 12.0, "with_meter")
+
+	var top_spd: float = r.handling_profile.top_speed_mps
+	var meter_speeds: Array[float] = series_meter["speeds"] as Array[float]
+	var sprint_end_sec: float = float(series_meter["sprint_end_sec"])
+	var peak_first_4s: float = 0.0
+	for idx: int in range(mini(8, meter_speeds.size())):
+		peak_first_4s = maxf(peak_first_4s, meter_speeds[idx])
+	_assert(peak_first_4s > top_spd + 3.0, "with meter: speed rises above top_speed during sprint (peak=%.2f, top=%.2f)" % [peak_first_4s, top_spd])
+	_assert(not bool(series_meter["saw_signature_gait"]), "with meter: player mount gait is never SIGNATURE while race sprinting")
+	_assert(sprint_end_sec >= 3.8 and sprint_end_sec <= 4.3, "with meter: sprint ends after about 4 s (ended at %.2fs)" % sprint_end_sec)
+	if meter_speeds.size() >= 12:
+		_assert(meter_speeds[10] <= top_spd + 1.5, "with meter: speed dropped back near top_speed after sprint ended at 5.5s (got %.2f, top=%.2f)" % [meter_speeds[10], top_spd])
+
+	# Restore clean racing state at start line for subsequent checks
+	pg.solo_race.restart_race(false)
+	for _c3: int in range(195):
+		await physics_frame
+		await process_frame
+		if pg.solo_race.rules.is_racing():
+			break
+	var _unused_null_count: int = (series_null["speeds"] as Array).size()
+
+
+func _drive_road_holding_shift_real_input(pg: RoyalProvingGrounds, r: RacerEntity, duration_sec: float, label: String) -> Dictionary:
+	r.use_external_input = false
+	r.external_input_state = {}
+	Input.action_press(&"move_forward")
+	Input.action_press(&"action_sprint_boost")
+
+	var speeds: Array[float] = []
+	var parts: PackedStringArray = PackedStringArray()
+	var total_frames: int = int(roundf(duration_sec * 60.0))
+	var sprint_end_sec: float = -1.0
+	var was_sprinting: bool = false
+	var saw_signature_gait: bool = false
+	var gloco: GroundLocomotionController = r.locomotion as GroundLocomotionController
+
+	var total_len: float = float(pg.solo_race.get("_spline_total_len"))
+	var arch0_s: float = float(pg.solo_race.get("_arch0_spline_s"))
+	for frame_i: int in range(1, total_frames + 1):
+		# Gently steer along the road centerline using real move_left / move_right input
+		if pg.spline_track != null and total_len > 1.0:
+			var proj: Dictionary = pg.spline_track.project_world_point(r.global_position)
+			var cur_d: float = float(proj.get("progress_01", 0.0)) * total_len
+			var look_d: float = fposmod(cur_d + 10.0, total_len)
+			var sample: Dictionary = TailorRaceRival.sample_road_frame(pg.spline_track, look_d, total_len)
+			var target_ws: Vector3 = sample["center_ws"] as Vector3
+			if pg.solo_race.obstacles != null:
+				var cur_lap_s: float = fposmod(cur_d - arch0_s, total_len)
+				var obs_list: Array[Dictionary] = pg.solo_race.obstacles.entries
+				for oe: Dictionary in obs_list:
+					var ahead_m: float = float(oe["lap_s"]) - cur_lap_s
+					if ahead_m >= -2.0 and ahead_m <= 26.0:
+						var safe_lat: float = pg.solo_race.obstacles.compute_safe_lane_around(oe)
+						var right_ws_s: Vector3 = sample["right_ws"] as Vector3
+						var r_flat_s: Vector3 = Vector3(right_ws_s.x, 0.0, right_ws_s.z)
+						if r_flat_s.length_squared() > 1e-5:
+							target_ws += r_flat_s.normalized() * safe_lat
+						break
+			var to_target: Vector2 = Vector2(target_ws.x - r.global_position.x, target_ws.z - r.global_position.z)
+			if to_target.length_squared() > 0.25:
+				to_target = to_target.normalized()
+				var right3: Vector3 = r.global_transform.basis.x
+				var right2: Vector2 = Vector2(right3.x, right3.z).normalized()
+				var steer_err: float = right2.dot(to_target)
+				if steer_err > 0.02:
+					Input.action_press(&"move_right", clampf(steer_err * 2.5, 0.05, 1.0))
+					Input.action_release(&"move_left")
+				elif steer_err < -0.02:
+					Input.action_press(&"move_left", clampf(-steer_err * 2.5, 0.05, 1.0))
+					Input.action_release(&"move_right")
+				else:
+					Input.action_release(&"move_left")
+					Input.action_release(&"move_right")
+
+		await physics_frame
+
+		if gloco != null and gloco.race_stamina != null:
+			if gloco.race_stamina.sprinting:
+				was_sprinting = true
+				if r.mount_character != null and r.mount_character.get_gait_mode() == MountCharacter.GaitMode.SIGNATURE:
+					saw_signature_gait = true
+			elif was_sprinting and sprint_end_sec < 0.0 and gloco.race_stamina.locked:
+				sprint_end_sec = float(frame_i) / 60.0
+
+		if frame_i % 30 == 0:
+			var t_sec: float = float(frame_i) / 60.0
+			var spd: float = r.locomotion.get_forward_speed_mps()
+			speeds.append(spd)
+			parts.append("%.1fs:%.2f" % [t_sec, spd])
+	var _unused_arch0: float = arch0_s
+
+	Input.action_release(&"move_forward")
+	Input.action_release(&"action_sprint_boost")
+	Input.action_release(&"move_left")
+	Input.action_release(&"move_right")
+	print("SPEED_SERIES [%s]: %s" % [label, ", ".join(parts)])
+	return {"speeds": speeds, "sprint_end_sec": sprint_end_sec, "saw_signature_gait": saw_signature_gait}
 
 
 func _ride_segment_waypoints(pg: RoyalProvingGrounds, racer: RacerEntity, seg_idx: int) -> void:
