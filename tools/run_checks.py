@@ -25,6 +25,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_living_face_verify",
         "headless_cloth_run_verify",
         "headless_wardrobe_ui_verify",
+        "headless_outfit_tiers_verify",
     ),
     "mounts": (
         "headless_mount_audit",
