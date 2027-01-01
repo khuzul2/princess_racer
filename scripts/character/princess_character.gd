@@ -102,6 +102,7 @@ var _active_hat_brim_y: float = 0.065
 var _wide_gown_poise_override: bool = false
 var _mannequin_peek_enabled: bool = false
 var _base_lingerie_preview_enabled: bool = false
+var _wardrobe_covers_feet: bool = false # a worn garment stands in for the skin of the shins and feet (zone 7)
 var _sculpt_hl_bounds: Vector4 = Vector4.ZERO
 var _sculpt_hl_z_mode: float = 0.0
 var _sculpt_hl_color: Color = Color(0.32, 0.92, 0.68, 0.0)
@@ -776,7 +777,9 @@ func set_hidden_body_zones(bitmask: int) -> void:
 	# V12 Solid Sub-Garment Fix: NEVER discard body torso/armpits/pelvis/arms/thighs/calves (Zones 1-6)!
 	# Restrict hard fragment discard ONLY to enclosed feet inside boots/shoes (Zone 7 = bit 6 = 64),
 	# and recess tightly covered interior skin cleanly via armpit-safe `body_shrink_zones`!
-	var discard_only_feet: int = clamped & 64
+	# Zone 7 is the whole lower leg, so it goes only if the outfit covers it: the stable hides it for any rider with
+	# shoes, which left sandals, pumps and ankle boots empty.
+	var discard_only_feet: int = clamped & 64 if _wardrobe_covers_feet else 0
 	var shrink_zones: int = clamped & 63
 	for bm: ShaderMaterial in _body_mats:
 		bm.set_shader_parameter("hidden_body_zones", discard_only_feet)
@@ -2178,11 +2181,15 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			mi.skeleton = NodePath("..")
 			appearance.register_garment_mesh(mi)
 			var in_boots: bool = _wears_boots(profile)
-			var in_sneakers: bool = in_boots and String(profile.get_equipped_item("SHOES")).begins_with("shoe_06b") # they end at the ankle
+			var shoe_s: String = String(profile.get_equipped_item("SHOES")) if profile != null else ""
+			var in_sneakers: bool = in_boots and shoe_s.begins_with("shoe_06b") # they end at the ankle
 			if slot_key == "LEGWEAR" and mi.mesh is ArrayMesh:
 				var body_mi: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
-				var foot_shows: bool = body_mi != null and (in_sneakers or not in_boots)
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if foot_shows else null)
+				var see_through: bool = in_boots and profile.resolve_effective_fabric(StringName(shoe_s), null) == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
+				var foot_shows: bool = body_mi != null and (in_sneakers or see_through or not in_boots)
+				var ankle_shows: bool = foot_shows and not (in_boots or shoe_s.begins_with("shoe_03a") or shoe_s.begins_with("shoe_05a")) # no strap around it
+				var toes_fit: bool = not (see_through and shoe_s.begins_with("shoe_02a")) # its front plates lie close to them
+				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if foot_shows else null, LegwearFoot.CUT_Y, ankle_shows and String(gdata.id).begins_with("leg_04b"), toes_fit)
 			elif in_boots and mi.mesh is ArrayMesh and mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0:
 				# trouser legs end inside the boots
 				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, null, LegwearFoot.LOW_CUT_Y if in_sneakers else LegwearFoot.CUT_Y)
@@ -2811,6 +2818,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 				_active_hat_brim_y = 0.136
 
 	var peek_base_or_mannequin: bool = _mannequin_peek_enabled or _base_lingerie_preview_enabled
+	_wardrobe_covers_feet = (combined_zones & 64) != 0
 	set_hidden_body_zones(0 if peek_base_or_mannequin else combined_zones)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)

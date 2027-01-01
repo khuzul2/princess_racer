@@ -17,6 +17,8 @@ const LOW_CUT_Y: float = 0.145
 const GAP: float = 0.0010
 ## What has to be left of it over every point of the skin.
 const LEAST_GAP: float = 0.0005
+## How much further off both are around the ankle, where a bent foot moves the skin between the rows of the sock outwards.
+const ANKLE_GAP: float = 0.0009
 ## The skin is tested at its vertices, and along its edges in steps no longer than this.
 const STEP: float = 0.0045
 ## Between the cut and this height the sock narrows from the leg tube to the foot.
@@ -29,11 +31,12 @@ const SHIN: Vector2 = Vector2(0.0020, 0.0119)
 ## How much closer the columns stand where the skin is bent.
 const BENDS: float = 0.6
 ## The planes of the rings, from the cut to the toes. Each contains the sideways axis, a point in front of or above the foot
-## (x forward, y up) and a point behind or under it (z forward, w up), in metres.
+## (x forward, y up) and a point behind or under it (z forward, w up), in metres. Around the ankle they follow the rows of
+## points of the skin. Skin from a row that they leave out comes through the sock when she runs, because it bends there.
 const PLANES: Array[Vector4] = [
 	Vector4(0.0000, 0.1650, -0.0668, 0.1650), Vector4(0.0000, 0.1605, -0.0667, 0.1595), Vector4(0.0000, 0.1550, -0.0665, 0.1525), Vector4(0.0000, 0.1498, -0.0660, 0.1451),
-	Vector4(0.0010, 0.1360, -0.0650, 0.1308), Vector4(0.0010, 0.1313, -0.0650, 0.1260), Vector4(0.0026, 0.1215, -0.0645, 0.1130), Vector4(0.0062, 0.1105, -0.0655, 0.0980),
-	Vector4(0.0085, 0.1060, -0.0665, 0.0905),
+	Vector4(0.0010, 0.1360, -0.0650, 0.1308), Vector4(0.0010, 0.1313, -0.0650, 0.1260), Vector4(0.0016, 0.1270, -0.0648, 0.1212), Vector4(0.0038, 0.1222, -0.0643, 0.1156),
+	Vector4(0.0060, 0.1173, -0.0646, 0.1099), Vector4(0.0096, 0.1070, -0.0648, 0.1046), Vector4(0.0103, 0.1043, -0.0655, 0.0945),
 	Vector4(0.0110, 0.1015, -0.0675, 0.0830), Vector4(0.0170, 0.0930, -0.0702, 0.0690), Vector4(0.0230, 0.0840, -0.0732, 0.0560), Vector4(0.0290, 0.0755, -0.0742, 0.0440),
 	Vector4(0.0340, 0.0675, -0.0705, 0.0335), Vector4(0.0390, 0.0605, -0.0625, 0.0265), Vector4(0.0445, 0.0557, -0.0500, 0.0243), Vector4(0.0500, 0.0510, -0.0345, 0.0240),
 	Vector4(0.0555, 0.0463, -0.0180, 0.0247), Vector4(0.0610, 0.0415, -0.0010, 0.0245), Vector4(0.0665, 0.0370, 0.0160, 0.0185), Vector4(0.0720, 0.0330, 0.0330, 0.0100),
@@ -41,7 +44,10 @@ const PLANES: Array[Vector4] = [
 	Vector4(0.1015, 0.0225, 0.0965, 0.0035), Vector4(0.1085, 0.0200, 0.1068, 0.0015), Vector4(0.1145, 0.0183, 0.1135, 0.0040), Vector4(0.1185, 0.0170, 0.1180, 0.0075),
 ]
 ## From this ring on the sock bridges the gaps between the toes.
-const TOES_FROM: int = 23
+const TOES_FROM: int = 25
+## An ankle warmer ends with this ring, on the instep and above the heel, and lies this far outside the sock.
+const WARMER_RINGS: int = 12
+const WARMER_GAP: float = 0.0020
 
 static var _meshes: Dictionary = {}
 static var _feet: Dictionary = {}
@@ -162,10 +168,12 @@ class Sheet extends RefCounted:
 
 
 ## `body` is the mesh of Princess_Body, or null to cut only, because closed boots hide the foot anyway.
-static func fitted(legwear: ArrayMesh, body: ArrayMesh, cut_y: float = CUT_Y) -> ArrayMesh:
-	var key: String = "%s|%s|%.3f" % [_name_of(legwear), _name_of(body) if body != null else "", cut_y]
+## With `warmers`, tubes around the stocking go on over the ankle, which needs one without straps or a collar around it.
+## Without `toes`, the sock ends before them, under plates that leave no room for it there.
+static func fitted(legwear: ArrayMesh, body: ArrayMesh, cut_y: float = CUT_Y, warmers: bool = false, toes: bool = true) -> ArrayMesh:
+	var key: String = "%s|%s|%.3f|%s|%s" % [_name_of(legwear), _name_of(body) if body != null else "", cut_y, warmers, toes]
 	if not _meshes.has(key):
-		_meshes[key] = _build(legwear, body, cut_y)
+		_meshes[key] = _build(legwear, body, cut_y, warmers, toes)
 	return _meshes[key] as ArrayMesh
 
 
@@ -173,7 +181,7 @@ static func _name_of(mesh: ArrayMesh) -> String:
 	return mesh.resource_path if not mesh.resource_path.is_empty() else str(mesh.get_instance_id())
 
 
-static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float) -> ArrayMesh:
+static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool) -> ArrayMesh:
 	var surfaces: Array[Array] = []
 	var shapes: Array[Array] = []
 	var hems: Array[Hem] = []
@@ -205,7 +213,10 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float) -> ArrayMe
 			if stocking.line.is_empty():
 				push_warning("LegwearFoot: a leg of %s is not closed at the ankle and stays without a foot." % _name_of(legwear))
 				continue
-			_add_foot(surfaces[stocking.surface], shapes[stocking.surface], names, stocking, feet[side] as Foot)
+			_add_foot(surfaces[stocking.surface], shapes[stocking.surface], names, stocking, feet[side] as Foot, 0 if toes else TOES_FROM)
+			for hem: Hem in hems:
+				if warmers and hem.side == side and hem != stocking and not hem.line.is_empty():
+					_add_foot(surfaces[hem.surface], shapes[hem.surface], names, hem, feet[side] as Foot, WARMER_RINGS, WARMER_GAP)
 
 	var out: ArrayMesh = ArrayMesh.new()
 	out.blend_shape_mode = legwear.blend_shape_mode
@@ -558,7 +569,7 @@ static func _foot(arrays: Array, tris: PackedInt32Array, shapes: Array, names: P
 	var foot: Foot = Foot.new()
 	var normals: PackedVector3Array = _normals(skin)
 	for i: int in range(skin.size()):
-		foot.points.append(skin[i] + normals[i] * GAP)
+		foot.points.append(skin[i] + normals[i] * (GAP + _looser(skin[i].y)))
 	_find_triangles(cover, probes, pos, foot.points, planes, passed)
 	_clear_of_skin(foot.points, normals, cover, pos, PackedInt32Array(range(cover.a.size())))
 
@@ -641,7 +652,7 @@ static func _outline(ring: Ring, r: int) -> void:
 		low = low.min(flat[i])
 		high = high.max(flat[i])
 	# At the ankle the columns stand at even angles, as on the leg. On the foot they are spread along the skin.
-	var spread: float = smoothstep(0.0, 1.0, r / 8.0)
+	var spread: float = smoothstep(0.0, 1.0, r / 10.0)
 	var middle: Vector2 = 0.5 * (low + high)
 	middle += Vector2(-signf(middle.x) * SHIN.x, SHIN.y) * (1.0 - spread)
 	var order: PackedInt64Array = PackedInt64Array()
@@ -774,6 +785,10 @@ static func _find_triangles(cover: Cover, probes: Cover, pos: PackedVector3Array
 		cover.corners.append_array(found)
 
 
+static func _looser(y: float) -> float:
+	return ANKLE_GAP * smoothstep(0.050, 0.070, y) * (1.0 - smoothstep(0.130, 0.150, y))
+
+
 ## Moves the sock further out where the places `which` of the skin would come through.
 static func _clear_of_skin(sock: PackedVector3Array, normals: PackedVector3Array, cover: Cover, pos: PackedVector3Array, which: PackedInt32Array) -> void:
 	var spots: PackedVector3Array = PackedVector3Array()
@@ -788,7 +803,7 @@ static func _clear_of_skin(sock: PackedVector3Array, normals: PackedVector3Array
 			var a: Vector3 = sock[corners[i * 3]]
 			var b: Vector3 = sock[corners[i * 3 + 1]]
 			var c: Vector3 = sock[corners[i * 3 + 2]]
-			var missing: float = LEAST_GAP + (spots[n] - a).dot((c - a).cross(b - a).normalized())
+			var missing: float = LEAST_GAP + _looser(spots[n].y) + (spots[n] - a).dot((c - a).cross(b - a).normalized())
 			if missing <= 0.0:
 				continue
 			var parts: Vector3 = _parts(spots[n], a, b, c).clampf(0.0, 1.0)
@@ -841,11 +856,11 @@ static func _follow_skin(arrays: Array, shapes: Array, names: PackedStringArray,
 		shapes[s][Mesh.ARRAY_VERTEX] = moved
 
 
-## Lets the sock grow out of the edge `hem` of a leg.
-static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, hem: Hem, foot: Foot) -> void:
+## Lets the sock grow out of the edge `hem` of a leg, or only its first `rings`, as an open cuff `off` outside of it.
+static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, hem: Hem, foot: Foot, rings: int = 0, off: float = 0.0) -> void:
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var rows: int = foot.points.size() / COLUMNS
+	var rows: int = rings if rings > 0 else foot.points.size() / COLUMNS
 
 	# At the top the sock is as wide as the leg. The first ring lies on the edge of the leg itself, and its columns stand
 	# where the colours of the leg meet. From there they move to their places on the foot. The normals go from those of the
@@ -859,6 +874,8 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 	var aside: PackedFloat32Array = _columns_aside(hem)
 	var slip: PackedFloat32Array = PackedFloat32Array() # how far u of the leg is from that of each column there
 	var points: PackedVector3Array = foot.points.duplicate()
+	for i: int in range(points.size()):
+		points[i] += normals[i] * off
 	for column: int in range(hem.columns[0], hem.columns[0] + COLUMNS + 1):
 		var j: int = column % COLUMNS
 		var turn: float = float(column) / COLUMNS + aside[j]
@@ -883,7 +900,7 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 
 	var sheet: Sheet = Sheet.new()
 	sheet.first = pos.size()
-	_weave(sheet, hem, arrays[Mesh.ARRAY_TEX_UV2], way)
+	_weave(sheet, hem, arrays[Mesh.ARRAY_TEX_UV2], way, rings > 0)
 
 	var fresh_pos: PackedVector3Array = PackedVector3Array()
 	var fresh_normals: PackedVector3Array = PackedVector3Array()
@@ -897,7 +914,7 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 		var r: int = sheet.rows[v]
 		var j: int = sheet.columns[v] % COLUMNS
 		var i: int = r * COLUMNS + j
-		var ring: int = mini(r, rows - 2) * COLUMNS # the last row is a single point
+		var ring: int = mini(r, foot.points.size() / COLUMNS - 2) * COLUMNS # the last row of the foot is a single point
 		var around: Vector3 = points[ring + (j + 1) % COLUMNS] - points[ring + posmod(j - 1, COLUMNS)]
 		around = (around - normals[i] * normals[i].dot(around)).normalized()
 		fresh_pos.append(points[i])
@@ -956,8 +973,8 @@ static func _columns_aside(hem: Hem) -> PackedFloat32Array:
 	return aside
 
 
-## Makes the triangles between the edge of the leg and the rows of the sock.
-static func _weave(sheet: Sheet, hem: Hem, uv2: PackedVector2Array, way: PackedFloat32Array) -> void:
+## Makes the triangles between the edge of the leg and the rows of the sock. The last row is a single point, unless it is `open`.
+static func _weave(sheet: Sheet, hem: Hem, uv2: PackedVector2Array, way: PackedFloat32Array, open: bool) -> void:
 	for c: int in range(hem.colours.size() - 1):
 		var tint: Vector2 = uv2[hem.line[hem.colours[c] * 2]]
 		var end: int = hem.colours[c + 1]
@@ -979,7 +996,7 @@ static func _weave(sheet: Sheet, hem: Hem, uv2: PackedVector2Array, way: PackedF
 			var shade: Vector2 = _band_at(hem.bands, CUT_Y - 0.5 * (way[r] + way[r + 1])) if hem.colours.size() == 2 else tint
 			for column: int in range(hem.columns[c], last):
 				sheet.triangle(sheet.vertex(r, column, shade), sheet.vertex(r, column + 1, shade), sheet.vertex(r + 1, column, shade))
-				if r < way.size() - 2:
+				if open or r < way.size() - 2:
 					sheet.triangle(sheet.vertex(r, column + 1, shade), sheet.vertex(r + 1, column + 1, shade), sheet.vertex(r + 1, column, shade))
 
 

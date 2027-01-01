@@ -726,8 +726,10 @@ class Kit:
         """
         Quads over points p[row][col]; the outside is where row direction x column direction points.
         pal is one palette entry or a function (row, col) -> entry. Sharp rows and columns keep a
-        hard edge. A pole collapses the first or last row into one vertex. split(row, col) cuts every
+        hard edge. A pole collapses the first or last row into one vertex. split(row, col) cuts a
         quad into two triangles: true along the diagonal from its first corner, false along the other.
+        None leaves it whole: the export then takes the first one on the right foot and the other one
+        on the left foot, whose corners run backwards.
         quiet: the quads between the first two rows get no outline.
         """
         p = np.asarray(p, dtype=float)
@@ -753,8 +755,9 @@ class Kit:
                     fit = min(1.0, 0.59 / max(high - low, 1e-6))
                     quv = [(q[0], (q[1] - high) * fit - 0.17) for q in quv]
                 parts = [keep]
-                if split is not None and len(keep) == 4:
-                    parts = [(0, 1, 2), (0, 2, 3)] if split(r, c) else [(0, 1, 3), (1, 2, 3)]
+                first = split(r, c) if split is not None and len(keep) == 4 else None
+                if first is not None:
+                    parts = [(0, 1, 2), (0, 2, 3)] if first else [(0, 1, 3), (1, 2, 3)]
                 for part in parts:
                     f = self._face([quad[i] for i in part], [quv[i] for i in part], mat, tone)
                     if quiet and r == 0 and f is not None:
@@ -791,10 +794,14 @@ class Kit:
     # -- upper ---------------------------------------------------------------
 
     def upper(self, rows, top, cols=32, pal=PRIMARY, mat="mat_cloth", lip=0.0016, lip_pal=None,
-              lining=SECONDARY, lining_depth=0.05, tuck=True):
+              lining=SECONDARY, lining_depth=0.05, tuck=True, sink=0.0):
         """
         Upper from the sole edge to the line top(u). rows are fractions between both. The top edge
-        is rolled over by `lip` and runs a little way down inside. pal is one palette entry or a
+        is rolled over by `lip` and runs `lining_depth` down inside. None is for a slanted edge over a
+        joint: the upper rows are cut along the shorter diagonals, which follow the bent knee, and the
+        lining ends at the last row below the edge and is cut in the same way, so that neither the knee
+        nor the lining comes out. sink: how far the top edge lies further in, for leather that ends
+        under a plate and would come through it when the foot bends. pal is one palette entry or a
         function (fraction, k), k = 0, 1, 2 ... from the front line to the heel on both sides.
         """
         last = self.last
@@ -806,7 +813,8 @@ class Kit:
         pts, fr = [], []
         for f in rows:
             u, tt = ring(f)
-            pts.append(last.at(u, tt * f)[0])
+            p, n = last.at(u, tt * f)
+            pts.append(p - n * sink if f == rows[-1] else p)
             fr.append(f)
         self.base = Form(pts)
         if tuck:
@@ -822,7 +830,12 @@ class Kit:
             up = _unit(p - last.at(u, tt - 0.02)[0])
             pts.append(p + up * lip * 0.55 - n * lip * 0.42)
             pts.append(p - up * lip * 0.10 - n * lip)
-            pts.append(last.at(u, np.maximum(tt - lining_depth, 0.02))[0] - n * lip * 1.05)
+            if lining_depth is None:
+                u, tt = ring(rows[-2])
+                p, n = last.at(u, tt * rows[-2])
+                pts.append(p - n * lip * 1.6)
+            else:
+                pts.append(last.at(u, np.maximum(tt - lining_depth, 0.02))[0] - n * lip * 1.05)
         lip_pal = lip_pal if lip_pal is not None else (pal(1.0, 0) if callable(pal) else pal)
 
         def paint(r, c):
@@ -831,7 +844,21 @@ class Kit:
             if r >= body:
                 return lip_pal
             return pal(0.5 * (fr[r] + fr[r + 1]), min(c, cols - 1 - c)) if callable(pal) else pal
-        self._upper = self.grid(pts, pal=paint, mat=mat, closed=True)
+
+        level = [float(np.mean(q[:, 2])) for q in pts]
+
+        def cut(r, c):
+            if level[r] > 0.065 and level[r + 1] < 0.17 and r + 1 < body:
+                return c >= cols // 2        # around the ankle all cuts rise towards the front, or skin comes out by the heel
+            if lining_depth is not None:
+                return None
+            if r == body + 2:                # the lining runs downwards: the same diagonal is the other one here
+                return not cut(body - 1, c)
+            if not body - 3 <= r < body:
+                return None
+            d = (c + 1) % cols
+            return bool(np.linalg.norm(pts[r][c] - pts[r + 1][d]) < np.linalg.norm(pts[r + 1][c] - pts[r][d]))
+        self._upper = self.grid(pts, pal=paint, mat=mat, closed=True, split=cut)
         self._carry(self._upper[1 if tuck else 0:body + 1])
 
     def form(self, vs):
@@ -1366,6 +1393,7 @@ def _boot_rows(last, heights, top):
     """
     Row fractions of a boot: the foot, then level rings at the given heights. From the ankle to z = 0.34
     the leg is nearly straight. The calf bulges above that, and needs its rings between 0.34 and 0.41.
+    The first ring belongs just above the ankle, or the skin comes through where the foot bends in a run.
     """
     return [t / top for t in FOOT_ROWS] + [last.leg_t(z) / top for z in heights] + [1.0]
 
@@ -1421,7 +1449,7 @@ def _courser_boots(gb, leg):
     last = Last(leg, "almond", gap_foot=0.0036, gap_shaft=0.0078, z_top=0.462, feather=0.0050, toe_z=0.0015, bridge=0.030)
     kit = Kit(gb, last)
     top = last.leg_t(0.420)
-    kit.upper(_boot_rows(last, (0.230, 0.340, 0.380), top), lambda u: top, lip=0.0)
+    kit.upper(_boot_rows(last, (0.165, 0.340, 0.380), top), lambda u: top, lip=0.0)
     kit.sole(lambda y: kit.sole_z(y, shank=0.0040), welt=kit.by_y(WELT), pal=SECONDARY, bottom=PRIMARY)
     kit.heel(-0.025, (0.0225, 0.0430), -0.0755, _block, pal=PRIMARY, lift=0.0030, lift_pal=PRIMARY,
              rows=(0.0, 0.25, 0.5, 0.75, 1.0), stack=lambda k: PRIMARY if k % 2 else SECONDARY)
@@ -1443,7 +1471,7 @@ def _brocade_tallboots(gb, leg):
     def top(u):
         return last.leg_t(0.446 + 0.022 * math.exp(-(_off(u) / 0.085) ** 2) + 0.010 * math.exp(-((0.5 - _off(u)) / 0.12) ** 2))
     base = last.leg_t(0.446)
-    rows = _boot_rows(last, (0.230, 0.335, 0.370, 0.403), base)
+    rows = _boot_rows(last, (0.165, 0.335, 0.370, 0.403), base)
     rows.insert(-1, last.leg_t(0.436) / base)
     split = FOOT_ROWS[4]
 
@@ -1465,7 +1493,7 @@ def _valkyrie_sabatons(gb, leg):
     kit = Kit(gb, last)
     lt = last.leg_t
     top, bend = lt(0.150), last.t_at_z(0.0, 0.1035)     # one ring just under the edge of the last plate, where the ankle bends
-    kit.upper([t / top for t in (0.0, 0.16, 0.38, 0.64, bend)] + [1.0], lambda u: top, pal=SECONDARY, lip=0.0, cols=24, tuck=False)
+    kit.upper([t / top for t in (0.0, 0.16, 0.38, 0.64, bend)] + [1.0], lambda u: top, pal=SECONDARY, lip=0.0, cols=24, tuck=False, sink=0.0030)
     kit.sole(kit.sole_z, welt=0.0020, pal=TRIM, mat="mat_metal", cols=24)
     kit.heel(-0.038, (0.0085, 0.0145), -0.0725, _stiletto, pal=PRIMARY, mat="mat_metal", rows=(0.0, 0.18, 0.45, 1.0))
     kit.toe_cap(0.086, 0.205, (0.0, 0.12, 0.32, 0.62, 1.0), n=13, pal=PRIMARY, mat="mat_metal", sharp_mid=True,
@@ -1542,7 +1570,7 @@ def _paladin_halfgreaves(gb, leg):
     kit = Kit(gb, last)
     lt = last.leg_t
     top = lt(0.150)
-    kit.upper([t / top for t in FOOT_ROWS] + [1.0], lambda u: top, pal=SECONDARY, lip=0.0)
+    kit.upper([t / top for t in FOOT_ROWS] + [1.0], lambda u: top, pal=SECONDARY, lip=0.0, sink=0.0030)
     kit.sole(kit.sole_z, pal=TRIM)
     kit.heel(-0.036, (0.0105, 0.0175), -0.0735, _louis, pal=SECONDARY)
     k = _keel(0.0050, 0.060)
@@ -1615,7 +1643,7 @@ def _swashbuckler_boots(gb, leg):
     kit.shell([(ring(0.1900), 0.0020), (ring(0.1865), 0.0076), (ring(0.1910), 0.0084), (ring(0.2110), 0.0068),
                (ring(0.2235, 0.6), 0.0044), (ring(0.2280, 0.6), 0.0008), (ring(0.2170, 0.6), -0.0030)],
               last.columns(32, 2.0), pal=lambda r, c: TRIM if r == 1 else SECONDARY, closed=True, sharp_rows=(1, 2, 5), quiet=True)
-    _buckled_strap(kit, 0.111, 0.013, 0.165, 0.0130)
+    _buckled_strap(kit, 0.121, 0.013, 0.165, 0.0130)    # lower down the fold of the ankle would crumple it in a run
     _buckled_strap(kit, 0.155, 0.004, 0.195, 0.0130)
 
 
@@ -1667,14 +1695,14 @@ def _thigh_boots(gb, leg):
         return lambda u: last.leg_t(z - 0.046 * math.exp(-(_off(u) / 0.060) ** 1.3) - 0.004 * math.cos(2.0 * math.pi * u))
     top = cut(0.580)
     base = last.leg_t(0.580)
-    zs = (0.220, 0.340, 0.370, 0.400, 0.430, 0.468, 0.505)
+    zs = (0.165, 0.340, 0.370, 0.400, 0.430, 0.468, 0.505)
     line = last.leg_t(0.534) / base
     rows = [t / base for t in FOOT_ROWS] + [last.leg_t(z) / base for z in zs]
-    kit.upper(rows + [line, last.leg_t(0.539) / base, last.leg_t(0.560) / base, 1.0], top, lip_pal=TRIM, lip=0.0022, cols=30,
+    kit.upper(rows + [line, last.leg_t(0.539) / base, last.leg_t(0.560) / base, 1.0], top, lip_pal=TRIM, lip=0.0022, lining_depth=None, cols=30,
               pal=lambda f, k: TRIM if line < f < last.leg_t(0.539) / base else (SECONDARY if f > line else PRIMARY))
     kit.sole(kit.sole_z, pal=SECONDARY, cols=30)
     kit.heel(-0.040, (0.0068, 0.0120), -0.0720, _stiletto, pal=PRIMARY)
-    p, n = last.at(0.5, last.leg_t(0.520))
+    p, n = last.at(0.5, last.leg_t(0.537))      # on the piping: lower down it comes out of the thigh when she sprints
     kit.bow(p + n * 0.0014, n, (0.0, 0.0, 1.0), 0.0340, pal=SECONDARY, knot=TRIM, tails=1.25)
 
 
