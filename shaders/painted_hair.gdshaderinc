@@ -57,6 +57,7 @@ vec3 hair_paint(vec3 picked, float depth, vec3 in_shade, float lit, float ndotl,
 }
 
 vec3 hair_shine(vec3 c, vec3 picked, vec3 light, float amount) {
+	picked = max(picked, vec3(0.008, 0.0075, 0.009)); // as in hair_paint()
 	vec3 tone = mix(vec3(1.0), picked / max(max(picked.r, max(picked.g, picked.b)), 0.001), 0.7);
 	return mix(c, c * 1.3 + tone * 0.14 * hair_mood(light), smoothstep(0.22, 0.52, amount) * 0.85 * painted_shine);
 }

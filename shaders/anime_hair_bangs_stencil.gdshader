@@ -197,7 +197,7 @@ void light() {
 			hair_c = hair_paint(ALBEDO, depth, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.5), glow, LIGHT_COLOR);
 			hair_c = apply_anime_halftone_shadow(hair_c, hair_c * mix(1.0, 0.4, lit_factor), lit_factor, 1.0, FRAGCOORD.xy, VIEWPORT_SIZE, false, v_uv);
 			SPECULAR_LIGHT += light_for_picture(hair_c);
-		} else {
+		} else if (dot(LIGHT_COLOR, LUMA) > 0.001) { // a light too dim for a sun must not take its place, a negative one is left out
 			SPECULAR_LIGHT += hair_lamp(ALBEDO, LIGHT_COLOR, ATTENUATION, ndotl);
 		}
 	} else if (g_anime_shader_style == 1) {
@@ -404,7 +404,7 @@ void light() {
 			hl_band = clamp(max(main_hl, sub_hl), 0.0, 1.0) * tip_fade;
 		}
 		vec3 half_vec = LIGHT + VIEW;
-		half_vec = dot(half_vec, half_vec) > 0.000001 ? normalize(half_vec) : NORMAL; // 0 when the sun stands exactly behind her
+		half_vec = dot(half_vec, half_vec) > 0.000001 ? normalize(half_vec) : vec3(0.0); // no shine when the sun stands exactly behind her
 		float spec_gate = crisp_hs
 			? smoothstep(0.66, 0.71, clamp(dot(NORMAL, half_vec), 0.0, 1.0))
 			: smoothstep(0.50, 0.84, clamp(dot(NORMAL, half_vec), 0.0, 1.0));
