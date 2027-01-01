@@ -24,8 +24,8 @@ const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin"] # built after their approved sheets
 
-## Where her left hand holds both reins of a ground mount, above the front of the saddle, while the right one is on sword or
-## lance: in the space of the rider at scale 1.
+## Where the wrist of her left hand is while it holds both reins, above the front of the saddle, and the right hand has sword
+## or lance: from SaddleAnchor, for a rider of scale 1.
 const ONE_HAND_GRIP: Dictionary = {
 	"mount_horse": Vector3(-0.095, 0.25, -0.18),
 	"mount_unicorn": Vector3(-0.095, 0.25, -0.18),
@@ -767,7 +767,8 @@ var _resting_reins: MountRestingReins = null
 var _rein_laid: PackedVector3Array = [Vector3.ZERO, Vector3.ZERO] # where the bit rings were when they were laid last
 var _rein_wait: float = 0.0 # seconds since then
 var _rein_calm: float = 0.0 # seconds since the mount stands and nobody rides
-var _rein_hold: Vector2 = Vector2.ZERO # x: her left hand has taken both reins, y: both hands have let go, 0 to 1
+var _rein_hold: Vector2 = Vector2.ZERO # only with _resting_reins. x: her left hand has taken both reins, y: both hands have let go, 0 to 1
+var _rein_fists: PackedVector3Array = [Vector3.ZERO, Vector3.ZERO] # from the grips to where her hands hold the reins, left and right
 var _resting_stirrups: MountRestingStirrupsModifier3D = null
 var _rein_verts_buf: PackedVector3Array = PackedVector3Array()
 var _rein_norms_buf: PackedVector3Array = PackedVector3Array()
@@ -813,7 +814,6 @@ var _rider_own_zones: int = -1 # what her clothes alone hide, while the seat hid
 var _rider_mount_root: Node3D = null
 var _rider_char: PrincessCharacter = null
 var _rider_seated_mod: RiderSeatedModifier3D = null
-var _rider_ik: TwoBoneIK3D = null
 var _rider_ik_solved_once: bool = false
 var _rein_grip_l: Marker3D = null
 var _rein_grip_r: Marker3D = null
@@ -891,8 +891,8 @@ func _process(delta: float) -> void:
 	var show_tack_now: bool = bool(_current_config.get("show_tack", true))
 	if _reins_rest() and show_tack_now:
 		pass # they follow the mount's own pose, see _on_mount_skeleton_updated()
-	elif (not show_tack_now) or (not is_rider_visible()) or _rider_ik == null or (not is_instance_valid(_rider_ik)) or (not _rider_ik_solved_once):
-		_update_catenary_reins()
+	elif (not show_tack_now) or (not is_rider_visible()) or (not _rider_ik_solved_once):
+		_update_catenary_reins() # afterwards they follow her hands, see _on_rider_skeleton_updated()
 
 
 func _sync_rider_equestrian_suspension() -> void:
@@ -1303,7 +1303,7 @@ func load_mount(md: MountData, cfg: Dictionary = {}) -> bool:
 	_configure_animations()
 	_measure_ground_gait_stride_speeds()
 	_cantle_height = _measure_cantle()
-	if MountRestingReins.fits(String(md.id)): # measures the neck while the mount loads, not when she first draws a sword
+	if MountRestingReins.fits(String(md.id)) and _saddle_anchor != null and _rein_bit_l != null and _rein_bit_r != null: # measures the neck while the mount loads, not when she first draws a sword
 		_resting_reins = MountRestingReins.new(String(md.id), _skeleton, _mesh_instances, _saddle_anchor, _rein_bit_l, _rein_bit_r)
 
 	var merged_cfg: Dictionary = MountsProfile._normalize_config(MountsProfile.FALLBACK_CONFIG)
@@ -1923,8 +1923,8 @@ func detach_live_rider(reparent_target: Node3D = null, preserve_gpu_for_caller_r
 	detached.rotation = Vector3.ZERO
 	detached.scale = Vector3.ONE
 
-	_rider_ik = null
 	_rider_ik_solved_once = false
+	_rein_hold = Vector2.ZERO
 	_rider_seated_mod = null
 	_rider_char = null
 	_rider_visible = false
@@ -4663,7 +4663,6 @@ func _attach_rider_ik() -> void:
 	_rider_seated_mod.knee_pole_r_node = knee_pole_r
 	_rider_seated_mod.elbow_pole_l_node = elbow_pole_l
 	_rider_seated_mod.elbow_pole_r_node = elbow_pole_r
-	_rider_ik = null
 
 	# Phase C2 (Alt M2): Ensure PrincessAnimationController evaluates AFTER RiderSeatedModifier3D,
 	# and cloth & hair SkeletonModifier3D nodes evaluate AFTER both!
@@ -4695,14 +4694,14 @@ func _attach_rider_ik() -> void:
 
 func _on_rider_skeleton_updated() -> void:
 	_rider_ik_solved_once = true
-	_update_catenary_reins(get_process_delta_time() if is_processing() else INF)
+	_update_catenary_reins(get_process_delta_time() if is_processing() and can_process() else INF)
 
 
-## On a ground mount: with sword or lance in the right hand the left one holds both reins, and for the bow she lets them
-## drop on the saddle. Without `sec` at once.
+## On pony, horse, unicorn and kirin: with sword or lance in the right hand the left one holds both reins, and for the bow
+## she lets them drop on the saddle. Without `sec` at once.
 func _step_rein_hold(sec: float = INF) -> void:
 	var want: Vector2 = Vector2.ZERO
-	if _mount_data != null and MountRestingReins.fits(String(_mount_data.id)) and _rider_char != null and is_instance_valid(_rider_char):
+	if _resting_reins != null and _rider_char != null and is_instance_valid(_rider_char):
 		var ac: PrincessAnimationController = _rider_char.get_animation_controller()
 		if ac != null and ac.is_mounted_both_hands_busy():
 			want.y = 1.0
@@ -4771,8 +4770,8 @@ func _despawn_rider() -> void:
 			if r_skel != null and r_skel.skeleton_updated.is_connected(_on_rider_skeleton_updated):
 				r_skel.skeleton_updated.disconnect(_on_rider_skeleton_updated)
 		_rider_char.set_mounted_collision_envelope(false, PackedVector3Array(), PackedVector3Array(), PackedFloat32Array())
-	_rider_ik = null
 	_rider_ik_solved_once = false
+	_rein_hold = Vector2.ZERO
 	_rider_seated_mod = null
 	_rider_char = null
 	_rein_grip_l = null
@@ -5072,16 +5071,23 @@ func _ensure_rein_mesh_node() -> void:
 	_sync_atmosphere_to_materials() # the reins come after the light has been set
 
 
-## Reins that give way to neck, mane and leather: on the saddle, or up to `lift` 1 in her `hands`, see MountRestingReins.
-func _lay_reins_by_shape(sec: float, hands: PackedVector3Array = [], lift: float = 0.0) -> void:
+## Reins that give way to neck, mane and leather: on the saddle, or up to `lift` 1 in her `hands`, see MountRestingReins.lay().
+func _lay_reins_by_shape(sec: float, hands: PackedVector3Array = [], lift: float = 0.0, curves: PackedVector3Array = [], free: float = 0.0) -> void:
 	if _resting_reins == null:
 		return
 	if _rein_array_mesh == null:
 		_rein_array_mesh = ArrayMesh.new()
-	_resting_reins.hair_lift = move_toward(_resting_reins.hair_lift, 0.04 if _gait_mode in [GaitMode.MOVE_SLOW, GaitMode.MOVE_FAST] else 0.30, 0.5 * sec)
-	_resting_reins.lay(_rein_array_mesh, global_transform.affine_inverse() * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052, sec, hands, lift)
+	_resting_reins.hair_lift = 0.04 if _gait_mode in [GaitMode.MOVE_SLOW, GaitMode.MOVE_FAST] else 0.30
+	_resting_reins.lay(_rein_array_mesh, global_transform.affine_inverse() * _skeleton.global_transform, Vector2(0.55, 1.60) * 0.0052, sec, hands, lift, curves, free)
 	_rein_mesh_inst.mesh = _rein_array_mesh
 	_prev_rein_bl = Vector3(999.0, 999.0, 999.0)
+
+
+## Where a rein ends: in her fist, up to 13 cm from the `grip` of its wrist. A hand that is `free` to leave for its weapon
+## doesn't take the rein along.
+func _get_rein_end(side: int, grip: Vector3, fist: Vector3, free: bool, sec: float) -> Vector3:
+	_rein_fists[side] = _rein_fists[side].move_toward(fist - grip, 1.5 * sec).limit_length(0.13) if free else fist - grip
+	return grip + _rein_fists[side]
 
 
 ## `sec` is the time since the last call while the mount moves on; without it the reins lie at once where they belong.
@@ -5118,57 +5124,49 @@ func _update_catenary_reins(sec: float = INF) -> void:
 	var rmid_i: int = r_skel.find_bone("RightMiddleProximal")
 	var hand_l: Vector3 = bit_l.lerp(bit_r, 0.25)
 	var hand_r: Vector3 = bit_l.lerp(bit_r, 0.75)
-	if _rider_ik != null and is_instance_valid(_rider_ik) and not _rider_ik_solved_once:
-		if _rein_grip_l != null and _rein_grip_l.is_inside_tree():
-			hand_l = inv_self * _rein_grip_l.global_position
-		if _rein_grip_r != null and _rein_grip_r.is_inside_tree():
-			hand_r = inv_self * _rein_grip_r.global_position
-	else:
-		var lmi_i: int = r_skel.find_bone("LeftMiddleIntermediate")
-		var rmi_i: int = r_skel.find_bone("RightMiddleIntermediate")
-		var lti_i: int = r_skel.find_bone("LeftThumbDistal")
-		var rti_i: int = r_skel.find_bone("RightThumbDistal")
-		var is_sky_rein: bool = _mount_data != null and String(_mount_data.id).to_lower() in ["mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]
-		if is_sky_rein and lti_i >= 0 and lmi_i >= 0 and lmid_i >= 0:
-			var p_tl: Vector3 = r_skel.get_bone_global_pose(lti_i).origin
-			var p_il: Vector3 = r_skel.get_bone_global_pose(lmi_i).origin
-			var p_pl: Vector3 = r_skel.get_bone_global_pose(lmid_i).origin
-			hand_l = inv_self * (r_skel.global_transform * (p_tl * 0.45 + p_il * 0.40 + p_pl * 0.15))
-		elif lmid_i >= 0 and lmi_i >= 0 and lh_i >= 0:
-			var p_h_l: Vector3 = r_skel.get_bone_global_pose(lh_i).origin
-			var p_p_l: Vector3 = r_skel.get_bone_global_pose(lmid_i).origin
-			var p_i_l: Vector3 = r_skel.get_bone_global_pose(lmi_i).origin
-			hand_l = inv_self * (r_skel.global_transform * (p_h_l * 0.25 + p_p_l * 0.35 + p_i_l * 0.40))
-		elif lmid_i >= 0:
-			var gp_lm: Transform3D = r_skel.get_bone_global_pose(lmid_i)
-			hand_l = inv_self * (r_skel.global_transform * gp_lm.origin)
-		elif lh_i >= 0:
-			var gp_l: Transform3D = r_skel.get_bone_global_pose(lh_i)
-			hand_l = inv_self * (r_skel.global_transform * (gp_l.origin + gp_l.basis.y * 0.045))
-		if is_sky_rein and rti_i >= 0 and rmi_i >= 0 and rmid_i >= 0:
-			var p_tr: Vector3 = r_skel.get_bone_global_pose(rti_i).origin
-			var p_ir: Vector3 = r_skel.get_bone_global_pose(rmi_i).origin
-			var p_pr: Vector3 = r_skel.get_bone_global_pose(rmid_i).origin
-			hand_r = inv_self * (r_skel.global_transform * (p_tr * 0.45 + p_ir * 0.40 + p_pr * 0.15))
-		elif rmid_i >= 0 and rmi_i >= 0 and rh_i >= 0:
-			var p_h_r: Vector3 = r_skel.get_bone_global_pose(rh_i).origin
-			var p_p_r: Vector3 = r_skel.get_bone_global_pose(rmid_i).origin
-			var p_i_r: Vector3 = r_skel.get_bone_global_pose(rmi_i).origin
-			hand_r = inv_self * (r_skel.global_transform * (p_h_r * 0.25 + p_p_r * 0.35 + p_i_r * 0.40))
-		elif rmid_i >= 0:
-			var gp_rm: Transform3D = r_skel.get_bone_global_pose(rmid_i)
-			hand_r = inv_self * (r_skel.global_transform * gp_rm.origin)
-		elif rh_i >= 0:
-			var gp_r: Transform3D = r_skel.get_bone_global_pose(rh_i)
-			hand_r = inv_self * (r_skel.global_transform * (gp_r.origin + gp_r.basis.y * 0.045))
-	if _rein_hold != Vector2.ZERO:
-		if _rein_hold.y > 0.0 and _rein_grip_l != null and _rein_grip_r != null and _rein_grip_l.is_inside_tree(): # where she held them last
-			hand_l = inv_self * _rein_grip_l.global_position
-			hand_r = inv_self * _rein_grip_r.global_position
+	var lmi_i: int = r_skel.find_bone("LeftMiddleIntermediate")
+	var rmi_i: int = r_skel.find_bone("RightMiddleIntermediate")
+	var lti_i: int = r_skel.find_bone("LeftThumbDistal")
+	var rti_i: int = r_skel.find_bone("RightThumbDistal")
+	var is_sky_rein: bool = _mount_data != null and String(_mount_data.id).to_lower() in ["mount_pegasus", "mount_alicorn", "mount_griffin", "mount_wyvern", "mount_dragon"]
+	if is_sky_rein and lti_i >= 0 and lmi_i >= 0 and lmid_i >= 0:
+		var p_tl: Vector3 = r_skel.get_bone_global_pose(lti_i).origin
+		var p_il: Vector3 = r_skel.get_bone_global_pose(lmi_i).origin
+		var p_pl: Vector3 = r_skel.get_bone_global_pose(lmid_i).origin
+		hand_l = inv_self * (r_skel.global_transform * (p_tl * 0.45 + p_il * 0.40 + p_pl * 0.15))
+	elif lmid_i >= 0 and lmi_i >= 0 and lh_i >= 0:
+		var p_h_l: Vector3 = r_skel.get_bone_global_pose(lh_i).origin
+		var p_p_l: Vector3 = r_skel.get_bone_global_pose(lmid_i).origin
+		var p_i_l: Vector3 = r_skel.get_bone_global_pose(lmi_i).origin
+		hand_l = inv_self * (r_skel.global_transform * (p_h_l * 0.25 + p_p_l * 0.35 + p_i_l * 0.40))
+	elif lmid_i >= 0:
+		var gp_lm: Transform3D = r_skel.get_bone_global_pose(lmid_i)
+		hand_l = inv_self * (r_skel.global_transform * gp_lm.origin)
+	elif lh_i >= 0:
+		var gp_l: Transform3D = r_skel.get_bone_global_pose(lh_i)
+		hand_l = inv_self * (r_skel.global_transform * (gp_l.origin + gp_l.basis.y * 0.045))
+	if is_sky_rein and rti_i >= 0 and rmi_i >= 0 and rmid_i >= 0:
+		var p_tr: Vector3 = r_skel.get_bone_global_pose(rti_i).origin
+		var p_ir: Vector3 = r_skel.get_bone_global_pose(rmi_i).origin
+		var p_pr: Vector3 = r_skel.get_bone_global_pose(rmid_i).origin
+		hand_r = inv_self * (r_skel.global_transform * (p_tr * 0.45 + p_ir * 0.40 + p_pr * 0.15))
+	elif rmid_i >= 0 and rmi_i >= 0 and rh_i >= 0:
+		var p_h_r: Vector3 = r_skel.get_bone_global_pose(rh_i).origin
+		var p_p_r: Vector3 = r_skel.get_bone_global_pose(rmid_i).origin
+		var p_i_r: Vector3 = r_skel.get_bone_global_pose(rmi_i).origin
+		hand_r = inv_self * (r_skel.global_transform * (p_h_r * 0.25 + p_p_r * 0.35 + p_i_r * 0.40))
+	elif rmid_i >= 0:
+		var gp_rm: Transform3D = r_skel.get_bone_global_pose(rmid_i)
+		hand_r = inv_self * (r_skel.global_transform * gp_rm.origin)
+	elif rh_i >= 0:
+		var gp_r: Transform3D = r_skel.get_bone_global_pose(rh_i)
+		hand_r = inv_self * (r_skel.global_transform * (gp_r.origin + gp_r.basis.y * 0.045))
+	var w_id_rein: StringName = _rider_char.get_equipped_training_weapon_id()
+	if _resting_reins != null:
+		hand_l = _get_rein_end(0, inv_self * _rein_grip_l.global_position, hand_l, w_id_rein == &"wooden_bow" or _rein_hold.y > 0.0, sec)
+		hand_r = _get_rein_end(1, inv_self * _rein_grip_r.global_position, hand_r, w_id_rein != &"" or _rein_hold != Vector2.ZERO, sec)
 		hand_r = hand_r.lerp(hand_l, smoothstep(0.0, 1.0, _rein_hold.x))
-		_lay_reins_by_shape(sec, [hand_l, hand_r], 1.0 - smoothstep(0.0, 1.0, _rein_hold.y))
-		return
-	if bit_l.distance_squared_to(hand_r) + bit_r.distance_squared_to(hand_l) < bit_l.distance_squared_to(hand_l) + bit_r.distance_squared_to(hand_r):
+	elif bit_l.distance_squared_to(hand_r) + bit_r.distance_squared_to(hand_l) < bit_l.distance_squared_to(hand_l) + bit_r.distance_squared_to(hand_r):
 		var tmp_h: Vector3 = hand_l
 		hand_l = hand_r
 		hand_r = tmp_h
@@ -5176,10 +5174,11 @@ func _update_catenary_reins(sec: float = INF) -> void:
 	# Mounted Combat Rein Routing:
 	# - Parthian 2-hand Bow draw: both reins loop cleanly over saddle pommel (_rein_grip_l / _rein_grip_r)
 	# - 1-hand Cavalry Sword / Jousting Lance: LeftHand holds BOTH reins (hand_r = hand_l -> 0 stretched rein to sword fist!)
-	# The ground mounts do both in _lay_reins_by_shape().
+	# With _resting_reins _step_rein_hold() does both.
 	var r_ac_rein: PrincessAnimationController = _rider_char.get_animation_controller()
-	var w_id_rein: StringName = _rider_char.get_equipped_training_weapon_id()
-	if (r_ac_rein != null and r_ac_rein.is_mounted_both_hands_busy()) or w_id_rein == &"wooden_bow":
+	if _resting_reins != null:
+		pass
+	elif (r_ac_rein != null and r_ac_rein.is_mounted_both_hands_busy()) or w_id_rein == &"wooden_bow":
 		if r_ac_rein != null and r_ac_rein.is_mounted_both_hands_busy():
 			if _rein_grip_l != null and _rein_grip_l.is_inside_tree():
 				hand_l = inv_self * _rein_grip_l.global_position
@@ -5249,6 +5248,11 @@ func _update_catenary_reins(sec: float = INF) -> void:
 	var p2_r: Vector3 = bit_r.lerp(hand_r, p2_t) + Vector3(sgn_r * (neck_clear_x * p2_x_mul), p2_y_off, 0.0)
 	var rein_sag: float = 0.015 if (mid_l.contains("pegasus") or mid_l.contains("alicorn") or mid_l.contains("griffin") or mid_l.contains("dragon") or mid_l.contains("wyvern")) else (0.018 if mid_l == "mount_pony" else 0.028)
 	var rein_rad: float = 0.0052
+	if _rein_hold != Vector2.ZERO:
+		var down: Vector3 = Vector3(0.0, rein_sag / 0.75, 0.0)
+		var free: float = 1.0 - smoothstep(0.0, 0.35, maxf(_rein_hold.x, _rein_hold.y)) # so that they don't jump at the start and the end
+		_lay_reins_by_shape(sec, [hand_l, hand_r], 1.0 - smoothstep(0.0, 1.0, _rein_hold.y), [bit_l, p1_l - down, p2_l - down, hand_l, bit_r, p1_r - down, p2_r - down, hand_r], free)
+		return
 	# Reuse persistent _rein_array_mesh + pre-sized buffers (0 per-frame SurfaceTool/ArrayMesh heap allocations across 8 racers!)
 	const REIN_ST: int = 16
 	const REIN_SEG: int = 6

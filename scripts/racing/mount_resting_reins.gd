@@ -26,6 +26,7 @@ const YIELD: float = 0.005 ## so far leather or skin may move into the strap bef
 
 static var _reliefs: Dictionary[String, Array] = {} # of skin and tack, and of the hair, by mount
 static var _index: PackedInt32Array = PackedInt32Array() # the same for every loop
+static var _index_cut: PackedInt32Array = PackedInt32Array() # without the part between her hands
 
 var hair_lift: float = 0.30 ## so far locks may lift the strap off the neck; what flies higher in the wind passes over it
 
@@ -38,12 +39,14 @@ var _ring_slope: Vector2 # way outward per metre up and back
 var _bones: PackedInt32Array = PackedInt32Array()
 var _joints: PackedVector3Array = PackedVector3Array() # where they rest, and the end of the head
 var _to_rest: Array[Transform3D] = []
+var _from_rest: Array[Transform3D] = [] # inverse of the rest, for every bone
 var _moves: Array[Transform3D] = [] # from rest to the pose, for every bone
 var _loop: PackedVector3Array = PackedVector3Array() # on the resting saddle from `leave` to the middle, right side
 var _loop_grip: Array[Dictionary] = [] # share of every bone in the leather under it
 var _relief: Array = []
 var _hands: PackedVector3Array = [Vector3.ZERO, Vector3.ZERO] # left, right
 var _lift: float = 0.0 # 1 = the loop is in her hands, 0 = on the saddle
+var _hair: float = 0.30 # follows hair_lift
 var _pushed: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()] # how far out every row lies, left and right
 
 var _points: PackedVector3Array = PackedVector3Array()
@@ -195,6 +198,8 @@ func _init(mount_id: String, skel: Skeleton3D, meshes: Array[MeshInstance3D], sa
 	_joints.append(bit * Vector3(0.0, 1.0, 1.0))
 	_to_rest.resize(_bones.size())
 	_moves.resize(skel.get_bone_count())
+	for bone: int in range(_moves.size()):
+		_from_rest.append(skel.get_bone_global_rest(bone).affine_inverse())
 	var anchor: Transform3D = _at_rest(saddle)
 	var leave: Vector3 = anchor * (SPEC[mount_id]["leave"] as Vector3)
 	var middle: Vector3 = anchor * (SPEC[mount_id]["loop"] as Vector3)
@@ -279,20 +284,25 @@ func _find_ring(meshes: Array[MeshInstance3D], to_socket: Transform3D) -> void:
 	_ring_slope = Vector2(sums[1] / sums[2], sums[3] / sums[4])
 
 
-## To call when something else has been drawn into the mesh: the loop is then laid anew, also while the mount stands still.
+## To call when something else has been drawn into the mesh: the loop is then laid anew, and at once where it belongs.
 func forget() -> void:
 	_drawn.clear()
+	for side: int in range(2):
+		_pushed[side].clear()
 
 
 ## Draws the loop into `mesh`, in the space of the mount. `half` holds half the strap's thickness and width, `sec` the time
 ## since the last call: without it the strap lies at once where it belongs. `hands`, the ends of the left and the right
-## rein in the same space, and `lift` are for a rider: 1 is in her hands, 0 on the saddle.
-func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF, hands: PackedVector3Array = [], lift: float = 0.0) -> void:
+## rein in the same space, and `lift` are for a rider: 1 is in her hands, 0 on the saddle. Nothing is drawn between her hands.
+## With `free` 1 both reins run along `curves` instead, as while she holds one in each hand: four points of a Bézier curve from
+## bit to hand for the left one, then four for the right one.
+func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF, hands: PackedVector3Array = [], lift: float = 0.0, curves: PackedVector3Array = [], free: float = 0.0) -> void:
 	_lift = lift if hands.size() == 2 else 0.0
 	if _lift > 0.0:
 		_hands = to_mount.affine_inverse() * hands
+	_hair = hair_lift if _drawn.is_empty() else move_toward(_hair, hair_lift, 0.5 * sec)
 	for bone: int in range(_moves.size()):
-		_moves[bone] = _skel.get_bone_global_pose(bone) * _skel.get_bone_global_rest(bone).affine_inverse()
+		_moves[bone] = _skel.get_bone_global_pose(bone) * _from_rest[bone]
 	for i: int in range(_bones.size()):
 		_to_rest[i] = _moves[_bones[i]].affine_inverse()
 	var share: float = 1.0 - exp(-SLIDE_PER_SEC * sec)
@@ -302,6 +312,9 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF
 	var still: bool = _drawn.size() == rows and mesh.get_surface_count() > 0
 	for i: int in range(rows):
 		_points[i] = to_mount * _points[i]
+		if free > 0.0 and (i < HANG or i >= rows - HANG):
+			var c: int = 4 if i < HANG else 0
+			_points[i] = _points[i].lerp(curves[c].bezier_interpolate(curves[c + 1], curves[c + 2], curves[c + 3], _share(mini(i, rows - 1 - i))), free)
 		still = still and _points[i].distance_squared_to(_drawn[i]) < 1.0e-6
 	if still:
 		return
@@ -311,23 +324,26 @@ func lay(mesh: ArrayMesh, to_mount: Transform3D, half: Vector2, sec: float = INF
 		var out: Vector3 = to_mount.basis * _faces[i]
 		out = (out - along * out.dot(along)).normalized()
 		var edge: Vector3 = out.cross(along)
-		var wide: float = half.y if i < HANG or i >= rows - HANG else half.y * (1.0 - smoothstep(0.5, 1.0, _lift)) # nothing hangs between her hands
+		var size: Vector2 = half if i < HANG or i >= rows - HANG else half * smoothstep(0.5, 0.2, _lift)
 		for k: int in range(SEG):
 			var to_out: float = 1.0 if k == 0 or k == 3 else -1.0
 			var to_edge: float = 1.0 if k < 2 else -1.0
 			_norms[i * SEG + k] = (out * to_out + edge * to_edge) * sqrt(0.5)
-			_verts[i * SEG + k] = _points[i] + out * (to_out * half.x) + edge * (to_edge * wide)
+			_verts[i * SEG + k] = _points[i] + out * (to_out * size.x) + edge * (to_edge * size.y)
 	if _index.is_empty():
 		for i: int in range(rows - 1):
 			for k: int in range(SEG):
 				var a: int = i * SEG + k
 				var b: int = i * SEG + (k + 1) % SEG
-				_index.append_array(PackedInt32Array([a, b, b + SEG, a, b + SEG, a + SEG]))
+				var quad: PackedInt32Array = [a, b, b + SEG, a, b + SEG, a + SEG]
+				_index.append_array(quad)
+				if i < HANG - 1 or i >= rows - HANG:
+					_index_cut.append_array(quad)
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _verts
 	arrays[Mesh.ARRAY_NORMAL] = _norms
-	arrays[Mesh.ARRAY_INDEX] = _index
+	arrays[Mesh.ARRAY_INDEX] = _index_cut if _lift > 0.5 else _index
 	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
@@ -355,7 +371,7 @@ func _lay_side(side: float, share: float) -> void:
 		var rest: Vector3 = _back_to_rest(p)
 		var none: float = side * p.x - GAP
 		var firm: float = (_relief[0] as Relief).reach(number, p, rest, _moves, none)
-		var far: float = maxf(firm, minf((_relief[1] as Relief).reach(number, p, rest, _moves, none - HAIR) + HAIR, firm + hair_lift))
+		var far: float = maxf(firm, minf((_relief[1] as Relief).reach(number, p, rest, _moves, none - HAIR) + HAIR, firm + _hair))
 		var free: float = smoothstep(0.0, 0.03, p.distance_to(bit)) if i < HANG - 1 else 0.0
 		least.append(maxf(0.0, far + GAP - side * p.x) * free)
 		hard.append((firm + GAP - side * p.x) * free)
@@ -372,7 +388,7 @@ func _lay_side(side: float, share: float) -> void:
 ## Depth of the parabola from `bit` to `leave` that is as long as the strap. Where the neck stretches farther than that, the
 ## strap gives a little, so that it still hangs in a bow and not like a wire.
 func _sag(bit: Vector3, leave: Vector3) -> float:
-	var chord: float = bit.distance_to(leave)
+	var chord: float = maxf(bit.distance_to(leave), 0.001)
 	var spare: float = lerpf(_length - chord, 0.0, _lift)
 	var least: float = SLACK * chord
 	if spare < 2.0 * least:
