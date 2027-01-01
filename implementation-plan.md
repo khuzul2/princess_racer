@@ -70,7 +70,7 @@ Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part 
 Fixed between the steps: the quiver lies on her right hip, on foot and in the saddle, and no longer floats behind her back (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`).
 
 Also fixed: on foot, mantles, capes and long coats hang around her body and no longer cut through it when she runs and turns. The legs also no longer jump at the start and end of a sprint (`scripts/character/continuum_cloth_lattice.gd`, `layered_cloth_physics_modifier.gd`, `cloth_arm_guard.gd`, `princess_animation_controller.gd`, check `headless_cloth_run_verify`). The owner approved the film on 2026-12-31. Audit leftovers (all minor): a gown shows through the mantle for a moment after she stops or rolls, a knee shows through the front of short light skirts in a sprint, the sword handle passes through the mantle.
-Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). Open: body sliders below zero are not fitted (a slit in the court ballgown at very narrow hips, skin spots in the star gown at a very small bust).
+Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). Open: body sliders below zero are not fitted (a slit in the court ballgown at very narrow hips, skin spots in the star gown at a very small bust). The dresses tuck under long coats and capes (`tools/blender_mcp/dress_coat_tucks.py`); in the saddle short skirts still lie over the coat at the thighs.
 
 ---
 
@@ -93,8 +93,8 @@ How they were built, their checks and which later milestone reuses each part of 
 * Next: the lion. The owner finds him worse than the other four now, so he is being built new too. He is not on `main` before his reviews, his audit and his own Gates B and C.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
-* 2026-12-30: taken over by Claude; all five rebuilt with `tools/blender_mcp/build_sky_mounts.py`, mane and fur included (Gate B), then movement (Gate C).
-* 2027-01-01: Pegasus passed Neon's seventh review, the other four are reworked after it. Strict audit and fit test pass. On `claude/project-thread-mxd26z`, not on `main`. Next: Neon's look at the four, Opus audit, films for the owner.
+* All five rebuilt with `build_sky_mounts.py`, mane and fur too (Gate B); movement (Gate C) is next.
+* 2027-01-01, on `claude/project-thread-mxd26z`: Pegasus passed Neon's review, the others are reworked. Next: Neon's second look, Opus audit, films.
 
 ##### Approvals by the owner (state of 2027-01-01)
 | Mount | A: references | B: model on video | C: animations on video |

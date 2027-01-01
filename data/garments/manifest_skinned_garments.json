@@ -5105,6 +5105,7 @@
       "display_name": "Rose Court Ballgown",
       "slot": "BOTTOM",
       "one_piece": true,
+      "quiver_skirt_radius": 0.0,
       "fabric_class": 1,
       "layer_tier": 3,
       "skirt_shell_radii": [
@@ -5163,7 +5164,9 @@
         "Body_Frame_Slender",
         "Height_Short",
         "Height_Tall",
-        "Tuck_Sleeves"
+        "Tuck_Sleeves",
+        "Tuck_Coat",
+        "Tuck_Coat_Skirt"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -5174,6 +5177,7 @@
       "display_name": "Meadow Sundress",
       "slot": "BOTTOM",
       "one_piece": true,
+      "quiver_skirt_radius": 0.0,
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
@@ -5232,7 +5236,10 @@
         "Body_Frame_Slender",
         "Height_Short",
         "Height_Tall",
-        "Tuck_Sleeves"
+        "Tuck_Sleeves",
+        "Tuck_Cape",
+        "Tuck_Coat",
+        "Tuck_Coat_Skirt"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -5302,7 +5309,9 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Coat",
+        "Tuck_Coat_Skirt"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -5313,6 +5322,7 @@
       "display_name": "Ranger Riding Dress",
       "slot": "BOTTOM",
       "one_piece": true,
+      "quiver_skirt_radius": 0.0,
       "fabric_class": 3,
       "layer_tier": 3,
       "skirt_shell_radii": [
@@ -5372,7 +5382,10 @@
         "Body_Frame_Slender",
         "Height_Short",
         "Height_Tall",
-        "Tuck_Sleeves"
+        "Tuck_Sleeves",
+        "Tuck_Cape",
+        "Tuck_Coat",
+        "Tuck_Coat_Skirt"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
