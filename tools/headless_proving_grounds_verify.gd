@@ -98,11 +98,13 @@ func _run() -> void:
 		await process_frame
 		await process_frame
 		var blades: Array[Label] = menu.get("_blade_titles") as Array[Label]
-		_assert(blades.size() == 6, "Main Menu has 6 navigation blades (got %d)" % blades.size())
+		_assert(blades.size() == 7, "Main Menu has 7 navigation blades (got %d)" % blades.size())
 		if blades.size() >= 3 and blades[2] != null:
 			_assert(blades[2].text == "Royal Proving Grounds", "Main Menu Blade #2 is 'Royal Proving Grounds'")
 		if blades.size() >= 6 and blades[5] != null:
 			_assert(blades[5].text == "Princesses", "Main Menu Blade #5 is 'Princesses'")
+		if blades.size() >= 7 and blades[6] != null:
+			_assert(blades[6].text == "Princes & Crafts", "Main Menu Blade #6 is 'Princes & Crafts'")
 		menu.queue_free()
 		await process_frame
 		await process_frame

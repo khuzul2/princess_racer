@@ -77,7 +77,7 @@ Added at the owner's request: four one-piece dresses on their own Dress tab, whi
 ## Progression: Princes, Tiers, Castle
 
 The owner approved the plan on 2027-01-01 (Claude Doc "Princes, outfit tiers and castle progression"). Each step ends in a playable build.
-`[x]` 1 tier badges and filter in the wardrobe (`data/progression/outfit_tiers.json`; add new piece ids there) · `[x]` 2 character list (`scripts/progression/character_roster.gd`; old saves stay as a backup) · `[x]` 3 creation steps, Free and Standard (castle stored only; Standard keeps base pieces and two mounts) · 4 ribbons, princes, levels · 5 solo race · 6 rivals and tailor prince · 7 cottage castle as main screen · 8 princes in the castle · 9 palace and tower · 10 themed tracks · later: weapons and shields.
+`[x]` 1 tier badges and filter in the wardrobe (`data/progression/outfit_tiers.json`; add new piece ids there) · `[x]` 2 character list (`scripts/progression/character_roster.gd`; old saves stay as a backup) · `[x]` 3 creation steps, Free and Standard (castle stored only; Standard keeps base pieces and two mounts) · `[x]` 4 ribbons, princes, craft levels and locks (numbers in data/progression/economy.json; only the tailor has an effect) · 5 solo race · 6 rivals and tailor prince · 7 cottage castle as main screen · 8 princes in the castle · 9 palace and tower · 10 themed tracks · later: weapons and shields.
 
 ## Finished: Milestones 0–2, Sprints 3.1–3.4 and the Royal Proving Grounds
 How they were built, their checks and which later milestone reuses each part of the Proving Grounds: `docs/milestones_archive.md`.

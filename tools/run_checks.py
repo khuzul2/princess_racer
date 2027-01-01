@@ -27,6 +27,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_wardrobe_ui_verify",
         "headless_outfit_tiers_verify",
         "headless_character_roster_verify",
+        "headless_progression_verify",
     ),
     "mounts": (
         "headless_mount_audit",
@@ -46,6 +47,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_settings_shader_verify",
         "headless_uv_mask_audit",
         "headless_character_roster_verify",
+        "headless_progression_verify",
     ),
 }
 

@@ -4631,6 +4631,9 @@ func _make_boutique_wardrobe_card(
 	var item_tier: String = OutfitTiers.tier_of(String(item_id))
 	if not item_tier.is_empty():
 		card.add_child(OutfitTiers.make_badge(item_tier, _font_sans))
+		var lock_mark: Control = OutfitTiers.make_lock_mark_if_needed(item_tier, get_node_or_null("/root/SaveManager"), _font_sans)
+		if lock_mark != null:
+			card.add_child(lock_mark)
 
 	if selected:
 		var badge: PanelContainer = PanelContainer.new()
