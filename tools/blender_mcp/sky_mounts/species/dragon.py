@@ -6,7 +6,7 @@ from ..skin import HalfTube, Tube
 from ..uvpaint import smoothstep
 from .. import batwing, scales, drake, drakeskin
 from ..drakehead import Head
-from ..drake import spike, limb, toe, toe_dir, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, BAND_BOX, SPIKE_BOX
+from ..drake import spike, limb, toe, toe_dir, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, BAND_BOX, JAW_BOX, SPIKE_BOX
 
 ID = 'mount_dragon'
 UP = np.array([0, 0, 1.0])
@@ -44,10 +44,10 @@ FTOE, HTOE = [toe(FROOT, a, l, 1.24) for a, l in FTOES], [toe(HROOT, a, l, 1.22)
 TAILP = np.array([[0, -.40, .845, .160], [0, -.58, .800, .139], [0, -.78, .705, .116], [0, -1.00, .590, .094], [0, -1.24, .480, .074], [0, -1.48, .405, .058], [0, -1.70, .385, .044], [0, -1.90, .405, .030], [0, -2.05, .448, .016]])
 TAIL = Loft(TAILP, cap=(.05, .012))
 
-WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.46, 54), (20, 1.34, 41), (46, 1.13, 27), (74, .97, 12)], cuff=True, bow=2.0,
+WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.62, 54), (20, 1.36, 41), (46, 1.14, 27), (74, .97, 12)], cuff=True, bow=2.0,
                        arm=[(-.065, .154, .142, .128, .110), (-.045, .124, .124, .107, .094), (.015, .115, .113, .104, .090), (.095, .108, .104, .100, .082), (.33, .097, .104, .089, .083), (.62, .064, .076, .061, .061), (.90, .071, .092, .067, .065), (1.12, .066, .084, .061, .059),
-                            (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.21, .23, .25), thumb=(.12, .80, .34),
-                       edge=[(.183, -.213), (.33, -.297), (.50, -.405), (.79, -.635), (.93, -.642), (1.10, -.672), (1.28, -.755)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.70, .80, .50))
+                            (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.175, .185, .195), thumb=(.12, .80, .34),
+                       edge=[(.183, -.213), (.33, -.315), (.50, -.432), (.77, -.590), (.93, -.655), (1.10, -.712), (1.28, -.790)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.70, .80, .50))
 
 
 def body():
@@ -140,6 +140,7 @@ ELBOW_SPIKES = [((.385, .530, .605), (.40, -.62, .74), .135, .027), ((.392, .552
 HEEL_SPIKES = [((.345, -.388, .318), (.16, -.76, .64), .078, .022)]
 FLANK = (-.32, .06), (.36, .70), .90                       # from where to where along the body and in height, and how much
 close = HEAD.close
+outline = HEAD.ink
 
 
 # ---------------------------------------------------------------- hard parts
@@ -151,8 +152,8 @@ def claws():
     for pre, T in (('f', FTOE), ('h', HTOE)):
         for i, (_, p, d) in enumerate(T):
             out.append(spike(p + d * .002 + [0, 0, .004], unit(d + [0, 0, .20]), .096 if pre == 'f' else .086, .0215, (0, 0, -1), .52, .92, 4, 2, CLAW_BOX, tag='%sclaw%d' % (pre, i)))
-    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.182, .043), tips=(.165, .0225))):
-        out.append(spike(p, d, l, r, back, .80 if 'Thumb' in bone else .34, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
+    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.182, .043), tips=(.120, .0225))):
+        out.append(spike(p, d, l, r, back, .80 if 'Thumb' in bone else .22, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
     return out
 
 
@@ -241,7 +242,7 @@ def plates(c, side):
 
 def paint_body(c, shape, half):
     drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, plates, WING.joint,
-                         bold=lambda R: .22 + .78 * firm(R), hint=lambda R: .72 - .64 * firm(R))
+                         bold=lambda R: .22 + .78 * firm(R), hint=lambda R: .72 - .64 * firm(R), facet=.10, tone=.862, line=.0055, ink=.82)
 
 
 def paint_ear():
@@ -253,7 +254,7 @@ def paint_oral():
 
 
 def paint_accents(res=1024):
-    return scales.horn_sheet(HORN_BOX, PLATE_BOX, CLAW_BOX, res, rings=6, wave=.6, firm=.70, band=BAND_BOX, root=(.86, .74, .66), low=(.74, .62, .52))
+    return scales.horn_sheet(HORN_BOX, PLATE_BOX, CLAW_BOX, res, rings=6, wave=.6, firm=.70, band=BAND_BOX, root=(.86, .74, .66), low=(.74, .62, .52), jaw=(JAW_BOX, (.90, .80, .61), (.86, .72, .48)))
 
 
 def paint_mane():
@@ -262,7 +263,7 @@ def paint_mane():
 
 def paint_wings():
     arm = dict(arm=.86, round=.16, fingers=.80, hue=drakeskin.RED)
-    return WING.paint(dict(top=dict(warm=.10, gold=0, glow=.25, tone=.76, rim=.10, veins=.8, **arm), low=dict(warm=1.0, gold=.45, glow=.60, rim=.10, veins=.75, **arm)))
+    return WING.paint(dict(top=dict(warm=.20, gold=0, glow=.25, tone=.90, rim=.10, veins=.8, **arm), low=dict(warm=1.0, gold=.45, glow=.60, rim=.10, veins=.75, **arm)))
 
 
 # ---------------------------------------------------------------- saddle and bridle
@@ -328,7 +329,7 @@ REST_N = (-.876, -.482, .12)                          # where the upper side of 
 REST = batwing.fan(REST_N, (20, 8, 26, 45, 66))        # palm and fingers: how far they hang below the horizontal
 MOVE = dict(
     # resting wings (sheet 03): the arm rises beside the princess, the wrist with its claw is the highest point, the fingers open outwards and hang in a bow like the ribs of an umbrella
-    fold=dict(E=(.70, .20, 1.32), W=(.80, .0, 2.0), hand=REST[0], digits=REST[1:], arm_n=(-.45, -.10, .8), fore_n=(-.86, -.35, .10), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90), thumb=(.10, .45, .85)),
+    fold=dict(E=(.70, .20, 1.32), W=(.80, .0, 2.0), hand=REST[0], digits=REST[1:], arm_n=(-.45, -.10, .8), fore_n=(-.86, -.35, .10), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90, 1.0, 1.06, 1.06, 1.06), thumb=(.10, .45, .85)),
     # in the dive the fingers close to an arrow beside the princess
     stoop=dict(E=(0.73, 0.25, 1.35), W=(0.78, 0.95, 1.43), hand=(-.02, -.985, .17), digits=[(-.02, -.96, .27), (-.04, -.985, .13), (-.06, -.998, -.01), (-.08, -.99, -.13)],
                arm_n=(0.53, 0.69, 0.49), fore_n=(-.45, .10, .89), hand_n=(-.62, .12, .77), digit_n=(-.62, .12, .77), sag=-4.0, gather=(.40, .50)),

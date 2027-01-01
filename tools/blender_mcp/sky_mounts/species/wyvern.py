@@ -5,9 +5,10 @@ from ..rig import Rig
 from ..skin import HalfTube, Tube
 from ..parts import Part, outward
 from ..uvpaint import smoothstep
+from ..strokes import pen
 from .. import batwing, scales, drake, drakeskin, drakelines
 from ..drakehead import Head
-from ..drake import spike, tile, limb, toe, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, BAND_BOX, SPIKE_BOX, TILE_BOX
+from ..drake import spike, tile, limb, toe, arc_at, ridge, PLATE_BOX, HORN_BOX, CLAW_BOX, BAND_BOX, JAW_BOX, SPIKE_BOX, TILE_BOX
 
 ID = 'mount_wyvern'
 UP = np.array([0, 0, 1.0])
@@ -27,42 +28,43 @@ HEAD = Head(
     jaw=[(-.055, -.040, .078, .040, .060), (.010, -.036, .092, .052, .050), (.070, -.024, .088, .070, .058), (.120, -.022, .080, .063, .052), (.160, -.022, .074, .054, .040), (.200, -.018, .068, .053, .036), (.250, -.010, .061, .055, .036),
          (.295, -.010, .055, .051, .034), (.345, -.014, .050, .045, .033), (.386, -.014, .043, .051, .040), (.414, -.008, .035, .051, .036)],
     seam=((0, .067, .113, .155, .180, .204, .232, .254, .270, .292, .313, .335, .354, .377, .397, .422, .438, .55), (20, 20, 14, 5.6, 4.2, 5.1, 6.7, 7.2, 7.2, 5.9, 4.6, 3.6, 3.1, 3.8, 4.3, 5.2, 5.5, 5)),
-    horns=(([(.074, .124, .058, .028, .028, .028), (.030, .160, .080, .050, .050, .054), (-.030, .182, .098, .052, .053, .054), (-.095, .197, .122, .047, .049, .048), (-.155, .206, .146, .041, .042, .041), (-.215, .208, .165, .035, .035, .034), (-.270, .216, .181, .0275, .028, .027),
-             (-.318, .233, .194, .0195, .020, .019), (-.358, .255, .203, .0105, .0105, .0105), (-.390, .281, .208, 0, 0, 0)], 6),),
+    horns=(([(.074, .124, .058, .028, .028, .028), (.030, .160, .080, .050, .050, .054), (-.030, .182, .098, .052, .053, .054), (-.095, .197, .122, .047, .049, .048), (-.155, .206, .146, .041, .042, .041), (-.215, .2130, .165, .035, .035, .034), (-.270, .2205, .181, .0275, .028, .027),
+             (-.318, .2355, .194, .0195, .020, .019), (-.358, .2565, .203, .0105, .0105, .0105), (-.390, .281, .208, 0, 0, 0)], 6),),
     crest=dict(up=((.253, .137, .048), (.239, .153, .056), (.217, .168, .063), (.179, .183, .071), (.137, .181, .083), (.083, .179, .096), (.040, .180, .106), (.010, .181, .112)),
-               ridge=((.256, .130, .052), (.236, .139, .069), (.190, .156, .084), (.140, .161, .099), (.090, .158, .111), (.040, .160, .120), (.010, .163, .122)),
-               low=((.250, .124, .052), (.222, .119, .066), (.200, .124, .075), (.175, .132, .085), (.140, .136, .097), (.100, .134, .107), (.060, .138, .113), (.030, .150, .116)),
-               plates=((.256, .185, .158), (.196, .130, .100), (.142, .085, .058), (.098, .045, .008)), rise=(.014, .005)),
-    nose_horn=None, ear=None, fork=.045,
+               ridge=((.256, .130, .052), (.236, .140, .067), (.190, .157, .080), (.140, .162, .093), (.090, .160, .104), (.040, .162, .113), (.010, .165, .117)),
+               low=((.250, .124, .052), (.222, .119, .065), (.200, .124, .073), (.175, .132, .082), (.140, .136, .092), (.100, .134, .101), (.060, .138, .108), (.030, .150, .112)),
+               plates=((.256, .184, .150), (.194, .128, .092), (.140, .083, .044), (.095, .043, .024, .35)), rise=(.032, .009)),
+    nose_horn=None, ear=None, fork=((.308, .0275, .0070, .0090, .0098, .0078), (.338, .0290, .0080, .0068, .0080, .0062), (.366, .0320, .0116, .0044, .0052, .0042), (.390, .0370, .0160, 0, 0, 0)),
     # the horn of the cheek with the point of the cheekbone below it, broad points on the forehead; two big spikes at the corner of the jaw, two small ones before them and a pair below the chin
     spikes=[(-.004, .092, .096, .196, .030, (-1, .00, .46), .60), (.030, .056, .104, .092, .019, (-1, .06, .26), .50)],
     crown=(),
     spurs=[(-.012, -.006, .090, .096, .021, (-1, .02, .46), .72), (.018, -.048, .088, .108, .026, (-1, -.34, .40), .70), (.056, -.070, .076, .056, .017, (-.74, -.74, .34), .75), (.098, -.066, .064, .038, .013, (-.64, -.76, .24), .8),
-           (.372, -.048, .022, .040, .012, (-.42, -1, .22), .9), (.414, -.040, 0, .034, .019, (.12, -1, 0), .8)],
-    teeth=(((.424, .025, .022, .0095), (.398, .036, .014, .0075), (.368, .0410, .044, .0140), (.334, .0440, .018, .0090), (.304, .0465, .022, .0100), (.272, .0490, .018, .0090), (.238, .0525, .028, .0115), (.206, .0550, .015, .0080)),
-           ((.408, .018, .020, .0085), (.384, .027, .036, .0115), (.346, .033, .018, .0090), (.308, .036, .022, .0095), (.268, .040, .018, .0085), (.228, .0445, .016, .0080))),
+           (.366, -.047, 0, .030, .0135, (-.16, -1, 0), .9), (.410, -.036, 0, .048, .025, (.42, -.90, 0), .8)],
+    teeth=(((.424, .025, .013, .0064), (.398, .036, .011, .0060), (.368, .0410, .045, .0118), (.334, .0440, .015, .0074), (.304, .0465, .018, .0080), (.272, .0490, .014, .0072), (.238, .0525, .031, .0100), (.206, .0550, .011, .0062)),
+           ((.408, .018, .018, .0072), (.384, .027, .036, .0100), (.346, .033, .017, .0076), (.308, .036, .020, .0080), (.268, .040, .016, .0072), (.228, .0445, .014, .0066))),
     roof=[(.085, .046, .040, .008, .030), (.115, .038, .048, .018, .050), (.155, .028, .047, .034, .050), (.182, .026, .045, .040, .050), (.225, .036, .040, .036, .050), (.265, .043, .036, .032, .050), (.310, .037, .0325, .032, .050),
           (.350, .031, .0290, .036, .050), (.400, .041, .0235, .028, .050), (.424, .046, .0140, .020, .040)],
     floor=[(.075, .042, .046, .020, .012), (.120, .039, .053, .030, .024), (.160, .030, .050, .030, .028), (.200, .033, .045, .030, .030), (.250, .043, .039, .030, .032), (.295, .039, .034, .030, .030), (.345, .029, .029, .030, .026),
            (.386, .035, .022, .030, .024), (.402, .038, .014, .020, .015)], rim=((.115, .406), (.105, .384)),
     gums=((.0, .07, .11, .154, .179, .203, .23, .26, .29, .312, .334, .353, .376, .396, .42, .449), (.024, .050, .038, .026, .024, .029, .038, .044, .041, .036, .032, .030, .036, .041, .049, .047), (.004, .034, .024, .013, .011, .016, .025, .031, .028, .023, .018, .015, .020, .025, .032, .030)),
-    tongue=[(.085, .018, .032, .014, .014), (.130, .032, .038, .017, .013), (.180, .027, .036, .016, .012), (.235, .029, .031, .015, .011), (.290, .029, .025, .013, .010), (.332, .025, .018, .011, .008)],
+    tongue=[(.085, .018, .032, .014, .014), (.130, .032, .038, .017, .013), (.180, .027, .036, .016, .012), (.235, .0285, .029, .015, .011), (.285, .0285, .0225, .0135, .010), (.317, .0280, .0165, .0120, .0088), (.337, .0275, .0080, .0078, .0060)],
     lip=((0, .08, .16, .245, .33, .45), (.078, .078, .068, .056, .049, .033)), lips=(.30, .26, .34),
-    look=dict(lines=drakelines.WYVERN, muzzle=(.91, .90, .87), corner=(.082, .100), crown={'rows': ((0, 0), (.56, .030), (1.12, 0)), 'from': .26, 'to': -.12, 'size': ((-.12, .10, .20, .26), (.074, .070, .052, .036))}))
+    plain=True, look=dict(lines=drakelines.WYVERN, gums=(.80, .59, .60), palate=(.66, .44, .47), floor=(.66, .44, .46), throat=(.26, .145, .17), web=(.82, .63, .64), muzzle=(.91, .90, .87), corner=(.082, .100), crown={'rows': ((0, 0), (.56, .030), (1.12, 0)), 'from': .26, 'to': -.12, 'size': ((-.12, .10, .20, .26), (.074, .070, .052, .036))}))
 hp, hd, hq = HEAD.hp, HEAD.hd, HEAD.hq
 
 # ---------------------------------------------------------------- body: a deep keel that rises in one curve to breast and throat, a slim waist over the legs
-TRUNK = Loft([[0, -.30, .775, .108, .105, .100], [0, -.12, .800, .148, .138, .106], [0, .06, .812, .160, .150, .104], [0, .24, .818, .176, .166, .128], [0, .42, .828, .208, .190, .186],
-              [0, .60, .866, .240, .200, .262], [0, .755, .944, .236, .192, .306], [0, .878, 1.050, .190, .170, .262], [0, .972, 1.148, .146, .146, .196], [0, 1.046, 1.236, .120, .130, .148],
+TRUNK = Loft([[0, -.30, .775, .108, .105, .100], [0, -.12, .800, .148, .138, .098], [0, .06, .812, .160, .150, .088], [0, .24, .818, .176, .166, .110], [0, .42, .828, .208, .190, .178],
+              [0, .60, .866, .240, .200, .270], [0, .755, .944, .236, .192, .314], [0, .878, 1.050, .190, .170, .262], [0, .972, 1.148, .146, .146, .196], [0, 1.046, 1.236, .120, .130, .148],
               [0, 1.118, 1.318, .108, .124, .126], [0, 1.204, 1.394, .099, .122, .102], [0, 1.280, 1.452, .088, .106, .080]], cap=(.05, .05))
 BREAST = Ellipsoid([0, .838, .846], [.174, .180, .206], rot([1, 0, 0], -24))
 BOSS = Ellipsoid([.150, .788, 1.050], [.112, .148, .110], rot([1, 0, 0], -14))       # shoulder that the wing grows out of
-HROWS = [[.120, -.145, .835, .122, .220, .210], [.205, -.092, .720, .150, .215, .212], [.284, .038, .592, .130, .152, .148], [.306, .078, .495, .102, .112, .106], [.316, -.030, .408, .080, .084, .090],
-         [.323, -.162, .328, .061, .067, .076], [.327, -.176, .236, .050, .052, .056], [.330, -.130, .150, .049, .050, .053]]
+HROWS = [[.120, -.145, .835, .122, .220, .210], [.205, -.078, .718, .150, .186, .215], [.284, .012, .600, .130, .172, .125], [.306, .076, .495, .100, .112, .085], [.317, -.030, .408, .074, .084, .080],
+         [.324, -.150, .330, .054, .065, .060], [.328, -.172, .236, .047, .051, .050], [.330, -.130, .150, .049, .050, .052]]
 HLEG = Loft(HROWS, cap=(.08, .03))
 UPPER, LOWER = limb(HROWS, 3, (.08, .03))
-THIGH = Ellipsoid([.256, -.048, .682], [.124, .182, .205], rot([1, 0, 0], 28))
-CALF = Ellipsoid([.314, .008, .452], [.078, .092, .102], rot([1, 0, 0], -48))
+THIGH = Ellipsoid([.256, -.092, .682], [.124, .156, .205], rot([1, 0, 0], 28))
+CALF = Ellipsoid([.303, -.030, .445], [.083, .074, .110], rot([1, 0, 0], -50))          # its head swells inwards and back below the thigh, then it runs thin to the heel (back view of sheet 04)
+HEEL = Ellipsoid([.324, -.196, .312], [.054, .046, .052], rot([1, 0, 0], -20))
 HFOOT = Loft([[.330, -.102, .136, .058, .060], [.332, -.058, .088, .073, .052], [.334, -.008, .057, .086, .042]], cap=(.03, .03))
 HROOT = np.array([.334, -.032, .054])
 HTOES = ((-34, .222), (-1, .272), (33, .232))                 # direction (inwards negative) and length from the middle of the foot
@@ -73,10 +75,10 @@ SPUR = Loft([[*(HROOT + _d * .040 + [0, 0, .030]), .034, .036], [*(HROOT + _d * 
 TAILP = np.array([[0, -.22, .782, .136], [0, -.42, .726, .123], [0, -.64, .658, .108], [0, -.90, .608, .093], [0, -1.16, .616, .078], [0, -1.42, .666, .063], [0, -1.66, .714, .049], [0, -1.86, .716, .037], [0, -2.00, .690, .026]])
 TAIL = Loft(TAILP, cap=(.05, .014))
 
-WING = batwing.BatWing([.224, .785, 1.128], 15, S=(0, 0), E=(.62, -.28), W=(1.17, .08), digits=[(-8, 1.36, 52), (20, 1.24, 40), (46, 1.04, 26), (74, .90, 12)], cuff=True, bow=2.0,
+WING = batwing.BatWing([.224, .785, 1.128], 15, S=(0, 0), E=(.62, -.28), W=(1.17, .08), digits=[(-8, 1.51, 52), (20, 1.26, 40), (46, 1.05, 26), (74, .90, 12)], cuff=True, bow=2.0,
                        arm=[(-.060, .138, .127, .116, .099), (-.042, .110, .110, .097, .084), (.014, .102, .100, .094, .080), (.092, .097, .094, .090, .074), (.33, .087, .095, .080, .075), (.62, .058, .070, .055, .055), (.90, .064, .083, .060, .059), (1.12, .060, .077, .056, .054),
-                            (1.45, .049, .057, .045, .044), (1.78, .042, .045, .037, .037), (1.97, .048, .049, .040, .040)], scallop=(.21, .23, .25), thumb=(.12, .80, .34),
-                       edge=[(.177, -.204), (.32, -.29), (.48, -.392), (.74, -.605), (.87, -.612), (1.03, -.640), (1.20, -.715)], palm=(.160, .052, .023), finger=(.0245, .0215, .0225, .0145, 0), ribs=5, web=(.70, .80, .50))
+                            (1.45, .049, .057, .045, .044), (1.78, .042, .045, .037, .037), (1.97, .048, .049, .040, .040)], scallop=(.175, .185, .195), thumb=(.12, .80, .34),
+                       edge=[(.177, -.204), (.32, -.303), (.48, -.413), (.72, -.558), (.87, -.622), (1.03, -.675), (1.20, -.748)], palm=(.160, .052, .023), finger=(.0245, .0215, .0225, .0145, 0), ribs=5, web=(.70, .80, .50))
 TOES = HTOE + [SPUR]
 
 
@@ -84,7 +86,7 @@ def body():
     s = Shape(0.05)
     s.add(TRUNK)
     s.add(BREAST, .12).add(BOSS, .08)
-    s.add(UPPER, .07).add(LOWER, .055).add(THIGH, .06).add(CALF, .05).add(HFOOT, .03)
+    s.add(UPPER, .07).add(LOWER, .075).add(THIGH, .06).add(CALF, .065).add(HEEL, .030).add(HFOOT, .03)
     for t, _, _ in TOES:
         s.add(t, .013)
     s.add(TAIL, .07)
@@ -111,7 +113,7 @@ def skeleton():
     r.bone('SaddleAnchor', 'Spine_02', ANCHOR, (0, 0, 1), socket=True)
     r.pair('Stirrup', 'Spine_02', STIRRUP, (0, 0, 1), socket=True)
     r.bone('PassengerSnatchAnchor', 'Pelvis', [0, -.22, 1.02], (0, 0, 1), socket=True)
-    HEAD.bones(r, 'Neck_05', rein=(.0516, .0166, .1016))
+    HEAD.bones(r, 'Neck_05', rein=(.0478, .0290, .1138))
     r.pair('Scapula', 'Chest', [.15, .66, 1.02], (.1, .15, -.95))
     r.chain(['RearThigh', 'RearShin', 'RearHock', 'RearPastern'], 'Pelvis', [[.178, -.088, .785], [.303, .082, .520], [.323, -.168, .318], [.329, -.146, .165]], [.332, -.072, .062], pair=True)
     r.pair('RearFoot', 'RearPastern', [.333, -.054, .052])
@@ -131,7 +133,7 @@ def zones():
     return [
         HalfTube('trunk', [TRUNK, BREAST, BOSS], ['Pelvis', 'Spine_01', 'Spine_02', 'Spine_03', 'Chest'] + ['Neck_0%d' % i for i in range(1, 6)], soft=.030, joint=.5, width=.72),
         *HEAD.zones(),
-        Tube('hleg', [HLEG, THIGH, CALF], ['RearThigh_R', 'RearShin_R', 'RearHock_R', 'RearPastern_R'], soft=.045, joint=.42, width=.62, seam=-90),
+        Tube('hleg', [HLEG, THIGH, CALF, HEEL], ['RearThigh_R', 'RearShin_R', 'RearHock_R', 'RearPastern_R'], soft=.045, joint=.42, width=.62, seam=-90),
         Tube('hfoot', [HFOOT], ['RearPastern_R', 'RearFoot_R'], soft=.020, joint=.4, width=.40, seam=180),
         *[Tube('htoe%d' % i, [TOES[i][0]], ['RearToe%s_R' % names[i]], soft=.012, width=.18, seam=180) for i in range(4)],
         HalfTube('tail', [TAIL], ['Tail_%02d' % (i + 1) for i in range(8)] + ['TailDyn_01'], soft=.040, joint=.5, width=.27),
@@ -151,6 +153,7 @@ def special(V, W, g, rig):
 
 
 close = HEAD.close
+outline = HEAD.ink
 on_skin = drake.Hide(body)
 
 
@@ -160,8 +163,8 @@ def claws():
     for i, (_, p, d) in enumerate(TOES):
         l, r = ((.102, .0225) if i < 3 else (.070, .0175))
         out.append(spike(p + d * .002 + [0, 0, .004], unit(d + [0, 0, .20]), l, r, (0, 0, -1), .52, .92, 5, 3, CLAW_BOX, tag='hclaw%d' % i))
-    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.168, .039), tips=(.145, .0210))):
-        out.append(spike(p, d, l, r, back, .80 if 'Thumb' in bone else .34, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
+    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.168, .039), tips=(.105, .0212))):
+        out.append(spike(p, d, l, r, back, .80 if 'Thumb' in bone else .22, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
     p, n = on_skin(np.array([.328, -.245, .338]))        # the heel ends in a small pale point (sheet 04)
     out.append(spike(p - n * .010, unit([.08, -.80, .60]), .052, .019, (0, 0, 1), .22, .60, 4, 2, PLATE_BOX, tag='w:RearShin_R+RearHock_R'))
     return out
@@ -194,18 +197,34 @@ BLUE = ((.25, .29, .33, .43), (.50, .47, .515, .61), (.72, .63, .67, .73), (.87,
 PALE = ((.25, .38, .38, .44), (.55, .66, .655, .70), (.86, .945, .94, .945), (1.0, 1.0, 1.0, 1.0))
 SPLIT = -.28                                              # the plates of belly and tail meet here
 _T, _L = TRUNK.arc[-1], TAIL.arc[-1]
-BELLY = scales.Belly(TRUNK, 1, wide=((0, 50), (_T - 1.30, 58), (_T - .95, 60), (_T - .55, 52), (_T - .30, 50), (_T, 54)), step=((0, .056), (_T - 1.0, .076), (_T - .60, .072), (_T - .12, .046), (_T, .042)),
+BELLY = scales.Belly(TRUNK, 1, wide=((0, 33), (.42, 36), (.66, 57), (_T - .95, 60), (_T - .55, 52), (_T - .30, 50), (_T, 54)), step=((0, .056), (_T - 1.0, .076), (_T - .60, .072), (_T - .12, .046), (_T, .042)),
                      vee=((0, .016), (_T - 1.05, .026), (_T - .75, .052), (_T - .35, .042), (_T, .018)), zero=arc_at(TRUNK, SPLIT))
-UNDER = scales.Belly(TAIL, -1, wide=((0, 50), (.5, 52), (_L - .25, 46), (_L, 34)), step=((0, .056), (.7, .048), (_L, .030)), vee=((0, .016), (_L, .008)), zero=arc_at(TAIL, SPLIT), down=1)
+UNDER = scales.Belly(TAIL, -1, wide=((0, 34), (.10, 36), (.32, 50), (.5, 52), (_L - .25, 46), (_L, 34)), step=((0, .056), (.7, .048), (_L, .030)), vee=((0, .016), (_L, .008)), zero=arc_at(TAIL, SPLIT), down=1)
 
 
-def pale(P):
-    """How much a place belongs to the pale inner side of a leg."""
-    x, y, rx, ry = (np.interp(P[:, 2], HLEG.C[::-1, 2], c[::-1]) for c in (HLEG.C[:, 0], HLEG.C[:, 1], HLEG.rad[:, 0], HLEG.rad[:, 1:].mean(1)))
-    a, b = (P[:, 0] - x) / rx, (P[:, 1] - y) / ry
-    low = smoothstep(.57, .43, P[:, 2])                        # on the thigh only its inner side, below the knee the back as well
-    k = (-a * (.98 - .28 * low) - b * (.20 + .52 * low)) / np.maximum(np.hypot(a, b), 1e-6)
-    return smoothstep(.40, .60, k) * smoothstep(.085, .125, P[:, 2]) * smoothstep(-.075, -.030, TRUNK.dist(P) - np.minimum(UPPER.dist(P), LOWER.dist(P))) * (np.abs(P[:, 0]) > .05) * smoothstep(.86, .80, P[:, 2])
+def around(P):
+    """Place on a leg: degrees around it from its rear line, + inwards, and the same in metres."""
+    C, R = np.vstack([HLEG.C, HFOOT.C])[::-1], np.vstack([HLEG.rad, HFOOT.rad])[::-1]
+    x, y, rx, ry = (np.interp(P[:, 2], C[:, 2], c) for c in (C[:, 0], C[:, 1], R[:, 0], R[:, 1:].mean(1)))
+    g = np.arctan2((x - P[:, 0]) / rx, (y - P[:, 1]) / ry)
+    return np.degrees(g), g * .5 * (rx + ry)
+
+
+FRONT = (.08, .14, .45, .56, .70, .84), (24, 80, 88, 102, 130, 140)          # where the pale skin of a leg ends in front, in degrees from the rear line, by height
+
+
+def pale(P, N):
+    """How much a place belongs to the pale skin of a leg: the inner side of the thigh, below the thigh the back as well."""
+    g, z = around(P)[0], P[:, 2]
+    rim = smoothstep(-1.5, 1.5, g - np.interp(z, (.525, .545), (-32, 20))) * smoothstep(-1.5, 1.5, np.interp(z, *FRONT) - g)
+    top = np.interp(P[:, 1], (-.12, .02), (.785, .70))                                                       # before the thigh the flank is blue down to the plates
+    return rim * smoothstep(-.018, -.004, np.minimum(TRUNK.dist(P), TAIL.dist(P)) - np.minimum(UPPER.dist(P), LOWER.dist(P))) * smoothstep(.01, -.01, z - top) * np.maximum(smoothstep(.30, .08, N[:, 0]), smoothstep(.56, .54, z))          # nothing of it shows from the side
+
+
+def groin(P, N):
+    """The skin between the legs, beside the plates: pale as well."""
+    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+    return smoothstep(.10, .30, -N[:, 2]) * smoothstep(.45, .36, N[:, 0]) * smoothstep(.20, .12, y) * smoothstep(-.48, -.38, y) * smoothstep(0, -.045, x - np.interp(y, (-.06, .08), (.20, .145))) * smoothstep(.80, .77, z)
 
 
 def zone(P):
@@ -248,30 +267,66 @@ def spacing(P):
     return np.minimum(s, .042 + .20 * np.maximum(np.linalg.norm(P - WING.o, axis=1) - .12, 0))
 
 
-def plates(c, side):
+def muscles(P):
+    """Greys of the pale skin of the legs, after the front and the back view of sheet 04: grey in the shade, with a lit calf, a lit heel and a lit
+    edge along the front of the thigh, each with a firm rim; thin lines under the calf and beside the sinew of the heel."""
+    (t, g), z = around(P), P[:, 2]
+    low = smoothstep(.545, .525, z)
+    spot = lambda g0, z0, a, b, turn=0.0: np.hypot(((g - g0) * np.cos(turn) + (z - z0) * np.sin(turn)) / a, ((z - z0) * np.cos(turn) - (g - g0) * np.sin(turn)) / b)
+    heel = spot(.006, .306, .030, .027)
+    lit = np.max([smoothstep(1.06, .90, spot(.004, .432, .036, .050, .18)), smoothstep(1.10, .88, spot(.012, .372, .015, .046, -.10)), smoothstep(1.08, .90, heel)], 0) * low
+    rim = np.interp(z, *FRONT) - t                                                                          # degrees from the front edge
+    lit = np.maximum(lit, smoothstep(20, 15, rim) * smoothstep(.46, .52, z) * smoothstep(.80, .70, z))
+    T = .865 - .055 * smoothstep(.40, .10, z) + .135 * lit
+    T *= 1 - .18 * low * smoothstep(.450, .490, z) * (t < 70)                                            # shade of the thigh on the calf
+    T *= 1 - .15 * low * smoothstep(1.0, 1.15, heel) * smoothstep(1.75, 1.25, heel) * (z < .306)          # below the heel
+    for line, wide, a in (([(-.040, .418), (-.030, .384), (-.012, .352)], .0024, .34), ([(.046, .420), (.040, .386), (.030, .350)], .0024, .34),
+                          ([(-.026, .262), (-.020, .215), (-.024, .165)], .0020, .42), ([(.030, .258), (.024, .212), (.028, .165)], .0020, .42), ([(-.020, .152), (.002, .146), (.024, .153)], .0018, .40)):
+        T *= 1 - a * pen(line, g, z, wide, .0014)
+    return T * (1 - .42 * pen([(.060, .720), (.078, .640), (.092, .560)], rim * .0024, z, .0034, .0020))  # the muscle on the inner side of the thigh
+
+
+LOOK = dict(hint=lambda R: .72 - .64 * calm(R), sharp=(1.35, .30), size=(2.08, 1.42), facet=.04, line=.0075)      # the drawing of the scales
+
+
+def hem(c, half):
+    """The last scales before the pale skin of a leg hang over it with their points; without them the blue of the thigh would end like the hem of trousers."""
+    def last(R, N):
+        F = flow(R)
+        F = unit(F - N * (F * N).sum(1, keepdims=True))
+        S, d = np.cross(N, F), spacing(R)[:, None]
+        blue = lambda a, b=0.0: pale(R + F * d * a + S * d * b, N) < .5
+        return blue(0) & blue(1.05) & blue(.6, .28) & blue(.6, -.28) & ~(blue(1.9) & blue(1.1, .62) & blue(1.1, -.62))
+    scales.lay(c, half, spacing, flow, last, lambda R: zone(R) * [0, 0, 1, 1], bold=lambda R: np.maximum(.22 + .78 * calm(R), .9), turn=5, tone=.875, firm=.82, dark=.24, shadow=.007, **dict(LOOK, hint=0.0))
+
+
+def plates(c, side, half):
     """Smooth pale skin on the inner side of the legs, and belly plates from the throat to the end of the tail."""
     y = c.P[:, 1]
-    k = c.coarse(lambda Q, _: pale(Q))[:, None]
+    k = c.coarse(lambda Q, N: np.maximum(pale(Q, N), groin(Q, N)))[:, None]
     c.mask[:] = c.mask * (1 - k) + k * [1, 0, 0, 0]
-    c.tone[:] = c.tone * (1 - k) + k * .92
+    i = np.flatnonzero(k[:, 0] > .01)
+    c.tone[i] = c.tone[i] * (1 - k[i]) + k[i] * muscles(c.P[i])[:, None]
+    hem(c, half)
     free = c.coarse(lambda Q, _: HEAD.below(Q))
     grey = dict(ink=(.44, .44, .44), side=(.62, .62, .62))
+    side = side & (np.abs(c.P[:, 0]) < np.interp(y, (-.28, .10, .26, .34), (.110, .125, .200, .400)))        # between the legs they stay clear of the thighs
     scales.belly(c, BELLY, (y > SPLIT) & side & (free > .01), fade=free, **grey)
     scales.belly(c, UNDER, (y <= SPLIT) & side, **grey)
 
 
 def paint_body(c, shape, half):
-    drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in TOES], (HFOOT,), (HLEG, THIGH, CALF, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, plates, WING.joint,
-                         bold=lambda R: .22 + .78 * calm(R), hint=lambda R: .72 - .64 * calm(R), main=BLUE, pale=PALE, sharp=(1.35, .30), size=(2.08, 1.42))
+    drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in TOES], (HFOOT,), (HLEG, THIGH, CALF, HEEL, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, lambda c, side: plates(c, side, half), WING.joint,
+                         bold=lambda R: .22 + .78 * calm(R), main=BLUE, pale=PALE, tone=.87, ink=.82, **LOOK)
 
 
 def paint_accents(res=1024):
     return scales.horn_sheet(HORN_BOX, PLATE_BOX, CLAW_BOX, res, rings=6, wave=.6, firm=.62, root=(.80, .78, .79), low=(.72, .71, .75), tip=(1.0, .99, .97), claw_tip=(.70, .68, .69), line=(.50, .47, .48), dark=(.60, .56, .58),
-                             band=BAND_BOX, brow=((.70, .72, .78), (.52, .54, .62)))         # the brow is as blue as the crest: the second colour of the sheet is its own
+                             band=BAND_BOX, brow=((.70, .72, .78), (.52, .54, .62)), jaw=(JAW_BOX, (.87, .86, .84), (.80, .80, .80)))         # the brow is as blue as the crest: the second colour of the sheet is its own
 
 
 def paint_oral():
-    return drakeskin.paint_tongue()
+    return drakeskin.paint_tongue(base=(.82, .58, .58), light=(.93, .72, .70), dark=(.54, .32, .35))
 
 
 def paint_mane():
@@ -314,8 +369,8 @@ def tack(fit):
     belly = fit.cast([[0, y, .78] for y in (.70, .58, .45, GIRTH + .02)], [0, 0, -1])[0]
     t.keel('chest', np.vstack([below, belly]), .0160, lift=.0015, scale=.40, ahead=.006)
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0047, look='gem')
-    names = HEAD.bridle(t, fit, cheek=((.0785, .048), (.0755, .068), (.0725, .092), (.0715, .1185)), nose=((.124, .054), (.166, .058), (.210, .067), (.252, .086), (.280, .113)), bridge=.294, stud=(.0715, .1165, .0120),
-                        band=((.150, 0), (.1465, .018), (.1395, .036), (.1305, .053), (.120, .0685)), cut=((.1305, .0725), (.108, .0785)), stone=.0033)
+    names = HEAD.bridle(t, fit, cheek=((.0785, .048), (.0755, .068), (.0725, .092), (.0710, .1302)), nose=((.124, .054), (.166, .058), (.210, .067), (.252, .086), (.280, .113)), bridge=.294,
+                        band=((.150, 0), (.1465, .018), (.1395, .036), (.1305, .053), (.120, .0685)), cut=((.1305, .0705), (.108, .0768)), stone=.0033)
     return t.parts({k: 'breast' for k in ('breast', 'medal', 'chest', 'dee')} | names)
 
 
@@ -388,7 +443,7 @@ REST_N = (-.876, -.482, .12)                          # where the upper side of 
 REST = batwing.fan(REST_N, (20, 8, 26, 45, 66))        # palm and fingers: how far they hang below the horizontal
 MOVE = dict(
     # resting wings (sheet 04): the arm rises beside the princess, the wrist with its claw is the highest point, the fingers open outwards and hang in a bow like the ribs of an umbrella
-    fold=dict(E=(.631, .261, 1.276), W=(.723, .078, 1.900), hand=REST[0], digits=REST[1:], arm_n=(-.45, -.10, .8), fore_n=(-.86, -.35, .10), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90), thumb=(.10, .45, .85)),
+    fold=dict(E=(.631, .261, 1.276), W=(.723, .078, 1.900), hand=REST[0], digits=REST[1:], arm_n=(-.45, -.10, .8), fore_n=(-.86, -.35, .10), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90, 1.0, 1.06, 1.06, 1.06), thumb=(.10, .45, .85)),
     # in the dive the fingers close to an arrow beside the princess
     stoop=dict(E=(.68, .31, 1.27), W=(.729, .960, 1.346), hand=(-.02, -.985, .17), digits=[(-.02, -.96, .27), (-.04, -.985, .13), (-.06, -.998, -.01), (-.08, -.99, -.13)],
                arm_n=(.53, .69, .49), fore_n=(-.45, .10, .89), hand_n=(-.62, .12, .77), digit_n=(-.62, .12, .77), sag=-4.0, gather=(.40, .50)),

@@ -15,7 +15,7 @@ from .feathers import corner_part, Sheet
 from .surface import Nearest
 from .uvpaint import smoothstep, hash01, ramp, raster
 
-RINGS = np.array([0, .28, .52, .90, 1.0])                # rings along a finger; the knuckle lies at .52, the claw starts at .90
+RINGS = np.array([0, .30, .62, .96, 1.0])                # rings along a finger; the knuckle lies at .62, the claw starts at .96
 INK = np.array([.36, .24, .26])
 
 
@@ -282,14 +282,14 @@ class BatWing:
                     la, lb = np.linalg.norm(a), np.linalg.norm(b)
                     ga, gb = np.arctan2(a[1], a[0]), np.arctan2(b[1], b[0])
                     g, l = ga * (1 - u) + gb * u, la * (1 - u) + lb * u
-                    l *= 1 - self.scallop[k] * sh * (.18, .45, .92, 1.0)[i]
+                    l *= 1 - self.scallop[k] * sh * (.19, .57, .975, 1.0)[i]
                     wm = 1 - abs(2 * u - 1)                          # only so do the halves shrink evenly when the hand closes
                     near = 'WingDigit%d' % (k + 1 + (u > .5))
                     t2 = (0, .5, 1, 1)[i]
                     w = {'WingMembrane%d' % (3 + k): wm * (1 - .3 * t2), near + '_01': (1 - wm) * (1 - t2), near + '_02': (1 - wm) * t2}
                     for q_ in (k + 1, k + 2):
                         w['WingDigit%d_02' % q_] = w.get('WingDigit%d_02' % q_, 0) + .15 * t2 * wm
-                    col.append(sheet(ap + l * np.array([np.cos(g), np.sin(g)]), self.camber * sh * (.35, .8, .55, 0)[i], w, i == 3))
+                    col.append(sheet(ap + l * np.array([np.cos(g), np.sin(g)]), self.camber * sh * (.37, .78, .22, 0)[i], w, i == 3))
                 cols.append(col)
             cols.append([(Bv[k + 1],) * 2] + [(b,) * 2 for b in B_])
             strips(cols)
@@ -390,16 +390,16 @@ class BatWing:
         return near * np.where(inside & (d < .14), 1.0, smoothstep(.030, .004, d))
 
     def claws(self, look):
-        """Claws of thumb and fingers: base, direction, length, thickness and bone (+X side)."""
+        """Claws of thumb and fingers: base, direction, length, thickness and bone (+X side). tips: how far a finger's claw reaches beyond its end, and its thickness."""
         out = []
         tl, tr = look['thumb']
         a = self.bone_line(1.97)[0][0]
         d = self.thumb_d
         out.append((self.at(*a) + d * .022 + self.ez * .004, d, tl, tr, 'WingThumbClaw_R', self.ex * .3 + self.ez * .9))
-        for k, q in enumerate(self.dg):                      # over the last ring of the finger, a little longer than its end
+        for k, q in enumerate(self.dg):                      # over the last ring of the finger; its end, where the skin has its corner, stays inside the claw
             c, T, _ = self.finger(k, np.array([RINGS[3] - .004, 1.0]))
             d = self.out(unit(c[1] - c[0]))
-            out.append((self.at(*c[0]), d, max(look['tips'][0], np.linalg.norm(c[1] - c[0]) + .012), look['tips'][1], 'WingDigit%d_02_R' % (k + 1), -self.ey * .7 - self.ez * .5))
+            out.append((self.at(*c[0]), d, np.linalg.norm(c[1] - c[0]) + look['tips'][0], look['tips'][1], 'WingDigit%d_02_R' % (k + 1), -self.ey * .7 - self.ez * .5))
         return out
 
     # ------------------------------------------------------------ texture
@@ -563,7 +563,7 @@ class BatWing:
             T = T * (1 - kk) + (ramp(knot, L['hue']) if 'hue' in L else knot[..., None]) * kk
             C = C * (1 - kk) + np.array(L.get('bone', (1.0, 0, 0))) * kk
             ink = np.maximum(ink * (1 - kk[..., 0]), .5 * smoothstep(.07, .02, np.abs(d - 1)))
-            S.put(slice(0, r), slice(x0, x1), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), look.get('ink', INK))
+            S.put((slice(0, r), slice(x0, x1)), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), look.get('ink', INK))
         if self.skin is not None and self.cuff:
             self.grow(S, look)
         return S.maps()
@@ -670,7 +670,7 @@ class BatFlap(Flap):
 
     def folded(self, E, W, hand, digits, arm_n=(1, 0, 0), fore_n=(1, 0, 0), hand_n=(1, 0, 0), digit_n=(1, 0, 0), bend=0.0, sag=-12.0, rear=0.0, gather=(1.0, 1.0), thumb=None):
         """Wing at rest, given by the places of elbow and wrist and the directions of palm and fingers (front to rear).
-        gather: how much of its width the skin behind the upper arm and behind the elbow keeps when it is drawn in; thumb: where its claw points."""
+        gather: how much of its length the skin keeps when it is drawn in, one value per skin bone: behind the upper arm, the elbow and the forearm, then between the fingers; thumb: where its claw points."""
         w, n = self.w, self.n0
         S, E0, W0, H0 = w.at(*w.S), w.at(*w.E), w.at(*w.W), w.at(*w.H)
         h = unit(np.asarray(E, float) - S)

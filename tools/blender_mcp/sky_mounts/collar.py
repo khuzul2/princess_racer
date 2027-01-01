@@ -9,6 +9,7 @@ from .parts import Part
 from .shapes import unit
 from .uvpaint import smoothstep, hash01
 
+LENGTH = .46                                         # of the free part of a drawn feather, as a share of the row
 KMAX = 1.03                                          # the picture of a row ends a little below its points
 
 
@@ -31,9 +32,9 @@ class Row:
         return [(self.b[i], self.notch[i]) if 0 <= i < self.n - 1 else None for i in (j - 1, j)]
 
 
-def mesh(row, belly=.55, drop=.013):
-    """Corners (across, down, how high) and triangles of a row. The height is a share of the full one; the hidden side of the edge lies `drop` metres lower,
-    enough to stay below the upper side of a broad feather that bends around the neck."""
+def mesh(row, belly=.55, drop=.0035):
+    """Corners (across, down, how high) and triangles of a row. The height is a share of the full one. Only the points of the feathers have an underside, `drop` metres
+    lower at their shoulders; further up it would come through the upper side, which bends around the neck."""
     U = np.concatenate([[0], row.b, [1]])
     k = np.concatenate([row.notch[:1], row.notch, row.notch[-1:]])
     m = len(U)
@@ -41,8 +42,8 @@ def mesh(row, belly=.55, drop=.013):
     if belly:
         co += [(u, belly * q, .62 * belly / .55, 0) for u, q in zip(U, k)]
     rows = len(co) // m
-    a, low = (rows) * m, (rows + 1) * m
-    co += [(u, q, .86, 0) for u, q in zip(U, k)] + [(u, q, .86, drop) for u, q in zip(U, k)]
+    a = rows * m
+    co += [(u, q, .86, 0) for u, q in zip(U, k)]
     up = [[i * m + j, i * m + j + 1, (i + 1) * m + j + 1] for i in range(rows) for j in range(m - 1)] + [[i * m + j, (i + 1) * m + j + 1, (i + 1) * m + j] for i in range(rows) for j in range(m - 1)]
     down = []
     f, s = row.shoulder
@@ -57,15 +58,17 @@ def mesh(row, belly=.55, drop=.013):
                 end.append(len(co))
                 co.append((t + (b - t) * s, nk + (q - nk) * f, .96, 0))
         l, r = a + j, a + j + 1
+        under = []
+        for i in end if len(end) == 2 else [None, *end] if j == 0 else [*end, None]:
+            under.append(len(co))                    # on the middle line of the body the half feather ends below its own middle
+            co.append((*(co[i][:3] if i is not None else (t, .5 * (co[end[0]][1] + q), .97)), drop))
         if len(end) == 2:
             up += [[l, r, end[1]], [l, end[1], end[0]], [end[0], end[1], tip]]
-            down += [[low + j, end[0], tip], [low + j, tip, low + j + 1], [low + j + 1, tip, end[1]]]         # not the same triangles as above, or the two sides flicker
         elif j == 0:                                 # the right half of a feather
             up += [[l, r, end[0]], [l, end[0], tip]]
-            down += [[low + j, tip, end[0]], [low + j, end[0], low + j + 1]]
         else:
             up += [[l, r, end[0]], [r, tip, end[0]]]
-            down += [[low + j, end[0], low + j + 1], [end[0], tip, low + j + 1]]
+        down.append([under[0], tip, under[1]])
     return co, np.array(up), np.array(down)
 
 
@@ -108,12 +111,13 @@ def ring(skin, line, row, root, end, lift, strip, belly=.55, soft=.94, tag='ruff
     u0, v0, u1, v1 = strip
     uv = np.stack([u0 + (u1 - u0) * T / 180, v0 + (v1 - v0) * K / KMAX], 1)
     p, src = part(V, N, uv, up, down, soft, tag, hidden=[i for i, c in enumerate(co) if c[3]])
+    p.ol = p.ol * smoothstep(.10, .36, K[src])                                 # no line where the sheet grows out of the skin: it would come through as dashes
     return p, T[src], np.clip(K[src], 0, 1), P[src]
 
 
 # ---------------------------------------------------------------- the picture of a ring
-GOLD = dict(tone=(.34, .02), tip=.26, side=.13, ink=.66, line=.0017, cast=.34, light=.34, quill=.10, root=.30, streak=.05, border=.34)
-WHITE = dict(tone=(1.0, 1.0), tip=.05, side=.15, ink=.40, line=.0014, cast=.24, light=0.0, quill=0.0, root=.12, streak=.07, border=.10)
+GOLD = dict(tone=(.34, .02), tip=.26, side=.13, ink=.66, line=.0017, cast=.34, light=.34, quill=.10, root=.30, streak=.045, border=.34)
+WHITE = dict(tone=(1.0, 1.0), tip=.05, side=.15, ink=.40, line=.0014, cast=.24, light=0.0, quill=.07, root=.10, streak=.045, border=.10)
 
 
 def feather(U, K, left, right, tip, size, shoulder=None):
@@ -148,8 +152,8 @@ def draw(shape, row, look, size, seed=0):
     second = []
     for j in range(row.n - 1):
         b, nk = row.b[j], row.notch[j]
-        top = nk - .40 + .04 * r(j, 41)
-        second.append((50 + j, (row.c[j] + .10 * r(j, 42) / row.n, top), (row.c[j + 1] + .10 * r(j + 1, 42) / row.n, top + .03 * r(j, 43)), (b + .20 * r(j, 44) / row.n, nk - .015 + .05 * r(j, 45)), None))
+        top = nk - LENGTH + .05 * r(j, 41)
+        second.append((50 + j, (row.c[j] + .10 * r(j, 42) / row.n, top), (row.c[j + 1] + .10 * r(j + 1, 42) / row.n, top + .03 * r(j, 43)), (b + .20 * r(j, 44) / row.n, nk + .02 + .06 * r(j, 45)), (.36, .74)))
     for k, left, right, tip, corner in first + second:
         x0, x1 = max(int((left[0] - .02) * w), 0), min(int((right[0] + .02) * w) + 1, w)
         y0, y1 = 0, min(int((tip[1] + .10) / KMAX * h) + 1, h)
@@ -163,9 +167,10 @@ def draw(shape, row, look, size, seed=0):
         D[s_] = np.maximum(D[s_], look['cast'] * cast)
         L[s_] *= 1 - cast
         f = s - .22 * np.abs(q)
-        hair = .5 + .5 * np.sin(q * 13 + 2.2 * np.sin(s * 2.4 + k) + 1.7 * k)
+        b_ = (s * (tip[1] - .5 * (left[1] + right[1])) * size[1] - np.abs(q) * .5 * (right[0] - left[0]) * size[0] * 1.3)                # metres along the fine barbs that leave the quill
+        hair = .5 + .25 * np.sin(b_ * 1130 + 2.6 * np.sin(b_ * 71 + k)) + .25 * np.sin(b_ * 613 + 3 * np.sin(b_ * 47 + 2 * k))
         tone = look['tone'][0] + (look['tone'][1] - look['tone'][0]) * smoothstep(-.25, .70, f) + .05 * r(k, 6)
-        shade = look['tip'] * smoothstep(.25, 1.0, f) + look['side'] * smoothstep(-.10, .95, turn * q) * smoothstep(-.35, .15, s) + look['streak'] * smoothstep(.55, .95, hair) * smoothstep(-.3, .2, s)
+        shade = look['tip'] * smoothstep(.25, 1.0, f) + look['side'] * smoothstep(-.10, .95, turn * q) * smoothstep(-.35, .15, s) + look['streak'] * smoothstep(.50, 1.0, hair) * smoothstep(-.3, .2, s)
         shade = shade + .5 * look['cast'] * smoothstep(-.10, -.55, s) + .04 * r(k, 7)
         fine = look['ink'] * smoothstep(look['line'] + .0007, look['line'] - .0004, d) * np.where(s > 0, 1, look['border'] * smoothstep(-.50, -.05, s)) * (.62 + .38 * smoothstep(-.9, .4, turn * q))
         fine = np.maximum(fine, look['quill'] * smoothstep(.0012, .0004, np.abs(q) * .5 * (right[0] - left[0]) * size[0]) * smoothstep(-.3, .0, s) * smoothstep(.85, .6, s))
@@ -258,39 +263,73 @@ def flame(line, high, wide, strip, sides=4, tag='tuft'):
     F += [[o + j, o + (j + 1) % n, k * n] for j in range(n)]
     F = np.array(F)
     F[:n - 2] = F[:n - 2, ::-1]
-    return outward(Part('mane', np.vstack([ring(i) for i in range(k)] + [C[k:]]), F, uv=uv, crease=100, tag=tag))
+    p = outward(Part('mane', np.vstack([ring(i) for i in range(k)] + [C[k:]]), F, uv=uv, crease=100, tag=tag))
+    p.ol = p.ol * smoothstep(v0 + .02 * (v1 - v0), v0 + .22 * (v1 - v0), p.uv[:, 1])       # no line where it grows out of the tail
+    return p
 
 
-def spike(p, way, out, long, high, wide, uv, tag='tuft'):
-    """The free point of a lock: a flat pyramid whose foot lies inside the tuft. way = where it points, out = away from the tuft."""
+def lock(C, out, high, wide, uv, tag='tuft'):
+    """A free lock of the tuft that lies on it at first and then leaves it. C = its middle, the last place is its point; out = away from the tuft at every place;
+    high, wide = half its thickness and half its breadth at every place but the last; uv = place in the picture at every place, and half the breadth there."""
     from .parts import Part, outward
-    p, w = np.asarray(p, float), unit(np.asarray(way, float))
-    o = unit(np.asarray(out, float) - w * (np.asarray(out, float) @ w))
+    C, o, k = np.asarray(C, float), np.asarray(out, float), len(C) - 1
+    w = unit(np.gradient(C, axis=0))
+    o = unit(o - w * (o * w).sum(1)[:, None])
     s = np.cross(w, o)
-    V = np.array([p + o * high, p + s * wide, p - o * high, p - s * wide, p + w * long])
-    return outward(Part('mane', V, np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [0, 2, 1], [0, 3, 2]]), uv=np.array([uv[0]] * 4 + [uv[1]], float), crease=30, tag=tag))
+    V = np.vstack([[C[i] + o[i] * high[i], C[i] + s[i] * wide[i], C[i] - o[i] * high[i], C[i] - s[i] * wide[i]] for i in range(k)] + [C[k:]])
+    (at, half) = uv
+    U = np.vstack([[(u, v), (u + half, v), (u, v), (u - half, v)] for u, v in at[:k]] + [at[k:]])
+    F = [[0, 2, 1], [0, 3, 2]]
+    for i in range(k - 1):
+        for j in range(4):
+            q, r = 4 * i + j, 4 * i + (j + 1) % 4
+            F += [[q, r, r + 4], [q, r + 4, q + 4]]
+    F += [[4 * k - 4 + j, 4 * k - 4 + (j + 1) % 4, 4 * k] for j in range(4)]
+    p = outward(Part('mane', V, np.array(F), uv=np.array(U, float), crease=75, tag=tag))
+    p.ol = p.ol * smoothstep(.10, .45, np.linalg.norm(p.V - C[0], axis=1) / np.linalg.norm(C[-1] - C[0]))       # nothing marks where it grows out of the tuft
+    return p
 
 
-def draw_flame(shape, seed=0, ground=((0, .54), (.10, .60), (.25, .70), (.50, .76), (.82, .87), (1, .95))):
-    """Picture of the tuft: brown from its root on, darker towards edge and tip, long light and dark locks follow its form."""
+def draw_flame(shape, seed=0):
+    """Picture of the tuft as drawn hair: it grows in points out of the fur of the tail, gets darker in long points towards its tips, and carries a band of pointed
+    lights where it is thickest. A few crisp lines part it into locks."""
     h, w = shape
     t, q = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
-    r = lambda k, z: hash01(int(k), seed, z) - .5
-    bend = q + .045 * np.sin(3.1 * t + 1.0) * np.sin(np.pi * q)
-    saw = np.abs(np.mod(bend * 4.5 + .2, 1) - .5) * 2
-    D = np.interp(np.clip(t - .13 * (1 - saw) * smoothstep(.45, .1, t), 0, 1), *np.array(ground, float).T) + .13 * smoothstep(.40, .90, q)
+    bend = q + .060 * np.sin(3.4 * t + .8) * np.sin(np.pi * q)            # the locks follow the curve of the tuft
+
+    def points(n, low, high, z, shift=0.0, power=1.25):
+        """A line of n uneven points across the tuft: how far along it they reach."""
+        x = bend * n + shift
+        k = np.floor(x)
+        c = .5 + .5 * (hash01(k, seed, z) - .5)                           # where the tip of the point lies
+        f = x - k
+        return low + (high - low) * (.45 + .55 * hash01(k, seed, z + 1)) * (1 - np.where(f < c, (c - f) / c, (f - c) / (1 - c))) ** power
+
+    def stroke(at, top, end, half, lean=0.0, soft=.45, blunt=.8):
+        """A crisp pointed stroke along the tuft."""
+        s = np.clip((t - top) / (end - top), 0, 1)
+        wide = half * np.sin(np.pi * s ** .8) ** blunt + 1e-5
+        return np.where((s > 0) & (s < 1), smoothstep(wide * (1 + soft) + .004, wide * (1 - soft), np.abs(bend - at - lean * (t - top))), 0)
+    crisp = lambda edge, width=.012: smoothstep(-width, width, t - edge)
+    r = lambda k, z: hash01(k, seed + 7, z)
+    D = np.full(shape, .43)                                                # the fur of the tail
+    D += .15 * crisp(points(7, .015, .15, 1))
+    D += .14 * crisp(.52 - points(6, 0, .26, 3, .3))                       # darker towards the tips, in points that reach back to the thick of the tuft
+    D += .11 * crisp(.80 - points(8, 0, .22, 5, .6))
     L = np.zeros(shape)
-    for k in range(7):                                      # locks: light on their upper side, a dark line below
-        c, wd = (k + .5) / 7 + .06 * r(k, 1), .058 + .030 * r(k, 2)
-        a, b = .08 + .30 * (r(k, 3) + .5), .70 + .26 * (r(k, 4) + .5)
-        x = (bend - c) / np.maximum(wd * np.sin(np.pi * np.clip((t - a) / (b - a), 0, 1)) ** .6, 1e-4)
-        on = (t > a) & (t < b)
-        if k % 2:
-            D = np.where(on, D - .16 * smoothstep(1.0, .60, np.abs(x)) * smoothstep(.95, .5, q), D)
-        else:
-            D = np.where(on, D + .13 * smoothstep(1.0, .60, np.abs(x)), D)
-        s = np.clip((t - a) / (b - a), 0, 1)
-        line = np.where(on, smoothstep(.0068, .0022, np.abs(bend - c - wd * .9 * np.sin(np.pi * s) ** .6) / np.sin(np.pi * np.clip(s, .06, .94))), 0) * (r(k, 5) > -.22)
-        D = np.maximum(D, .70 * line)
-        L = L * (1 - line)
-    return np.zeros(shape), L, np.clip(D, 0, 1)
+    for k in range(7):                                                     # locks: the shade beside a line, pointed like it
+        at, top = (k + .5 + .5 * (r(k, 1) - .5)) / 7, .06 + .22 * r(k, 2)
+        end = .72 + .28 * r(k, 3)
+        D = np.maximum(D, D + .12 * stroke(at + .030, top + .04, end, .046, .02, .25))
+        D = np.maximum(D, .90 * stroke(at, top, end, .0085, .02, .6))
+    for k in range(9):                                                     # the band of light, every point of it as long as chance has it
+        at = (k + .5 + .6 * (r(k, 5) - .5)) / 9
+        top = .20 + .09 * r(k, 6)
+        m = stroke(at, top, top + .15 + .20 * r(k, 7), .020 + .018 * r(k, 8), -.02, .35)
+        L = np.maximum(L, (.36 + .28 * r(k, 9)) * m)
+        L = np.maximum(L, .40 * stroke(at + .045, top + .05, top + .17 + .10 * r(k, 10), .007, -.02, .5))
+    for k in range(6):                                                     # single light hairs further down
+        at, top = (k + .3 + .4 * r(k, 11)) / 6, .52 + .14 * r(k, 12)
+        L = np.maximum(L, .30 * stroke(at, top, top + .24, .011, .02, .5))
+    L = L * (1 - smoothstep(.70, .86, D))
+    return np.full(shape, .35), L, np.clip(D * (1 - .8 * L), 0, 1)

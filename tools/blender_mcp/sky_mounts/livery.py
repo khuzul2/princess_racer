@@ -7,12 +7,13 @@ import contextlib
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from scipy.spatial import cKDTree
 import ground_coat as gc
 import ground_tack_paint as gp
 from . import paint
 from .batwing import noise
+from .mantle import Mantle
 from .shapes import unit
+from .surface import Nearest
 from .uvpaint import smoothstep, hash01
 
 LINE, SOFT = np.array([.66, .63, .68]), np.array([.87, .86, .92])       # drawn line and soft shade on white
@@ -55,8 +56,9 @@ def layout(paper, part):
     return gc.pack(gc.islands(paper, gc.unwrap(paper, part), part))
 
 
-def coat(h, res=2048, body=None):
-    """Zones, light and colour map of the horse `h`. body(canvas, h): what this mount adds to the colour map."""
+def coat(h, res=2048, body=None, wings=None):
+    """Zones, light and colour map of the horse `h`. body(canvas, h): what this mount adds to the colour map; wings: painting of the wings, whose first
+    feathers stand on the skin around their roots."""
     pictures = []
     with caught(pictures), calmer():
         gc.paint('mount_unicorn', h.t, h.paper, h.uv, h.regions, 'mask', 'ilm')
@@ -74,7 +76,11 @@ def coat(h, res=2048, body=None):
     hollows(c, V, F, N)
     if body:
         body(c, h)
-    h.wing.skin = c.P, c.tone                                 # the feathers of the wing begin on the coat
+    h.wing.skin = c.P, c.tone.copy()                          # the feathers of the wing begin on the coat
+    if wings and 'mantle' in wings:
+        side = np.where(c.P[:, :1] < 0, -1.0, 1.0) * [1, 0, 0] + [0, 1, 1]
+        h.wing.mantle = Mantle(h.wing, c.P * side, c.N * side, **wings['mantle'])
+        h.wing.mantle.on_skin(c, wings['white'])
     calm_nose(h.t.head, c, pictures[1])
     return dict(body_mask=pictures[0], ilm_rgba=pictures[1], body_detail=c.images()[2])
 
@@ -107,7 +113,7 @@ def hollows(c, V, F, N, reach=.45, rays=72):
         for d in dome @ np.array([a, np.cross(n, a), n]):
             shut[v] += both.ray_cast(Vector(V[v] + n * .006), Vector(d), reach)[0] is not None
     shut /= rays
-    d, near = cKDTree(V).query(c.P[c.sub], k=8)
+    d, near = Nearest(V).query(c.P[c.sub], 8)
     w = np.exp(-(d / .045) ** 2) * np.maximum(np.einsum('ijk,ik->ij', N[near], c.N[c.sub]), .05) + 1e-9
     shut = ((shut[near] * w).sum(1) / w.sum(1))[c.rep]
     brush = noise(c.P[:, 2] * 9 + c.P[:, 1] * 5, c.P[:, 1] * 34 - c.P[:, 2] * 7, 5) - .5
@@ -160,10 +166,21 @@ def accents(cells, horn=False, res=1024, rims=None):
                 h = np.maximum(h, long * (1 - np.abs(x - at + .10 * np.clip(edge, 0, 1)) / wide) - edge)
             hang = np.where(part == k, h, hang)
         on = foot * smoothstep(-.004, .010, hang)
-        T[:] = T * (1 - .45 * (foot * smoothstep(-.075, -.004, hang) * (1 - on))[..., None])      # its shade on the hoof
+        T[:] = T * (1 - .26 * (foot * smoothstep(-.075, -.004, hang) * (1 - on))[..., None])      # its shade on the hoof
         hair = np.array([.95, .94, 1.0]) * (1 - .14 * smoothstep(.09, .0, hang))[..., None]
         T[:] = T * (1 - on[..., None]) + hair * on[..., None]
         A[..., 0] *= 1 - on
+    # the sole from below, toe at the top: the wall around it, the sunken sole, and the frog with its cleft
+    u0, v0, u1, v1 = cells['sole']
+    x, y = (u - u0) / (u1 - u0) * 2 - 1, (v1 - v) / (v1 - v0) * 2 - 1
+    on = (np.abs(x) < 1.08) & (np.abs(y) < 1.08)
+    r = np.hypot(x, y)
+    frog = np.interp(y, (-1.1, -.72, .10, .24), (.50, .42, .07, 0)) - np.abs(x)          # positive on it
+    tone = np.where(r > .80, .90 - .10 * smoothstep(.92, 1.0, r), .66 - .10 * smoothstep(.75, .25, r))
+    tone = np.where(frog > 0, .80 - .12 * smoothstep(.16, .0, frog), tone)
+    tone = tone * (1 - .46 * np.maximum(smoothstep(.045, .015, np.abs(r - .80)) * (frog < .02), smoothstep(.045, .015, np.abs(frog)) * (y < .22)))
+    tone = tone * (1 - .50 * smoothstep(.055, .020, np.abs(x)) * smoothstep(-.10, -.30, y))
+    T[on], A[on] = tone[on][:, None] * np.array([1, .985, .97]), (1, 0, 0, 1)
     # fetlock wings
     u0, v0, u1, v1 = cells['fan']
     b, h = ((u - u0) / (u1 - u0) * .112 - .017) * 100, ((v1 - v) / (v1 - v0) * .152 - .002) * 100
@@ -227,9 +244,9 @@ def encoded(a):
     return np.round(np.where(a <= .0031308, a * 12.92, 1.055 * a ** (1 / 2.4) - .055) * 255).astype(np.uint8)
 
 
-def fade(strands, cells, at, red):
+def fade(strands, cells, at, red, sway=0.0):
     """Another run of the colour along the strands of `cells`: `red` at the places `at` from root to tip. Light, shade and lines of the picture
-    of `ground_hair.paint_strands` stay."""
+    of `ground_hair.paint_strands` stay. sway: how far along the lock the colours of neighbouring strands are shifted against each other, as a share of it."""
     H, W = strands.shape[0] // 2, strands.shape[1] // 8
     v = (np.arange(H) + .5) / H
     for cell in cells:
@@ -237,7 +254,9 @@ def fade(strands, cells, at, red):
         r, g, b = np.moveaxis(linear(part[..., :3]), -1, 0)
         light, dark = np.clip((g - r) / np.maximum(1 - r, .02), 0, 1), np.clip(1 - b / np.maximum(r, .02), 0, 1)
         lean = r - np.median(r, 1)[:, None]                       # the colour runs a little further down on one side
-        new = np.clip(np.interp(v, at, red)[:, None] + lean, .12, .90)
+        u = (np.arange(W) + .5) / W
+        shift = sum(a * np.sin(2 * np.pi * (f * u + hash01(cell, 5, i))) for i, (a, f) in enumerate(((.50, 1.3), (.34, 2.9), (.16, 5.7))))
+        new = np.clip(np.interp(v[:, None] + sway * shift * np.sqrt(np.sin(np.pi * v))[:, None], at, red) + lean, .12, .90)
         part[..., :3] = encoded(np.stack([new, new + (1 - new) * light, new * (1 - dark)], -1))
 
 

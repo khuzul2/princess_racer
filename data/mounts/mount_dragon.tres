@@ -26,8 +26,8 @@ label_mane = "Dorsal Spines & Tail Fin"
 label_wings = "Sovereign Membrane Wings"
 label_accents = "Claws & Crown Horns"
 default_config = {
-"accent_primary": Color(0.90, 0.78, 0.55, 1),
-"accent_secondary": Color(0.90, 0.74, 0.46, 1),
+"accent_primary": Color(0.83, 0.755, 0.555, 1),
+"accent_secondary": Color(0.83, 0.72, 0.49, 1),
 "body_primary": Color(0.87, 0.45, 0.46, 1),
 "body_secondary": Color(0.95, 0.84, 0.62, 1),
 "body_trim": Color(0.78, 0.38, 0.39, 1),

@@ -1,6 +1,6 @@
 """Turns the smooth body into a skinned, textured mesh: zones, weights, texture layout."""
 import numpy as np
-from . import surface, uvpaint, rig as rigs
+from . import surface, unfold, uvpaint, rig as rigs
 from .shapes import unit
 from .parts import Part
 
@@ -289,6 +289,7 @@ def build(shape, zones, rig, mesh, extra_boxes=(), special=None):
     W[plane] = 0.5 * (W[plane] + W[plane][:, rig.twin])
     lab = labels(V, F, zones)
     src, uv, vl, G = unwrap(V, F, lab, zones)
+    uv = unfold.even_all(V[src], G, uv, vl)
     uv, ex, s = pack_charts(uv, vl, len(zones), extra_boxes)
     half = Part('body', V[src], G, N[src], uv, W[src], tag='body')
     left = half.mirrored(rig.twin)

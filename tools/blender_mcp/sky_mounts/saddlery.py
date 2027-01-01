@@ -4,6 +4,7 @@ Their drawing of the saddle is laid on another back here. `Place` keeps its size
 together, so that the wings have room, lets the seat follow the mount's own back line and ends the pad at its own lower
 edge. Straps run along points on the skin that the species module names. Needs Blender's Python (bpy, mathutils).
 """
+import contextlib
 import math
 import numpy as np
 import ground_tack as gt                     # brings Blender's modules along, so it comes before mathutils
@@ -202,7 +203,7 @@ class Saddler(gt.Harness):
         return max(hit)
 
     def girth(self, y, wide=1.0, rows=7):
-        """Comes out below the flap, passes over the edge of the pad and ends in the wide sleeve below the belly."""
+        """Comes out below the flap, passes over the edge of the pad and widens below the belly."""
         self.tack.now = 'girth'
         k, s, b = self.k, self.saddle, self.saddle.barrel
         edge, end = self._edge(y, s.pad), b.arc[int(round(self.t.column(y) - b.sx[0]))][-1]
@@ -214,7 +215,7 @@ class Saddler(gt.Harness):
             self.tack.ribbon(top, .0045, 'leather', 'girth top', slope=.003, weights=stiff)
             path = self._way(y, edge + .072, end)
             path[-1][0] = 0.0
-            low = self.tack.lay(path, ((0.0, .15, .6, 1.0), tuple(w * k * wide for w in (6.4, 6.9, 8.0, 8.2))), rows=rows, floor=((0, .10, .3), (.0055, .0045, .002)), lift=.0022)
+            low = self.tack.lay(path, ((0.0, .15, .6, 1.0), tuple(w * k * wide for w in (4.7, 5.6, 7.6, 8.2))), rows=rows, floor=((0, .10, .3), (.0055, .0045, .002)), lift=.0022)
             self.tack.ribbon(low, .0052, 'leather', 'girth', slope=.004, ends=(True, False), weights=stiff)
         self.pair(make)
 
@@ -337,6 +338,13 @@ class Saddler(gt.Harness):
         return q + m * off, m, r
 
     # ---------------------------------------------------------- result
+    @contextlib.contextmanager
+    def on_thighs(self):
+        """Tack made in here follows the thighs too: where they swing far they would come through a strap that stays with the pelvis."""
+        self.coat.weights = lambda q, skip=(): Coat.weights(self.coat, q, tuple(n for n in Coat.SKIP if n != 'Rear'))
+        yield
+        del self.coat.weights
+
     def parts(self, groups=None):
         """The finished pieces. groups: name of a part -> name of the piece it belongs to; the rest goes to the saddle."""
         t, groups = self.tack, groups or {}
@@ -355,6 +363,41 @@ class Saddler(gt.Harness):
             gp.LOOKS[n] = f
         detail, mask = lines_of_gold(*gp.paint(self.tack.paper.cells, self.id, self.k))
         return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (detail, mask)]
+
+
+def around_hips(h, axis, line, half, rows=8):
+    """Rows of a band round the hip to below the tail, one ring over the cleft of the thighs, for the tack of `h`. line: degrees from the front and heights, seen
+    from an upright line in the pelvis at `axis`. Also the angles at which the skin was measured, the height there and how far the lower edge lies from the line."""
+    fine = np.radians(np.arange(40, 181, 2.0))
+    z = np.interp(np.degrees(fine), *zip(*line))
+    ring = lambda dz: np.array([np.linalg.norm(h.coat.ray(axis + (0, 0, q + dz), (np.sin(a), np.cos(a), 0)) - axis - (0, 0, q + dz)) for a, q in zip(fine, z)])
+    bare = low, high = ring(-half), ring(half)
+    for _ in range(3):                                          # bridges the hollows
+        low, high = (np.maximum(q, np.convolve(np.concatenate([q[8:0:-1], q, q[-2:-10:-1]]), np.full(17, 1 / 17), 'valid')) for q in (low, high))
+    turns = np.radians(np.linspace(line[0][0], 180, rows))
+    inside = fine[(fine > turns[0]) & (fine < turns[-1])]
+    lifted, out = [], []
+    for q in (low, high):                                       # the straight pieces between two rows clear the round of the thigh
+        r = np.interp(turns, fine, q)
+        for _ in range(12):
+            x, y = (np.interp(inside, turns, r * f(turns)) for f in (np.sin, np.cos))
+            short = np.interp(inside, fine, q) + .0010 - (x * np.sin(inside) + y * np.cos(inside))
+            i = np.searchsorted(turns, inside) - 1
+            need = np.zeros(len(turns))
+            np.maximum.at(need, i, short), np.maximum.at(need, i + 1, short)
+            r = r + need * .7
+        lifted.append(r)
+    for q, skin in zip(lifted, bare):
+        q[0] = np.interp(turns[0], fine, skin) - .0045          # its front end lies on the skin, under the edge of the pad
+    for a, r0, r1 in zip(turns, *lifted):
+        q0 = axis + (0, 0, np.interp(a, fine, z))
+        way = np.array([np.sin(a), np.cos(a), 0])
+        p, q = (q0 + (0, 0, d) + way * (r + .0045) for d, r in ((-half, r0), (half, r1)))
+        along = np.array([np.cos(a), -np.sin(a), 0])
+        side = unit(q - p)
+        base = h.coat.near(.5 * (p + q))[0]
+        out.append(dict(mid=.5 * (p + q), side=side, out=unit(np.cross(along, side)) * np.sign(np.cross(along, side) @ way), half=half, base=base, w=h.coat.weights(base)))
+    return out, fine, z, low
 
 
 def lines_of_gold(detail, mask, reach=3):

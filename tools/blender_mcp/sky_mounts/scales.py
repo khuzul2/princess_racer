@@ -22,11 +22,11 @@ def flow(P, lines, snout, head, reach, blend=.022):
     return unit(unit(f) * (1 - h) + unit(P - snout) * h)
 
 
-def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0, firm=.62, dark=.34, shadow=.012):
+def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0, firm=.62, dark=.34, shadow=.012, line=.0026):
     """Scales all over the skin. spacing(P): their distance; weights(P): colour zones; keep(P, N): where they grow;
     hint: part of them that is hardly drawn; bold(P) or a number: strength of the drawing; sharp: 1 = lozenges with straight sides,
     2 and more = round ends; size: length and width in distances; facet: light on the upper half of each one; firm: strength of its
-    outline; dark, shadow: how dark and how wide its shadow on the next ones is."""
+    outline; dark, shadow: how dark and how wide its shadow on the next ones is; line: width of the outline."""
     # laid on the skin as it is worn, chosen by the place on the shape
     R1, N, R = scatter(half.worn, half.F, spacing, seed=seed, rest=half.V)
     ok = keep(R, N)
@@ -42,7 +42,7 @@ def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, 
 
     def style(j):
         k = b[j] * (.28 if r3[j] < hint[j] else 1.0)
-        return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=firm * k, dark=dark * k, line=.0026, shadow=min(shadow, .28 * s[j]),
+        return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=firm * k, dark=dark * k, line=line, shadow=min(shadow, .28 * s[j]),
                     melt=(.02, .42), turn=turn, warm=.03, inkc=ink, facet=facet * k)
     Brush(Worn(c), cell).lay(R1, N, F, size[0] * s, size[1] * s, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=seed)
     return len(R)
@@ -163,8 +163,6 @@ def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
     H = L(np.ones(x.shape + (3,)) * low, light * .955, smoothstep(at + .10, at - .05, x))
     H = L(H, light, smoothstep(.40, .10, x) * smoothstep(.25, .8, y) * .9)
     H = H * (1 + .06 * np.exp(-((x - at + .10) / .05) ** 2) * smoothstep(.1, .5, y))[..., None]
-    for k, (c, a) in enumerate(((.16, .05), (.29, .045), (.70, .07), (.83, .06))):           # a few long grooves
-        H = H * (1 - a * np.exp(-((x - c - .02 * np.sin(4 * y + 2 * k)) / .012) ** 2) * smoothstep(.12, .4, y) * smoothstep(1.0, .75, y))[..., None]
     H = L(H, dark, smoothstep(.30, .04, y) * .62)
     H = L(H, low * .86, smoothstep(.80, 1.0, x) * .6)
     H = L(H, np.minimum(H * 1.08, 1), smoothstep(.84, .90, y) * smoothstep(.965, .945, y))
@@ -172,10 +170,11 @@ def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
     return L(H, ink, .88 * line)
 
 
-def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41), wave=.22, firm=.72, band=None, low=(.66, .55, .50), brow=None):
+def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip=(1.0, .97, .90), claw_tip=(.60, .52, .50), line=(.50, .37, .32), dark=(.60, .45, .41), wave=.22, firm=.72, band=None, low=(.66, .55, .50), brow=None, jaw=None):
     """Mask and shading for horns, plates and claws, whose boxes lie in the right half. x runs around a piece, y from its root to its tip. On horns and
     plates x is the height: the lit half above the ridge at x = .5, the shaded one (`low`) below it. band: plates of the brow, whose upper edge has x = 0.
-    line: rings of the horns; dark: roots of plates and claws. brow: its shade and its roots, where the brow has the second colour of the sheet for itself."""
+    line: rings of the horns; dark: roots of plates and claws. brow: its shade and its roots, where the brow has the second colour of the sheet for itself.
+    jaw: box of the spikes on the jaw and their own colours at the root and at the point."""
     A, T = np.zeros((res, res, 4)), np.full((res, res, 3), .92)
     A[..., 1], A[..., 3] = 1, 1
     mix = lambda T, k, c: T * (1 - k[..., None]) + np.asarray(c, float) * k[..., None]
@@ -205,6 +204,11 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     if band is not None:
         on, x, y = _box(res, band)
         T = np.where(on[..., None], brow_plate(x, y, *((low, dark) if brow is None else brow)), T)
+    if jaw is not None:
+        on, x, y = _box(res, jaw[0])
+        up, k = smoothstep(.46, .54, x)[..., None], smoothstep(.12, .80, y)[..., None]
+        H = (np.asarray(jaw[1], float) * (1 - k) + np.asarray(jaw[2], float) * k) * (up + (.5 + .5 * low) * (1 - up)) * (1 + .05 * np.exp(-((x - .57) / .05) ** 2))[..., None]
+        T = np.where(on[..., None], H, T)
     # claws: pale at the root, darker towards the point, a soft light along the back
     on, x, y = _box(res, claw_)
     H = (.90 + .10 * np.exp(-((x - .5) / .22) ** 2))[..., None] * (np.array([1, .98, .95]) * (1 - smoothstep(.30, 1.0, y))[..., None] + np.array(claw_tip) * smoothstep(.30, 1.0, y)[..., None])
@@ -212,6 +216,8 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     H = H * (1 - .06 * smoothstep(.55, .95, np.abs(np.mod(y * 6, 1) - .5) * 2) * smoothstep(.7, .3, y))[..., None]
     T = np.where(on[..., None], H, T)
     A[on if brow is None else ~_box(res, band)[0]] = [1, 0, 0, 1]
+    if jaw is not None:
+        A[_box(res, jaw[0])[0]] = [0, 0, 0, 1]
     for M in (A, T):                                     # the pieces of the -X side use the other half of the sheet
         M[:, :res // 2] = M[:, ::-1][:, :res // 2]
     return np.round(A * 255).astype(np.uint8), np.round(np.clip(T, 0, 1) * 255).astype(np.uint8)

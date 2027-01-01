@@ -108,8 +108,8 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     if hasattr(sp, 'close'):                             # a mouth that was shaped open gets closed
         half.V, half.N = sp.close(half.V, half.N, half.W, rig, half.F)
         left = half.mirrored(rig.twin)
-    if hasattr(sp, 'outline'):                           # width of the ink line around the body, 0 where it would run across the face
-        half.ol = sp.outline(half.V)
+    if hasattr(sp, 'outline'):                           # width of the ink line around the body as it was shaped, 0 where it would run across the face
+        half.ol = sp.outline(drawn[0])
         left = half.mirrored(rig.twin)
     ps = [half, left]
     for p in sp.solids():

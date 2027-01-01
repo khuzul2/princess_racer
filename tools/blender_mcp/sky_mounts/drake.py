@@ -5,7 +5,8 @@ from .parts import Part, claw
 
 UP = np.array([0, 0, 1.0])
 #           texture of the hard parts: columns for horns, plates and claws; along the piece from the root (top) to the tip (bottom)
-HORN_BOX, PLATE_BOX, CLAW_BOX, BAND_BOX, SPIKE_BOX, TILE_BOX = (.52, .02, .74, .98), (.76, .02, .86, .98), (.88, .02, .98, .48), (.88, .52, .98, .98), (.02, .02, .22, .98), (.30, .02, .62, .50)
+HORN_BOX, PLATE_BOX, CLAW_BOX, BAND_BOX, SPIKE_BOX, TILE_BOX = (.52, .02, .74, .98), (.76, .02, .86, .48), (.88, .02, .98, .48), (.88, .52, .98, .98), (.02, .02, .22, .98), (.30, .02, .62, .50)
+JAW_BOX = .76, .52, .86, .98                             # spikes that grow out of the pale jaw and have its colour at their root
 
 
 def open_base(p, c):
@@ -20,7 +21,7 @@ def spike(root, d, length, r, back=(0, 0, 1), curve=.25, flat=1.0, segs=4, rings
     """A pointed cone, bent towards `back`, that starts inside the skin. On horn plates the texture goes by height: 1 on the side of `back`, 0 on the
     other one, so that both halves have shades of their own and meet in a ridge."""
     p = open_base(claw(mat, root, d, length, r, curve, back, segs, rings, box, flat, tag), root)
-    if box is PLATE_BOX:
+    if box in (PLATE_BOX, JAW_BOX):
         d = unit(d)
         n = unit(np.asarray(back, float) - (np.asarray(back, float) @ d) * d)
         q = p.V - np.asarray(root, float)

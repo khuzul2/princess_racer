@@ -6,6 +6,8 @@ from ..rig import Rig
 from ..skin import HalfTube, Tube, Dome, Hollow
 from ..uvpaint import smoothstep, hash01
 from .. import feathers, collar
+from ..mantle import Mantle
+from ..plumage import Plumage
 from .. import eaglehead as eh
 from ..drake import limb
 from . import pegasus
@@ -77,7 +79,7 @@ def detail(P):
     t = .020 + np.maximum(np.linalg.norm((P - [.195, -.095, .036]) * [.6, 1, 1], axis=1) - .035, 0) * .6
     w = .046 + np.maximum(np.linalg.norm(P - WING.at(.03, 0), axis=1) - .09, 0) * .6
     r = .040 + np.maximum(np.linalg.norm((P - [.03, -.42, .76]) * [1, 1, .8], axis=1) - .07, 0) * .5
-    return 1.10 * np.min([h, w, f, t, r], 0)
+    return 1.16 * np.min([h, w, f, t, r], 0)
 
 
 MESH = dict(h0=.011, chord=.0074, lo=.0165, hi=.118, iters=7, lines=[eh.CREASE.tolist()], pins=[[0, -.90, .25]] + [FOOT + toe_dir(a) * (l + .019) + [0, 0, -.021] for a, l in TOES])
@@ -128,29 +130,33 @@ _row = lambda *a, **k: feathers.row(*a, **dict(dict(warm=.03, vary=.05, blend=(.
 # above warm brown up to the front edge, darker towards the tips; below a brown front edge, cream coverts and cream feathers with dark ends (sheet 02)
 WING_LOOK = {
     'root': (BROWN, .20, .38),                          # near the shoulder both sides are brown like the body, whose painting runs on over the sleeve
-    'coat': dict(mix=(.72, .28, 0), tint=(1.0, .973, .981), ends=(.02, .15)), 'sparse': (-.045, .10), 'young': (.60, .02, .34),
+    'coat': dict(mix=(.72, .28, 0), tint=(1.0, .973, .981), ends=(.02, .15)), 'sparse': (.03, .09), 'young': (.62, .02, .34),
     'top': dict(ground=BROWN, ground_tone=.78,
-                great=dict(base=_mix(.70, 0, .30), tip=_mix(.90, .06, .04), style=dict(tone=.86, dark=.40)),
-                rows=[_row(.735, .070, .270, _mix(.74, 0, .26), _mix(.90, .08, .02), .10, 0, tone=.87, dark=.42),
-                      _row(.585, .060, .225, _mix(.82, 0, .18), _mix(.88, .12), .18, .2, 3, tone=.88, dark=.40),
-                      _row(.445, .051, .185, _mix(.90, 0, .10), _mix(.90, .10), .28, .6, 7, tone=.90, dark=.34, shaft=.2),
-                      _row(.320, .044, .150, _mix(.96, 0, .04), _mix(.92, .08), .42, .3, 13, tone=.92, dark=.28, shaft=.10, splits=0, line=.0017, barbs=.012),
-                      _row(.205, .038, .120, _mix(1, 0), _mix(.94, .06), .60, .7, 20, tone=.93, dark=.22, shaft=0, splits=0, line=.0015, barbs=.008, root_dark=.20),
-                      _row(.105, .033, .095, _mix(1, 0), _mix(.96, .04), .80, .4, 28, tone=.94, dark=.16, shaft=0, splits=0, line=.0013, barbs=0, root_dark=.09)]),
+                great=dict(base=_mix(.70, 0, .30), tip=_mix(.90, .06, .04), style=dict(tone=.86, dark=.44)),
+                rows=[_row(.740, .094, .330, _mix(.74, 0, .26), _mix(.90, .08, .02), .10, 0, tone=.87, dark=.46, shape=feathers.OVAL),
+                      _row(.535, .078, .262, _mix(.84, 0, .16), _mix(.89, .11), .16, .2, 4, tone=.885, dark=.42, shape=feathers.OVAL),
+                      _row(.350, .063, .198, _mix(.93, 0, .07), _mix(.91, .09), .24, .6, 9, tone=.905, dark=.36, shaft=.18, shape=feathers.OVAL),
+                      _row(.200, .050, .145, _mix(.98, 0, .02), _mix(.93, .07), .36, .3, 17, tone=.925, dark=.28, shaft=.08, splits=0, line=.0018, barbs=.010, root_dark=.20, shape=feathers.OVAL),
+                      _row(.088, .040, .105, _mix(1, 0), _mix(.95, .05), .55, .7, 27, tone=.935, dark=.22, shaft=0, splits=0, line=.0015, barbs=.005, root_dark=.12, shape=feathers.OVAL)]),
     'low': dict(ground=BROWN, ground_tone=.80,
-                great=dict(base=_mix(.34, .60, .06), tip=_mix(.04, .96), style=dict(tone=.95, dark=.30)),
-                rows=[_row(.710, .072, .270, _mix(.26, .74), _mix(.02, .98), .12, 0, tone=.95, dark=.30),
-                      _row(.545, .061, .220, _mix(.42, .58), _mix(.10, .90), .26, .2, 3, tone=.94, dark=.30),
-                      _row(.400, .051, .175, _mix(.90, .04, .06), _mix(.72, .28), .40, .6, 7, tone=.92, dark=.28, shaft=.2),
-                      _row(.280, .043, .140, _mix(.96, 0, .04), _mix(.90, .10), .58, .3, 14, tone=.92, dark=.26, shaft=.10, splits=0, line=.0017, barbs=.012),
-                      _row(.175, .037, .110, _mix(1, 0), _mix(.94, .06), .78, .7, 22, tone=.93, dark=.20, shaft=0, splits=0, line=.0015, barbs=.008, root_dark=.18),
-                      _row(.088, .032, .085, _mix(1, 0), _mix(.96, .04), .90, .4, 30, tone=.94, dark=.14, shaft=0, splits=0, line=.0013, barbs=0, root_dark=.08)]),
+                great=dict(base=_mix(.34, .60, .06), tip=_mix(.04, .96), style=dict(tone=.95, dark=.32)),
+                rows=[_row(.720, .096, .325, _mix(.26, .74), _mix(.02, .98), .12, 0, tone=.95, dark=.32, shape=feathers.OVAL),
+                      _row(.505, .079, .255, _mix(.42, .58), _mix(.10, .90), .22, .2, 4, tone=.945, dark=.32, shape=feathers.OVAL),
+                      _row(.320, .063, .190, _mix(.90, .04, .06), _mix(.72, .28), .34, .6, 9, tone=.925, dark=.30, shaft=.18, shape=feathers.OVAL),
+                      _row(.180, .050, .138, _mix(.97, 0, .03), _mix(.91, .09), .48, .3, 18, tone=.925, dark=.26, shaft=.08, splits=0, line=.0018, barbs=.010, root_dark=.16, shape=feathers.OVAL),
+                      _row(.078, .040, .100, _mix(1, 0), _mix(.95, .05), .68, .7, 28, tone=.935, dark=.20, shaft=0, splits=0, line=.0015, barbs=.005, root_dark=.10, shape=feathers.OVAL)],
+                more=[(1.248, .091, 8, .075, .036), (1.212, .097, 12, .072, .036), (1.176, .103, 16, .068, .034)]),
     ('flight', 'primary', 0): dict(colours=[(.0, .82, .04, .14), (.30, .74, .06, .20), (.52, .42, .04, .54), (.72, .06, 0, .94), (1, 0, 0, 1)], tone=.90, splits=3, root=.16),
-    ('flight', 'primary', 1): dict(colours=[(.0, .30, .68, .02), (.32, .14, .84, .02), (.50, .20, .66, .14), (.66, .14, .16, .70), (.80, .02, 0, .98)], tone=.93, splits=2, root=.12),
+    ('flight', 'primary', 1): dict(colours=[(.0, .93, .05, .02), (.11, .90, .08, .02), (.20, .34, .64, .02), (.32, .14, .84, .02), (.50, .20, .66, .14), (.66, .14, .16, .70), (.80, .02, 0, .98)], tone=.93, splits=2, root=.12),
     ('flight', 'thumb', 0): dict(colours=[(.0, .92, .02, .06), (.45, .86, .04, .10), (.72, .62, .03, .35), (.92, .22, 0, .78)], tone=.92, covered=.16, splits=1, root=.10),
-    ('flight', 'thumb', 1): dict(colours=[(.0, .60, .36, .04), (.45, .50, .44, .06), (.72, .40, .28, .32), (.92, .18, .02, .80)], tone=.92, covered=.16, splits=1, root=.10),
+    ('flight', 'thumb', 1): dict(colours=[(.0, .92, .04, .04), (.30, .88, .06, .06), (.52, .60, .24, .16), (.72, .42, .20, .38), (.92, .18, .02, .80)], tone=.92, covered=.16, splits=1, root=.10),
     ('flight', 'secondary', 0): dict(colours=[(.0, .80, .04, .16), (.50, .76, .06, .18), (.76, .52, .02, .46), (.94, .16, 0, .84)], tone=.90, covered=.50, splits=2, root=.16),
     ('flight', 'secondary', 1): dict(colours=[(.0, .34, .62, .04), (.52, .26, .68, .06), (.74, .40, .30, .30), (.92, .12, .02, .86)], tone=.92, covered=.50, splits=2, root=.14)}
+
+
+# the feathers on the shoulder, and what the wing colours are in shares of the colour of the coat there
+MANTLE = dict(base=_mix(.90, 0, .10), tip=_mix(.96, .04), look=dict(tone=.93, dark=.36, root_dark=.16, vary=.05, warm=.03))
+ON_SKIN = ((.9375, .898, .843), (1.16, 1.36, 1.47), (.3625, .383, .431))
 
 
 def wing_bones(r):
@@ -230,7 +236,7 @@ BEAK_END = HD + [0, 1.36, 1.285]
 def bib(P):
     """Metres inside the white parts: head and neck as in option GB1, and the breast below them (negative = brown)."""
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
-    wide = np.interp(z, [.50, .58, .68, .80, .94, 1.06, 1.16, 1.25], [.0, .062, .115, .160, .192, .205, .205, .205])
+    wide = np.interp(z, [.48, .58, .68, .80, .94, 1.06, 1.16, 1.25], [.0, .080, .142, .190, .218, .225, .225, .225])
     front = np.interp(z, [.60, .80, 1.0, 1.12, 1.2], [.74, .80, .90, .98, 1.02])
     breast = np.minimum(wide - x, (y - front) * .7)
     head = (P - [0, .913, 1.343]) @ [0, .636, .772] + .05 * smoothstep(.04, .14, x)          # reaches down to where the ruff covers the neck
@@ -265,6 +271,28 @@ def flow(P):
     return unit(unit(f) * (1 - h) + unit(q + [0, 0, -.02]) * h)
 
 
+def hood(P):
+    """The plumage at the back of the head: -1 at its rim behind crown and cheeks, 0 inside it, less than -1 outside."""
+    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+    k = np.maximum((1.158 - y + .012 * np.sin(x * 70 + 1)) / .085, (1.306 - z + .006 * np.sin(x * 70 + 1)) / .040)
+    return np.where((z > 1.17) & (y > .88) & (z + .6 * y > 1.89), np.minimum(k - 1, 0), -9)
+
+
+def shield(P):
+    """The cream feathers of the breast down to between the legs: -1 at their rim, 0 inside."""
+    k = bib(P) / .055
+    return np.where((P[:, 2] < 1.24) & (P[:, 1] > .45), np.minimum(k - 1, 0), -9)
+
+
+def yoke(P):
+    """The feathers between the wings, from under the collar to the saddle: -1 at their rim, 0 inside."""
+    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+    k = np.minimum((y - .27) / .07, (z - np.interp(y, [.30, .62, .78, .95], [1.00, 1.00, .955, .915]) + .010 * np.sin(y * 60)) / .060)
+    ta, tb, _, tR, arc, _ = TRUNK.local(P)
+    t = np.degrees(np.arctan2(np.abs(ta) / tR[:, 0], tb / np.where(tb >= 0, tR[:, 1], tR[:, 2])))
+    return np.where((arc < ring_at(-1)[1](t) + .075) & (TRUNK.dist(P) < .06) & (bib(P) < .004), np.minimum(k - 1, 0), -9)
+
+
 def paint_body(c, shape, half):
     from ..strokes import Brush, scatter
     P = c.P
@@ -273,7 +301,7 @@ def paint_body(c, shape, half):
     d_leg, d_shank, d_rear = D(FLEG), D(SHANK), D(HLEG, PAWS, *PTOE)
     d_toe = D(*TOE)
     open_ = c.occlusion(shape, lo=.72)
-    c.mask[:] = zone(P, -.012)
+    c.mask[:] = zone(P, -.034)
 
     # --- single feathers and strokes of fur
     H = HD + [0, 1.16, 1.31]
@@ -288,7 +316,7 @@ def paint_body(c, shape, half):
     R, N = scatter(half.V, half.F, spacing, seed=4)
     ok = ~((R[:, 1] > .5) & (R[:, 2] < .335)) & (R[:, 2] > .10) & (np.linalg.norm((R - EYE) * [1, 1, 1.15], axis=1) > EYE_R + .008) & (R[:, 1] - HD[1] < 1.285)
     ok &= (np.min([k.dist(R) for k in TOE], 0) > .01)
-    ok &= ~((R[:, 1] > 1.12) & (R[:, 2] > 1.25))                                # the face is painted by itself, calm and white
+    ok &= ~((R[:, 1] > .98) & (R[:, 2] > 1.25))                                 # the head is painted by itself
     R, N = R[ok], N[ok]
     F = flow(R)
     F = unit(F - N * (F * N).sum(1, keepdims=True))
@@ -322,7 +350,14 @@ def paint_body(c, shape, half):
     brush = Brush(c)
     brush.lay(R, N, F, L, Wd, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=2)
     calm = (smoothstep(1.03, 1.10, y) * smoothstep(1.19, 1.24, z))[:, None]                      # the head is plain white
-    c.tone[:] = c.tone * (1 - calm) + np.array([.975, .962, .955]) * calm
+    c.tone[:] = c.tone * (1 - calm) + np.array([1.0, .995, .99]) * calm
+
+    front = Plumage(P, c.N, shield, flow, lambda k: (.078 + .030 * k, .034 + .010 * k), look=dict(tone=.97, dark=.34, rim=.02, root_dark=.08, ink=(.62, .50, .43), shaft=.05, barbs=.008), seed=5)
+    front.paint(c, ((.97, .945, .915), (.995, .985, .965)), line=.0021, mask=(1, 0, 0, 0))
+    back = Plumage(P, c.N, hood, flow, lambda k: (.062 + .050 * k, .027 + .016 * k), look=dict(tone=.985, dark=.26, rim=.02, root_dark=.05, ink=(.66, .57, .52), shaft=.06, barbs=.006), seed=11)
+    back.paint(c, ((.975, .96, .95), (1.0, .995, .99)))
+    between = Plumage(P, c.N, yoke, flow, lambda k: (.058 + .018 * k, .025 + .008 * k), look=dict(MANTLE['look'], shaft=.10), seed=8)
+    between.paint(c, ((.880, .847, .802), (.946, .916, .868)), line=.0017, mask=(0, 0, 0, 0))
 
     # --- soft hollows and muscles
     c.draw(smoothstep(.95, .25, open_) * .65 * (1 - .92 * calm[:, 0]), (.66, .57, .54))
@@ -380,13 +415,22 @@ def paint_body(c, shape, half):
     k = np.clip((.812 - z) / .085, 0, 1)
     c.draw(np.where((y < -.33) & (z > .70) & (z < .84), smoothstep(.0040, .0014, np.abs(x - (.078 - .024 * k)) / np.maximum(np.sin(np.pi * k), .05) ** .5), 0) * (k > 0) * (k < 1) * .58, (.52, .38, .34))
 
+    breast = (c.mask[:, 0] * (1 - smoothstep(1.16, 1.26, z + .25 * (y - 1.1))))[:, None]
+    c.tone *= 1 - breast * (1 - np.array([.975, .962, .945]))
+
     eh.paint_face(c)
+
+    if WING.seam is not None:                                   # the feathers of the shoulder run on over the root of the wing
+        side = np.where(P[:, :1] < 0, -1.0, 1.0) * [1, 0, 0] + [0, 1, 1]
+        WING.mantle = Mantle(WING, P * side, c.N * side, **MANTLE)
+        WING.mantle.on_skin(c, ON_SKIN)
 
     # --- under the ruff: the same plumage in the shade of its feathers
     ta, tb, _, tR, arc, _ = TRUNK.local(P)
     t = np.degrees(np.arctan2(np.abs(ta) / tR[:, 0], tb / np.where(tb >= 0, tR[:, 1], tR[:, 2])))
     lo, hi = ring_at(-1)[1](t), ring_at(0)[0](t) - .030
-    k = (smoothstep(lo + .006, lo + .030, arc) * smoothstep(hi + .012, hi - .004, arc) * (TRUNK.dist(P) < .06) * (y > .70))[:, None]
+    deep = np.where(t < 110, .045, 0)                              # from behind one looks far under the points of the last ring
+    k = (smoothstep(lo + deep + .006, lo + deep + .030, arc) * smoothstep(hi + .012, hi - .004, arc) * (TRUNK.dist(P) < .06) * (y > .70))[:, None]
     gold = smoothstep(ring_at(0)[1](t) + .010, ring_at(0)[1](t) - .030, arc)[:, None] * k                       # golden where the golden rings lie over it
     c.tone[:] = c.tone * (1 - k) + (np.array([.95, .93, .90]) * (1 - gold) + np.array([.65, .56, .49]) * gold) * k
     # the colours of the rings themselves above the notches of the last one, where a gap between two feathers may show the neck
@@ -394,7 +438,7 @@ def paint_body(c, shape, half):
     w = smoothstep(notch - .002, notch + .014, arc) * k[:, 0]
     c.mask[:, 0] = np.maximum(c.mask[:, 0], w)
     c.mask[:, 3] *= 1 - w
-    c.draw(smoothstep(lo - .050, lo + .004, arc) * (1 - k[:, 0]) * smoothstep(hi, hi - .05, arc) * (TRUNK.dist(P) < .06) * (y > .70) * .26, (.72, .65, .61))
+    c.draw(smoothstep(lo + deep - .050, lo + deep + .010, arc) * (1 - k[:, 0]) * smoothstep(hi, hi - .05, arc) * (TRUNK.dist(P) < .06) * (y > .70) * .26, (.72, .65, .61))
 
     # the rest of the stocking slider colours the legs further up
     leg_ = np.where(d_leg < .03, np.clip(.50 - (z - .36) * 1.1, 0, .5), np.where(d_rear < .03, np.clip(.50 - z * .80, 0, .5), 0))
@@ -438,6 +482,7 @@ SEAT = [(-.135, .022, .148, .080), (-.120, .050, .165, .088), (-.070, -.002, .18
 GIRTH = .300                                          # close behind the elbows
 BIT = np.array([.131, 1.212, 1.318])
 # breastplate: places and heights at the side, then angles (0 = middle of the breast) and heights in front; between the root of the wing and the forelegs
+REAR = -.17, ((44, .846), (90, .812), (122, .774), (150, .734), (180, .706)), .0195, 8, 97      # seen from an upright line at this y: degrees from the front and heights, half width, rows, place of the boss
 STRAP = ((.391, .934), (.445, .936), (.545, .935), (.645, .928), (.725, .921)), (64, 48, 32, 16, 0), (.916, .890, .848, .805, .768)
 
 
@@ -446,7 +491,7 @@ def tack(fit):
     t = Saddler(fit, ID, (.281, 1.080), .775, columns=((478, 499.5), (540, 540), (600, 600)), slant=21)
     t.seat()
     t.girth(GIRTH)
-    t.stirrups(STIRRUP, .290)
+    t.stirrups(STIRRUP, .290, turn=16)
     t.billet(.330, .270)
     # breastplate: from the pad under the wings to a medal on the breast, and from there between the forelegs to the girth
     side = fit.cast([[0, y, z] for y, z in STRAP[0]], [1, 0, 0])[0]
@@ -459,33 +504,47 @@ def tack(fit):
     belly = fit.cast([[0, y, .80] for y in (.68, .56, .44, GIRTH + .02)], [0, 0, -1])[0]
     t.keel('chest', np.vstack([below, belly]), .0165, lift=.0015, scale=.40)
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0046, look='gem')
+    # rear strap: from the pad round the hip to below the tail, held by a strap over the croup; a gold boss where they meet
+    from ..saddlery import around_hips
+    axis = np.array([0, REAR[0], 0])
+    with t.on_thighs():
+        rows, fine, z, low_ = around_hips(t, axis, REAR[1], REAR[2], REAR[3])
+        t.tack.now = 'hips'
+        t.pair(lambda: t.tack.ribbon(rows, .0050, 'leather', 'edged', box=False, ends=(False, False), slope=.0012, scale=.42, studs=.055))
+        at = np.radians(REAR[4])
+        knot = axis + [0, 0, np.interp(at, fine, z)] + np.array([np.sin(at), np.cos(at), 0]) * np.interp(at, fine, low_)
+        over_ = fit.cast([[0, knot[1] + .01, q] for q in (knot[2] + .01, .86, .91)], [1, 0, 0])[0]
+        ridge = fit.cast([[x_, knot[1] + .012, .80] for x_ in (.100, .050, 0.0)], [0, 0, 1])[0]
+        t.belt('croup', np.vstack([over_, ridge]), .0180, look='edged', rows=6, thick=.0050, scale=.42, middle=(False, True), drawn=dict(studs=.055))
+        t.disc('boss', knot, .0290, .0090, 8, look='knob', lift=.0095)
     # bridle: over the crown and down behind the eye to the ring at the corner of the beak, with a stone on the forehead
     a = np.radians([0, 20, 40, 58, 75, 90])
     top = fit.cast([0, 1.166, 1.430], np.stack([np.sin(a), 0 * a + .03, np.cos(a)], 1))[0]
     low = fit.cast([[0, y, z] for y, z in ((1.193, 1.345), (1.184, 1.368), (1.177, 1.396))], [1, 0, 0])[0]
     tied = t.hoop('bit', BIT - [.008, 0, 0], .0215, .0046, off=.0075, bone='Head', count=11)
     t.belt('crown', np.vstack([low, top[::-1]]), .0102, look='cheek', rows=10, middle=(False, True), bone='Head', tied=tied)
-    brow = fit.cast(np.array([[0, 1.300, 1.45], [.034, 1.280, 1.45], [.068, 1.248, 1.45], [.098, 1.212, 1.45], [.122, 1.176, 1.45]]), [0, 0, 1])[0]
+    brow = fit.cast(np.array([[0, 1.350, 1.45], [.036, 1.325, 1.45], [.070, 1.276, 1.45], [.099, 1.223, 1.45], [.122, 1.177, 1.45]]), [0, 0, 1])[0]
     t.belt('brow', brow, .0110, 'metal', 'brow', rows=5, middle=(True, False), bone='Head')
-    t.plate('jewel', brow[0] + [0, .002, 0], 'diadem', .0030, .006, up=(0, -.4, 1), lift=.0030, bone='Head', look='gem')
-    return t.parts({k: 'breast' for k in ('breast', 'medal', 'chest', 'dee')} | {k: 'bridle' for k in ('crown', 'bit', 'brow', 'jewel')})
+    t.plate('jewel', fit.cast([[0, 1.364, 1.44]], [0, 0, 1])[0][0], 'diadem', .0040, .0060, up=(0, -.7, .7), lift=.0035, bone='Head', look='gem', bend=.95)
+    return t.parts({k: 'breast' for k in ('breast', 'medal', 'chest', 'dee', 'hips', 'croup', 'boss')} | {k: 'bridle' for k in ('crown', 'bit', 'brow', 'jewel')})
 
 
 # ---------------------------------------------------------------- neck, golden collar, cheeks, ears and tail tuft
 #        root and points along the neck (nape, throat), height of the points above the skin (nape, side, throat), its feathers, and how they are drawn. Each ring begins
 #        well above the notches of the one before; the white feathers of the neck are those of option GB1, the golden collar below them is that of sheet 08
-RINGS = (dict(root=(1.705, 1.625), end=(1.505, 1.455), lift=(.026, .044, .032), row=collar.Row(8, .42, 3, 1.3, (.50, .66)), look=collar.WHITE),
-         dict(root=(1.605, 1.555), end=(1.405, 1.385), lift=(.024, .034, .034), row=collar.Row(10, .55, 1, .8), look=dict(collar.GOLD, tone=(.62, .26), tip=.16)),
-         dict(root=(1.500, 1.475), end=(1.300, 1.312), lift=(.022, .032, .038), row=collar.Row(10, .55, 2, .8), look=dict(collar.GOLD, tone=(.42, .08), tip=.22)),
-         dict(root=(1.390, 1.402), end=(1.195, 1.245), lift=(.018, .030, .038), row=collar.Row(10, .55, 4, .8), look=dict(collar.GOLD, tone=(.26, .0), tip=.30)))
+RINGS = (dict(root=(1.705, 1.700), end=(1.500, 1.475), lift=(.026, .044, .036), row=collar.Row(9, .35, 3, 1.3, (.40, .72)), look=collar.WHITE),
+         dict(root=(1.645, 1.640), end=(1.405, 1.425), lift=(.024, .036, .038), row=collar.Row(10, .46, 1, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.92, .46), tip=.12)),
+         dict(root=(1.545, 1.560), end=(1.300, 1.370), lift=(.022, .034, .040), row=collar.Row(11, .47, 2, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.60, .14), tip=.20)),
+         dict(root=(1.440, 1.500), end=(1.195, 1.315), lift=(.018, .032, .040), row=collar.Row(11, .47, 4, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.34, .0), tip=.30)))
 RING_BACK = (0, 0, .014, .048)
 STRIP = [(0, .170 * i, 1, .170 * (i + 1)) for i in range(len(RINGS))]
 EAR_STRIP, CHEEK_STRIP = (.0, .690, .275, 1.0), (.285, .690, .600, 1.0)
 TUFT_STRIP = (.615, .700, .865, .990)
-TUFT = [[0, -.845, .251], [0, -.905, .254], [0, -.970, .270], [0, -1.035, .300], [0, -1.095, .342], [0, -1.145, .392], [0, -1.195, .452]]
-TUFT_HIGH = ((0, .0225), (.12, .035), (.30, .068), (.46, .076), (.62, .064), (.80, .034), (.92, .013), (1, 0))
-TUFT_WIDE = ((0, .0225), (.12, .030), (.30, .053), (.46, .058), (.62, .048), (.80, .026), (.92, .010), (1, 0))
-SPIKES = ((.42, 0, .110, .022, .012, .10), (.58, 180, .115, .023, .012, .12), (.70, 0, .085, .017, .009, .06))
+TUFT = [[0, -.830, .2505], [0, -.900, .253], [0, -.970, .268], [0, -1.035, .296], [0, -1.095, .338], [0, -1.145, .390], [0, -1.190, .455]]
+TUFT_HIGH = ((0, .0205), (.10, .028), (.24, .047), (.40, .062), (.55, .059), (.70, .044), (.84, .025), (.93, .011), (1, 0))
+TUFT_WIDE = ((0, .0205), (.10, .025), (.24, .039), (.40, .049), (.55, .046), (.70, .034), (.84, .019), (.93, .008), (1, 0))
+# free locks: angle from its upper side, from where to where they run along the tuft, how far from its middle they end, half breadth
+LOCKS = ((24, .26, .88, .046, .024), (82, .34, .97, .034, .022), (146, .16, .74, .060, .024), (180, .34, .90, .040, .022))
 
 
 def ring_at(i):
@@ -493,7 +552,8 @@ def ring_at(i):
     ease = lambda ab: lambda t: ab[0] + (ab[1] - ab[0]) * (1 - np.cos(np.radians(t))) / 2
     back = lambda t: RING_BACK[i] * np.exp(-((t - 66) / 24) ** 2)
     root, end = ease(RINGS[i]['root']), ease(RINGS[i]['end'])
-    return lambda t: root(t) + .4 * back(t), lambda t: end(t) + back(t)
+    low = lambda t: (.075 if i == 0 else 0) * np.exp(-((t - 112) / 42) ** 4)                       # the white ones begin below the fringe of the cheek and the ring of the bit
+    return lambda t: root(t) + .4 * back(t) - low(t), lambda t: end(t) + back(t)
 
 
 def mane(fit, rig):
@@ -518,20 +578,22 @@ def mane(fit, rig):
         p.W = rig.one(bone, len(p.V))
         out += fit.pair(p)
     # tail tuft: a full flame with a few free points along its edge
-    line = spline_(TUFT, 4)[::2]
-    k = np.linspace(0, 1, len(line))
-    size = lambda A: np.interp(k, *np.array(A).T)
-    out.append(collar.flame(line, size(TUFT_HIGH), size(TUFT_WIDE), TUFT_STRIP))
+    line = spline_(TUFT, 4)[[0, 3, 7, 11, 15, 19, 22, 24]]
+    k = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    k = k / k[-1]
+    size = lambda A, q=k: np.interp(q, *np.array(A).T)
+    out.append(collar.flame(line, size(TUFT_HIGH), size(TUFT_WIDE), TUFT_STRIP, sides=3))
     names = ['Tail_07', 'TailDyn_01', 'TailDyn_02', 'TailDyn_03']
-    (u0, v0, u1, v1), at = TUFT_STRIP, lambda q: np.array([np.interp(q, k, line[:, j]) for j in range(3)])
-    for q, a, l, h, w, dive in SPIKES:                           # place along the tuft, angle from its upper side, length, half height and width of the foot, how flat it lies
-        t = unit(at(q + .06) - at(q - .06))
+    (u0, v0, u1, v1), at = TUFT_STRIP, lambda q: np.stack([np.interp(q, k, line[:, j]) for j in range(3)], -1)
+    for a, q0, q1, end, wide in LOCKS:
+        q = np.interp([0, .55, 1], [0, 1], [q0, q1])
+        t = unit(at(q + .04) - at(q - .04))
         up = unit(np.cross([1.0, 0, 0], t))
-        up = up * np.sign(up[2])
+        up *= np.sign(up[:, 2:])
         o = np.cos(np.radians(a)) * up + np.sin(np.radians(a)) * np.array([1.0, 0, 0])
-        foot = at(q) + (np.cos(np.radians(a)) * up * np.interp(q, k, size(TUFT_HIGH)) + np.sin(np.radians(a)) * np.array([1.0, 0, 0]) * np.interp(q, k, size(TUFT_WIDE))) - o * .016
-        u = u0 + (u1 - u0) * a / 180
-        p = collar.spike(foot, t + o * dive, o, l, h, w, ((u, v0 + (v1 - v0) * q), (u, v0 + (v1 - v0) * min(q + .30, .97))))
+        r = np.hypot(np.cos(np.radians(a)) * size(TUFT_HIGH, q), np.sin(np.radians(a)) * size(TUFT_WIDE, q))      # from the middle to the edge of the tuft
+        u = u0 + (u1 - u0) * np.clip(a / 180, .14, .86)
+        p = collar.lock(at(q) + o * np.array([.50 * r[0], .94 * max(r[1], .8 * end), end])[:, None], o, (.007, .011), (.80 * wide, .80 * wide), ([(u, v0 + (v1 - v0) * min(x, .97)) for x in q], .13 * (u1 - u0)))
         out.append(p)
         if 0 < a < 180:
             out.append(p.mirrored(rig.twin))

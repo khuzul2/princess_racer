@@ -14,10 +14,11 @@ from .uvpaint import smoothstep, hash01, raster
 PRIMARY = ((0, .42), (.22, .80), (.50, 1.0), (.79, .72), (.94, .36), (1, 0))
 SECONDARY = ((0, .55), (.30, .95), (.68, 1.0), (.89, .77), (.97, .42), (1, 0))
 # long points that stand apart like fingers, and broad ones that end in a point
-LANCE = ((0, .48), (.34, .97), (.62, .96), (.80, .69), (.92, .35), (1, 0))
+LANCE = ((0, .48), (.34, .96), (.58, .95), (.78, .68), (.91, .33), (1, 0))
 LEAF = ((0, .62), (.45, 1.0), (.76, .86), (.91, .48), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
-BROAD = ((0, .62), (.45, 1.0), (.80, .93), (.94, .60), (1, 0))      # a blunt, rounded end
+OVAL = ((0, .56), (.30, .93), (.52, 1.0), (.70, .87), (.84, .58), (.94, .26), (1, 0))      # a soft point
+BROAD = ((0, .62), (.44, 1.0), (.73, .89), (.90, .47), (1, 0))      # broad, with a point
 GREAT = ((0, .70), (.55, 1.0), (.80, .97), (.90, .78), (.97, .42), (1, 0))
 THUMB = ((0, .14), (.16, .62), (.44, 1.0), (.74, .82), (.91, .44), (1, 0))      # small feathers on the hand: narrow where they begin, too, for nothing covers their roots
 SCALLOP = ((.07, .46), (.27, 1.0), (.50, .50), (.73, 1.0), (.93, .46))      # points of the rear edge for the ends of two great coverts: across it, and how far out
@@ -28,9 +29,9 @@ def mix(a, b, c=0.0):
     return a, b, c
 
 
-def row(at, w, l, base, tip, hint, phase, lean=0, **st):
+def row(at, w, l, base, tip, hint, phase, lean=0, shape=ROUND, **st):
     """One drawn row of coverts for `Wing.paint`."""
-    return dict(at=at, width=w, length=l, base=base, tip=tip, hint=hint, phase=phase, lean=lean, turn=20, stray=.30, style=dict(dict(tone=.84, vary=.08, dark=.34, splits=1), **st))
+    return dict(at=at, width=w, length=l, base=base, tip=tip, hint=hint, phase=phase, lean=lean, shape=shape, turn=20, stray=.30, style=dict(dict(tone=.84, vary=.08, dark=.34, splits=1), **st))
 
 
 class Wing:
@@ -48,7 +49,7 @@ class Wing:
         the panel, and a sleeve joins it to the skin of the shoulder. flare: how far this sleeve reaches over the skin before, above, behind and below the arm."""
         self.plan = dict(S=S, E=E, W=W, H=H, panel=panel, flight=flight, thick=thick, gap=gap, stack=stack, lift=lift, scallop=scallop, droop=droop, nose=nose, end=end, arch=arch, sweep=sweep, thumb=thumb, cuff=cuff, flare=flare)
         self.end, self.arch, self.sweep, self.thumb, self.cuff, self.flare = end, arch, sweep, thumb, cuff, flare
-        self.coat = self.skin = None                         # the skin it grows out of (shoulder.Coat), and places and tones of its painting
+        self.coat = self.skin = self.mantle = self.seam = None           # the skin it grows out of (shoulder.Coat), places and tones of its painting, and the feathers on it
         self.nose, self.slim, self.droop, self.shapes = None if nose is None else np.array(nose, float).T, slim, droop, dict(primary=shapes[0], secondary=shapes[1], **({'thumb': THUMB} if thumb else {}))
         self.size = 1.0
         self.o = np.asarray(root, float)
@@ -341,7 +342,7 @@ class Wing:
         w = np.clip(w, 0, None)
         w /= w.sum(1, keepdims=True)
         W = np.vstack([W, skin[:m], skin[m:] * firm + w * (1 - firm)])
-        self.seam = P[a:b], N
+        self.seam, self.edge = (P[a:b], N), float(Y[0][:m, 0].mean())          # the rim on the skin, and its place along the arm in the painting
         F, uvside = np.vstack([F, T]), np.append(uvside, sd)
         arm = (Z[0][F][..., 0] < .32 * self.size).all(1) & ~np.isin(F, self.head).any(1)
         self.sleeved = F[arm], P, Z, uvside[arm]             # the part of the arm on which the painting of the body runs out
@@ -450,12 +451,14 @@ class Wing:
             u, v = (self.top, self.low)[side]
             maps.append(C.field(u, v, self.k, self.s0, self.f1, (u - .003, 0, (self.low[0] - .003, self.low[0] + self.low[0] - self.top[0])[side], 1)))
             maps[-1].fill(look[key]['ground'], look[key].get('ground_tone', .60))
-        if self.skin is not None and 'coat' in look:
-            self.grow(C, **look['coat'])
+            # behind the arm nothing covers the roots of the great coverts: between them the ground is as dark as they are there
+            g = look[key]['great']
+            st = g.get('style', {})
+            maps[-1].behind(L, V, g['base'], st.get('tone', .84) * (1 - st.get('root_dark', .34)), (.40, .58))
+        sleeve = self.grow(C, **look['coat']) if self.skin is not None and 'coat' in look else None
         thin = look.get('sparse', (-9, -8))                   # where the first coverts stand on the coat, and from where on they are dense
         small, young_from, young_to = look.get('young', (1, 0, 1))             # size of the first coverts, and between which places on the arm they grow to the full size
         young = lambda s: small + (1 - small) * smoothstep(young_from * self.size, young_to * self.size, s)
-        bare = look['coat'].get('ends', (.03, .16)) if self.skin is not None and 'coat' in look else None
         for side, key in ((0, 'top'), (1, 'low')):
             sp, m = look[key], maps[side]
             # great coverts end exactly at the points of the rear edge
@@ -468,15 +471,21 @@ class Wing:
                 w, e, tip = np.linalg.norm(self.V[j + 1] - self.V[j]), way[j], ends[3 if two else 1][j]
                 ln = min(np.linalg.norm(tip - .5 * (self.A[j] + self.A[j + 1])) * .92, .34)
                 m.feather(tip + e * .002 - e * ln, e, ln, w * .60, GREAT, g['base'], g['tip'], seed=100 * side + 2 * j + two, **g.get('style', {}))
-            first = [dict(sp['rows'][0], at=a, phase=p, only=(.5 * (young_from + young_to), young_to), stray=.16) for a, p in ((1.0, .3), (.86, .8))] if small < 1 else []
-            for i, row in enumerate(first + sp['rows']):      # small feathers in place of the great coverts at the shoulder
-                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * (i - len(first)) % 1000, thin=thin, young=young, coat=bare)
+            # small feathers in place of the great coverts at the shoulder
+            first = [dict(sp['rows'][0], at=a, phase=p, only=(.5 * (young_from + young_to), young_to), stray=.16) for a, p in ((1.0, .3), (.87, .8))] if small < 1 else []
+            for i, row in enumerate(first + sp['rows']):
+                self.paint_row(m, L, A, V, row, seed=1000 * side + 37 * (i - len(first)) % 1000, thin=thin, young=young, coat=look.get('coat', {}).get('ends', (.03, .16)) if self.skin is not None else None)
+            row = sp['rows'][-2 if len(sp['rows']) > 1 else -1]
+            for i, (s, f, a, l, w) in enumerate(sp.get('more', ())):        # single coverts on the hand, where the fan of the rows leaves the root of a long feather bare
+                m.feather(np.array([s, f]) * self.size, self.dir2(a), l * self.size, w * self.size, row['shape'], row['base'], row['tip'], seed=900 + 50 * side + i, **row['style'])
             if 'root' in look:                               # one colour where the wing comes out of the shoulder, that of the coat at first
                 col, s0, s1 = look['root']
                 x0, y0, x1, y1 = m.lim
                 at = ((np.arange(y0, y1) + .5) / r / self.k - (self.top, self.low)[side][1] / self.k + self.s0)[:, None, None] / self.size
                 k, t = smoothstep(s1, s0, at), smoothstep(.02, .16, at)
                 C.C[y0:y1, x0:x1, :3] = C.C[y0:y1, x0:x1, :3] * (1 - k) + (np.asarray(look['coat']['mix'], float) * (1 - t) + np.asarray(col, float) * t) * k
+        if self.mantle:
+            self.mantle.wear(C, *sleeve)
         for kind, o in self.shapes.items():
             own = [(q['l'], q['w']) for q in self.fl if self.look(q) == kind and q['kind'] != 'tertial'] if kind != 'thumb' else [t[2:4] for t in self.thumb]
             l, w = np.mean(own, 0)
@@ -492,7 +501,8 @@ class Wing:
         P1, tone = self.skin
         uv = np.where((sd == 0)[:, None, None], self.flat_uv(Z[0][T], 0), self.flat_uv(Z[1][T], 1))
         s = np.where(sd[:, None] == 0, Z[0][T][..., 0], Z[1][T][..., 0])
-        at, has, _ = raster(uv.reshape(-1, 2), np.arange(3 * len(T)).reshape(-1, 3), self.res, {'P': P[T].reshape(-1, 3), 's': s.reshape(-1, 1)}, 6)
+        N = self.mantle.out_of(T, P) if self.mantle else P
+        at, has, _ = raster(uv.reshape(-1, 2), np.arange(3 * len(T)).reshape(-1, 3), self.res, {'P': P[T].reshape(-1, 3), 'N': N[T].reshape(-1, 3), 's': s.reshape(-1, 1)}, 6)
         near = np.flatnonzero(np.linalg.norm(P1 - self.o, axis=1) < .50)
         k = smoothstep(ends[1] * self.size, ends[0] * self.size, at['s'][:, 0])
         i = np.flatnonzero(k > 0)
@@ -504,6 +514,7 @@ class Wing:
         C.T[y, x] = C.T[y, x] * (1 - k) + np.clip(under, 0, 1) * k
         C.C[y, x, :3] = C.C[y, x, :3] * (1 - k) + np.asarray(mix, float) * k
         C.C[y, x, 3] = C.C[y, x, 3] * (1 - k[:, 0]) + COAT * k[:, 0]      # tells the shader that this is coat, on which shadows fall as on the body
+        return np.nonzero(has), at['P'], unit(at['N']), at['s'][:, 0]
 
     def paint_row(self, m, L, A, V, row, seed, thin=(-9, -8), young=lambda s: 1, coat=None):
         """One row of coverts. at = place of the points between front edge (0) and rear edge (1). thin: up to the first place on the arm none is drawn, up to
@@ -546,7 +557,7 @@ class Wing:
                 st.update(fade=.65, dark=st.get('dark', .45) * .45)
             st.update(fade=max(st.get('fade', 0), .55 * (1 - many[i])), dark=st.get('dark', .45) * (.55 + .45 * many[i]))
             base = np.asarray(row['base'], float) * many[i] + np.asarray(row['tip'], float) * (1 - many[i])       # a feather alone on the coat is as light as it
-            m.feather(tip - e2 * ln, e2, ln, w, ROUND, base, row['tip'], seed=seed * 7 + i, melt=.85 * bare[i], **dict(st, glow=max(st.get('glow', 0), COAT * bare[i])))
+            m.feather(tip - e2 * ln, e2, ln, w, row['shape'], base, row['tip'], seed=seed * 7 + i, melt=.85 * bare[i], **dict(st, glow=max(st.get('glow', 0), COAT * bare[i])))
 
 
 def corner_part(mat, V, F, uv, W, crease, tag, ol=None):
@@ -613,14 +624,66 @@ class Sheet:
             t0, sg, ln = rng.uniform(.45, .93), rng.choice([-1, 1]), rng.uniform(.35, .75)
             cut = (g - (t0 * l - w * .5))
             ink = np.maximum(ink, .9 * smoothstep(.0030, .0008, np.abs(cut)) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q))
-        self.put(slice(r0, r1), slice(c0, c1), np.ones(t.shape, bool), col, T, ink, look.get('glow', .35) * smoothstep(0, .02, d), look.get('ink', INK))
+        self.put((slice(r0, r1), slice(c0, c1)), np.ones(t.shape, bool), col, T, ink, look.get('glow', .35) * smoothstep(0, .02, d), look.get('ink', INK))
 
-    def put(self, ys, xs, on, col, T, ink, glow, inkc=INK):
-        ink = np.clip(ink, 0, 1)[..., None]
+    def plume(self, at, t, a, l, w, outline, base, tip, seed=0, line=.0021, ink=INK, shadow=.011, dark=.45, tone=.84, rim=.13, root_dark=.34, vary=.10, barbs=.028, shaft=.26,
+              splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05, shade=SHADE, melt=0.0, steps=None):
+        """Paint one feather over what is there: soft shadow around it, gradient, light rim, drawn line. at: the places, t: where they lie between its root (0)
+        and its point (1), a: how far beside its shaft. melt: share of its length over which it comes out of the ground. steps: t and a of the neighbours of every
+        place, across and down, where the places are no rectangle of the sheet."""
+        rnd = [hash01(seed, 3, j) for j in range(8)]
+        o = np.asarray(outline, float)
+
+        def rim_at(t, a):
+            """Half width there, and the distance to the rim: sideways, shortened where the outline runs towards the point."""
+            a = a + (rnd[0] - .5) * .10 * w * np.clip(t, 0, 1.2) ** 2          # slightly bent
+            hw = np.interp(t, o[:, 0], o[:, 1]) * w * .5
+            slope = np.interp(t, .5 * (o[1:, 0] + o[:-1, 0]), np.diff(o[:, 1]) * w * .5 / np.maximum(np.diff(o[:, 0]) * l, 1e-6))
+            return a, hw, (hw - np.abs(a)) / np.sqrt(1 + slope ** 2)
+        a, hw, d = rim_at(t, a)
+        # how much the distance changes from one texel to the next: where the sheet is stretched, edge and line would come out as steps and dots
+        if steps is not None:
+            wide = sum(np.abs(rim_at(*q)[2] - d) for q in steps)
+        else:
+            wide = sum(np.abs(g) for g in np.gradient(d)) if min(d.shape) > 1 else np.full(d.shape, 1e-4)
+        wide = np.clip(wide, 1e-5, .02)
+        cover = np.clip(d / wide + .5, 0, 1) * (t >= 0) * (t <= 1)
+        out = np.where(t > 1, np.hypot(np.maximum(np.abs(a) - 0, 0), (t - 1) * l), -d)
+        # shadow on the feathers below
+        k = (smoothstep(shadow, 0, out) * smoothstep(.25, .6, t) * (1 - cover) * dark)[..., None]
+        self.T[at] *= 1 - k * (1 - np.asarray(shade, float))
+        q = np.abs(a) / np.maximum(hw, 1e-4)
+        tt = smoothstep(blend[0], blend[1], t + .06 * q * q + .05 * (rnd[1] - .5))[..., None]
+        col = np.asarray(base, float) * (1 - tt) + np.asarray(tip, float) * tt
+        T = tone * (1 + vary * (rnd[2] - .5) * 2)
+        T = T * (1 - root_dark * smoothstep(.72, .22, t))
+        T = T + rim * smoothstep(.55, 1.0, t) + .5 * rim * smoothstep(.0085, .0032, d) * smoothstep(.4, .8, t)
+        T = T * (1 - .07 * smoothstep(.1, .9, q) * (a < 0))
+        g = t * l - np.abs(a) * .8
+        b_ = t * l - np.abs(a) * 1.3                     # fine, uneven barbs instead of a few regular ones, which look like the veins of a leaf
+        T = T * (1 + barbs * (.45 * np.sin(b_ * 1130 + 2.6 * np.sin(b_ * 71 + seed)) + .35 * np.sin(b_ * 613 + 3 * np.sin(b_ * 47 + 2 * seed)) + .30 * np.sin(np.abs(a) / w * 21 + 4 * t + seed)))
+        T = np.clip(T, 0, 1)[..., None] * (1 + warm * (rnd[3] - .5) * np.array([.3, -.5, -1.3]))      # a little warmer or cooler
+        i = smoothstep(line, line * .35, d)
+        mean = np.clip(np.minimum(d + .5 * wide, .68 * line) - np.maximum(d - .5 * wide, 0), 0, None) / wide / np.maximum(cover, .05)      # share of the line in a large texel
+        i = (i + (np.minimum(mean, 1) - i) * smoothstep(.35 * line, .9 * line, wide)) * (smoothstep(.10, .60, t) * (1 - fade))
+        i = np.maximum(i, shaft * smoothstep(line * .7, line * .2, np.abs(a)) * smoothstep(.25, .5, t) * smoothstep(.90, .62, t))
+        for j in range(splits):
+            t0, sg, ln = .55 + .4 * hash01(seed, j, 11), np.sign(hash01(seed, j, 12) - .5), .35 + .4 * hash01(seed, j, 13)
+            i = np.maximum(i, .85 * smoothstep(line, line * .3, np.abs(g - (t0 * l - w * .3))) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * (hash01(seed, j, 14) > .35))
+        T, glow = np.clip(T, 0, 1), np.full(t.shape, glow)
+        if melt:
+            m = smoothstep(.05 * melt, melt, t)
+            k = m[..., None]
+            col, T = self.C[at][..., :3] * (1 - k) + col * k, self.T[at] * (1 - k) + T * k
+            glow, i = self.C[at][..., 3] * (1 - m) + glow * m, i * m
+        self.put(at, cover, col, T, i, glow, ink)
+
+    def put(self, at, on, col, T, ink, glow, inkc=INK):
+        ink, on = np.clip(ink, 0, 1)[..., None], np.asarray(on, float)[..., None]
         T = T * (1 - ink) + np.asarray(inkc) * ink
-        self.C[ys, xs, :3] = np.where(on[..., None], col, self.C[ys, xs, :3])
-        self.C[ys, xs, 3] = np.where(on, glow, self.C[ys, xs, 3])
-        self.T[ys, xs] = np.where(on[..., None], T, self.T[ys, xs])
+        C = self.C[at]
+        self.C[at] = C * (1 - on) + (np.dstack([col, glow]) if C.ndim == 3 else np.column_stack([col, glow])) * on
+        self.T[at] = self.T[at] * (1 - on) + T * on
 
     def maps(self):
         """Weights at half the size, tone at full size."""
@@ -643,14 +706,25 @@ class Field:
         self.S.C[y0:y1, x0:x1, :3] = weights
         self.S.T[y0:y1, x0:x1] = np.asarray(tone) * np.ones(3)
 
-    def feather(self, root, e, l, w, outline, base, tip, seed=0, line=.0021, ink=INK, shadow=.011, dark=.45, tone=.84, rim=.13, root_dark=.34, vary=.10, barbs=.028, shaft=.26,
-                splits=1, blend=(.35, .95), glow=0.0, fade=0.0, warm=.05, shade=SHADE, melt=0.0):
-        """Paint one feather over what is there: soft shadow around it, gradient, light rim, drawn line. melt: share of its length over which it comes out of the ground."""
+    def behind(self, front, rear, weights, tone, ends):
+        """Another colour and tone behind the arm. ends: between which places from the front edge (0) to the rear edge (1) they come in."""
+        x0, y0, x1, y1 = self.lim
+        r = self.S.res
+        s = (np.arange(y0, y1) + .5) / r / self.k - self.v / self.k + self.s0
+        f = self.f1 - ((np.arange(x0, x1) + .5) / r - self.u) / self.k
+        a, b = (np.interp(s, e[:, 0], e[:, 1])[:, None] for e in (front, rear))
+        k = smoothstep(*ends, (a - f) / (a - b))[..., None]
+        C, T = self.S.C[y0:y1, x0:x1], self.S.T[y0:y1, x0:x1]
+        C[..., :3] = C[..., :3] * (1 - k) + np.asarray(weights, float) * k
+        T[:] = T * (1 - k) + tone * k
+
+    def feather(self, root, e, l, w, outline, base, tip, seed=0, **style):
+        """Paint one feather over what is there (`Sheet.plume`)."""
         r = self.S.res
         root, e = np.asarray(root, float), np.asarray(e, float)
         n = np.array([-e[1], e[0]])                       # towards the front edge
         c = np.array([root + n * w, root - n * w, root + e * l + n * w, root + e * l - n * w])
-        c = np.vstack([c, c + e * shadow * 1.5])
+        c = np.vstack([c, c + e * style.get('shadow', .011) * 1.5])
         x = (self.u + (self.f1 - c[:, 1]) * self.k) * r
         y = (self.v + (c[:, 0] - self.s0) * self.k) * r
         x0, x1 = max(int(x.min()) - 2, self.lim[0]), min(int(x.max()) + 3, self.lim[2])
@@ -661,40 +735,4 @@ class Field:
         s, f = (Y / r - self.v) / self.k + self.s0, self.f1 - (X / r - self.u) / self.k
         ds, df = s - root[0], f - root[1]
         t, a = (ds * e[0] + df * e[1]) / l, ds * n[0] + df * n[1]
-        rnd = [hash01(seed, 3, j) for j in range(8)]
-        a = a + (rnd[0] - .5) * .10 * w * np.clip(t, 0, 1.2) ** 2          # slightly bent
-        o = np.asarray(outline, float)
-        hw = np.interp(t, o[:, 0], o[:, 1]) * w * .5
-        # distance to the rim: sideways, shortened where the outline runs towards the point
-        slope = np.interp(t, .5 * (o[1:, 0] + o[:-1, 0]), np.diff(o[:, 1]) * w * .5 / np.maximum(np.diff(o[:, 0]) * l, 1e-6))
-        d = (hw - np.abs(a)) / np.sqrt(1 + slope ** 2)
-        inside = (t >= 0) & (t <= 1) & (d >= 0)
-        out = np.where(t > 1, np.hypot(np.maximum(np.abs(a) - 0, 0), (t - 1) * l), -d)
-        S = self.S
-        ys, xs = slice(y0, y1), slice(x0, x1)
-        # shadow on the feathers below
-        k = (smoothstep(shadow, 0, out) * smoothstep(.25, .6, t) * ~inside * dark)[..., None]
-        S.T[ys, xs] *= 1 - k * (1 - np.asarray(shade, float))
-        q = np.abs(a) / np.maximum(hw, 1e-4)
-        tt = smoothstep(blend[0], blend[1], t + .06 * q * q + .05 * (rnd[1] - .5))[..., None]
-        col = np.asarray(base, float) * (1 - tt) + np.asarray(tip, float) * tt
-        T = tone * (1 + vary * (rnd[2] - .5) * 2)
-        T = T * (1 - root_dark * smoothstep(.72, .22, t))
-        T = T + rim * smoothstep(.55, 1.0, t) + .5 * rim * smoothstep(.0085, .0032, d) * smoothstep(.4, .8, t)
-        T = T * (1 - .07 * smoothstep(.1, .9, q) * (a < 0))
-        g = t * l - np.abs(a) * .8
-        b_ = t * l - np.abs(a) * 1.3                     # fine, uneven barbs instead of a few regular ones, which look like the veins of a leaf
-        T = T * (1 + barbs * (.45 * np.sin(b_ * 1130 + 2.6 * np.sin(b_ * 71 + seed)) + .35 * np.sin(b_ * 613 + 3 * np.sin(b_ * 47 + 2 * seed)) + .30 * np.sin(np.abs(a) / w * 21 + 4 * t + seed)))
-        T = np.clip(T, 0, 1)[..., None] * (1 + warm * (rnd[3] - .5) * np.array([.3, -.5, -1.3]))      # a little warmer or cooler
-        i = smoothstep(line, line * .35, d) * (smoothstep(.10, .60, t) * (1 - fade))
-        i = np.maximum(i, shaft * smoothstep(line * .7, line * .2, np.abs(a)) * smoothstep(.25, .5, t) * smoothstep(.90, .62, t))
-        for j in range(splits):
-            t0, sg, ln = .55 + .4 * hash01(seed, j, 11), np.sign(hash01(seed, j, 12) - .5), .35 + .4 * hash01(seed, j, 13)
-            i = np.maximum(i, .85 * smoothstep(line, line * .3, np.abs(g - (t0 * l - w * .3))) * (np.sign(a) == sg) * smoothstep(1 - ln, 1, q) * (hash01(seed, j, 14) > .35))
-        T, glow = np.clip(T, 0, 1), np.full(t.shape, glow)
-        if melt:
-            m = smoothstep(.05 * melt, melt, t)
-            k = m[..., None]
-            col, T = S.C[ys, xs, :3] * (1 - k) + col * k, S.T[ys, xs] * (1 - k) + T * k
-            glow, i = S.C[ys, xs, 3] * (1 - m) + glow * m, i * m
-        S.put(ys, xs, inside, col, T, i, glow, ink)
+        self.S.plume((slice(y0, y1), slice(x0, x1)), t, a, l, w, outline, base, tip, seed, **style)

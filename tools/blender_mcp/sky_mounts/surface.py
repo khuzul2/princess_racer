@@ -224,7 +224,7 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
 
     pins: ends of thin parts (tail, toes) that must not melt away.
     lines: drawn lines on which the form gets a crisp edge, such as the brow over an eye.
-    held: places on the edge of a thin wall, such as a lip, where a corner of the mesh lies from the beginning.
+    held: lines on the edge of a thin wall, such as a lip, as rows of places where a corner of the mesh lies from the beginning.
     """
     ax, D = shape.grid(h0) if grid is None else grid
     V, F = surface_nets(ax, D)
@@ -239,7 +239,7 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
     V[plane, 0] = 0
     V = shape.project(V, 3, plane)
     pins = {tuple(V[np.argmin(((V - np.asarray(q)) ** 2).sum(1) + (0 if abs(q[0]) > 1e-9 else np.where(plane, 0, 1)))].tolist()) for q in pins}
-    for q in held:
+    for q in (q for row in held for q in row):
         i = np.argmin(((V - np.asarray(q)) ** 2).sum(1) + np.where(plane, 1, 0) * (abs(q[0]) > 1e-9) + np.where(plane, 0, 1) * (abs(q[0]) < 1e-9))
         V[i] = q
         pins.add(tuple(V[i].tolist()))
@@ -278,12 +278,32 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
         if log:
             log(f'  remesh {it}: {len(F)} tris')
     V, F, plane = T.arrays()
+    F = joined(V, F, held)
     V = relax(V, F, plane, shape, H, 6, pins)
     for line in lines:
         V, chain = follow(V, F, plane, line)
         pins = pins | {tuple(q) for q in V[chain].tolist()}
         V = relax(V, F, plane, shape, H, 4, pins)
     return V, F, plane
+
+
+def joined(V, F, rows):
+    """Where two neighbours of a row are not joined by an edge of the mesh, the edge that crosses between them is turned: otherwise the thin wall has a notch there."""
+    F = F.copy()
+    for row in rows:
+        at = [int(np.argmin(((V - np.asarray(q)) ** 2).sum(1))) for q in row]
+        for a, b in zip(at[:-1], at[1:]):
+            A, B = [np.flatnonzero((F == v).any(1)) for v in (a, b)]
+            if len(np.intersect1d(A, B)):
+                continue
+            for i in A:
+                k = F[i].tolist().index(a)
+                p, q = F[i][(k + 1) % 3], F[i][(k + 2) % 3]
+                j = [j for j in B if p in F[j] and q in F[j]]
+                if j:
+                    F[i], F[j[0]] = (a, p, b), (a, b, q)
+                    break
+    return F
 
 
 def follow(V, F, plane, line, reach=.030):

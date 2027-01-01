@@ -32,10 +32,10 @@ const CLEAN_EYES: Dictionary = {
 ## the neck, which it would cut otherwise. Fitted so that no rein comes closer to skin or plates than 8 mm.
 const WINGED_REINS: Dictionary = {
 	"mount_dragon": [[0.099, 0.20, 0.79, 0.228, 0.0, 0.068], [0.205, 0.237, 0.753, 0.832, 0.05, 0.136]],
-	"mount_wyvern": [[0.031, 0.377, 0.839, 0.317, 0.036, 0.106], [0.184, 0.434, 0.60, 0.552, 0.059, 0.186]],
-	"mount_griffin": [[0.165, 0.28, 0.72, 0.30, -0.022, -0.005], [0.206, 0.156, 0.606, 0.417, 0.08, 0.098]],
-	"mount_pegasus": [[0.039, 0.195, 0.645, 0.855, 0.038, 0.062], [0.16, 0.515, 1.0, 2.317, 0.037, 0.265]],
-	"mount_alicorn": [[0.054, 0.245, 0.591, 0.864, 0.022, 0.126], [0.21, 0.312, 0.985, 1.335, -0.023, 0.365]],
+	"mount_wyvern": [[0.03, 0.302, 0.712, 0.598, -0.017, 0.11], [0.19, 0.477, 0.608, 0.377, 0.058, 0.194]],
+	"mount_griffin": [[0.153, 0.238, 0.631, 0.257, -0.004, 0.02], [0.206, 0.156, 0.606, 0.417, 0.08, 0.098]],
+	"mount_pegasus": [[0.039, 0.195, 0.645, 0.855, 0.038, 0.062], [0.159, 0.507, 0.999, 2.378, 0.042, 0.279]],
+	"mount_alicorn": [[0.054, 0.245, 0.591, 0.864, 0.022, 0.126], [0.21, 0.32, 0.962, 1.317, -0.03, 0.397]],
 }
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
@@ -2361,7 +2361,7 @@ func _apply_mount_materials() -> void:
 				if own_oral_det != null: # a painted tongue keeps its own colours
 					smat.set_shader_parameter("albedo_tex", own_oral_det)
 					smat.set_shader_parameter("base_tint", Color.WHITE)
-					smat.set_shader_parameter("shade_tint", 0.35)
+					smat.set_shader_parameter("shade_tint", 0.1)
 				smat.set_shader_parameter("use_palette_mask", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
 				smat.next_pass = null
@@ -2374,11 +2374,11 @@ func _apply_mount_materials() -> void:
 				smat.set_shader_parameter("is_accent_gold", true)
 				smat.set_shader_parameter("use_mount_surface_tex", false)
 				smat.set_shader_parameter("use_mount_pattern", false)
-				smat.set_shader_parameter("scale_sheen_intensity", 0.10 if _mount_data.has_wings else 0.45)
+				smat.set_shader_parameter("scale_sheen_intensity", 0.0 if _mount_data.has_wings else 0.45) # a flat brow plate would turn white in the sun
 				if own_accent_det != null:
 					smat.set_shader_parameter("albedo_tex", own_accent_det)
 					smat.set_shader_parameter("is_accent_gold", false) # painted horn has its light painted in and is no metal
-					smat.set_shader_parameter("shade_tint", 0.35 if _mount_data.has_wings else 1.0)
+					smat.set_shader_parameter("shade_tint", 0.1 if _mount_data.has_wings else 1.0) # horn turns orange with more
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0020)
 					smat.next_pass = omat

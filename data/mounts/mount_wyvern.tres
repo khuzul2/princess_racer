@@ -27,7 +27,7 @@ label_wings = "Membrane Wings"
 label_accents = "Claws & Crown Horns"
 default_config = {
 "accent_primary": Color(0.865, 0.865, 0.84, 1),
-"accent_secondary": Color(0.56, 0.67, 0.81, 1),
+"accent_secondary": Color(0.52, 0.64, 0.785, 1),
 "body_primary": Color(0.60, 0.71, 0.84, 1),
 "body_secondary": Color(0.91, 0.90, 0.87, 1),
 "body_trim": Color(0.46, 0.57, 0.72, 1),

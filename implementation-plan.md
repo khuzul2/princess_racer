@@ -85,9 +85,9 @@ How they were built, their checks and which later milestone reuses each part of 
 * 2026-12-30: taken over by Claude. Next: the `G1–G35` findings on horse and unicorn, then the new gaits (Priority 1 in the notes), then Gate B for horse, unicorn and kirin and Gate C for all four.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
-* 2026-12-30: taken over by Claude. Order: the rejected griffin, dragon and wyvern, then Pegasus (7 mm at the wing, lance) and alicorn, each up to Gate B. After that the manes and fur with their own Gates A and B (alicorn: A is approved), then Gate C.
-* 2026-12-31: all five are rebuilt after the approved sheets with `tools/blender_mcp/build_sky_mounts.py`, with painted feathers, scales, coat and tack. Pegasus and alicorn use the horse of the ground mounts' modules (`ground_*.py`). Strict audit: 0 errors each. Fit test: all gates pass, the 7 mm on Pegasus are solved.
-* Gate B, Neon reviews so far (2026-12-31): none of the five has passed yet (4.8 to 8.5 of 10 in rounds 3 and 4, the rule asks for 9.0 everywhere). The answer to these reviews is built: griffin version 6 (face, collar, bridle, breast shield, tail flame), Pegasus and alicorn version 4 (manes and tails as flowing masses, eyes, bit rings, wing roots) and dragon and wyvern version 5 (mouth, eyes, brow plates, legs, membranes, saddles). All five pass the strict mount audit with 0 errors and the fit test with 0 failures; they go into the next review. Wings near a wall and in a dive now fold towards the mount's own stoop (`wing_clearance_modifier_3d.gd`). After a clean review: the Opus audit and the turntable videos for the owner.
+* 2026-12-30: taken over by Claude. Order: the models up to Gate B, then manes and fur with their own Gates A and B (alicorn: A is approved), then the movement (Gate C).
+* 2026-12-31: all five are rebuilt after the approved sheets with `tools/blender_mcp/build_sky_mounts.py`. Pegasus and alicorn use the horse of the ground mounts' modules (`ground_*.py`). Wings near a wall and in a dive fold towards the mount's own stoop (`wing_clearance_modifier_3d.gd`).
+* 2027-01-01: version 6 answers Neon's fifth review (6.7 to 8.8 of 10, the rule asks for 9.0 everywhere). Strict audit 0 errors on all five, fit test 0 failures. It is on branch `claude/project-thread-mxd26z`, not on `main`. Next: Neon's sixth review, one Opus audit, then the turntable videos for the owner.
 
 ##### Approvals by the owner (state of 2026-12-30)
 | Mount | A: references | B: model on video | C: animations on video |
