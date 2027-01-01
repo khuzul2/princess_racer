@@ -394,7 +394,7 @@ func _physics_process(delta: float) -> void:
 
 		var spd_mps: float = float(tele.get("speed_mps", 0.0))
 		var is_fly: bool = bool(tele.get("is_flying", false))
-		var is_sig: bool = bool(tele.get("is_signature_active", false))
+		var is_sig: bool = bool(tele.get("is_signature_active", false)) and not bool(tele.get("is_race_sprinting", false))
 		if mount_character != null:
 			mount_character.follow_leap(velocity.y, bool(tele.get("is_airborne", false)), delta)
 			mount_character.update_motion_visuals(spd_mps, locomotion.get_max_reference_speed_mps(), is_fly, is_sig)
@@ -444,6 +444,7 @@ func _gather_live_input_state() -> Dictionary:
 			"jump_held": false,
 			"brake_held": false,
 			"signature_just_pressed": false,
+			"signature_held": false,
 			"attack_just_pressed": false,
 			"auto_gallop": false,
 			"wind_assist": wind_a,
@@ -461,6 +462,7 @@ func _gather_live_input_state() -> Dictionary:
 		"jump_held": Input.is_action_pressed(&"action_jump_drift"),
 		"brake_held": Input.is_action_pressed(&"action_brake_descend"),
 		"signature_just_pressed": Input.is_action_just_pressed(&"action_sprint_boost"),
+		"signature_held": Input.is_action_pressed(&"action_sprint_boost"),
 		"attack_just_pressed": Input.is_action_just_pressed(&"action_primary_attack"),
 		"auto_gallop": auto_g,
 		"wind_assist": wind_a,
@@ -547,6 +549,9 @@ func notify_dummy_impact(hit_pos_ws: Vector3) -> void:
 
 
 func _rebuild_locomotion_controller() -> void:
+	var prev_stamina: RaceStamina = null
+	if locomotion is GroundLocomotionController:
+		prev_stamina = (locomotion as GroundLocomotionController).race_stamina
 	if locomotion != null and is_instance_valid(locomotion):
 		if locomotion.get_parent() != null:
 			locomotion.get_parent().remove_child(locomotion)
@@ -559,6 +564,7 @@ func _rebuild_locomotion_controller() -> void:
 	else:
 		locomotion = GroundLocomotionController.new()
 		locomotion.name = "GroundLocomotionController"
+		(locomotion as GroundLocomotionController).race_stamina = prev_stamina
 	add_child(locomotion)
 	locomotion.setup_controller(self, handling_profile)
 	locomotion.drift_boost_released.connect(func(tier: int, b: float) -> void: boost_triggered.emit(tier, b))
@@ -787,15 +793,18 @@ func _update_motion_vfx(tele: Dictionary, spd_mps: float, is_fly: bool) -> void:
 	var grounded: bool = is_on_floor() and not is_fly
 	var in_water: bool = (locomotion != null and locomotion.is_in_water_ford)
 	var is_drifting: bool = bool(tele.get("is_drifting", false))
+	var is_race_sprinting: bool = bool(tele.get("is_race_sprinting", false))
 	var tier: int = int(tele.get("drift_tier", 0))
 
 	if _hoof_dust_vfx != null:
 		_hoof_dust_vfx.emitting = grounded and not in_water and spd_mps > 6.2
 	if _water_splash_vfx != null:
 		_water_splash_vfx.emitting = not is_fly and in_water and spd_mps > 2.2
+		if in_water: # from the surface, or the water would hide it
+			_water_splash_vfx.position.y = maxf(0.20, water_surface_y_for_dismount + 0.04 - global_position.y)
 	if _petal_wake_vfx != null:
 		_petal_wake_vfx.position = Vector3(0.0, 0.72 if is_fly else 0.42, 0.82)
-		_petal_wake_vfx.emitting = (not in_water) and spd_mps > 7.2
+		_petal_wake_vfx.emitting = (not in_water) and (spd_mps > 7.2 or is_race_sprinting)
 	if _drift_spark_vfx != null and _drift_spark_mat != null:
 		_drift_spark_vfx.emitting = is_drifting and spd_mps > 7.0
 		if tier >= 3:

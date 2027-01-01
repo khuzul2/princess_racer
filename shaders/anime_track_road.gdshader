@@ -78,11 +78,14 @@ void fragment() {
 			pic_shade = mix(meadow * MEADOW_SHADE, pic_shade, road_w);
 		}
 		float leaves = tree_shade(xz);
-		float dots = 0.0;
-		if (leaves > 0.02) {
-			dots = sun_dots(sun_ray_xz(v_world_pos)) * smoothstep(0.02, 0.25, leaves) * mix(1.0, 0.35, smoothstep(16.0, 44.0, cam_dist));
+		vec2 ray = sun_ray_xz(v_world_pos);
+		float close = 1.0 - smoothstep(9.0, 26.0, cam_dist);
+		float court = court_shade(v_world_pos, ray, close, -from_cam.y) * stone_w; // the same as on the floor beside it
+		float dots = max(smoothstep(0.02, 0.25, leaves) * mix(1.0, 0.35, smoothstep(16.0, 44.0, cam_dist)), step(0.01, court) * mix(0.10, 1.0, close));
+		if (dots > 0.001) {
+			dots *= sun_dots(ray);
 		}
 		float far_shade = smoothstep(0.30, 0.55, leaves + (paint_noise(xz * 0.85) - 0.42) * 0.13) * smoothstep(TREE_SHADOWS_END_M - 20.0, TREE_SHADOWS_END_M, cam_dist);
-		pic_light = vec3(dots * 0.85, 0.0, max(far_shade, cloud_shade(xz, vec2(paint_noise(xz * 0.5), 0.5)) * 0.45));
+		pic_light = vec3(dots * 0.85, 0.0, max(max(far_shade, court), cloud_shade(xz, vec2(paint_noise(xz * 0.5), 0.5)) * 0.45));
 	}
 }
