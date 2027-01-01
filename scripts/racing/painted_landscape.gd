@@ -182,6 +182,7 @@ func plant_forest(oaks: Array[Transform3D], sakuras: Array[Transform3D], shrubs:
 
 ## Call it when all houses, walls and other props stand.
 func plant(loader: RoyalLoadingScreen = null) -> void:
+	_build_cliff()
 	for body: StaticBody3D in [_forest_body, _hill_body]:
 		add_child(body) # only now: inside the world every new shape would sort all of them again
 	_find_props()
@@ -307,6 +308,26 @@ func _plant_shrub(middle: Vector3, wide: float) -> void:
 		var x: float = middle.x + cos(turn) * away
 		var z: float = middle.z + sin(turn) * away
 		_plant_bush(kinds[k % kinds.size()], x, z, _rng.randf_range(1.05, 1.55) * (1.25 if k == 0 else 1.0), petal, 0.06)
+
+
+## The rocks around the hill below the platform of the flying mounts. Their model says what grows on the ledges, see
+## tools/blender_mcp/painted_flora/build_eyrie_cliff.py.
+func _build_cliff() -> void:
+	var middle: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ
+	var rocks: Node3D = TrackKitBuilder.instantiate_glb_prop(
+		self, TrackKitBuilder.KIT_EYRIE_CLIFF_GLB, Vector3(middle.x, 0.0, middle.y), Vector3.ZERO, Vector3.ONE, 0.0, false, true, 0.0, false
+	)
+	if rocks == null:
+		return
+	rocks.name = "EyrieCliff"
+	for part: Node in rocks.find_children("*", "MeshInstance3D", true, false):
+		for plant_row: Array in (part.get_meta(&"extras", {}) as Dictionary).get("plants", []):
+			var kind: String = plant_row[0]
+			var foot: Vector3 = Vector3(plant_row[1], plant_row[2], plant_row[3])
+			_valley.add(kind, foot, plant_row[4], plant_row[5], plant_row[6])
+			if String(PaintedFlora.KINDS[kind]["sort"]) == "tree":
+				_note_crown(_valley_crowns, kind, foot, plant_row[4])
+				_make_solid(_forest_body, kind, foot, plant_row[4], plant_row[6])
 
 
 func _plant_hedges() -> void:

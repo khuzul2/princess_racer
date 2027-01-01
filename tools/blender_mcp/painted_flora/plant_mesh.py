@@ -83,8 +83,10 @@ def y_up(v):
     return np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1).astype(np.float32)
 
 
-def save_glb(path, name, meshes, material="PaintedFlora"):
-    """Writes all meshes as one surface and returns the number of triangles."""
+def save_glb(path, name, meshes, material="PaintedFlora", body=None, extras=None):
+    """Writes all meshes as one surface and returns the number of triangles. body: points and triangles of a second
+    part that Godot turns into a solid body, because its name ends in -colonly. extras: values that Godot gives the
+    node as its meta "extras"."""
     welded = [weld(*m.arrays()) for m in meshes]
     start = np.cumsum([0] + [len(w[0]) for w in welded])
     p, n, uv, _, c, k, w = [np.concatenate(x) for x in zip(*welded)]
@@ -123,12 +125,20 @@ def save_glb(path, name, meshes, material="PaintedFlora"):
         attributes["TEXCOORD_3"] = put(w[:, 2:].copy(), FLOAT, "VEC2", VERTICES)
     indices = put(f.astype(np.uint32).ravel(), UINT, "SCALAR", INDICES)
     surface = dict(attributes=attributes, indices=indices, material=0)
+    parts = [dict(name=name, primitives=[surface])]
+    if body is not None:
+        solid = dict(POSITION=put(y_up(body[0]), FLOAT, "VEC3", VERTICES, bounds=True))
+        corners = put(body[1].astype(np.uint32).ravel(), UINT, "SCALAR", INDICES)
+        parts.append(dict(name=name + "_body-colonly", primitives=[dict(attributes=solid, indices=corners)]))
+    nodes = [dict(mesh=i, name=part["name"]) for i, part in enumerate(parts)]
+    if extras is not None:
+        nodes[0]["extras"] = extras
     document = dict(
         asset=dict(version="2.0", generator="painted_flora"),
         scene=0,
-        scenes=[dict(nodes=[0])],
-        nodes=[dict(mesh=0, name=name)],
-        meshes=[dict(name=name, primitives=[surface])],
+        scenes=[dict(nodes=list(range(len(parts))))],
+        nodes=nodes,
+        meshes=parts,
         materials=[dict(name=material, doubleSided=True)],
         accessors=accessors,
         bufferViews=views,

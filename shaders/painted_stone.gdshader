@@ -11,8 +11,11 @@ uniform float tile_m = 13.7; // from all sides: one copy of the picture, with it
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float grey : hint_range(0.0, 1.0) = 0.0;
 uniform float moss : hint_range(0.0, 1.0) = 0.85;
-// The model brings its own shade (tools/blender_mcp/painted_flora/build_rocks.py): lighter worn edges in COLOR, and in
-// UV2.y how much of the sky it sees, from 0 in a corner to 1.
+uniform float moss_from : hint_range(0.0, 1.0) = 0.66; // from this slope on moss grows; 1 is level
+uniform float moss_soft : hint_range(0.01, 0.5) = 0.18; // how softly it begins
+uniform float side_edge = 4.0; // from all sides: how sharply the pictures of two sides meet on an edge
+// The model brings its own shade (tools/blender_mcp/painted_flora/build_rocks.py): lighter worn edges in COLOR, in
+// UV2.y how much of the sky it sees, from 0 in a corner to 1, and in UV2.x how bare of moss it stays.
 uniform bool own_shade = false;
 
 varying vec3 v_world_pos;
@@ -32,7 +35,7 @@ void fragment() {
 	vec3 n = normalize(FRONT_FACING ? v_world_nrm : -v_world_nrm);
 	vec3 stone;
 	if (from_all_sides) {
-		vec3 w = pow(abs(n), vec3(4.0));
+		vec3 w = pow(abs(n), vec3(side_edge));
 		w /= w.x + w.y + w.z;
 		vec3 p = v_world_pos / tile_m;
 		p.y += (paint_noise(v_world_pos.xz * 0.9 / tile_m * 8.0) - 0.5) * 0.05; // ledges are not level all around
@@ -51,12 +54,13 @@ void fragment() {
 	pic_shade = stone * CLIFF_SHADE * mix(0.88, 1.16, n.y * 0.5 + 0.5);
 
 	float patch = paint_noise(v_world_pos.xz * 1.3 + v_world_pos.y * 0.6);
-	float green = smoothstep(0.66, 0.84, n.y + (patch - 0.5) * 0.40) * moss;
+	float green = smoothstep(moss_from, moss_from + moss_soft, n.y + (patch - 0.5) * 0.40) * moss;
 	vec3 moss_paint = mix(MEADOW_DARK, MEADOW_LIGHT, patch) * vec3(1.05, 0.96, 1.10);
 	if (own_shade) {
 		pic_sun *= mix(vec3(0.62, 0.64, 0.70), vec3(1.0), smoothstep(0.10, 0.72, UV2.y));
 		pic_shade *= mix(vec3(0.50, 0.55, 0.66), vec3(1.12), smoothstep(0.05, 0.85, UV2.y));
 		moss_paint *= mix(vec3(0.62, 0.72, 0.85), vec3(1.0), smoothstep(0.05, 0.60, UV2.y));
+		green *= 1.0 - UV2.x;
 	}
 	pic_sun = mix(pic_sun, moss_paint, green);
 	pic_shade = mix(pic_shade, moss_paint * MEADOW_SHADE, green);

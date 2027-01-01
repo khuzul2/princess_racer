@@ -48,6 +48,7 @@ const KIT_ROYAL_VIADUCT_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct
 const KIT_ROYAL_VIADUCT_TOWER_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_tower.glb"
 const KIT_CELESTIAL_SPIRE_GLB: String = "res://assets/tracks/kit/kit_celestial_sky_spire.glb"
 const KIT_CLIFF_BUTTRESS_GLB: String = "res://assets/tracks/kit/kit_cliff_rock_buttress.glb"
+const KIT_EYRIE_CLIFF_GLB: String = "res://assets/tracks/kit/kit_eyrie_cliff.glb"
 const KIT_COURTYARD_FOUNTAIN_GLB: String = "res://assets/tracks/kit/kit_courtyard_floral_fountain.glb"
 const KIT_FLORAL_PERGOLA_GLB: String = "res://assets/tracks/kit/kit_floral_pergola_arch.glb"
 const KIT_PH_CLOVER_PATCH_GLB: String = "res://assets/tracks/kit/kit_ph_clover_meadow_patch.glb"
