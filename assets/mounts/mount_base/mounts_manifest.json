@@ -48,9 +48,9 @@
       "id": "mount_lion",
       "seed": "tripo_v6_lion_bare_quad.glb",
       "domain": "ground",
-      "tris": 8699,
+      "tris": 8865,
       "budget": 9000,
-      "bones": 84,
+      "bones": 88,
       "sockets": 7,
       "animations": 4,
       "nans": 0

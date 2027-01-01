@@ -4,6 +4,7 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/painted_hair.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
+#include "res://shaders/mane_flow.gdshaderinc"
 
 // Base Albedo & Palette Recoloring
 group_uniforms BaseAlbedo;
@@ -617,7 +618,9 @@ void vertex() {
 		}
 		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, hangs);
 	}
-	if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
+	if (mane_flow > 0.0) {
+		VERTEX += mane_flow_offset(v_local_pos, CUSTOM0.y);
+	} else if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 		float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
 		float hw_wmag = length(hair_wind_local);
 		float hw_env = clamp(hw_wmag / 14.0, 0.0, 1.35) * hw_flex;

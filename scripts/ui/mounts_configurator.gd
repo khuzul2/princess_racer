@@ -1074,7 +1074,7 @@ func _get_gait_labels() -> PackedStringArray:
 	return (
 		PackedStringArray(["Idle", "Hover", "Soar", "Dive"])
 		if _active_domain == 1
-		else PackedStringArray(["Idle", "Trot", "Gallop", "Rear"])
+		else PackedStringArray(["Idle", "Trot", "Gallop", "Pounce" if _active_mount_id == &"mount_lion" else "Rear"])
 	)
 
 
@@ -2175,11 +2175,11 @@ func _build_mount_mane_and_eyes() -> void:
 	var apick: HBoxContainer = HBoxContainer.new()
 	apick.add_theme_constant_override("separation", 12)
 	_content_vb.add_child(apick)
-	_add_inline_custom_dot(apick, "accent_primary", "Hooves/Claws", cur_ap, func(c: Color) -> void:
+	_add_inline_custom_dot(apick, "accent_primary", lbl_acc.get_slice(" & ", 0), cur_ap, func(c: Color) -> void:
 		_active_config["accent_primary"] = c
 		_commit_config_change()
 	)
-	_add_inline_custom_dot(apick, "accent_secondary", "Horn/Beak", cur_as, func(c: Color) -> void:
+	_add_inline_custom_dot(apick, "accent_secondary", lbl_acc.get_slice(" & ", lbl_acc.get_slice_count(" & ") - 1), cur_as, func(c: Color) -> void:
 		_active_config["accent_secondary"] = c
 		_commit_config_change()
 	)
