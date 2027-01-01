@@ -123,18 +123,17 @@ class Mane:
         usual = (near.T @ dots) / near.sum(axis=0)[:, None]
         self.usual = usual / (usual @ ground_drawing.LUM)[:, None]  # the hue that the drawing mostly has at each brightness
 
-    def colour(self, shine, broad=None):
-        """A colour of the sheet for a brightness. Around a place with the `broad` brightness and hue it has that hue, and what
-        is lighter or darker there differs from it as it mostly does in the drawing."""
+    def colour(self, shine, broad=None, own=1.0):
+        """A colour of the sheet for a brightness. Around a place with the `broad` brightness and hue it has that hue (by the share
+        `own`), and what is lighter or darker there differs from it as it mostly does in the drawing."""
         usual = lambda q: np.stack([np.interp(q, self.shines, self.usual[:, c]) for c in range(3)], axis=-1)
         hue = usual(shine)
-        return shine[..., None] * (hue if broad is None else hue + broad[..., 1:] - usual(broad[..., 0]))
+        return shine[..., None] * (hue if broad is None else hue + (broad[..., 1:] - usual(broad[..., 0])) * own)
 
-    def drawn(self, a, s, high):
-        """What the sheet shows `high` above place `a` and share `s`, from the view that the hood faces there: broad brightness
-        with its hue, and the strokes. The first changes slowly from view to view, the strokes quickly, along a line that the
-        hair follows."""
-        x, y, w = np.moveaxis(self.template.pixel(self.hood.on(a, s, high).reshape(-1, 3)).reshape(*a.shape, 3), -1, 0)
+    def drawn(self, a, s):
+        """What the sheet shows at place `a` and share `s`, from the view that the hood faces there: broad brightness with its
+        hue, and the strokes. The first changes slowly from view to view, the strokes quickly, along a line that the hair follows."""
+        x, y, w = np.moveaxis(self.template.pixel(self.hood.on(a, s).reshape(-1, 3)).reshape(*a.shape, 3), -1, 0)
         broad, fine = zip(self.side.read(x, y), self.front.read(201.5 - np.abs(w), y), self.back.read(837.6 - np.abs(w), y))
         top = np.interp(s, (0.0, 0.1, 0.2, 0.3, 0.45, 0.55, 0.65, 0.8, 1.0), (1.9, 1.8, 1.5, 0.9, 0.8, 1.0, 1.2, 1.3, 1.4))
         out = []
@@ -177,12 +176,15 @@ class Mane:
         s = ((np.arange(height) + 0.5) / height * 0.75 - 0.002) / 0.745 * low
         for i in range(0, height, 128):
             x, y = np.meshgrid(np.clip(a, 0.0, self.hood.count - 1.0), np.maximum(s[i : i + 128], 0.0))
-            broad, fine = self.drawn(x, y, np.zeros_like(x))
+            broad, fine = self.drawn(x, y)
             shine = broad[..., 0] + fine
             for shadow, line, first, wide, near in marks:
                 wide, near = (_between(q[..., None], x / self.step[0], y / self.step[1])[..., 0] * smoothstep(first, first + 1.2, x) for q in (wide, near))  # its side sinks into the hair below
                 shine = shine - shadow * wide - line * near * np.maximum(shine - INK, 0.0)
-            out[i : i + 128] = self.shader.encode(self.colour(shine, broad))
+            past = smoothstep(0.93, 0.985, y) * smoothstep(5.8, 6.6, x)  # the tips of the dark hem reach farther than drawn: dark strands go on there
+            strands = 74.0 - 20.0 * smoothstep(0.1, 0.9, np.sin(2.0 * np.pi * (4.2 * x + 0.35 * np.sin(5.0 * x))))
+            shine = shine + (np.minimum(shine, strands) - shine) * past
+            out[i : i + 128] = self.shader.encode(self.colour(shine, broad, 1.0 - past[..., None]))
         return out
 
 

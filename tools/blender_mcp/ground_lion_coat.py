@@ -359,11 +359,12 @@ def paint(t, uv, part, body_path, ilm_path):
     sole = region == "sole"
     pad = np.zeros_like(sx)
     pad[sole] = pads(px[sole])
+    wrist = smooth(1.2, 0.85, np.hypot((sy - 595.0) / 5.0, (np.abs(w) - 33.2) / 4.2)) * (region == "leg_f") * smooth(0.25, 0.6, -nrm[:, 1])  # the bare pad behind it
     # muzzle and chin: pale with their own colour, which leaves as much room as their dark strokes need
     mouth = np.maximum(cream * mouth * (1.0 - np.sqrt(np.clip(brown, 0.0, 1.0))), 0.80 * pale)
     brown = np.where(is_head, np.minimum(brown / np.maximum(1.0 - mouth, 0.05) ** 2, 1.0), brown)
     muzzle_w = mouth * (1.0 - black)
-    trim = np.maximum.reduce([0.94 * hidden, brown, 0.34 * (region == "ear"), (0.34 + 0.52 * pad) * sole, 0.80 * line, 0.90 * claw, smooth(0.0, 0.25, black), np.where(region == "pit", 1.0, 0.0)])
+    trim = np.maximum.reduce([0.94 * hidden, brown, 0.34 * (region == "ear"), (0.34 + 0.52 * pad) * sole, 0.62 * wrist, 0.80 * line, 0.90 * claw, smooth(0.0, 0.25, black), np.where(region == "pit", 1.0, 0.0)])
     belly = belly * (1.0 - black)
 
     verts, polys = [], []

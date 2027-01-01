@@ -170,7 +170,7 @@ def gallop():
                      ankle=((0.11, -28), (0.28, 34), (0.44, 42), (0.62, 24), (0.82, 0)), sole=((0.18, -30), (0.44, -36), (0.66, -34), (0.85, -12)), lean=((0.30, -4), (0.50, -14), (0.70, -18), (0.88, -13)))),  # the hind paws pass outside the forelegs
         extra={"Tail_01": [("x", lambda ph: wave(ph, 8.0, 0.70) - 46.0)], "Tail_02": [("x", lambda ph: wave(ph, 9.0, 0.82) - 14.0)], "Tail_03": [("x", lambda ph: wave(ph, 9.0, 0.94) + 4.0)],
                "Tail_04": [("x", lambda ph: wave(ph, 9.0, 0.06) + 10.0)], "Tail_05": [("x", lambda ph: wave(ph, 8.0, 0.18) + 8.0)], "Tail_06": [("x", lambda ph: wave(ph, 7.0, 0.30))],
-               "Ear": [("x", lambda ph: wave(ph, 2.0, 0.2) + 12.0)], "Jaw": [("x", lambda ph: wave(ph, 1.5, 0.3) - 5.0)]},
+               "Ear": [("x", lambda ph: wave(ph, 1.5, 0.2) - 1.0)], "Jaw": [("x", lambda ph: wave(ph, 1.5, 0.3) - 5.0)]},
     )
 
 
@@ -264,7 +264,7 @@ def pounce():
                             ankle=((0.16, -28), (0.36, -24), (0.60, 16), (0.82, 20)), sole=((0.2, -34), (0.45, -36), (0.72, -24), (0.90, -12)), lean=((0.40, 0), (0.70, -4))))),
         extra={"Tail_01": [("x", lambda ph: -0.75 * pitch(ph) - 36.0 * flying(ph) + 110.0 * np.minimum(height(ph), 0.0))], "Tail_02": [("x", lambda ph: -0.45 * pitch(np.mod(ph - 0.025, 1.0)) - 14.0 * flying(ph - 0.02))], "Tail_03": [("y", swish)],
                "Tail_04": [("x", lambda ph: 9.0 * flying(ph - 0.04)), ("y", lambda ph: 0.8 * swish(ph - 0.03))], "Tail_05": [("x", lambda ph: 9.0 * flying(ph - 0.06)), ("y", lambda ph: 0.7 * swish(ph - 0.06))], "Jaw": [("x", jaw)],
-               "Ear": [("x", path((0, 0), (0.08, 4), (0.24, 0), (0.36, 20), (0.46, 30), (0.60, 30), (0.70, 18), (0.82, 8), (0.92, -2), (1, 0)))]},
+               "Ear": [("x", path((0, 0), (0.08, 4), (0.24, 0), (0.36, 2), (0.46, 3), (0.60, 3), (0.70, 4), (0.82, 2), (0.92, -2), (1, 0)))]},
     )
 
 

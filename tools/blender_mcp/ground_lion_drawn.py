@@ -178,7 +178,9 @@ class Coat:
         share = np.stack([np.maximum(smooth(0.28, 0.58, nrm[:, 0]), 0.02), ahead, behind])
         share /= share.sum(0)
         out = np.zeros((2, len(px)))
-        for k, (view, x) in enumerate(((self.near, sx), (self.front, MIDDLE["front"] - np.abs(w)), (self.back, MIDDLE["back"] - np.abs(w)))):
+        rows, back = np.array([(row[0], row[2]) for row in gl.FRONT]).T  # the back of a wrist is not drawn: it goes on from its side, without the drawn outline
+        beside = sx - smooth(572.0, 582.0, sy) * np.maximum(sx - np.interp(sy, rows, back) + 4.5, 0.0) * (sx < 480.0)
+        for k, (view, x) in enumerate(((self.near, beside), (self.front, MIDDLE["front"] - np.abs(w)), (self.back, MIDDLE["back"] - np.abs(w)))):
             on = share[k] > 0.0
             out[:, on] += share[k][on] * tone_of(view, x[on], sy[on])
         wide = np.interp(sy, *np.array([(y, half) for _, y, _, half in gl.TAIL]).T)  # the back of the tail is plain, as in the back view

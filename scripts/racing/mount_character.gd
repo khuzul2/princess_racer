@@ -2330,7 +2330,8 @@ func _apply_mount_materials() -> void:
 		if is_mane_mesh and (not mi_name_l.contains("body")) and (not id_l.contains("wyvern")) and (not id_l.contains("dragon")):
 			var orig_am_mane: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_mane != null:
-				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life
+				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life.
+				# The lion's mane is one piece, and `mane_flow` moves all of its loose ends in full
 				var flutter: float = (0.15 if is_collar_mesh else 1.0 if id_l == "mount_lion" else 0.35) if is_sheet_coat else 1.0
 				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter, id_l == "mount_lion")
 		for surf_i: int in range(mi.mesh.get_surface_count()):
@@ -4043,7 +4044,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 		var idxs_v: Variant = orig_arr[Mesh.ARRAY_INDEX]
 		var idxs_arr: PackedInt32Array = idxs_v as PackedInt32Array if idxs_v is PackedInt32Array else PackedInt32Array()
 
-		# Weld 3D vertex positions across UV seams & run 4-pass Laplacian smoothing on lock_flex
+		# Weld 3D vertex positions across UV seams & run 2-pass Laplacian smoothing on lock_flex
 		# so UV-split vertices receive BIT-IDENTICAL CUSTOM0.y (0.000000 mm UV-seam cracking!)
 		var pos_to_weld: Dictionary = {}
 		var v_to_weld: PackedInt32Array = PackedInt32Array()
@@ -4093,7 +4094,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 		var comp_centroids: PackedVector3Array = PackedVector3Array()
 		var max_comp_sz: int = 0
 		var max_comp_idx: int = -1
-		for wi_r: int in range(nw):
+		for wi_r: int in range(0 if (is_fetlock_surf or as_one) else nw): # those have no islands
 			if w_visited[wi_r] == 1:
 				continue
 			var comp: PackedInt32Array = PackedInt32Array([wi_r])

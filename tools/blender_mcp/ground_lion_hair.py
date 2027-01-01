@@ -5,12 +5,14 @@ The mane is one smooth hood around head and neck, given by lines along which its
 to the rim on withers, shoulders and breast. It is laid out as one large mantle of locks that only part at the rim. Over it lie
 the golden ring around the face and a brown layer on the breast, and flames that stand off crown, crest and sides, where the
 drawn outline has its curled tips. All of them share one picture, in which the right half of the hood is spread out, so that
-the drawing runs on over every lock.
+the drawing runs on over every lock. Dark fur under the rim closes the mane behind, and light strands grow into the ears; these,
+the fur behind the elbows, the tuft of the tail and the undersides of the locks have cells of their own in the picture's last row.
 """
 import math
 
 import numpy as np
 from mathutils import Vector, kdtree
+from mathutils.bvhtree import BVHTree
 
 import ground_lion_hair_paint as paint
 from ground_lion import EAR as EAR_CUP
@@ -18,7 +20,7 @@ from ground_hair import HairMesh, chain_weight, curve, smoothstep, unit
 
 LEFT, RIGHT = -1, 1
 GRID = (16, 4)  # columns and rows of cells in the picture; the hood takes up the first three rows
-TUFT_CELL, EAR, UNDER, FUR = 48, 49, (52, 53, 54), 63
+TUFT_CELL, EAR, UNDER, HOLLOW, FUR = 48, 49, (52, 53, 54), 55, 63
 LOW = 1.12  # share of the way to the rim at which the picture of the hood ends
 
 HOOD = (  # from the parting on the crown (0) over the ear (3) and the cheek (6) down to the middle of the throat (10)
@@ -148,10 +150,14 @@ class LionComb:
         root down to which the breast takes over. Without it the hair goes with the head and slides over the tiers below."""
         out, high = self.skin(p), p[2] - self.rig.neck[0][1]
         neck, blades = ("Neck_01", "Neck_02", "Neck_03"), ("Scapula_L", "Scapula_R")
+        foot, axis = self.ear[:2]
+        q = np.abs(p) * (1, 0, 0) + np.asarray(p) * (0, 1, 1) - foot
+        ear = smoothstep(56.0, 22.0, np.linalg.norm(q - axis * np.clip(float(q @ axis) / float(axis @ axis), 0.0, 1.0)) / self.k)
         for share, frm, to in (
             (smoothstep(*breast, high) if breast else FACE, neck, "Chest" if breast else "Head"),
             (0.65 * smoothstep(0.10, 0.35, high), ("Spine_04", "Spine_05", "Chest", *blades), "Neck_01"),
             (BLADE, blades, "Chest"),
+            (ear, (*neck, "Chest"), "Head"),  # around the ears it keeps to the head, or they sink into it when he turns or lifts that
         ):
             for bone in frm:
                 out[to] = out.get(to, 0.0) + float(share) * out.get(bone, 0.0)
@@ -174,8 +180,8 @@ class LionComb:
         """Neighbouring locks, each given by the way of its middle line over the hood from the root to the tip (place and share),
         where it begins to taper and how far its tip stands off. They begin `sink` below the hood and lie `rise` above it from
         the share `grow` of their way on. The table holds the right side and the locks in the middle; the tier runs over the
-        middle of throat or crest as one piece. `brim` is the half width of its first lock where it ends on a free side there,
-        under that lock. `hem` tells the painter how strong the shadow below its free edges is and the line along them."""
+        middle of throat or crest as one piece. `brim` is the half width of its two outer locks where it ends on free sides, and how
+        far it reaches beyond their middles there. `hem` tells the painter how strong the shadow below its free edges is and the line along them."""
         k, out, last = self.k, [], self.hoods[0].count - 1
         starts = [lock[0][0][0] for lock in locks]
         right, left = [(1, n) for n in range(len(locks))], [(0, n) for n in reversed(range(len(locks))) if 0 < starts[n] < last]
@@ -210,10 +216,11 @@ class LionComb:
             if not under:
                 mesh.uvs[i] = (tuple(tuple(at[v]) for v in mesh.faces[i]), soft, under)
 
-    def flame(self, mesh, side, way, half, high, closed, chain, loose, near):
+    def flame(self, mesh, side, way, half, high, closed, sunk, chain, loose, near, hair):
         """A lock of its own on the hood: its root grows out of the hair below, with which it moves, and its tip curls away from
         it. `way` is that of its middle line in points of the sheet, `half` its half width and `high` the height of its back. It
-        has an underside from the row `closed` on, where it stands off the hair. Its tip follows the wind with the spring `chain`."""
+        has an underside from the row `closed` on, where it stands off the `hair`. Before, its edges lie `sunk` pixels deep in
+        that, or as drawn with 0. Its tip follows the wind with the spring `chain`."""
         k, hood, base, last = self.k, self.hoods[int(side >= 0)], len(mesh.verts), len(FLAME) - 1
         flat = (1, 1, 1) if side else (0, 1, 1)
         line = curve(self.free(way, side or 1), [row[0] for row in FLAME])
@@ -230,8 +237,12 @@ class LionComb:
             p, flow, out = line[i], unit(ways[i]), hood.normal(line[i]) * flat
             N = unit(out - flow * float(out @ flow))
             B = np.cross(flow, N) * half * wide * k
-            above = max(0.0, float((p - hood.point(*hood.place([p * flat])[0])) @ N))
-            row = (p + B + N * low * k, p + N * back * high * k, p - B + N * low * k) + ((p - N * under * above,) if closed <= i < last else ())
+            above = lambda q: float((q - np.array(hair.find_nearest(Vector(q))[0])) @ N)
+            deep = (sunk > 0) * float(smoothstep(FLAME[closed][0], 0.5 * FLAME[closed][0], share))
+            edges = [q - N * max(0.0, above(q) + sunk * k) * deep for q in (p + B + N * low * k, p - B + N * low * k)]
+            row = (edges[0], 0.5 * (edges[0] + edges[1]) + N * (back * high - low) * k, edges[1])
+            if closed <= i < last:
+                row += (p - N * (under * max(0.0, above(p)) + sunk * k * (i == closed)),)
             for q in row if i < last else (p,):
                 mesh.verts.append(q)
                 mesh.proxy.append(out)
@@ -311,7 +322,7 @@ class LionComb:
                 mesh.weights.append(dict(w))
                 row.append(len(mesh.verts) - 1)
         across = [0.1 + 0.8 * abs((0.9 * a) % 2.0 - 1.0) for a in places]
-        faces = [((m[i], m[i + 1], n[i + 1], n[i]), tuple(mesh.uv(UNDER[1], across[j], v) for j, v in ((i, v0), (i + 1, v0), (i + 1, v1), (i, v1))), False)
+        faces = [((m[i], m[i + 1], n[i + 1], n[i]), tuple(mesh.uv(HOLLOW, across[j], v) for j, v in ((i, v0), (i + 1, v0), (i + 1, v1), (i, v1))), False)
                  for m, n, v0, v1 in zip(rows[:-1], rows[1:], (0.97, 0.86, 0.75, 0.48), (0.86, 0.75, 0.48, 0.22)) for i in range(len(places) - 1)]
         mesh._add_sheet(faces, 0.8)
 
@@ -342,20 +353,20 @@ FLAME = (  # rows of a flame: how far along, half width, height of its edges in 
     (0.0, 0.10, -1.2, -0.3, None), (0.17, 0.62, -1.3, 0.4, None), (0.36, 0.94, -1.2, 0.9, None), (0.54, 1.0, -1.0, 1.0, 1.1), (0.69, 0.80, -0.7, 0.9, 1.0),
     (0.81, 0.50, -0.3, 0.6, 0.85), (0.91, 0.24, 0.0, 0.3, 0.35), (1.0, 0.0, 0.0, 0.0, None),
 )
-FLAMES = (  # which sides have it, the way of its middle line, half width, height of its back and the first row with an underside
-    ((0,), ((353.4, 309, 0.3), (356.2, 298.5, 1.0), (363.5, 289, 1.3), (370.8, 282.8, 0.6), (374.8, 277.8, -2.6), (377.4, 270.8, -8.6)), 7.5, 3.0, 4),  # crown: a fan from the middle of the hairline
-    ((1, -1), ((354.6, 315, 3.4), (353.4, 308, 4.4), (353.2, 301, 5.2), (354.0, 294.5, 5.6), (353.9, 287.8, 5.8)), 3.4, 2.0, 5),
-    ((1, -1), ((353.5, 306, 5), (361, 294, 8.5), (375, 284.2, 11), (390, 279.4, 13.5), (401.5, 277.4, 17.0), (410.5, 272.5, 24.2)), 8.5, 3.0, 3),
-    ((1, -1), ((359, 303, 11), (367.5, 294, 18.5), (382.5, 284, 24.5), (400, 281.8, 29.0), (414, 284.0, 36), (427.5, 285.6, 44.5)), 8.5, 3.0, 3),
-    ((1, -1), ((366.5, 303.5, 18), (377, 295.5, 28.5), (391, 289.5, 36), (402, 290.5, 42.5), (413.5, 296.6, 55.5)), 6.5, 3.0, 4),
-    ((0,), ((359.5, 393, 0), (358.2, 403, 0), (355.6, 412, 0), (350.6, 419.6, 0)), 7.0, 3.0, 5),  # throat
-    ((1, -1), ((424, 285.0, 21.5), (434, 290.6, 22), (443.5, 296.3, 21.5), (450.5, 299.0, 21), (457.5, 298.6, 20)), 7.5, 1.8, 4),  # crest
-    ((1, -1), ((446, 300.5, 23.5), (454.5, 309, 23), (461.5, 318, 22), (468, 325.8, 21.5), (476.5, 328.0, 20.5)), 7.5, 1.8, 4),
-    ((1, -1), ((463.5, 321.5, 22), (470, 332.5, 21), (476.5, 342, 19.5), (482, 349.3, 18), (489.5, 352.8, 16)), 7.0, 1.8, 4),
-    ((1, -1), ((417, 308, 48), (423, 317, 53), (428.5, 325, 58), (432, 331.8, 63.0), (436, 337.2, 71.5)), 8.5, 4.6, 4),  # sides
-    ((1, -1), ((425, 339, 60.5), (430, 349, 65), (435, 358.5, 68.5), (439, 367, 72.2), (443, 373.2, 79.5)), 9.0, 4.8, 4),
-    ((1, -1), ((429.5, 373, 70), (433, 383.5, 72), (436, 393.5, 73.6), (439, 403.2, 75.6), (442, 412.0, 80.5)), 9.0, 4.4, 4),
-    ((1, -1), ((434, 404, 71.5), (436.5, 414, 71.5), (438, 424, 70.5), (438.5, 433.5, 69), (438, 443, 69)), 8.5, 2.6, 5),
+FLAMES = (  # which sides have it, the way of its middle line, half width, height of its back, the first row with an underside and how deep its edges lie in the hair before
+    ((0,), ((353.4, 309, 0.3), (356.2, 298.5, 1.0), (363.5, 289, 1.3), (370.8, 282.8, 0.6), (374.8, 277.8, -2.6), (377.4, 270.8, -8.6)), 7.5, 3.0, 4, 0),  # crown: a fan from the middle of the hairline
+    ((1, -1), ((354.6, 315, 3.4), (353.4, 308, 4.4), (353.2, 301, 5.2), (354.0, 294.5, 5.6), (353.9, 287.8, 5.8)), 3.4, 2.0, 5, 0),
+    ((1, -1), ((353.5, 306, 5), (361, 294, 8.5), (375, 284.2, 11), (390, 279.4, 13.5), (401.5, 277.4, 17.0), (410.5, 272.5, 24.2)), 8.5, 3.0, 3, 2.0),
+    ((1, -1), ((359, 303, 11), (367.5, 294, 18.5), (382.5, 284, 24.5), (400, 281.8, 29.0), (414, 284.0, 36), (427.5, 285.6, 44.5)), 8.5, 3.0, 3, 2.0),
+    ((1, -1), ((366.5, 303.5, 18), (377, 295.5, 28.5), (391, 289.5, 36), (402, 290.5, 42.5), (413.5, 296.6, 55.5)), 6.5, 3.0, 4, 2.0),
+    ((0,), ((359.5, 393, 0), (358.2, 403, 0), (355.6, 412, 0), (350.6, 419.6, 0)), 7.0, 3.0, 5, 2.0),  # throat
+    ((1, -1), ((424, 285.0, 21.5), (434, 290.6, 22), (443.5, 296.3, 21.5), (450.5, 299.0, 21), (457.5, 298.6, 20)), 7.5, 1.8, 4, 3.5),  # crest
+    ((1, -1), ((446, 300.5, 23.5), (454.5, 309, 23), (461.5, 318, 22), (468, 325.8, 21.5), (476.5, 328.0, 20.5)), 7.5, 1.8, 4, 3.5),
+    ((1, -1), ((463.5, 321.5, 22), (470, 332.5, 21), (476.5, 342, 19.5), (482, 349.3, 18), (489.5, 352.8, 16)), 7.0, 1.8, 4, 3.5),
+    ((1, -1), ((417, 308, 48), (423, 317, 53), (428.5, 325, 58), (432, 331.8, 63.0), (436, 337.2, 71.5)), 8.5, 4.6, 4, 2.0),  # sides
+    ((1, -1), ((425, 339, 60.5), (430, 349, 65), (435, 358.5, 68.5), (439, 367, 72.2), (443, 373.2, 79.5)), 9.0, 4.8, 4, 2.0),
+    ((1, -1), ((429.5, 373, 70), (433, 383.5, 72), (436, 393.5, 73.6), (439, 403.2, 75.6), (442, 412.0, 80.5)), 9.0, 4.4, 4, 2.0),
+    ((1, -1), ((434, 404, 71.5), (436.5, 414, 71.5), (438, 424, 70.5), (438.5, 433.5, 69), (438, 443, 69)), 8.5, 2.6, 5, 2.0),
 )
 EAR_FUR = (  # light strands from the front edge of the ear into its cup: where each begins, and the hem of hollows and tips by turns
     ((378.8, 307.0, 22.5), (381.0, 308.0, 31.5)), ((377.4, 308.8, 23.0), (386.5, 308.8, 40.5)), ((376.3, 310.6, 23.5), (381.6, 310.8, 34.0)),
@@ -450,7 +461,7 @@ def elbow_fur(c, mesh, side):
         end = np.array(c.free((hem,), side)[0])
         rows.append(((p - out * 0.5 * k, unit(out + 0.5 * outward)), (0.5 * (p + end) + outward * 2.4 * k, outward), (end, unit(outward + backward)), (0.5 * (q + end) + backward * 0.8 * k, backward), (q - backward * 0.5 * k, backward)))
         held.append(c.rig.skin(p)[0])
-    whole = {bone: sum(w.get(bone, 0.0) for w in held) / len(held) for bone in {bone for w in held for bone in w}}
+    whole = {bone: sum(w.get(bone, 0.0) for w in held) / len(held) for bone in sorted({bone for w in held for bone in w})}
     for row, own in zip(rows, held):
         for (p, out), alpha, share in zip(row, (0.0, 0.3, 0.7, 0.3, 0.0), (0.0, 0.35, 0.6, 0.35, 0.0)):
             mesh.verts.append(p)
@@ -536,12 +547,12 @@ def lion(c):
     c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynCheekMid", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(8.0, 0.2))
     ring = len(mane.verts)
     c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynCheekMid", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(8.0, 0.3))
-    flames = len(mane.verts)
+    flames, hair = len(mane.verts), BVHTree.FromPolygons([Vector(v) for v in mane.verts], mane.faces)
     for sides, *what in FLAMES:
         for side in sides:
             tip, tag = what[0][-1], "LR"[side > 0]
-            chain, loose = ("ManeDynCrown_02", 0.08 if tip[2] > 50 else 0.15) if tip[0] < 430 and tip[1] < 300 else ("ManeDynCheekMid_02", 0.3) if side == 0 else (f"ManeDynSideC_{tag}_02", 0.20) if tip[2] < 30 else (f"ManeDynSideA_{tag}_02", 0.55)
-            c.flame(mane, side, *what, chain, loose, near)
+            chain, loose = ("ManeDynCrown_02", 0.07 if tip[2] > 50 else 0.09) if tip[0] < 430 and tip[1] < 300 else ("ManeDynCheekMid_02", 0.3) if side == 0 else (f"ManeDynSideC_{tag}_02", 0.11) if tip[2] < 30 else (f"ManeDynSideA_{tag}_02", 0.55)
+            c.flame(mane, side, *what, chain, loose, near, hair)
     c.spread(mane)
     c.clear_ears(mane, 0, ring)
     c.clear_ears(mane, ring, flames, down=True)
@@ -556,4 +567,4 @@ def lion(c):
 
 def draw(path, c):
     """Picture of this hair, painted on the finished locks."""
-    paint.paint(path, c, [(TUFT_CELL, paint.tuft(TUFT))] + [(cell, paint.hollow if cell == UNDER[1] else paint.under) for cell in UNDER] + [(cell, paint.seen(*what)) for cell, what in c.windows.items()], GRID, LOW)
+    paint.paint(path, c, [(TUFT_CELL, paint.tuft(TUFT))] + [(cell, paint.under) for cell in UNDER] + [(HOLLOW, paint.hollow)] + [(cell, paint.seen(*what)) for cell, what in c.windows.items()], GRID, LOW)

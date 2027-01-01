@@ -2,14 +2,15 @@ class_name MountFurPhysicsModifier3D
 extends SkeletonModifier3D
 
 ## Multi-Zone Regional Fur & Mane Continuum Physics Modifier (Alt FM2 — Gate C).
-## Drives regional ManeDyn* (Crown, Side_L, Side_R, Dorsal, Brisket) and TailDyn* chains
+## Drives regional ManeDyn* (Crown, Temple, Cheek, Side, Brisket, every other one as Dorsal) and TailDyn* chains
 ## at 120 Hz (2 substeps, inextensible XPBD Cosserat chains) with:
 ##   - Per-zone stiffness, gravity, cone limits & headwind stagnation-streamline parting
 ##   - 3-phase feline jump inertia (launch tuck -> apex halo billow -> damped landing impact)
 ##   - Gait airspeed slipstream + smooth yaw centrifugal whip (ignoring instant camera-cut teleports)
-##   - 9-capsule analytical sliding collision manifold (Head, Neck, Chest, Barrel, SaddlePommel, Forelegs, ReinCorridors)
+##   - 11-capsule analytical sliding collision manifold (Head, Neck, Chest, Barrel, SaddlePommel, Forelegs, ReinCorridors, Breastplate)
 ##   - Exact 0.00000 mm frozen_for_turntable lock (Gate B G25 determinism)
-##   - 1:1 GPU CUSTOM0 wave & aero_jump_billow uniform sync across base + outline passes
+##   - 1:1 GPU CUSTOM0 wave & aero_jump_billow uniform sync across base + outline passes, or for a mane in one piece
+##     (`flowing`) the wind that runs through it (`shaders/mane_flow.gdshaderinc`)
 
 enum FurZone {
 	DORSAL = 0,
@@ -325,7 +326,8 @@ func _process_modification_with_delta(delta: float) -> void:
 		return
 	if _was_lod_throttled:
 		_was_lod_throttled = false
-		_was_calm_locked = true
+		_was_calm_locked = true # the chains start anew from their rest pose,
+		_activity_blend = 1.0 # and the waves go on as they were far away; on a calm mount they fade out and are cleared
 	if manual_step_mode:
 		_apply_cached_chain_rotations()
 		return
@@ -605,7 +607,7 @@ func step_fur_physics(delta_in: float) -> void:
 				var v_next: Vector3 = ((vel_sk[k] + acc * sub_dt) * damp_fac_k).limit_length(8.5)
 				pos_sk[k] = p_cur + v_next * sub_dt
 
-			# Inextensible XPBD cone + rest-calibrated 9-capsule collision projection
+			# Inextensible XPBD cone + rest-calibrated 11-capsule collision projection
 			var col_max_r: PackedFloat32Array = ch["col_max_r"] as PackedFloat32Array
 			var out_nrm_p: Vector3 = ch["out_nrm_in_parent"] as Vector3
 			var out_pen_tol_c: float = float(ch["out_pen_tol"])
@@ -828,7 +830,7 @@ func _push_capsule(p: Vector3, a: Vector3, b: Vector3, r: float) -> Vector3:
 
 
 func _sync_gpu_uniforms(wind_loc: Vector3, blend: float, jump_billow_val: float) -> void:
-	if _gpu_mats.is_empty():
+	if _gpu_mats.is_empty() or flowing:
 		return
 	var wmag: float = wind_loc.length()
 	var wave_gain: float = clampf(wmag / 10.2 + absf(jump_billow_val) * 0.92, 0.0, 1.65)
