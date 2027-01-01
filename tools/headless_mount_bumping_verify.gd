@@ -93,6 +93,18 @@ func _test_pure_math_and_rules() -> void:
 	)
 	_assert(not bool(lion_ground["pounce_a"]) and is_equal_approx(float(lion_ground["weight_a_kg"]), 500.0), "grounded lion uses base 500 kg")
 
+	var lion_ground_tick: Dictionary = MountBumping.compute_mount_bump(
+		&"mount_lion", Vector3.ZERO, true, -0.45,
+		&"mount_horse", Vector3(0.4, 0.0, 0.0), false, 0.0
+	)
+	_assert(not bool(lion_ground_tick["pounce_a"]) and is_equal_approx(float(lion_ground_tick["weight_a_kg"]), 500.0), "lion with vy=-0.45 does not pounce")
+
+	var lion_small_drop: Dictionary = MountBumping.compute_mount_bump(
+		&"mount_lion", Vector3(0.0, 0.1, 0.0), true, -0.8,
+		&"mount_horse", Vector3(0.4, 0.0, 0.0), false, 0.0
+	)
+	_assert(not bool(lion_small_drop["pounce_a"]) and is_equal_approx(float(lion_small_drop["weight_a_kg"]), 500.0), "lion with vy=-0.8 does not pounce")
+
 	var lion_rising: Dictionary = MountBumping.compute_mount_bump(
 		&"mount_lion", Vector3(0.0, 0.8, 0.0), true, 3.0,
 		&"mount_horse", Vector3(0.4, 0.0, 0.0), false, 0.0
@@ -131,6 +143,45 @@ func _test_pure_math_and_rules() -> void:
 	_assert(sd_cap_light <= 0.35 + 1e-6 and is_equal_approx(sd_cap_light, 0.35), "light extreme slowdown caps at 0.35 (got %.4f)" % sd_cap_light)
 	_assert(is_equal_approx(sd_cap_heavy, 0.35), "base_fraction > 0.35 caps at 0.35 (got %.4f)" % sd_cap_heavy)
 	_assert(is_equal_approx(MountBumping.scaled_slowdown(0.0, 250.0), 0.0), "zero base_fraction stays zero")
+
+	# 4b. Obstacle slowdown weight scaling (cap 0.60, 500 kg unchanged)
+	var obs_500: float = RaceObstacles.scaled_keep_factor(0.60, &"mount_lion")
+	var obs_250: float = RaceObstacles.scaled_keep_factor(0.60, &"mount_pony")
+	var obs_600: float = RaceObstacles.scaled_keep_factor(0.60, &"mount_horse")
+	var obs_cap: float = 1.0 - MountBumping.scaled_slowdown(0.40, 100.0, RaceObstacles.MAX_OBSTACLE_SLOWDOWN_FRACTION)
+	_assert(is_equal_approx(obs_500, 0.60), "obstacle keep factor at 500 kg unchanged (got %.4f)" % obs_500)
+	_assert(obs_250 < obs_500 and obs_250 >= 0.40 - 1e-4, "lighter pony keeps less speed on obstacle (got %.4f)" % obs_250)
+	_assert(obs_600 > obs_500 and obs_600 < 0.95, "heavier horse keeps more speed on obstacle (got %.4f)" % obs_600)
+	_assert(is_equal_approx(obs_cap, 0.40), "extreme light obstacle slowdown caps at 0.60 loss -> 0.40 keep (got %.4f)" % obs_cap)
+
+	# 5. Rear-end bump on GroundLocomotionController: purely lateral push, never reverses/boosts or exceeds loss
+	var rear_body: CharacterBody3D = CharacterBody3D.new()
+	root.add_child(rear_body)
+	var rear_prof: MountHandlingProfile = MountHandlingProfile.new()
+	rear_prof.mount_id = &"mount_horse"
+	rear_prof.top_speed_mps = 19.6
+	rear_prof.accel_mps2 = 17.2
+	var rear_ctrl: GroundLocomotionController = GroundLocomotionController.new()
+	rear_body.add_child(rear_ctrl)
+	rear_ctrl.setup_controller(rear_body, rear_prof)
+	var dt_r: float = 1.0 / 60.0
+	for _rf: int in range(90):
+		rear_ctrl.physics_step(dt_r, {"move": Vector2(0.0, -1.0)})
+	var spd_pre_rear: float = rear_ctrl.get_forward_speed_mps()
+	_assert(spd_pre_rear > 15.0, "rear-end test reached speed (%.2f)" % spd_pre_rear)
+	# Push straight backwards (+Z when facing -Z)
+	rear_ctrl.apply_bump(0.18, Vector3(0.0, 0.0, 5.0), 0.4)
+	var expected_after_rear: float = spd_pre_rear * (1.0 - 0.18)
+	var bump_v_rear: Vector3 = rear_ctrl.get("_bump_push_vel") as Vector3
+	_assert(absf(bump_v_rear.z) < 1e-4 and absf(bump_v_rear.x) >= 0.25 * 5.0 - 1e-3, "rear-end bump push is purely lateral with minimum sideways kick (got %s)" % str(bump_v_rear))
+	rear_ctrl.physics_step(dt_r, {"move": Vector2(0.0, -1.0)})
+	var spd_post_rear: float = rear_ctrl.get_forward_speed_mps()
+	_assert(spd_post_rear >= expected_after_rear - 0.05 and spd_post_rear <= spd_pre_rear, "rear-end bump never pushes backwards, boosts, or loses more than intended (pre=%.2f exp=%.2f post=%.2f)" % [spd_pre_rear, expected_after_rear, spd_post_rear])
+	# Push straight forwards (-Z when facing -Z) must not boost player either
+	rear_ctrl.apply_bump(0.15, Vector3(0.0, 0.0, -6.0), 0.4)
+	var spd_post_fwd_push: float = rear_ctrl.get_forward_speed_mps()
+	_assert(spd_post_fwd_push <= spd_post_rear * (1.0 - 0.15) + 0.05, "front-directed bump never boosts forward speed (%.2f vs %.2f)" % [spd_post_fwd_push, spd_post_rear])
+	rear_body.queue_free()
 
 
 func _test_live_tailor_race_overlap() -> void:
@@ -240,6 +291,27 @@ func _test_live_tailor_race_overlap() -> void:
 
 	_assert(max_sep_xz > initial_sep_xz + 0.45, "bump moved player and rival apart (start=%.2fm, max=%.2fm)" % [initial_sep_xz, max_sep_xz])
 	_assert(not rv_went_backwards, "rival lap_s never went backwards after bump")
+
+	# 6. Rival combined lane offset (lane + bump) stays clamped inside bridge parapet and road width
+	var st_trk: TrackSplineRibbon3D = pg.spline_track
+	var tlen: float = st_trk.get_total_length_m()
+	var a0_s: float = float(sr.get("_arch0_spline_s"))
+	var br_proj: Dictionary = st_trk.project_world_point(Vector3(st_trk.bridge_center_xz.x, 0.0, st_trk.bridge_center_xz.y))
+	var br_lap_s: float = fposmod(float(br_proj["progress_01"]) * tlen - a0_s, tlen)
+	rv.set("_current_lane_m", 3.5)
+	rv.set("_bump_lateral_offset_m", 4.0)
+	rv.call("_place_on_spline", br_lap_s, st_trk, a0_s, tlen, 0.0)
+	var br_coords: Dictionary = RaceObstacles.compute_road_coords(st_trk, a0_s, tlen, rv.global_position, br_lap_s)
+	var max_br_lat: float = st_trk.bridge_inner_half_width_m - 0.75
+	_assert(absf(float(br_coords["lateral_m"])) <= max_br_lat + 0.06, "rival lateral offset on bridge clamped <= %.2fm (got %.2fm)" % [max_br_lat, absf(float(br_coords["lateral_m"]))])
+
+	var road_lap_s: float = fposmod(br_lap_s + 120.0, tlen)
+	rv.set("_current_lane_m", -3.5)
+	rv.set("_bump_lateral_offset_m", -4.0)
+	rv.call("_place_on_spline", road_lap_s, st_trk, a0_s, tlen, 0.0)
+	var rd_coords: Dictionary = RaceObstacles.compute_road_coords(st_trk, a0_s, tlen, rv.global_position, road_lap_s)
+	var max_rd_lat: float = st_trk.road_width_m * 0.5 - 0.7
+	_assert(absf(float(rd_coords["lateral_m"])) <= max_rd_lat + 0.06, "rival lateral offset on road clamped <= %.2fm (got %.2fm)" % [max_rd_lat, absf(float(rd_coords["lateral_m"]))])
 
 	# Restart clears bump state
 	sr.restart_race(false)

@@ -1,7 +1,7 @@
 # Game Design Document: Royal Dash (Working Title)
 
 ## 1. High-Concept Pitch
-A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whiplash* × *Road Rash*, with *Above the Forgotten Kingdom*-inspired aerial racing) where customizable Princesses ride fantasy mounts across two distinct championship divisions—charging across **Ground Races** on nimble Ponies, armored Warhorses, Unicorns, and mythic Alicorns, then unlocking **Sky Races** to soar through cloud kingdoms and valley gorges atop Pegasi, Griffins, armored Wyverns, and higher-tier Sovereign Dragons—to out-race, out-fight, and out-smart Rival Princesses and snatch a captive Prince at the finish line.
+A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whiplash* × *Road Rash*, with *Above the Forgotten Kingdom*-inspired aerial racing) where customizable Princesses ride fantasy mounts across two distinct championship divisions—charging across **Ground Races** on nimble Ponies, armored Warhorses, Unicorns, Kirins, and Royal Lions, then unlocking **Sky Races** to soar through cloud kingdoms and valley gorges atop Pegasi, Griffins, Alicorns, armored Wyverns, and Dragons—to out-race, out-fight, and out-smart Rival Princesses and snatch a captive Prince at the finish line.
 
 ## 2. Core Design Pillars
 1. **Immediate Kinetic Joy:** Every second on the track offers tactile feedback—drifting, jumping, swinging weapons, bashing rivals, and smashing through monsters—amplified by flowing anime hair/dresses and crisp combat hit-stop.
@@ -31,7 +31,7 @@ A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whip
 ### Currencies
 * **Royal Ribbons:** Earned from race finishes, rival knockdowns, Wind-Bell chains, and stunts. Spent on Princess outfits, hairstyles, weapons, armors, and cosmetic mount flair.
 * **Star Oats:** Earned from racing and slaying track mobs. Spent in the Stables and High Eyrie to unlock mounts and level them up (Rank 1 → 5), increasing Max HP, Attack Damage, and visual evolutions.
-* **Collected Princes (Meta-Progression):** Unlock higher Championship Cups, equippable passive perks, and Master-Tier Sovereign mounts (**Alicorn** & **Dragon**).
+* **Collected Princes (Meta-Progression):** Unlock higher Championship Cups and equippable passive perks.
 
 ### Outfit & Accessory Tiers
 Every outfit and accessory slot offers **40 options** in five tiers: **4 base, 8 bronze, 16 silver, 8 gold and 4 platinum**. This holds for every such slot, including new ones and the mount tack slots. The one exception is lingerie: all of it is base.

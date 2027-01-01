@@ -18,10 +18,10 @@ const NON_EQUINE_IDS: PackedStringArray = [
 ]
 
 const EXPECTED_GROUND_IDS: PackedStringArray = [
-	"mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion",
+	"mount_pony", "mount_kirin", "mount_unicorn", "mount_lion", "mount_horse",
 ]
 const EXPECTED_SKY_IDS: PackedStringArray = [
-	"mount_pegasus", "mount_griffin", "mount_wyvern", "mount_alicorn", "mount_dragon",
+	"mount_pegasus", "mount_griffin", "mount_alicorn", "mount_wyvern", "mount_dragon",
 ]
 const REQUIRED_ANIMS: PackedStringArray = [
 	"anim_idle", "anim_move_slow", "anim_move_fast", "anim_signature",

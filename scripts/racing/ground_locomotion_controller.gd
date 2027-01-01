@@ -91,10 +91,17 @@ func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_
 	var loss: float = clampf(speed_loss_fraction, 0.0, 0.35)
 	_forward_speed *= (1.0 - loss)
 	var flat_push: Vector3 = Vector3(push_vel_ws.x, 0.0, push_vel_ws.z)
-	_bump_push_vel += flat_push
-	var mag: float = _bump_push_vel.length()
-	if mag > 1e-4:
-		_bump_push_decay_mps2 = maxf(_bump_push_decay_mps2, mag / maxf(0.05, push_duration_sec))
+	var push_mag: float = flat_push.length()
+	if push_mag > 1e-4:
+		var right_dir: Vector3 = Vector3(cos(_heading_yaw), 0.0, -sin(_heading_yaw))
+		var lat_push: float = flat_push.dot(right_dir)
+		if absf(lat_push) < 0.25 * push_mag:
+			var side_sign: float = signf(lat_push) if absf(lat_push) > 1e-4 else 1.0
+			lat_push = side_sign * 0.25 * push_mag
+		_bump_push_vel += right_dir * lat_push
+		var mag: float = _bump_push_vel.length()
+		if mag > 1e-4:
+			_bump_push_decay_mps2 = maxf(_bump_push_decay_mps2, mag / maxf(0.05, push_duration_sec))
 
 
 func apply_jump_ramp_impulse(up_mps: float, forward_bonus_mps: float) -> void:
@@ -366,7 +373,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	_racer.move_and_slide()
 
 	# Keep forward speed synchronized with wall slides so hitting barriers doesn't store phantom speed
-	var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
 	var proj_fwd: float = post_planar.dot(fwd_dir)
 	if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
 		_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))

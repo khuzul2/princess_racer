@@ -30,10 +30,10 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 ## Roadmap Overview
 * **Wave 0 (Autonomous Canonical Asset Bootstrap):** `[x]` Milestone 0 (Sprints 0.1–0.2) — Unblocks all downstream character, shader, hair, and wardrobe sprints with zero human-in-the-loop modeling gaps.
-* **Wave 1 (Character, Wardrobe Restyling & Mounts Configurator Foundation):** `[~]` Milestones 1–3 (Sprints 1.1–3.7) — `[x]` Godot 4.7 scaffold, 24 Anime Toon/Environment Shaders, Princess Character Creator (9 orthogonal 3D body handles + 42 modular hair items), `[x]` 14-slot 145-item Wardrobe & Kid-Simple Restyling (`Option C` Floating Paintbox; wardrobe with wind confirmed fine `2026-12-30`), and `[~]` **10-Mount Canonical Rigs (5 Terrestrial & 5 Flying, Base & Elite), Mounts Configurator, Mounted Rider IK & Active Mount Rework (Sky polish + modular fur/manes)**.
+* **Wave 1 (Character, Wardrobe Restyling & Mounts Configurator Foundation):** `[~]` Milestones 1–3 (Sprints 1.1–3.7) — `[x]` Godot 4.7 scaffold, 24 Anime Toon/Environment Shaders, Princess Character Creator (9 orthogonal 3D body handles + 42 modular hair items), `[x]` 14-slot 145-item Wardrobe & Kid-Simple Restyling (`Option C` Floating Paintbox; wardrobe with wind confirmed fine `2026-12-30`), and `[~]` **10-Mount Canonical Rigs (5 Terrestrial & 5 Flying), Mounts Configurator, Mounted Rider IK & Active Mount Rework (Sky polish + modular fur/manes)**.
 * **Cross-Milestone Playable Sandbox (Royal Proving Grounds):** `[x]` `res://scenes/tracks/royal_proving_grounds.tscn` — Live playable dual-division sandbox & reusable Track Kit showcase validating features owned by **Milestones 4, 5, 8, and 9**.
 * **Wave 2 (Track G1 Production-Quality Racing & Mounted Combat Slice — Zero Greyboxes):** `[~]` Milestones 4–7 (Sprints 4.1–7.2) — Track G1 (*Fantasy English Countryside* race course built on the verified Proving Grounds sculpted `.glb` kit), Dual-HP Combat & 5 final weapons, Stuffed Dummies → Real Mobs, 7 Rival AI Racers, and Prince Snatch Climax.
-* **Wave 3 (3D Royal Hub, High Eyrie Progression, Aerial Flight Engine & Economy):** `[~]` Milestones 8–9 (Sprints 8.1–9.3) — 3D Royal Hub & High Eyrie Sky-Dock integration, Boutique/Stables progression locks, Royal Wing License, **120 Hz Aerial Flight Engine** for the Sky-Wing Division (**Pegasus**, **Griffin**, **Wyvern** base trio + **Alicorn** & **Sovereign Dragon** elites), Audio & Juice.
+* **Wave 3 (3D Royal Hub, High Eyrie Progression, Aerial Flight Engine & Economy):** `[~]` Milestones 8–9 (Sprints 8.1–9.3) — 3D Royal Hub & High Eyrie Sky-Dock integration, Boutique/Stables progression locks, Royal Wing License, **120 Hz Aerial Flight Engine** for the Sky-Wing Division (**Pegasus**, **Griffin**, **Alicorn**, **Wyvern**, **Dragon**), Audio & Juice.
 * **Wave 4 (Ground & Sky Championship Cups + Release):** `[ ]` Milestones 10–11 (Sprints 10.1–11.2) — Ground Cup Tracks G2–G3 (*Ironcrest*, *Warlock's Descent*), Flight-Gated **Sky-Wing Regatta Cup** Tracks S1–S3 (*Reedcrown Valley*, *Nimbus Skyway*, *Stormspire Eyrie* + *High-Sky Kingdom Regattas*), Shader Baker pre-compilation, dual Ground & Sky 8-racer 60 FPS soak & release packaging.
 
 ---
@@ -97,7 +97,7 @@ How they were built, their checks and which later milestone reuses each part of 
 ## Wave 1: Mounts
 
 ### `[~]` Milestone 3: Canonical 10-Mount Roster, Smooth Animation Rigs, Mounts Configurator & Rider IK *(OPEN — Active Mount Rework In Progress)*
-**Goal:** Deliver a playable 60 FPS **Mounts Configurator** (*Royal Stables & High Eyrie*) featuring **10 fixed, high-craft, ultra-smoothly animated mounts** across Terrestrial and Flying divisions (**3 Base Terrestrial**: `Pony`, `Horse`, `Unicorn` + **2 Elite Terrestrial**: `Celestial Kirin`, `Sun-Mane Royal Lion`; **3 Base Flying**: `Griffin`, `Wyvern`, `Pegasus` + **2 Elite Flying**: `Alicorn`, `Sovereign Dragon`), dynamic multi-region color/pattern customization, JSON persistence, and Mounted Princess `IKModifier3D` saddle integration.
+**Goal:** Deliver a playable 60 FPS **Mounts Configurator** (*Royal Stables & High Eyrie*) featuring **10 fixed, high-craft, ultra-smoothly animated mounts** across Terrestrial and Flying divisions (**5 Terrestrial**: `Pony`, `Celestial Kirin`, `Unicorn`, `Sun-Mane Royal Lion`, `Horse`; **5 Flying**: `Pegasus`, `Griffin`, `Alicorn`, `Wyvern`, `Dragon`), dynamic multi-region color/pattern customization, JSON persistence, and Mounted Princess `IKModifier3D` saddle integration.
 
 > **Milestone Gate Rule:** Milestone 3 remains **OPEN** until all mount checks (`headless_mount_audit.gd --v6-strict` with fresh `G23r` rider envelopes on all 10 mounts, `headless_fit_test.gd` `Gate P6f` mounted-combat clearance, and `asset-step-auditor` + Human Gate B/C video sign-offs) pass.
 
@@ -172,11 +172,11 @@ How they were built, their checks and which later milestone reuses each part of 
 
 ### `[ ]` Milestone 10: Ground Royal Cup & Flight-Gated Sky-Wing Regatta Cup Expansion
 * **`[ ]` Sprint 10.1 — Ground Royal Cup Tracks G2 & G3:**
-  * Author **Track G2 (*Ironcrest Citadel — "Forgefire Viaduct"*)** + **Prince Alaric** (triggers Royal Wing License) and **Track G3 (*Warlock's Descent — "Thornspire Gauntlet"*)** + **Prince Dorian** (completes Ground Cup toward the Elite Terrestrial Mount).
+  * Author **Track G2 (*Ironcrest Citadel — "Forgefire Viaduct"*)** + **Prince Alaric** (triggers Royal Wing License) and **Track G3 (*Warlock's Descent — "Thornspire Gauntlet"*)** + **Prince Dorian** (completes Ground Cup).
 * **`[ ]` Sprint 10.2 — Sky-Wing Regatta Cup Tracks S1 & S2 (Flight-Gated):**
   * Author **Track S1 (*Reedcrown Valley — "Maple Mist & Sea of Clouds"*)** (*Above the Forgotten Kingdom*-inspired 8-flyer cliff-ledge leap, opaque dithered maple canopy cutaway, river waterfall arches, ascending musical Wind-Bell rings through the cloud deck, and Imperial Sky-Barge Snatch of **Prince Kaelen**) and **Track S2 (*Nimbus Skyway — "Celestial Regatta"*)** (cloud-whale thermals and Royal Sky-Galleon Snatch of **Prince Lucian**).
 * **`[ ]` Sprint 10.3 — Sky Cup Finale Track S3, High-Sky Kingdom Regattas & 7-Rival Sky AI:**
-  * Author **Track S3 (*Stormspire Eyrie — "Sovereign's Roost"*)** + **Prince Cassian** (unlocking the **Higher-Tier Sovereign Dragon**), author **Meadowbrook High-Sky Regatta** & **Ironcrest Cloud-Forge Regatta** aerial ring courses, and wire 7-Rival Sky Mount AI flight/combat personalities.
+  * Author **Track S3 (*Stormspire Eyrie — "Sovereign's Roost"*)** + **Prince Cassian**, author **Meadowbrook High-Sky Regatta** & **Ironcrest Cloud-Forge Regatta** aerial ring courses, and wire 7-Rival Sky Mount AI flight/combat personalities.
 
 ### `[ ]` Milestone 11: Shader Baker, Dual Ground/Sky 8-Racer 60 FPS Soak & Release
 * **`[ ]` Sprint 11.1:** Godot 4.7 Shader Baker pre-compilation (including wing translucency & opaque sightline dither variants) and distance-based spring-bone (`35 m`) + winged-mount/wake (`30 m`) LOD scaling verification.

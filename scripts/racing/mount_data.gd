@@ -20,11 +20,6 @@ enum MountDomain {
 @export var wingspan_m: float = 0.0
 @export var ignores_heavy_armor_penalty: bool = false
 
-@export_range(0.0, 1.0, 0.01) var stat_speed: float = 0.5
-@export_range(0.0, 1.0, 0.01) var stat_drift: float = 0.5
-@export_range(0.0, 1.0, 0.01) var stat_hp: float = 0.5
-@export_range(0.0, 1.0, 0.01) var stat_armor_cap: float = 0.5
-
 @export var label_body: String = "Primary Coat"
 @export var label_secondary: String = "Secondary & Belly"
 @export var label_mane: String = "Mane & Tail"

@@ -10,6 +10,7 @@ const KIND_LOW: String = "low"
 const KIND_BLOCKER: String = "blocker"
 const RACER_HALF_WIDTH_M: float = 0.42
 const RACER_HALF_LENGTH_M: float = 0.55
+const MAX_OBSTACLE_SLOWDOWN_FRACTION: float = 0.60
 
 var stumble_speed_keep_factor: float = 0.60
 var stumble_duration_sec: float = 1.0
@@ -30,6 +31,13 @@ var road_width_m: float = 8.8
 var _triggered_by_racer: Dictionary = {}
 var _run_seed: int = 0
 var _rival_fail_table: Dictionary = {}
+
+
+static func scaled_keep_factor(base_keep_factor: float, mount_id: StringName) -> float:
+	var base_loss: float = clampf(1.0 - base_keep_factor, 0.0, 0.9)
+	var weight_kg: float = MountBumping.get_mount_weight_kg(mount_id)
+	var loss: float = MountBumping.scaled_slowdown(base_loss, weight_kg, MAX_OBSTACLE_SLOWDOWN_FRACTION)
+	return clampf(1.0 - loss, 0.1, 0.95)
 
 
 static func load_config(config_path: String = CONFIG_PATH) -> Dictionary:

@@ -638,9 +638,47 @@ func _build_step_4_castle() -> void:
 
 
 func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on_select: Callable) -> void:
-	var compact: bool = options.size() > 3
+	if options.size() > 3:
+		var grid_vb: VBoxContainer = VBoxContainer.new()
+		grid_vb.add_theme_constant_override("separation", 14)
+		grid_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		grid_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		_body_host.add_child(grid_vb)
+
+		var row_counts: Array[int] = [3, options.size() - 3]
+		var idx: int = 0
+		for row_n: int in row_counts:
+			if row_n <= 0:
+				continue
+			var row_hb: HBoxContainer = HBoxContainer.new()
+			row_hb.add_theme_constant_override("separation", 16)
+			row_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+			grid_vb.add_child(row_hb)
+			for _k: int in range(row_n):
+				if idx >= options.size():
+					break
+				var opt: Dictionary = options[idx]
+				idx += 1
+				var mid: String = String(opt["id"])
+				var disp_name: String = _resolve_mount_name(mid, String(opt["fallback"]))
+				var selected: bool = (selected_id == mid)
+				var card: Button = _make_picture_card(
+					disp_name,
+					String(opt["desc"]),
+					opt["tex"] as Texture2D,
+					selected,
+					func() -> void: on_select.call(mid),
+					true
+				)
+				row_hb.add_child(card)
+				_option_btns.append(card)
+		return
+
 	var hb: HBoxContainer = HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12 if compact else 18)
+	hb.add_theme_constant_override("separation", 18)
 	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -656,7 +694,7 @@ func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on
 			opt["tex"] as Texture2D,
 			selected,
 			func() -> void: on_select.call(mid),
-			compact
+			false
 		)
 		hb.add_child(card)
 		_option_btns.append(card)
@@ -664,18 +702,23 @@ func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on
 
 func _make_picture_card(title_str: String, desc_str: String, tex: Texture2D, selected: bool, on_click: Callable, compact: bool = false) -> Button:
 	var btn: Button = Button.new()
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(156, 260) if compact else Vector2(220, 290)
+	if compact:
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(336, 336)
+	else:
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(220, 290)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_style_choice_card_button(btn, selected)
 	btn.pressed.connect(on_click)
 
 	var mc: MarginContainer = MarginContainer.new()
 	mc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	mc.add_theme_constant_override("margin_left", 8 if compact else 10)
-	mc.add_theme_constant_override("margin_right", 8 if compact else 10)
-	mc.add_theme_constant_override("margin_top", 8 if compact else 10)
+	mc.add_theme_constant_override("margin_left", 10)
+	mc.add_theme_constant_override("margin_right", 10)
+	mc.add_theme_constant_override("margin_top", 10)
 	mc.add_theme_constant_override("margin_bottom", 10 if compact else 12)
 	mc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(mc)
@@ -701,8 +744,10 @@ func _make_picture_card(title_str: String, desc_str: String, tex: Texture2D, sel
 	var ttl: Label = Label.new()
 	ttl.text = title_str
 	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ttl.clip_text = true
+	ttl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ttl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_apply_serif(ttl, 14 if compact else 16, COL_GOLD_TEXT if selected else COL_IVORY_TEXT)
+	_apply_serif(ttl, 15 if compact else 16, COL_GOLD_TEXT if selected else COL_IVORY_TEXT)
 	ttl_hb.add_child(ttl)
 
 	if selected:
@@ -741,11 +786,19 @@ func _wire_step_focus() -> void:
 		var b: Button = _option_btns[i]
 		b.focus_neighbor_left = b.get_path_to(_option_btns[(i + opt_count - 1) % opt_count])
 		b.focus_neighbor_right = b.get_path_to(_option_btns[(i + 1) % opt_count])
-		b.focus_neighbor_bottom = b.get_path_to(_next_btn if i == opt_count - 1 else _back_btn)
-		if _name_edit != null:
-			b.focus_neighbor_top = b.get_path_to(_name_edit)
+		if opt_count == 5:
+			if i < 3:
+				b.focus_neighbor_top = b.get_path_to(_cancel_btn)
+				b.focus_neighbor_bottom = b.get_path_to(_option_btns[3 if i <= 1 else 4])
+			else:
+				b.focus_neighbor_top = b.get_path_to(_option_btns[0 if i == 3 else 2])
+				b.focus_neighbor_bottom = b.get_path_to(_back_btn if i == 3 else _next_btn)
 		else:
-			b.focus_neighbor_top = b.get_path_to(_cancel_btn)
+			b.focus_neighbor_bottom = b.get_path_to(_next_btn if i == opt_count - 1 else _back_btn)
+			if _name_edit != null:
+				b.focus_neighbor_top = b.get_path_to(_name_edit)
+			else:
+				b.focus_neighbor_top = b.get_path_to(_cancel_btn)
 
 	if _name_edit != null:
 		_name_edit.focus_neighbor_top = _name_edit.get_path_to(_cancel_btn)

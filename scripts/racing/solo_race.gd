@@ -529,7 +529,6 @@ func _setup_tailor_race_elements() -> void:
 		]
 	var var_amp: float = float(_tailor_cfg.get("speed_variation_amplitude", 0.03))
 	var var_freq: float = float(_tailor_cfg.get("speed_variation_freq_hz", 0.14))
-	var ramp_sec: float = float(_tailor_cfg.get("launch_ramp_sec", 1.2))
 
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
 	var presets: Array[Dictionary] = TailorRaceRival.build_rival_presets()
@@ -564,8 +563,7 @@ func _setup_tailor_race_elements() -> void:
 			lanes[i],
 			phases[i],
 			var_amp,
-			var_freq,
-			ramp_sec
+			var_freq
 		)
 		rival.apply_atmosphere_from_grounds(_grounds)
 		rivals.append(rival)
@@ -1014,7 +1012,8 @@ func _physics_process(delta: float) -> void:
 		if bool(hit_res.get("hit", false)):
 			var gloco_hit: GroundLocomotionController = _grounds.active_racer.locomotion as GroundLocomotionController
 			if gloco_hit != null:
-				gloco_hit.apply_obstacle_stumble(float(hit_res.get("speed_keep_factor", 0.60)), float(hit_res.get("duration_sec", 1.0)))
+				var keep_f: float = RaceObstacles.scaled_keep_factor(float(hit_res.get("speed_keep_factor", 0.60)), _grounds.active_racer.mount_id)
+				gloco_hit.apply_obstacle_stumble(keep_f, float(hit_res.get("duration_sec", 1.0)))
 	if player_stamina != null:
 		if is_tailor_race():
 			var r_progs: Array[float] = []

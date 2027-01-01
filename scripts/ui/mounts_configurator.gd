@@ -1651,7 +1651,7 @@ func _build_mount_roster_and_stats() -> void:
 	var agility_val: float = float(s.get("bank_turn_rad_s", 2.20)) if is_flyer else float(s.get("turn_rad_s", 2.65))
 	var weight_val: float = float(s.get("weight_kg", 450.0))
 
-	_add_stat_row(stat_vb, "Run speed", "%.1f m/s" % run_val)
+	_add_stat_row(stat_vb, "Cruise speed" if is_flyer else "Run speed", "%.1f m/s" % run_val)
 	_add_stat_row(stat_vb, "Sprint speed", "%.1f m/s" % sprint_val)
 	_add_stat_row(stat_vb, "Acceleration", "%.1f m/s²" % accel_val)
 	if is_flyer:
@@ -3343,7 +3343,7 @@ func _make_mount_portrait_card(label_text: String, card_png: String, group_key: 
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(bg)
 
-	# Edge-to-edge STRETCH_KEEP_ASPECT_COVERED eliminates empty dark sidebars on wide Elite cards!
+	# Edge-to-edge STRETCH_KEEP_ASPECT_COVERED eliminates empty dark sidebars on wide mount cards!
 	var portrait: TextureRect = TextureRect.new()
 	portrait.texture = _card_tex(card_png)
 	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)

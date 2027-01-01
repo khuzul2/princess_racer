@@ -15,7 +15,7 @@ const PUSH_DECAY_SEC: float = 0.4
 const PAIR_COOLDOWN_SEC: float = 2.0
 const LION_MOUNT_ID: StringName = &"mount_lion"
 const LION_POUNCE_WEIGHT_MULT: float = 1.8
-const FALLING_VY_THRESHOLD_MPS: float = -0.1
+const FALLING_VY_THRESHOLD_MPS: float = -2.0
 
 var _pair_cooldowns: Dictionary = {}
 var total_bumps: int = 0
@@ -49,12 +49,12 @@ static func effective_weight_kg(
 	return w
 
 
-static func scaled_slowdown(base_fraction: float, weight_kg: float) -> float:
+static func scaled_slowdown(base_fraction: float, weight_kg: float, max_fraction: float = MAX_SPEED_LOSS_FRACTION) -> float:
 	if base_fraction <= 0.0:
 		return 0.0
 	var w: float = maxf(1.0, weight_kg)
 	var scale: float = (2.0 * REFERENCE_WEIGHT_KG) / (w + REFERENCE_WEIGHT_KG)
-	return clampf(base_fraction * scale, 0.0, MAX_SPEED_LOSS_FRACTION)
+	return clampf(base_fraction * scale, 0.0, max_fraction)
 
 
 static func is_overlapping(

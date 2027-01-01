@@ -18,7 +18,6 @@ var lane_offset_m: float = 0.0
 var phase_offset_rad: float = 0.0
 var speed_variation_amp: float = 0.03
 var speed_variation_freq_hz: float = 0.14
-var launch_ramp_sec: float = 1.2
 
 var lap_s: float = -6.0
 var finished: bool = false
@@ -58,8 +57,7 @@ func configure_rival(
 	p_lane_offset_m: float,
 	p_phase_rad: float,
 	p_var_amp: float = 0.03,
-	p_var_freq_hz: float = 0.14,
-	p_launch_ramp_sec: float = 1.2
+	p_var_freq_hz: float = 0.14
 ) -> bool:
 	rival_index = p_index
 	rival_name = p_name
@@ -68,7 +66,6 @@ func configure_rival(
 	phase_offset_rad = p_phase_rad
 	speed_variation_amp = clampf(p_var_amp, 0.0, 0.25)
 	speed_variation_freq_hz = maxf(0.01, p_var_freq_hz)
-	launch_ramp_sec = maxf(0.05, p_launch_ramp_sec)
 
 	if md == null or not md.is_valid():
 		return false
@@ -227,7 +224,7 @@ func _get_max_sprint_bonus_mps(base_top_speed_mps: float) -> float:
 func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, sprint_bonus_mps: float = -1.0) -> float:
 	var own_top: float = _handling_profile.top_speed_mps if _handling_profile != null else base_top_speed_mps
 	var base: float = maxf(1.0, own_top) * speed_factor
-	var eff_ramp_sec: float = maxf(0.05, (base / maxf(1.0, _handling_profile.accel_mps2)) if _handling_profile != null else launch_ramp_sec)
+	var eff_ramp_sec: float = maxf(0.05, (maxf(1.0, own_top) / maxf(1.0, _handling_profile.accel_mps2)) if _handling_profile != null else 1.2)
 	var ramp: float = clampf(elapsed_sec / eff_ramp_sec, 0.0, 1.0)
 	var smooth_ramp: float = ramp * ramp * (3.0 - 2.0 * ramp)
 	var wave: float = 1.0 + speed_variation_amp * sin(TAU * speed_variation_freq_hz * elapsed_sec + phase_offset_rad)
@@ -344,7 +341,8 @@ func step_rival(
 	if obstacles != null and not just_finished:
 		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _current_lane_m, global_position.y, prev_lane_m, prev_world_y)
 		if bool(hit_res.get("hit", false)):
-			apply_obstacle_stumble(float(hit_res.get("speed_keep_factor", 0.60)), float(hit_res.get("duration_sec", 1.0)))
+			var keep_f: float = RaceObstacles.scaled_keep_factor(float(hit_res.get("speed_keep_factor", 0.60)), mount_id)
+			apply_obstacle_stumble(keep_f, float(hit_res.get("duration_sec", 1.0)))
 
 	if _orientation_holder != null and is_instance_valid(_orientation_holder):
 		if _stumble_timer > 0.0:
@@ -388,11 +386,15 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 		right_ws = sample["right_ws"] as Vector3
 
 	var lane_scale: float = 1.0
+	var road_max_lat: float = maxf(0.5, spline_track.road_width_m * 0.5 - 0.7)
+	var max_lat: float = road_max_lat
 	if spline_track.bridge_clear_radius_m > 0.1:
 		var d_br: float = Vector2(center_ws.x, center_ws.z).distance_to(spline_track.bridge_center_xz)
 		var funnel: float = smoothstep(7.8, 20.0, d_br)
 		lane_scale = lerpf(0.72, 1.0, funnel)
-	var eff_lane: float = (_current_lane_m + _bump_lateral_offset_m) * lane_scale
+		var bridge_max_lat: float = maxf(0.5, spline_track.bridge_inner_half_width_m - 0.75)
+		max_lat = lerpf(bridge_max_lat, road_max_lat, funnel)
+	var eff_lane: float = clampf((_current_lane_m + _bump_lateral_offset_m) * lane_scale, -max_lat, max_lat)
 	var pos_ws: Vector3 = center_ws + right_ws * eff_lane
 
 	var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(pos_ws.x, pos_ws.z) + 0.06
