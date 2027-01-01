@@ -87,6 +87,7 @@ var _btn_creator: Button = null
 var _btn_mounts: Button = null
 var _btn_race: Button = null
 var _btn_solo_race: Button = null
+var _btn_tailor_race: Button = null
 var _btn_graphics: Button = null
 var _btn_quit: Button = null
 var _btn_princesses: Button = null
@@ -644,6 +645,7 @@ func _build_hud() -> void:
 	)
 
 	var solo_race_slot: VBoxContainer = VBoxContainer.new()
+	solo_race_slot.add_theme_constant_override("separation", 8)
 	solo_race_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	primary_stack.add_child(solo_race_slot)
 
@@ -703,6 +705,15 @@ func _build_hud() -> void:
 		BLADE_PRIMARY_H,
 		"Race",
 		_on_solo_race_pressed
+	)
+	_btn_tailor_race = _add_glass_blade(
+		solo_race_slot,
+		"Tailor Race",
+		"4-Racer Lap  •  Win 1st for the Tailor Prince",
+		"icon_menu_steed.png",
+		BLADE_PRIMARY_H,
+		"Race",
+		_on_tailor_race_pressed
 	)
 	_setup_focus_chain()
 
@@ -1226,7 +1237,7 @@ func _update_mount_pill_positions() -> void:
 
 func _setup_focus_chain() -> void:
 	var ordered: Array[Button] = []
-	for b: Button in [_btn_princesses, _btn_creator, _btn_mounts, _btn_race, _btn_solo_race, _btn_princes_crafts, _btn_graphics, _btn_quit]:
+	for b: Button in [_btn_princesses, _btn_creator, _btn_mounts, _btn_race, _btn_solo_race, _btn_tailor_race, _btn_princes_crafts, _btn_graphics, _btn_quit]:
 		if b != null:
 			ordered.append(b)
 	for b: Button in _blade_buttons:
@@ -1520,6 +1531,15 @@ func _on_solo_race_pressed() -> void:
 	if err != OK:
 		SoloRace.clear_pending_solo_race_launch()
 		_show_toast("Failed to open Solo Race (error %d)" % err)
+
+
+func _on_tailor_race_pressed() -> void:
+	_close_popovers()
+	SoloRace.request_next_proving_grounds_as_tailor_race()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
+	if err != OK:
+		SoloRace.clear_pending_solo_race_launch()
+		_show_toast("Failed to open Tailor Race (error %d)" % err)
 
 
 func _on_graphics_pressed() -> void:

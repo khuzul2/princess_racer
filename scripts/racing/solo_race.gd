@@ -3,7 +3,13 @@ extends Node
 
 const FONT_SERIF_PATH: String = "res://scenes/ui/fonts/Cinzel-Bold.ttf"
 const FONT_SANS_PATH: String = "res://scenes/ui/fonts/Nunito-SemiBold.ttf"
+const PRINCE_TAILOR_ART_PATH: String = "res://scenes/ui/art/princes/prince_tailor.jpg"
+const PRINCES_AND_CRAFTS_SCENE_PATH: String = "res://scenes/ui/princes_and_crafts.tscn"
+const RACE_MODE_SOLO: String = "solo"
+const RACE_MODE_TAILOR: String = "tailor"
 const START_BEHIND_ARCH_M: float = 6.0
+const RIVAL_START_LEAD_M: Array[float] = [2.6, 2.2, 1.8]
+const PLACE_HYSTERESIS_M: float = 0.75
 const COUNTDOWN_DURATION_SEC: float = 3.0
 const GO_BANNER_DURATION_SEC: float = 0.9
 const WAYPOINT_RADIUS_M: float = 22.0
@@ -12,20 +18,32 @@ const ARCH_MARGIN_M: float = 18.0
 const LOOKAHEAD_M: float = 22.0
 
 static var _pending_race_launch: bool = false
+static var _pending_race_mode: String = RACE_MODE_SOLO
+static var _active_launch_mode: String = RACE_MODE_SOLO
 
 
 static func request_next_proving_grounds_as_solo_race() -> void:
 	_pending_race_launch = true
+	_pending_race_mode = RACE_MODE_SOLO
+
+
+static func request_next_proving_grounds_as_tailor_race() -> void:
+	_pending_race_launch = true
+	_pending_race_mode = RACE_MODE_TAILOR
 
 
 static func consume_pending_solo_race_launch() -> bool:
 	var was_pending: bool = _pending_race_launch
 	_pending_race_launch = false
+	_active_launch_mode = _pending_race_mode if was_pending else RACE_MODE_SOLO
+	_pending_race_mode = RACE_MODE_SOLO
 	return was_pending
 
 
 static func clear_pending_solo_race_launch() -> void:
 	_pending_race_launch = false
+	_pending_race_mode = RACE_MODE_SOLO
+	_active_launch_mode = RACE_MODE_SOLO
 
 
 # =============================================================================
@@ -42,6 +60,9 @@ class SoloRaceRules extends RefCounted:
 	const GATE_SEQUENCE: Array[int] = [1, 2, 0]
 
 	var state: State = State.IDLE
+	var race_mode: String = RACE_MODE_SOLO
+	var total_racers: int = 1
+	var prize_prince_id: String = ""
 	var countdown_remaining_sec: float = 0.0
 	var elapsed_sec: float = 0.0
 	var gate_step: int = 0
@@ -51,6 +72,12 @@ class SoloRaceRules extends RefCounted:
 	var waypoints: Array[Dictionary] = []
 	var segment_wp_end: Array[int] = [0, 0, 0]
 	var next_wp_index: int = 0
+
+
+	func configure_mode(p_mode: String, p_total_racers: int = 1, p_prize_prince_id: String = "") -> void:
+		race_mode = p_mode
+		total_racers = maxi(1, p_total_racers)
+		prize_prince_id = p_prize_prince_id.strip_edges().to_lower()
 
 
 	func configure_waypoints(wps: Array[Dictionary], seg_ends: Array[int]) -> void:
@@ -194,34 +221,96 @@ class SoloRaceRules extends RefCounted:
 		}
 
 
-	func settle_finish_payout(prog: Progression) -> Dictionary:
+	func settle_finish_payout(prog: Progression, final_place_override: int = -1) -> Dictionary:
+		var is_tailor: bool = (race_mode == RACE_MODE_TAILOR)
+		var fallback_place: int = clampi(final_place_override, 1, total_racers) if (is_tailor and final_place_override >= 1) else Progression.get_solo_race_place()
 		if state != State.FINISHED or has_paid or prog == null:
 			return {
 				"paid": false,
-				"place": Progression.get_solo_race_place(),
+				"place": fallback_place,
+				"total_racers": total_racers,
 				"ribbons_earned": 0,
+				"place_ribbons": 0,
+				"bonus_ribbons": 0,
 				"ribbons_total": prog.ribbons if prog != null else 0,
 				"time_sec": elapsed_sec,
 				"best_time_sec": prog.solo_race_best_time_sec if prog != null else 0.0,
 				"is_new_best": false,
+				"prince_type": "",
 				"prince_awarded": false,
+				"prince_count": prog.get_prince_count(prize_prince_id) if (prog != null and not prize_prince_id.is_empty()) else 0,
+				"can_level_up_tailor": false,
+				"tailor_next_tier": "",
 			}
 
 		has_paid = true
-		var place: int = Progression.get_solo_race_place()
-		var award_res: Dictionary = prog.award_finish(place, "")
-		var is_new_best: bool = prog.record_solo_race_time(elapsed_sec)
+		var place: int = fallback_place
+		var prize_id: String = prize_prince_id if is_tailor else ""
+		var award_res: Dictionary = prog.award_finish(place, prize_id, -1 if is_tailor else Progression.get_solo_race_ribbons())
+		var is_new_best: bool = false if is_tailor else prog.record_solo_race_time(elapsed_sec)
+		var lvl_check: Dictionary = prog.can_level_up(prize_id) if (is_tailor and not prize_id.is_empty()) else {}
 		last_payout = {
 			"paid": bool(award_res.get("ok", false)),
 			"place": place,
+			"total_racers": total_racers,
 			"ribbons_earned": int(award_res.get("total_ribbons_awarded", 0)),
+			"place_ribbons": int(award_res.get("place_ribbons", 0)),
+			"bonus_ribbons": int(award_res.get("bonus_ribbons", 0)),
 			"ribbons_total": prog.ribbons,
 			"time_sec": elapsed_sec,
 			"best_time_sec": prog.solo_race_best_time_sec,
 			"is_new_best": is_new_best,
+			"prince_type": String(award_res.get("prince_type", "")),
 			"prince_awarded": bool(award_res.get("prince_awarded", false)),
+			"prince_count": prog.get_prince_count(prize_id) if not prize_id.is_empty() else 0,
+			"can_level_up_tailor": bool(lvl_check.get("ok", false)),
+			"tailor_next_tier": String(lvl_check.get("next_tier", "")),
 		}
 		return last_payout.duplicate(true)
+
+
+	static func compute_live_place(
+		player_progress_m: float,
+		rival_progress_m: Array[float],
+		rival_finished: Array[bool],
+		prev_place: int = -1,
+		hysteresis_m: float = 0.75
+	) -> int:
+		var n: int = rival_progress_m.size()
+		var raw_place: int = 1
+		for i: int in range(n):
+			var r_fin: bool = (i < rival_finished.size() and rival_finished[i])
+			if r_fin or rival_progress_m[i] > player_progress_m:
+				raw_place += 1
+		raw_place = clampi(raw_place, 1, 1 + n)
+		if prev_place < 1 or hysteresis_m <= 0.0 or raw_place == prev_place:
+			return raw_place
+		var clamped_prev: int = clampi(prev_place, 1, 1 + n)
+		if raw_place < clamped_prev:
+			var place_up: int = 1
+			for i: int in range(n):
+				var r_fin: bool = (i < rival_finished.size() and rival_finished[i])
+				if r_fin or rival_progress_m[i] > (player_progress_m - hysteresis_m):
+					place_up += 1
+			return clampi(mini(clamped_prev, place_up), 1, 1 + n)
+		var place_down: int = 1
+		for i: int in range(n):
+			var r_fin: bool = (i < rival_finished.size() and rival_finished[i])
+			if r_fin or rival_progress_m[i] > (player_progress_m + hysteresis_m):
+				place_down += 1
+		return clampi(maxi(clamped_prev, place_down), 1, 1 + n)
+
+
+	static func compute_final_place_by_progress(
+		player_progress_m: float,
+		rival_progress_m: Array[float],
+		rival_finished: Array[bool]
+	) -> int:
+		return compute_live_place(player_progress_m, rival_progress_m, rival_finished, -1, 0.0)
+
+
+	static func compute_final_place(rivals_finished_before_player: int, total_rivals: int = 3) -> int:
+		return clampi(1 + maxi(0, rivals_finished_before_player), 1, 1 + maxi(0, total_rivals))
 
 
 	static func format_time(sec: float) -> String:
@@ -235,7 +324,7 @@ class SoloRaceRules extends RefCounted:
 		return "%02d:%02d.%02d" % [mins, secs, cs]
 
 
-	static func format_place(place: int) -> String:
+	static func format_place(place: int, p_total_racers: int = 1) -> String:
 		var p: int = maxi(1, place)
 		var suffix: String = "th"
 		var mod100: int = p % 100
@@ -247,7 +336,7 @@ class SoloRaceRules extends RefCounted:
 					suffix = "nd"
 				3:
 					suffix = "rd"
-		return "%d%s of 1" % [p, suffix]
+		return "%d%s of %d" % [p, suffix, maxi(1, p_total_racers)]
 
 
 	static func resolve_ground_mount_id(save_manager: Node, available_ground_ids: Array[StringName]) -> StringName:
@@ -283,8 +372,14 @@ class SoloRaceRules extends RefCounted:
 # Scene Controller & Refined Royal Glass Race HUD / Result Overlay
 # =============================================================================
 var rules: SoloRaceRules = SoloRaceRules.new()
+var race_mode: String = RACE_MODE_SOLO
 var aborted_no_mount: bool = false
 var abort_message: String = ""
+var rivals: Array[TailorRaceRival] = []
+var prince_banner_post: Node3D = null
+var current_place: int = 1
+var player_stamina: RaceStamina = null
+var stamina_bar: RaceStaminaBar = null
 
 var _grounds: RoyalProvingGrounds = null
 var _arches_by_cp: Dictionary = {}
@@ -292,6 +387,9 @@ var _mount_switching_blocked: bool = false
 var _waiting_for_ready: bool = false
 var _go_banner_timer: float = 0.0
 var _last_countdown_shown: int = -1
+var _tailor_cfg: Dictionary = {}
+var _prince_tailor_tex: Texture2D = null
+var _player_progress_m: float = -START_BEHIND_ARCH_M
 
 var _spline_total_len: float = 1.0
 var _arch0_spline_s: float = 0.0
@@ -308,6 +406,7 @@ var _font_sans: Font = null
 
 var _canvas_layer: CanvasLayer = null
 var _race_hud_panel: PanelContainer = null
+var _place_lbl: Label = null
 var _clock_lbl: Label = null
 var _gate_lbl: Label = null
 var _nav_lbl: Label = null
@@ -318,20 +417,43 @@ var _countdown_panel: PanelContainer = null
 var _countdown_lbl: Label = null
 
 var _result_backdrop: ColorRect = null
+var _result_title_lbl: Label = null
 var _result_place_lbl: Label = null
+var _result_prince_box: VBoxContainer = null
+var _result_prince_frame: PanelContainer = null
+var _result_prince_rect: TextureRect = null
+var _result_prince_headline_lbl: Label = null
+var _result_prince_count_lbl: Label = null
+var _result_prince_level_lbl: Label = null
+var _result_best_row: HBoxContainer = null
 var _result_time_lbl: Label = null
 var _result_best_lbl: Label = null
 var _result_new_best_badge: PanelContainer = null
 var _result_earned_lbl: Label = null
 var _result_total_lbl: Label = null
 var _btn_race_again: Button = null
+var _btn_princes_crafts: Button = null
 var _btn_main_menu: Button = null
+
+
+func is_tailor_race() -> bool:
+	return race_mode == RACE_MODE_TAILOR
 
 
 func setup(grounds: RoyalProvingGrounds) -> void:
 	_grounds = grounds
 	if _grounds == null:
 		return
+
+	race_mode = _active_launch_mode
+	_active_launch_mode = RACE_MODE_SOLO
+	if is_tailor_race():
+		_tailor_cfg = Progression.get_tailor_race_config()
+		rules.configure_mode(RACE_MODE_TAILOR, 4, "tailor")
+		if ResourceLoader.exists(PRINCE_TAILOR_ART_PATH):
+			_prince_tailor_tex = ResourceLoader.load(PRINCE_TAILOR_ART_PATH) as Texture2D
+	else:
+		rules.configure_mode(RACE_MODE_SOLO, 1, "")
 
 	_font_serif = ResourceLoader.load(FONT_SERIF_PATH) as Font
 	_font_sans = ResourceLoader.load(FONT_SANS_PATH) as Font
@@ -346,10 +468,12 @@ func setup(grounds: RoyalProvingGrounds) -> void:
 
 	_build_road_waypoints()
 	_build_return_beacon()
+	if is_tailor_race():
+		_setup_tailor_race_elements()
 	_build_overlay_ui()
 
 	if _grounds.hud != null:
-		_grounds.hud.set_solo_race_mode(true)
+		_grounds.hud.set_solo_race_mode(true, "Tailor Race" if is_tailor_race() else "Solo Race")
 		if not _grounds.hud.solo_race_restart_requested.is_connected(restart_race):
 			_grounds.hud.solo_race_restart_requested.connect(restart_race)
 		if not _grounds.hud.cursor_overlay_state_changed.is_connected(_on_hud_overlay_changed):
@@ -357,7 +481,8 @@ func setup(grounds: RoyalProvingGrounds) -> void:
 
 	if not _mount_selected_ground_steed():
 		aborted_no_mount = true
-		abort_message = "No owned ground mount available for Solo Race. Returning to Main Menu."
+		var mode_name: String = "Tailor Race" if is_tailor_race() else "Solo Race"
+		abort_message = "No owned ground mount available for %s. Returning to Main Menu." % mode_name
 		clear_pending_solo_race_launch()
 		if _race_hud_panel != null:
 			_race_hud_panel.visible = false
@@ -372,7 +497,79 @@ func setup(grounds: RoyalProvingGrounds) -> void:
 	restart_race(true)
 
 
+func _setup_tailor_race_elements() -> void:
+	if _grounds == null:
+		return
+	var arch0: TrackSpeedArch3D = _arches_by_cp.get(0, null) as TrackSpeedArch3D
+	prince_banner_post = TailorRaceRival.build_prince_banner_post(arch0, _prince_tailor_tex)
+	_grounds.add_child(prince_banner_post)
+
+	var factors_raw: Variant = _tailor_cfg.get("rival_speed_factors", [0.95, 0.86, 0.76])
+	var factors: Array[float] = [0.95, 0.86, 0.76]
+	if factors_raw is Array and (factors_raw as Array).size() >= 3:
+		factors = [
+			float((factors_raw as Array)[0]),
+			float((factors_raw as Array)[1]),
+			float((factors_raw as Array)[2]),
+		]
+	var lanes_raw: Variant = _tailor_cfg.get("rival_lane_offsets_m", [-2.6, 0.9, 2.6])
+	var lanes: Array[float] = [-2.6, 0.9, 2.6]
+	if lanes_raw is Array and (lanes_raw as Array).size() >= 3:
+		lanes = [
+			float((lanes_raw as Array)[0]),
+			float((lanes_raw as Array)[1]),
+			float((lanes_raw as Array)[2]),
+		]
+	var var_amp: float = float(_tailor_cfg.get("speed_variation_amplitude", 0.03))
+	var var_freq: float = float(_tailor_cfg.get("speed_variation_freq_hz", 0.14))
+	var ramp_sec: float = float(_tailor_cfg.get("launch_ramp_sec", 1.2))
+
+	var wdb: Node = get_node_or_null("/root/WardrobeDB")
+	var presets: Array[Dictionary] = TailorRaceRival.build_rival_presets()
+	var phases: Array[float] = [0.0, 2.1, 4.2]
+
+	rivals.clear()
+	for i: int in range(3):
+		var pr: Dictionary = presets[i]
+		var mid: StringName = pr["mount_id"] as StringName
+		var md: MountData = null
+		if wdb != null and wdb.has_method("get_mount"):
+			md = wdb.call("get_mount", mid) as MountData
+		if md == null:
+			md = ResourceLoader.load("res://data/mounts/%s.tres" % String(mid)) as MountData
+		if md == null:
+			continue
+		var m_cfg: Dictionary = md.default_config.duplicate(true)
+		var overrides: Dictionary = pr["mount_overrides"] as Dictionary
+		for k: Variant in overrides.keys():
+			m_cfg[k] = overrides[k]
+
+		var rival: TailorRaceRival = TailorRaceRival.new()
+		rival.name = "TailorRaceRival_%d" % i
+		_grounds.add_child(rival)
+		rival.configure_rival(
+			i,
+			String(pr["name"]),
+			md,
+			m_cfg,
+			pr["profile"] as PrincessProfile,
+			factors[i],
+			lanes[i],
+			phases[i],
+			var_amp,
+			var_freq,
+			ramp_sec
+		)
+		rival.apply_atmosphere_from_grounds(_grounds)
+		rivals.append(rival)
+
+
+func _exit_tree() -> void:
+	_clear_player_stamina()
+
+
 func _abort_to_main_menu() -> void:
+	_clear_player_stamina()
 	if _grounds != null and is_instance_valid(_grounds):
 		_grounds._on_return_to_menu()
 
@@ -445,6 +642,23 @@ func _apply_default_race_handling(r: RacerEntity) -> void:
 		return
 	if r.handling_profile != null:
 		r.handling_profile.reset_tuning_multipliers()
+	if player_stamina == null or player_stamina.mount_id != r.mount_id:
+		player_stamina = RaceStamina.new(r.mount_id)
+	var gloco: GroundLocomotionController = r.locomotion as GroundLocomotionController
+	if gloco != null:
+		gloco.race_stamina = player_stamina
+	if stamina_bar != null:
+		stamina_bar.set_unlock_fraction(player_stamina.unlock_fraction)
+
+
+func _clear_player_stamina() -> void:
+	if _grounds != null and is_instance_valid(_grounds):
+		for r: RacerEntity in _grounds.all_racers:
+			if r != null and is_instance_valid(r) and r.locomotion is GroundLocomotionController:
+				(r.locomotion as GroundLocomotionController).race_stamina = null
+		if _grounds.active_racer != null and is_instance_valid(_grounds.active_racer) and _grounds.active_racer.locomotion is GroundLocomotionController:
+			(_grounds.active_racer.locomotion as GroundLocomotionController).race_stamina = null
+	player_stamina = null
 
 
 func _build_road_waypoints() -> void:
@@ -527,20 +741,42 @@ func _place_racer_at_start_line() -> void:
 		return
 	var start_pos: Vector3 = Vector3(6.0, RoyalProvingGrounds.sample_terrain_height(6.0, -25.0) + 0.12, -25.0)
 	var fwd_dir: Vector3 = Vector3(-1.0, 0.0, 0.0)
-	var arch0: TrackSpeedArch3D = _arches_by_cp.get(0, null) as TrackSpeedArch3D
-	if arch0 != null and is_instance_valid(arch0):
-		var raw_fwd: Vector3 = -arch0.global_transform.basis.z
-		raw_fwd.y = 0.0
-		if raw_fwd.length_squared() > 0.001:
-			fwd_dir = raw_fwd.normalized()
-		var back_p: Vector3 = arch0.global_position - fwd_dir * START_BEHIND_ARCH_M
-		start_pos = Vector3(back_p.x, RoyalProvingGrounds.sample_terrain_height(back_p.x, back_p.z) + 0.12, back_p.z)
+	var p_lane: float = float(_tailor_cfg.get("player_lane_offset_m", -0.9)) if is_tailor_race() else 0.0
+
+	if _grounds.spline_track != null and _grounds.spline_track.curve != null and _spline_total_len > 0.01:
+		var sample: Dictionary = TailorRaceRival.sample_road_frame(_grounds.spline_track, fposmod(_arch0_spline_s, _spline_total_len), _spline_total_len)
+		var center_ws: Vector3 = sample["center_ws"] as Vector3
+		var tangent_ws: Vector3 = sample["tangent_ws"] as Vector3
+		var right_ws: Vector3 = sample["right_ws"] as Vector3
+		var tang_flat: Vector3 = Vector3(tangent_ws.x, 0.0, tangent_ws.z)
+		if tang_flat.length_squared() > 1e-4:
+			fwd_dir = tang_flat.normalized()
+		var right_flat: Vector3 = Vector3(right_ws.x, 0.0, right_ws.z)
+		right_flat = right_flat.normalized() if right_flat.length_squared() > 1e-4 else fwd_dir.cross(Vector3.UP).normalized()
+		var grid_p: Vector3 = center_ws - fwd_dir * START_BEHIND_ARCH_M + right_flat * p_lane
+		start_pos = Vector3(grid_p.x, RoyalProvingGrounds.sample_terrain_height(grid_p.x, grid_p.z) + 0.12, grid_p.z)
+	else:
+		var arch0: TrackSpeedArch3D = _arches_by_cp.get(0, null) as TrackSpeedArch3D
+		if arch0 != null and is_instance_valid(arch0):
+			var raw_fwd: Vector3 = -arch0.global_transform.basis.z
+			raw_fwd.y = 0.0
+			if raw_fwd.length_squared() > 0.001:
+				fwd_dir = raw_fwd.normalized()
+			var back_p: Vector3 = arch0.global_position - fwd_dir * START_BEHIND_ARCH_M
+			if is_tailor_race():
+				var arch_right: Vector3 = arch0.global_transform.basis.x
+				arch_right.y = 0.0
+				if arch_right.length_squared() > 0.001:
+					arch_right = arch_right.normalized()
+				back_p += arch_right * p_lane
+			start_pos = Vector3(back_p.x, RoyalProvingGrounds.sample_terrain_height(back_p.x, back_p.z) + 0.12, back_p.z)
 
 	var start_yaw: float = atan2(-fwd_dir.x, -fwd_dir.z)
 	var r: RacerEntity = _grounds.active_racer
 	r.global_position = start_pos
 	r.global_rotation = Vector3(0.0, start_yaw, 0.0)
 	r.velocity = Vector3.ZERO
+	r.reset_visual_pose()
 	r.finish_vault_immediately()
 	if r.locomotion != null:
 		r.locomotion.reset_state()
@@ -559,14 +795,26 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 		_grounds.combat_controller.clear_target_lock()
 	_place_racer_at_start_line()
 	_apply_default_race_handling(_grounds.active_racer)
+	if player_stamina != null:
+		player_stamina.reset()
 	rules.start_countdown(COUNTDOWN_DURATION_SEC)
 	_waiting_for_ready = wait_for_scene_ready and not _is_scene_ready_for_countdown()
 	_go_banner_timer = 0.0
 	_last_countdown_shown = -1
 	_missed_wp_warning_timer = 0.0
 	_is_off_course = false
+	_player_progress_m = -START_BEHIND_ARCH_M
+	current_place = -1 if is_tailor_race() else 1
 	if _return_beacon != null:
 		_return_beacon.visible = false
+
+	if is_tailor_race():
+		for i: int in range(rivals.size()):
+			var rv: TailorRaceRival = rivals[i]
+			if rv != null and is_instance_valid(rv):
+				var lead_m: float = RIVAL_START_LEAD_M[i] if i < RIVAL_START_LEAD_M.size() else 2.0
+				var rv_start_s: float = minf(-0.8, -START_BEHIND_ARCH_M + lead_m)
+				rv.reset_to_start(rv_start_s, _grounds.spline_track, _arch0_spline_s, _spline_total_len)
 
 	if _grounds.active_racer != null:
 		_grounds.active_racer.input_blocked = true
@@ -575,7 +823,7 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 
 	var rd: Node = get_node_or_null("/root/RaceDirector")
 	if rd != null and rd.has_method("start_race"):
-		rd.call("start_race", &"royal_proving_grounds_solo", 1)
+		rd.call("start_race", &"royal_proving_grounds_tailor" if is_tailor_race() else &"royal_proving_grounds_solo", 1)
 
 	_refresh_race_hud()
 	_refresh_countdown_banner()
@@ -657,6 +905,7 @@ func _finish_race() -> void:
 		_grounds.active_racer.velocity = Vector3.ZERO
 		if _grounds.active_racer.locomotion != null:
 			_grounds.active_racer.locomotion.reset_state()
+		_grounds.active_racer.reset_visual_pose()
 
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	var prog: Progression = null
@@ -667,7 +916,21 @@ func _finish_race() -> void:
 	if prog == null:
 		prog = Progression.new()
 
-	var payout: Dictionary = rules.settle_finish_payout(prog)
+	var final_place: int = Progression.get_solo_race_place()
+	if is_tailor_race():
+		var player_finish_s: float = _compute_player_finish_progress_m()
+		_player_progress_m = player_finish_s
+		var r_prog: Array[float] = []
+		var r_fin: Array[bool] = []
+		for rv: TailorRaceRival in rivals:
+			if rv != null and is_instance_valid(rv):
+				r_prog.append(rv.lap_s)
+				r_fin.append(rv.finished)
+				rv.stop_at_finish()
+		final_place = SoloRaceRules.compute_final_place_by_progress(player_finish_s, r_prog, r_fin)
+		current_place = final_place
+
+	var payout: Dictionary = rules.settle_finish_payout(prog, final_place)
 	if bool(payout.get("paid", false)) and sm != null and sm.has_method("save_progression"):
 		sm.call("save_progression", prog)
 
@@ -694,6 +957,15 @@ func _physics_process(_delta: float) -> void:
 		_last_move_dir_xz = disp.normalized()
 	rules.update_position_xz(_prev_racer_xz, curr_xz, WAYPOINT_RADIUS_M)
 	_prev_racer_xz = curr_xz
+	if player_stamina != null:
+		if is_tailor_race():
+			var r_progs: Array[float] = []
+			for rv: TailorRaceRival in rivals:
+				if rv != null and is_instance_valid(rv) and not rv.finished:
+					r_progs.append(rv.lap_s)
+			player_stamina.drafting = RaceStamina.is_drafting(_player_progress_m, r_progs, player_stamina.draft_range_m)
+		else:
+			player_stamina.drafting = false
 
 
 func _process(delta: float) -> void:
@@ -729,6 +1001,23 @@ func _process(delta: float) -> void:
 	if _return_beacon != null and _return_beacon.visible:
 		_return_beacon.rotation.y += delta * 1.8
 
+	if is_tailor_race():
+		var base_top_spd: float = 19.2
+		if _grounds.active_racer != null and _grounds.active_racer.handling_profile != null:
+			base_top_spd = _grounds.active_racer.handling_profile.top_speed_mps
+		var is_race_active: bool = rules.is_racing()
+		var rival_s_snapshot: Array[float] = []
+		for rv: TailorRaceRival in rivals:
+			rival_s_snapshot.append(rv.lap_s if (rv != null and is_instance_valid(rv)) else -999.0)
+		for idx: int in range(rivals.size()):
+			var rv: TailorRaceRival = rivals[idx]
+			if rv != null and is_instance_valid(rv):
+				var others: Array[float] = [_player_progress_m]
+				for j: int in range(rivals.size()):
+					if j != idx and rivals[j] != null and is_instance_valid(rivals[j]) and not rivals[j].finished:
+						others.append(rival_s_snapshot[j])
+				rv.step_rival(delta, is_race_active, paused, rules.elapsed_sec, base_top_spd, _grounds.spline_track, _arch0_spline_s, _spline_total_len, others)
+
 	_refresh_countdown_banner()
 	_refresh_race_hud()
 
@@ -744,8 +1033,10 @@ func _input(event: InputEvent) -> void:
 		if ke.pressed and not ke.echo:
 			if ke.keycode == KEY_ESCAPE:
 				_on_main_menu_pressed()
-			elif ke.keycode == KEY_TAB or ke.keycode == KEY_UP or ke.keycode == KEY_DOWN or ke.keycode == KEY_LEFT or ke.keycode == KEY_RIGHT:
-				_toggle_result_focus()
+			elif ke.keycode == KEY_LEFT or ke.keycode == KEY_UP:
+				_cycle_result_focus(-1)
+			elif ke.keycode == KEY_TAB or ke.keycode == KEY_DOWN or ke.keycode == KEY_RIGHT:
+				_cycle_result_focus(1)
 			elif ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER or ke.keycode == KEY_SPACE:
 				_activate_focused_result_button()
 		get_viewport().set_input_as_handled()
@@ -758,24 +1049,40 @@ func _input(event: InputEvent) -> void:
 				_on_main_menu_pressed()
 			elif jb.button_index == JOY_BUTTON_A:
 				_activate_focused_result_button()
-			elif jb.button_index == JOY_BUTTON_DPAD_LEFT or jb.button_index == JOY_BUTTON_DPAD_RIGHT or jb.button_index == JOY_BUTTON_DPAD_UP or jb.button_index == JOY_BUTTON_DPAD_DOWN:
-				_toggle_result_focus()
+			elif jb.button_index == JOY_BUTTON_DPAD_LEFT or jb.button_index == JOY_BUTTON_DPAD_UP:
+				_cycle_result_focus(-1)
+			elif jb.button_index == JOY_BUTTON_DPAD_RIGHT or jb.button_index == JOY_BUTTON_DPAD_DOWN:
+				_cycle_result_focus(1)
 		get_viewport().set_input_as_handled()
 		return
 
 
-func _toggle_result_focus() -> void:
-	if _btn_race_again == null or _btn_main_menu == null:
+func _get_result_buttons() -> Array[Button]:
+	var out: Array[Button] = []
+	for b: Button in [_btn_race_again, _btn_princes_crafts, _btn_main_menu]:
+		if b != null and b.visible:
+			out.append(b)
+	return out
+
+
+func _cycle_result_focus(step_dir: int) -> void:
+	var btns: Array[Button] = _get_result_buttons()
+	if btns.is_empty():
 		return
-	if _btn_race_again.has_focus():
-		_btn_main_menu.grab_focus()
-	else:
-		_btn_race_again.grab_focus()
+	var cur_idx: int = -1
+	for i: int in range(btns.size()):
+		if btns[i].has_focus():
+			cur_idx = i
+			break
+	var next_idx: int = 0 if cur_idx < 0 else posmod(cur_idx + step_dir, btns.size())
+	btns[next_idx].grab_focus()
 
 
 func _activate_focused_result_button() -> void:
-	if _btn_main_menu != null and _btn_main_menu.has_focus():
+	if _btn_main_menu != null and _btn_main_menu.visible and _btn_main_menu.has_focus():
 		_on_main_menu_pressed()
+	elif _btn_princes_crafts != null and _btn_princes_crafts.visible and _btn_princes_crafts.has_focus():
+		_on_princes_crafts_pressed()
 	else:
 		_on_race_again_pressed()
 
@@ -801,6 +1108,79 @@ func _refresh_countdown_banner() -> void:
 		_countdown_panel.modulate.a = clampf(_go_banner_timer / 0.35, 0.0, 1.0)
 	else:
 		_countdown_panel.visible = false
+
+
+func _project_xz_onto_road_range(pos_xz: Vector2, s_lo: float, s_hi: float) -> Dictionary:
+	var best_s: float = clampf(s_lo, s_lo, s_hi)
+	var best_d2: float = 1e18
+	if _grounds == null or _grounds.spline_track == null or _spline_total_len <= 0.01:
+		return {"s": best_s, "dist_sq": best_d2}
+
+	var st: TrackSplineRibbon3D = _grounds.spline_track
+	var pts: PackedVector3Array = st.get("_sampled_points") as PackedVector3Array
+	var cum: PackedFloat32Array = st.get("_sampled_cum_dist") as PackedFloat32Array
+	if pts != null and pts.size() >= 2 and cum != null and cum.size() == pts.size():
+		var seg_count: int = pts.size() - 1
+		for i: int in range(seg_count):
+			var d0: float = cum[i]
+			var d1: float = cum[i + 1]
+			var seg_len: float = d1 - d0
+			if seg_len <= 1e-4:
+				continue
+			var ls0: float = fposmod(d0 - _arch0_spline_s, _spline_total_len)
+			var candidates: Array[float] = [ls0]
+			if s_lo < 0.0 and ls0 >= _spline_total_len + s_lo - seg_len - 1.0:
+				candidates.append(ls0 - _spline_total_len)
+			if s_hi > _spline_total_len and ls0 <= s_hi - _spline_total_len + 1.0:
+				candidates.append(ls0 + _spline_total_len)
+
+			var a_ws: Vector3 = st.to_global(pts[i])
+			var b_ws: Vector3 = st.to_global(pts[i + 1])
+			var a_xz: Vector2 = Vector2(a_ws.x, a_ws.z)
+			var b_xz: Vector2 = Vector2(b_ws.x, b_ws.z)
+			var ab: Vector2 = b_xz - a_xz
+			var ab2: float = maxf(1e-6, ab.length_squared())
+
+			for base_ls: float in candidates:
+				var end_ls: float = base_ls + seg_len
+				if end_ls < s_lo or base_ls > s_hi:
+					continue
+				var t_min: float = clampf((s_lo - base_ls) / seg_len, 0.0, 1.0)
+				var t_max: float = clampf((s_hi - base_ls) / seg_len, 0.0, 1.0)
+				var t: float = clampf((pos_xz - a_xz).dot(ab) / ab2, t_min, t_max)
+				var c_xz: Vector2 = a_xz + ab * t
+				var d2: float = pos_xz.distance_squared_to(c_xz)
+				if d2 < best_d2:
+					best_d2 = d2
+					best_s = base_ls + seg_len * t
+		return {"s": best_s, "dist_sq": best_d2}
+
+	var steps: int = maxi(8, int(ceilf((s_hi - s_lo) / 2.0)))
+	for i: int in range(steps):
+		var s0: float = lerpf(s_lo, s_hi, float(i) / float(steps))
+		var s1: float = lerpf(s_lo, s_hi, float(i + 1) / float(steps))
+		var p0: Vector3 = _sample_spline_world_at_lap_s(s0)
+		var p1: Vector3 = _sample_spline_world_at_lap_s(s1)
+		var a_xz: Vector2 = Vector2(p0.x, p0.z)
+		var b_xz: Vector2 = Vector2(p1.x, p1.z)
+		var ab: Vector2 = b_xz - a_xz
+		var ab2: float = maxf(1e-6, ab.length_squared())
+		var t: float = clampf((pos_xz - a_xz).dot(ab) / ab2, 0.0, 1.0)
+		var d2: float = pos_xz.distance_squared_to(a_xz + ab * t)
+		if d2 < best_d2:
+			best_d2 = d2
+			best_s = lerpf(s0, s1, t)
+	return {"s": best_s, "dist_sq": best_d2}
+
+
+func _compute_player_finish_progress_m() -> float:
+	if _grounds == null or _grounds.active_racer == null:
+		return _spline_total_len
+	var r_xz: Vector2 = Vector2(_grounds.active_racer.global_position.x, _grounds.active_racer.global_position.z)
+	var lo: float = maxf(0.0, _spline_total_len - 45.0)
+	var hi: float = _spline_total_len + 12.0
+	var proj: Dictionary = _project_xz_onto_road_range(r_xz, lo, hi)
+	return minf(_spline_total_len, float(proj["s"]))
 
 
 func _compute_road_navigation(r_pos: Vector3) -> Dictionary:
@@ -831,22 +1211,28 @@ func _compute_road_navigation(r_pos: Vector3) -> Dictionary:
 		var prev_s: float = seg_start_s
 		if rules.next_wp_index > 0 and int(rules.waypoints[rules.next_wp_index - 1]["segment"]) == gate_idx:
 			prev_s = float(rules.waypoints[rules.next_wp_index - 1]["lap_s"])
-		search_lo = maxf(0.0, prev_s - 25.0)
+		search_lo = (-15.0 if (gate_idx == 0 and prev_s <= 0.1) else maxf(0.0, prev_s - 25.0))
 		search_hi = minf(gate_s, wp_s + 25.0)
 	else:
 		search_lo = maxf(seg_start_s, gate_s - 65.0)
 		search_hi = gate_s
 
-	var best_s: float = search_lo
-	var best_d2: float = 1e18
-	var steps: int = maxi(4, int(ceilf((search_hi - search_lo) / 4.0)))
-	for i: int in range(steps + 1):
-		var ls: float = lerpf(search_lo, search_hi, float(i) / float(steps))
-		var sp: Vector3 = _sample_spline_world_at_lap_s(ls)
-		var d2: float = r_xz.distance_squared_to(Vector2(sp.x, sp.z))
-		if d2 < best_d2:
-			best_d2 = d2
-			best_s = ls
+	var proj: Dictionary = _project_xz_onto_road_range(r_xz, search_lo, search_hi)
+	var best_s: float = float(proj["s"])
+	var best_d2: float = float(proj["dist_sq"])
+	if gate_idx == 0 and rules.next_wp_index == 0:
+		var arch_frame: Dictionary = TailorRaceRival.sample_road_frame(_grounds.spline_track, fposmod(_arch0_spline_s, _spline_total_len), _spline_total_len)
+		var c0: Vector3 = arch_frame["center_ws"] as Vector3
+		var t0: Vector3 = arch_frame["tangent_ws"] as Vector3
+		var f0_xz: Vector2 = Vector2(t0.x, t0.z)
+		if f0_xz.length_squared() > 1e-5:
+			f0_xz = f0_xz.normalized()
+			var rel_xz: Vector2 = r_xz - Vector2(c0.x, c0.z)
+			var signed_s: float = rel_xz.dot(f0_xz)
+			var lat_s: float = absf(rel_xz.cross(f0_xz))
+			if signed_s <= 0.0 and signed_s >= -20.0 and lat_s <= 18.0:
+				best_s = signed_s
+				best_d2 = lat_s * lat_s
 	var lat_dist: float = sqrt(best_d2)
 
 	var off_course: bool = false
@@ -864,6 +1250,7 @@ func _compute_road_navigation(r_pos: Vector3) -> Dictionary:
 			"dist_m": dist_to_wp,
 			"off_course": true,
 			"return_ws": return_ws,
+			"progress_m": best_s,
 		}
 
 	var road_dist_m: float = maxf(0.0, gate_s - best_s)
@@ -874,13 +1261,35 @@ func _compute_road_navigation(r_pos: Vector3) -> Dictionary:
 		"dist_m": road_dist_m,
 		"off_course": false,
 		"return_ws": return_ws,
+		"progress_m": best_s,
 	}
+
+
+func _update_live_place(progress_m: float) -> void:
+	if not is_tailor_race():
+		current_place = 1
+		return
+	_player_progress_m = progress_m
+	if not rules.is_racing():
+		return
+	var r_prog: Array[float] = []
+	var r_fin: Array[bool] = []
+	for rv: TailorRaceRival in rivals:
+		if rv != null and is_instance_valid(rv):
+			r_prog.append(rv.lap_s)
+			r_fin.append(rv.finished)
+	current_place = SoloRaceRules.compute_live_place(_player_progress_m, r_prog, r_fin, current_place, PLACE_HYSTERESIS_M)
 
 
 func _refresh_race_hud() -> void:
 	if _race_hud_panel == null:
 		return
 	_race_hud_panel.visible = (not is_result_open()) and (not aborted_no_mount)
+	if stamina_bar != null:
+		var show_bar: bool = (not is_result_open()) and (not aborted_no_mount) and (not is_paused()) and (not _waiting_for_ready) and (rules.state == SoloRaceRules.State.COUNTDOWN or rules.state == SoloRaceRules.State.RACING)
+		stamina_bar.visible = show_bar
+		if show_bar and player_stamina != null:
+			stamina_bar.set_state(player_stamina.fill, player_stamina.locked, player_stamina.sprinting, player_stamina.drafting)
 	if not _race_hud_panel.visible:
 		return
 
@@ -902,6 +1311,7 @@ func _refresh_race_hud() -> void:
 		if _grounds != null and _grounds.active_racer != null:
 			var r_pos: Vector3 = _grounds.active_racer.global_position
 			var nav: Dictionary = _compute_road_navigation(r_pos)
+			_update_live_place(float(nav.get("progress_m", 0.0)))
 			var guide_ws: Vector3 = nav["guide_ws"] as Vector3
 			var dist_m: float = float(nav["dist_m"])
 			var off_course: bool = bool(nav["off_course"])
@@ -921,12 +1331,22 @@ func _refresh_race_hud() -> void:
 		else:
 			_nav_lbl.text = ""
 
+	if _place_lbl != null:
+		var show_live_place: bool = is_tailor_race() and (rules.is_racing() or rules.is_finished())
+		_place_lbl.visible = show_live_place
+		if show_live_place:
+			_place_lbl.text = SoloRaceRules.format_place(maxi(1, current_place), rules.total_racers)
+		else:
+			_place_lbl.text = ""
+
 	if _best_lbl != null:
-		var sm: Node = get_node_or_null("/root/SaveManager")
-		var best_s: float = 0.0
-		if sm != null and sm.get("current_progression") is Progression:
-			best_s = (sm.get("current_progression") as Progression).solo_race_best_time_sec
-		_best_lbl.text = "Best: %s" % SoloRaceRules.format_time(best_s)
+		_best_lbl.visible = not is_tailor_race()
+		if not is_tailor_race():
+			var sm: Node = get_node_or_null("/root/SaveManager")
+			var best_s: float = 0.0
+			if sm != null and sm.get("current_progression") is Progression:
+				best_s = (sm.get("current_progression") as Progression).solo_race_best_time_sec
+			_best_lbl.text = "Best: %s" % SoloRaceRules.format_time(best_s)
 
 
 func _compute_direction_label(from_ws: Vector3, to_ws: Vector3) -> String:
@@ -966,28 +1386,121 @@ func _show_result_modal(payout: Dictionary) -> void:
 	if _result_backdrop == null:
 		return
 	var place: int = int(payout.get("place", Progression.get_solo_race_place()))
+	var total_r: int = int(payout.get("total_racers", rules.total_racers))
 	var time_sec: float = float(payout.get("time_sec", rules.elapsed_sec))
 	var best_sec: float = float(payout.get("best_time_sec", time_sec))
 	var is_new_best: bool = bool(payout.get("is_new_best", false))
 	var earned: int = int(payout.get("ribbons_earned", 0))
 	var total: int = int(payout.get("ribbons_total", 0))
 
+	if _result_title_lbl != null:
+		_result_title_lbl.text = "TAILOR RACE COMPLETE" if is_tailor_race() else "SOLO RACE COMPLETE"
 	if _result_place_lbl != null:
-		_result_place_lbl.text = SoloRaceRules.format_place(place)
+		_result_place_lbl.text = SoloRaceRules.format_place(place, total_r)
 	if _result_time_lbl != null:
 		_result_time_lbl.text = SoloRaceRules.format_time(time_sec)
+	if _result_best_row != null:
+		_result_best_row.visible = not is_tailor_race()
 	if _result_best_lbl != null:
 		_result_best_lbl.text = SoloRaceRules.format_time(best_sec)
 	if _result_new_best_badge != null:
-		_result_new_best_badge.visible = is_new_best
+		_result_new_best_badge.visible = is_new_best and not is_tailor_race()
 	if _result_earned_lbl != null:
 		_result_earned_lbl.text = "+%d Royal Ribbons" % earned
 	if _result_total_lbl != null:
 		_result_total_lbl.text = "%d Royal Ribbons" % total
 
+	if _result_prince_box != null:
+		_result_prince_box.visible = is_tailor_race()
+		if is_tailor_race():
+			var won_first: bool = (place == Progression.get_prince_award_place())
+			var prince_awarded: bool = bool(payout.get("prince_awarded", false))
+			var bonus_r: int = int(payout.get("bonus_ribbons", 0))
+			var p_count: int = int(payout.get("prince_count", 0))
+			var max_lvl: int = Progression.get_max_craft_level()
+			var can_lvl: bool = bool(payout.get("can_level_up_tailor", false))
+			if _result_prince_frame != null:
+				_result_prince_frame.visible = won_first and _prince_tailor_tex != null
+			if _result_prince_rect != null and _prince_tailor_tex != null:
+				_result_prince_rect.texture = _prince_tailor_tex
+			if _result_prince_headline_lbl != null:
+				if won_first:
+					if prince_awarded:
+						_result_prince_headline_lbl.text = "You snatched the Tailor Prince!"
+					elif bonus_r > 0:
+						_result_prince_headline_lbl.text = "You snatched the Tailor Prince! (+%d bonus Ribbons)" % bonus_r
+					else:
+						_result_prince_headline_lbl.text = "You snatched the Tailor Prince!"
+					_result_prince_headline_lbl.add_theme_color_override("font_color", RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
+				else:
+					_result_prince_headline_lbl.text = "1st place is needed to snatch the Tailor Prince."
+					_result_prince_headline_lbl.add_theme_color_override("font_color", RoyalAtelierThemeBuilder.GLASS_TEXT_MUTED)
+			if _result_prince_count_lbl != null:
+				_result_prince_count_lbl.visible = won_first
+				_result_prince_count_lbl.text = "Tailor Princes held: %d / %d" % [p_count, max_lvl]
+			if _result_prince_level_lbl != null:
+				_result_prince_level_lbl.visible = won_first and can_lvl
+				if can_lvl:
+					var next_t: String = String(payout.get("tailor_next_tier", "")).capitalize()
+					_result_prince_level_lbl.text = "Level up in Princes & Crafts (%s ready!)" % next_t if not next_t.is_empty() else "Level up in Princes & Crafts"
+
+	if _btn_princes_crafts != null:
+		_btn_princes_crafts.visible = is_tailor_race()
+	_wire_result_button_focus()
+
 	_set_result_visible(true)
 	if _btn_race_again != null and _btn_race_again.is_inside_tree():
 		_btn_race_again.grab_focus()
+
+
+func _wire_result_button_focus() -> void:
+	var btns: Array[Button] = _get_result_buttons()
+	var n: int = btns.size()
+	for i: int in range(n):
+		var prev_b: Button = btns[(i - 1 + n) % n]
+		var next_b: Button = btns[(i + 1) % n]
+		var p_prev: NodePath = btns[i].get_path_to(prev_b)
+		var p_next: NodePath = btns[i].get_path_to(next_b)
+		btns[i].focus_neighbor_left = p_prev
+		btns[i].focus_neighbor_top = p_prev
+		btns[i].focus_previous = p_prev
+		btns[i].focus_neighbor_right = p_next
+		btns[i].focus_neighbor_bottom = p_next
+		btns[i].focus_next = p_next
+
+
+func _on_princes_crafts_pressed() -> void:
+	clear_pending_solo_race_launch()
+	_clear_player_stamina()
+	_set_result_visible(false)
+	if _grounds == null or _grounds._is_exiting_to_menu:
+		return
+	_grounds._is_exiting_to_menu = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_grounds.set_process(false)
+	_grounds.set_physics_process(false)
+	if _grounds.camera_rig != null:
+		_grounds.camera_rig.mouse_look_blocked = true
+		_grounds.camera_rig.set_physics_process(false)
+	if _grounds.combat_controller != null:
+		_grounds.combat_controller.input_blocked = true
+	if _grounds.charged_moves != null:
+		_grounds.charged_moves.stop()
+	if _grounds.is_inside_tree() and _grounds.get_world_3d() != null and _grounds.get_world_3d().space.is_valid():
+		PhysicsServer3D.space_set_active(_grounds.get_world_3d().space, false)
+	var rd: Node = get_node_or_null("/root/RaceDirector")
+	if rd != null and rd.has_method("reset_race"):
+		rd.call("reset_race")
+	var wm_e: Node = get_node_or_null("/root/WindManager")
+	if wm_e != null and wm_e.has_method("set_ambient_disabled"):
+		wm_e.call("set_ambient_disabled")
+	if _grounds.explorer != null and is_instance_valid(_grounds.explorer):
+		_grounds.explorer.set_physics_process(false)
+	for r_ex: RacerEntity in _grounds.all_racers:
+		if r_ex != null and is_instance_valid(r_ex):
+			r_ex.set_physics_process(false)
+	if get_tree() != null:
+		RoyalLoadingScreen.change_to(get_tree(), PRINCES_AND_CRAFTS_SCENE_PATH)
 
 
 func _set_result_visible(show_now: bool) -> void:
@@ -995,6 +1508,8 @@ func _set_result_visible(show_now: bool) -> void:
 		_result_backdrop.visible = show_now
 	if _race_hud_panel != null:
 		_race_hud_panel.visible = (not show_now) and (not aborted_no_mount)
+	if stamina_bar != null and show_now:
+		stamina_bar.visible = false
 	if _countdown_panel != null and show_now:
 		_countdown_panel.visible = false
 	if _grounds != null and _grounds.hud != null:
@@ -1012,6 +1527,7 @@ func _on_race_again_pressed() -> void:
 
 func _on_main_menu_pressed() -> void:
 	clear_pending_solo_race_launch()
+	_clear_player_stamina()
 	_set_result_visible(false)
 	if _grounds != null:
 		_grounds._on_return_to_menu()
@@ -1059,6 +1575,12 @@ func _build_overlay_ui() -> void:
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rvb.add_child(top_row)
 
+	_place_lbl = Label.new()
+	_place_lbl.text = "1st of 4"
+	_place_lbl.visible = is_tailor_race()
+	_apply_serif(_place_lbl, 22, RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN)
+	top_row.add_child(_place_lbl)
+
 	_clock_lbl = Label.new()
 	_clock_lbl.text = "00:00.00"
 	_apply_serif(_clock_lbl, 24, RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
@@ -1066,6 +1588,7 @@ func _build_overlay_ui() -> void:
 
 	_best_lbl = Label.new()
 	_best_lbl.text = "Best: --:--.--"
+	_best_lbl.visible = not is_tailor_race()
 	_apply_sans(_best_lbl, 12, RoyalAtelierThemeBuilder.GLASS_TEXT_MUTED)
 	top_row.add_child(_best_lbl)
 
@@ -1082,10 +1605,15 @@ func _build_overlay_ui() -> void:
 	rvb.add_child(_nav_lbl)
 
 	_hint_lbl = Label.new()
-	_hint_lbl.text = "[F5 / Backspace] Restart Race  •  [Esc] Game Menu"
+	_hint_lbl.text = "Hold Shift: sprint  •  [F5 / Backspace] Restart Race  •  [Esc] Game Menu"
 	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_sans(_hint_lbl, 10, RoyalAtelierThemeBuilder.GLASS_TEXT_MUTED)
 	rvb.add_child(_hint_lbl)
+
+	# 1b. Bottom-Center Race Sprint Stamina Bar
+	stamina_bar = RaceStaminaBar.new()
+	stamina_bar.visible = false
+	root_ctrl.add_child(stamina_bar)
 
 	# 2. Center Countdown Banner (3, 2, 1, GO!)
 	_countdown_panel = PanelContainer.new()
@@ -1125,7 +1653,7 @@ func _build_overlay_ui() -> void:
 	_result_backdrop.add_child(center)
 
 	var modal_card: PanelContainer = PanelContainer.new()
-	modal_card.custom_minimum_size = Vector2(440.0, 0.0)
+	modal_card.custom_minimum_size = Vector2(490.0 if is_tailor_race() else 440.0, 0.0)
 	modal_card.add_theme_stylebox_override(
 		"panel",
 		RoyalAtelierThemeBuilder.make_glass_box(RoyalAtelierThemeBuilder.GLASS_MODAL_BG, RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 1, 14, 26.0, 22.0, 18)
@@ -1136,11 +1664,11 @@ func _build_overlay_ui() -> void:
 	mvb.add_theme_constant_override("separation", 10)
 	modal_card.add_child(mvb)
 
-	var title_lbl: Label = Label.new()
-	title_lbl.text = "SOLO RACE COMPLETE"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_serif(title_lbl, 22, RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
-	mvb.add_child(title_lbl)
+	_result_title_lbl = Label.new()
+	_result_title_lbl.text = "TAILOR RACE COMPLETE" if is_tailor_race() else "SOLO RACE COMPLETE"
+	_result_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_serif(_result_title_lbl, 22, RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
+	mvb.add_child(_result_title_lbl)
 
 	_result_place_lbl = Label.new()
 	_result_place_lbl.text = "1st of 1"
@@ -1148,19 +1676,62 @@ func _build_overlay_ui() -> void:
 	_apply_serif(_result_place_lbl, 16, RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN)
 	mvb.add_child(_result_place_lbl)
 
+	_result_prince_box = VBoxContainer.new()
+	_result_prince_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_result_prince_box.add_theme_constant_override("separation", 6)
+	_result_prince_box.visible = is_tailor_race()
+	mvb.add_child(_result_prince_box)
+
+	var frame_center: CenterContainer = CenterContainer.new()
+	_result_prince_box.add_child(frame_center)
+
+	_result_prince_frame = PanelContainer.new()
+	_result_prince_frame.visible = false
+	_result_prince_frame.add_theme_stylebox_override(
+		"panel",
+		RoyalAtelierThemeBuilder.make_glass_box(RoyalAtelierThemeBuilder.GLASS_CARD_BG, RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 2, 10, 6.0, 6.0, 8)
+	)
+	frame_center.add_child(_result_prince_frame)
+
+	_result_prince_rect = TextureRect.new()
+	_result_prince_rect.custom_minimum_size = Vector2(156.0, 196.0)
+	_result_prince_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_result_prince_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_result_prince_frame.add_child(_result_prince_rect)
+
+	_result_prince_headline_lbl = Label.new()
+	_result_prince_headline_lbl.text = ""
+	_result_prince_headline_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_prince_headline_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_apply_serif(_result_prince_headline_lbl, 16, RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
+	_result_prince_box.add_child(_result_prince_headline_lbl)
+
+	_result_prince_count_lbl = Label.new()
+	_result_prince_count_lbl.text = ""
+	_result_prince_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_sans(_result_prince_count_lbl, 13, RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN)
+	_result_prince_box.add_child(_result_prince_count_lbl)
+
+	_result_prince_level_lbl = Label.new()
+	_result_prince_level_lbl.text = ""
+	_result_prince_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_sans(_result_prince_level_lbl, 13, Color(0.56, 0.98, 0.72, 1.0))
+	_result_prince_box.add_child(_result_prince_level_lbl)
+
 	mvb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
 	_result_time_lbl = _add_result_row(mvb, "Finish Time", "00:00.00")
 
-	var best_row: HBoxContainer = HBoxContainer.new()
-	best_row.add_theme_constant_override("separation", 8)
-	mvb.add_child(best_row)
+	_result_best_row = HBoxContainer.new()
+	_result_best_row.add_theme_constant_override("separation", 8)
+	_result_best_row.visible = not is_tailor_race()
+	mvb.add_child(_result_best_row)
 
 	var best_key: Label = Label.new()
 	best_key.text = "Best Time"
 	best_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_sans(best_key, 13, RoyalAtelierThemeBuilder.GLASS_TEXT_MUTED)
-	best_row.add_child(best_key)
+	_result_best_row.add_child(best_key)
 
 	_result_new_best_badge = PanelContainer.new()
 	_result_new_best_badge.visible = false
@@ -1168,7 +1739,7 @@ func _build_overlay_ui() -> void:
 		"panel",
 		RoyalAtelierThemeBuilder.make_glass_box(Color(0.54, 0.15, 0.28, 0.94), RoyalAtelierThemeBuilder.GLASS_GOLD_LINE, 1, 6, 8.0, 2.0)
 	)
-	best_row.add_child(_result_new_best_badge)
+	_result_best_row.add_child(_result_new_best_badge)
 	var nb_lbl: Label = Label.new()
 	nb_lbl.text = "NEW BEST"
 	_apply_sans(nb_lbl, 10, RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
@@ -1177,7 +1748,7 @@ func _build_overlay_ui() -> void:
 	_result_best_lbl = Label.new()
 	_result_best_lbl.text = "00:00.00"
 	_apply_sans(_result_best_lbl, 14, RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
-	best_row.add_child(_result_best_lbl)
+	_result_best_row.add_child(_result_best_lbl)
 
 	_result_earned_lbl = _add_result_row(mvb, "Ribbons Earned", "+100 Royal Ribbons", RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD)
 	_result_total_lbl = _add_result_row(mvb, "Ribbon Total", "100 Royal Ribbons", RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN)
@@ -1197,6 +1768,16 @@ func _build_overlay_ui() -> void:
 	_btn_race_again.pressed.connect(_on_race_again_pressed)
 	btn_row.add_child(_btn_race_again)
 
+	_btn_princes_crafts = Button.new()
+	_btn_princes_crafts.text = "Princes & Crafts"
+	_btn_princes_crafts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_princes_crafts.custom_minimum_size = Vector2(0.0, 42.0)
+	_btn_princes_crafts.focus_mode = Control.FOCUS_ALL
+	_btn_princes_crafts.visible = is_tailor_race()
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_btn_princes_crafts, false, _font_sans, 14)
+	_btn_princes_crafts.pressed.connect(_on_princes_crafts_pressed)
+	btn_row.add_child(_btn_princes_crafts)
+
 	_btn_main_menu = Button.new()
 	_btn_main_menu.text = "Main menu"
 	_btn_main_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1206,20 +1787,7 @@ func _build_overlay_ui() -> void:
 	_btn_main_menu.pressed.connect(_on_main_menu_pressed)
 	btn_row.add_child(_btn_main_menu)
 
-	var p_to_menu: NodePath = _btn_race_again.get_path_to(_btn_main_menu)
-	var p_to_again: NodePath = _btn_main_menu.get_path_to(_btn_race_again)
-	_btn_race_again.focus_neighbor_right = p_to_menu
-	_btn_race_again.focus_neighbor_left = p_to_menu
-	_btn_race_again.focus_neighbor_bottom = p_to_menu
-	_btn_race_again.focus_neighbor_top = p_to_menu
-	_btn_race_again.focus_next = p_to_menu
-	_btn_race_again.focus_previous = p_to_menu
-	_btn_main_menu.focus_neighbor_left = p_to_again
-	_btn_main_menu.focus_neighbor_right = p_to_again
-	_btn_main_menu.focus_neighbor_top = p_to_again
-	_btn_main_menu.focus_neighbor_bottom = p_to_again
-	_btn_main_menu.focus_next = p_to_again
-	_btn_main_menu.focus_previous = p_to_again
+	_wire_result_button_focus()
 
 	var esc_hint: Label = Label.new()
 	esc_hint.text = "Press Esc or B to return to the Main Menu"

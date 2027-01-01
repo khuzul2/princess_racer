@@ -45,6 +45,9 @@ const AIM_AHEAD: Vector3 = Vector3(0.0, 1.15, -3.4)
 const AIM_YAW_LIMIT_RAD: float = 0.62
 const AIM_PITCH_UP_RAD: float = 0.70
 const AIM_PITCH_DOWN_RAD: float = 0.45
+## More than this in one frame is another target.
+const AIM_JUMP_RAD: float = 0.20
+const LOOK_JUMP_RAD: float = 0.30
 
 ## Direction of the weapon in a sweep, seen from above and counted from the target. It strikes the flank of the target
 ## a little before it points at its middle. A full turn stops beside the target, not inside it.
@@ -73,6 +76,9 @@ const RETURN_SEC: float = 0.22
 const FADE_SEC: float = 0.16
 const DROP_SEC: float = 0.08
 
+## Part of the turn of her hips that goes to her trunk while her legs run
+const HIPS_LOOK_AHEAD: float = 0.70
+
 const TORSO: Array[StringName] = [&"Spine", &"Chest", &"UpperChest"]
 const TORSO_SHARE: Array[float] = [0.25, 0.40, 0.35]
 const HAND_CHAIN: Array[StringName] = [
@@ -95,13 +101,49 @@ class Timeline:
 	var turn: float = 0.0
 
 
+## Takes the jump out of a direction while she holds the weapon raised, for example when she runs past one target and the
+## next one is on her other side. The rest of the way goes by like on a damped spring, in about 0.4 s, and in a strike
+## twice as fast.
+class SoftTurn:
+	const HELD_RATE: float = 11.0
+	const STRIKE_RATE: float = 22.0
+	var _last: Vector3 = Vector3.ZERO
+	var _rest: Vector3 = Vector3.ZERO
+	var _speed: Vector3 = Vector3.ZERO
+	var _starts: bool = true
+
+	## The next direction is the first one of a new blow.
+	func restart() -> void:
+		_starts = true
+
+	func follow(to: Vector3, jump: float, is_held: bool, delta: float) -> Vector3:
+		if _starts:
+			_starts = false
+			_last = to
+			_rest = Vector3.ZERO
+			_speed = Vector3.ZERO
+		if is_held and to.distance_to(_last) > jump:
+			_rest += _last - to
+		_last = to
+		var rate: float = HELD_RATE if is_held else STRIKE_RATE
+		var pull: Vector3 = _speed + _rest * rate
+		var left: float = exp(-rate * delta)
+		_rest = (_rest + pull * delta) * left
+		_speed = (_speed - pull * rate * delta) * left
+		return to + _rest
+
+
 var _bones: Dictionary = {}
 var _left_arm: PackedInt32Array = PackedInt32Array()
 var _right_arm: PackedInt32Array = PackedInt32Array()
 var _skeleton_id: int = 0
 
+## How far her legs belong to another movement. Hips that carry running legs look ahead, so her trunk turns for them.
+var legs_weight: float = 0.0
+
 var _weight: float = 0.0
 var _is_attacking: bool = false
+var _goes_on: bool = false
 var _is_dropped: bool = false
 var _clip: StringName = &""
 var _fraction: float = 0.0
@@ -117,6 +159,10 @@ var _from_axis: Vector3 = Vector3.FORWARD
 var _carry_palm: Vector3 = Vector3.ZERO
 var _carry_axis: Vector3 = Vector3.FORWARD
 var _has_carry: bool = false
+
+var _delta: float = 0.0
+var _aim_turn: SoftTurn = SoftTurn.new()
+var _look_turn: SoftTurn = SoftTurn.new()
 
 
 static func handles(clip: StringName) -> bool:
@@ -144,9 +190,15 @@ func is_attacking() -> bool:
 	return _is_attacking
 
 
+## True if the attack of this frame is the same one as in the frame before.
+func goes_on() -> bool:
+	return _goes_on
+
+
 func reset() -> void:
 	_weight = 0.0
 	_is_attacking = false
+	_goes_on = false
 	_clip = &""
 	_has_carry = false
 
@@ -162,8 +214,14 @@ func set_attack(clip: StringName, fraction: float, contact: float, delta: float,
 		_from_axis = _axis
 		_leave_age = 0.0
 		_is_lance_up = ends and _clip == WHEEL_CLIP and _fraction > TURN_END - 0.10
+	if starts:
+		_aim_turn.restart()
+		_look_turn.restart()
 	_is_attacking = not clip.is_empty()
+	_goes_on = _is_attacking and not starts
 	_is_dropped = is_dropped
+	# A blow that is frozen in its hit doesn't go on, so nothing of it may move.
+	_delta = 0.0 if _goes_on and fraction == _fraction and not _is_held() else delta
 	_clip = clip
 	_fraction = fraction
 	if _is_attacking:
@@ -279,12 +337,27 @@ func apply(skel: Skeleton3D, weapon_xf: Transform3D, palm_in_hand: Vector3, aim:
 		if _is_lance_up:
 			_axis = Basis(_axis.cross(Vector3.UP).normalized(), WHEEL_RETURN_LIFT_RAD * sin(PI * pow(u, 1.6))) * _axis
 	elif is_sweep(_clip):
-		elbow = _pose_sweep(skel, aim)
+		elbow = _pose_sweep(skel, _soften_aim(skel, aim))
 	else:
-		elbow = _pose_thrust(skel, aim, aim_radius, palm_in_hand, axis_in_hand, LANCE_TIP_M + weapon_xf.origin.distance_to(palm_in_hand))
+		elbow = _pose_thrust(skel, _soften_aim(skel, aim), aim_radius, palm_in_hand, axis_in_hand, LANCE_TIP_M + weapon_xf.origin.distance_to(palm_in_hand))
 	_place_right_arm(skel, hand, palm_in_hand, axis_in_hand, elbow)
 	if _is_attacking:
 		_look_at_aim(skel, aim, _time.wind * (1.0 - _time.back))
+
+
+## Before the strike. The tremor of a held weapon already reaches a little way into it.
+func _is_held() -> bool:
+	return _time.drive < 0.06
+
+
+## The point to aim at, within the limits of her turn.
+func _soften_aim(skel: Skeleton3D, aim: Vector3) -> Vector3:
+	var hips: Vector3 = skel.get_bone_global_pose(_bone(&"Hips")).origin
+	var way: Vector3 = aim - hips
+	var pitch: float = atan2(way.y, Vector2(way.x, way.z).length())
+	var to: Vector3 = Vector3(clampf(atan2(-way.x, -way.z), -AIM_YAW_LIMIT_RAD, AIM_YAW_LIMIT_RAD), pitch, 0.0)
+	to = _aim_turn.follow(to, AIM_JUMP_RAD, _is_held(), _delta)
+	return hips + Basis(Vector3.UP, to.x) * Basis(Vector3.RIGHT, to.y) * Vector3(0.0, 0.0, -way.length())
 
 
 # =============================================================================
@@ -324,9 +397,11 @@ func _pose_sweep(skel: Skeleton3D, aim: Vector3) -> Vector3:
 	var past: float = maxf(0.0, _time.turn - SWEEP_CONTACT_RAD)
 	var hips_yaw: float = lerpf(-0.45 * _time.wind, 0.18, _time.drive)
 	hips_yaw += past * ((TAU - 0.18) / (TURN_TO_RAD - SWEEP_CONTACT_RAD) if is_turn else 0.30 / (SWEEP_TO_RAD - SWEEP_CONTACT_RAD))
+	var for_trunk: float = hips_yaw * HIPS_LOOK_AHEAD * legs_weight
+	hips_yaw -= for_trunk
 	_turn_bone(skel, _bone(&"Hips"), Basis(Vector3.UP, hips_yaw * hold))
 	hold *= 1.0 - (smoothstep(TURN_END - 0.12, TURN_END, _fraction) if is_turn else 0.0)
-	var chest_yaw: float = lerpf(-0.55 * _time.wind, 0.05, _time.drive) + (0.10 if is_turn else 0.30) * minf(past, 1.0)
+	var chest_yaw: float = lerpf(-0.55 * _time.wind, 0.05, _time.drive) + (0.10 if is_turn else 0.30) * minf(past, 1.0) + for_trunk
 	_turn_torso(skel, chest_yaw * hold, -0.12 * _time.drive * hold)
 	var faces: Vector3 = _get_turn(skel, &"UpperChest") * Vector3.FORWARD
 	var body_yaw: float = atan2(-faces.x, -faces.z)
@@ -420,10 +495,12 @@ func _look_at_aim(skel: Skeleton3D, aim: Vector3, weight: float) -> void:
 	var wants: Vector3 = (aim + Vector3(0.0, 0.10, 0.0) - head_xf.origin).normalized()
 	# With the target behind her she looks where the body turns, and finds it again early.
 	var turn: Quaternion = Quaternion(looks, wants)
-	var angle: float = minf(turn.get_angle(), 1.05) * weight * smoothstep(-0.55, 0.30, looks.dot(wants))
+	var wanted: Vector3 = turn.get_axis().normalized() * minf(turn.get_angle(), 1.05) * smoothstep(-0.55, 0.30, looks.dot(wants))
+	wanted = _look_turn.follow(wanted, LOOK_JUMP_RAD, _is_held(), _delta)
+	var angle: float = wanted.length() * weight
 	if angle < 0.01:
 		return
-	var axis: Vector3 = turn.get_axis().normalized()
+	var axis: Vector3 = wanted.normalized()
 	_turn_bone(skel, _bone(&"Neck"), Basis(axis, angle * 0.40))
 	_turn_bone(skel, head, Basis(axis, angle * 0.55))
 

@@ -98,7 +98,7 @@ func _run() -> void:
 		await process_frame
 		await process_frame
 		var blades: Array[Label] = menu.get("_blade_titles") as Array[Label]
-		_assert(blades.size() == 8, "Main Menu has 8 navigation blades (got %d)" % blades.size())
+		_assert(blades.size() == 9, "Main Menu has 9 navigation blades (got %d)" % blades.size())
 		if blades.size() >= 3 and blades[2] != null:
 			_assert(blades[2].text == "Royal Proving Grounds", "Main Menu Blade #2 is 'Royal Proving Grounds'")
 		if blades.size() >= 6 and blades[5] != null:
@@ -107,6 +107,8 @@ func _run() -> void:
 			_assert(blades[6].text == "Princes & Crafts", "Main Menu Blade #6 is 'Princes & Crafts'")
 		if blades.size() >= 8 and blades[7] != null:
 			_assert(blades[7].text == "Solo Race", "Main Menu Blade #7 is 'Solo Race'")
+		if blades.size() >= 9 and blades[8] != null:
+			_assert(blades[8].text == "Tailor Race", "Main Menu Blade #8 is 'Tailor Race'")
 		menu.queue_free()
 		await process_frame
 		await process_frame
@@ -477,6 +479,12 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 			min_pair_m = minf(min_pair_m, da)
 	_assert(min_pair_m >= 1.65, "Gate M1.j Zero overlapping mount capsules across all 10 steeds (min_pair=%.2fm >= 1.65m)" % min_pair_m)
 
+	_audit_mount_called_on_a_ledge(pg)
+	_audit_places_beside_her(pg)
+	_audit_mount_called_from_the_air(pg)
+	_audit_mount_called_over_castles(pg)
+	_audit_splash_only_in_the_brook(pg)
+
 	# 4. Bug 2D Regression: Pressing [E] high in mid-air engages auto-flare landing and NEVER drops player mid-air after 2.4 s!
 	pg.whistle_and_mount_by_id(&"mount_pegasus")
 	var peg_r: RacerEntity = pg.active_racer
@@ -498,6 +506,184 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 	pg.recall_all_unmounted_steeds()
 	await physics_frame
 	_assert(_count_princess_instances(pg) == 1 and pg.explorer.princess.get_instance_id() == orig_princess_id, "Gate M1.n Single-PrincessCharacter invariant holds across entire torture sweep")
+
+
+## On a ledge of the cliff below the platform a called mount has to stand on the rock. Inside it she could not get out.
+func _audit_mount_called_on_a_ledge(pg: RoyalProvingGrounds) -> void:
+	var ledge: Vector3 = Vector3.INF
+	for step: int in range(2000):
+		var xz: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ + Vector2.from_angle(step * 2.4) * (19.0 + step * 0.01)
+		var hit: Dictionary = _highest_solid(pg, xz)
+		if (hit["normal"] as Vector3).y > 0.9 and String((hit["collider"] as Node).get_path()).contains("EyrieCliff") and hit["position"].y > RoyalProvingGrounds.sample_terrain_height(xz.x, xz.y) + 2.0:
+			ledge = hit["position"]
+			break
+	if ledge == Vector3.INF:
+		_assert(false, "Gate M1.o There is a ledge on the cliff")
+		return
+	pg.active_racer.global_position = ledge + Vector3.UP * 0.1
+	pg.whistle_and_mount_by_id(&"mount_unicorn" if pg.active_racer.mount_id != &"mount_unicorn" else &"mount_horse")
+	var off_m: float = pg.active_racer.global_position.y - ledge.y
+	_assert(absf(off_m) < 0.5, "Gate M1.o A mount called on a ledge of the cliff stands on the rock (%.2f m off at %s)" % [off_m, ledge])
+
+	# another mount stands where the called one would come: it steps aside, but neither into the rock nor down the cliff
+	for racer: RacerEntity in pg.all_racers:
+		if racer.mount_id == &"mount_pony":
+			racer.global_position = ledge + Vector3(0.9, 0.1, 0.0)
+	pg.whistle_and_mount_by_id(&"mount_kirin")
+	var at: Vector3 = pg.active_racer.global_position
+	off_m = at.y - (_highest_solid(pg, Vector2(at.x, at.z))["position"] as Vector3).y
+	_assert(absf(off_m) < 0.5 and absf(at.y - ledge.y) < 1.5, "Gate M1.o Beside a parked mount it stands on the rock, too (%.2f m off at %s)" % [off_m, at])
+
+
+## All around the platform: a place that counts as free beside her has rock or grass about as high as hers, and where none is
+## free, the mount that is parked there makes room.
+func _audit_places_beside_her(pg: RoyalProvingGrounds) -> void:
+	var pony: RacerEntity = _mount_of(pg, &"mount_pony")
+	var horse: RacerEntity = _mount_of(pg, &"mount_horse")
+	var looked_at: int = 0
+	var worst_m: float = 0.0
+	var crowded: Vector3 = Vector3.INF
+	for step: int in range(1200):
+		var xz: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ + Vector2.from_angle(step * 2.4) * (17.0 + step * 0.02)
+		var hit: Dictionary = _highest_solid(pg, xz)
+		if hit.is_empty() or (hit["normal"] as Vector3).y < 0.75:
+			continue
+		var feet: Vector3 = hit["position"]
+		var free: int = 0
+		for side: int in range(8):
+			var beside: Vector2 = xz + Vector2.from_angle(side * TAU / 8.0) * 2.2
+			if pg._can_stand_beside(feet, beside):
+				free += 1
+				looked_at += 1
+				worst_m = maxf(worst_m, absf(pg._standing_height(beside, feet.y, false) - feet.y))
+		if free == 0 and crowded == Vector3.INF and String((hit["collider"] as Node).get_path()).contains("EyrieCliff"):
+			pony.global_position = feet + Vector3(0.9, 0.1, 0.0)
+			if pg._summon_place(feet, pony, false).distance_to(feet) < 0.3: # there is room, and nobody else is near
+				crowded = feet
+			pony.return_to_home_station()
+	_assert(looked_at > 500 and worst_m < 1.3, "Gate M1.o Beside her means about as high as her (%d places around the platform, worst %.2f m)" % [looked_at, worst_m])
+
+	if crowded == Vector3.INF:
+		_assert(false, "Gate M1.o There is a ledge with room for one mount only")
+		return
+	pony.global_position = crowded + Vector3(0.9, 0.1, 0.0)
+	var off_m: float = pg._summon_place(crowded, horse, false).distance_to(crowded)
+	var from_home_m: float = pony.global_position.distance_to(pony._home_station_transform.origin)
+	_assert(off_m < 0.3 and from_home_m < 1.2, "Gate M1.o On a ledge with room for one the parked mount goes home and the called one gets her place (%.1f m and %.1f m off at %s)" % [from_home_m, off_m, crowded])
+
+
+## Over a tree she calls a flying mount and stays in the air. A mount that cannot fly stands on the ground below, and over the
+## stone bridge on the bridge.
+func _audit_mount_called_from_the_air(pg: RoyalProvingGrounds) -> void:
+	var bridge: Vector2 = pg.spline_track.bridge_center_xz
+	_take_pegasus_to(pg, Vector3(bridge.x, pg.spline_track.bridge_deck_y + 12.0, bridge.y))
+	pg.whistle_and_mount_by_id(&"mount_horse")
+	var off_m: float = pg.active_racer.global_position.y - pg.spline_track.bridge_deck_y
+	_assert(absf(off_m) < 0.6, "Gate M1.p A horse called from over the stone bridge stands on the bridge (%.2f m off)" % off_m)
+
+	# over its walls, the mill and the rocks beside it there is no room below her: it comes as near to her as it fits
+	var horse: RacerEntity = pg.active_racer
+	var places: int = 0
+	var stuck: int = 0
+	for x: int in range(-16, 29):
+		for z: int in range(-22, 17):
+			var place: Vector3 = pg._summon_place(Vector3(bridge.x + x, pg.spline_track.bridge_deck_y + 12.0, bridge.y + z), horse, true)
+			places += 1
+			stuck += int(_is_in_stone(pg, horse, place))
+	_assert(stuck == 0, "Gate M1.p A horse called from the air has room wherever she flies over bridge and mill (%d of %d places without)" % [stuck, places])
+
+	for crown: Vector3 in pg.painted_landscape._valley_crowns:
+		var xz: Vector2 = Vector2(crown.x, crown.y)
+		var top: Dictionary = _highest_solid(pg, xz)
+		var ground_y: float = RoyalProvingGrounds.sample_terrain_height(xz.x, xz.y)
+		if top["collider"] != pg.painted_landscape._forest_body or top["position"].y < ground_y + 5.0:
+			continue
+		var over: float = top["position"].y + 2.0
+		_take_pegasus_to(pg, Vector3(xz.x, over, xz.y))
+		pg.whistle_and_mount_by_id(&"mount_griffin")
+		var now: float = pg.active_racer.global_position.y
+		_assert(absf(now - over) < 0.1 and pg.active_racer.locomotion.is_flying_active(), "Gate M1.p A flying mount called 2 m over a tree takes over in the air (at %.1f m, she was at %.1f m)" % [now, over])
+		pg.whistle_and_mount_by_id(&"mount_horse")
+		now = pg.active_racer.global_position.y
+		_assert(absf(now - ground_y) < 0.8, "Gate M1.p A horse called from there stands on the ground, not in the tree (%.2f m over the ground)" % (now - ground_y))
+		return
+	_assert(false, "Gate M1.p There is a tree to fly over")
+
+
+## Below her lies the yard of a castle, or a room in it: a called mount waits outside, where a way leads on. On the edge of the
+## world, farther out than she would be sent for that, it waits where she is.
+func _audit_mount_called_over_castles(pg: RoyalProvingGrounds) -> void:
+	var horse: RacerEntity = _mount_of(pg, &"mount_horse")
+	for castle: String in ["NorthHilltopRoyalCastleCitadel", "HamletVistaRoyalCastleKeep"]:
+		var middle: Vector3 = (pg.find_child(castle, true, false) as Node3D).global_position
+		var walled: int = 0
+		var caught: int = 0
+		for x: int in range(-12, 13, 3):
+			for z: int in range(-12, 13, 3):
+				var below: Vector3 = Vector3(middle.x + x, 0.0, middle.z + z)
+				below.y = RoyalProvingGrounds.sample_terrain_height(below.x, below.z)
+				walled += int(pg._has_room(horse, below) and pg._is_shut_in(below, []))
+				caught += int(pg._is_shut_in(pg._summon_place(below + Vector3.UP * 30.0, horse, true), []))
+		_assert(walled > 5 and caught == 0, "Gate M1.r A horse called over %s waits outside its walls (%d places behind them, %d times caught there)" % [castle, walled, caught])
+	_assert(not pg._is_shut_in(Vector3(4.0, 0.5, 4.0), []), "Gate M1.r A way leads out of the court")
+
+	var edge: Vector3 = Vector3(230.0, RoyalProvingGrounds.sample_terrain_height(230.0, 0.0), 0.0)
+	var off_m: float = pg._summon_place(edge, horse, false).distance_to(edge)
+	_assert(off_m < 0.5, "Gate M1.r At the edge of the world it waits where she is (%.1f m off)" % off_m)
+
+
+## Long stretches of the road lie lower than the water of the brook, but dry: water splashes only where the brook crosses it.
+func _audit_splash_only_in_the_brook(pg: RoyalProvingGrounds) -> void:
+	var track: TrackSplineRibbon3D = pg.spline_track
+	var lower: int = 0
+	var wrong: int = 0
+	var fords: int = 0
+	for step: int in range(0, int(track.get_total_length_m()), 2):
+		var middle: Vector3 = track.to_global(track.curve.sample_baked(float(step)))
+		var hit: Dictionary = pg._first_solid(middle + Vector3.UP * 6.0, middle + Vector3.DOWN * 8.0, 1)
+		if hit.is_empty() or hit["position"].y > RoyalProvingGrounds.WATER_SURFACE_Y:
+			continue
+		var wet: bool = pg.is_in_brook(hit["position"])
+		var from_brook_m: float = absf(middle.z - RoyalProvingGrounds.sample_brook_center_z(middle.x))
+		if from_brook_m > 12.0:
+			lower += 1
+			wrong += int(wet)
+		elif from_brook_m < 4.0:
+			fords += 1
+			wrong += int(not wet)
+	_assert(lower > 50 and fords > 0 and wrong == 0, "Gate M1.q Water splashes where the brook crosses the road, not on the dry road that lies lower (%d low places, %d in the brook, %d wrong)" % [lower, fords, wrong])
+
+
+func _mount_of(pg: RoyalProvingGrounds, id: StringName) -> RacerEntity:
+	for racer: RacerEntity in pg.all_racers:
+		if racer.mount_id == id:
+			return racer
+	return null
+
+
+## Would the body of a mount that stands there be more than 0.2 m deep in something solid?
+func _is_in_stone(pg: RoyalProvingGrounds, racer: RacerEntity, feet: Vector3) -> bool:
+	var slim: CapsuleShape3D = CapsuleShape3D.new()
+	slim.radius = (racer._collider.shape as CapsuleShape3D).radius - 0.2
+	slim.height = (racer._collider.shape as CapsuleShape3D).height - 0.4
+	var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	q.shape = slim
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3.UP * 0.1 + racer._collider.position)
+	q.collision_mask = 1
+	q.exclude = pg._mounts_and_princess()
+	return not pg.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func _take_pegasus_to(pg: RoyalProvingGrounds, place: Vector3) -> void:
+	pg.whistle_and_mount_by_id(&"mount_pegasus")
+	pg.active_racer.global_position = place
+	pg.active_racer.locomotion.call("engage_midair_flight_transfer", 0.0)
+
+
+func _highest_solid(pg: RoyalProvingGrounds, xz: Vector2) -> Dictionary:
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(Vector3(xz.x, 60.0, xz.y), Vector3(xz.x, -20.0, xz.y), 1)
+	q.exclude = pg.all_racers.map(func(racer: RacerEntity) -> RID: return racer.get_rid())
+	return pg.get_world_3d().direct_space_state.intersect_ray(q)
 
 
 func _audit_gate_f1_skyriding_controls_and_camera(pg: RoyalProvingGrounds) -> void:
@@ -824,13 +1010,13 @@ func _audit_v12_gates_w1_a1_l1_h1_f2_c1(pg: RoyalProvingGrounds) -> void:
 			_assert(float(r2["damage"]) > float(r1["damage"]) and float(r1["damage"]) > float(r0["damage"]), "Gate H1.b %s (%s) damage scales monotonically (%.0f < %.0f < %.0f)" % [String(w_id), "RMB" if is_sec else "LMB", float(r0["damage"]), float(r1["damage"]), float(r2["damage"])])
 			_assert(float(r2["reach_m"]) > float(r0["reach_m"]), "Gate H1.c %s (%s) Tier 2 charge expands attack reach (%.2fm > %.2fm)" % [String(w_id), "RMB" if is_sec else "LMB", float(r2["reach_m"]), float(r0["reach_m"])])
 
-	# Verify Alt Dodge-Roll cancels active charge cleanly
+	# Her charge pose gives way to a dodge-roll. The charge itself goes on, see headless_held_charge_verify.gd.
 	var ac_h1: PrincessAnimationController = pg.combat_controller.get_active_anim_controller()
 	if ac_h1 != null:
 		ac_h1.begin_melee_charge(&"wooden_sword", false, true)
 		_assert(ac_h1.is_melee_charging(), "Gate H1.d Coiled charge stance enters cleanly")
 		ac_h1.trigger_dodge_roll()
-		_assert(not ac_h1.is_melee_charging(), "Gate H1.e Dodge-Roll [Alt] cancels active melee charge immediately")
+		_assert(not ac_h1.is_melee_charging(), "Gate H1.e Dodge-Roll [Alt] takes the charge pose down immediately")
 
 	# -------------------------------------------------------------------------
 	# Gate F2: World-Space Flight Bank-Direction Proof (Left Turn => Left Wing Down!)

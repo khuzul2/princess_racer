@@ -23,6 +23,11 @@ const TREE_TALL_M: Dictionary[String, float] = {
 	"tree_linden": 9.05, "tree_sakura": 9.37, "tree_sakura_young": 8.74, "tree_birch": 10.27,
 	"tree_poplar": 13.95, "tree_willow": 8.60, "tree_fir": 11.94, "tree_apple": 5.53,
 }
+const GROUND_LAYER: int = 2 # solid bodies that are the ground itself, hills and cliff, lie on this physics layer, too
+const SKY_VALUES: Array[StringName] = [ # of shaders/painted_sky.gdshaderinc
+	&"painted_sky", &"use_vista_panorama", &"is_twilight_sky", &"vista_panorama_tex", &"vista_yaw_offset", &"vista_repeat_count", &"sky_zenith",
+	&"sky_mid", &"sky_horizon", &"cloud_lit", &"cloud_shadow", &"mood_grade_strength", &"sky_cloud_recede", &"sun_direction"
+]
 ## How the light moods colour paint in the sun and in the shade; the mood Meadowbrook shows it as it was painted.
 const MOOD_TINTS: Dictionary[String, Array] = {
 	"meadowbrook_pavilion": [Vector3(1.0, 1.0, 1.0), Vector3(1.0, 1.0, 1.0)],
@@ -49,12 +54,17 @@ var _tree_spots: Array[Node3D] = []
 var _hedge_spots: Array[Node3D] = []
 var _valley_crowns: Array[Vector3] = [] # x, z and radius
 var _hill_crowns: Array[Vector3] = []
+var _crown_rows: Image = Image.create(220, 220, false, Image.FORMAT_RGBA8) # trees from above for the brook, a dot for 2 x 2 m
+var _trunks: Image = Image.create(880, 880, false, Image.FORMAT_R8) # and their trunks, a dot for half a metre
+var _trunk_tops: PackedVector3Array = PackedVector3Array() # where the lowest boughs of every tree begin
+var _valley_domes: Array[Array] = [] # the crowns of the valley: middle, half their height, radius and palette row
 var _forest_body: StaticBody3D = StaticBody3D.new()
 var _hill_body: StaticBody3D = StaticBody3D.new()
 var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
 var _crown_shape: SphereShape3D = SphereShape3D.new()
 
 var _heights: PackedFloat32Array = PackedFloat32Array() # corners of the ground mesh, row by row
+var _fine: FineGround
 var _road: PackedFloat32Array = PackedFloat32Array() # distance to the middle of the road
 var _road_side: int = int(VALLEY_HALF_M * 2.0 / ROAD_CELL_M) + 1
 var _props: Dictionary[Vector2i, Array] = {} # cell -> boxes of houses, walls and fences: way into the box, the box
@@ -71,6 +81,7 @@ func _init(owner_of_track: RoyalProvingGrounds) -> void:
 	_trunk_shape.radius = 0.5
 	_trunk_shape.height = 1.0
 	_crown_shape.radius = 1.0
+	_crown_rows.fill(Color(0.0, 0.0, 1.0, 0.0)) # no crown: it begins above its end
 	_forest_body.name = "ForestJoltCompoundBody"
 	_hill_body.name = "HillJoltCompoundBody"
 	_valley.name = "ValleyPlants"
@@ -103,27 +114,25 @@ func stand_in_for(glb_path: String) -> Node3D:
 
 
 ## The corners of the ground mesh, so that plants stand exactly on it.
-func take_ground(rows: Array[PackedVector3Array]) -> void:
+func take_ground(rows: Array[PackedVector3Array], fine: FineGround) -> void:
+	_fine = fine
 	_heights.clear()
 	for row: PackedVector3Array in rows:
 		for corner: Vector3 in row:
 			_heights.append(corner.y)
 
 
-func height_at(x: float, z: float) -> float:
+## The height of the drawn ground; finer: with its small pieces, see FineGround.
+func height_at(x: float, z: float, finer: bool = true) -> float:
 	var side: int = RoyalProvingGrounds.TERRAIN_GRID_N
 	var fx: float = clampf((x / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
 	var fz: float = clampf((z / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
 	var at: int = int(fz) * (side + 1) + int(fx)
 	fx -= floorf(fx)
 	fz -= floorf(fz)
-	var near: float = _heights[at]
-	var across: float = _heights[at + side + 2]
-	if fx >= fz: # every square of the mesh is cut from this corner to the one across
-		var right: float = _heights[at + 1]
-		return near + (right - near) * fx + (across - right) * fz
-	var down: float = _heights[at + side + 1]
-	return near + (down - near) * fz + (across - down) * fx
+	if finer and _fine.cells.has(at):
+		return _fine.height(at, fx, fz)
+	return FineGround.between(_heights[at], _heights[at + 1], _heights[at + side + 2], _heights[at + side + 1], fx, fz)
 
 
 ## Distance to the middle of the road in metres, at most ROAD_FAR_M.
@@ -182,11 +191,13 @@ func plant_forest(oaks: Array[Transform3D], sakuras: Array[Transform3D], shrubs:
 
 ## Call it when all houses, walls and other props stand.
 func plant(loader: RoyalLoadingScreen = null) -> void:
+	_build_cliff()
 	for body: StaticBody3D in [_forest_body, _hill_body]:
 		add_child(body) # only now: inside the world every new shape would sort all of them again
 	_find_props()
 	_plant_single_trees()
 	_plant_hedges()
+	_plant_mill_hill()
 	if loader != null and loader.should_yield():
 		await loader.yield_frame()
 	await _plant_beds(loader)
@@ -194,6 +205,7 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 		var place: Vector3 = _small_places[i]
 		if not _in_bush(place.x, place.z, 0.84, 0.0):
 			_valley.add(_small_kinds[i], place, _small_looks[i].x, _small_looks[i].y)
+	_plant_shore()
 	await _valley.build(loader)
 	await _hills.build(loader)
 	var meadow: PaintedMeadow = PaintedMeadow.new(self)
@@ -201,6 +213,7 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 	await meadow.build(loader)
 	for list: Variant in [_small_kinds, _small_places, _small_looks, _bushes, _props, _tree_spots, _hedge_spots]:
 		list.clear()
+	_map_crowns()
 	_build_mountains()
 
 
@@ -309,6 +322,70 @@ func _plant_shrub(middle: Vector3, wide: float) -> void:
 		_plant_bush(kinds[k % kinds.size()], x, z, _rng.randf_range(1.05, 1.55) * (1.25 if k == 0 else 1.0), petal, 0.06)
 
 
+## The rocks around the hill below the platform of the flying mounts. Their model says what grows on the ledges, see
+## tools/blender_mcp/painted_flora/build_eyrie_cliff.py.
+func _build_cliff() -> void:
+	var middle: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ
+	_shade_of_hill(middle)
+	for model: String in [TrackKitBuilder.KIT_EYRIE_CLIFF_GLB, TrackKitBuilder.KIT_EYRIE_TERRACE_GLB]:
+		var stone: Node3D = TrackKitBuilder.instantiate_glb_prop(
+			self, model, Vector3(middle.x, 0.0, middle.y), Vector3.ZERO, Vector3.ONE, 0.0, false, true, 0.0, false
+		)
+		if stone == null:
+			continue
+		stone.name = "EyrieCliff" if model == TrackKitBuilder.KIT_EYRIE_CLIFF_GLB else "EyrieTerrace"
+		for body: StaticBody3D in stone.find_children("*", "StaticBody3D", true, false):
+			body.collision_layer |= GROUND_LAYER
+		for part: Node in stone.find_children("*", "MeshInstance3D", true, false):
+			for plant_row: Array in (part.get_meta(&"extras", {}) as Dictionary).get("plants", []):
+				var kind: String = plant_row[0]
+				var foot: Vector3 = Vector3(plant_row[1], plant_row[2], plant_row[3])
+				var known: float = height_at(foot.x, foot.z, false) # the model was built on the ground without finer pieces
+				var ground: float = height_at(foot.x, foot.z)
+				if ground != known and absf(foot.y - known) < 0.4:
+					if ground < RoyalProvingGrounds.WATER_SURFACE_Y + 0.08:
+						continue
+					foot.y += ground - known
+				_valley.add(kind, foot, plant_row[4], plant_row[5], plant_row[6])
+				if String(PaintedFlora.KINDS[kind]["sort"]) == "tree":
+					_note_crown(_valley_crowns, kind, foot, plant_row[4])
+					_make_solid(_forest_body, kind, foot, plant_row[4], plant_row[6])
+
+
+## The ground casts no shadow, so the sun would shine through the hill onto the pool and the meadow behind it. A coarse copy
+## of the hill, well below its surface, casts the shadow in its place.
+func _shade_of_hill(middle: Vector2) -> void:
+	const STEP_M: float = 3.0
+	const HALF: int = 15
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	for i: int in range(-HALF, HALF + 1):
+		for j: int in range(-HALF, HALF + 1):
+			var p: Vector2 = middle + Vector2(i, j) * STEP_M
+			var low: float = height_at(p.x, p.y)
+			for side: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+				low = minf(low, height_at(p.x + side.x * STEP_M * 0.5, p.y + side.y * STEP_M * 0.5))
+			heights.append(low - 0.8)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in range(HALF * 2):
+		for j: int in range(HALF * 2):
+			var corners: PackedVector3Array = PackedVector3Array()
+			for c: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
+				corners.append(Vector3(middle.x + (c.x - HALF) * STEP_M, heights[c.x * (HALF * 2 + 1) + c.y], middle.y + (c.y - HALF) * STEP_M))
+			if maxf(maxf(corners[0].y, corners[1].y), maxf(corners[2].y, corners[3].y)) > 1.0:
+				for k: int in [0, 1, 2, 0, 2, 3]:
+					st.add_vertex(corners[k])
+	st.index()
+	var shade: MeshInstance3D = MeshInstance3D.new()
+	shade.name = "ShadeOfHill"
+	shade.mesh = st.commit()
+	var both_sides: StandardMaterial3D = StandardMaterial3D.new()
+	both_sides.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shade.material_override = both_sides
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(shade)
+
+
 func _plant_hedges() -> void:
 	for spot: Node3D in _hedge_spots:
 		var was: Transform3D = spot.global_transform
@@ -334,6 +411,38 @@ func _plant_hedges() -> void:
 		body.add_child(shape)
 		spot.global_transform = was.orthonormalized()
 		spot.add_child(body)
+
+
+## The steep hill beside the mill: young trees, bushes and flowers in groups. Its two boulders lie in bushes and ferns, or
+## they would look like pebbles on a lawn.
+func _plant_mill_hill() -> void:
+	_rng.seed = 37
+	for tree: Array in [["tree_birch", -35.4, -88.6, 0.62], ["tree_sakura_young", -24.6, -88.4, 0.66], ["tree_birch", -45.2, -92.0, 0.52]]:
+		var foot: Vector3 = Vector3(tree[1], height_at(tree[1], tree[2]) - 0.25, tree[2])
+		_valley.add(tree[0], foot, tree[3], _rng.randf())
+		_note_crown(_valley_crowns, tree[0], foot, tree[3])
+		_note_bush(foot.x, foot.z, 0.5)
+		_make_solid(_forest_body, tree[0], foot, tree[3])
+	for boulder: Vector2 in RoyalProvingGrounds.MILL_BOULDERS:
+		for k: int in range(6):
+			var at: Vector2 = boulder + Vector2.from_angle(k * 1.1 - 0.9) * _rng.randf_range(2.2, 3.0)
+			_plant_bush("bush_round" if k != 3 else "rose_low", at.x, at.y, _rng.randf_range(0.65, 1.15), _rng.randf(), 0.20)
+		for k: int in range(30):
+			var at: Vector2 = boulder + Vector2.from_angle(k * 2.4) * _rng.randf_range(2.2, 4.4)
+			_plant_small("fern" if k % 5 < 2 else "grass_tuft", at.x, at.y, _rng.randf_range(0.9, 1.4), 0.0)
+	# x, z, the plants of the group, how many of them and how far they stand apart
+	for group: Array in [
+		[-46.0, -86.4, ["bush_round", "fern", "fern"], 6, 1.5], [-37.0, -84.8, ["bush_round", "fern", "lupine"], 9, 1.9],
+		[-33.6, -86.4, ["rose_low", "daisy", "grass_tuft"], 11, 1.8], [-25.0, -84.6, ["bush_round", "fern", "grass_tuft"], 8, 1.7],
+		[-38.0, -90.4, ["cosmos", "cosmos", "daisy"], 20, 2.4], [-31.0, -89.6, ["bush_round", "daisy", "fern"], 9, 1.8],
+		[-43.0, -93.4, ["bush_round", "grass_tuft", "fern"], 7, 1.8], [-33.0, -93.0, ["lupine", "lupine", "fern"], 8, 1.5],
+		[-27.0, -92.6, ["bush_round", "daisy", "grass_tuft"], 9, 1.9], [-22.4, -94.6, ["cosmos", "daisy", "grass_tuft"], 18, 2.3],
+		[-21.6, -89.4, ["bush_round", "fern", "lupine"], 8, 1.7], [-23.6, -99.4, ["bush_round", "fern", "daisy"], 8, 1.9],
+	]:
+		var petal: float = _rng.randf()
+		var turn: float = _rng.randf() * TAU
+		for k: int in range(int(group[3])):
+			_plant_in_bed(group[2][k % 3], group[0], group[1], k, group[4], turn, petal, _rng.randf_range(0.85, 1.15))
 
 
 ## Flower beds in natural groups with calm grass between them: one kind and one or two colours in every group. Bushes
@@ -411,6 +520,34 @@ func _plant_small(kind: String, x: float, z: float, size: float, petal: float) -
 		_small_kinds.append(kind)
 		_small_places.append(Vector3(x, height_at(x, z) - 0.03, z))
 		_small_looks.append(Vector2(size, petal))
+
+
+## Long grass and ferns in groups at both shores of the brook, here and there with flowers. Between the groups the bank
+## stays open. The cliff brings its own plants.
+func _plant_shore() -> void:
+	_rng.seed = 23
+	for side: float in [-1.0, 1.0]:
+		var x: float = -150.0
+		while x < 34.0:
+			x += _rng.randf_range(0.25, 0.75)
+			var group: float = sin(x * 0.42 + side * 1.3) + 0.7 * sin(x * 1.13 + side * 2.9)
+			if group < -0.15:
+				continue
+			var middle: float = RoyalProvingGrounds.sample_brook_center_z(x)
+			var away: float = 2.0
+			while away < 11.5 and height_at(x, middle + side * away) < RoyalProvingGrounds.WATER_SURFACE_Y - 0.03:
+				away += 0.15
+			if away >= 11.5:
+				continue
+			for k: int in range(_rng.randi_range(1, 2)):
+				var z: float = middle + side * (away + _rng.randf_range(-0.15, 0.30) + k * _rng.randf_range(0.4, 1.0))
+				var foot: Vector3 = Vector3(x + k * _rng.randf_range(-0.3, 0.3), 0.0, z)
+				foot.y = height_at(foot.x, z) - 0.03
+				if on_eyrie(Vector2(foot.x, z), 41.0, 6.4) or road_at(foot.x, z) < 5.6 or _in_bush(foot.x, z, 0.9, 0.1) or in_prop(foot + Vector3(0.0, 0.3, 0.0), 0.15):
+					continue
+				var roll: float = _rng.randf()
+				var kind: String = "grass_tuft" if roll < 0.70 else ("fern" if roll < 0.88 else ("daisy" if roll < 0.95 else "lupine"))
+				_valley.add(kind, foot, _rng.randf_range(0.85, 1.25) + 0.25 * clampf(group, 0.0, 1.0), _rng.randf())
 
 
 # --- which places are free
@@ -505,6 +642,52 @@ func _note_crown(crowns: Array[Vector3], kind: String, foot: Vector3, size: floa
 	if absf(foot.x) < VALLEY_HALF_M + 9.0 and absf(foot.z) < VALLEY_HALF_M + 9.0:
 		var radius: float = clampf(float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.15, 2.2, 8.6)
 		crowns.append(Vector3(foot.x, foot.z, radius))
+		var row: int = int(PaintedFlora.KINDS[kind]["petal_row" if kind.begins_with("tree_sakura") else "leaf_row"])
+		var wide: Vector2 = Vector2.ONE * float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.25
+		var crown: Array = PaintedFlora.KINDS[kind]["crown"]
+		var middle: float = foot.y + float(crown[0]) * size
+		_trunk_tops.append(Vector3(foot.x, middle - float(crown[1]) * size, foot.z))
+		_crown_rows.fill_rect(Rect2i(Rect2((Vector2(foot.x, foot.z) - wide) * 0.5 + Vector2.ONE * 110.0, wide)), Color((row + 0.5) / 255.0, 0.0, 1.0, 0.0))
+		if is_same(crowns, _valley_crowns):
+			_valley_domes.append([Vector3(foot.x, middle, foot.z), float(crown[1]) * size, wide.x * 0.85, row])
+
+
+## Writes what the brook has to know of the trees that it mirrors: how high each crown begins and ends, rounder than a box, and
+## how high each trunk is bare.
+func _map_crowns() -> void:
+	var nearest: PackedFloat32Array = PackedFloat32Array()
+	nearest.resize(220 * 220)
+	nearest.fill(INF)
+	for dome: Array in _valley_domes:
+		var middle: Vector3 = dome[0]
+		var half_high: float = dome[1]
+		var wide: float = dome[2]
+		var first: Vector2i = Vector2i(((Vector2(middle.x, middle.z) - Vector2.ONE * wide) * 0.5).floor()) + Vector2i.ONE * 110
+		var last: Vector2i = Vector2i(((Vector2(middle.x, middle.z) + Vector2.ONE * wide) * 0.5).floor()) + Vector2i.ONE * 110
+		for y: int in range(maxi(first.y, 0), mini(last.y, 219) + 1):
+			for x: int in range(maxi(first.x, 0), mini(last.x, 219) + 1):
+				var out_m: float = Vector2((x - 109.5) * 2.0, (y - 109.5) * 2.0).distance_to(Vector2(middle.x, middle.z))
+				if out_m < wide:
+					var round_part: float = sqrt(1.0 - out_m * out_m / (wide * wide))
+					var dot: Color = _crown_rows.get_pixel(x, y)
+					dot.r += 0.5 / 255.0 # writing a colour rounds down
+					if out_m < nearest[y * 220 + x]: # where two crowns meet, the nearer trunk decides
+						nearest[y * 220 + x] = out_m
+						dot.r = (float(dome[3]) + 0.5) / 255.0
+					dot.b = minf(dot.b, _height_as_color(middle.y - half_high * (0.30 + 0.55 * round_part)))
+					dot.a = maxf(dot.a, _height_as_color(middle.y + half_high * (0.25 + 0.85 * round_part)))
+					_crown_rows.set_pixel(x, y, dot)
+	for top: Vector3 in _trunk_tops:
+		_trunks.fill_rect(Rect2i(roundi(top.x * 2.0) + 438, roundi(top.z * 2.0) + 438, 4, 4), Color(_height_as_color(top.y), 0.0, 0.0))
+	_valley_domes.clear()
+	_trunk_tops.clear()
+	PaintedLook.share(&"crown_rows", ImageTexture.create_from_image(_crown_rows))
+	PaintedLook.share(&"trunks", ImageTexture.create_from_image(_trunks))
+
+
+## A height between -4 and 47 m as a part of a colour of _crown_rows.
+func _height_as_color(y: float) -> float:
+	return clampf((y + 4.0) / 51.0, 1.5 / 255.0, 1.0)
 
 
 ## x, z and radius of all crowns that stand in the valley now.
@@ -599,6 +782,8 @@ func apply_mood(mood: String, env: Environment, sky: ShaderMaterial, clouds: Sty
 	var dusk: Color = (sky.get_shader_parameter("sky_horizon") as Color).lerp(sky.get_shader_parameter("sky_zenith") as Color, 0.5).srgb_to_linear()
 	PaintedLook.share(&"air_color", Vector3(dusk.r, dusk.g, dusk.b).lerp(DAY_AIR * (tints[0] as Vector3), by_day))
 	PaintedLook.share(&"evening", 1.0 - by_day)
+	for key: StringName in SKY_VALUES: # for the water that mirrors it
+		PaintedLook.share(key, sky.get_shader_parameter(key))
 
 
 ## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. detail: 0 low to 3 ultra
