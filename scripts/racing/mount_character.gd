@@ -19,7 +19,7 @@ const COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/%s_collar_deta
 const EQUINE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_equine_mane_detail.png"
 const FUR_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_fur_collar_detail.png"
 const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_iris_mask_rgba.png"
-## Winged mounts with a plain animal's eye: half width and height of the pupil, place and size of the light in it.
+## Winged mounts with an animal's eye of their own, not one of the jewel eyes: half width and height of the pupil, place and size of the light in it.
 const CLEAN_EYES: Dictionary = {
 	"mount_griffin": [Vector2(0.355, 0.355), Vector3(0.28, -0.235, 0.14)],
 	"mount_dragon": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
@@ -1388,7 +1388,7 @@ func apply_mount_config(cfg: Dictionary) -> void:
 	var eye_top: Color = _current_config.get("eye_top", Color(0.18, 0.28, 0.56, 1.0)) as Color
 	var eye_bottom: Color = _current_config.get("eye_bottom", Color(0.45, 0.76, 0.98, 1.0)) as Color
 	var iris_style: int = clampi(int(_current_config.get("iris_style", 0)), 0, 5)
-	if _mount_data != null and CLEAN_EYES.has(String(_mount_data.id)): # one plain kind of eye, whatever "Randomize" or an old save says
+	if _mount_data != null and CLEAN_EYES.has(String(_mount_data.id)): # each has one kind of eye, whatever "Randomize" or an old save says
 		iris_style = clampi(int(_mount_data.default_config.get("iris_style", 0)), 0, 5)
 
 	var accent_primary: Color = _current_config.get("accent_primary", Color(0.22, 0.18, 0.17, 1.0)) as Color

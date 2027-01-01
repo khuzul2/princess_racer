@@ -37556,6 +37556,9 @@ def main():
     global _SKIP_ILM
     args = parse_args()
     _SKIP_ILM = bool(args.skip_ilm)
+    if args.rebuild_pegasus_wings_wa or args.upgrade_fm2_fur or args.polish_dragon_slow_cap:
+        sys.exit("This pass reshapes the first models and would spoil the finished ones, which build_ground_mounts.py and build_sky_mounts.py make.")
+    everyone = list(MOUNT_SPECS)
     if not args.only and not args.verify_all:  # passes over all mounts leave the finished ones alone
         MOUNT_SPECS[:] = [sp for sp in MOUNT_SPECS if sp["id"] not in BUILT_NEW]
     root = os.path.abspath(args.mounts_root)
@@ -37630,8 +37633,10 @@ def main():
     if args.verify_all:
         only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else set()
         rep = []
-        with open(os.path.join(base_dir, "mounts_manifest.json"), encoding="utf-8") as f:
-            listed = {m["id"]: m for m in json.load(f)["mounts"]}
+        listed = {}
+        if os.path.isfile(os.path.join(base_dir, "mounts_manifest.json")):
+            with open(os.path.join(base_dir, "mounts_manifest.json"), encoding="utf-8") as f:
+                listed = {m["id"]: m for m in json.load(f)["mounts"]}
         for sp in MOUNT_SPECS:
             if only_set and sp["id"] not in only_set:
                 continue
@@ -37657,6 +37662,7 @@ def main():
             print(f"[PreviewVerify PASS] {res['id']}_preview: tris={res['tris']}/{res['budget']}, bones={res['bones']}, sockets={res['sockets']}, anims={res['animations']}, nans={res['nans']}")
 
     if args.render_lineup:
+        MOUNT_SPECS[:] = everyone
         render_6_species_proof(root, args.render_lineup)
 
 
