@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/painted_hair.gdshaderinc"
+#include "res://shaders/cloth_arm_guard.gdshaderinc"
 
 // Base Albedo & Palette Recoloring
 group_uniforms BaseAlbedo;
@@ -576,6 +577,13 @@ void vertex() {
 				VERTEX.xz = outer_skirt_env_bounds.xy + r_dir * r_target;
 			}
 		}
+	}
+	if (arm_guard_elbow_l.w > 0.0) {
+		vec3 arm_pos = VERTEX;
+		vec3 arm_nrm = NORMAL;
+		lay_over_arms(arm_pos, arm_nrm, 1.0 - lat_gate);
+		VERTEX = arm_pos;
+		NORMAL = arm_nrm;
 	}
 	if (mounted_envelope_active) {
 		vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
