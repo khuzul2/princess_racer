@@ -2302,535 +2302,804 @@ def build_sheep():
 
 
 # =============================================================================
-# 7. SPECIES C — FARMHOUSE HEN (hen.glb) — Round 2 Overhaul (v5)
+# 7. SPECIES C — FARMHOUSE HEN (hen.glb) — Continuous Lofted Silhouette Overhaul
 # =============================================================================
+
+def _eval_scalar_catmull_rom(vals, t: float) -> float:
+    n = len(vals)
+    if n == 1:
+        return float(vals[0])
+    u = clamp(t, 0.0, 1.0) * (n - 1)
+    i = min(n - 2, int(math.floor(u)))
+    f = u - i
+    v0 = vals[max(0, i - 1)]
+    v1 = vals[i]
+    v2 = vals[i + 1]
+    v3 = vals[min(n - 1, i + 2)]
+    f2 = f * f
+    f3 = f2 * f
+    return 0.5 * (
+        (2.0 * v1)
+        + (-v0 + v2) * f
+        + (2.0 * v0 - 5.0 * v1 + 4.0 * v2 - v3) * f2
+        + (-v0 + 3.0 * v1 - 3.0 * v2 + v3) * f3
+    )
+
+
+def _add_hen_recessed_eyes(
+    bm: bmesh.types.BMesh,
+    center_r: Vector,
+    radius: float,
+    gaze_dir_r: Vector,
+    mat_eye_idx: int,
+    mat_lid_idx: int,
+    tag_layer,
+    tag_val: int,
+    eye_specs_out: list,
+    iris_col,
+    pupil_col,
+    sclera_col,
+):
+    """Build charming recessed anime hen eyes with exact latitude rings aligned to the
+    pupil and iris circles so vertex-colored pupils stay 100% smooth circular (zero star spikes!)
+    and the cornea sits gently flush inside the cheek (zero googly bulge!).
+    """
+    for side in (1.0, -1.0):
+        ec = Vector((center_r.x * side, center_r.y, center_r.z))
+        gaze = Vector((gaze_dir_r.x * side, gaze_dir_r.y, gaze_dir_r.z)).normalized()
+        right_e, up_e, fwd_e = build_frame(gaze, Vector((0.0, 0.0, 1.0)))
+
+        eye_specs_out.append({
+            "center": ec.copy(),
+            "fwd": fwd_e.copy(),
+            "right": right_e.copy(),
+            "up": up_e.copy(),
+            "side": side,
+            "radius": radius,
+            "iris_col": iris_col,
+            "pupil_col": pupil_col,
+            "sclera_col": sclera_col,
+            "horizontal_pupil": False,
+        })
+
+        phis = (0.36, 0.65, 0.90, 1.14, 1.65)
+        n_lon = 10
+        rings = []
+        for phi in phis:
+            sp, cp = math.sin(phi), math.cos(phi)
+            cp_s = cp * 0.82 if cp >= 0.0 else cp * 0.35
+            r_xy = radius * (1.0 if cp >= 0.0 else 0.82)
+            ring = []
+            for jl in range(n_lon):
+                th = 2.0 * math.pi * jl / n_lon
+                local = fwd_e * (cp_s * radius) + right_e * (sp * math.cos(th) * r_xy) + up_e * (sp * math.sin(th) * r_xy)
+                v = bm.verts.new(ec + local)
+                v[tag_layer] = tag_val
+                ring.append(v)
+            rings.append(ring)
+
+        v_front = bm.verts.new(ec + fwd_e * (radius * 0.82))
+        v_back = bm.verts.new(ec - fwd_e * (radius * 0.35))
+        v_front[tag_layer] = tag_val
+        v_back[tag_layer] = tag_val
+
+        for jl in range(n_lon):
+            jn = (jl + 1) % n_lon
+            for tri in ((v_front, rings[0][jl], rings[0][jn]), (v_back, rings[-1][jn], rings[-1][jl])):
+                try:
+                    f = bm.faces.new(tri)
+                    f.material_index = mat_eye_idx
+                    f.smooth = True
+                except ValueError:
+                    pass
+        for il in range(len(rings) - 1):
+            for jl in range(n_lon):
+                jn = (jl + 1) % n_lon
+                try:
+                    f = bm.faces.new((rings[il][jl], rings[il + 1][jl], rings[il + 1][jn], rings[il][jn]))
+                    f.material_index = mat_eye_idx
+                    f.smooth = True
+                except ValueError:
+                    pass
+
+        lid_rings = []
+        for s_i in range(5):
+            u = s_i / 4.0
+            ang_arc = (u - 0.5) * math.pi * 1.18
+            arc_dir = (fwd_e * 0.34 + right_e * (math.sin(ang_arc) * 0.88) + up_e * (math.cos(ang_arc) * 0.72 + 0.14)).normalized()
+            c_arc = ec + arc_dir * (radius * 0.98)
+            thick = radius * (0.18 * math.sin(u * math.pi) + 0.05)
+            r_lid = [
+                c_arc
+                + fwd_e * (math.cos(2.0 * math.pi * k / 4.0) * thick * 0.75)
+                + arc_dir * (math.sin(2.0 * math.pi * k / 4.0) * thick * 0.55)
+                for k in range(4)
+            ]
+            lid_rings.append(r_lid)
+        add_lofted_tube(
+            bm, lid_rings, mat_idx=mat_lid_idx, cap_start=True, cap_end=True,
+            smooth=True, tag_layer=tag_layer, tag_val=tag_val, simple_caps=True,
+        )
+
+
+def _eval_hen_eye_color(co: Vector, eye_specs: list):
+    """Warm, glossy storybook anime hen eye: smooth dark pupil, warm amber-chestnut iris,
+    soft cream rim, single crisp upper-front catchlight.
+    """
+    best = min(eye_specs, key=lambda es: (co - es["center"]).length_squared)
+    rel = co - best["center"]
+    df_raw = rel.dot(best["fwd"]) / 0.82
+    du_raw = rel.dot(best["right"])
+    dv_raw = rel.dot(best["up"])
+    d = (best["fwd"] * df_raw + best["right"] * du_raw + best["up"] * dv_raw).normalized()
+    df = d.dot(best["fwd"])
+    dv = d.dot(best["up"])
+    side = best["side"]
+
+    hl_dir = (best["fwd"] * 0.84 + best["up"] * 0.42 - best["right"] * (0.32 * side)).normalized()
+    hl = smoothstep(0.968, 0.984, d.dot(hl_dir))
+
+    pupil_m = smoothstep(0.76, 0.82, df)
+    iris_m = smoothstep(0.42, 0.50, df)
+    t_grad = clamp(0.54 - dv * 0.90, 0.0, 1.0)
+    iris_c = lerp_col(mul_col(best["iris_col"], 0.62), mul_col(best["iris_col"], 1.24), t_grad)
+    limbal = smoothstep(0.54, 0.43, df)
+    iris_c = lerp_col(iris_c, best["pupil_col"], limbal * 0.52)
+
+    col = lerp_col(best["sclera_col"], iris_c, iris_m)
+    col = lerp_col(col, best["pupil_col"], pupil_m)
+    col = lerp_col(col, (1.0, 1.0, 1.0, 1.0), hl)
+    return col
+
 
 def build_hen():
     mats = [
-        make_material("mat_plumage_main",    (1.0, 1.0, 1.0, 1.0), roughness=0.91),  # 0 plump body, breast, belly, inner coverts
-        make_material("mat_plumage_ruff",    (1.0, 1.0, 1.0, 1.0), roughness=0.89),  # 1 layered neck ruff, capelet, mid wing coverts
-        make_material("mat_plumage_accent",  (1.0, 1.0, 1.0, 1.0), roughness=0.87),  # 2 outer wing flight feathers & main fan tail
-        make_material("mat_plumage_speckle", (1.0, 1.0, 1.0, 1.0), roughness=0.89),  # 3 speckled / contrast individual layered feathers
-        make_material("mat_comb_wattle",     (1.0, 1.0, 1.0, 1.0), roughness=0.60),  # 4 small coral comb & small wattle
-        make_material("mat_beak_legs",       (1.0, 1.0, 1.0, 1.0), roughness=0.68),  # 5 cozy beak & short sturdy scaly legs
-        make_material("mat_eye",             (1.0, 1.0, 1.0, 1.0), roughness=0.12),  # 6 warm glossy anime bird eyes
+        make_material("mat_plumage_main",    (1.0, 1.0, 1.0, 1.0), roughness=0.90),  # 0 continuous body/neck/head/upper wing
+        make_material("mat_plumage_ruff",    (1.0, 1.0, 1.0, 1.0), roughness=0.88),  # 1 neck hackle cape & mid wing covert layer
+        make_material("mat_plumage_accent",  (1.0, 1.0, 1.0, 1.0), roughness=0.86),  # 2 outer wing flight layer & compact fan tail
+        make_material("mat_plumage_speckle", (1.0, 1.0, 1.0, 1.0), roughness=0.89),  # 3 painted/scattered speckle accents on continuous mesh
+        make_material("mat_comb_wattle",     (1.0, 1.0, 1.0, 1.0), roughness=0.58),  # 4 charming coral comb & small twin wattles
+        make_material("mat_beak_legs",       (1.0, 1.0, 1.0, 1.0), roughness=0.66),  # 5 cozy curved beak & sturdy scaly legs/feet
+        make_material("mat_eye",             (1.0, 1.0, 1.0, 1.0), roughness=0.12),  # 6 warm glossy recessed anime bird eyes
     ]
 
     bm = bmesh.new()
     tag_l = bm.verts.layers.int.new("part_tag")
+    s_l = bm.verts.layers.float.new("fv_s")
+    ca_l = bm.verts.layers.float.new("fv_ca")
+    sa_l = bm.verts.layers.float.new("fv_sa")
     tip_l = bm.verts.layers.float.new("fv_tip")
     var_l = bm.verts.layers.float.new("fv_var")
     tag_names = {
         0: "body", 1: "neck", 2: "head", 3: "tail",
         4: "wing_l", 5: "wing_r", 6: "leg_l", 7: "leg_r",
         8: "comb", 9: "beak", 10: "eye",
-        11: "ruff_top", 12: "ruff_mid", 13: "ruff_bot",
-        14: "back_feath",
     }
 
-    # --- 1. Plump, Round, Cozy Body -> Deep Round Breast -> Short Thick Neck -> Round Friendly Head ---
-    M = 12
-    # Clean monotonic stations (ZERO self-intersection -> 100% outward normals!)
-    # (cy, cz, rx, rz, pitch, tag)
-    hen_profile = [
-        (-0.164, 0.226, 0.068, 0.058, -0.42, 0),  # 0 lush wide tail cushion
-        (-0.122, 0.196, 0.106, 0.094, -0.18, 0),  # 1 plump fluffy rump
-        (-0.058, 0.180, 0.124, 0.104, -0.02, 0),  # 2 deep round pelvis / fluffy belly
-        ( 0.012, 0.178, 0.130, 0.106,  0.04, 0),  # 3 fullest cozy round body
-        ( 0.072, 0.184, 0.124, 0.106, -0.08, 0),  # 4 DEEP ROUND BREAST swelling forward & low!
-        ( 0.108, 0.214, 0.102, 0.092, -0.32, 0),  # 5 plump rounded upper breast
-        ( 0.120, 0.246, 0.080, 0.078, -0.58, 1),  # 6 SHORT THICK NECK lower (wrapped in feather ruff!)
-        ( 0.124, 0.275, 0.064, 0.064, -0.48, 1),  # 7 SHORT THICK NECK upper (tucked into feather ruff!)
-        ( 0.132, 0.300, 0.056, 0.054, -0.12, 2),  # 8 plump round friendly skull
-        ( 0.154, 0.300, 0.048, 0.046,  0.16, 2),  # 9 fuller feathered cheeks & orbital brow
-        ( 0.172, 0.295, 0.026, 0.025,  0.24, 2),  # 10 neat cozy face / beak root
+    # --- 1. Classic Hen Side Silhouette Profile Curves (Tail-Base -> Saddle Dip -> Shoulders
+    #        -> Short Plump Flaring Neck -> Small Round Head Held High, Deep Round Breast,
+    #        Plush Fluffy Soft Underside Tapering to the Legs) ---
+    dorsal_pts = [
+        Vector((0.0, -0.162, 0.268)),  # 0 rising tail cushion meeting upright fan tail cleanly!
+        Vector((0.0, -0.116, 0.242)),  # 1 rising fluffy rump cushion
+        Vector((0.0, -0.040, 0.214)),  # 2 classic concave hen back / saddle dip
+        Vector((0.0,  0.036, 0.232)),  # 3 rounded shoulders rising from back
+        Vector((0.0,  0.082, 0.260)),  # 4 short neck flaring generously into shoulders
+        Vector((0.0,  0.104, 0.296)),  # 5 short proud upright nape
+        Vector((0.0,  0.126, 0.340)),  # 6 small round crown held high
+        Vector((0.0,  0.158, 0.335)),  # 7 gentle rounded anime forehead
+        Vector((0.0,  0.180, 0.312)),  # 8 upper beak root
     ]
-    b_rings = []
-    for idx, (cy, cz, rx, rz, pitch, _) in enumerate(hen_profile):
-        pts = make_ellipse_ring(
-            Vector((0.0, cy, cz)), Vector((1, 0, 0)),
-            Vector((0.0, -math.sin(pitch), math.cos(pitch))).normalized(),
-            rx, rz, M, top_pinch=0.04, bot_flat=0.02, side_bulge=0.05,
-        )
-        if idx == 3:
-            pts[0].z -= 0.010
-            pts[1].z -= 0.005
-            pts[M - 1].z -= 0.005
-        elif idx == 9:
-            for j in range(M):
-                if j in (2, 10):
-                    pts[j].x *= 0.94
-                elif j in (3, 4, 8, 9):
-                    pts[j].x *= 1.06
-        b_rings.append(pts)
+    ventral_pts = [
+        Vector((0.0, -0.168, 0.198)),  # 0 lush fluffy under-tail cushion
+        Vector((0.0, -0.114, 0.120)),  # 1 full soft fluffy rear underside ("fluff")
+        Vector((0.0, -0.022, 0.090)),  # 2 deepest soft fluffy belly tapering into legs
+        Vector((0.0,  0.084, 0.100)),  # 3 deep round lower breast keel
+        Vector((0.0,  0.160, 0.172)),  # 4 deep full round farmhouse-hen breast!
+        Vector((0.0,  0.154, 0.236)),  # 5 short neck flaring cleanly into breast
+        Vector((0.0,  0.142, 0.284)),  # 6 crisp soft chin tuck under small round head
+        Vector((0.0,  0.165, 0.290)),  # 7 soft lower cheek / jaw
+        Vector((0.0,  0.180, 0.306)),  # 8 lower beak root
+    ]
+    half_widths = [
+        0.044,  # 0 plush tail cushion base
+        0.094,  # 1 plump fluffy rump
+        0.118,  # 2 cozy round hen torso
+        0.120,  # 3 broad full breast & shoulders
+        0.092,  # 4 generous neck-to-shoulder flare
+        0.050,  # 5 short trim-plump neck
+        0.039,  # 6 small round skull
+        0.033,  # 7 soft rounded cheeks (non-bulging recessed eyes!)
+        0.015,  # 8 beak base
+    ]
 
-    v_body, _ = add_lofted_tube(bm, b_rings, mat_idx=0, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=0)
-    # Tag ALL body verts including end-cap vertices so fv_tip is smooth everywhere!
-    for v in bm.verts:
-        v[tip_l] = 0.55
-        v[var_l] = 0.50
-    for ri, row in enumerate(hen_profile):
-        for v in v_body[ri]:
-            v[tag_l] = row[5]
+    N_RINGS = 26
+    M_RAD = 24
 
-    # Exact surface evaluator on hen_profile so EVERY feather hugs the real body contour (ZERO floating feathers!)
-    # u_body in [0..1] (0=tail cushion, 0.4=breast, 0.65=neck, 0.85=head), ang in [0..2pi] (0=top/back, pi/2=+X, pi=front/belly)
-    def hen_body_surf(u_body: float, ang: float, radial_off: float = 0.0):
-        f_idx = clamp(u_body, 0.0, 1.0) * (len(hen_profile) - 1)
-        i0 = min(len(hen_profile) - 2, int(math.floor(f_idx)))
-        frac = f_idx - i0
-        a0, a1 = hen_profile[i0], hen_profile[i0 + 1]
-        cy = a0[0] + (a1[0] - a0[0]) * frac
-        cz = a0[1] + (a1[1] - a0[1]) * frac
-        rx = a0[2] + (a1[2] - a0[2]) * frac
-        rz = a0[3] + (a1[3] - a0[3]) * frac
-        pitch = a0[4] + (a1[4] - a0[4]) * frac
-        up_r = Vector((0.0, -math.sin(pitch), math.cos(pitch))).normalized()
-        rt_r = Vector((1.0, 0.0, 0.0))
+    def eval_body_section(s: float):
+        p_top = eval_catmull_rom(dorsal_pts, s)
+        p_bot = eval_catmull_rom(ventral_pts, s)
+        w = max(0.010, _eval_scalar_catmull_rom(half_widths, s))
+        c = (p_top + p_bot) * 0.5
+        u_vec = (p_top - p_bot) * 0.5
+        return c, u_vec, w
+
+    def eval_body_point(s: float, ang: float):
+        c, u_vec, w = eval_body_section(s)
         sx = math.sin(ang)
         sz = math.cos(ang)
-        x_mul = 1.0 - 0.04 * max(0.0, sz) + 0.05 * (1.0 - abs(sz))
-        z_mul = 1.0 - 0.02 * max(0.0, -sz)
-        local_dir = (rt_r * (sx * rx * x_mul) + up_r * (sz * rz * z_mul))
-        out_n = local_dir.normalized()
-        return Vector((0.0, cy, cz)) + local_dir + out_n * radial_off, out_n
+        body_w = smoothstep(0.05, 0.22, s) * smoothstep(0.72, 0.52, s)
+        head_w = smoothstep(0.68, 0.84, s)
+        x_scale = 1.0 - 0.08 * max(0.0, sz) * body_w + 0.08 * max(0.0, -sz) * body_w
+        z_scale = 1.0 - 0.04 * (max(0.0, sz) ** 2) * smoothstep(0.15, 0.30, s) * smoothstep(0.55, 0.40, s)
+        eye_prox = math.exp(-(((s - 0.835) / 0.055) ** 2)) * math.exp(-(((abs(abs(ang) - 1.38)) / 0.48) ** 2))
+        x_scale *= (1.0 - 0.08 * eye_prox * head_w)
+        cheek_prox = math.exp(-(((s - 0.82) / 0.075) ** 2)) * math.exp(-(((abs(abs(ang) - 2.05)) / 0.55) ** 2))
+        x_scale *= (1.0 + 0.08 * cheek_prox * head_w)
+        return c + Vector((sx * w * x_scale, 0.0, 0.0)) + u_vec * (sz * z_scale)
 
-    # --- 2. Neat Short Cozy Curved Storybook Beak ---
+    s_samples = [i / float(N_RINGS - 1) for i in range(N_RINGS)]
+    b_rings = []
+    b_ring_s = []
+    for s_val in s_samples:
+        pts = [eval_body_point(s_val, (2.0 * math.pi * j) / M_RAD) for j in range(M_RAD)]
+        b_rings.append(pts)
+        b_ring_s.append(s_val)
+
+    v_body, _ = add_lofted_tube(
+        bm, b_rings, mat_idx=0, cap_start=True, cap_end=True, smooth=True,
+        tag_layer=tag_l, tag_val=0, simple_caps=True,
+    )
+
+    for ri, vr in enumerate(v_body):
+        s_cur = b_ring_s[ri]
+        tg_cur = 2 if s_cur >= 0.74 else (1 if s_cur >= 0.54 else 0)
+        for j, v in enumerate(vr):
+            ang = (2.0 * math.pi * j) / M_RAD
+            v[tag_l] = tg_cur
+            v[s_l] = max(0.002, s_cur)
+            v[ca_l] = 0.5 + 0.49 * math.cos(ang)
+            v[sa_l] = 0.5 + 0.49 * math.sin(ang)
+            v[tip_l] = 0.5
+            v[var_l] = 0.5
+
+    for v in bm.verts:
+        if v[s_l] < 1e-4:
+            if v.co.y < 0.0:
+                v[tag_l] = 0
+                v[s_l] = 0.002
+            else:
+                v[tag_l] = 2
+                v[s_l] = 0.998
+            v[ca_l] = 0.5
+            v[sa_l] = 0.5
+            v[tip_l] = 0.5
+            v[var_l] = 0.5
+
+    # --- 1b. Bridge Fluffy Feathered Upper Drumsticks Directly Out of the Underside ---
+    for side, j_start, ltag in ((1.0, 8, 7), (-1.0, 14, 6)):
+        cx = 0.049 * side
+        drum_specs = [
+            (Vector((cx * 1.12, -0.016, 0.095)), 0.043, 0.048),
+            (Vector((cx * 1.05, -0.022, 0.079)), 0.029, 0.032),
+            (Vector((cx,        -0.024, 0.065)), 0.016, 0.018),
+        ]
+        drum_rings = [
+            make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 1, 0)), rx, ry, 8)
+            for p, rx, ry in drum_specs
+        ]
+        vr_drum, _ = bridge_limb_from_patch(
+            bm, v_body, i_start=5, i_count=2, j_start=j_start, j_count=2,
+            limb_rings=drum_rings, mat_idx=0, cap_end=True, tag_layer=tag_l, tag_val=ltag,
+        )
+        for ri_d, vr in enumerate(vr_drum[1:]):
+            s_d = 0.25 - 0.03 * ri_d
+            for v in vr:
+                v[s_l] = max(0.05, s_d)
+                v[ca_l] = 0.04
+                v[sa_l] = 0.5 + 0.35 * side
+                v[tip_l] = 0.5
+                v[var_l] = 0.5
+
+    def body_flank_x(y_q: float, z_q: float) -> float:
+        best_s = 0.3
+        best_d = 1e9
+        for k in range(49):
+            sk = k / 48.0
+            c, _, _ = eval_body_section(sk)
+            d = abs(c.y - y_q)
+            if d < best_d:
+                best_d = d
+                best_s = sk
+        c, u_vec, w = eval_body_section(best_s)
+        uz = max(0.015, abs(u_vec.z))
+        nz = clamp((z_q - c.z) / uz, -0.95, 0.95)
+        sx = math.sqrt(max(0.04, 1.0 - nz * nz))
+        body_w = smoothstep(0.05, 0.22, best_s) * smoothstep(0.72, 0.52, best_s)
+        x_scale = 1.0 - 0.08 * max(0.0, nz) * body_w + 0.08 * max(0.0, -nz) * body_w
+        return w * sx * x_scale
+
+    # --- 2. Neat Short Gently Curved Storybook Hen Beak ---
     ub_rings = []
     for i in range(4):
         t = i / 3.0
-        p = Vector((0.0, 0.168 + 0.035 * t, 0.298 + 0.003 * math.sin(t * math.pi) - 0.011 * (t ** 1.65)))
-        rx = 0.0140 * (1.0 - 0.86 * (t ** 1.15))
-        rz = 0.0110 * (1.0 - 0.82 * (t ** 1.15))
-        ub_rings.append(make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 0, 1)), max(0.0018, rx), max(0.0018, rz), 6, bot_flat=0.45))
+        p = Vector((0.0, 0.174 + 0.032 * t, 0.312 + 0.0025 * math.sin(t * math.pi) - 0.0090 * (t ** 1.65)))
+        rx = 0.0124 * (1.0 - 0.86 * (t ** 1.12))
+        rz = 0.0094 * (1.0 - 0.82 * (t ** 1.12))
+        ub_rings.append(make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 0, 1)), max(0.0016, rx), max(0.0016, rz), 6, bot_flat=0.45))
     add_lofted_tube(bm, ub_rings, mat_idx=5, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=9, simple_caps=True)
 
     lb_rings = []
     for i in range(4):
         t = i / 3.0
-        p = Vector((0.0, 0.168 + 0.028 * t, 0.290 - 0.005 * (t ** 1.3)))
-        rx = 0.0110 * (1.0 - 0.84 * (t ** 1.15))
-        rz = 0.0070 * (1.0 - 0.80 * (t ** 1.15))
-        lb_rings.append(make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 0, 1)), max(0.0016, rx), max(0.0015, rz), 4, top_pinch=0.35))
+        p = Vector((0.0, 0.174 + 0.025 * t, 0.305 - 0.0042 * (t ** 1.35)))
+        rx = 0.0098 * (1.0 - 0.84 * (t ** 1.15))
+        rz = 0.0060 * (1.0 - 0.80 * (t ** 1.15))
+        lb_rings.append(make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 0, 1)), max(0.0014, rx), max(0.0013, rz), 4, top_pinch=0.35))
     add_lofted_tube(bm, lb_rings, mat_idx=5, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=9, simple_caps=True)
 
-    # --- 3. Small Charming 4-Lobe Hen Comb + Small Delicate Twin Wattles ---
-    n_c = 13
+    # --- 3. Charming Anime Farm Hen Comb (4 distinct soft rounded coral scallops!) + Small Twin Wattles ---
+    comb_profile = [
+        (0.174, 0.328, 0.007, 0.0044),
+        (0.167, 0.334, 0.018, 0.0058),
+        (0.159, 0.336, 0.009, 0.0048),
+        (0.150, 0.340, 0.024, 0.0064),
+        (0.141, 0.339, 0.010, 0.0050),
+        (0.132, 0.340, 0.022, 0.0062),
+        (0.123, 0.336, 0.009, 0.0048),
+        (0.114, 0.333, 0.017, 0.0054),
+        (0.106, 0.327, 0.006, 0.0040),
+    ]
     comb_rings = []
-    for i in range(n_c):
-        t = i / float(n_c - 1)
-        y_c = 0.166 - 0.056 * t
-        z_base = 0.328 + 0.014 * math.sin(t * math.pi)
-        env_c = math.sin(t * math.pi) ** 0.58
-        wave = 0.45 + 0.55 * (abs(math.sin(t * math.pi * 4.0)) ** 0.80)
-        h_top = 0.007 + 0.019 * env_c * wave
-        z_mid = z_base + h_top * 0.48
-        rz_c = max(0.0035, h_top * 0.50)
-        rx_c = (0.0055 + 0.0028 * env_c) * (1.0 - 0.15 * (1.0 - wave))
-        comb_rings.append(make_ellipse_ring(Vector((0.0, y_c, z_mid)), Vector((1, 0, 0)), Vector((0, 0, 1)), rx_c, rz_c, 6))
+    for y_c, z_base, h_top, rx_c in comb_profile:
+        z_mid = z_base + h_top * 0.45
+        rz_c = max(0.0030, h_top * 0.52)
+        comb_rings.append(make_ellipse_ring(Vector((0.0, y_c, z_mid)), Vector((1, 0, 0)), Vector((0, 0, 1)), rx_c, rz_c, 4))
     add_lofted_tube(bm, comb_rings, mat_idx=4, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=8, simple_caps=True)
 
     for side in (1.0, -1.0):
         w_rings = []
         for i in range(4):
             t = i / 3.0
-            p = Vector((0.009 * side + 0.003 * side * t, 0.166 - 0.004 * t, 0.287 - 0.014 * t))
-            r = 0.0062 * math.sin((0.20 + 0.76 * t) * math.pi) + 0.0018
-            w_rings.append(make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 1, 0)), r * 0.70, r * 1.08, 4))
+            p = Vector((0.0072 * side + 0.0024 * side * t, 0.170 - 0.005 * t, 0.300 - 0.014 * t))
+            r = 0.0052 * math.sin((0.18 + 0.78 * t) * math.pi) + 0.0016
+            w_rings.append(make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 1, 0)), r * 0.68, r * 1.05, 4))
         add_lofted_tube(bm, w_rings, mat_idx=4, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=8, simple_caps=True)
 
-    # --- 4. Warm Recessed Expressive Anime Bird Eyes (cozy cheeks, zero googly bulge!) ---
+    # --- 4. Charming Non-Bulging Recessed Anime Bird Eyes ---
     eye_specs = []
-    add_sculpted_eye_pair(
+    _add_hen_recessed_eyes(
         bm,
-        center_r=Vector((0.040, 0.152, 0.306)),
-        radius=0.0096,
-        gaze_dir_r=Vector((0.76, 0.63, 0.08)),
+        center_r=Vector((0.0285, 0.156, 0.317)),
+        radius=0.0086,
+        gaze_dir_r=Vector((0.80, 0.59, 0.06)),
         mat_eye_idx=6, mat_lid_idx=0, tag_layer=tag_l, tag_val=10,
         eye_specs_out=eye_specs,
-        iris_col=hex_lin("#CA7B24"), pupil_col=hex_lin("#141010"), sclera_col=hex_lin("#F6EFE2"),
-        horizontal_pupil=False,
+        iris_col=hex_lin("#C87A24"), pupil_col=hex_lin("#141010"), sclera_col=hex_lin("#F6EFE2"),
     )
 
-    # True geometric surface frame helper: guarantees EVERY feather lies 100% FLAT & BROAD against the convex body!
-    # Uses strong inward cross-section cupping (cup=0.007) + clean surface clearance so broad rounded feather faces
-    # NEVER sink their edges into the convex breast sphere!
-    def add_surface_shingle_feather(u0: float, u2: float, ang: float, off_mid: float, off_tip: float,
-                                    fw: float, fth: float, mat_idx: int, tid: int, vseed: float, cup: float = 0.007):
-        u1 = (u0 + u2) * 0.5
-        p0, _ = hen_body_surf(u0, ang, -0.004)
-        p1, n1_s = hen_body_surf(u1, ang, off_mid)
-        p2, n2_s = hen_body_surf(u2, ang, off_tip)
-        pa, _ = hen_body_surf(u1, ang + 0.08, 0.0)
-        pb, _ = hen_body_surf(u1, ang - 0.08, 0.0)
-        flow = (p2 - p0)
-        d_ang = (pa - pb)
-        true_n = flow.cross(d_ang)
-        if true_n.length < 1e-6:
-            true_n = (n1_s + n2_s)
-        true_n.normalize()
-        if true_n.dot(n1_s) < 0.0:
-            true_n = -true_n
-        add_sculpted_feather_or_tuft(
-            bm, [p0, p1, p2],
-            lambda t, w=fw: w * (0.76 + 0.34 * math.sin(t * math.pi * 0.80)) * (1.0 - 0.44 * (t ** 2.2)),
-            lambda t, th=fth: th * (1.0 - 0.45 * t),
-            true_n, mat_idx=mat_idx, tag_layer=tag_l, tag_val=tid,
-            tip_layer=tip_l, var_layer=var_l, var_val=vseed, n_len=3, cup=cup, n_sides=3,
-        )
+    # --- 5. Smooth Teardrop Wings Lying Close on Flanks with 3 Sculpted Scalloped Layers ---
+    # ONE smooth sleek teardrop per flank with 3 unmistakable diagonally-sweeping scalloped
+    # feather layers sculpted right into its shell. Layer 1 & 2 share mat_plumage_main so
+    # there is ZERO harsh bright-orange traffic-cone band on brown; sculpted creases + painted
+    # scallop rims define all 3 layers cleanly across brown, speckled_white, and black!
+    wing_angles = (
+        0.00 * math.pi,  # 0 top rim
+        0.17 * math.pi,  # 1 outer scallop 1 peak
+        0.33 * math.pi,  # 2 outer notch 1-2
+        0.50 * math.pi,  # 3 outer scallop 2 peak
+        0.67 * math.pi,  # 4 outer notch 2-3
+        0.83 * math.pi,  # 5 outer scallop 3 peak
+        1.00 * math.pi,  # 6 bottom rim
+        1.25 * math.pi,  # 7 inner flank
+        1.50 * math.pi,  # 8 inner flank center
+        1.75 * math.pi,  # 9 inner flank
+    )
+    # Bold, unmistakable overlapping scalloped feather arcs sculpted onto each layer lip!
+    sc_l1 = (0.0,  0.056, -0.032,  0.062, -0.032,  0.050, 0.0, 0.0, 0.0, 0.0)
+    sc_l2 = (0.0, -0.024,  0.058, -0.034,  0.058, -0.024, 0.0, 0.0, 0.0, 0.0)
+    sc_l3 = (0.0,  0.022, -0.014,  0.026, -0.014,  0.020, 0.0, 0.0, 0.0, 0.0)
 
-    # --- 5. Surface-Conforming 3-Tier Layered Neck Feather Ruff (100% FLAT shingled capelet cleanly below cheeks/eyes!) ---
-    ruff_tiers = [
-        # (n_feathers, u_root, u_tip, off_mid, off_tip, fw, fth, tag_id, phase_off, mode)
-        (8, 0.61, 0.46, 0.008, 0.012, 0.030, 0.0078, 11, 0.00, "top"),
-        (9, 0.54, 0.38, 0.009, 0.013, 0.036, 0.0084, 12, 0.35, "mid"),
-        (9, 0.46, 0.30, 0.009, 0.012, 0.040, 0.0088, 13, 0.17, "bot"),
-    ]
-    for n_f, u_r, u_t, o_m, o_t, fw, fth, tid, ph_off, mode in ruff_tiers:
-        for fi in range(n_f):
-            ang = ph_off + (2.0 * math.pi * fi) / float(n_f)
-            back_ext = 0.035 * max(0.0, math.cos(ang))
-            front_trim = 0.015 * max(0.0, -math.cos(ang)) if mode == "top" else 0.0
-            u0 = u_r - front_trim
-            u2 = max(0.18, u_t - back_ext)
-            if mode == "top":
-                mi = 3 if (fi % 4 == 1) else 1
-            elif mode == "mid":
-                mi = 3 if (fi % 3 == 0) else 1
-            else:
-                mi = 3 if (fi % 3 == 2) else (1 if math.cos(ang) > -0.2 else 0)
-            vseed = ((fi * 37 + tid * 19) % 100) / 100.0
-            add_surface_shingle_feather(u0, u2, ang, o_m, o_t, fw, fth, mi, tid, vseed, cup=0.0075)
-
-    # --- 6. Surface-Conforming Back/Saddle Shingles + Flat Breast Scallops + Cozy Fluffy Under-Tail Cushion ---
-    back_u_rows = [
-        (0.40, 0.22, (0.0, 0.42, -0.42, 0.82, -0.82), 0.038, 0.0082, (1, 0, 0, 3, 3)),
-        (0.26, 0.08, (0.0, 0.40, -0.40, 0.78, -0.78), 0.040, 0.0086, (2, 1, 1, 0, 0)),
-    ]
-    for r_idx, (u0, u2, angs, fw, fth, mis) in enumerate(back_u_rows):
-        for k_i, (ang, mi) in enumerate(zip(angs, mis)):
-            vseed = ((r_idx * 41 + k_i * 23) % 100) / 100.0
-            add_surface_shingle_feather(u0, u2, ang, 0.007, 0.011, fw, fth, mi, 14, vseed, cup=0.0055)
-
-    # 6b. Flat Silky Scalloped Deep-Breast Feather Row (broad rounded overlapping feathers hugging breast!)
-    for k_b, (ang_b, mi_b, vs_b) in enumerate((
-        (math.pi,        1, 0.42),
-        (math.pi + 0.50, 3, 0.64),
-        (math.pi - 0.50, 3, 0.30),
-        (math.pi + 0.96, 1, 0.72),
-        (math.pi - 0.96, 1, 0.24),
-    )):
-        add_surface_shingle_feather(0.38, 0.24, ang_b, 0.008, 0.011, 0.042, 0.0078, mi_b, 0, vs_b, cup=0.0080)
-
-    # 6c. Lush Flat Fluffy Under-Tail / Rump Cushion Feathers (2 overlapping tiers covering rear rump cleanly!)
-    for k_c, (ang_c, mi_c, vs_c) in enumerate((
-        (math.pi,        0, 0.48),
-        (math.pi + 0.54, 0, 0.62),
-        (math.pi - 0.54, 0, 0.36),
-        (math.pi + 1.04, 1, 0.74),
-        (math.pi - 1.04, 1, 0.28),
-    )):
-        add_surface_shingle_feather(0.24, 0.06, ang_c, 0.008, 0.012, 0.046, 0.0090, mi_c, 0, vs_c, cup=0.0075)
-    for k_c2, (ang_c2, mi_c2, vs_c2) in enumerate((
-        (math.pi,        1, 0.52),
-        (math.pi + 0.68, 0, 0.38),
-        (math.pi - 0.68, 0, 0.64),
-    )):
-        add_surface_shingle_feather(0.14, 0.02, ang_c2, 0.008, 0.012, 0.044, 0.0088, mi_c2, 0, vs_c2, cup=0.0065)
-
-    # --- 7. Lush 3-Tier Layered Sculpted Wings (broad silky overlapping feathers, ZERO wrist pinch on flap!) ---
     for side, wtag in ((1.0, 5), (-1.0, 4)):
-        wc_pts = [
-            (Vector((0.104 * side,  0.062, 0.214)), 0.017, 0.040),
-            (Vector((0.128 * side,  0.018, 0.204)), 0.020, 0.054),
-            (Vector((0.126 * side, -0.038, 0.194)), 0.018, 0.050),
-            (Vector((0.110 * side, -0.092, 0.190)), 0.014, 0.036),
-            (Vector((0.088 * side, -0.132, 0.194)), 0.008, 0.018),
+        w_top_pts = [
+            Vector((0.0,  0.072, 0.204)),
+            Vector((0.0,  0.024, 0.218)),
+            Vector((0.0, -0.044, 0.208)),
+            Vector((0.0, -0.104, 0.199)),
+            Vector((0.0, -0.136, 0.194)),
         ]
-        wc_rings = []
-        for pt, rx, rz in wc_pts:
+        w_bot_pts = [
+            Vector((0.0,  0.068, 0.168)),
+            Vector((0.0,  0.016, 0.130)),
+            Vector((0.0, -0.050, 0.134)),
+            Vector((0.0, -0.106, 0.164)),
+            Vector((0.0, -0.136, 0.188)),
+        ]
+
+        # (u_base, layer_id, step_relief, tip_shade, sc_pattern)
+        wing_stations = [
+            (0.00, 0,  0.0000, 0.36, None),   # 0 shoulder front cap
+            (0.15, 0,  0.0016, 0.56, None),   # 1 Layer 1 upper coverts
+            (0.35, 0,  0.0054, 0.92, sc_l1),  # 2 Layer 1 sculpted scalloped lip!
+            (0.39, 1, -0.0028, 0.08, sc_l1),  # 3 Layer 2 crisp shadowed tuck crease!
+            (0.54, 1,  0.0020, 0.58, sc_l2),  # 4 Layer 2 mid coverts
+            (0.68, 1,  0.0048, 0.92, sc_l2),  # 5 Layer 2 sculpted scalloped lip!
+            (0.72, 2, -0.0026, 0.10, sc_l2),  # 6 Layer 3 crisp shadowed tuck crease!
+            (0.83, 2,  0.0018, 0.60, sc_l3),  # 7 Layer 3 primary flights
+            (0.93, 2,  0.0008, 0.86, sc_l3),  # 8 Layer 3 outer tips
+            (1.00, 2,  0.0000, 0.96, None),   # 9 smooth teardrop tip
+        ]
+        w_rings = []
+        w_meta = []
+        for iu, (u_base, lid, step_rel, t_sh, sc_pat) in enumerate(wing_stations):
             ring = []
-            for j in range(6):
-                ang = 2.0 * math.pi * j / 6.0
-                ox = math.cos(ang) * rx
-                oz = math.sin(ang) * rz
-                if ox * side < 0:
-                    ox *= 0.35
-                curve_x = -side * (oz * oz) * 3.0
-                ring.append(pt + Vector((ox + curve_x, 0.0, oz)))
-            wc_rings.append(ring)
-        v_wc, _ = add_lofted_tube(bm, wc_rings, mat_idx=0, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=wtag, simple_caps=True)
-        for ri, vr in enumerate(v_wc):
+            meta_r = []
+            for jv, ang in enumerate(wing_angles):
+                sx_s = math.sin(ang)
+                v_down = 0.5 * (1.0 - math.cos(ang))
+
+                # Graceful diagonal slant so the 3 scalloped covert/flight tiers sweep back-and-down!
+                diag_shift = -0.22 * (v_down - 0.5) * math.sin(clamp(u_base, 0.0, 1.0) * math.pi)
+                sc_off = sc_pat[jv] if sc_pat is not None else 0.0
+                if iu == 4:
+                    sc_off *= 0.40
+                u_eff = clamp(u_base + diag_shift + sc_off, 0.0, 1.0)
+
+                pt_t = eval_catmull_rom(w_top_pts, u_eff)
+                pt_b = eval_catmull_rom(w_bot_pts, u_eff)
+                cz = 0.5 * (pt_t.z + pt_b.z)
+                cy = 0.5 * (pt_t.y + pt_b.y)
+                hz = max(0.0032, 0.5 * (pt_t.z - pt_b.z))
+                z_cur = cz + math.cos(ang) * hz
+                y_cur = cy + 0.5 * (pt_t.y - pt_b.y) * math.cos(ang)
+
+                env_u = math.sin(clamp(u_eff, 0.02, 0.98) * math.pi) ** 0.58
+                # Sleek, flank-hugging teardrop (smooth front silhouette + tucked rear tip in back view!)
+                thick_out = 0.0108 * (0.38 + 0.62 * env_u) * (1.0 - 0.64 * (u_eff ** 1.15))
+                flank_x = body_flank_x(y_cur, z_cur)
+                rear_tuck = -0.0115 * smoothstep(0.55, 1.00, u_eff)
+                base_off = -0.0040 + 0.0025 * math.sin(u_eff * math.pi) + rear_tuck
+
+                if sx_s > 0.0:
+                    outer_env = (sx_s ** 0.72) * (0.35 + 0.65 * env_u)
+                    sc_dome = (0.0018 if (sc_pat is not None and sc_pat[jv] > 0.0) else -0.0008 if (sc_pat is not None and sc_pat[jv] < 0.0) else 0.0)
+                    out_x = flank_x + base_off + (thick_out + step_rel + sc_dome) * outer_env
+                else:
+                    in_env = abs(sx_s)
+                    out_x = flank_x + base_off - 0.0036 * in_env * (0.4 + 0.6 * env_u)
+
+                ring.append(Vector((out_x * side, y_cur, z_cur)))
+                meta_r.append((lid, t_sh, u_eff, v_down, sc_off))
+            w_rings.append(ring)
+            w_meta.append(meta_r)
+
+        v_wing, faces_wing = add_lofted_tube(
+            bm, w_rings, mat_idx=0, cap_start=True, cap_end=True, smooth=True,
+            tag_layer=tag_l, tag_val=wtag, simple_caps=True,
+        )
+        for iu, vr in enumerate(v_wing):
+            for jv, v in enumerate(vr):
+                lid, t_sh, u_w, v_d, sc_o = w_meta[iu][jv]
+                v[s_l] = clamp(lid / 2.0, 0.002, 0.998)
+                v[tip_l] = clamp(t_sh, 0.02, 0.98)
+                v[var_l] = clamp(0.5 + sc_o * 7.0, 0.05, 0.95)
+                v[ca_l] = clamp(u_w, 0.01, 0.99)
+                v[sa_l] = clamp(v_d, 0.01, 0.99)
+
+        # Layer 1 & Layer 2 share mat_plumage_main (harmonious seamless sculpted wing layers!),
+        # Layer 3 (outer scalloped primary flight tips) uses mat_plumage_accent!
+        ring_to_mat = {}
+        for iu, vr in enumerate(v_wing):
+            mi = 0 if iu <= 5 else 2
             for v in vr:
-                v[tip_l] = 0.30 + 0.50 * (ri / float(len(v_wc) - 1))
-                v[var_l] = 0.45
+                ring_to_mat[v] = mi
+        for f in faces_wing:
+            m_vals = [ring_to_mat.get(v, 2 if v.co.y < -0.05 else 0) for v in f.verts]
+            f.material_index = max(m_vals)
 
-        # Tier 2: 4 broad shingled middle wing covert feathers overlapping edge-to-edge!
-        for fi in range(4):
-            ft = fi / 3.0
-            r_pt = Vector(((0.132 - 0.012 * ft) * side,  0.044 - 0.080 * ft, 0.220 - 0.010 * ft))
-            m_pt = Vector(((0.145 - 0.018 * ft) * side, -0.006 - 0.082 * ft, 0.194 - 0.004 * ft))
-            t_pt = Vector(((0.132 - 0.026 * ft) * side, -0.056 - 0.082 * ft, 0.174 + 0.008 * ft))
-            mi_w2 = 3 if (fi % 2 == 1) else 1
-            add_sculpted_feather_or_tuft(
-                bm, [r_pt, m_pt, t_pt],
-                lambda t: 0.032 * (0.76 + 0.32 * math.sin(t * math.pi * 0.80)) * (1.0 - 0.45 * (t ** 2.2)),
-                lambda t: 0.0082 * (1.0 - 0.45 * t),
-                Vector((side, 0.0, 0.18)).normalized(),
-                mat_idx=mi_w2, tag_layer=tag_l, tag_val=wtag, tip_layer=tip_l, var_layer=var_l, var_val=(0.25 + 0.18 * fi), n_len=3, cup=0.002, n_sides=3,
-            )
-
-        # Tier 3: 5 broad curved scalloped outer primary/secondary flight feathers fanning cleanly back!
-        for fi in range(5):
-            ft = fi / 4.0
-            r_pt = Vector(((0.134 - 0.016 * ft) * side,  0.020 - 0.072 * ft, 0.184 + 0.008 * ft))
-            m_pt = Vector(((0.143 - 0.024 * ft) * side, -0.040 - 0.086 * ft, 0.168 + 0.016 * ft))
-            t_pt = Vector(((0.120 - 0.034 * ft) * side, -0.104 - 0.088 * ft, 0.166 + 0.032 * ft))
-            mi_w3 = 2 if fi >= 1 else 3
-            add_sculpted_feather_or_tuft(
-                bm, [r_pt, m_pt, t_pt],
-                lambda t: 0.028 * (0.78 + 0.28 * math.sin(t * math.pi * 0.78)) * (1.0 - 0.48 * (t ** 2.0)),
-                lambda t: 0.0070 * (1.0 - 0.45 * t),
-                Vector((side, 0.0, 0.10)).normalized(),
-                mat_idx=mi_w3, tag_layer=tag_l, tag_val=wtag, tip_layer=tip_l, var_layer=var_l, var_val=(0.18 + 0.17 * fi), n_len=3, cup=0.002, n_sides=3,
-            )
-
-    # --- 8. Full Lush 3-Layer Fan Tail (16 broad rounded overlapping arched feathers — classic anime hen fan!) ---
-    main_tail_specs = [
-        ( 0.000, -0.270, 0.372,  0.000, 0.046, 2, 0.50),
-        ( 0.028, -0.264, 0.362,  0.018, 0.044, 2, 0.35),
-        (-0.028, -0.264, 0.362, -0.018, 0.044, 2, 0.65),
-        ( 0.056, -0.246, 0.338,  0.034, 0.041, 0, 0.42),
-        (-0.056, -0.246, 0.338, -0.034, 0.041, 0, 0.58),
-        ( 0.078, -0.222, 0.304,  0.048, 0.037, 2, 0.28),
-        (-0.078, -0.222, 0.304, -0.048, 0.037, 2, 0.72),
+    # --- 6. Compact Upright Fan Tail of 7 Broad Smooth Blended Feathers Rooted Inside Body ---
+    # Tightly overlapped, smoothly rounded fan arch (ZERO daylight slits, ZERO spread rake spikes,
+    # plumper rounded blade edges so backlight rim stays silky smooth in back view!)
+    tail_feather_specs = [
+        # (tip_x, tip_y, tip_z, root_x, root_y, root_z, half_w, thick, roll_ang, var_seed)
+        ( 0.000, -0.228, 0.342,  0.000, -0.118, 0.244, 0.035, 0.0086,  0.00, 0.50),  # center broad plume
+        ( 0.016, -0.226, 0.334,  0.007, -0.120, 0.240, 0.033, 0.0082,  0.14, 0.38),  # upper pair R
+        (-0.016, -0.226, 0.334, -0.007, -0.120, 0.240, 0.033, 0.0082, -0.14, 0.62),  # upper pair L
+        ( 0.028, -0.232, 0.316,  0.013, -0.122, 0.232, 0.031, 0.0078,  0.26, 0.30),  # mid pair R
+        (-0.028, -0.232, 0.316, -0.013, -0.122, 0.232, 0.031, 0.0078, -0.26, 0.70),  # mid pair L
+        ( 0.034, -0.230, 0.292,  0.017, -0.124, 0.222, 0.029, 0.0074,  0.36, 0.44),  # lower pair R
+        (-0.034, -0.230, 0.292, -0.017, -0.124, 0.222, 0.029, 0.0074, -0.36, 0.56),  # lower pair L
     ]
-    for fx, ty, tz, rx_r, fw, mi, vs in main_tail_specs:
-        p0 = Vector((rx_r, -0.126, 0.222))
-        p1 = Vector((fx * 0.76, (p0.y + ty) * 0.48, (p0.z + tz) * 0.56 + 0.022))
-        p2 = Vector((fx, ty, tz))
-        add_sculpted_feather_or_tuft(
-            bm, [p0, p1, p2],
-            lambda t, w=fw: w * (0.64 + 0.42 * math.sin(t * math.pi * 0.78)) * (1.0 - 0.58 * (t ** 2.0)),
-            lambda t: 0.0068 * (1.0 - 0.45 * t),
-            Vector((fx * 3.5, 0.85, 0.35)).normalized(),
-            mat_idx=mi, tag_layer=tag_l, tag_val=3, tip_layer=tip_l, var_layer=var_l, var_val=vs, n_len=3, cup=0.0025, n_sides=3,
+    for fx, ty, tz, rx_r, ry_r, rz_r, hw, th_t, roll_ang, vs in tail_feather_specs:
+        p0 = Vector((rx_r, ry_r, rz_r))
+        p3 = Vector((fx, ty, tz))
+        p1 = p0.lerp(p3, 0.34) + Vector((0.0, 0.006, 0.010))
+        p2 = p0.lerp(p3, 0.68) + Vector((0.0, 0.004, 0.007))
+        ctrl = [p0, p1, p2, p3]
+        up_hint = Vector((math.sin(roll_ang) * 0.80, 0.55, math.cos(roll_ang) * 0.52)).normalized()
+        t_rings = []
+        t_ts = []
+        n_tl = 4
+        n_ts = 4
+        for it in range(n_tl):
+            t = it / float(n_tl - 1)
+            p = eval_catmull_rom(ctrl, t)
+            dp = eval_catmull_rom(ctrl, min(1.0, t + 0.04)) - eval_catmull_rom(ctrl, max(0.0, t - 0.04))
+            rt, up, _ = build_frame(dp, up_hint)
+            w_cur = hw * (0.82 + 0.30 * math.sin(t * math.pi * 0.78)) * (1.0 - 0.42 * (t ** 3.0))
+            th_cur = th_t * (1.0 - 0.38 * t)
+            ring = []
+            for j in range(n_ts):
+                ang = (2.0 * math.pi * j) / float(n_ts)
+                ca = math.cos(ang)
+                sa = math.sin(ang)
+                cup_z = -0.0018 * (ca * ca) * math.sin(t * math.pi)
+                ring.append(p + rt * (ca * w_cur) + up * (sa * th_cur + cup_z))
+            t_rings.append(ring)
+            t_ts.append(t)
+        v_tf, _ = add_lofted_tube(
+            bm, t_rings, mat_idx=2, cap_start=True, cap_end=True, smooth=True,
+            tag_layer=tag_l, tag_val=3, simple_caps=True,
         )
+        for ri_t, vr in enumerate(v_tf):
+            t_cur = t_ts[ri_t]
+            for j, v in enumerate(vr):
+                v[s_l] = clamp(t_cur, 0.01, 0.99)
+                v[tip_l] = clamp(t_cur, 0.01, 0.99)
+                v[var_l] = vs
+                v[ca_l] = 0.5 + 0.45 * math.cos(2.0 * math.pi * j / n_ts)
+                v[sa_l] = 0.5
 
-    mid_tail_specs = [
-        ( 0.000, -0.236, 0.326,  0.000, 0.042, 1, 0.40),
-        ( 0.036, -0.226, 0.312,  0.024, 0.040, 3, 0.62),
-        (-0.036, -0.226, 0.312, -0.024, 0.040, 3, 0.32),
-        ( 0.066, -0.208, 0.286,  0.042, 0.037, 1, 0.74),
-        (-0.066, -0.208, 0.286, -0.042, 0.037, 1, 0.22),
-    ]
-    for fx, ty, tz, rx_r, fw, mi, vs in mid_tail_specs:
-        p0 = Vector((rx_r, -0.122, 0.226))
-        p1 = Vector((fx * 0.82, (p0.y + ty) * 0.52, (p0.z + tz) * 0.56 + 0.018))
-        p2 = Vector((fx, ty, tz))
-        add_sculpted_feather_or_tuft(
-            bm, [p0, p1, p2],
-            lambda t, w=fw: w * (0.70 + 0.36 * math.sin(t * math.pi * 0.80)) * (1.0 - 0.58 * (t ** 2.0)),
-            lambda t: 0.0066 * (1.0 - 0.44 * t),
-            Vector((fx * 3.0, 0.70, 0.55)).normalized(),
-            mat_idx=mi, tag_layer=tag_l, tag_val=3, tip_layer=tip_l, var_layer=var_l, var_val=vs, n_len=3, cup=0.002, n_sides=3,
-        )
-
-    base_tail_specs = [
-        ( 0.024, -0.212, 0.264,  0.018, 0.040, 0, 0.48),
-        (-0.024, -0.212, 0.264, -0.018, 0.040, 0, 0.52),
-        ( 0.058, -0.196, 0.248,  0.042, 0.038, 1, 0.66),
-        (-0.058, -0.196, 0.248, -0.042, 0.038, 1, 0.34),
-    ]
-    for fx, ty, tz, rx_r, fw, mi, vs in base_tail_specs:
-        p0 = Vector((rx_r, -0.124, 0.214))
-        p1 = Vector((fx * 0.84, (p0.y + ty) * 0.52, (p0.z + tz) * 0.52 + 0.012))
-        p2 = Vector((fx, ty, tz))
-        add_sculpted_feather_or_tuft(
-            bm, [p0, p1, p2],
-            lambda t, w=fw: w * (0.74 + 0.32 * math.sin(t * math.pi * 0.82)) * (1.0 - 0.58 * (t ** 1.9)),
-            lambda t: 0.0070 * (1.0 - 0.42 * t),
-            Vector((fx * 3.5, -0.5, 0.6)).normalized(),
-            mat_idx=mi, tag_layer=tag_l, tag_val=3, tip_layer=tip_l, var_layer=var_l, var_val=vs, n_len=3, n_sides=3,
-        )
-
-    # --- 9. Fluffy Feathered Drumsticks ("Pantaloons") -> Short Sturdy Shanks -> Sturdy 4-Toed Feet ---
+    # --- 7. Sturdy Scaly Shanks & Grounded 4-Toed Farmhouse Hen Feet ---
     for side, ltag in ((1.0, 7), (-1.0, 6)):
-        cx = 0.052 * side
-        # Plump feathered drumstick descending snugly down to Z = 0.074 (shortens exposed shank!)
-        drum_pts = [
-            (Vector((cx * 1.12, -0.006, 0.155)), 0.050, 0.054),
-            (Vector((cx * 1.06, -0.016, 0.114)), 0.038, 0.042),
-            (Vector((cx,        -0.024, 0.078)), 0.022, 0.024),
-        ]
-        add_lofted_tube(bm, [make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 1, 0)), rx, ry, 6) for p, rx, ry in drum_pts], mat_idx=0, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=ltag, simple_caps=True)
-
-        # Short, sturdy scaly avian shank (Z = 0.080 -> 0.010, ~60% thicker than v4 sticks!)
+        cx = 0.049 * side
         sh_pts = [
-            (Vector((cx, -0.024, 0.082)), 0.0145, 0.0155),
-            (Vector((cx, -0.014, 0.054)), 0.0115, 0.0125),
-            (Vector((cx, -0.002, 0.028)), 0.0112, 0.0122),
-            (Vector((cx,  0.006, 0.010)), 0.0135, 0.0145),
+            (Vector((cx, -0.024, 0.072)), 0.0132, 0.0142),
+            (Vector((cx, -0.015, 0.048)), 0.0108, 0.0118),
+            (Vector((cx, -0.003, 0.025)), 0.0106, 0.0116),
+            (Vector((cx,  0.005, 0.010)), 0.0124, 0.0134),
         ]
-        add_lofted_tube(bm, [make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 1, 0)), rx, ry, 6) for p, rx, ry in sh_pts], mat_idx=5, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=ltag, simple_caps=True)
+        add_lofted_tube(
+            bm,
+            [make_ellipse_ring(p, Vector((1, 0, 0)), Vector((0, 1, 0)), rx, ry, 5) for p, rx, ry in sh_pts],
+            mat_idx=5, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=ltag, simple_caps=True,
+        )
 
-        # Sturdy 4-toed farmhouse hen feet resting flush on Z = 0.0
-        foot_hub = Vector((cx, 0.006, 0.009))
-        for yaw_t, tlen, trad in ((0.0, 0.054, 0.0072), (0.46 * side, 0.042, 0.0064), (-0.44 * side, 0.040, 0.0064), (math.pi, 0.025, 0.0058)):
+        foot_hub = Vector((cx, 0.005, 0.009))
+        for yaw_t, tlen, trad in (
+            (0.0, 0.052, 0.0066),
+            (0.45 * side, 0.040, 0.0058),
+            (-0.43 * side, 0.038, 0.0058),
+            (math.pi, 0.024, 0.0054),
+        ):
             dir_t = Vector((math.sin(yaw_t), math.cos(yaw_t), 0.0))
             rt_t = Vector((dir_t.y, -dir_t.x, 0.0))
             trings = []
             for si in range(3):
                 st = si / 2.0
                 r_cur = trad * (1.0 - 0.54 * st)
-                pz = max(r_cur * 0.85, 0.009 * (1.0 - 0.42 * st))
-                trings.append(make_ellipse_ring(Vector((foot_hub.x + dir_t.x * tlen * st, foot_hub.y + dir_t.y * tlen * st, pz)), rt_t, Vector((0, 0, 1)), r_cur, r_cur * 0.82, 4))
+                pz = max(r_cur * 0.84, 0.009 * (1.0 - 0.42 * st))
+                trings.append(make_ellipse_ring(
+                    Vector((foot_hub.x + dir_t.x * tlen * st, foot_hub.y + dir_t.y * tlen * st, pz)),
+                    rt_t, Vector((0, 0, 1)), r_cur, r_cur * 0.80, 4,
+                ))
             add_lofted_tube(bm, trings, mat_idx=5, cap_start=True, cap_end=True, smooth=True, tag_layer=tag_l, tag_val=ltag, simple_caps=True)
 
     obj = create_mesh_object_from_bmesh(
         "HenMesh", bm, mats, subsurf_levels=1,
         tag_layer=tag_l, tag_group_names=tag_names,
-        float_layers={"tip": tip_l, "var": var_l},
+        float_layers={"s": s_l, "ca": ca_l, "sa": sa_l, "tip": tip_l, "var": var_l},
     )
     vert_tags = extract_and_clear_tag_groups(obj)
     fv_data = extract_and_clear_float_groups(obj)
-    fv_tip = fv_data.get("tip", [0.5] * len(obj.data.vertices))
-    fv_var = fv_data.get("var", [0.5] * len(obj.data.vertices))
+    n_verts = len(obj.data.vertices)
+    fv_s = fv_data.get("s", [0.5] * n_verts)
+    fv_ca = fv_data.get("ca", [0.5] * n_verts)
+    fv_sa = fv_data.get("sa", [0.5] * n_verts)
+    fv_tip = fv_data.get("tip", [0.5] * n_verts)
+    fv_var = fv_data.get("var", [0.5] * n_verts)
     clamp_feet_to_ground(obj)
 
-    # --- 10. Painterly Per-Feather-Layer Vertex Colors (crisp root AO, sunlit tips, individual feather warmth!) ---
+    # --- 8. True Continuous Scalloped Feather-Row Evaluator (NO leopard spots!) ---
+    def eval_body_scallop(s: float, ang: float):
+        dorsal = 0.5 + 0.5 * math.cos(ang)  # 1=back, 0=breast/belly
+        neck_w = smoothstep(0.46, 0.72, s)
+        # Clearly larger broader scallops on back (~6.5 rows), smaller finer scallops on breast & neck (~11.5 rows)!
+        r_f = s * 6.8 + 5.2 * (s ** 2.2) + (1.0 - dorsal) * (2.6 * smoothstep(0.22, 0.70, s))
+
+        a_abs = abs(ang)
+        n_cols_half = 3.6 + 2.0 * (1.0 - dorsal) + 1.8 * neck_w
+        c_f = (a_abs / math.pi) * n_cols_half
+
+        r0 = int(math.floor(r_f))
+        best_d = 1.0
+        best_r = r0
+        best_c = 0
+        for ri in (r0 + 1, r0, r0 - 1):
+            stagger = 0.5 if (ri & 1) else 0.0
+            ci = int(math.floor(c_f - stagger + 0.5))
+            dx = clamp(c_f - (ci + stagger), -0.5, 0.5)
+            y_arch = -0.30 * math.cos(math.pi * dx)
+            d_e = r_f - (ri + y_arch)
+            if d_e >= 0.0 and d_e < best_d:
+                best_d = d_e
+                best_r = ri
+                best_c = ci
+        h = math.sin(best_r * 12.9898 + abs(best_c) * 78.233) * 43758.5453
+        h = h - math.floor(h)
+        return clamp(best_d, 0.0, 1.0), h, best_r, best_c
+
+    # --- 9. Painterly Vertex Colors: Crisp Soft Scalloped Rows + Subtle Golden Neck Hackle ---
     def hen_vcol(co: Vector, nrm: Vector, mname: str, vi: int):
-        n1 = fbm3(co.x * 8.5, co.y * 8.5, co.z * 8.5, seed=6.3) * 0.5 + 0.5
+        n1 = fbm3(co.x * 9.0, co.y * 9.0, co.z * 9.0, seed=6.3) * 0.5 + 0.5
+        tg = vert_tags[vi]
         t_tip = fv_tip[vi]
         t_var = fv_var[vi]
+
         if mname == "mat_eye":
-            return eval_analytical_eye_color(co, eye_specs)
+            return _eval_hen_eye_color(co, eye_specs)
         elif mname == "mat_comb_wattle":
-            tip_w = smoothstep(0.335, 0.365, co.z)
-            return lerp_col(hex_lin("#B82B28"), hex_lin("#E44A3C"), tip_w * 0.65 + 0.20 * n1)
+            tip_w = smoothstep(0.335, 0.364, co.z)
+            wattle_w = smoothstep(0.305, 0.286, co.z)
+            return lerp_col(hex_lin("#B82B26"), hex_lin("#E84E3E"), clamp(tip_w * 0.72 + wattle_w * 0.36 + 0.14 * n1, 0.0, 1.0))
         elif mname == "mat_beak_legs":
             if co.z > 0.22:
-                t_b = smoothstep(0.172, 0.208, co.y)
-                return lerp_col(hex_lin("#E4AC42"), hex_lin("#BC7E24"), t_b)
+                t_b = smoothstep(0.174, 0.208, co.y)
+                ridge = smoothstep(0.305, 0.316, co.z)
+                base_b = lerp_col(hex_lin("#E8B044"), hex_lin("#C07F24"), t_b * 0.76)
+                return mul_col(base_b, 0.94 + 0.10 * ridge)
             else:
-                # Subtle scaly ring shading along sturdy shanks!
                 scale_band = 0.5 + 0.5 * math.sin(co.z * 320.0)
-                return mul_col(hex_lin("#DDA23A"), 0.86 + 0.10 * scale_band + 0.08 * n1)
-        else:
-            # Painterly shading per feather layer:
-            # - Soft dark root crease AO (0.70 -> 1.00) so overlapping feather tiers read crisply!
-            # - Subtle warm/cool per-feather variation driven by fv_var
-            # - Soft sunlit feather-tip highlight & subtle feather-scallop brush texture on body
-            up_w = smoothstep(-0.35, 0.85, nrm.z)
-            root_ao = 0.70 + 0.30 * smoothstep(0.0, 0.50, t_tip)
-            tip_lift = 1.0 + 0.10 * smoothstep(0.68, 1.0, t_tip)
-            # Per-feather painterly hue warmth/coolness variation
-            warm_tint = (1.03, 0.99, 0.94) if t_var > 0.5 else (0.95, 0.98, 1.03)
-            tone_v = 0.91 + 0.16 * t_var
+                return mul_col(hex_lin("#E0A43A"), 0.86 + 0.10 * scale_band + 0.07 * n1)
 
-            if mname == "mat_plumage_ruff":
-                # Luminous neck ruff / capelet with crisp shingled root-to-tip gradation!
-                c = lerp_col((0.76, 0.72, 0.68, 1.0), (1.00, 0.99, 0.95, 1.0), up_w * 0.45 + t_tip * 0.55)
-                return mul_col(c, root_ao * tip_lift * tone_v * (0.94 + 0.08 * n1), warm_tint)
-            elif mname == "mat_plumage_accent":
-                # Deep rich wing primaries & main fan tail with luminous edge sheen
-                c = lerp_col((0.72, 0.70, 0.72, 1.0), (1.00, 0.98, 0.95, 1.0), t_tip * 0.62 + up_w * 0.38)
-                return mul_col(c, root_ao * tip_lift * tone_v * (0.93 + 0.10 * n1), warm_tint)
-            elif mname == "mat_plumage_speckle":
-                # Contrast speckled / accent feathers with crisp dark-tip lacing!
-                tip_lacing = 1.0 - 0.18 * smoothstep(0.70, 1.0, t_tip)
-                c = lerp_col((0.74, 0.73, 0.74, 1.0), (1.00, 0.99, 0.96, 1.0), up_w * 0.50 + (1.0 - t_tip) * 0.35 + 0.15)
-                return mul_col(c, root_ao * tip_lacing * tone_v * (0.93 + 0.10 * n1), warm_tint)
+        up_w = smoothstep(-0.35, 0.85, nrm.z)
+
+        if tg in ("body", "neck", "head", "leg_l", "leg_r"):
+            s_v = fv_s[vi]
+            ang = math.atan2(fv_sa[vi] - 0.5, fv_ca[vi] - 0.5)
+            dorsal = 0.5 + 0.5 * math.cos(ang)
+            d_edge, f_hash, f_r, f_c = eval_body_scallop(s_v, ang)
+
+            head_fade = smoothstep(0.83, 0.72, s_v)
+            fluff_fade = smoothstep(0.03, 0.12, s_v) * (0.35 + 0.65 * smoothstep(-0.35, 0.25, dorsal))
+            leg_fade = 0.18 if tg in ("leg_l", "leg_r") else 1.0
+            scallop_amp = head_fade * fluff_fade * leg_fade
+
+            # Soft unmistakable scalloped rows:
+            # - Darker lower scalloped edge (tracing the entire continuous wave!)
+            # - Lighter sunlit feather tip just above the darker lower edge
+            dark_lower_edge = smoothstep(0.32, 0.03, d_edge)
+            light_tip = smoothstep(0.18, 0.42, d_edge) * smoothstep(0.82, 0.46, d_edge)
+            upper_tuck = smoothstep(0.80, 1.00, d_edge)
+
+            feather_val = 1.0 - 0.30 * dark_lower_edge + 0.15 * light_tip - 0.08 * upper_tuck
+            feather_shade = 1.0 + (feather_val - 1.0) * scallop_amp
+            feather_var = 1.0 + (f_hash - 0.5) * 0.08 * scallop_amp
+
+            # Delicate scalloped tip accent along neck-shoulder fringe (enhances speckled_white softly!)
+            collar_band = smoothstep(0.42, 0.52, s_v) * smoothstep(0.66, 0.54, s_v)
+            lacing_accent = 1.0 - 0.14 * collar_band * dark_lower_edge * (1.0 if ((f_r + abs(f_c)) % 2 == 0) else 0.35)
+
+            belly_soft = smoothstep(0.145, 0.086, co.z) * smoothstep(0.10, -0.10, co.y)
+            c = lerp_col((0.77, 0.75, 0.75, 1.0), (0.96, 0.94, 0.92, 1.0), up_w * 0.74 + 0.18)
+            c = lerp_col(c, (0.97, 0.94, 0.89, 1.0), belly_soft * 0.30)
+
+            # Subtle golden hackle on the neck (warmer luminous honey-gold draping softly onto shoulders!)
+            hackle_lo = 0.44 - 0.07 * dorsal + 0.022 * math.cos(ang * 7.0)
+            hackle_zone = smoothstep(hackle_lo, hackle_lo + 0.10, s_v) * smoothstep(0.83, 0.69, s_v)
+            golden_lift = 1.0 + 0.16 * hackle_zone * (0.55 + 0.45 * light_tip)
+            golden_tint = (
+                1.0 + 0.14 * hackle_zone,
+                1.0 + 0.12 * hackle_zone,
+                1.0 - 0.13 * hackle_zone,
+            )
+            body_depth = 1.0 - 0.07 * (1.0 - hackle_zone) * smoothstep(0.75, 0.45, s_v)
+            if s_v > 0.74:
+                face_soft = smoothstep(0.74, 0.88, s_v)
+                c = lerp_col(c, (0.98, 0.95, 0.90, 1.0), face_soft * 0.20)
+
+            return mul_col(c, clamp(feather_shade * feather_var * lacing_accent * golden_lift * body_depth * (0.94 + 0.07 * n1), 0.54, 1.22), golden_tint)
+
+        # Smooth teardrop wings with 3 sculpted scalloped layers (harmonious tone, crisp sculpted scallops!):
+        elif tg in ("wing_l", "wing_r"):
+            lid_norm = fv_s[vi]  # 0.0=Layer 1, 0.5=Layer 2, 1.0=Layer 3
+            # Strong soft shadow tucked inside each sculpted scallop crease + bright sunlit scalloped lip!
+            step_ao = 0.68 + 0.32 * smoothstep(0.06, 0.44, t_tip)
+            lip_lift = 1.0 + 0.14 * smoothstep(0.56, 0.88, t_tip)
+            # Crisp darker scalloped lower edge right along the lip of each layer!
+            edge_rim = 1.0 - 0.26 * smoothstep(0.84, 0.99, t_tip)
+            # Highlight each individual sculpted scallop dome softly!
+            sc_mod = 0.94 + 0.12 * t_var
+            c = lerp_col((0.76, 0.74, 0.75, 1.0), (0.97, 0.95, 0.93, 1.0), up_w * 0.52 + t_tip * 0.48)
+            if 0.25 < lid_norm < 0.75:
+                # Subtle warm honey-chestnut richness on Layer 2 coverts (zero harsh neon stripe!)
+                layer_bal = 1.04
+                warm_t = (1.03, 1.02, 0.95)
+            elif lid_norm >= 0.75:
+                layer_bal = 1.14
+                warm_t = (1.02, 1.00, 0.98)
             else:
-                # Plump body, breast & cushion: soft painted feather scallop strokes + cozy underbelly warmth
-                scallop = 0.5 + 0.5 * math.sin(co.y * 62.0 + math.cos(co.x * 54.0) * 1.8)
-                belly_soft = smoothstep(0.14, 0.085, co.z)
-                c = lerp_col((0.79, 0.75, 0.73, 1.0), (1.00, 0.98, 0.94, 1.0), up_w)
-                c = lerp_col(c, (0.94, 0.90, 0.85, 1.0), belly_soft * 0.25)
-                return mul_col(c, root_ao * tone_v * (0.90 + 0.08 * n1 + 0.05 * scallop), warm_tint)
+                layer_bal = 0.96
+                warm_t = (1.00, 0.99, 0.97)
+            return mul_col(c, clamp(step_ao * lip_lift * edge_rim * sc_mod * layer_bal * (0.94 + 0.06 * n1), 0.50, 1.18), warm_t)
+
+        # Compact fan tail (7 broad smooth blended feathers):
+        else:
+            root_ao = 0.86 + 0.14 * smoothstep(0.0, 0.40, t_tip)
+            tip_sheen = 1.0 + 0.15 * smoothstep(0.55, 0.98, t_tip)
+            vane_mid = 1.0 - 0.08 * abs(fv_ca[vi] - 0.5) * 2.0
+            tone_v = 0.94 + 0.14 * t_var
+            c = lerp_col((0.84, 0.80, 0.80, 1.0), (1.00, 0.99, 0.96, 1.0), t_tip * 0.58 + up_w * 0.42)
+            return mul_col(c, clamp(root_ao * tip_sheen * vane_mid * tone_v * (0.94 + 0.08 * n1), 0.66, 1.20))
 
     paint_vertex_colors(obj, hen_vcol, pass_index=True)
 
-    # --- 11. Armature (EXACT 17 bones preserved for full game compatibility!) ---
+    # --- 10. Armature (EXACT 17 bones preserved for full game compatibility!) ---
     bone_defs = [
         ("Root",      None,      (0.0, 0.0, 0.0),           (0.0, 0.08, 0.0),        0.0),
-        ("Pelvis",    "Root",    (0.0, -0.02, 0.182),       (0.0,  0.04, 0.192),     0.0),
-        ("Chest",     "Pelvis",  (0.0,  0.04, 0.192),       (0.0,  0.105, 0.222),    0.0),
-        ("Neck_01",   "Chest",   (0.0,  0.105, 0.222),      (0.0,  0.124, 0.264),    0.0),
-        ("Neck_02",   "Neck_01", (0.0,  0.124, 0.264),      (0.0,  0.136, 0.304),    0.0),
-        ("Head",      "Neck_02", (0.0,  0.136, 0.304),      (0.0,  0.205, 0.298),    0.0),
-        ("Tail",      "Pelvis",  (0.0, -0.128, 0.224),      (0.0, -0.244, 0.336),    0.0),
-        ("Wing_L",    "Chest",   (-0.104, 0.058, 0.214),    (-0.126, -0.036, 0.194), 0.0),
-        ("WingTip_L", "Wing_L",  (-0.126, -0.036, 0.194),   (-0.104, -0.140, 0.186), 0.0),
-        ("Wing_R",    "Chest",   ( 0.104, 0.058, 0.214),    ( 0.126, -0.036, 0.194), 0.0),
-        ("WingTip_R", "Wing_R",  ( 0.126, -0.036, 0.194),   ( 0.104, -0.140, 0.186), 0.0),
-        ("Thigh_L",   "Pelvis",  (-0.052, -0.006, 0.145),   (-0.052, -0.024, 0.078), 0.0),
-        ("Shin_L",    "Thigh_L", (-0.052, -0.024, 0.078),   (-0.052,  0.006, 0.010), 0.0),
-        ("Foot_L",    "Shin_L",  (-0.052,  0.006, 0.010),   (-0.052,  0.052, 0.008), 0.0),
-        ("Thigh_R",   "Pelvis",  ( 0.052, -0.006, 0.145),   ( 0.052, -0.024, 0.078), 0.0),
-        ("Shin_R",    "Thigh_R", ( 0.052, -0.024, 0.078),   ( 0.052,  0.006, 0.010), 0.0),
-        ("Foot_R",    "Shin_R",  ( 0.052,  0.006, 0.010),   ( 0.052,  0.052, 0.008), 0.0),
+        ("Pelvis",    "Root",    (0.0, -0.025, 0.166),      (0.0,  0.045, 0.176),    0.0),
+        ("Chest",     "Pelvis",  (0.0,  0.045, 0.176),      (0.0,  0.106, 0.222),    0.0),
+        ("Neck_01",   "Chest",   (0.0,  0.106, 0.222),      (0.0,  0.124, 0.266),    0.0),
+        ("Neck_02",   "Neck_01", (0.0,  0.124, 0.266),      (0.0,  0.140, 0.308),    0.0),
+        ("Head",      "Neck_02", (0.0,  0.140, 0.308),      (0.0,  0.204, 0.308),    0.0),
+        ("Tail",      "Pelvis",  (0.0, -0.128, 0.222),      (0.0, -0.236, 0.316),    0.0),
+        ("Wing_L",    "Chest",   (-0.102, 0.056, 0.196),    (-0.116, -0.032, 0.184), 0.0),
+        ("WingTip_L", "Wing_L",  (-0.116, -0.032, 0.184),   (-0.092, -0.132, 0.186), 0.0),
+        ("Wing_R",    "Chest",   ( 0.102, 0.056, 0.196),    ( 0.116, -0.032, 0.184), 0.0),
+        ("WingTip_R", "Wing_R",  ( 0.116, -0.032, 0.184),   ( 0.092, -0.132, 0.186), 0.0),
+        ("Thigh_L",   "Pelvis",  (-0.049, -0.015, 0.128),   (-0.049, -0.024, 0.072), 0.0),
+        ("Shin_L",    "Thigh_L", (-0.049, -0.024, 0.072),   (-0.049,  0.005, 0.010), 0.0),
+        ("Foot_L",    "Shin_L",  (-0.049,  0.005, 0.010),   (-0.049,  0.052, 0.008), 0.0),
+        ("Thigh_R",   "Pelvis",  ( 0.049, -0.015, 0.128),   ( 0.049, -0.024, 0.072), 0.0),
+        ("Shin_R",    "Thigh_R", ( 0.049, -0.024, 0.072),   ( 0.049,  0.005, 0.010), 0.0),
+        ("Foot_R",    "Shin_R",  ( 0.049,  0.005, 0.010),   ( 0.049,  0.052, 0.008), 0.0),
     ]
     arm_obj = build_armature("Hen", bone_defs)
 
-    # EXACT part-tag-driven weights -> 0.00% wing-to-body cross-bleed & shingle-clean ruff motion!
     def hen_weight_fn(co: Vector, mname: str, tg: str):
         x, y, z = co.x, co.y, co.z
         if tg in ("eye", "comb", "beak") or mname in ("mat_eye", "mat_comb_wattle"):
             return {"Head": 1.0}
         if tg == "wing_l":
-            t_tip = smoothstep(-0.010, -0.088, y)
+            t_tip = smoothstep(-0.008, -0.088, y)
             return {"Wing_L": 1.0 - t_tip, "WingTip_L": t_tip}
         if tg == "wing_r":
-            t_tip = smoothstep(-0.010, -0.088, y)
+            t_tip = smoothstep(-0.008, -0.088, y)
             return {"Wing_R": 1.0 - t_tip, "WingTip_R": t_tip}
         if tg == "tail":
-            t_t = smoothstep(-0.120, -0.162, y)
+            t_t = smoothstep(-0.118, -0.158, y)
             return {"Pelvis": 1.0 - t_t, "Tail": t_t}
-        if tg == "ruff_top":
-            # Upper neck ruff moves smoothly with Neck_02/Neck_01 (head turns freely inside collar — ZERO detach on idle yaw!)
-            return {"Neck_01": 0.45, "Neck_02": 0.55}
-        if tg == "ruff_mid":
-            return {"Chest": 0.45, "Neck_01": 0.55}
-        if tg == "ruff_bot":
-            return {"Chest": 0.85, "Neck_01": 0.15}
-        if tg == "back_feath":
-            if y < -0.10:
-                t_t = smoothstep(-0.10, -0.16, y)
-                return {"Pelvis": 1.0 - t_t * 0.45, "Tail": t_t * 0.45}
-            t_c = smoothstep(-0.03, 0.06, y)
-            return {"Pelvis": 1.0 - t_c, "Chest": t_c}
         if tg in ("leg_l", "leg_r"):
             sfx = "R" if tg == "leg_r" else "L"
-            if z > 0.078:
-                t_u = smoothstep(0.095, 0.142, z)
-                return {"Pelvis": t_u * 0.55, f"Thigh_{sfx}": 1.0 - t_u * 0.55}
+            if z > 0.072:
+                t_u = smoothstep(0.078, 0.116, z)
+                return {"Pelvis": t_u * 0.65, f"Thigh_{sfx}": 1.0 - t_u * 0.65}
             elif z > 0.018:
-                t_k = smoothstep(0.086, 0.068, z)
+                t_k = smoothstep(0.078, 0.064, z)
                 return {f"Thigh_{sfx}": 1.0 - t_k, f"Shin_{sfx}": t_k}
             t_f = smoothstep(0.022, 0.010, z)
             return {f"Shin_{sfx}": 1.0 - t_f, f"Foot_{sfx}": t_f}
-        if tg == "head" or (z > 0.285 and y > 0.095):
-            t_hd = smoothstep(0.280, 0.308, z)
+        if z > 0.288 and y > 0.090:
+            t_hd = smoothstep(0.286, 0.314, z)
             return {"Neck_02": 1.0 - t_hd, "Head": t_hd}
-        if tg == "neck" or (z > 0.222 and y > 0.070):
-            t_n = smoothstep(0.222, 0.285, z)
+        if z > 0.220 and y > 0.060:
+            t_n = smoothstep(0.218, 0.294, z)
             if t_n < 0.5:
                 f = t_n * 2.0
                 return {"Chest": 1.0 - f, "Neck_01": f}
             f = (t_n - 0.5) * 2.0
             return {"Neck_01": 1.0 - f, "Neck_02": f}
-        if y < -0.125 and z > 0.210:
-            t_t = smoothstep(-0.120, -0.165, y)
+        if y < -0.115 and z > 0.195:
+            t_t = smoothstep(-0.115, -0.168, y) * 0.55
             return {"Pelvis": 1.0 - t_t, "Tail": t_t}
-        t_c = smoothstep(-0.02, 0.07, y)
+        t_c = smoothstep(-0.025, 0.075, y)
         return {"Pelvis": 1.0 - t_c, "Chest": t_c}
 
     assign_smooth_weights(
-        obj, arm_obj, hen_weight_fn, smooth_iters=2,
+        obj, arm_obj, hen_weight_fn, smooth_iters=3,
         rigid_mats=("mat_eye", "mat_comb_wattle"),
         vert_tags=vert_tags,
-        isolated_tags=("wing_l", "wing_r", "leg_l", "leg_r", "ruff_top", "ruff_mid", "ruff_bot", "tail"),
+        isolated_tags=("wing_l", "wing_r", "tail"),
     )
 
     rest_heads = {b.name: b.head_local.copy() for b in arm_obj.data.bones}
@@ -2853,23 +3122,21 @@ def build_hen():
         set_bone_world_rotation(arm_obj, "Head", Vector(), head_rot, wm)
         set_bone_world_rotation(arm_obj, "Tail", Vector(), tail_rot, wm)
 
-        # Clean twist-free hinged wing spread & flap (ZERO wrist pinch, ZERO flank clipping!)
         for sfx, x_sign in (("L", -1.0), ("R", 1.0)):
             if abs(wing_spread_rad) < 1e-4 and abs(wing_elev_rad) < 1e-4:
                 set_bone_world_rotation(arm_obj, f"Wing_{sfx}", Vector(), (0.0, 0.0, 0.0), wm)
                 set_bone_world_rotation(arm_obj, f"WingTip_{sfx}", Vector(), (0.0, 0.0, 0.0), wm)
             else:
-                # 1) Swing wing outward around Z (+x_sign * spread moves -Y toward ±X)
-                # 2) Pitch leading edge subtly up around X
-                # 3) Roll/lift broad wing blade up & down around Y (-x_sign * elev lifts ±X toward +Z!)
                 rz_open = Matrix.Rotation(x_sign * wing_spread_rad, 4, "Z")
                 rx_pitch = Matrix.Rotation(0.14 * clamp(wing_spread_rad, 0.0, 1.0), 4, "X")
                 ry_lift = Matrix.Rotation(-x_sign * wing_elev_rad, 4, "Y")
                 w1_rot = ry_lift @ rx_pitch @ rz_open
-                set_bone_world_matrix_rot(arm_obj, f"Wing_{sfx}", Vector((0.012 * x_sign * clamp(wing_spread_rad, 0.0, 1.0), 0.0, 0.0)), w1_rot, wm)
-
-                # Smooth gentle primary feather follow-through flex (keeps wrist wide & organic!)
-                rz_tip = Matrix.Rotation(x_sign * (0.24 * clamp(wing_spread_rad, 0.0, 1.0)), 4, "Z")
+                set_bone_world_matrix_rot(
+                    arm_obj, f"Wing_{sfx}",
+                    Vector((0.014 * x_sign * clamp(wing_spread_rad, 0.0, 1.0), 0.0, 0.004 * clamp(wing_spread_rad, 0.0, 1.0))),
+                    w1_rot, wm,
+                )
+                rz_tip = Matrix.Rotation(x_sign * (0.20 * clamp(wing_spread_rad, 0.0, 1.0)), 4, "Z")
                 ry_tip = Matrix.Rotation(-x_sign * wing_tip_lag_rad, 4, "Y")
                 w2_rot = ry_tip @ rz_tip
                 set_bone_world_matrix_rot(arm_obj, f"WingTip_{sfx}", Vector(), w2_rot, wm)
@@ -2890,13 +3157,13 @@ def build_hen():
     def eval_hen_idle(u: float):
         ang = 2.0 * math.pi * u
         breath = math.sin(ang * 2.0)
-        glance = math.sin(ang) * 0.30 + 0.12 * math.sin(ang * 3.0)
-        tilt = math.sin(ang * 2.0 + 0.6) * 0.12
+        glance = math.sin(ang) * 0.28 + 0.10 * math.sin(ang * 3.0)
+        tilt = math.sin(ang * 2.0 + 0.6) * 0.10
         pose_hen(
             pelvis_off=Vector((0.0, 0.0, 0.003 * breath)),
             pelvis_rot=(0.014 * breath, 0.0, 0.0), chest_rot=(0.016 * breath, 0.0, 0.0),
-            neck1_rot=(0.025 * math.sin(ang), 0.0, glance * 0.32), neck2_rot=(-0.018 * math.sin(ang), 0.0, glance * 0.32),
-            head_rot=(0.035 * math.sin(ang * 2.0), tilt, glance * 0.50), tail_rot=(0.06 * breath, 0.0, 0.04 * math.sin(ang)),
+            neck1_rot=(0.024 * math.sin(ang), 0.0, glance * 0.30), neck2_rot=(-0.016 * math.sin(ang), 0.0, glance * 0.30),
+            head_rot=(0.032 * math.sin(ang * 2.0), tilt, glance * 0.48), tail_rot=(0.06 * breath, 0.0, 0.04 * math.sin(ang)),
             wing_spread_rad=0.0, wing_elev_rad=0.0, wing_tip_lag_rad=0.0,
             foot_l_tgt=rf_l, foot_r_tgt=rf_r,
         )
@@ -2917,18 +3184,18 @@ def build_hen():
         fl, _, sw_l = foot_walk_trajectory(u, 0.00, rf_l, HEN_STANCE_LEN, HEN_DUTY, 0.034)
         fr, _, sw_r = foot_walk_trajectory(u, 0.50, rf_r, HEN_STANCE_LEN, HEN_DUTY, 0.034)
         pose_hen(
-            pelvis_off=Vector((0.011 * sway, 0.0, 0.007 * bob - 0.006)),
-            pelvis_rot=(0.036 * bob, 0.078 * sway, -0.056 * sway),
-            chest_rot=(-0.024 * bob, -0.042 * sway, 0.034 * sway),
-            neck1_rot=(-0.12 * hbob, 0.0, -0.03 * sway), neck2_rot=(0.10 * hbob, 0.0, -0.02 * sway),
-            head_rot=(0.04 * hbob, 0.0, -0.03 * sway), tail_rot=(0.09 * bob, 0.0, 0.08 * sway),
+            pelvis_off=Vector((0.010 * sway, 0.0, 0.007 * bob - 0.006)),
+            pelvis_rot=(0.034 * bob, 0.074 * sway, -0.052 * sway),
+            chest_rot=(-0.022 * bob, -0.040 * sway, 0.032 * sway),
+            neck1_rot=(-0.13 * hbob, 0.0, -0.03 * sway), neck2_rot=(0.11 * hbob, 0.0, -0.02 * sway),
+            head_rot=(0.04 * hbob, 0.0, -0.03 * sway), tail_rot=(0.08 * bob, 0.0, 0.07 * sway),
             wing_spread_rad=0.0, wing_elev_rad=0.0, wing_tip_lag_rad=0.0,
             foot_l_tgt=fl, foot_r_tgt=fr, swing_l=sw_l, swing_r=sw_r,
         )
 
     bake_action(arm_obj, "walk", 24, eval_hen_walk)
 
-    # 11c. peck (1.6 s = 48 frames): cute plump forward tilt + layered ruff flexing smoothly to ground!
+    # 11c. peck (1.6 s = 48 frames): classic double-peck reaching cleanly down to the grass!
     def eval_hen_peck(u: float):
         p1 = math.exp(-(((u - 0.30) / 0.10) ** 2))
         p2 = math.exp(-(((u - 0.66) / 0.10) ** 2))
@@ -2936,25 +3203,25 @@ def build_hen():
         dip = clamp(0.42 * env + 0.68 * max(p1, p2), 0.0, 1.0)
         side_aim = 0.10 * p1 - 0.12 * p2
         pose_hen(
-            pelvis_off=Vector((0.0, 0.012 * dip, -0.016 * dip)),
-            pelvis_rot=(-0.50 * dip, 0.0, side_aim * 0.4), chest_rot=(-0.20 * dip, 0.0, side_aim * 0.3),
-            neck1_rot=(-0.38 * dip, 0.0, side_aim * 0.4), neck2_rot=(-0.32 * dip, 0.0, side_aim * 0.3),
-            head_rot=(-0.26 * dip, 0.0, side_aim * 0.3), tail_rot=(0.30 * dip, 0.0, 0.0),
+            pelvis_off=Vector((0.0, 0.014 * dip, -0.020 * dip)),
+            pelvis_rot=(-0.54 * dip, 0.0, side_aim * 0.4), chest_rot=(-0.22 * dip, 0.0, side_aim * 0.3),
+            neck1_rot=(-0.40 * dip, 0.0, side_aim * 0.4), neck2_rot=(-0.34 * dip, 0.0, side_aim * 0.3),
+            head_rot=(-0.28 * dip, 0.0, side_aim * 0.3), tail_rot=(0.30 * dip, 0.0, 0.0),
             wing_spread_rad=0.0, wing_elev_rad=0.0, wing_tip_lag_rad=0.0,
             foot_l_tgt=rf_l, foot_r_tgt=rf_r,
         )
 
     bake_action(arm_obj, "peck", 48, eval_hen_peck)
 
-    # 11d. flap (1.4 s = 42 frames): joyful broad feathered wing flap with ZERO wrist pinch & ZERO flank clipping!
+    # 11d. flap (1.4 s = 42 frames): joyful smooth teardrop wing flap with zero flank clipping!
     def eval_hen_flap(u: float):
         env = smoothstep(0.05, 0.22, u) * (1.0 - smoothstep(0.76, 0.95, u))
         beat = math.sin(2.0 * math.pi * (u - 0.16) * 3.5) * env
         beat_lag = math.sin(2.0 * math.pi * (u - 0.16) * 3.5 - 0.55) * env
         puff = env * (0.012 + 0.006 * beat)
         spread = env * 0.86
-        elev = 0.82 * env + 0.54 * beat
-        tip_lag = 0.22 * (beat_lag - beat)
+        elev = 0.80 * env + 0.52 * beat
+        tip_lag = 0.20 * (beat_lag - beat)
         pose_hen(
             pelvis_off=Vector((0.0, 0.0, puff)),
             pelvis_rot=(0.14 * env + 0.04 * beat, 0.0, 0.0), chest_rot=(0.12 * env + 0.04 * beat, 0.0, 0.0),
