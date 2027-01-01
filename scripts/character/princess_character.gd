@@ -101,13 +101,13 @@ var _active_hat_compress: float = 0.0
 var _active_hat_brim_y: float = 0.065
 var _wide_gown_poise_override: bool = false
 var _mannequin_peek_enabled: bool = false
+var _legwear_is_covered: bool = false
 var _base_lingerie_preview_enabled: bool = false
 var _wardrobe_covers_feet: bool = false # a worn garment stands in for the skin of the shins and feet (zone 7)
 var _sculpt_hl_bounds: Vector4 = Vector4.ZERO
 var _sculpt_hl_z_mode: float = 0.0
 var _sculpt_hl_color: Color = Color(0.32, 0.92, 0.68, 0.0)
 
-var living_face: PrincessLivingFace = null
 var _face_mats: Array[ShaderMaterial] = []
 var _outline_face_mats: Array[ShaderMaterial] = []
 var _body_mats: Array[ShaderMaterial] = []
@@ -148,7 +148,6 @@ var _mounted_env_a: PackedVector3Array = PackedVector3Array()
 var _mounted_env_b: PackedVector3Array = PackedVector3Array()
 var _mounted_env_r: PackedFloat32Array = PackedFloat32Array()
 var _mounted_hair_guards: Dictionary = {} # sim_instance_id -> Array[SpringBoneCollisionCapsule3D]
-var _dress_under_long_coat: bool = false
 
 static var _shared_mask_cache: Dictionary = {}
 
@@ -259,7 +258,8 @@ func _is_skinned_slot_visible(slot_key: String) -> bool:
 	if _base_lingerie_preview_enabled:
 		if slot_key == "INNER_TOP" or slot_key == "MID_TOP" or slot_key == "BOTTOM" or slot_key == "OUTER_COAT":
 			return false
-	return true
+		return true
+	return not (slot_key == "LEGWEAR" and _legwear_is_covered)
 
 
 func _sync_skinned_garment_visibility() -> void:
@@ -533,10 +533,6 @@ func get_rig_root() -> Node3D:
 
 func get_stencil_brow_materials() -> Array[ShaderMaterial]:
 	return _stencil_brow_mats
-
-
-func get_face_materials() -> Array[ShaderMaterial]:
-	return _face_mats
 
 
 func apply_profile(profile: PrincessProfile, reload_hair: bool = true) -> void:
@@ -823,28 +819,13 @@ func equip_hair_slots(scalp_id: StringName, bangs_id: StringName, back_id: Strin
 	hair_equipped.emit(scalp_id, bangs_id, back_id)
 
 
-## How far the skirt of a dress goes in under a long coat. In the saddle a short skirt follows the bones, and her thighs
-## come through it when it is pressed all the way.
-func _coat_skirt_share() -> float:
-	var grid: ContinuumClothLattice = _layered_cloth_mod.get_skirt_lattice() if _layered_cloth_mod != null else null
-	return 0.5 if (_mounted_env_active and grid != null and grid.y_top - grid.y_bot < 0.42) else 1.0
-
-
 func set_mounted_collision_envelope(
 	active: bool,
 	caps_a_ws: PackedVector3Array,
 	caps_b_ws: PackedVector3Array,
 	caps_r_ws: PackedFloat32Array
 ) -> void:
-	var was_mounted: bool = _mounted_env_active
 	_mounted_env_active = active and caps_a_ws.size() > 0 and caps_b_ws.size() > 0 and caps_r_ws.size() > 0
-	# The cloth grid needs the full dress on foot and the tucked one in the saddle, see `_apply_wardrobe_tucks_and_zones`.
-	if _dress_under_long_coat and was_mounted != _mounted_env_active:
-		_set_slot_morph("BOTTOM", "Tuck_Coat", 1.0 if _mounted_env_active else 0.0)
-		_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
-		_bind_continuum_cloth_meshes()
-		_set_slot_morph("BOTTOM", "Tuck_Coat", 1.0)
-		_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", _coat_skirt_share())
 	var n: int = mini(caps_a_ws.size(), mini(caps_b_ws.size(), caps_r_ws.size())) if _mounted_env_active else 0
 	_mounted_env_a.resize(n)
 	_mounted_env_b.resize(n)
@@ -939,15 +920,13 @@ func _sync_mounted_envelope_to_garments() -> void:
 			continue
 		var mats: Array = _wardrobe_slot_mats[slot_key] as Array
 		var tier_off: float = 0.008 + float(tier) * 0.0045
-		# The cloth solver keeps a long coat out of these capsules, so the last one, at her lower back, would push a dress through it.
-		var cap_count: int = mini(n, 3) if (_dress_under_long_coat and slot_key == "BOTTOM") else n
 		for m: Variant in mats:
 			if not (m is ShaderMaterial):
 				continue
 			var smat: ShaderMaterial = m as ShaderMaterial
-			_apply_mounted_env_uniforms(smat, _mounted_env_active, tier_off, cap_count)
+			_apply_mounted_env_uniforms(smat, _mounted_env_active, tier_off, n)
 			if smat.next_pass is ShaderMaterial:
-				_apply_mounted_env_uniforms(smat.next_pass as ShaderMaterial, _mounted_env_active, tier_off, cap_count)
+				_apply_mounted_env_uniforms(smat.next_pass as ShaderMaterial, _mounted_env_active, tier_off, n)
 
 
 func _apply_mounted_env_uniforms(mat: ShaderMaterial, is_active: bool, tier_off: float, cap_count: int) -> void:
@@ -1079,7 +1058,6 @@ func _build_base_rig() -> void:
 	_rig_root.name = "RigRoot"
 	add_child(_rig_root)
 
-	PrincessLivingFace.give_face(_rig_root)
 	appearance = PrincessAppearance.new()
 	appearance.name = "PrincessAppearance"
 	add_child(appearance)
@@ -1087,10 +1065,6 @@ func _build_base_rig() -> void:
 	_skeleton = appearance.get_skeleton()
 
 	_apply_canonical_materials()
-	living_face = PrincessLivingFace.new()
-	living_face.name = "PrincessLivingFace"
-	_skeleton.add_child(living_face)
-	living_face.bind(self)
 	_setup_hair_root_and_colliders()
 	_setup_cloth_cage_simulator()
 
@@ -1256,7 +1230,6 @@ func _apply_canonical_materials() -> void:
 				or mat_name_l.contains("highlight")
 				or mat_name_l.contains("white")
 				or mat_name_l.contains("line")
-				or mat_name_l.contains("sweat")
 			)
 
 			if mat_name_l.contains("white") and sclera_shader != null:
@@ -1993,6 +1966,7 @@ static func build_couture_garment_material(
 	mat.set_shader_parameter("use_couture_baked_ao", false)
 	mat.set_shader_parameter("couture_uv_scale", Vector2(1.0, 1.0))
 	mat.set_shader_parameter("smooth_shade_side", is_shoe)
+	mat.set_shader_parameter("couture_weave_strength", 0.0 if (is_shoe or fclass == int(GarmentData.FabricMaterialClass.SUPPLE_LEATHER)) else 1.0)
 
 	var use_metal_matcap: bool = (fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL)) or is_metal_hint or (override_fabric_class < 0 and gdata.use_matcap and not is_shoe)
 	if use_metal_matcap:
@@ -2211,17 +2185,19 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 			appearance.register_garment_mesh(mi)
 			var in_boots: bool = _wears_boots(profile)
 			var shoe_s: String = String(profile.get_equipped_item("SHOES")) if profile != null else ""
-			var in_sneakers: bool = in_boots and shoe_s.begins_with("shoe_06b") # they end at the ankle
+			var see_through: bool = in_boots and profile.resolve_effective_fabric(StringName(shoe_s), null) == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
 			if slot_key == "LEGWEAR" and mi.mesh is ArrayMesh:
 				var body_mi: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
-				var see_through: bool = in_boots and profile.resolve_effective_fabric(StringName(shoe_s), null) == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
-				var foot_shows: bool = body_mi != null and (in_sneakers or see_through or not in_boots)
+				var foot_shows: bool = body_mi != null and (see_through or not in_boots or shoe_s.begins_with("shoe_06b")) # the sneakers end at the ankle
 				var ankle_shows: bool = foot_shows and not (in_boots or shoe_s.begins_with("shoe_03a") or shoe_s.begins_with("shoe_05a")) # no strap around it
 				var toes_fit: bool = not (see_through and shoe_s.begins_with("shoe_02a")) # its front plates lie close to them
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh if foot_shows else null, LegwearFoot.CUT_Y, ankle_shows and String(gdata.id).begins_with("leg_04b"), toes_fit)
+				if foot_shows:
+					mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, body_mi.mesh as ArrayMesh, LegwearFoot.CUT_Y, ankle_shows and String(gdata.id).begins_with("leg_04b"), toes_fit)
+				else:
+					mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, StringName(shoe_s))
 			elif in_boots and mi.mesh is ArrayMesh and mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0:
-				# trouser legs end inside the boots
-				mi.mesh = LegwearFoot.fitted(mi.mesh as ArrayMesh, null, LegwearFoot.LOW_CUT_Y if in_sneakers else LegwearFoot.CUT_Y)
+				var narrower: float = 0.0045 if String(gdata.id).begins_with("bottom_04b") else 0.0025 # these leave room for stockings
+				mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, &"" if see_through else StringName(shoe_s), narrower)
 			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
@@ -2687,7 +2663,8 @@ func _is_slot_equipped(profile: PrincessProfile, slot_key: String) -> bool:
 	return true
 
 
-static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool, height_meters: float = 1.63) -> Vector4:
+## Which part of an inner top a sealed mid top covers, in heights of the model: from x up to y in front, z at the sides, w behind.
+static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool) -> Vector4:
 	if (
 		mid_id.is_empty()
 		or mid_id == &"none"
@@ -2699,24 +2676,36 @@ static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool, 
 	var occ_prof: Vector4 = Vector4(0.900, 1.174, 1.116, 1.176)
 	match mid_id:
 		&"mid_01a_royal_brocade_corset", &"mid_08b_gothic_lace_corset":
-			occ_prof = Vector4(0.900, 1.174, 1.116, 1.176)
+			occ_prof = Vector4(0.900, 1.188, 1.161, 1.191)
 		&"mid_05a_arcane_starlight_bustier":
-			occ_prof = Vector4(0.905, 1.176, 1.116, 1.195)
+			occ_prof = Vector4(0.905, 1.186, 1.163, 1.201)
 		&"mid_02a_courser_leather_vest":
-			occ_prof = Vector4(0.925, 1.192, 1.075, 1.255)
+			occ_prof = Vector4(0.925, 1.205, 1.075, 1.255)
 		&"mid_03b_valkyrie_engraved_cuirass":
 			occ_prof = Vector4(0.935, 1.240, 1.075, 1.260)
 		&"mid_04b_musketeer_epaulette_jerkin":
 			occ_prof = Vector4(0.915, 1.188, 1.075, 1.260)
 		&"mid_06b_highland_buckled_tartan":
-			occ_prof = Vector4(0.925, 1.174, 1.075, 1.245)
+			occ_prof = Vector4(0.925, 1.196, 1.075, 1.245)
 	if has_bottom:
 		occ_prof.x = minf(occ_prof.x, 0.855)
-	var h_scale: float = clampf(height_meters / 1.63, 0.88, 1.14)
-	return occ_prof * h_scale
+	return occ_prof
 
 
-static func get_mid_top_cup_arch(mid_id: StringName, height_meters: float = 1.63) -> float:
+## The same in the shape of the profile: the frame and the inseam move the trunk, a fuller bust pulls the edge of the
+## cups down. The body height scales the whole rig and changes nothing here.
+func _shape_occlusion_profile(occ_prof: Vector4, profile: PrincessProfile) -> Vector4:
+	const BUST_BONE_Y: float = 1.285                     # the front of the chest follows the upper chest alone
+	var bust: float = appearance.get_shaped_height(BUST_BONE_Y) - BUST_BONE_Y
+	bust -= 0.0077 * profile.get_morph("Body_Bust_Size") + 0.0103 * profile.fat_mass
+	return Vector4(appearance.get_shaped_height(occ_prof.x), occ_prof.y + bust, appearance.get_shaped_height(occ_prof.z), appearance.get_shaped_height(occ_prof.w))
+
+
+static func _is_strapless_mid(mid_id: StringName) -> bool:
+	return mid_id in [&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset"]
+
+
+static func get_mid_top_cup_arch(mid_id: StringName) -> float:
 	if (
 		mid_id.is_empty()
 		or mid_id == &"none"
@@ -2725,16 +2714,15 @@ static func get_mid_top_cup_arch(mid_id: StringName, height_meters: float = 1.63
 		or mid_id == &"mid_09b_jeweled_waist_sash"
 	):
 		return 0.0
-	var h_scale: float = clampf(height_meters / 1.63, 0.88, 1.14)
 	match mid_id:
 		&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset":
-			return 0.044 * h_scale
+			return 0.055
 		&"mid_02a_courser_leather_vest", &"mid_04b_musketeer_epaulette_jerkin", &"mid_06b_highland_buckled_tartan":
-			return 0.038 * h_scale
+			return 0.038
 		&"mid_03b_valkyrie_engraved_cuirass":
-			return 0.025 * h_scale
+			return 0.025
 		_:
-			return 0.040 * h_scale
+			return 0.040
 
 
 ## Closed shoes that reach over the ankle: everything but the ribbon heels, the pumps, the sandals and the loafers.
@@ -2755,7 +2743,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var bustle_pad: float = 0.0
 	var has_bloomers: bool = false
 	var bot_has_skirt_chains: bool = false
-	var outer_chain: String = ""
 
 	var has_inner_top: bool = _is_slot_equipped(profile, "INNER_TOP")
 	var inner_id: StringName = profile.get_equipped_item("INNER_TOP")
@@ -2833,7 +2820,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 				elif sk == "OUTER_COAT":
 					# Pillar 4: Always assign OUTER_COAT's own fabric_class to _outer_lattice (whether Cape_* OR Skirt_*)!
 					cape_fclass = eff_slot_fc
-					outer_chain = gdata.active_cloth_chains[0]
 					var uses_skirt_only: bool = false
 					for ch2: String in gdata.active_cloth_chains:
 						if ch2.begins_with("Skirt_"):
@@ -2851,18 +2837,6 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var peek_base_or_mannequin: bool = _mannequin_peek_enabled or _base_lingerie_preview_enabled
 	_wardrobe_covers_feet = (combined_zones & 64) != 0
 	set_hidden_body_zones(0 if peek_base_or_mannequin else combined_zones)
-	# A dress lies down under a long coat or a cape (keys from tools/blender_mcp/dress_coat_tucks.py). The cloth grid takes its
-	# rest shape from the mesh at the bind, so the keys follow after it: the skirt keeps its full width in the grid, or her
-	# legs come through it, and the narrow hips of `Tuck_Coat` would leave a ledge that throws the coat up. Only in the saddle
-	# the grid needs `Tuck_Coat`, or the dress bulges over the coat.
-	_dress_under_long_coat = outer_chain.begins_with("Skirt_") and GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM"))
-	var under_coat: float = 1.0 if _dress_under_long_coat else 0.0
-	var outer_data: GarmentData = (wdb.call("get_garment", outer_id) as GarmentData) if (wdb != null and _is_slot_equipped(profile, "OUTER_COAT")) else null
-	# A see-through cape hides nothing, whatever fabric she picks for it.
-	var under_cape: bool = outer_chain.begins_with("Cape_") and cape_fclass != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE) and not (outer_data != null and outer_data.is_sheer)
-	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat if _mounted_env_active else 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
 		_layered_cloth_mod.update_morph_profile(profile)
 		_layered_cloth_mod.configure_chains(active_chains, skirt_fclass, cape_fclass, skirt_radii, bustle_pad, has_bloomers, boot_collider_pad)
@@ -2893,9 +2867,15 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 
 	# Azimuth-aware bind-space covered-torso fragment discard + sweetheart breast-cup arch on INNER_TOP under sealed MID_TOP / opaque BOTTOM
 	if _wardrobe_slot_mats.has("INNER_TOP"):
-		var occ_prof: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom, profile.height_meters) if has_sealed_mid else Vector4.ZERO
-		var cup_arch: float = get_mid_top_cup_arch(mid_id, profile.height_meters) if has_sealed_mid else 0.0
-		var bot_occ_y: float = 0.892 * clampf(profile.height_meters / 1.63, 0.88, 1.14) if (bot_opaque and not peek_base_or_mannequin) else -1.0
+		var occ_prof: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom) if has_sealed_mid else Vector4.ZERO
+		var cup_arch: float = get_mid_top_cup_arch(mid_id) if has_sealed_mid else 0.0
+		if inner_id == &"inner_03a_pastoral_offshoulder" and _is_strapless_mid(mid_id):
+			# its flounce hangs over the edge of the corset: cut only the cloth below the flounce
+			occ_prof = Vector4(occ_prof.x, 1.160, 1.155, 1.155)
+			cup_arch = 0.0
+		if has_sealed_mid:
+			occ_prof = _shape_occlusion_profile(occ_prof, profile)
+		var bot_occ_y: float = appearance.get_shaped_height(0.892) if (bot_opaque and not peek_base_or_mannequin) else -1.0
 		for im_v: Variant in (_wardrobe_slot_mats["INNER_TOP"] as Array):
 			if im_v is ShaderMaterial:
 				var imat: ShaderMaterial = im_v as ShaderMaterial
@@ -2909,15 +2889,24 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 					np_mat.set_shader_parameter("occluded_bottom_max_y", bot_occ_y)
 
 	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
-	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if has_mid_top else 0.0)
+	var tuck_torso: bool = has_mid_top
+	if inner_id == &"inner_03a_pastoral_offshoulder":
+		# its flounce hangs over corsets and belts, but lies flat below a vest or a coat
+		tuck_torso = has_sleeved_outer or (has_sealed_mid and not _is_strapless_mid(mid_id))
+	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if tuck_torso else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
+	_set_slot_morph("GLOVES", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
-	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
-	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
+	var trousers: GarmentData = wdb.call("get_garment", profile.get_equipped_item("BOTTOM")) as GarmentData if wdb != null and has_bottom else null
+	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)
+	# Nobody sees stockings under long trousers that end in boots, and there is no room for them in the shaft. Glass boots show their feet.
+	var boots_hide: bool = has_boot_shoes and (int(_equipped_wardrobe_fabrics.get("SHOES", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
+	_legwear_is_covered = bot_opaque and boots_hide and trousers != null and trousers.tuck_lower_cuff \
+			and (trousers.id != &"bottom_04b_aristocrat_knee_breeches" or LegwearFoot.reaches_breeches(profile.get_equipped_item("SHOES")))
+	_sync_skinned_garment_visibility()
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)
 	_sync_layer_contact_bands(profile, has_mid_top, mid_id, has_bottom, outer_id)
@@ -2969,7 +2958,6 @@ func _sync_layer_contact_bands(
 	has_bottom: bool,
 	outer_id: StringName
 ) -> void:
-	var h_scale: float = clampf(profile.height_meters / 1.63, 0.88, 1.14)
 	var bot_id: StringName = profile.get_equipped_item("BOTTOM")
 	var has_outer: bool = (not outer_id.is_empty()) and (outer_id != &"none")
 
@@ -2980,13 +2968,13 @@ func _sync_layer_contact_bands(
 			&"dress_03a_midnight_star_gown", &"dress_04a_ranger_riding_dress":
 				leg_hem_y = -10.0 # slit or breeches below: a hem shadow would cross bare leg
 			&"bottom_02b_boxpleat_laced_skort", &"bottom_05b_lace_pumpkin_bloomers":
-				leg_hem_y = 0.65 * h_scale
+				leg_hem_y = appearance.get_shaped_height(0.65)
 			&"bottom_04b_aristocrat_knee_breeches":
-				leg_hem_y = 0.49 * h_scale
+				leg_hem_y = appearance.get_shaped_height(0.49)
 			&"bottom_06a_armored_tasset_skirt":
-				leg_hem_y = 0.58 * h_scale
+				leg_hem_y = appearance.get_shaped_height(0.58)
 			_:
-				leg_hem_y = 0.55 * h_scale
+				leg_hem_y = appearance.get_shaped_height(0.55)
 	var leg_bands: Vector4 = Vector4(leg_hem_y, -10.0, -10.0, 1.0 if leg_hem_y > 0.0 else 0.0)
 
 	for bm: ShaderMaterial in _body_mats:
@@ -2995,24 +2983,24 @@ func _sync_layer_contact_bands(
 	# 2. Mid-top corset/cuirass upper edge & open outer-coat lapel contact bands onto INNER_TOP
 	var bust_edge_y: float = -10.0
 	if has_mid_top:
-		var mid_occ: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom, profile.height_meters)
-		bust_edge_y = mid_occ.y if mid_occ.y > 0.1 else (1.18 * h_scale)
+		var mid_occ: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom)
+		bust_edge_y = _shape_occlusion_profile(mid_occ, profile).y if mid_occ.y > 0.1 else appearance.get_shaped_height(1.18)
 	var coat_open_x: float = -10.0
 	if has_outer:
 		match outer_id:
 			&"outer_01a_open_cavalier_longcoat", &"outer_04a_courser_splittail_duster", &"outer_07a_sky_captain_shearling_coat", &"outer_08a_valkyrie_winged_surcoat":
-				coat_open_x = 0.068 * h_scale
+				coat_open_x = 0.068
 			&"outer_02a_sovereign_ermine_mantle", &"outer_05b_woodland_swallowtail_capelet", &"outer_06a_gossamer_fairy_shawl":
-				coat_open_x = 0.078 * h_scale
+				coat_open_x = 0.078
 			&"outer_03b_cropped_matador_bolero":
-				coat_open_x = 0.072 * h_scale
+				coat_open_x = 0.072
 			_:
-				coat_open_x = 0.072 * h_scale
+				coat_open_x = 0.072
 	var inner_active: bool = (bust_edge_y > 0.0) or (coat_open_x > 0.0)
 	var inner_bands: Vector4 = Vector4(-10.0, bust_edge_y, coat_open_x, 2.0 if inner_active else 0.0)
 
 	# 3. Mid-top waist peplum & open outer-coat flank contact bands onto BOTTOM
-	var waist_peplum_y: float = (0.95 * h_scale) if has_mid_top else -10.0
+	var waist_peplum_y: float = appearance.get_shaped_height(0.95) if has_mid_top else -10.0
 	var bot_active: bool = (waist_peplum_y > 0.0) or (coat_open_x > 0.0)
 	var bottom_bands: Vector4 = Vector4(waist_peplum_y, -10.0, coat_open_x, 3.0 if bot_active else 0.0)
 

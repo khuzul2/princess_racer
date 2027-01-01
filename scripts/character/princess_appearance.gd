@@ -17,6 +17,11 @@ const ARM_STRETCH_BONES: PackedStringArray = [
 	"LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand",
 ]
 
+## From the foot to the head, for get_shaped_height.
+const HEIGHT_BONES: PackedStringArray = [
+	"LeftFoot", "LeftLowerLeg", "LeftUpperLeg", "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head",
+]
+
 const JAW_MORPH_MAP: Dictionary = {
 	&"pointy": "",
 	&"round": "Face_Round",
@@ -242,6 +247,26 @@ func apply_body_proportions(
 	var canonical_crown_y: float = _head_y0 + crown_offset_above_head * head_scale
 	var height_scale: float = h / canonical_crown_y
 	_rig_root.scale = Vector3.ONE * height_scale
+
+
+## Where a point of the legs or the trunk that lies at the height `y` in the model lies with the current proportions:
+## a slender frame or a longer inseam raises the trunk. Before the rig is scaled to the body height.
+func get_shaped_height(y: float) -> float:
+	var knot: Vector2 = Vector2(_foot_y0, 0.0)      # height in the middle of a bone, and how far that bone rose
+	if _skeleton == null or _canonical_global_rest.is_empty() or y <= knot.x:
+		return y
+	for i: int in range(HEIGHT_BONES.size() - 1):
+		var a: int = _skeleton.find_bone(HEIGHT_BONES[i])
+		var b: int = _skeleton.find_bone(HEIGHT_BONES[i + 1])
+		if a < 0 or b < 0:
+			continue
+		var bone: int = b if HEIGHT_BONES[i + 1].begins_with("Left") else a   # the bones of a leg point down
+		var next: Vector2 = Vector2(0.5 * (_canonical_global_rest[a].origin.y + _canonical_global_rest[b].origin.y),
+				_skeleton.get_bone_global_rest(bone).origin.y - _canonical_global_rest[bone].origin.y)
+		if y < next.x:
+			return y + lerpf(knot.y, next.y, inverse_lerp(knot.x, next.x, y))
+		knot = next
+	return y + knot.y
 
 
 func apply_profile(profile: PrincessProfile) -> void:

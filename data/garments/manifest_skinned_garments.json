@@ -36,7 +36,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 5814,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -98,10 +98,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6068,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -159,7 +160,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6728,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -222,11 +223,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 5972,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_metal"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -284,7 +284,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1036,
+      "tris": 5844,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -344,10 +344,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 7294,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -405,9 +406,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6784,
       "bone_count": 99,
       "materials": [
+        "mat_cloth",
         "mat_metal",
         "mat_sheer"
       ],
@@ -467,7 +469,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1256,
+      "tris": 4698,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -528,7 +530,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1320,
+      "tris": 4880,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -590,7 +592,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1592,
+      "tris": 5906,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -652,7 +654,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1296,
+      "tris": 4332,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -713,7 +715,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 5704,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -774,10 +776,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1152,
+      "tris": 4302,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
+        "mat_metal",
         "mat_sheer"
       ],
       "shape_keys": [
@@ -835,7 +838,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 5550,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -896,7 +899,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 7046,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -956,7 +959,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 6620,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1015,7 +1018,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 680,
+      "tris": 7276,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1074,9 +1077,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1443,
+      "tris": 7392,
       "bone_count": 99,
       "materials": [
+        "mat_cloth",
         "mat_metal"
       ],
       "shape_keys": [
@@ -1132,7 +1136,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1352,
+      "tris": 7292,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1191,7 +1195,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 5762,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1250,7 +1254,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1320,
+      "tris": 7216,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1309,7 +1313,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 172,
+      "tris": 3650,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1368,7 +1372,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1442,
+      "tris": 6798,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1428,7 +1432,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1408,
+      "tris": 5310,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1487,7 +1491,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1556,
+      "tris": 4822,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1553,10 +1557,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1982,
+      "tris": 7386,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -1674,10 +1679,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1656,
+      "tris": 7160,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -1739,7 +1745,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 2086,
+      "tris": 6778,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1802,7 +1808,7 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 772,
+      "tris": 4836,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1865,10 +1871,9 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 1500,
+      "tris": 2798,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
         "mat_metal",
         "mat_sheer"
       ],
@@ -1932,10 +1937,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 2246,
+      "tris": 7434,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -1994,7 +2000,7 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 1640,
+      "tris": 5826,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2053,10 +2059,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1726,
+      "tris": 6450,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2111,11 +2118,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 952,
+      "tris": 6136,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_metal"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2144,10 +2150,10 @@
       "fabric_class": 1,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.2494,
-        0.4052,
-        0.4864,
-        0.5195
+        0.2302,
+        0.4088,
+        0.4878,
+        0.51
       ],
       "rear_bustle_pad": 0.12,
       "sort_order": 10,
@@ -2179,7 +2185,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 3248,
+      "tris": 5838,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2213,9 +2219,9 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1669,
-        0.2477,
-        0.3047,
+        0.1641,
+        0.2474,
+        0.2737,
         0.3294
       ],
       "rear_bustle_pad": 0.12,
@@ -2248,11 +2254,10 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1688,
+      "tris": 4168,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_sheer"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2281,12 +2286,12 @@
       "fabric_class": 2,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.234,
-        0.3044,
+        0.1904,
+        0.2871,
         0.3824,
         0.3985
       ],
-      "rear_bustle_pad": 0.0968,
+      "rear_bustle_pad": 0.0964,
       "sort_order": 30,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_03a_centersplit_riding_skirt.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_03a_centersplit_riding_skirt.glb",
@@ -2316,11 +2321,10 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1256,
+      "tris": 3752,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_sheer"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2375,7 +2379,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2634,
+      "tris": 4319,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2435,7 +2439,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2618,
+      "tris": 5170,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2468,12 +2472,12 @@
       "fabric_class": 4,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.2148,
-        0.3087,
+        0.2105,
+        0.2536,
         0.2773,
         0.2871
       ],
-      "rear_bustle_pad": 0.0956,
+      "rear_bustle_pad": 0.1029,
       "sort_order": 60,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_06a_armored_tasset_skirt.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_06a_armored_tasset_skirt.glb",
@@ -2503,12 +2507,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1208,
+      "tris": 4738,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
-        "mat_metal",
-        "mat_sheer"
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2537,8 +2540,8 @@
       "fabric_class": 5,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.2334,
-        0.3208,
+        0.207,
+        0.3078,
         0.3958,
         0.4104
       ],
@@ -2572,7 +2575,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1672,
+      "tris": 4128,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2605,12 +2608,12 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1639,
-        0.2149,
-        0.2185,
-        0.2223
+        0.1687,
+        0.1864,
+        0.1872,
+        0.1833
       ],
-      "rear_bustle_pad": 0.0592,
+      "rear_bustle_pad": 0.0595,
       "sort_order": 80,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_08a_swashbuckler_sash_trousers.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_08a_swashbuckler_sash_trousers.glb",
@@ -2634,7 +2637,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 2598,
+      "tris": 4472,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -2667,12 +2670,12 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1925,
-        0.2404,
+        0.1657,
+        0.2348,
         0.2648,
-        0.2704
+        0.2683
       ],
-      "rear_bustle_pad": 0.1192,
+      "rear_bustle_pad": 0.1178,
       "sort_order": 90,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_09a_pleated_idol_miniskirt.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_09a_pleated_idol_miniskirt.glb",
@@ -2702,12 +2705,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1212,
+      "tris": 3832,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
-        "mat_metal",
-        "mat_sheer"
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2736,12 +2738,12 @@
       "fabric_class": 3,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1595,
-        0.192,
-        0.2148,
-        0.2266
+        0.156,
+        0.1848,
+        0.214,
+        0.2197
       ],
-      "rear_bustle_pad": 0.0903,
+      "rear_bustle_pad": 0.0892,
       "sort_order": 100,
       "glb_path": "res://assets/characters/garments/layer4_bottoms/bottom_09b_belted_aline_micromini.glb",
       "scene_path": "res://assets/characters/garments/layer4_bottoms/bottom_09b_belted_aline_micromini.glb",
@@ -2771,7 +2773,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 796,
+      "tris": 2944,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2804,7 +2806,7 @@
       "fabric_class": 0,
       "layer_tier": 3,
       "skirt_shell_radii": [
-        0.1743,
+        0.1632,
         0.225,
         0.2499,
         0.2749
@@ -2839,7 +2841,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1720,
+      "tris": 3412,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2898,7 +2900,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2583,
+      "tris": 3636,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2957,7 +2959,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2488,
+      "tris": 3520,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3016,7 +3018,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2741,
+      "tris": 3900,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -3074,7 +3076,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1668,
+      "tris": 5258,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3133,7 +3135,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 2681,
+      "tris": 4248,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -3192,7 +3194,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1168,
+      "tris": 3056,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3212,7 +3214,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3251,7 +3254,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1008,
+      "tris": 4382,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3272,7 +3275,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3311,7 +3315,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1263,
+      "tris": 2312,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -3330,7 +3334,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3369,7 +3374,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1262,
+      "tris": 4296,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -3388,7 +3393,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3427,9 +3433,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 720,
+      "tris": 2976,
       "bone_count": 99,
       "materials": [
+        "mat_cloth",
         "mat_sheer"
       ],
       "shape_keys": [
@@ -3446,7 +3453,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3485,7 +3493,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 628,
+      "tris": 2848,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3505,7 +3513,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3544,7 +3553,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 800,
+      "tris": 2624,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3564,7 +3573,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3603,9 +3613,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1262,
+      "tris": 3192,
       "bone_count": 99,
       "materials": [
+        "mat_cloth",
         "mat_metal"
       ],
       "shape_keys": [
@@ -3622,7 +3633,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3661,7 +3673,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 560,
+      "tris": 1536,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3681,7 +3693,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3720,7 +3733,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 960,
+      "tris": 2784,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3740,7 +3753,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3779,7 +3793,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 292,
+      "tris": 1414,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3800,7 +3814,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Lower_Cuff"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3839,7 +3854,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1262,
+      "tris": 2528,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3859,7 +3874,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3898,7 +3914,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1263,
+      "tris": 6064,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3918,7 +3934,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -3957,7 +3974,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1262,
+      "tris": 6042,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -3977,7 +3994,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4016,7 +4034,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1262,
+      "tris": 3612,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -4036,7 +4054,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4075,7 +4094,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 448,
+      "tris": 2920,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -4095,7 +4114,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4134,7 +4154,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1263,
+      "tris": 4692,
       "bone_count": 99,
       "materials": [
         "mat_cloth"
@@ -4153,7 +4173,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4192,7 +4213,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1263,
+      "tris": 5160,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -4212,7 +4233,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4251,7 +4273,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1263,
+      "tris": 6162,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -4271,7 +4293,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4310,7 +4333,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1263,
+      "tris": 6010,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -4330,7 +4353,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,
@@ -4369,7 +4393,7 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1344,
+      "tris": 3840,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -4389,7 +4413,8 @@
         "Body_Frame_Stocky",
         "Body_Frame_Slender",
         "Height_Short",
-        "Height_Tall"
+        "Height_Tall",
+        "Tuck_Sleeves"
       ],
       "nan_count": 0,
       "neutral_penetrations_1mm": 0,

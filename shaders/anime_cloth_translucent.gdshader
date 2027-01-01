@@ -3,6 +3,7 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_toon, specular_
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
+#include "res://shaders/anime_couture_weave.gdshaderinc"
 
 // 100% Noise-Free Silky Translucent Pearl-Rose Glass-Organza & Delicate Chantilly Floral Lace Shader
 // Supports 3-channel UV2 palette recoloring, Fresnel silk-organza edge glow, gold filigree MatCap,
@@ -414,8 +415,7 @@ void light() {
 	}
 	if (couture_glint_intensity > 0.001) {
 		vec3 h_gl = normalize(LIGHT + VIEW);
-		float sp_w = sin(v_uv.x * 260.0 + VIEW.x * 24.0) * cos(v_uv.y * 260.0 + VIEW.y * 24.0);
-		float glint_f = smoothstep(0.68, 0.94, sp_w) * smoothstep(0.35, 0.88, dot(n_side, h_gl));
+		float glint_f = couture_sequins(v_uv, v_local_pos, VIEW) * smoothstep(0.10, 0.80, dot(n_side, h_gl));
 		SPECULAR_LIGHT += vec3(1.0, 0.97, 0.88) * LIGHT_COLOR * (glint_f * couture_glint_intensity * 1.45);
 	}
 }

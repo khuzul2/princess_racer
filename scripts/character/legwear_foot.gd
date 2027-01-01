@@ -1,18 +1,32 @@
 extends RefCounted
 ## Gives legwear a foot.
 ##
-## The legwear models end in a straight tube around the heel, without a foot. The tube sticks out of the sides of every
+## The legwear models end in a straight tube at the ankle, without a foot. The tube sticks out of the sides of every
 ## fitted shoe, and in low shoes the instep is bare, or missing where the legwear hides the skin. Here the tube is cut off
 ## above the ankle. Where the foot can be seen, the stocking goes on from that edge as a sock: rings of points around the
 ## body's own foot, over heel and instep to the toes, which it covers as one closed shape. The columns, the knit and the
 ## colours of the leg run on in it without a break, and it moves with the bones and body shapes of the skin beneath.
 ## Body and garments share the same 99 bones in the same order, so leg and foot can live in one mesh.
-## Trouser legs that are tucked into boots are cut as well, so that their hems do not show through the ankles.
+## In closed boots, legwear and trouser legs end a little below the rim, where nobody sees the edge. Three layers do not fit
+## into the shaft, and the inner ones would show through the calf.
 
 ## Height of the cut in the rest pose: above the straps and ribbons of the low shoes.
 const CUT_Y: float = 0.165
-## Cut for trousers in the racing sneakers, whose collar ends just at CUT_Y.
-const LOW_CUT_Y: float = 0.145
+## Height of the cut inside a closed boot, 1.5 to 5 cm below the lowest point of the rim, and the height up to which its wall
+## lies close to the leg. Without an entry the cut is at CUT_Y.
+const CUT_IN_BOOTS: Dictionary[String, Vector2] = {
+	"shoe_01a": Vector2(0.410, 0.460), "shoe_01b": Vector2(0.425, 0.460), "shoe_02a": Vector2(0.498, 0.520), "shoe_02b": Vector2(0.358, 0.390),
+	"shoe_04a": Vector2(0.185, 0.228), "shoe_04b": Vector2(0.195, 0.244), "shoe_05b": Vector2(0.518, 0.584), "shoe_06b": Vector2(0.145, 0.168),
+}
+## Shape key that lays trousers flat for boots. What it leaves in its place hangs over the boots and is not cut.
+const BOOT_TUCK: StringName = &"Tuck_Lower_Cuff"
+## A trouser leg narrows into a boot from this height above the wall on, and its cut edge goes this much further inwards.
+const NARROWS_FROM: float = 0.035
+const EDGE_TAPER: float = 0.0020
+## In boots below the knee the tuck ends between these heights above the wall. From there on trousers are as wide as over low
+## shoes, which leaves a bent knee and a stocking their room.
+const LOOSE_ABOVE: Vector2 = Vector2(0.02, 0.05)
+const KNEE_Y: float = 0.500
 ## Distance of the sock to the skin, thin enough for the straps of a shoe to lie on it.
 const GAP: float = 0.0010
 ## What has to be left of it over every point of the skin.
@@ -23,7 +37,7 @@ const ANKLE_GAP: float = 0.0009
 const STEP: float = 0.0045
 ## Between the cut and this height the sock narrows from the leg tube to the foot.
 const FITTED_Y: float = 0.146
-## Columns around the foot. They begin at the same side as the UVs of the leg tubes and run the same way.
+## Columns around the foot. They begin at the left of her (+x) and run over the front, as the UVs of her left leg do.
 const COLUMNS: int = 32
 ## The columns of the tubes stand at even angles around the shin. At the cut it lies this far inwards and in front of the
 ## middle of the leg.
@@ -73,8 +87,12 @@ class Corners extends RefCounted:
 ## The edge that the cut leaves on one tube.
 class Hem extends RefCounted:
 	var surface: int = 0
-	## Pairs of vertices, once around the leg with growing u. Empty if the edge is not closed.
+	## Pairs of vertices, once around the leg in the direction of the columns. Empty if the edge is not closed.
 	var line: PackedInt32Array = PackedInt32Array()
+	## Length of the line.
+	var girth: float = INF
+	## Whether u runs against the columns: on both legs of the models it begins at the inner side and goes over the front.
+	var mirrored: bool = false
 	## How far around the leg each pair begins, and one turn after the first, where the last one ends.
 	var turns: PackedFloat32Array = PackedFloat32Array()
 	## The pairs where another colour begins, and the end of the line.
@@ -84,12 +102,21 @@ class Hem extends RefCounted:
 	var side: float = 1.0
 	## Whether the tube goes on above the cut. If not, all of it was cut off.
 	var goes_on: bool = false
-	## Lowest point of the tube before the cut.
-	var bottom: float = INF
 	## Growth of v for each metre further down.
 	var knit: float = 0.0
 	## Lower end, upper end and palette entry of the triangles that were cut off, one after the other.
 	var bands: PackedVector4Array = PackedVector4Array()
+	## The vertices on the edge of a cord, which lies along a stocking and does not go around the leg.
+	var end: PackedInt32Array = PackedInt32Array()
+	## The column of the sock that carries on such a cord, or -1, how far both its sides stand beside their places, in turns,
+	## and its palette entry.
+	var stripe: int = -1
+	var stripe_aside: Vector2 = Vector2.ZERO
+	var stripe_tint: Vector2 = Vector2.ZERO
+
+	## Turns around the leg from u, and u from turns.
+	func turned(at: float) -> float:
+		return 1.5 - at if mirrored else at
 
 
 ## The sock on one foot of the body, before it is joined to a leg.
@@ -177,21 +204,42 @@ static func fitted(legwear: ArrayMesh, body: ArrayMesh, cut_y: float = CUT_Y, wa
 	return _meshes[key] as ArrayMesh
 
 
+## The part of a stocking or of a pair of trousers that can be seen above the closed boots `shoe_id`.
+## `narrower` is for trousers: how far the leg goes inwards where it goes into the boot.
+static func above_boots(cloth: ArrayMesh, shoe_id: StringName, narrower: float = 0.0) -> ArrayMesh:
+	var boot: Vector2 = CUT_IN_BOOTS.get(String(shoe_id).left(8), Vector2(CUT_Y, CUT_Y))
+	var key: String = "%s|%s|%.4f" % [_name_of(cloth), boot, narrower]
+	if not _meshes.has(key):
+		# of a sock that ends inside the boot nothing is left, or its frills and bows would come through the wall
+		var hidden: bool = narrower == 0.0 and cloth.get_aabb().end.y < boot.y
+		_meshes[key] = ArrayMesh.new() if hidden else _build(cloth, null, boot.x, false, true, boot.y, narrower)
+	return _meshes[key] as ArrayMesh
+
+
+## Whether the closed boots `shoe_id` reach over the hem of knee breeches, so that nothing of a stocking shows in between.
+static func reaches_breeches(shoe_id: StringName) -> bool:
+	return CUT_IN_BOOTS.get(String(shoe_id).left(8), Vector2.ZERO).x > 0.480
+
+
 static func _name_of(mesh: ArrayMesh) -> String:
 	return mesh.resource_path if not mesh.resource_path.is_empty() else str(mesh.get_instance_id())
 
 
-static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool) -> ArrayMesh:
+static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool, wall_y: float = 0.0, narrower: float = 0.0) -> ArrayMesh:
 	var surfaces: Array[Array] = []
 	var shapes: Array[Array] = []
 	var hems: Array[Hem] = []
+	var loose: bool = narrower > 0.0 and wall_y > CUT_Y and wall_y < KNEE_Y # glass boots show the whole leg, tucked all the way
 	for s: int in range(legwear.get_surface_count()):
 		surfaces.append(legwear.surface_get_arrays(s))
 		shapes.append(legwear.surface_get_blend_shape_arrays(s))
-		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y):
+		var hangs: PackedByteArray = _hanging(legwear, surfaces[s], shapes[s]) if narrower > 0.0 else PackedByteArray()
+		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y, hangs, wall_y, narrower):
 			hem.surface = s
 			hems.append(hem)
-	if hems.is_empty():
+		if loose:
+			_loosen(legwear, surfaces[s], shapes[s], wall_y)
+	if hems.is_empty() and not loose:
 		return legwear # a garter, or anything else that ends higher up the leg
 
 	var names: PackedStringArray = PackedStringArray()
@@ -200,19 +248,22 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: b
 	if body != null:
 		var feet: Dictionary = _feet_of(body)
 		for side: float in feet:
-			# the stocking is the tube that reaches the floor, whatever else is worn around it
+			# the stocking is the tightest tube, whatever else is worn around it
 			var stocking: Hem = null
 			for hem: Hem in hems:
 				if hem.side != side or not hem.goes_on:
 					continue
 				_follow_skin(surfaces[hem.surface], shapes[hem.surface], names, hem, feet[side] as Foot)
-				if stocking == null or hem.bottom < stocking.bottom:
+				if stocking == null or hem.girth < stocking.girth:
 					stocking = hem
 			if stocking == null:
 				continue
 			if stocking.line.is_empty():
 				push_warning("LegwearFoot: a leg of %s is not closed at the ankle and stays without a foot." % _name_of(legwear))
 				continue
+			for hem: Hem in hems:
+				if hem.side == side and hem.goes_on and hem.line.is_empty():
+					_carry_on(hem, surfaces[hem.surface], shapes[hem.surface], stocking, surfaces[stocking.surface])
 			_add_foot(surfaces[stocking.surface], shapes[stocking.surface], names, stocking, feet[side] as Foot, 0 if toes else TOES_FROM)
 			for hem: Hem in hems:
 				if warmers and hem.side == side and hem != stocking and not hem.line.is_empty():
@@ -237,8 +288,36 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: b
 # -- cutting the tubes -------------------------------------------------------
 
 
+## Marks the vertices of a pair of trousers that BOOT_TUCK does not move.
+static func _hanging(cloth: ArrayMesh, arrays: Array, shapes: Array) -> PackedByteArray:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var out: PackedByteArray = PackedByteArray()
+	out.resize(pos.size())
+	for b: int in range(cloth.get_blend_shape_count()):
+		if cloth.get_blend_shape_name(b) == BOOT_TUCK:
+			var tucked: PackedVector3Array = shapes[b][Mesh.ARRAY_VERTEX]
+			for v: int in range(pos.size()):
+				out[v] = 1 if tucked[v].distance_to(pos[v]) < 0.00005 else 0
+	return out
+
+
+## Lets BOOT_TUCK end above the wall of the boot.
+static func _loosen(cloth: ArrayMesh, arrays: Array, shapes: Array, wall_y: float) -> void:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for b: int in range(cloth.get_blend_shape_count()):
+		if cloth.get_blend_shape_name(b) != BOOT_TUCK:
+			continue
+		for k: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL]:
+			var free: PackedVector3Array = arrays[k]
+			var tucked: PackedVector3Array = shapes[b][k]
+			for v: int in range(pos.size()):
+				tucked[v] = tucked[v].lerp(free[v], smoothstep(wall_y + LOOSE_ABOVE.x, wall_y + LOOSE_ABOVE.y, pos[v].y))
+			shapes[b][k] = tucked
+
+
 ## Cuts one surface at `cut_y` and keeps the part above. Triangles across the cut are divided, so the leg keeps its shape.
-static func _cut(arrays: Array, shapes: Array, cut_y: float) -> Array[Hem]:
+## The rest is for trousers: triangles with all corners marked in `hangs` stay whole, and the leg gets `narrower`.
+static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteArray = PackedByteArray(), wall_y: float = 0.0, narrower: float = 0.0) -> Array[Hem]:
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var corners: Corners = Corners.new()
@@ -249,13 +328,14 @@ static func _cut(arrays: Array, shapes: Array, cut_y: float) -> Array[Hem]:
 		var part: PackedInt32Array = PackedInt32Array() # what is left of the triangle, corner by corner
 		var leaves: int = -1
 		var returns: int = -1
+		var whole: bool = not hangs.is_empty() and hangs[idx[i]] + hangs[idx[i + 1]] + hangs[idx[i + 2]] == 3
 		for k: int in range(3):
 			var v: int = idx[i + k]
 			var w: int = idx[i + (k + 1) % 3]
-			var here: bool = pos[v].y >= cut_y
+			var here: bool = whole or pos[v].y >= cut_y
 			if here:
 				part.append(corners.add(v, v, 0.0))
-			if here == (pos[w].y >= cut_y):
+			if whole or here == (pos[w].y >= cut_y):
 				continue
 			if here:
 				leaves = corners.add(v, w, (pos[v].y - cut_y) / (pos[v].y - pos[w].y))
@@ -275,12 +355,31 @@ static func _cut(arrays: Array, shapes: Array, cut_y: float) -> Array[Hem]:
 	if removed.is_empty():
 		return []
 	var old: Array = arrays.duplicate()
+	var inwards: PackedVector3Array = PackedVector3Array() if hangs.is_empty() else _narrowing(pos, corners, hangs, cut_y, wall_y, narrower)
 	for target: Array in [arrays] + shapes:
 		var fresh: Array = _between(target, corners)
+		if not inwards.is_empty():
+			var moved: PackedVector3Array = fresh[Mesh.ARRAY_VERTEX]
+			for i: int in range(moved.size()):
+				moved[i] += inwards[i]
+			fresh[Mesh.ARRAY_VERTEX] = moved
 		for k: int in range(Mesh.ARRAY_INDEX):
 			target[k] = fresh[k]
 	arrays[Mesh.ARRAY_INDEX] = kept
 	return _hems(old, removed, arrays, edge, corners)
+
+
+## How far each vertex of a trouser leg goes towards the middle of the leg, so that cloth, bands and cords keep their order.
+static func _narrowing(pos: PackedVector3Array, corners: Corners, hangs: PackedByteArray, cut_y: float, wall_y: float, narrower: float) -> PackedVector3Array:
+	var out: PackedVector3Array = PackedVector3Array()
+	out.resize(corners.a.size())
+	for i: int in range(out.size()):
+		var at: Vector3 = pos[corners.a[i]].lerp(pos[corners.b[i]], corners.share[i])
+		var deep: float = narrower * smoothstep(wall_y + NARROWS_FROM, wall_y, at.y) + EDGE_TAPER * smoothstep(cut_y + 0.015, cut_y, at.y)
+		if deep > 0.0 and hangs[corners.a[i]] == 0:
+			var middle: Vector3 = Vector3(0.059 * signf(at.x), at.y, lerpf(0.040, 0.003, smoothstep(0.42, 0.56, at.y)))
+			out[i] = (middle - at).normalized() * deep
+	return out
 
 
 ## Sorts the edges of the cut into one line for each tube.
@@ -319,7 +418,6 @@ static func _hems(old: Array, removed: PackedInt32Array, arrays: Array, edge: Pa
 			low = minf(low, pos[v].y)
 			high = maxf(high, pos[v].y)
 			slopes[r] += Vector2((pos[v].y - pos[w].y) * (uv[w].y - uv[v].y), (pos[v].y - pos[w].y) ** 2.0)
-		hem.bottom = minf(hem.bottom, low)
 		hem.side = signf(pos[removed[i]].x)
 		hem.bands.append(Vector4(low, high, uv2[removed[i]].x, uv2[removed[i]].y))
 	for i: int in range(0, edge.size(), 2):
@@ -332,7 +430,8 @@ static func _hems(old: Array, removed: PackedInt32Array, arrays: Array, edge: Pa
 		hem.knit = slopes[r].x / maxf(slopes[r].y, 0.0000001)
 		hem.goes_on = not hem.line.is_empty()
 		if hem.goes_on:
-			hem.line = _once_around(hem.line, arrays)
+			hem.end = hem.line
+			hem.line = _once_around(hem, arrays)
 			_find_colours(hem, arrays)
 		out.append(hem)
 	return out
@@ -344,7 +443,7 @@ static func _find_colours(hem: Hem, arrays: Array) -> void:
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 	for i: int in range(0, hem.line.size(), 2):
-		var turn: float = uv[hem.line[i]].x
+		var turn: float = hem.turned(uv[hem.line[i]].x)
 		hem.turns.append(turn)
 		if i == 0 or not uv2[hem.line[i]].is_equal_approx(uv2[hem.line[i - 2]]):
 			hem.colours.append(i / 2)
@@ -360,14 +459,21 @@ static func _root_of(root: PackedInt32Array, i: int) -> int:
 	return i
 
 
-## Brings pairs of vertices into one line around the leg, from the seam where u begins to where it ends.
-static func _once_around(pairs: PackedInt32Array, arrays: Array) -> PackedInt32Array:
+## Brings the pairs of vertices of an edge into one line around the leg, from the seam in the UVs until it comes back there.
+static func _once_around(hem: Hem, arrays: Array) -> PackedInt32Array:
+	var pairs: PackedInt32Array = hem.line
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var middle: Vector3 = Vector3.ZERO
+	for v: int in pairs:
+		middle += pos[v] / pairs.size()
 	var growth: float = 0.0
+	var around: float = 0.0 # above zero if the pairs run like the columns
 	for i: int in range(0, pairs.size(), 2):
 		growth += uv[pairs[i + 1]].x - uv[pairs[i]].x
-	if growth < 0.0:
+		around += (pos[pairs[i]] - middle).cross(pos[pairs[i + 1]] - middle).y
+	hem.mirrored = growth * around < 0.0
+	if around < 0.0:
 		pairs.reverse()
 	var after: Dictionary = {} # place -> the pair that begins there
 	var first: int = -1
@@ -376,20 +482,23 @@ static func _once_around(pairs: PackedInt32Array, arrays: Array) -> PackedInt32A
 		if place == pos[pairs[i + 1]].snappedf(0.00001):
 			continue # the cut only touches a corner of that triangle
 		after[place] = i
-		if first < 0 or uv[pairs[i]].x < uv[pairs[first]].x:
+		if first < 0 or hem.turned(uv[pairs[i]].x) < hem.turned(uv[pairs[first]].x):
 			first = i
 	if first < 0:
 		return PackedInt32Array()
 	var line: PackedInt32Array = PackedInt32Array()
+	var length: float = 0.0
 	var at: int = first
 	while true:
 		line.append(pairs[at])
 		line.append(pairs[at + 1])
+		length += pos[pairs[at]].distance_to(pos[pairs[at + 1]])
 		var next: Vector3 = pos[pairs[at + 1]].snappedf(0.00001)
 		if not after.has(next) or line.size() > pairs.size():
 			return PackedInt32Array()
 		at = int(after[next])
 		if at == first:
+			hem.girth = length
 			return line
 	return line
 
@@ -840,10 +949,25 @@ static func _normals(points: PackedVector3Array) -> PackedVector3Array:
 # -- joining both ------------------------------------------------------------
 
 
-## Lets the body shapes move the edge of a tube as far as the skin inside it. The edge lies between two rows of the model
-## that are far apart, and would come to lie inside a fuller ankle.
+## Lets the bones and body shapes move the edge of a tube as far as the skin inside it. The edge lies between two rows of the
+## model that are far apart, and would come to lie inside a bent or a fuller ankle.
 static func _follow_skin(arrays: Array, shapes: Array, names: PackedStringArray, hem: Hem, foot: Foot) -> void:
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var width: int = weights.size() / pos.size()
+	for i: int in range(hem.line.size()):
+		var column: float = hem.turns[(i + 1) / 2] * COLUMNS
+		var j: int = floori(column)
+		var near: PackedInt32Array = PackedInt32Array([posmod(j, COLUMNS), posmod(j + 1, COLUMNS)])
+		var own_bones: PackedInt32Array = PackedInt32Array()
+		var own_weights: PackedFloat32Array = PackedFloat32Array()
+		_mix_bones(foot.bones, foot.weights, 4, near, PackedFloat32Array([1.0 - column + j, column - j]), own_bones, own_weights)
+		for k: int in range(width):
+			bones[hem.line[i] * width + k] = own_bones[k] if k < 4 else 0
+			weights[hem.line[i] * width + k] = own_weights[k] if k < 4 else 0.0
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	for s: int in range(shapes.size()):
 		if not foot.moves.has(names[s]):
 			continue
@@ -854,6 +978,37 @@ static func _follow_skin(arrays: Array, shapes: Array, names: PackedStringArray,
 			var j: int = floori(column)
 			moved[hem.line[i]] = pos[hem.line[i]] + move[posmod(j, COLUMNS)].lerp(move[posmod(j + 1, COLUMNS)], column - j)
 		shapes[s][Mesh.ARRAY_VERTEX] = moved
+
+
+## Lets the sock carry on a cord as a stripe, one column wide. The cord itself ends on the first ring.
+static func _carry_on(cord: Hem, arrays: Array, shapes: Array, stocking: Hem, leg: Array) -> void:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var edge: PackedVector3Array = leg[Mesh.ARRAY_VERTEX]
+	var sides: Vector2 = Vector2(INF, -INF) # where it lies on the edge of the stocking, in turns
+	var ends: Dictionary = {}
+	for v: int in cord.end:
+		ends[v] = true
+		var least: float = INF
+		var turn: float = 0.0
+		for i: int in range(stocking.turns.size() - 1):
+			var a: Vector3 = edge[stocking.line[i * 2]]
+			var along: Vector3 = edge[stocking.line[i * 2 + 1]] - a
+			var share: float = clampf((pos[v] - a).dot(along) / along.length_squared(), 0.0, 1.0)
+			if pos[v].distance_squared_to(a + along * share) < least:
+				least = pos[v].distance_squared_to(a + along * share)
+				turn = lerpf(stocking.turns[i], stocking.turns[i + 1], share)
+		sides = Vector2(minf(sides.x, turn), maxf(sides.y, turn))
+	if sides.y - sides.x > 2.0 / COLUMNS:
+		return # too wide for a cord
+	var column: int = roundi((sides.x + sides.y) * 0.5 * COLUMNS - 0.5)
+	stocking.stripe = posmod(column, COLUMNS)
+	stocking.stripe_aside = sides - Vector2(column, column + 1) / COLUMNS
+	stocking.stripe_tint = (arrays[Mesh.ARRAY_TEX_UV2] as PackedVector2Array)[cord.end[0]]
+	for target: Array in [arrays] + shapes:
+		var moved: PackedVector3Array = target[Mesh.ARRAY_VERTEX]
+		for v: int in ends:
+			moved[v].y -= PLANES[0].y - PLANES[1].y
+		target[Mesh.ARRAY_VERTEX] = moved
 
 
 ## Lets the sock grow out of the edge `hem` of a leg, or only its first `rings`, as an open cuff `off` outside of it.
@@ -881,7 +1036,7 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 		var turn: float = float(column) / COLUMNS + aside[j]
 		var i: int = clampi(hem.turns.bsearch(turn, false) - 1, 0, hem.turns.size() - 2)
 		var share: float = clampf((turn - hem.turns[i]) / maxf(hem.turns[i + 1] - hem.turns[i], 0.00001), 0.0, 1.0)
-		slip.append(lerpf(uv[hem.line[i * 2]].x, uv[hem.line[i * 2 + 1]].x, share) - float(column) / COLUMNS)
+		slip.append(lerpf(uv[hem.line[i * 2]].x, uv[hem.line[i * 2 + 1]].x, share) - hem.turned(float(column) / COLUMNS))
 		if column == hem.columns[0]:
 			continue # the last column has the same place, on the other side of the seam
 		var stands_off: Vector3 = pos[hem.line[i * 2]].lerp(pos[hem.line[i * 2 + 1]], share) - points[j]
@@ -916,12 +1071,12 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 		var i: int = r * COLUMNS + j
 		var ring: int = mini(r, foot.points.size() / COLUMNS - 2) * COLUMNS # the last row of the foot is a single point
 		var around: Vector3 = points[ring + (j + 1) % COLUMNS] - points[ring + posmod(j - 1, COLUMNS)]
-		around = (around - normals[i] * normals[i].dot(around)).normalized()
+		around = (around - normals[i] * normals[i].dot(around)).normalized() * (-1.0 if hem.mirrored else 1.0)
 		fresh_pos.append(points[i])
 		fresh_normals.append(normals[i])
 		for part: float in [around.x, around.y, around.z, flip]:
 			fresh_tangents.append(part)
-		var u: float = float(sheet.columns[v]) / COLUMNS + slip[sheet.columns[v] - hem.columns[0]] * fade[r]
+		var u: float = hem.turned(float(sheet.columns[v]) / COLUMNS) + slip[sheet.columns[v] - hem.columns[0]] * fade[r]
 		fresh_uv.append(Vector2(u, uv[hem.line[0]].y + hem.knit * way[r]))
 		for k: int in range(width):
 			fresh_bones.append(foot.bones[i * 4 + k] if k < 4 else 0)
@@ -961,6 +1116,9 @@ static func _grow(arrays: Array, kind: int, more: Variant) -> void:
 static func _columns_aside(hem: Hem) -> PackedFloat32Array:
 	var aside: PackedFloat32Array = PackedFloat32Array()
 	aside.resize(COLUMNS)
+	if hem.stripe >= 0:
+		for k: int in range(COLUMNS): # from the right side of the stripe around the leg to its left side
+			aside[(hem.stripe + 1 + k) % COLUMNS] = lerpf(hem.stripe_aside.y, hem.stripe_aside.x, float(k) / (COLUMNS - 1))
 	if hem.colours.size() == 2:
 		return aside # a single colour
 	for c: int in range(hem.colours.size() - 1):
@@ -995,9 +1153,10 @@ static func _weave(sheet: Sheet, hem: Hem, uv2: PackedVector2Array, way: PackedF
 			# Stripes along the leg run on to the toes. Rings around it follow at the distance they had on the tube.
 			var shade: Vector2 = _band_at(hem.bands, CUT_Y - 0.5 * (way[r] + way[r + 1])) if hem.colours.size() == 2 else tint
 			for column: int in range(hem.columns[c], last):
-				sheet.triangle(sheet.vertex(r, column, shade), sheet.vertex(r, column + 1, shade), sheet.vertex(r + 1, column, shade))
+				var own: Vector2 = hem.stripe_tint if column % COLUMNS == hem.stripe else shade
+				sheet.triangle(sheet.vertex(r, column, own), sheet.vertex(r, column + 1, own), sheet.vertex(r + 1, column, own))
 				if open or r < way.size() - 2:
-					sheet.triangle(sheet.vertex(r, column + 1, shade), sheet.vertex(r + 1, column + 1, shade), sheet.vertex(r + 1, column, shade))
+					sheet.triangle(sheet.vertex(r, column + 1, own), sheet.vertex(r + 1, column + 1, own), sheet.vertex(r + 1, column, own))
 
 
 ## The palette entry that the tube had at the height `y`, or at its lower end.

@@ -939,6 +939,28 @@ func _check_layer_pair(
 	return 0
 
 
+## A blouse whose flounce falls over a strapless corset: below the flounce the blouse has to lie inside the corset
+## like every other top, and at the flounce the corset inside the blouse.
+const FLOUNCE_BLOUSE: String = "inner_03a_pastoral_offshoulder"
+const STRAPLESS_MIDS: PackedStringArray = ["mid_01a_royal_brocade_corset", "mid_05a_arcane_starlight_bustier", "mid_08b_gothic_lace_corset"]
+const FLOUNCE_HEM_Y: float = 1.150
+
+
+## Up to where the flounce leaves the corset free, and from where on it covers it, in the shape the princess has now.
+func _flounce_heights(pc: PrincessCharacter) -> Vector2:
+	var side: float = pc.appearance.get_shaped_height(FLOUNCE_HEM_Y)
+	var front: float = FLOUNCE_HEM_Y + pc.appearance.get_shaped_height(1.285) - 1.285
+	return Vector2(minf(side, front), maxf(side, front) + 0.035)
+
+
+func _check_inner_mid_pair(preset_name: String, flounce: Vector2, inner_id: String, mid_id: String, inner_bundle: Dictionary, mid_bundle: Dictionary,
+		b_verts: PackedVector3Array, b_tris: PackedInt32Array, b_grid: Dictionary) -> int:
+	if inner_id != FLOUNCE_BLOUSE or not STRAPLESS_MIDS.has(mid_id):
+		return _check_layer_pair(preset_name, inner_id, mid_id, inner_bundle, mid_bundle, b_verts, b_tris, b_grid)
+	return _check_layer_pair(preset_name, inner_id, mid_id, inner_bundle, mid_bundle, b_verts, b_tris, b_grid, -10.0, flounce.x) \
+		+ _check_layer_pair(preset_name, mid_id, inner_id, mid_bundle, inner_bundle, b_verts, b_tris, b_grid, flounce.y)
+
+
 func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictionary) -> int:
 	var skel: Skeleton3D = pc.appearance.get_skeleton()
 	var body_mi: MeshInstance3D = null
@@ -996,6 +1018,7 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 		await process_frame
 		var b_verts: PackedVector3Array = (_eval_cpu_morphed_skinned(body_mi, skel))["verts"] as PackedVector3Array
 		var b_grid: Dictionary = _build_triangle_spatial_grid(b_verts, body_tris)
+		var flounce: Vector2 = _flounce_heights(pc)
 
 		var cache: Dictionary = {} # key -> bundle Dictionary
 
@@ -1041,7 +1064,17 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 					pairs_checked += 1
 			for tid: StringName in trouser_ids:
 				if cache.has(String(lg.id)) and cache.has(String(tid)):
-					violations += _check_layer_pair(pname, String(lg.id), String(tid), cache[String(lg.id)] as Dictionary, cache[String(tid)] as Dictionary, b_verts, body_tris, b_grid)
+					# stockings lie flat only under trousers: measure the two as worn together, in boots, where the trousers sit closest
+					var p2: PrincessProfile = _make_preset_profile(mp)
+					p2.set_equipped_item("LEGWEAR", lg.id)
+					p2.set_equipped_item("BOTTOM", tid)
+					p2.set_equipped_item("SHOES", boot_ids[0])
+					pc.apply_profile(p2, false)
+					await process_frame
+					var worn2: Dictionary = pc.get("_wardrobe_skinned_nodes") as Dictionary
+					var seen: Array = (worn2.get("LEGWEAR", []) as Array).filter(func(n: MeshInstance3D) -> bool: return n.visible)   # none under long trousers in boots
+					violations += _check_layer_pair(pname, String(lg.id), String(tid), _eval_garment_mesh_bundle(seen, skel),
+						_eval_garment_mesh_bundle(worn2.get("BOTTOM", []) as Array, skel), b_verts, body_tris, b_grid)
 					pairs_checked += 1
 
 		# 3. All BOTTOM x sealed MID_TOP (fitted trousers/bloomers full overlap; flared skirts waistband y >= 0.94)
@@ -1069,7 +1102,15 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 				if m_str == "mid_07b_sky_aviator_harness":
 					continue
 				if cache.has(m_str):
-					violations += _check_layer_pair(pname, iid, m_str, cache[iid] as Dictionary, cache[m_str] as Dictionary, b_verts, body_tris, b_grid)
+					var ib4: Dictionary = cache[iid] as Dictionary
+					if iid == FLOUNCE_BLOUSE and STRAPLESS_MIDS.has(m_str):   # hangs free only when worn with this very corset
+						var p4: PrincessProfile = _make_preset_profile(mp)
+						p4.set_equipped_item("INNER_TOP", inn.id)
+						p4.set_equipped_item("MID_TOP", md.id)
+						pc.apply_profile(p4, false)
+						await process_frame
+						ib4 = _eval_garment_mesh_bundle((pc.get("_wardrobe_skinned_nodes") as Dictionary).get("INNER_TOP", []) as Array, skel)
+					violations += _check_inner_mid_pair(pname, flounce, iid, m_str, ib4, cache[m_str] as Dictionary, b_verts, body_tris, b_grid)
 					pairs_checked += 1
 			for tid: StringName in trouser_ids:
 				if cache.has(String(tid)):
@@ -1119,7 +1160,7 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 				var sm: Dictionary = pc.get("_wardrobe_skinned_nodes") as Dictionary
 				var ib: Dictionary = _eval_garment_mesh_bundle(sm.get("INNER_TOP", []) as Array, skel)
 				var mb: Dictionary = _eval_garment_mesh_bundle(sm.get("MID_TOP", []) as Array, skel)
-				violations += _check_layer_pair(epname + "/RoyalIdle", String(inn_id), String(mid_id), ib, mb, bv, body_tris, bg)
+				violations += _check_inner_mid_pair(epname + "/RoyalIdle", _flounce_heights(pc), String(inn_id), String(mid_id), ib, mb, bv, body_tris, bg)
 				ext_pairs += 1
 		# Rear Cape-over-Skirt clearance check down to floor-length hem (min_y = 0.15 m!)
 		for cid: StringName in cape_ids_chk:
