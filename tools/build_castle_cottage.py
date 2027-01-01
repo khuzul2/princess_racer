@@ -98,14 +98,15 @@ WALL_RY = 13.0
 
 
 def dirt_lane_center_x(y: float) -> float:
-    """Winding country dirt lane across the left background hillside."""
-    return -25.0 - 0.50 * (y - 6.0) + 5.2 * math.sin((y - 6.0) * 0.082)
+    """Winding country dirt lane across the left background hillside (Blender +Y = Godot -Z)."""
+    return -24.5 - 0.28 * (y - 5.0) + 4.8 * math.sin((y - 5.0) * 0.088)
 
 
 def terrain_z(x: float, y: float) -> float:
     """Continuous gently rolling English countryside elevation in meters.
-    Shaped so the distant rolling hills sit gracefully at ~35-40% from top of frame
-    with ~35-40% open sky above and no ground edge ever visible from any camera.
+    Left and right sunlit hills frame an open Cotswold vale behind the cottage
+    so distant painted mountain ranges read richly across the horizon.
+    Must stay 1:1 synchronized with CastlePaintedLandscape.terrain_height_at(x, z).
     """
     ex = (x - COMPOUND_CX) / (WALL_RX + 1.8)
     ey = (y - COMPOUND_CY) / (WALL_RY + 1.8)
@@ -125,30 +126,28 @@ def terrain_z(x: float, y: float) -> float:
 
     # Left rolling sunlit hillside (concept left midground, gently curving up!)
     if x < -11.0 and y > -16.0:
-        lx = smoothstep(-14.0, -72.0, x)
-        ly = smoothstep(-16.0, 22.0, y) * (1.0 - 0.45 * smoothstep(68.0, 155.0, y))
-        h += (6.8 * lx * ly) * (0.86 + 0.22 * math.sin(y * 0.048 + 0.5))
+        lx = smoothstep(-14.0, -76.0, x)
+        ly = smoothstep(-16.0, 20.0, y) * (1.0 - 0.52 * smoothstep(68.0, 165.0, y))
+        h += (7.4 * lx * ly) * (0.86 + 0.22 * math.sin(y * 0.048 + 0.5))
 
-    # Right sweeping emerald pasture hill (concept right midground!)
+    # Right sweeping emerald pasture & wheat hill (concept right midground!)
     if x > 11.0 and y > -16.0:
-        rx = smoothstep(14.0, 76.0, x)
-        ry = smoothstep(-16.0, 24.0, y) * (1.0 - 0.42 * smoothstep(72.0, 160.0, y))
-        h += (7.6 * rx * ry) * (0.86 + 0.20 * math.cos(y * 0.044 - 0.4))
+        rx = smoothstep(14.0, 78.0, x)
+        ry = smoothstep(-16.0, 22.0, y) * (1.0 - 0.50 * smoothstep(72.0, 170.0, y))
+        h += (8.2 * rx * ry) * (0.86 + 0.20 * math.cos(y * 0.044 - 0.4))
 
-    # Soft low Cotswold horizon ridges across the back (opens ~32-38% sky above!)
-    back_far = smoothstep(58.0, 168.0, y)
-    flank_lift = 0.55 + 0.65 * smoothstep(20.0, 98.0, abs(x))
-    ridge1 = (2.2 + 2.0 * math.sin(x * 0.028 + 1.0) + 1.2 * math.cos(x * 0.056 - 0.7)) * back_far * flank_lift
-    back_very_far = smoothstep(128.0, 248.0, y)
-    ridge2 = (3.2 + 2.4 * math.cos(x * 0.020 - 0.6) + 1.4 * math.sin(x * 0.044 + 1.9)) * back_very_far * flank_lift
+    # Undulating Cotswold mid-horizon hills with a soft central vale opening toward painted mountains
+    back_mid = smoothstep(38.0, 118.0, y) * (1.0 - 0.55 * smoothstep(148.0, 240.0, y))
+    flank_lift = 0.28 + 0.85 * smoothstep(14.0, 82.0, abs(x))
+    ridge1 = (2.8 + 2.4 * math.sin(x * 0.032 + 0.9) + 1.4 * math.cos(x * 0.062 - 0.6)) * back_mid * flank_lift
 
-    # Subtle continuous outer horizon rim far beyond all cameras (zero terrain edge ever seen!)
-    far_rim = smoothstep(182.0, 278.0, dist) * (2.0 + 1.2 * math.sin(math.atan2(y, x) * 3.0 + 0.7))
+    # Gentle outer apron taper so distant painted mountain rings rise cleanly without a flat wall
+    far_taper = smoothstep(168.0, 275.0, dist) * (-3.2 + 1.4 * math.sin(math.atan2(y, x) * 3.0 + 0.7))
 
     # Gentle foreground downward roll below the entry lane
     fg_dip = smoothstep(-18.0, -58.0, y) * (-1.35) * (1.0 - smoothstep(48.0, 115.0, abs(x)))
 
-    return blend * (h + ridge1 + ridge2 + far_rim + fg_dip)
+    return blend * (h + ridge1 + far_taper + fg_dip)
 
 
 # ---------------------------------------------------------------------------
@@ -773,215 +772,207 @@ def add_leaded_window(
                 )
 
 
-def add_flower_bush(
-    sb: SceneBuilder,
-    parent: str,
-    pos: Vector,
-    radius: float,
-    rng: random.Random,
-    flower_colors=None,
-    n_flowers: int = 10,
-    lavender: bool = False,
-):
-    """Add a lush rounded storybook bush with flowers or rich lavender spikes."""
-    if flower_colors is None:
-        flower_colors = [hex_lin("#F495A9"), hex_lin("#FCF0D6"), hex_lin("#E66E8B"), hex_lin("#F7D463")]
+def add_vegetable_patch(sb: SceneBuilder, parent: str, rng: random.Random):
+    """Build a cozy countryside kitchen vegetable patch tucked outside the west-southwest wall.
+    Blender XY center (-16.2, -9.0) -> Godot XZ (-16.2, +9.0), 100% inside the overview frame with margin.
+    Includes timber-bordered raised soil beds, cabbages/lettuces, carrots, climbing
+    hazel bean poles with vines, pumpkins, a wooden harvest crate & terracotta pots.
+    """
+    cx, cy = -16.2, -9.0
+    yaw = math.radians(-32.0)
+    base_z = terrain_z(cx, cy)
+    vxf = Matrix.Translation((cx, cy, base_z)) @ Matrix.Rotation(yaw, 4, "Z")
 
-    n_lobes = 5 if radius > 0.45 else 4
-    for i in range(n_lobes):
-        ang = (2.0 * math.pi * i) / n_lobes + rng.uniform(-0.32, 0.32)
-        off = radius * (0.38 if i > 0 else 0.0)
-        cx = pos.x + math.cos(ang) * off
-        cy = pos.y + math.sin(ang) * off
-        rr = radius * (rng.uniform(0.55, 0.76) if i > 0 else 0.80)
-        cz = pos.z + rr * 0.58
-        top_c = hex_lin("#8EB84D") if not lavender else hex_lin("#6B9458")
-        bot_c = hex_lin("#426A31") if not lavender else hex_lin("#446540")
-        sb.add_organic_blob(
-            parent, "mat_foliage", (rr * 1.14, rr * 1.06, rr * 0.84),
-            Matrix.Translation((cx, cy, cz)),
-            subdivisions=2 if radius > 0.52 else 1,
-            noise_amp=0.22, noise_freq=2.4, seed=rng.uniform(0.0, 99.0),
-            color_fn=lambda p, z0=pos.z, h=rr * 1.55, bc=bot_c, tc=top_c: lerp_col(bc, tc, smoothstep(z0, z0 + h, p.z)),
+    def world_pt(lx: float, ly: float, dz: float = 0.0) -> Vector:
+        p = vxf @ Vector((lx, ly, 0.0))
+        return Vector((p.x, p.y, terrain_z(p.x, p.y) + dz))
+
+    def local_xf_on_ground(lx: float, ly: float, dz: float = 0.0, extra_yaw: float = 0.0) -> Matrix:
+        wp = world_pt(lx, ly, dz)
+        return Matrix.Translation(wp) @ Matrix.Rotation(yaw + extra_yaw, 4, "Z")
+
+    # 3 raised timber-edged kitchen garden beds (dark rich loam soil + low wooden planks)
+    bed_ys = (-1.65, 0.0, 1.65)
+    bed_len = 3.55
+    bed_w = 1.12
+    loam_dark = (0.44, 0.31, 0.21, 1.0)
+    loam_warm = (0.60, 0.44, 0.30, 1.0)
+
+    for bi, by in enumerate(bed_ys):
+        # Timber retaining planks around each bed
+        for side_y in (-bed_w * 0.5, bed_w * 0.5):
+            sb.add_beveled_box(
+                parent, "mat_timber", (bed_len + 0.08, 0.09, 0.22),
+                local_xf_on_ground(0.0, by + side_y, 0.08),
+                bevel=0.015, color=timber_color(rng, "weathered"), jitter=0.006, seed=bi * 17 + int(side_y * 10),
+            )
+        for side_x in (-bed_len * 0.5, bed_len * 0.5):
+            sb.add_beveled_box(
+                parent, "mat_timber", (0.09, bed_w + 0.08, 0.22),
+                local_xf_on_ground(side_x, by, 0.08),
+                bevel=0.015, color=timber_color(rng, "weathered"), jitter=0.006, seed=bi * 29 + int(side_x * 10),
+            )
+        # Corner wooden stakes
+        for sx in (-bed_len * 0.5, bed_len * 0.5):
+            for sy in (-bed_w * 0.5, bed_w * 0.5):
+                sb.add_cylinder(
+                    parent, "mat_timber", 0.055, 0.048, 0.34, 6,
+                    local_xf_on_ground(sx, by + sy, 0.14),
+                    color=timber_color(rng, "dark"), bevel_caps=0.008,
+                )
+
+        # Dark rich tilled soil mound inside bed + 3 furrowed soil ridges
+        sb.add_beveled_box(
+            parent, "mat_earth", (bed_len - 0.08, bed_w - 0.08, 0.18),
+            local_xf_on_ground(0.0, by, 0.06),
+            bevel=0.04,
+            color_fn=lambda p: lerp_col(loam_dark, loam_warm, fbm2(p.x * 2.1, p.y * 2.1, 7.3) * 0.5 + 0.5),
+            jitter=0.014, seed=300 + bi,
         )
-
-    if lavender:
-        lav_cols = [hex_lin("#8F78C4"), hex_lin("#A892DC"), hex_lin("#7A62B2")]
-        for i in range(n_flowers):
-            ang = rng.uniform(0.0, 2.0 * math.pi)
-            d = rng.uniform(0.06, radius * 0.84)
-            bx = pos.x + math.cos(ang) * d
-            by = pos.y + math.sin(ang) * d
-            bz = pos.z + radius * 0.48
-            h = rng.uniform(0.38, 0.62) * (radius / 0.55)
-            tilt_x = math.cos(ang) * rng.uniform(0.14, 0.38)
-            tilt_y = math.sin(ang) * rng.uniform(0.14, 0.38)
-            tip = Vector((bx + tilt_x * h, by + tilt_y * h, bz + h))
+        for r_off in (-0.30, 0.0, 0.30):
+            r_pts = [world_pt(-bed_len * 0.44 + k * (bed_len * 0.88 / 6.0), by + r_off, 0.15) for k in range(7)]
             sb.add_tube_along_points(
-                parent, "mat_flowers",
-                [Vector((bx, by, bz + h * 0.18)), Vector((bx + tilt_x * h * 0.62, by + tilt_y * h * 0.62, bz + h * 0.66)), tip],
-                [0.036, 0.048, 0.018], segs=5,
-                color=lav_cols[rng.randrange(len(lav_cols))],
+                parent, "mat_earth", r_pts, 0.095, segs=6,
+                color=lerp_col(loam_dark, loam_warm, rng.uniform(0.2, 0.65)),
             )
-    else:
-        for i in range(n_flowers):
-            ang = rng.uniform(0.0, 2.0 * math.pi)
-            elev = rng.uniform(0.20, 1.18)
-            rr = radius * rng.uniform(0.76, 1.08)
-            fx = pos.x + math.cos(ang) * math.cos(elev) * rr
-            fy = pos.y + math.sin(ang) * math.cos(elev) * rr
-            fz = pos.z + radius * 0.44 + math.sin(elev) * rr * 0.72
-            fr = rng.uniform(0.055, 0.095) * max(0.78, min(1.38, radius / 0.55))
+
+    # Bed 0 (front, closest to camera): Plump cabbages & pale-heart lettuces!
+    cab_outer = hex_lin("#3F7A4A")
+    cab_mid = hex_lin("#67A554")
+    cab_heart = hex_lin("#C9E28B")
+    for row_y in (-0.28, 0.28):
+        for ci in range(6):
+            lx = -1.40 + ci * 0.56 + rng.uniform(-0.04, 0.04)
+            ly = bed_ys[0] + row_y + rng.uniform(-0.04, 0.04)
+            r_c = rng.uniform(0.16, 0.22)
+            # Outer cupped leaves
+            for li in range(5):
+                ang = (2.0 * math.pi * li) / 5.0 + rng.uniform(-0.25, 0.25)
+                ox = math.cos(ang) * r_c * 0.55
+                oy = math.sin(ang) * r_c * 0.55
+                sb.add_organic_blob(
+                    parent, "mat_foliage", (r_c * 0.68, r_c * 0.58, r_c * 0.42),
+                    local_xf_on_ground(lx + ox, ly + oy, 0.22, extra_yaw=ang),
+                    subdivisions=1, noise_amp=0.18, seed=ci * 13 + li,
+                    color=lerp_col(cab_outer, cab_mid, rng.uniform(0.2, 0.85)),
+                )
+            # Bright cabbage heart
             sb.add_organic_blob(
-                parent, "mat_flowers", (fr, fr, fr * 0.76),
-                Matrix.Translation((fx, fy, fz)),
-                subdivisions=1, noise_amp=0.18, seed=rng.uniform(0, 99),
-                color=flower_colors[rng.randrange(len(flower_colors))],
+                parent, "mat_foliage", (r_c * 0.62, r_c * 0.62, r_c * 0.54),
+                local_xf_on_ground(lx, ly, 0.27),
+                subdivisions=1, noise_amp=0.12, seed=ci * 31,
+                color=cab_heart,
             )
 
+    # Bed 1 (middle): Carrot tops with peeking orange carrot crowns + 3 plump golden pumpkins!
+    pump_cols = [hex_lin("#E9852C"), hex_lin("#F29D38"), hex_lin("#DC6E24")]
+    for row_y in (-0.28, 0.24):
+        for ci in range(7):
+            lx = -1.42 + ci * 0.34 + rng.uniform(-0.03, 0.03)
+            ly = bed_ys[1] + row_y + rng.uniform(-0.03, 0.03)
+            # Peeking carrot crown
+            sb.add_cylinder(
+                parent, "mat_terracotta", 0.038, 0.052, 0.07, 6,
+                local_xf_on_ground(lx, ly, 0.19),
+                color=hex_lin("#F27A2B"),
+            )
+            # Feathery carrot-top tufts
+            for fi in range(3):
+                fang = rng.uniform(0.0, 6.28)
+                p0 = world_pt(lx, ly, 0.21)
+                p1 = world_pt(lx + math.cos(fang) * 0.11, ly + math.sin(fang) * 0.11, 0.42 + rng.uniform(-0.04, 0.06))
+                sb.add_tube_along_points(
+                    parent, "mat_foliage", [p0, p1], [0.026, 0.012], segs=4,
+                    color=lerp_col(hex_lin("#4F8B38"), hex_lin("#86B84C"), rng.uniform(0.2, 0.9)),
+                )
+    # Plump ribbed pumpkins resting on broad leaves at right end of bed 1
+    for pi, (px, py, pr) in enumerate([(0.82, bed_ys[1] - 0.18, 0.25), (1.36, bed_ys[1] + 0.18, 0.22), (1.12, bed_ys[1] - 0.26, 0.18)]):
+        pcol = pump_cols[pi % len(pump_cols)]
+        for lobe in range(5):
+            la = (2.0 * math.pi * lobe) / 5.0
+            sb.add_organic_blob(
+                parent, "mat_terracotta", (pr * 0.72, pr * 0.62, pr * 0.76),
+                local_xf_on_ground(px + math.cos(la) * pr * 0.30, py + math.sin(la) * pr * 0.30, 0.18 + pr * 0.55, extra_yaw=la),
+                subdivisions=1, noise_amp=0.06, seed=pi * 17 + lobe,
+                color=pcol,
+            )
+        sb.add_cylinder(
+            parent, "mat_bark", 0.030, 0.018, 0.12, 5,
+            local_xf_on_ground(px, py, 0.18 + pr * 1.18),
+            color=(0.45, 0.52, 0.30, 1.0),
+        )
+        for li in range(3):
+            la = rng.uniform(0.0, 6.28)
+            sb.add_organic_blob(
+                parent, "mat_foliage", (0.20, 0.16, 0.06),
+                local_xf_on_ground(px + math.cos(la) * 0.34, py + math.sin(la) * 0.34, 0.21, extra_yaw=la),
+                subdivisions=1, noise_amp=0.14, seed=pi * 41 + li,
+                color=hex_lin("#52863C"),
+            )
 
-def add_storybook_tree(
-    sb: SceneBuilder,
-    parent: str,
-    base_pos: Vector,
-    height: float,
-    crown_radius: float,
-    rng: random.Random,
-    distant: bool = False,
-):
-    """Build a lush Ghibli-inspired round oak tree with flared roots, branches & layered foliage."""
-    trunk_h = height * 0.40
-    r_bot = height * 0.058
-    r_top = height * 0.032
-
-    lean_x = rng.uniform(-0.22, 0.22) * (height / 8.0)
-    lean_y = rng.uniform(-0.22, 0.22) * (height / 8.0)
-    pts = [
-        base_pos + Vector((0.0, 0.0, -0.45)),
-        base_pos + Vector((lean_x * 0.12, lean_y * 0.12, trunk_h * 0.22)),
-        base_pos + Vector((lean_x * 0.55, lean_y * 0.55, trunk_h * 0.65)),
-        base_pos + Vector((lean_x, lean_y, trunk_h * 1.08)),
-    ]
-    radii = [r_bot * 1.55, r_bot * 0.96, r_bot * 0.74, r_top]
-    bark_c = (0.76, 0.70, 0.62, 1.0) if not distant else (0.72, 0.74, 0.69, 1.0)
+    # Bed 2 (back): Rustic hazel-pole runner bean A-frame trellis with climbing vines & blossoms!
+    pole_xs = (-1.35, -0.45, 0.45, 1.35)
+    ridge_pts = []
+    for pxi, px in enumerate(pole_xs):
+        top_p = world_pt(px, bed_ys[2], 1.56)
+        ridge_pts.append(top_p)
+        for sy in (-0.42, 0.42):
+            bot_p = world_pt(px, bed_ys[2] + sy, 0.12)
+            tip_p = world_pt(px, bed_ys[2] - sy * 0.18, 1.72)
+            sb.add_tube_along_points(
+                parent, "mat_timber", [bot_p, top_p, tip_p], [0.034, 0.026, 0.018], segs=5,
+                color=timber_color(rng, "weathered"),
+            )
+            # Twining bean vine leaves up each pole
+            for vi in range(5):
+                t_v = 0.22 + vi * 0.17
+                vp = bot_p.lerp(top_p, t_v) + Vector((rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), 0.0))
+                vr = rng.uniform(0.11, 0.17)
+                sb.add_organic_blob(
+                    parent, "mat_foliage", (vr, vr * 0.9, vr * 0.78),
+                    Matrix.Translation(vp), subdivisions=1, noise_amp=0.20, seed=pxi * 31 + vi,
+                    color=lerp_col(hex_lin("#487C36"), hex_lin("#88BA4E"), rng.uniform(0.2, 0.9)),
+                )
+                if rng.random() < 0.45:
+                    sb.add_organic_blob(
+                        parent, "mat_flowers", (0.048, 0.048, 0.040),
+                        Matrix.Translation(vp + Vector((0.0, -0.09, 0.04))),
+                        subdivisions=1, noise_amp=0.1, seed=pxi * 53 + vi,
+                        color=hex_lin("#F26C5B") if rng.random() < 0.6 else hex_lin("#FAF2D8"),
+                    )
     sb.add_tube_along_points(
-        parent, "mat_bark", pts, radii, segs=7 if not distant else 5,
-        color_fn=lambda p, z0=base_pos.z: mul_col(bark_c, 0.74 + 0.26 * smoothstep(z0, z0 + trunk_h, p.z)),
+        parent, "mat_timber",
+        [world_pt(-1.55, bed_ys[2], 1.56)] + ridge_pts + [world_pt(1.55, bed_ys[2], 1.56)],
+        0.030, segs=5, color=timber_color(rng, "dark"),
     )
 
-    # Flared root buttresses & crooked boughs for close hero trees
-    if not distant:
-        for r_i in range(4):
-            ang = r_i * (math.pi * 0.5) + rng.uniform(-0.3, 0.3)
-            r0 = base_pos + Vector((math.cos(ang) * r_bot * 0.5, math.sin(ang) * r_bot * 0.5, 0.45))
-            r1 = base_pos + Vector((math.cos(ang) * r_bot * 1.9, math.sin(ang) * r_bot * 1.9, -0.15))
-            sb.add_tube_along_points(parent, "mat_bark", [r0, r1], [r_bot * 0.55, r_bot * 0.28], segs=5, color=mul_col(bark_c, 0.80))
-        top_pt = pts[-1]
-        for b in range(4):
-            ang = b * (math.pi * 0.5) + rng.uniform(-0.35, 0.35)
-            br_len = crown_radius * rng.uniform(0.58, 0.78)
-            b_mid = top_pt + Vector((math.cos(ang) * br_len * 0.48, math.sin(ang) * br_len * 0.48, br_len * 0.34))
-            b_end = top_pt + Vector((math.cos(ang) * br_len, math.sin(ang) * br_len, br_len * 0.70))
-            sb.add_tube_along_points(
-                parent, "mat_bark", [top_pt + Vector((0, 0, -0.32)), b_mid, b_end],
-                [r_top * 0.88, r_top * 0.52, r_top * 0.24], segs=5,
-                color=mul_col(bark_c, 0.86),
-            )
-
-    # Rich multi-tiered organic oak canopy (more varied sub-clusters so it reads feathery, not balloon-like!)
-    crown_center = base_pos + Vector((lean_x, lean_y, trunk_h + crown_radius * 0.62))
-    if distant:
-        top_col = hex_lin("#8CB45E")
-        mid_col = hex_lin("#679150")
-        bot_col = hex_lin("#467042")
-        dist = math.sqrt(base_pos.x ** 2 + base_pos.y ** 2)
-        mist = smoothstep(55.0, 155.0, dist) * 0.44
-        mist_c = hex_lin("#8DB6BA")
-        top_col = lerp_col(top_col, mist_c, mist)
-        mid_col = lerp_col(mid_col, mist_c, mist)
-        bot_col = lerp_col(bot_col, mist_c, mist)
-    else:
-        top_col = hex_lin("#A4CA58")
-        mid_col = hex_lin("#6E9E44")
-        bot_col = hex_lin("#406A33")
-
-    z_min = crown_center.z - crown_radius * 0.92
-    z_max = crown_center.z + crown_radius * 1.15
-
-    def leaf_col(p):
-        t = smoothstep(z_min, z_max, p.z)
-        n = fbm3(p.x * 1.1, p.y * 1.1, p.z * 1.1, base_pos.x) * 0.16
-        t = max(0.0, min(1.0, t + n))
-        d_rad = (p - crown_center).length / max(0.1, crown_radius)
-        cavity = 0.78 + 0.22 * smoothstep(0.32, 1.18, d_rad)
-        c = lerp_col(bot_col, mid_col, min(1.0, t * 2.0)) if t < 0.5 else lerp_col(mid_col, top_col, (t - 0.5) * 2.0)
-        return mul_col(c, cavity)
-
-    lobes = [(Vector((0.0, 0.0, 0.08)), 0.76, 0.70)]
-    # Lower broad oak bough ring
-    n_low = 8 if not distant else 5
-    for i in range(n_low):
-        ang = (2.0 * math.pi * i) / n_low + rng.uniform(-0.25, 0.25)
-        dist_r = rng.uniform(0.46, 0.72)
-        dz = rng.uniform(-0.28, 0.12)
-        rad = rng.uniform(0.42, 0.58)
-        lobes.append((Vector((math.cos(ang) * dist_r, math.sin(ang) * dist_r, dz)), rad, rad * rng.uniform(0.70, 0.88)))
-    # Upper mid-ring & crown domes
-    n_up = 6 if not distant else 3
-    for i in range(n_up):
-        ang = (2.0 * math.pi * i) / n_up + rng.uniform(-0.3, 0.3)
-        dist_r = rng.uniform(0.20, 0.48)
-        dz = rng.uniform(0.26, 0.58)
-        rad = rng.uniform(0.38, 0.52)
-        lobes.append((Vector((math.cos(ang) * dist_r, math.sin(ang) * dist_r, dz)), rad, rad * rng.uniform(0.76, 0.92)))
-    # Soft crown apex puff
-    lobes.append((Vector((rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), 0.68)), 0.44, 0.36))
-
-    subdiv = 2
-    for off, rxy, rz in lobes:
-        pos = crown_center + off * crown_radius
+    # Low rustic timber garden corner posts, wooden harvest crate & terracotta pots beside the beds
+    crate_xf = local_xf_on_ground(2.25, -1.35, 0.20, extra_yaw=math.radians(14.0))
+    sb.add_beveled_box(parent, "mat_timber", (0.64, 0.46, 0.36), crate_xf, bevel=0.018, color=timber_color(rng, "warm"))
+    for pc in range(3):
         sb.add_organic_blob(
-            parent, "mat_foliage",
-            (rxy * crown_radius, rxy * crown_radius * rng.uniform(0.90, 1.10), rz * crown_radius),
-            Matrix.Translation(pos),
-            subdivisions=subdiv,
-            noise_amp=0.20, noise_freq=2.5, seed=rng.uniform(0, 99),
-            color_fn=leaf_col,
+            parent, "mat_terracotta", (0.12, 0.11, 0.10),
+            crate_xf @ Matrix.Translation((-0.14 + pc * 0.14, rng.uniform(-0.06, 0.06), 0.22)),
+            subdivisions=1, noise_amp=0.08, seed=pc * 11, color=hex_lin("#EB862D"),
         )
-
-
-def add_hedgerow(sb: SceneBuilder, parent: str, pts_xy, height: float, width: float, rng: random.Random):
-    """Add irregular organic countryside bush copses tucked beneath distant hillside trees."""
-    for i in range(len(pts_xy) - 1):
-        a = Vector((pts_xy[i][0], pts_xy[i][1], 0.0))
-        b = Vector((pts_xy[i + 1][0], pts_xy[i + 1][1], 0.0))
-        n_puffs = max(2, int(round((b - a).length / (width * 1.45))))
-        for s in range(n_puffs):
-            p = a.lerp(b, (s + 0.5) / n_puffs) + Vector((rng.uniform(-1.1, 1.1), rng.uniform(-1.1, 1.1), 0.0))
-            pz = terrain_z(p.x, p.y)
-            r = width * rng.uniform(0.65, 1.35)
-            h = height * rng.uniform(0.55, 1.25)
-            dist = math.hypot(p.x, p.y)
-            mist = smoothstep(55.0, 155.0, dist) * 0.46
-            top_c = lerp_col(hex_lin("#86B156"), hex_lin("#8DB6BA"), mist)
-            bot_c = lerp_col(hex_lin("#48733D"), hex_lin("#8DB6BA"), mist)
-            sb.add_organic_blob(
-                parent, "mat_foliage", (r * 1.18, r * rng.uniform(0.78, 1.08), h),
-                Matrix.Translation((p.x, p.y, pz + h * 0.34)),
-                subdivisions=2, noise_amp=0.22, seed=rng.uniform(0, 99),
-                color_fn=lambda q, z0=pz, hh=h * 1.35, bc=bot_c, tc=top_c: lerp_col(bc, tc, smoothstep(z0, z0 + hh, q.z)),
-            )
+    for pot_i, (px, py, ph) in enumerate([(2.15, -0.55, 0.28), (2.42, -0.28, 0.22)]):
+        sb.add_cylinder(
+            parent, "mat_terracotta", ph * 0.42, ph * 0.56, ph, 10,
+            local_xf_on_ground(px, py, ph * 0.5),
+            color=(0.94, 0.84, 0.72, 1.0), bevel_caps=0.012,
+        )
 
 
 # ---------------------------------------------------------------------------
-# 1. Landscape: Rolling meadow, hills, dirt lane, fences, trees, hedges, flowers
+# 1. Landscape: Rolling meadow fallback, fences, vegetable patch
+#    (Painted trees, bushes, flowers, grass, wheat & mountains live in Godot!)
 # ---------------------------------------------------------------------------
 
 def build_landscape(sb: SceneBuilder):
     parent = "env_landscape"
     rng = random.Random(101)
 
-    # Polar-grid rolling meadow extending out to R = 280m (no edge ever visible!)
+    # Polar-grid rolling meadow (kept for standalone Blender renders; replaced in Godot by CastlePaintedLandscape!)
     bm, col_layer = sb.bucket(parent, "mat_meadow")
     ring_radii = [
         0.0, 2.5, 5.5, 8.5, 11.5, 14.5, 16.5, 19.2, 23.0, 28.0,
@@ -1092,104 +1083,15 @@ def build_landscape(sb: SceneBuilder):
                         bevel=0.012, color=timber_color(rng, "weathered"), jitter=0.006, seed=i * 11 + int(rz * 10),
                     )
 
-    # Left & right pasture rail fences (matching concept!)
-    add_rail_fence([(-42.0, -5.0), (-30.0, -2.5), (-21.0, 0.2), (-15.8, 3.2)])
-    add_rail_fence([(14.6, 3.6), (21.5, 4.5), (30.5, 6.0), (41.0, 7.8), (54.0, 10.5)])
+    # Left & right pasture rail fences (cleanly framing kitchen garden & east grazing meadow!)
+    add_rail_fence([(-44.0, -2.5), (-30.0, -0.5), (-21.8, 1.0), (-15.8, 3.2)])
+    add_rail_fence([(14.8, 3.6), (21.5, 4.8), (30.5, 6.4), (41.0, 8.2), (54.0, 10.8)])
 
     # Tiny rustic wooden garden picket fence tucked between cottage annex & stables (matches concept!)
     add_rail_fence([(4.8, 4.8), (6.4, 4.8)], post_spacing=0.65)
 
-    # --- Hero & Distant Storybook Round Oak Trees ---
-    hero_trees = [
-        # Left behind cottage & eyrie (concept hero tree left of cottage)
-        (-8.2, 8.8, 7.6, 2.75, False),
-        (-12.4, 10.4, 5.2, 1.95, False),
-        # Right behind turret / between cottage and stables (concept hero tree right of turret)
-        (5.5, 9.2, 8.9, 3.05, False),
-        (2.0, 12.2, 6.4, 2.25, False),
-        # Behind right of stables
-        (14.8, 7.8, 5.2, 1.95, False),
-    ]
-    for tx, ty, th, tr, dist_flag in hero_trees:
-        add_storybook_tree(sb, parent, Vector((tx, ty, terrain_z(tx, ty))), th, tr, rng, distant=dist_flag)
-
-    # Midground & distant hillside oak groves (matching concept left & right hills!)
-    distant_trees = [
-        # Left hillside oak grove
-        (-36.0, 34.0, 10.8, 4.1, True),
-        (-46.0, 27.0, 8.6, 3.4, True),
-        (-28.0, 31.0, 6.8, 2.7, True),
-        (-20.0, 26.0, 4.9, 2.0, True),
-        (-54.0, 38.0, 9.4, 3.7, True),
-        # Right hillside oak grove
-        (36.0, 38.0, 11.2, 4.3, True),
-        (46.0, 33.0, 9.0, 3.5, True),
-        (29.0, 35.0, 6.8, 2.6, True),
-        (43.0, 16.0, 8.6, 3.3, True),
-        (52.0, 19.0, 7.2, 2.8, True),
-        (58.0, 44.0, 11.4, 4.5, True),
-        # Distant horizon valley trees (framing left & right without cluttering directly behind turret spire)
-        (-18.0, 52.0, 7.4, 3.1, True),
-        (19.0, 54.0, 7.8, 3.2, True),
-        (-42.0, 58.0, 9.5, 3.9, True),
-        (42.0, 62.0, 9.8, 4.0, True),
-    ]
-    for tx, ty, th, tr, dist_flag in distant_trees:
-        add_storybook_tree(sb, parent, Vector((tx, ty, terrain_z(tx, ty))), th, tr, rng, distant=dist_flag)
-
-    # Soft low English hedgerows tucked organically beneath distant oak groves (not stiff lines!)
-    add_hedgerow(sb, parent, [(-50.0, 26.0), (-36.0, 31.0), (-25.0, 30.0)], 1.35, 1.75, rng)
-    add_hedgerow(sb, parent, [(28.0, 33.0), (40.0, 35.0), (52.0, 32.0)], 1.40, 1.85, rng)
-    add_hedgerow(sb, parent, [(40.0, 15.0), (49.0, 18.0)], 1.25, 1.65, rng)
-
-    # --- Rich Foreground & Midground Wildflower Meadow Clumps & Grass Tufts ---
-    wildflower_pal = [
-        hex_lin("#FCF6E0"),  # daisy white
-        hex_lin("#F9DA60"),  # buttercup yellow
-        hex_lin("#F495AB"),  # wild rose pink
-        hex_lin("#A792DC"),  # meadow lavender
-        hex_lin("#8FBCEB"),  # forget-me-not blue
-    ]
-    fg_spots = [
-        (-22.5, -15.5), (-20.0, -14.5), (-18.2, -17.5), (-16.0, -13.2), (-14.8, -16.8),
-        (-13.2, -19.8), (-11.8, -15.4), (-10.2, -18.5), (-8.6, -15.8), (-7.2, -19.2),
-        (-5.8, -16.2), (-4.8, -20.5), (-16.5, -9.2), (-18.8, -11.4), (-14.0, -22.5),
-        (-9.6, -22.2), (-6.2, -23.4), (-11.5, -25.2), (-17.2, -22.0), (-20.5, -20.0),
-        (-7.5, -25.8), (-15.0, -26.0),
-        (1.6, -18.5), (3.4, -21.8), (4.8, -16.4), (6.4, -19.2), (8.2, -15.8),
-        (9.8, -18.8), (11.6, -15.4), (13.4, -18.2), (15.2, -14.8), (17.2, -17.4),
-        (18.8, -13.2), (14.2, -21.8), (9.0, -22.4), (5.8, -23.8), (12.0, -25.0),
-        (16.8, -9.6), (19.6, -10.5), (21.5, -14.8), (18.5, -21.5), (7.5, -26.0),
-        (15.2, -25.5), (2.2, -25.0), (-21.0, -10.2), (-16.2, -4.8), (17.5, -4.6),
-    ]
-    for fx, fy in fg_spots:
-        fz = terrain_z(fx, fy)
-        # Painterly grass tuft blades
-        for _ in range(rng.randint(5, 8)):
-            ang = rng.uniform(0, 6.28)
-            bx = fx + rng.uniform(-0.48, 0.48)
-            by = fy + rng.uniform(-0.48, 0.48)
-            bz = terrain_z(bx, by)
-            bh = rng.uniform(0.24, 0.44)
-            tip = Vector((bx + math.cos(ang) * 0.16, by + math.sin(ang) * 0.16, bz + bh))
-            sb.add_tube_along_points(
-                parent, "mat_foliage",
-                [Vector((bx, by, bz - 0.02)), Vector((bx + math.cos(ang) * 0.06, by + math.sin(ang) * 0.06, bz + bh * 0.55)), tip],
-                [0.036, 0.026, 0.008], segs=4,
-                color=lerp_col(hex_lin("#568436"), hex_lin("#9AC050"), rng.uniform(0.2, 0.95)),
-            )
-        # Vivid storybook wildflower blooms
-        for _ in range(rng.randint(6, 10)):
-            wx = fx + rng.uniform(-0.78, 0.78)
-            wy = fy + rng.uniform(-0.78, 0.78)
-            wz = terrain_z(wx, wy) + rng.uniform(0.12, 0.28)
-            wr = rng.uniform(0.065, 0.110)
-            sb.add_organic_blob(
-                parent, "mat_flowers", (wr, wr, wr * 0.65),
-                Matrix.Translation((wx, wy, wz)),
-                subdivisions=1, noise_amp=0.18, seed=rng.uniform(0, 99),
-                color=wildflower_pal[rng.randrange(len(wildflower_pal))],
-            )
+    # Small kitchen vegetable patch tucked outside the west wall (Godot x=-21.8..-16.4, z=+1.6..+7.2)
+    add_vegetable_patch(sb, parent, rng)
 
 
 # ---------------------------------------------------------------------------
@@ -1295,26 +1197,7 @@ def build_stone_wall(sb: SceneBuilder):
             jitter=0.014, seed=i * 13 + 99,
         )
 
-    # Lush flowering rose bushes & lavender clumps spilling along the wall (matching concept!)
-    wall_florals = [
-        (math.radians(-113.0), 0.76, 0.72, False, 14),   # vivid pink/white flowers left of gate!
-        (math.radians(-128.0), 0.72, 0.52, False, 8),
-        (math.radians(-76.0), 0.78, 0.62, True, 12),     # lavender right of notice board!
-        (math.radians(-68.0), 0.74, 0.58, False, 10),
-        (math.radians(-58.0), -0.58, 0.76, False, 16),   # climbing pink roses inside front-right wall!
-        (math.radians(-56.0), 0.20, 0.54, False, 12),    # roses spilling OVER the top of the front-right wall!
-        (math.radians(-46.0), 0.80, 0.66, False, 10),
-        (math.radians(-28.0), 0.68, 0.56, False, 7),
-        (math.radians(-20.0), -0.66, 0.62, False, 7),
-        (math.radians(-152.0), -0.64, 0.62, False, 7),
-        (math.radians(162.0), -0.60, 0.66, False, 5),
-        (math.radians(18.0), -0.58, 0.62, False, 5),
-    ]
-    for th, roff, rad, is_lav, n_fl in wall_florals:
-        wp = wall_point(th, roff)
-        if abs(roff) < 0.30:
-            wp.z += 0.62  # spilling over the stone wall coping!
-        add_flower_bush(sb, parent, wp, rad, rng, n_flowers=n_fl, lavender=is_lav)
+    # Note: wall-side roses, hydrangeas, lupines & daisies are planted in Godot via PaintedFlora!
 
 
 # ---------------------------------------------------------------------------
@@ -1609,19 +1492,7 @@ def build_cottage(sb: SceneBuilder):
     # --- Front Porch, Arched Door, Bench, Steps & Lush Climbing Roses ---
     build_cottage_porch(sb, parent, cxf, y0, rng)
 
-    # --- Lush Cottage Garden Beds ---
-    garden_spots = [
-        (x0 - 0.58, -1.75, 0.68, False, 14),
-        (x0 - 0.45, -2.62, 0.64, False, 12),
-        (x0 + 0.55, y0 - 0.62, 0.68, True, 16),   # lush purple lavender bed left of porch!
-        (x0 + 1.48, y0 - 0.68, 0.62, False, 14),  # cottage roses right beside porch steps!
-        (x0 - 0.72, 1.55, 0.76, False, 8),
-        (x0 - 0.60, 2.60, 0.84, False, 6),
-    ]
-    for gx, gy, grad, is_lav, nfl in garden_spots:
-        gp = cxf @ Vector((gx, gy, 0.0))
-        gp.z = terrain_z(gp.x, gp.y)
-        add_flower_bush(sb, parent, gp, grad, rng, n_flowers=nfl, lavender=is_lav)
+    # Note: cottage garden beds (roses, lupines, hydrangeas, ferns) are planted in Godot via PaintedFlora!
 
 
 def build_thatch_roof(sb: SceneBuilder, parent: str, cxf: Matrix, ux0, ux1_end, uy0, uy1, z_eave, z_ridge, rng: random.Random):
@@ -3256,7 +3127,7 @@ def build_spots_and_cameras(spot_ground: Vector, spot_flying: Vector):
         ("camera_wardrobe",  Vector((9.2, -14.8, 6.8)),  Vector((turret_world.x, turret_world.y, 6.75)), 32.0),
         ("camera_stables",   Vector((4.2, -7.8, 3.6)),   Vector((STABLE_POS.x, STABLE_POS.y, 2.2)),     35.0),
         ("camera_eyrie",     Vector((-4.4, -7.6, 4.4)),  Vector((EYRIE_POS.x, EYRIE_POS.y, 2.25)),      37.0),
-        ("camera_gate",      Vector((-0.2, -20.8, 3.2)), Vector((gate_world.x + 1.15, gate_world.y, 1.25)), 38.0),
+        ("camera_gate",      Vector((-2.15, -26.4, 3.95)), Vector((gate_world.x + 0.52, gate_world.y, 1.42)), 34.0),
         ("camera_courtyard", Vector((-0.6, -12.0, 4.4)), Vector((0.2, 1.5, 2.4)),      34.0),
         ("camera_plot_1",    Vector((-3.4, -14.5, 4.0)), Vector((-5.55, -8.05, 0.35)), 40.0),
         ("camera_plot_2",    Vector((-4.5, -10.4, 4.0)), Vector((-9.25, -4.15, 0.35)), 40.0),

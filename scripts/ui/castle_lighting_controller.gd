@@ -8,8 +8,11 @@ extends RefCounted
 
 const TOON_UBER_SHADER_PATH: String = "res://shaders/anime_toon_uber.gdshader"
 const SKY_SHADER_PATH: String = "res://shaders/anime_sky_panorama.gdshader"
+const SKY_VISTA_PATH: String = "res://assets/tracks/textures/tex_sky_shinkai_cumulus_vista.png"
+const SKY_VISTA_FALLBACK_PATH: String = "res://assets/tracks/textures/tex_sky_meadowbrook_vista.png"
 const CLOUD_SHADER_PATH: String = "res://shaders/anime_gaussian_cloud_puff.gdshader"
 const CLOUD_ATLAS_PATH: String = "res://assets/tracks/textures/tex_anime_cloud_puff_atlas_rgba.png"
+const FIREFLY_SHADER_PATH: String = "res://shaders/castle_firefly.gdshader"
 
 const DEFAULT_LIGHTING_PRESET_ID: String = "meadowbrook_pavilion"
 
@@ -20,6 +23,9 @@ var _toon_shader: Shader = null
 var _sky_material: ShaderMaterial = null
 var _cloud_material: ShaderMaterial = null
 var _cloud_mmi: MultiMeshInstance3D = null
+var _firefly_material: ShaderMaterial = null
+var _firefly_mmi: MultiMeshInstance3D = null
+var _painted_landscape: CastlePaintedLandscape = null
 var _all_toon_mats: Array[ShaderMaterial] = []
 var _place_mats: Dictionary = {} # place_id -> Array[ShaderMaterial]
 var _window_mats: Array[ShaderMaterial] = []
@@ -34,6 +40,10 @@ var _orb_tex: ImageTexture = null
 var _petal_tex: ImageTexture = null
 
 
+func set_painted_landscape(landscape: CastlePaintedLandscape) -> void:
+	_painted_landscape = landscape
+
+
 func setup_environment_and_sky(world_env: WorldEnvironment, key_light: DirectionalLight3D, host_node: Node3D) -> void:
 	if DisplayServer.get_name() != "headless":
 		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
@@ -43,10 +53,17 @@ func setup_environment_and_sky(world_env: WorldEnvironment, key_light: Direction
 	if sky_sh != null:
 		_sky_material = ShaderMaterial.new()
 		_sky_material.shader = sky_sh
-		# Clean serene anime gradient sky dome paired with sculpted 3D painted cumulus clouds (zero stretched wallpaper seams!)
-		_sky_material.set_shader_parameter("use_vista_panorama", false)
-		_sky_material.set_shader_parameter("painted_sky", false)
-		_sky_material.set_shader_parameter("sky_cloud_recede", 0.0)
+		var vista_path: String = SKY_VISTA_PATH if ResourceLoader.exists(SKY_VISTA_PATH) else SKY_VISTA_FALLBACK_PATH
+		if ResourceLoader.exists(vista_path):
+			_sky_material.set_shader_parameter("vista_panorama_tex", ResourceLoader.load(vista_path))
+			_sky_material.set_shader_parameter("use_vista_panorama", true)
+			_sky_material.set_shader_parameter("vista_repeat_count", 2.0)
+			_sky_material.set_shader_parameter("vista_yaw_offset", 0.145)
+			_sky_material.set_shader_parameter("painted_sky", true)
+			_sky_material.set_shader_parameter("sky_cloud_recede", 0.62)
+		else:
+			_sky_material.set_shader_parameter("use_vista_panorama", false)
+			_sky_material.set_shader_parameter("painted_sky", false)
 		var sky: Sky = Sky.new()
 		sky.sky_material = _sky_material
 		env.background_mode = Environment.BG_SKY
@@ -55,42 +72,43 @@ func setup_environment_and_sky(world_env: WorldEnvironment, key_light: Direction
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color(0.45, 0.72, 0.96, 1.0)
 
+	# Match Royal Proving Grounds film_curve.gdshaderinc (AgX, exposure 0.98, contrast 1.05, saturation 1.07)
+	# so all PaintedFlora, PaintedGrass, PaintedMountains, and PaintedSky colors arrive true to the painting!
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.02
-	env.tonemap_white = 6.8
+	env.tonemap_exposure = 0.98
+	env.tonemap_white = 7.2
 
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if env.sky != null else Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.84, 0.90, 0.98, 1.0)
-	env.ambient_light_sky_contribution = 0.55
-	env.ambient_light_energy = 0.24
+	env.ambient_light_color = Color(0.68, 0.78, 0.98, 1.0)
+	env.ambient_light_sky_contribution = 0.62
+	env.ambient_light_energy = 0.25
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-	# Atmospheric depth haze melts the distant 200-280m rolling hills into the sky with zero visible ground edge
+	# Light aerial perspective starting far behind the cottage & fields so midground stays crisp while far hills melt into mountains
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 88.0
-	env.fog_depth_end = 310.0
-	env.fog_depth_curve = 1.28
-	env.fog_density = 0.48
-	env.fog_light_color = Color(0.82, 0.91, 0.99, 1.0)
+	env.fog_depth_begin = 115.0
+	env.fog_depth_end = 360.0
+	env.fog_depth_curve = 1.15
+	env.fog_density = 0.22
+	env.fog_light_color = Color(0.72, 0.87, 0.99, 1.0)
 	env.fog_light_energy = 1.0
-	env.fog_sun_scatter = 0.38
-	env.fog_aerial_perspective = 0.36
-	env.fog_sky_affect = 0.08
+	env.fog_sun_scatter = 0.28
+	env.fog_aerial_perspective = 0.30
+	env.fog_sky_affect = 0.0
 
-	# Warm storybook filmic split-tone curve (vibrant cerulean sky + warm earthy cottage matching concept.jpg!)
 	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.02
-	env.adjustment_contrast = 1.03
-	env.adjustment_saturation = 0.97
+	env.adjustment_brightness = 1.00
+	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.07
 	env.adjustment_color_correction = _build_storybook_lut()
 
 	env.glow_enabled = true
 	env.glow_normalized = true
-	env.glow_intensity = 0.22
-	env.glow_strength = 0.85
-	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 1.35
+	env.glow_intensity = 0.20
+	env.glow_strength = 0.82
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.55
 
 	if world_env != null:
 		world_env.environment = env
@@ -103,13 +121,14 @@ func setup_environment_and_sky(world_env: WorldEnvironment, key_light: Direction
 		key_light.directional_shadow_split_1 = 0.08
 		key_light.directional_shadow_split_2 = 0.22
 		key_light.directional_shadow_split_3 = 0.50
-		key_light.directional_shadow_max_distance = 170.0
-		key_light.shadow_bias = 0.025
-		key_light.shadow_normal_bias = 1.25
-		key_light.shadow_blur = 0.95
+		key_light.directional_shadow_max_distance = 190.0
+		key_light.shadow_bias = 0.024
+		key_light.shadow_normal_bias = 1.30
+		key_light.shadow_blur = 0.92
 
 	if host_node != null:
 		_build_painted_sky_clouds(host_node)
+		_build_fireflies(host_node)
 		_build_atmospheric_particles(host_node)
 
 
@@ -149,6 +168,8 @@ func _bind_recursive(
 
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.name.contains("mat_meadow"):
+			return
 		if mi.mesh != null:
 			var sc: int = mi.mesh.get_surface_count()
 			for s: int in range(sc):
@@ -330,34 +351,34 @@ func _build_warm_glow_lights(parent: Node3D, lantern_centers: Array[Vector3], wi
 	for i: int in range(lantern_centers.size()):
 		var light: OmniLight3D = OmniLight3D.new()
 		light.name = "LanternWarmLight_%02d" % i
-		light.light_color = Color(1.0, 0.76, 0.36, 1.0)
+		light.light_color = Color(1.0, 0.78, 0.40, 1.0)
 		light.light_energy = 0.0
-		light.omni_range = 6.8
-		light.omni_attenuation = 1.65
-		light.light_cull_mask = 1 # illuminates castle architecture (layer 1) without blowing out anime_toon_uber mounts (layer 2)
+		light.omni_range = 10.5
+		light.omni_attenuation = 1.38
+		light.light_cull_mask = 1 # illuminates castle architecture & painted ground (layer 1) without blowing out mounts (layer 2)
 		light.shadow_enabled = false
 		light.visible = false
 		parent.add_child(light)
-		light.global_position = lantern_centers[i] + Vector3(0.0, 0.08, 0.18)
+		light.global_position = lantern_centers[i] + Vector3(0.0, 0.12, 0.22)
 		_glow_lights.append(light)
-		_glow_light_base_energies.append(1.15)
+		_glow_light_base_energies.append(1.35)
 
 	# Warm hearth bounce light outside the cottage front windows & turret
 	for wi: int in range(window_centers.size()):
 		var wc: Vector3 = window_centers[wi]
 		var win_light: OmniLight3D = OmniLight3D.new()
 		win_light.name = "WindowWarmLight_%02d" % wi
-		win_light.light_color = Color(1.0, 0.72, 0.34, 1.0)
+		win_light.light_color = Color(1.0, 0.74, 0.36, 1.0)
 		win_light.light_energy = 0.0
-		win_light.omni_range = 8.5
-		win_light.omni_attenuation = 1.55
+		win_light.omni_range = 11.5
+		win_light.omni_attenuation = 1.42
 		win_light.light_cull_mask = 1
 		win_light.shadow_enabled = false
 		win_light.visible = false
 		parent.add_child(win_light)
-		win_light.global_position = wc + Vector3(0.0, 0.0, 1.15)
+		win_light.global_position = wc + Vector3(0.0, 0.0, 1.20)
 		_glow_lights.append(win_light)
-		_glow_light_base_energies.append(0.90)
+		_glow_light_base_energies.append(1.05)
 
 
 func set_place_hover_weight(place_id: String, weight: float) -> void:
@@ -425,13 +446,17 @@ func apply_lighting_preset(
 	if pid == "meadowbrook_pavilion":
 		pitch_f = 38.0
 		yaw_f = -42.0
-		key_e = 1.06
+		key_e = 1.04
 	elif is_sunset:
-		pitch_f = 18.0
+		# Lower golden-hour sun carving long cool-blue shadows across courtyard, hills & cottage!
+		pitch_f = 16.5
+		yaw_f = -58.0
 		key_e = 1.08
 	elif is_moonlit:
-		pitch_f = 32.0
-		key_e = 0.50
+		# Unmistakable serene full-moon night: cool silver-blue moonlight keeping every building & path readable!
+		pitch_f = 28.0
+		yaw_f = -44.0
+		key_e = 0.66
 	elif active_is_twilight:
 		pitch_f = 22.0
 		key_e = 0.90
@@ -440,24 +465,24 @@ func apply_lighting_preset(
 	if key_light != null:
 		key_light.rotation_degrees = Vector3(-pitch_f, yaw_f, 0.0)
 		if is_moonlit:
-			key_light.light_color = Color(0.56, 0.72, 0.98, 1.0)
+			key_light.light_color = Color(0.56, 0.72, 1.0, 1.0)
 		elif is_sunset:
-			key_light.light_color = Color(1.0, 0.72, 0.48, 1.0)
+			key_light.light_color = Color(1.0, 0.78, 0.50, 1.0)
 		elif active_is_twilight:
-			key_light.light_color = Color(1.0, 0.80, 0.60, 1.0)
+			key_light.light_color = Color(1.0, 0.80, 0.58, 1.0)
 		elif is_golden:
-			key_light.light_color = Color(1.0, 0.88, 0.64, 1.0)
+			key_light.light_color = Color(1.0, 0.89, 0.66, 1.0)
 		else:
 			key_light.light_color = sun_col.lerp(Color(1.0, 0.98, 0.92, 1.0), 0.55)
 		key_light.light_energy = key_e
 		var gm: Node = host_node.get_node_or_null("/root/GraphicsManager") if host_node != null else null
 		key_light.shadow_enabled = bool(gm.call("are_directional_shadows_enabled")) if (gm != null and gm.has_method("are_directional_shadows_enabled")) else true
-		key_light.shadow_blur = 1.25 if is_night_like else (1.10 if is_sunset else 0.88)
+		key_light.shadow_blur = 1.15 if is_night_like else (1.05 if is_sunset else 0.88)
 
 	var to_sun_dir: Vector3 = key_light.global_transform.basis.z.normalized() if key_light != null else Vector3(0.45, 0.56, 0.69)
 	var light_fwd: Vector3 = -to_sun_dir
 
-	# 2. Sky Gradient & 3D Painted Cumulus Clouds (matching concept.jpg & all 9 RoyalStageBackdrop moods!)
+	# 2. Sky Gradient & 3D Painted Cumulus Clouds (matching Proving Grounds & all 9 RoyalStageBackdrop moods!)
 	var crown_c: Color
 	var warm_c: Color
 	var mid_c: Color
@@ -466,89 +491,89 @@ func apply_lighting_preset(
 	var mood_grade: float = 0.0
 	var underlight: float = 0.0
 	var night_f: float = 0.0
-	var painted_cloud_w: float = 0.0
 	var eff_top: Color = sky_top
 	var eff_mid: Color = sky_top.lerp(sky_hor, 0.52)
 	var eff_hor: Color = sky_hor
 
 	if is_moonlit:
-		crown_c = Color(0.68, 0.80, 1.04, 1.0)
-		warm_c = Color(0.40, 0.54, 0.80, 1.0)
-		mid_c = Color(0.20, 0.32, 0.58, 1.0)
-		shd_c = Color(0.09, 0.15, 0.34, 1.0)
-		rim_cloud_c = Color(0.90, 1.04, 1.24, 1.0)
+		# Deep midnight-cobalt night sky + luminous silver-rimmed moonlit clouds!
+		crown_c = Color(0.50, 0.62, 0.88, 1.0)
+		warm_c = Color(0.30, 0.42, 0.68, 1.0)
+		mid_c = Color(0.15, 0.24, 0.48, 1.0)
+		shd_c = Color(0.06, 0.11, 0.28, 1.0)
+		rim_cloud_c = Color(0.84, 0.96, 1.24, 1.0)
 		mood_grade = 0.96
-		underlight = 0.10
+		underlight = 0.08
 		night_f = 1.0
-		eff_top = Color(0.015, 0.035, 0.13, 1.0)
-		eff_mid = Color(0.04, 0.10, 0.27, 1.0)
-		eff_hor = Color(0.13, 0.23, 0.46, 1.0)
+		eff_top = Color(0.012, 0.028, 0.11, 1.0)
+		eff_mid = Color(0.032, 0.075, 0.22, 1.0)
+		eff_hor = Color(0.095, 0.175, 0.38, 1.0)
 	elif active_is_twilight:
-		crown_c = Color(1.36, 0.96, 0.68, 1.0)
-		warm_c = Color(1.04, 0.68, 0.70, 1.0)
-		mid_c = Color(0.58, 0.44, 0.70, 1.0)
-		shd_c = Color(0.26, 0.25, 0.52, 1.0)
-		rim_cloud_c = Color(1.48, 1.08, 0.62, 1.0)
-		mood_grade = 0.95
-		underlight = 0.42
-		night_f = 0.60
-		eff_top = Color(0.06, 0.08, 0.26, 1.0)
-		eff_mid = Color(0.24, 0.18, 0.44, 1.0)
-		eff_hor = Color(0.76, 0.40, 0.38, 1.0)
+		crown_c = Color(1.38, 0.98, 0.70, 1.0)
+		warm_c = Color(1.04, 0.68, 0.72, 1.0)
+		mid_c = Color(0.50, 0.42, 0.74, 1.0)
+		shd_c = Color(0.22, 0.24, 0.54, 1.0)
+		rim_cloud_c = Color(1.48, 1.08, 0.64, 1.0)
+		mood_grade = 0.90
+		underlight = 0.38
+		night_f = 0.55
+		eff_top = Color(0.05, 0.09, 0.30, 1.0)
+		eff_mid = Color(0.20, 0.22, 0.52, 1.0)
+		eff_hor = Color(0.80, 0.44, 0.40, 1.0)
 	elif is_sunset:
-		crown_c = Color(1.46, 1.22, 0.90, 1.0)
-		warm_c = Color(1.26, 0.88, 0.66, 1.0)
-		mid_c = Color(0.96, 0.58, 0.46, 1.0)
-		shd_c = Color(0.70, 0.38, 0.40, 1.0)
-		rim_cloud_c = Color(1.58, 1.20, 0.66, 1.0)
-		mood_grade = 0.92
-		underlight = 0.45
-		night_f = 0.10
-		eff_top = Color(0.20, 0.18, 0.46, 1.0)
-		eff_mid = Color(0.64, 0.34, 0.44, 1.0)
-		eff_hor = Color(1.00, 0.60, 0.36, 1.0)
+		# Classic Shinkai Sunset: deep twilight cerulean-blue upper sky (visible within dir.y=0.06..0.15!)
+		# meeting warm apricot-gold horizon, with golden sunlit cloud crowns & cool periwinkle-blue undersides!
+		crown_c = Color(1.48, 1.18, 0.80, 1.0)
+		warm_c = Color(1.22, 0.86, 0.62, 1.0)
+		mid_c = Color(0.42, 0.50, 0.80, 1.0)
+		shd_c = Color(0.22, 0.32, 0.68, 1.0)
+		rim_cloud_c = Color(1.58, 1.22, 0.68, 1.0)
+		mood_grade = 0.72
+		underlight = 0.24
+		night_f = 0.06
+		eff_top = Color(0.05, 0.16, 0.54, 1.0)
+		eff_mid = Color(0.14, 0.30, 0.68, 1.0)
+		eff_hor = Color(1.00, 0.60, 0.34, 1.0)
 	elif is_atelier:
 		crown_c = Color(1.24, 1.06, 0.96, 1.0)
 		warm_c = Color(0.96, 0.80, 0.84, 1.0)
 		mid_c = Color(0.58, 0.42, 0.58, 1.0)
 		shd_c = Color(0.34, 0.22, 0.40, 1.0)
 		rim_cloud_c = Color(1.36, 1.12, 0.92, 1.0)
-		mood_grade = 0.82
+		mood_grade = 0.78
 		underlight = 0.22
 	elif is_golden:
 		crown_c = Color(1.44, 1.36, 1.08, 1.0)
-		warm_c = Color(1.24, 1.12, 0.86, 1.0)
-		mid_c = Color(0.84, 0.82, 0.78, 1.0)
-		shd_c = Color(0.56, 0.62, 0.76, 1.0)
+		warm_c = Color(1.20, 1.10, 0.86, 1.0)
+		mid_c = Color(0.76, 0.80, 0.84, 1.0)
+		shd_c = Color(0.46, 0.58, 0.78, 1.0)
 		rim_cloud_c = Color(1.52, 1.34, 0.86, 1.0)
-		mood_grade = 0.52
-		underlight = 0.28
-		eff_top = Color(0.14, 0.38, 0.78, 1.0)
-		eff_mid = Color(0.36, 0.62, 0.86, 1.0)
-		eff_hor = Color(0.99, 0.84, 0.54, 1.0)
+		mood_grade = 0.46
+		underlight = 0.24
+		eff_top = Color(0.12, 0.38, 0.80, 1.0)
+		eff_mid = Color(0.32, 0.62, 0.88, 1.0)
+		eff_hor = Color(0.98, 0.84, 0.54, 1.0)
 	elif is_rose:
 		crown_c = Color(1.38, 1.34, 1.34, 1.0)
-		warm_c = Color(1.16, 1.10, 1.16, 1.0)
-		mid_c = Color(0.82, 0.82, 0.94, 1.0)
-		shd_c = Color(0.58, 0.64, 0.84, 1.0)
+		warm_c = Color(1.14, 1.08, 1.16, 1.0)
+		mid_c = Color(0.78, 0.80, 0.94, 1.0)
+		shd_c = Color(0.54, 0.62, 0.84, 1.0)
 		rim_cloud_c = Color(1.44, 1.32, 1.26, 1.0)
-		mood_grade = 0.35
-		painted_cloud_w = 0.55
-		eff_top = Color(0.20, 0.52, 0.90, 1.0)
-		eff_mid = Color(0.46, 0.72, 0.94, 1.0)
+		mood_grade = 0.32
+		eff_top = Color(0.18, 0.50, 0.90, 1.0)
+		eff_mid = Color(0.44, 0.70, 0.94, 1.0)
 		eff_hor = Color(0.98, 0.86, 0.84, 1.0)
 	else:
-		# Serene painted storybook cerulean blue sky + bright luminous fluffy clouds (matching concept.jpg!)
-		crown_c = Color(1.48, 1.47, 1.43, 1.0)
-		warm_c = Color(1.26, 1.29, 1.32, 1.0)
-		mid_c = Color(0.84, 0.92, 0.99, 1.0)
-		shd_c = Color(0.56, 0.74, 0.93, 1.0)
-		rim_cloud_c = Color(1.54, 1.52, 1.42, 1.0)
-		mood_grade = 0.06
-		painted_cloud_w = 0.92
-		eff_top = Color(0.07, 0.34, 0.82, 1.0)
-		eff_mid = Color(0.14, 0.54, 0.91, 1.0)
-		eff_hor = Color(0.48, 0.77, 0.95, 1.0)
+		# Royal Proving Grounds painted anime daylight sky with vibrant sunlit cerulean upper sky!
+		crown_c = Color(1.44, 1.43, 1.38, 1.0)
+		warm_c = Color(1.16, 1.22, 1.28, 1.0)
+		mid_c = Color(0.74, 0.86, 0.98, 1.0)
+		shd_c = Color(0.48, 0.66, 0.88, 1.0)
+		rim_cloud_c = Color(1.52, 1.48, 1.36, 1.0)
+		mood_grade = 0.18
+		eff_top = Color(0.06, 0.34, 0.84, 1.0)
+		eff_mid = Color(0.14, 0.52, 0.92, 1.0)
+		eff_hor = Color(0.62, 0.84, 0.98, 1.0)
 
 	if _sky_material != null:
 		_sky_material.set_shader_parameter("is_twilight_sky", active_is_twilight)
@@ -556,7 +581,7 @@ func apply_lighting_preset(
 		_sky_material.set_shader_parameter("sky_mid", eff_mid)
 		_sky_material.set_shader_parameter("sky_horizon", eff_hor)
 		_sky_material.set_shader_parameter("cloud_lit", crown_c)
-		_sky_material.set_shader_parameter("cloud_shadow", shd_c)
+		_sky_material.set_shader_parameter("cloud_shadow", shd_c.lerp(mid_c, 0.35))
 		_sky_material.set_shader_parameter("mood_grade_strength", mood_grade)
 		_sky_material.set_shader_parameter("sun_direction", to_sun_dir)
 
@@ -571,79 +596,95 @@ func apply_lighting_preset(
 		_cloud_material.set_shader_parameter("silver_lining_strength", 1.25 if (is_sunset or active_is_twilight) else 0.95)
 		_cloud_material.set_shader_parameter("sunset_underlight", underlight)
 		_cloud_material.set_shader_parameter("night_mode_factor", night_f)
-		_cloud_material.set_shader_parameter("painted", painted_cloud_w)
+		_cloud_material.set_shader_parameter("painted", 1.0 - mood_grade)
 
-	# 3. WorldEnvironment: Ambient, Atmospheric Depth Fog, Exposure & Bloom
+	# 3. WorldEnvironment: Ambient, Crisp Atmospheric Depth Fog, Exposure & Bloom
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
-		env.ambient_light_color = amb_col.lerp(sky_top, 0.25)
-		env.ambient_light_energy = 0.14 if is_moonlit else (0.18 if active_is_twilight else clampf(float(p["amb_e"]) * 2.6, 0.18, 0.30))
-		env.tonemap_exposure = 0.84 if is_moonlit else (0.94 if active_is_twilight else (0.98 if is_sunset else 1.04))
+		env.ambient_light_color = amb_col.lerp(eff_top, 0.28)
+		env.ambient_light_energy = 0.18 if is_moonlit else (0.20 if active_is_twilight else clampf(float(p["amb_e"]) * 2.6, 0.20, 0.30))
+		# Stay aligned to film_curve.gdshaderinc (0.98) by day and crisp readable moonlight (0.90) at night!
+		env.tonemap_exposure = 0.90 if is_moonlit else (0.95 if active_is_twilight else 0.98)
 
-		var fog_tint: Color = sky_hor
+		var fog_tint: Color = eff_hor.lerp(Color(0.76, 0.88, 0.99, 1.0), 0.35)
 		if pid == "meadowbrook_pavilion" or pid == "celestial_eyrie":
-			fog_tint = Color(0.64, 0.83, 0.94, 1.0)
+			fog_tint = Color(0.68, 0.86, 0.99, 1.0)
 		elif is_sunset:
-			fog_tint = Color(0.95, 0.58, 0.42, 1.0)
+			# Cool violet-blue sunset mist instead of uniform orange wash!
+			fog_tint = Color(0.56, 0.56, 0.78, 1.0)
 		elif is_moonlit:
-			fog_tint = Color(0.14, 0.22, 0.42, 1.0)
+			fog_tint = Color(0.11, 0.19, 0.42, 1.0)
 		elif active_is_twilight:
-			fog_tint = Color(0.42, 0.30, 0.48, 1.0)
+			fog_tint = Color(0.38, 0.32, 0.56, 1.0)
 		elif is_golden:
-			fog_tint = Color(0.94, 0.82, 0.56, 1.0)
+			fog_tint = Color(0.92, 0.84, 0.62, 1.0)
 
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_depth_begin = 54.0 if (is_sunset or is_night_like) else 62.0
-		env.fog_depth_end = 250.0 if (is_sunset or is_night_like) else 265.0
-		env.fog_depth_curve = 1.18
-		env.fog_density = 0.64 if is_night_like else (0.56 if is_sunset else 0.52)
+		env.fog_depth_begin = 92.0 if (is_sunset or is_night_like) else 118.0
+		env.fog_depth_end = 335.0 if (is_sunset or is_night_like) else 370.0
+		env.fog_depth_curve = 1.15
+		env.fog_density = 0.34 if is_night_like else (0.26 if is_sunset else 0.20)
 		env.fog_light_color = fog_tint
-		env.fog_light_energy = 0.68 if is_moonlit else 1.04
-		env.fog_sun_scatter = 0.18 if is_moonlit else (0.48 if is_sunset else 0.28)
-		env.fog_aerial_perspective = 0.34 if is_moonlit else 0.55
+		env.fog_light_energy = 0.76 if is_moonlit else 1.00
+		env.fog_sun_scatter = 0.14 if is_moonlit else (0.34 if is_sunset else 0.24)
+		env.fog_aerial_perspective = 0.28 if is_moonlit else 0.36
 		env.fog_sky_affect = 0.0
 
 		var gm2: Node = host_node.get_node_or_null("/root/GraphicsManager") if host_node != null else null
 		if gm2 != null and gm2.has_method("apply_bloom_to_environment"):
 			var b_val: float = float(p["bloom"]) + (0.28 if (is_sunset or is_night_like) else 0.0)
 			gm2.call("apply_bloom_to_environment", env, b_val)
+		if not is_night_like and not is_sunset:
+			env.glow_hdr_threshold = lerpf(env.glow_hdr_threshold, 3.2, 1.0 - mood_grade)
 
 	# 4. Sync All Cottage anime_toon_uber Materials (preserving colours & vertex colours!)
-	var base_sh_depth: float = 0.82 if is_moonlit else (0.76 if active_is_twilight else (0.64 if is_sunset else 0.48))
+	var base_sh_depth: float = 0.52 if is_moonlit else (0.68 if active_is_twilight else (0.60 if is_sunset else 0.46))
 	var pastel_shd: Color = shadow_col
-	if not is_night_like and not is_sunset:
-		pastel_shd = shadow_col.lerp(Color(0.68, 0.78, 0.90, 1.0), 0.32)
-	var hemi_sky: Color = sky_top.lerp(Color.WHITE, 0.12 if is_night_like else 0.30)
-	var hemi_gnd: Color = floor_tint.lerp(Color(0.38, 0.46, 0.32, 1.0), 0.35) if not is_night_like else Color(0.14, 0.18, 0.34, 1.0)
+	if is_moonlit:
+		pastel_shd = Color(0.32, 0.44, 0.78, 1.0)
+	elif is_sunset:
+		# Crisp cool slate-blue shadows contrasting against warm golden sunset light!
+		pastel_shd = Color(0.28, 0.40, 0.84, 1.0)
+	elif not is_night_like:
+		pastel_shd = shadow_col.lerp(Color(0.66, 0.78, 0.92, 1.0), 0.34)
+
+	var hemi_sky: Color = eff_top.lerp(Color.WHITE, 0.24 if is_night_like else 0.30)
+	var hemi_gnd: Color = floor_tint.lerp(Color(0.38, 0.46, 0.32, 1.0), 0.35)
+	if is_moonlit:
+		hemi_sky = Color(0.22, 0.34, 0.68, 1.0)
+		hemi_gnd = Color(0.13, 0.20, 0.40, 1.0)
+	elif is_sunset:
+		hemi_sky = Color(0.36, 0.50, 0.88, 1.0)
+		hemi_gnd = Color(0.32, 0.38, 0.62, 1.0)
 
 	# Window & lantern glow strengths: OFF in bright daylight, cozy warm amber in sunset, golden, atelier, twilight & moonlit!
 	var window_glow: float = 0.0
 	var lantern_glow: float = 0.0
 	var omni_mult: float = 0.0
 	if is_moonlit:
-		window_glow = 3.10
-		lantern_glow = 4.20
-		omni_mult = 2.15
+		window_glow = 3.85
+		lantern_glow = 5.00
+		omni_mult = 2.65
 	elif active_is_twilight:
-		window_glow = 2.60
-		lantern_glow = 3.60
-		omni_mult = 1.75
+		window_glow = 2.85
+		lantern_glow = 3.90
+		omni_mult = 1.90
 	elif is_sunset:
-		window_glow = 2.10
-		lantern_glow = 3.10
-		omni_mult = 1.40
+		window_glow = 2.40
+		lantern_glow = 3.40
+		omni_mult = 1.55
 	elif is_atelier:
-		window_glow = 1.65
-		lantern_glow = 2.40
-		omni_mult = 1.10
+		window_glow = 1.75
+		lantern_glow = 2.50
+		omni_mult = 1.15
 	elif is_golden:
-		window_glow = 0.85
-		lantern_glow = 1.55
-		omni_mult = 0.50
+		window_glow = 0.95
+		lantern_glow = 1.65
+		omni_mult = 0.55
 
-	var warm_win_col: Color = Color(1.0, 0.76, 0.34, 1.0)
-	var warm_lan_col: Color = Color(1.0, 0.85, 0.44, 1.0)
+	var warm_win_col: Color = Color(1.0, 0.78, 0.36, 1.0)
+	var warm_lan_col: Color = Color(1.0, 0.86, 0.46, 1.0)
 
 	for sm: ShaderMaterial in _all_toon_mats:
 		if sm == null or not is_instance_valid(sm):
@@ -652,29 +693,31 @@ func apply_lighting_preset(
 		var orig_c: Color = sm.get_meta("orig_col", Color.WHITE) as Color
 
 		var tint_c: Color = orig_c
-		# Soft watercolor storybook harmonization: tame overly hot shingle/thatch/meadow saturation to match concept.jpg
+		# Soft watercolor storybook harmonization: tame overly hot shingle/thatch saturation to match concept.jpg
 		if mname == "mat_shingles":
-			tint_c = orig_c.lerp(Color(0.68, 0.52, 0.40, 1.0), 0.36)
+			tint_c = orig_c.lerp(Color(0.68, 0.52, 0.40, 1.0), 0.34)
 		elif mname == "mat_thatch":
-			tint_c = orig_c.lerp(Color(0.88, 0.80, 0.55, 1.0), 0.34)
+			tint_c = orig_c.lerp(Color(0.88, 0.80, 0.55, 1.0), 0.32)
 		elif mname == "mat_timber":
-			tint_c = orig_c.lerp(Color(0.58, 0.47, 0.37, 1.0), 0.26)
-		elif mname == "mat_meadow":
-			tint_c = Color(0.95, 0.99, 0.92, 1.0)
+			tint_c = orig_c.lerp(Color(0.58, 0.47, 0.37, 1.0), 0.24)
 		elif mname == "mat_foliage":
 			tint_c = Color(0.92, 0.97, 0.90, 1.0)
 		elif mname == "mat_mirror_glass":
 			tint_c = orig_c.lerp(Color(0.72, 0.86, 0.96, 1.0), 0.38)
 
 		if is_moonlit and mname != "mat_window_glass" and mname != "mat_lantern_glass":
+			# Unmistakable cool moonlit blue wash while keeping walls, cobbles, thatch, stables & earth plots readable!
 			if mname == "mat_mirror_glass":
-				tint_c = Color(tint_c.r * 0.14, tint_c.g * 0.21, tint_c.b * 0.36, tint_c.a)
+				tint_c = Color(tint_c.r * 0.30, tint_c.g * 0.42, tint_c.b * 0.70, tint_c.a)
+			elif mname == "mat_earth" or mname == "mat_shingles" or mname == "mat_timber":
+				tint_c = Color(tint_c.r * 0.68, tint_c.g * 0.74, tint_c.b * 0.96, tint_c.a)
 			else:
-				tint_c = Color(tint_c.r * 0.54, tint_c.g * 0.65, tint_c.b * 0.88, tint_c.a)
+				tint_c = Color(tint_c.r * 0.58, tint_c.g * 0.68, tint_c.b * 0.94, tint_c.a)
 		elif active_is_twilight and mname != "mat_window_glass" and mname != "mat_lantern_glass":
-			tint_c = Color(tint_c.r * 0.82, tint_c.g * 0.76, tint_c.b * 0.90, tint_c.a)
+			tint_c = Color(tint_c.r * 0.82, tint_c.g * 0.78, tint_c.b * 0.94, tint_c.a)
 		elif is_sunset and mname != "mat_window_glass" and mname != "mat_lantern_glass":
-			tint_c = Color(minf(1.12, tint_c.r * 1.05), tint_c.g * 0.95, tint_c.b * 0.88, tint_c.a)
+			# Keep blue channel intact so sunset shadows & sky bounce read genuinely blue-violet!
+			tint_c = Color(minf(1.06, tint_c.r * 1.02), tint_c.g * 0.98, tint_c.b * 0.99, tint_c.a)
 
 		if mname == "mat_window_glass" and window_glow > 0.05:
 			tint_c = orig_c.lerp(warm_win_col, clampf(window_glow / 2.2, 0.35, 0.92))
@@ -683,7 +726,7 @@ func apply_lighting_preset(
 
 		sm.set_shader_parameter("base_tint", tint_c)
 		sm.set_shader_parameter("shadow_color", pastel_shd)
-		sm.set_shader_parameter("shadow_depth", base_sh_depth * (0.82 if mname == "mat_meadow" else 1.0))
+		sm.set_shader_parameter("shadow_depth", base_sh_depth)
 		sm.set_shader_parameter("rim_color", rim_col)
 		sm.set_shader_parameter("backlight_rim_color", rim_col)
 		sm.set_shader_parameter("hemi_sky_color", hemi_sky)
@@ -698,7 +741,7 @@ func apply_lighting_preset(
 			sm.set_shader_parameter("self_emission_energy", lantern_glow)
 		elif mname == "mat_mirror_glass":
 			sm.set_shader_parameter("self_emission_color", eff_hor.lerp(Color.WHITE, 0.22))
-			sm.set_shader_parameter("self_emission_energy", 0.0 if is_night_like else 0.18)
+			sm.set_shader_parameter("self_emission_energy", 0.14 if is_moonlit else (0.05 if active_is_twilight else 0.18))
 
 	# 5. Warm Lantern & Cottage Window OmniLight3Ds (OFF in bright daylight, glowing warmly at sunset & night)
 	for li: int in range(_glow_lights.size()):
@@ -709,9 +752,25 @@ func apply_lighting_preset(
 		ol.light_energy = e
 		ol.visible = (e > 0.05)
 
-	# 6. Sync Spawned Mounts with Exact Preset Atmosphere (muted rim at night so white coats stay naturally moonlit!)
-	var mount_rim: float = float(p["rim"]) * (0.24 if is_moonlit else (0.66 if active_is_twilight else 0.82))
-	var mount_rim_col: Color = Color(0.45, 0.64, 0.94, 1.0) if is_moonlit else rim_col
+	# 6. Sync Painted Countryside Landscape (terrain, trees, bushes, flowers, grass, wheat, mountains)
+	if _painted_landscape != null and is_instance_valid(_painted_landscape):
+		_painted_landscape.apply_lighting_mood(active_preset_id, _sky_material, _cloud_material, light_fwd, mood_grade)
+
+	# 7. Sync Fireflies (magical warm pulsing fireflies at Night & Twilight, subtle few at Sunset!)
+	if _firefly_material != null and _firefly_mmi != null:
+		var ff_e: float = 0.0
+		if is_moonlit:
+			ff_e = 1.95
+		elif active_is_twilight:
+			ff_e = 0.78
+		elif is_sunset:
+			ff_e = 0.24
+		_firefly_material.set_shader_parameter("firefly_intensity", ff_e)
+		_firefly_mmi.visible = (ff_e > 0.02)
+
+	# 8. Sync Spawned Mounts with Exact Preset Atmosphere
+	var mount_rim: float = float(p["rim"]) * (0.34 if is_moonlit else (0.66 if active_is_twilight else 0.82))
+	var mount_rim_col: Color = Color(0.56, 0.74, 1.0, 1.0) if is_moonlit else rim_col
 	for m: Node3D in mounts:
 		if m == null or not is_instance_valid(m):
 			continue
@@ -720,8 +779,8 @@ func apply_lighting_preset(
 				"apply_atmosphere_params",
 				mount_rim,
 				mount_rim_col,
-				float(p["shade"]) * (1.12 if is_moonlit else 1.0),
-				shadow_col,
+				float(p["shade"]) * (0.98 if is_moonlit else 1.0),
+				pastel_shd,
 				0.0,
 				0.0,
 				active_is_twilight,
@@ -731,7 +790,7 @@ func apply_lighting_preset(
 		if m.has_method("set_sun_direction"):
 			m.call("set_sun_direction", light_fwd)
 
-	# 7. Sync Floating Storybook Particles (Blossom Petals / Firefly Motes / Sunlit Pollen)
+	# 9. Sync Floating Storybook Particles (Blossom Petals / Golden Pollen Motes)
 	if _particles != null and _particle_mat != null:
 		var use_petal: bool = String(p.get("part_shape", "orb")) == "petal"
 		var rise: bool = bool(p.get("part_rise", false))
@@ -769,19 +828,19 @@ func _build_painted_sky_clouds(host_node: Node3D) -> void:
 	var puffs: Array[Dictionary] = []
 
 	var bank_specs: Array[Dictionary] = [
-		# Left fluffy cumulus cluster rising cleanly above left oak hill (full scalloped crowns inside camera_main sky band!)
-		{"center": Vector3(-135.0, 21.0, -315.0), "rx": 46.0, "ry": 14.0, "cnt": 11, "tiles": PackedInt32Array([0, 1, 2, 4, 5]), "dens": 0.94},
+		# Left fluffy cumulus cluster floating cleanly in the upper painted sky band above the left hill!
+		{"center": Vector3(-135.0, 34.0, -325.0), "rx": 46.0, "ry": 10.5, "cnt": 10, "tiles": PackedInt32Array([0, 1, 2, 4, 5]), "dens": 0.88},
 		# Mid-left soft wispy cloud floating gently above thatched roof
-		{"center": Vector3(-48.0, 31.0, -335.0), "rx": 32.0, "ry": 7.5, "cnt": 6, "tiles": PackedInt32Array([4, 5, 8, 9]), "dens": 0.84},
-		# Right billowing cumulus bank framing the turret spire & right pasture hill (matching concept.jpg!)
-		{"center": Vector3(114.0, 24.0, -310.0), "rx": 52.0, "ry": 17.0, "cnt": 13, "tiles": PackedInt32Array([0, 1, 2, 3, 5, 6]), "dens": 0.95},
+		{"center": Vector3(-42.0, 44.0, -345.0), "rx": 32.0, "ry": 6.5, "cnt": 5, "tiles": PackedInt32Array([4, 5, 8, 9]), "dens": 0.76},
+		# Right billowing cumulus bank framing the turret spire & right hill (matching concept.jpg!)
+		{"center": Vector3(118.0, 36.0, -320.0), "rx": 50.0, "ry": 12.0, "cnt": 11, "tiles": PackedInt32Array([0, 1, 2, 3, 5, 6]), "dens": 0.90},
 		# Far-right soft horizon bank
-		{"center": Vector3(205.0, 20.0, -265.0), "rx": 42.0, "ry": 12.0, "cnt": 8, "tiles": PackedInt32Array([4, 5, 6, 7]), "dens": 0.90},
+		{"center": Vector3(212.0, 30.0, -275.0), "rx": 40.0, "ry": 9.5, "cnt": 7, "tiles": PackedInt32Array([4, 5, 6, 7]), "dens": 0.84},
 		# Far-left soft horizon bank
-		{"center": Vector3(-215.0, 20.0, -255.0), "rx": 42.0, "ry": 12.0, "cnt": 8, "tiles": PackedInt32Array([4, 5, 6, 7]), "dens": 0.90},
+		{"center": Vector3(-218.0, 30.0, -265.0), "rx": 40.0, "ry": 9.5, "cnt": 7, "tiles": PackedInt32Array([4, 5, 6, 7]), "dens": 0.84},
 		# Side banks for closer place camera angles (eyrie, stables, wardrobe, mirror)
-		{"center": Vector3(-305.0, 30.0, -60.0), "rx": 50.0, "ry": 14.0, "cnt": 8, "tiles": PackedInt32Array([1, 2, 5, 6]), "dens": 0.88},
-		{"center": Vector3(305.0, 30.0, -50.0), "rx": 50.0, "ry": 14.0, "cnt": 8, "tiles": PackedInt32Array([0, 2, 4, 6]), "dens": 0.88},
+		{"center": Vector3(-305.0, 36.0, -60.0), "rx": 48.0, "ry": 11.0, "cnt": 7, "tiles": PackedInt32Array([1, 2, 5, 6]), "dens": 0.82},
+		{"center": Vector3(305.0, 36.0, -50.0), "rx": 48.0, "ry": 11.0, "cnt": 7, "tiles": PackedInt32Array([0, 2, 4, 6]), "dens": 0.82},
 	]
 
 	for bs: Dictionary in bank_specs:
@@ -830,15 +889,83 @@ func _build_painted_sky_clouds(host_node: Node3D) -> void:
 	host_node.add_child(_cloud_mmi)
 
 
+func _build_fireflies(host_node: Node3D) -> void:
+	if not ResourceLoader.exists(FIREFLY_SHADER_PATH):
+		return
+	var ff_sh: Shader = ResourceLoader.load(FIREFLY_SHADER_PATH) as Shader
+	if ff_sh == null:
+		return
+
+	_firefly_material = ShaderMaterial.new()
+	_firefly_material.shader = ff_sh
+	_firefly_material.set_shader_parameter("firefly_intensity", 0.0)
+
+	var quad: QuadMesh = QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+
+	# Hand-placed + meadow-scattered firefly clusters hovering over flowers, wall, garden & wheat field
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 90421
+	var spots: Array[Vector3] = [
+		# Around stone wall florals & gate
+		Vector3(-5.8, 1.35, 13.8), Vector3(-4.2, 1.75, 15.6), Vector3(-9.5, 1.45, 12.2),
+		Vector3(3.6, 1.55, 14.5), Vector3(6.8, 1.65, 13.0), Vector3(11.4, 1.30, 10.6),
+		# Inside courtyard & cottage garden flowers
+		Vector3(-2.6, 1.60, -1.2), Vector3(-4.2, 1.95, -2.0), Vector3(1.8, 1.55, 1.6),
+		Vector3(-6.2, 1.45, 4.8), Vector3(5.2, 1.50, 4.2), Vector3(7.4, 1.90, -0.4),
+		Vector3(-8.4, 2.35, -3.5), Vector3(4.6, 2.65, -6.2),
+		# Foreground wildflowers near camera
+		Vector3(-11.2, 1.15, 19.2), Vector3(-7.4, 1.05, 22.0), Vector3(-14.8, 1.25, 17.4),
+		Vector3(6.4, 1.15, 19.8), Vector3(12.2, 1.30, 17.6), Vector3(15.6, 1.20, 13.8),
+		# Over the vegetable patch & west paddock
+		Vector3(-16.2, 1.35, 9.2), Vector3(-17.4, 1.65, 7.6), Vector3(-19.2, 1.50, -5.5),
+		# Over the swaying wheat field & east pasture
+		Vector3(19.2, 1.55, 5.4), Vector3(22.5, 1.60, -1.2),
+		Vector3(21.0, 2.35, -14.5), Vector3(26.5, 2.85, -18.0), Vector3(31.5, 3.10, -21.5),
+		Vector3(18.5, 2.15, -20.0), Vector3(29.0, 2.65, -14.0),
+		# Under hero trees
+		Vector3(-9.2, 3.10, -8.4), Vector3(6.0, 3.30, -8.8), Vector3(14.0, 2.50, -7.4),
+		Vector3(-14.2, 2.10, -10.8),
+	]
+
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = spots.size()
+	for i: int in range(spots.size()):
+		var p: Vector3 = spots[i]
+		var gy: float = CastlePaintedLandscape.terrain_height_at(p.x, p.z)
+		var world_p: Vector3 = Vector3(p.x, gy + p.y, p.z)
+		var sz: float = rng.randf_range(0.11, 0.19)
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * sz), world_p))
+		mm.set_instance_custom_data(i, Color(
+			rng.randf() * TAU,
+			rng.randf_range(0.55, 1.15),
+			rng.randf_range(0.32, 0.68),
+			rng.randf()
+		))
+
+	_firefly_mmi = MultiMeshInstance3D.new()
+	_firefly_mmi.name = "CastleFireflies"
+	_firefly_mmi.multimesh = mm
+	_firefly_mmi.material_override = _firefly_material
+	_firefly_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_firefly_mmi.extra_cull_margin = 4.0
+	_firefly_mmi.visible = false
+	host_node.add_child(_firefly_mmi)
+
+
 func _build_storybook_lut() -> ImageTexture:
+	# Exact Royal Proving Grounds split-tone LUT (cool sapphire shadows + warm champagne highlights)
 	var lut_img: Image = Image.create(256, 1, false, Image.FORMAT_RGB8)
 	for lx: int in range(256):
 		var lt: float = float(lx) / 255.0
 		var l_sh: float = maxf(0.0, (1.0 - minf(1.0, lt / 0.38)) * (lt / 0.14 if lt < 0.14 else 1.0))
-		var l_hi: float = maxf(0.0, (lt - 0.60) / 0.40) * (1.0 - lt) * 4.0
-		var lr: float = clampf(lt - 0.010 * l_sh + 0.014 * l_hi, 0.0, 1.0)
-		var lg: float = clampf(lt - 0.002 * l_sh + 0.008 * l_hi, 0.0, 1.0)
-		var lb: float = clampf(lt + 0.015 * l_sh - 0.010 * l_hi, 0.0, 1.0)
+		var l_hi: float = maxf(0.0, (lt - 0.62) / 0.38) * (1.0 - lt) * 4.0
+		var lr: float = clampf(lt - 0.014 * l_sh + 0.010 * l_hi, 0.0, 1.0)
+		var lg: float = clampf(lt - 0.003 * l_sh + 0.005 * l_hi, 0.0, 1.0)
+		var lb: float = clampf(lt + 0.018 * l_sh - 0.012 * l_hi, 0.0, 1.0)
 		lut_img.set_pixel(lx, 0, Color(lr, lg, lb, 1.0))
 	return ImageTexture.create_from_image(lut_img)
 

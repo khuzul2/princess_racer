@@ -61,6 +61,7 @@ var last_transition_target: String = ""
 var last_transition_detail: Dictionary = {}
 
 var _lighting: CastleLightingController = CastleLightingController.new()
+var _painted_landscape: CastlePaintedLandscape = null
 var _cottage_root: Node3D = null
 var _place_nodes: Dictionary = {} # place_id -> Node3D
 var _place_aabbs: Dictionary = {} # place_id -> AABB (world space)
@@ -124,35 +125,49 @@ func _ready() -> void:
 	SoloRace.clear_pending_solo_race_launch()
 	CastleNav.clear_return_hub()
 	CastleNav.clear_pending_requests()
+	TrackKitBuilder.clear_caches()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
 	if loader != null:
 		loader.begin_scene_build(self)
-		loader.set_stage("Opening My Castle...", 0.25, 0.42)
+		loader.set_stage("Opening My Castle...", 0.25, 0.40)
 
 	_load_fonts()
 	_lighting.setup_environment_and_sky(_world_env, _key_light, self)
 
 	if loader != null:
-		loader.set_stage("Building countryside cottage...", 0.42, 0.65)
+		loader.set_stage("Building countryside cottage...", 0.40, 0.56)
 		if loader.should_yield():
 			await loader.yield_frame()
 	_load_cottage_model()
 
 	if loader != null:
-		loader.set_stage("Summoning royal mounts...", 0.65, 0.85)
+		loader.set_stage("Planting painted meadows & groves...", 0.56, 0.74)
+		if loader.should_yield():
+			await loader.yield_frame()
+	_painted_landscape = CastlePaintedLandscape.new()
+	add_child(_painted_landscape)
+	_painted_landscape.build_all(_cottage_root)
+	_lighting.set_painted_landscape(_painted_landscape)
+
+	if loader != null:
+		loader.set_stage("Summoning royal mounts...", 0.74, 0.86)
 		if loader.should_yield():
 			await loader.yield_frame()
 	_spawn_princess_mounts()
 	_refresh_mount_pick_boxes()
 
 	if loader != null:
-		loader.set_stage("Preparing castle interface...", 0.85, 0.94)
+		loader.set_stage("Preparing castle interface...", 0.86, 0.94)
 		if loader.should_yield():
 			await loader.yield_frame()
 	_build_hud()
 	_snap_camera_to_anchor("camera_main")
+
+	var wm: Node = get_node_or_null("/root/WindManager")
+	if wm != null and wm.has_method("set_world_wind_preset"):
+		wm.call("set_world_wind_preset", 1, true)
 
 	var initial_preset: String = _resolve_initial_lighting_preset()
 	apply_lighting_preset(initial_preset, false)
@@ -170,6 +185,10 @@ func _exit_tree() -> void:
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_signal("graphics_settings_changed") and gm.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
 		gm.disconnect("graphics_settings_changed", _on_graphics_settings_changed)
+	var wm: Node = get_node_or_null("/root/WindManager")
+	if wm != null and wm.has_method("set_ambient_disabled"):
+		wm.call("set_ambient_disabled")
+	TrackKitBuilder.clear_caches()
 
 
 func _process(delta: float) -> void:
@@ -796,7 +815,7 @@ func _snap_camera_to_anchor(cam_name: String) -> void:
 	_camera.global_transform = anchor.global_transform
 	_camera.fov = float(entry["fov"])
 	_camera.near = 0.1
-	_camera.far = 650.0
+	_camera.far = 1100.0
 
 
 func _start_camera_glide_to(cam_name: String, target_state: NavState, duration_sec: float) -> void:
