@@ -6,6 +6,7 @@ extends SceneTree
 
 const SAVE_MANAGER_SCRIPT: Script = preload("res://scripts/autoloads/save_manager.gd")
 const CHARACTER_LIST_SCENE: String = "res://scenes/ui/character_list.tscn"
+const CREATION_WIZARD_SCENE: String = "res://scenes/ui/princess_creation_wizard.tscn"
 
 var _failures: int = 0
 var _tmp_root: String = ""
@@ -28,7 +29,9 @@ func _run() -> void:
 	_test_delete_moves_folder_and_protects_last()
 	_test_failed_writes_preserve_active_and_cleanup()
 	_test_atomic_writes_corrupt_backup_and_unreadable_meta()
+	_test_standard_creation_unfinished_cancel_and_rules()
 	await _test_character_list_scene_loads()
+	await _test_creation_wizard_scene_loads()
 
 	_remove_dir_recursive(_tmp_root)
 
@@ -440,6 +443,204 @@ func _test_atomic_writes_corrupt_backup_and_unreadable_meta() -> void:
 	var repaired_meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
 	_assert(repaired_meta is Dictionary and String((repaired_meta as Dictionary).get("id", "")) == "princess_1", "unreadable character.json rewritten with valid metadata")
 	sm_meta.free()
+
+
+func _test_standard_creation_unfinished_cancel_and_rules() -> void:
+	var case_dir: String = _make_case_dir("standard_wizard_and_rules")
+	var sm: Node = _make_local_save_manager(case_dir)
+	var free_id: String = String(sm.call("get_active_character_id"))
+	_assert(String(sm.call("get_active_character_mode")) == "free", "initial princess is free mode")
+
+	# 1. Start creating an unfinished Standard princess, quit mid-way (simulated by new SaveManager)
+	var start_res: Dictionary = sm.call("begin_new_character_creation", "Princess Clara", "standard", free_id) as Dictionary
+	_assert(bool(start_res.get("ok", false)), "begin_new_character_creation succeeded")
+	var std_id: String = String(start_res.get("id", ""))
+	_assert(std_id != free_id, "unfinished standard princess has distinct id")
+	_assert(sm.call("update_character_meta", std_id, {"creation_step": 4, "castle": "tower"}) == OK, "update unfinished step to 4")
+
+	# Verify starter outfit for Standard princess is base-only
+	var init_prof: PrincessProfile = sm.get("current_profile") as PrincessProfile
+	for sk: String in GarmentData.SLOT_KEYS:
+		var eq_id: StringName = init_prof.get_equipped_item(sk)
+		if not eq_id.is_empty() and eq_id != &"none":
+			_assert(OutfitTiers.tier_of(String(eq_id)) == "base", "Standard starter slot %s (%s) is base tier" % [sk, String(eq_id)])
+
+	# Force roster.json to point to the unfinished princess to verify startup NEVER treats unfinished as ready
+	var roster_path: String = case_dir.path_join("characters").path_join("roster.json")
+	_write_json(roster_path, {"version": 1, "active_id": std_id})
+	sm.free()
+
+	# Simulated restart: active must revert to finished free_id, while std_id remains unfinished at step 4
+	var sm_restart: Node = _make_local_save_manager(case_dir)
+	_assert(String(sm_restart.call("get_active_character_id")) == free_id, "startup never activates an unfinished princess")
+	var entries_after_restart: Array[Dictionary] = sm_restart.call("list_characters") as Array[Dictionary]
+	var found_unfin: Dictionary = {}
+	for e: Dictionary in entries_after_restart:
+		if String(e.get("id", "")) == std_id:
+			found_unfin = e
+	_assert(not found_unfin.is_empty(), "unfinished princess survived restart")
+	_assert(not bool(found_unfin.get("finished", true)), "unfinished flag survived restart")
+	_assert(int(found_unfin.get("creation_step", 0)) == 4, "saved creation_step (4) survived restart")
+	_assert(String(found_unfin.get("castle", "")) == "tower", "draft castle survived restart")
+
+	# 2. set_active_character refuses unfinished ids; exit_creation_wizard restores a finished princess even on failure
+	_assert(sm_restart.call("switch_character", std_id) != OK, "set_active_character refuses unfinished id")
+	_assert(String(sm_restart.call("get_active_character_id")) == free_id, "active_id unchanged after refusing unfinished id")
+
+	var res_resume: Dictionary = sm_restart.call("resume_unfinished_character", std_id) as Dictionary
+	_assert(bool(res_resume.get("ok", false)), "resume_unfinished_character succeeded")
+	_assert(String(sm_restart.call("get_active_character_id")) == std_id, "resume activates unfinished princess in wizard")
+
+	# Leaving wizard via Back when preferred id is missing or roster write fails must still leave a finished princess active
+	var roster_ref: CharacterRoster = sm_restart.get("character_roster") as CharacterRoster
+	var roster_file_path: String = roster_ref.get_roster_path()
+	roster_ref.set_write_override_for_test(func(p: String, d: Dictionary) -> Error:
+		if p == roster_file_path:
+			return ERR_FILE_CANT_WRITE
+		return CharacterRoster.write_json_atomic(p, d)
+	)
+	sm_restart.call("exit_creation_wizard", "nonexistent_id")
+	_assert(String(sm_restart.call("get_active_character_id")) == free_id, "exit_creation_wizard falls back to finished princess even when preferred missing and roster write fails")
+	roster_ref.set_write_override_for_test(Callable())
+
+	# 2b. finish_character_creation writes mounts and roster first, "finished": true last
+	_assert(bool((sm_restart.call("resume_unfinished_character", std_id) as Dictionary).get("ok", false)), "re-resume unfinished princess for finish failure checks")
+	roster_ref.set_write_override_for_test(func(p: String, d: Dictionary) -> Error:
+		if p == roster_file_path:
+			return ERR_FILE_CANT_WRITE
+		return CharacterRoster.write_json_atomic(p, d)
+	)
+	_assert(sm_restart.call("finish_character_creation", std_id, "tower", "mount_unicorn", "mount_griffin") != OK, "finish fails when roster write fails")
+	_assert(not roster_ref.is_character_finished(std_id), "failed roster write leaves princess unfinished")
+
+	var std_meta_path: String = roster_ref.get_character_meta_path(std_id)
+	roster_ref.set_write_override_for_test(func(p: String, d: Dictionary) -> Error:
+		if p == std_meta_path:
+			return ERR_FILE_CANT_WRITE
+		return CharacterRoster.write_json_atomic(p, d)
+	)
+	_assert(sm_restart.call("finish_character_creation", std_id, "tower", "mount_unicorn", "mount_griffin") != OK, "finish fails when character.json write fails")
+	_assert(not roster_ref.is_character_finished(std_id), "failed character.json write leaves princess unfinished")
+	roster_ref.set_write_override_for_test(Callable())
+
+	# Now let finish succeed
+	_assert(sm_restart.call("finish_character_creation", std_id, "tower", "mount_unicorn", "mount_griffin") == OK, "finish_character_creation succeeded")
+	_assert(String(sm_restart.call("get_active_character_id")) == std_id, "finished Standard princess is now active")
+	_assert(bool(sm_restart.call("is_standard_mode")), "active character is in standard mode")
+	var fin_entry: Dictionary = roster_ref.get_active_character()
+	_assert(bool(fin_entry.get("finished", false)), "finished flag is true after finish")
+	_assert(String(fin_entry.get("castle", "")) == "tower", "castle stored in character.json")
+	var owned: Array[String] = sm_restart.call("get_owned_mounts") as Array[String]
+	_assert(owned.size() == 2 and owned.has("mount_unicorn") and owned.has("mount_griffin"), "owned_mounts stored in character.json")
+
+	# cancel_unfinished_character must refuse a finished princess
+	var cancel_fin_res: Dictionary = sm_restart.call("cancel_unfinished_character", std_id, free_id) as Dictionary
+	_assert(not bool(cancel_fin_res.get("ok", false)), "cancel_unfinished_character refuses a finished princess")
+	_assert(DirAccess.dir_exists_absolute(roster_ref.get_character_dir(std_id)), "finished princess folder untouched after refused cancel")
+	_assert(String(sm_restart.call("get_active_character_id")) == std_id, "finished princess remains active after refused cancel")
+
+	# 3. Standard wardrobe rule: base allowed, non-base NOT written, slot keeps last saved (or empty), memory matches disk
+	var std_prof: PrincessProfile = sm_restart.get("current_profile") as PrincessProfile
+	std_prof.set_equipped_item("HAT", &"hat_09a_french_ribbon_beret") # base
+	std_prof.set_equipped_item("MID_TOP", &"mid_09a_underbust_leather_cincher") # base corset
+	std_prof.set_equipped_item("CROWN", &"crown_01a_sovereign_imperial") # gold (locked)
+	std_prof.set_equipped_item("SHOES", &"shoe_02a_valkyrie_winged_sabatons") # gold (locked; previous was base shoe_03b)
+	std_prof.under_top_style = 3 # underwear is base/free
+	std_prof.hair_root_color = Color(0.2, 0.4, 0.8, 1.0) # colors/hair free
+	_assert(sm_restart.call("save_profile", std_prof) == OK, "save_profile in Standard mode succeeded")
+	var rejected_w: Array[String] = sm_restart.get("last_unsaved_wardrobe_ids") as Array[String]
+	_assert(rejected_w.has("crown_01a_sovereign_imperial") and rejected_w.has("shoe_02a_valkyrie_winged_sabatons"), "rejected non-base items reported")
+	_assert(std_prof.get_equipped_item("HAT") == &"hat_09a_french_ribbon_beret", "base hat kept in memory")
+	_assert(std_prof.get_equipped_item("MID_TOP") == &"mid_09a_underbust_leather_cincher", "base corset kept in memory")
+	_assert(std_prof.get_equipped_item("CROWN") == &"", "locked crown reverted to empty in memory")
+	_assert(std_prof.get_equipped_item("SHOES") == &"shoe_03b_jewel_maryjane_pumps", "locked shoes reverted to last saved base shoe in memory")
+	var reloaded_std: PrincessProfile = sm_restart.call("load_profile") as PrincessProfile
+	_assert(reloaded_std.get_equipped_item("HAT") == &"hat_09a_french_ribbon_beret", "base hat persisted to disk")
+	_assert(reloaded_std.get_equipped_item("MID_TOP") == &"mid_09a_underbust_leather_cincher", "base corset persisted to disk")
+	_assert(reloaded_std.get_equipped_item("CROWN") == &"", "locked crown NOT written to disk")
+	_assert(reloaded_std.get_equipped_item("SHOES") == &"shoe_03b_jewel_maryjane_pumps", "last saved base shoe preserved on disk")
+	_assert(reloaded_std.under_top_style == 3, "underwear changes saved in Standard mode")
+	_assert(reloaded_std.hair_root_color.is_equal_approx(Color(0.2, 0.4, 0.8, 1.0)), "hair color saved in Standard mode")
+
+	# 3b. Trying on a locked dress clears INNER_TOP and MID_TOP; saving must restore saved base top, corset, and bottom
+	reloaded_std.set_equipped_item("BOTTOM", &"dress_01a_rose_court_ballgown") # gold (locked dress)
+	_assert(reloaded_std.get_equipped_item("INNER_TOP") == &"" and reloaded_std.get_equipped_item("MID_TOP") == &"", "trying on locked dress cleared INNER_TOP and MID_TOP")
+	_assert(sm_restart.call("save_profile", reloaded_std) == OK, "save_profile after trying on locked dress succeeded")
+	_assert((sm_restart.get("last_unsaved_wardrobe_ids") as Array[String]).has("dress_01a_rose_court_ballgown"), "locked dress reported as unsaved")
+	_assert(reloaded_std.get_equipped_item("BOTTOM") == &"bottom_12b_sleek_riding_leggings", "locked dress reverted to saved base bottom in memory")
+	_assert(reloaded_std.get_equipped_item("INNER_TOP") == &"inner_11a_tiefront_puff_crop", "saved base INNER_TOP restored in memory after locked dress rejected")
+	_assert(reloaded_std.get_equipped_item("MID_TOP") == &"mid_09a_underbust_leather_cincher", "saved base MID_TOP corset restored in memory after locked dress rejected")
+	var reloaded_after_dress: PrincessProfile = sm_restart.call("load_profile") as PrincessProfile
+	_assert(reloaded_after_dress.get_equipped_item("BOTTOM") == &"bottom_12b_sleek_riding_leggings", "saved base bottom preserved on disk")
+	_assert(reloaded_after_dress.get_equipped_item("INNER_TOP") == &"inner_11a_tiefront_puff_crop", "saved base INNER_TOP preserved on disk")
+	_assert(reloaded_after_dress.get_equipped_item("MID_TOP") == &"mid_09a_underbust_leather_cincher", "saved base MID_TOP corset preserved on disk")
+
+	# 4. Standard mounts rule: only owned mounts can be owned/saved; unowned are rejected & reverted
+	_assert(bool(sm_restart.call("is_mount_owned", &"mount_unicorn")), "chosen ground mount is owned")
+	_assert(bool(sm_restart.call("is_mount_owned", &"mount_griffin")), "chosen flying mount is owned")
+	_assert(not bool(sm_restart.call("is_mount_owned", &"mount_lion")), "unowned ground mount is locked")
+	_assert(not bool(sm_restart.call("is_mount_owned", &"mount_dragon")), "unowned flying mount is locked")
+	var std_mounts: MountsProfile = sm_restart.get("current_mounts_profile") as MountsProfile
+	std_mounts.equipped_ground_mount_id = &"mount_lion"
+	std_mounts.equipped_flying_mount_id = &"mount_dragon"
+	_assert(sm_restart.call("save_mounts_profile", std_mounts) == OK, "save_mounts_profile in Standard mode succeeded")
+	var rejected_m: Array[String] = sm_restart.get("last_unsaved_mount_ids") as Array[String]
+	_assert(rejected_m.has("mount_lion") and rejected_m.has("mount_dragon"), "unowned mounts reported as unsaved")
+	_assert(std_mounts.equipped_ground_mount_id == &"mount_unicorn", "in-memory ground mount reverted to owned")
+	_assert(std_mounts.equipped_flying_mount_id == &"mount_griffin", "in-memory flying mount reverted to owned")
+	var reloaded_m: MountsProfile = sm_restart.call("load_mounts_profile") as MountsProfile
+	_assert(reloaded_m.equipped_ground_mount_id == &"mount_unicorn", "unowned ground mount NOT written to disk")
+	_assert(reloaded_m.equipped_flying_mount_id == &"mount_griffin", "unowned flying mount NOT written to disk")
+
+	# 5. Free mode: non-base wardrobe and any mount ARE written without restriction
+	_assert(sm_restart.call("switch_character", free_id) == OK, "switch to free princess")
+	_assert(not bool(sm_restart.call("is_standard_mode")), "free princess is not standard mode")
+	_assert(bool(sm_restart.call("is_mount_owned", &"mount_dragon")), "free princess owns all mounts")
+	var free_prof: PrincessProfile = sm_restart.get("current_profile") as PrincessProfile
+	free_prof.set_equipped_item("CROWN", &"crown_01a_sovereign_imperial")
+	_assert(sm_restart.call("save_profile", free_prof) == OK, "save_profile in Free mode succeeded")
+	_assert((sm_restart.get("last_unsaved_wardrobe_ids") as Array).is_empty(), "Free mode rejects no wardrobe items")
+	var reloaded_free: PrincessProfile = sm_restart.call("load_profile") as PrincessProfile
+	_assert(reloaded_free.get_equipped_item("CROWN") == &"crown_01a_sovereign_imperial", "Free mode writes non-base piece to disk")
+	var free_mounts: MountsProfile = sm_restart.get("current_mounts_profile") as MountsProfile
+	free_mounts.equipped_ground_mount_id = &"mount_lion"
+	free_mounts.equipped_flying_mount_id = &"mount_dragon"
+	_assert(sm_restart.call("save_mounts_profile", free_mounts) == OK, "save_mounts_profile in Free mode succeeded")
+	var reloaded_fm: MountsProfile = sm_restart.call("load_mounts_profile") as MountsProfile
+	_assert(reloaded_fm.equipped_ground_mount_id == &"mount_lion" and reloaded_fm.equipped_flying_mount_id == &"mount_dragon", "Free mode writes any mount")
+
+	# 6. Cancel unfinished princess prefers current previous_active_id over stale disk value and moves folder to characters_deleted
+	var cancel_start: Dictionary = sm_restart.call("begin_new_character_creation", "Princess Cancelled", "standard", free_id) as Dictionary
+	_assert(bool(cancel_start.get("ok", false)), "begin second unfinished princess for cancel test")
+	var cancel_id: String = String(cancel_start.get("id", ""))
+	# Failed cancel (missing id) while unfinished is active must still restore a finished princess
+	var bad_cancel: Dictionary = sm_restart.call("cancel_unfinished_character", "missing_princess_id", std_id) as Dictionary
+	_assert(not bool(bad_cancel.get("ok", false)), "cancel of missing id reports failure")
+	_assert(String(sm_restart.call("get_active_character_id")) == std_id, "failed cancel still restores finished princess")
+	_assert(bool((sm_restart.call("resume_unfinished_character", cancel_id) as Dictionary).get("ok", false)), "resume unfinished princess before real cancel")
+	var cancel_res: Dictionary = sm_restart.call("cancel_unfinished_character", cancel_id, std_id) as Dictionary
+	_assert(bool(cancel_res.get("ok", false)), "cancel_unfinished_character succeeded")
+	_assert(String(sm_restart.call("get_active_character_id")) == std_id, "cancel restored current finished princess over stale disk previous_active_id")
+	_assert(String(cancel_res.get("moved_to", "")).find("characters_deleted") >= 0, "cancelled princess moved to characters_deleted")
+	_assert(not DirAccess.dir_exists_absolute(case_dir.path_join("characters").path_join(cancel_id)), "cancelled princess removed from characters dir")
+	sm_restart.free()
+
+
+func _test_creation_wizard_scene_loads() -> void:
+	for cid: String in ["palace", "tower", "cottage"]:
+		var tex: Texture2D = load("res://scenes/ui/art/castles/castle_%s.jpg" % cid) as Texture2D
+		_assert(tex != null, "castle_%s.jpg loads as Texture2D" % cid)
+	var packed: PackedScene = ResourceLoader.load(CREATION_WIZARD_SCENE) as PackedScene
+	_assert(packed != null, "princess_creation_wizard.tscn loads as PackedScene")
+	if packed == null:
+		return
+	var inst: Node = packed.instantiate()
+	root.add_child(inst)
+	await process_frame
+	await process_frame
+	_assert(is_instance_valid(inst), "princess_creation_wizard.tscn instantiated cleanly")
+	inst.queue_free()
+	await process_frame
 
 
 func _test_character_list_scene_loads() -> void:

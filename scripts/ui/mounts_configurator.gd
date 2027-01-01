@@ -785,12 +785,22 @@ func _push_undo_snapshot() -> void:
 	_refresh_undo_button()
 
 
+func _is_mount_owned_now(mount_id: StringName) -> bool:
+	var sm: Node = get_node_or_null("/root/SaveManager")
+	if sm != null and sm.has_method("is_mount_owned"):
+		return bool(sm.call("is_mount_owned", mount_id))
+	return true
+
+
 func _mark_dirty(dirty: bool) -> void:
 	if _suppress_callbacks and dirty:
 		return
 	_is_dirty = dirty
 	if _save_btn != null:
-		_save_btn.text = "Equip & Save •" if _is_dirty else "Equip & Save"
+		if not _is_mount_owned_now(_active_mount_id):
+			_save_btn.text = "Locked"
+		else:
+			_save_btn.text = "Equip & Save •" if _is_dirty else "Equip & Save"
 
 
 func _refresh_undo_button() -> void:
@@ -943,7 +953,8 @@ func select_mount_by_id(mount_id: StringName) -> void:
 
 	if _ui_ready and mount_id != _active_mount_id:
 		_push_undo_snapshot()
-		_mark_dirty(true)
+		if _is_mount_owned_now(mount_id):
+			_mark_dirty(true)
 
 	_active_mount_id = mount_id
 	_active_mount_data = md
@@ -977,6 +988,7 @@ func select_mount_by_id(mount_id: StringName) -> void:
 	_refresh_gait_ui()
 	_populate_active_content()
 	_sync_ui_from_config()
+	_mark_dirty(_is_dirty)
 	_manual_orbited = false
 	_auto_frame_for_current_view()
 
@@ -1304,7 +1316,13 @@ func _build_shell_ui() -> void:
 
 	# 6. UNSAVED CHANGES CONFIRMATION MODAL
 	var on_confirm_save: Callable = func() -> void:
-		_on_save_pressed()
+		if _is_mount_owned_now(_active_mount_id):
+			_on_save_pressed()
+		else:
+			var sm: Node = get_node_or_null("/root/SaveManager")
+			if sm != null and sm.has_method("save_mounts_profile") and _mounts_profile != null:
+				if sm.call("save_mounts_profile", _mounts_profile) == OK:
+					_mark_dirty(false)
 		if not _pending_leave_scene.is_empty():
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
@@ -2454,6 +2472,10 @@ func _on_reset_pressed() -> void:
 
 
 func _on_save_pressed() -> void:
+	var dname: String = String(_active_mount_data.get("display_name")) if _active_mount_data != null else String(_active_mount_id)
+	if not _is_mount_owned_now(_active_mount_id):
+		_set_toast("%s is locked — cannot equip or save in Standard mode." % dname)
+		return
 	if _mounts_profile != null:
 		if _active_domain == 0:
 			_mounts_profile.set("equipped_ground_mount_id", _active_mount_id)
@@ -2465,11 +2487,14 @@ func _on_save_pressed() -> void:
 	var err: Error = ERR_UNAVAILABLE
 	if sm != null and sm.has_method("save_mounts_profile"):
 		err = sm.call("save_mounts_profile", _mounts_profile) as Error
-	var dname: String = String(_active_mount_data.get("display_name")) if _active_mount_data != null else String(_active_mount_id)
 	var dom_lbl: String = "Terrestrial" if _active_domain == 0 else "Flying"
 	if err == OK:
-		_mark_dirty(false)
-		_set_toast("Equipped %s (%s) & saved!" % [dname, dom_lbl])
+		var rejected_m: Array[String] = sm.get("last_unsaved_mount_ids") as Array[String] if sm != null else [] as Array[String]
+		if not rejected_m.is_empty():
+			_set_toast("Locked mount not saved in Standard mode.")
+		else:
+			_mark_dirty(false)
+			_set_toast("Equipped %s (%s) & saved!" % [dname, dom_lbl])
 	else:
 		_set_toast("Save failed (error %d)." % err)
 
@@ -3401,6 +3426,27 @@ func _make_mount_portrait_card(label_text: String, card_png: String, group_key: 
 		_apply_sans(badge, 9, COL_GOLD_TEXT)
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge_bg.add_child(badge)
+
+	if group_key == "mount" and item_id is StringName and not _is_mount_owned_now(item_id as StringName):
+		portrait.modulate = Color(0.58, 0.56, 0.62, 0.88)
+		var lock_bg: PanelContainer = PanelContainer.new()
+		lock_bg.anchor_left = 1.0
+		lock_bg.anchor_right = 1.0
+		lock_bg.offset_left = -56.0
+		lock_bg.offset_top = 6.0
+		lock_bg.offset_right = -6.0
+		lock_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lock_bg.add_theme_stylebox_override(
+			"panel",
+			RoyalAtelierThemeBuilder.make_glass_box(Color(0.18, 0.06, 0.12, 0.90), Color(0.88, 0.52, 0.58, 0.85), 1, 4, 5.0, 1.0)
+		)
+		wrap.add_child(lock_bg)
+		var lock_lbl: Label = Label.new()
+		lock_lbl.text = "LOCKED"
+		lock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_apply_sans(lock_lbl, 9, Color(0.98, 0.72, 0.76, 1.0))
+		lock_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lock_bg.add_child(lock_lbl)
 
 	if not _card_overlays.has(group_key):
 		_card_overlays[group_key] = {}

@@ -157,7 +157,7 @@ func _run_tests() -> void:
 		await process_frame
 		await process_frame
 		var b_titles: Array = mm.get("_blade_titles") as Array
-		_assert_cond(b_titles.size() == 6 and (b_titles[3] as Label).text == "Settings" and (b_titles[5] as Label).text == "Princesses", "Main Menu has 6 blades with Blade 3 'Settings' and Blade 5 'Princesses'", failures)
+		_assert_cond(b_titles.size() == 8 and (b_titles[3] as Label).text == "Settings" and (b_titles[5] as Label).text == "Princesses" and (b_titles[6] as Label).text == "Princes & Crafts" and (b_titles[7] as Label).text == "Solo Race", "Main Menu has 8 blades with Blade 3 'Settings', Blade 5 'Princesses', Blade 6 'Princes & Crafts', and Blade 7 'Solo Race'", failures)
 		mm.call("set_settings_open", true, 0)
 		await process_frame
 		_assert_cond(bool(mm.get("_settings_open")) == true, "Main Menu set_settings_open(true) opened Option A Settings", failures)

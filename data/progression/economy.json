@@ -1,0 +1,95 @@
+{
+  "_comment": "All progression numbers and prince definitions live here.",
+  "prince_award_place": 1,
+  "solo_race_place": 1,
+  "max_craft_level": 4,
+  "extra_prince_bonus_ribbons": 100,
+  "ribbons_per_place": {
+    "1": 100,
+    "2": 75,
+    "3": 60,
+    "4": 45,
+    "5": 30,
+    "6": 30,
+    "7": 30,
+    "8": 30
+  },
+  "level_costs": {
+    "bronze": 100,
+    "silver": 200,
+    "gold": 350,
+    "platinum": 500
+  },
+  "princes": [
+    {
+      "id": "tailor",
+      "display_name": "Tailor",
+      "gives": "Unlocks outfit tiers in the wardrobe",
+      "place": "Wardrobe Tower",
+      "has_levels": true
+    },
+    {
+      "id": "cook",
+      "display_name": "Cook",
+      "gives": "Royal kitchen dishes (effects coming soon)",
+      "place": "Kitchen",
+      "has_levels": true
+    },
+    {
+      "id": "blacksmith",
+      "display_name": "Blacksmith",
+      "gives": "Forged arms and fittings (effects coming soon)",
+      "place": "Forge",
+      "has_levels": true
+    },
+    {
+      "id": "carpenter",
+      "display_name": "Carpenter",
+      "gives": "Castle timberwork (effects coming soon)",
+      "place": "Carpenter's Yard",
+      "has_levels": true
+    },
+    {
+      "id": "handler",
+      "display_name": "Handler",
+      "gives": "Mount care and training (effects coming soon)",
+      "place": "Stables and Eyrie",
+      "has_levels": true
+    },
+    {
+      "id": "cleaner",
+      "display_name": "Cleaner",
+      "gives": "Bathhouse care and sheen (effects coming soon)",
+      "place": "Bathhouse",
+      "has_levels": true
+    },
+    {
+      "id": "lazy",
+      "display_name": "Lazy Prince",
+      "gives": "Lounges in a bedchamber (collection)",
+      "place": "A Bedchamber",
+      "has_levels": false
+    },
+    {
+      "id": "bard",
+      "display_name": "Bard",
+      "gives": "Sings in the great hall (collection)",
+      "place": "Great Hall",
+      "has_levels": false
+    },
+    {
+      "id": "gardener",
+      "display_name": "Gardener",
+      "gives": "Tends the courtyard garden (collection)",
+      "place": "Courtyard Garden",
+      "has_levels": false
+    },
+    {
+      "id": "astrologer",
+      "display_name": "Astrologer",
+      "gives": "Watches the stars from the roof (collection)",
+      "place": "Roof",
+      "has_levels": false
+    }
+  ]
+}
