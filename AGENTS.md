@@ -51,7 +51,7 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 9. **UI:** every screen follows `docs/UI_STYLE_GUIDE.md` (`Refined Royal Glass`, built with `royal_atelier_theme_builder.gd`), with all four states for gamepad focus. `Royal Persona` and `Royal Stables` share one shell and one source for lighting, wind and render settings, so they always look the same.
 10. **No placeholders:** no props, buildings or trees made of `BoxMesh`, `CylinderMesh`, `SphereMesh` or `PrismMesh`, no flat procedural ground, no stiff stand-in animations. Details: `docs/QUALITY_GATES.md` §2.
 11. **Roads, bridges, water and props** pass `tools/headless_road_and_path_audit.gd` before the owner sees them. Details: `docs/QUALITY_GATES.md` §3.
-12. **Outfit and accessory tiers:** every outfit and accessory slot has 40 options: 4 base, 8 bronze, 16 silver, 8 gold and 4 platinum. Each item must feel like its tier, from basic but still nice (base) to flashy and awesome (platinum). Details: `game-design.md` §3.
+12. **Outfit and accessory tiers:** every outfit and accessory slot has 40 options: 4 base, 8 bronze, 16 silver, 8 gold and 4 platinum. This includes mount tack. Lingerie is the exception and is all base. Each item must feel like its tier, from basic but still nice (base) to flashy and awesome (platinum). Details: `game-design.md` §3.
 
 ## 4. Autoloads (`project.godot`)
 
