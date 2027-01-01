@@ -23,7 +23,9 @@ var lap_s: float = -6.0
 var finished: bool = false
 var finish_time_sec: float = 0.0
 var current_speed_mps: float = 0.0
+var race_stamina: RaceStamina = null
 
+var _handling_profile: MountHandlingProfile = null
 var _orientation_holder: Node3D = null
 var _is_anim_paused: bool = false
 var _vertical_y: float = 0.0
@@ -79,6 +81,9 @@ func configure_rival(
 	_orientation_holder.rotation = Vector3(0.0, PI if fwd_sign > 0.0 else 0.0, 0.0)
 	mount_character.set_rider_visible(true, rider_profile)
 	mount_character.set_gait_mode(MountCharacter.GaitMode.IDLE)
+	_handling_profile = MountHandlingProfile.create_for_mount(md)
+	_handling_profile.reset_tuning_multipliers()
+	race_stamina = RaceStamina.new(mount_id)
 	return true
 
 
@@ -109,6 +114,8 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	_is_airborne = false
 	_was_on_ramp = false
 	_has_vertical_y = false
+	if race_stamina != null:
+		race_stamina.reset()
 	set_paused_animation(false)
 	_place_on_spline(lap_s, spline_track, arch0_spline_s, total_len, 0.0)
 	if mount_character != null and is_instance_valid(mount_character):
@@ -120,6 +127,9 @@ func stop_at_finish() -> void:
 	_vertical_vel = 0.0
 	_is_airborne = false
 	_was_on_ramp = false
+	if race_stamina != null:
+		race_stamina.sprinting = false
+		race_stamina.drafting = false
 	set_paused_animation(false)
 	if mount_character != null and is_instance_valid(mount_character):
 		mount_character.reset_motion_visuals(true)
@@ -139,12 +149,17 @@ func set_paused_animation(paused: bool) -> void:
 			ap.play()
 
 
-func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float) -> float:
+func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, is_sprinting: bool = false) -> float:
 	var base: float = maxf(1.0, base_top_speed_mps) * speed_factor
 	var ramp: float = clampf(elapsed_sec / launch_ramp_sec, 0.0, 1.0)
 	var smooth_ramp: float = ramp * ramp * (3.0 - 2.0 * ramp)
 	var wave: float = 1.0 + speed_variation_amp * sin(TAU * speed_variation_freq_hz * elapsed_sec + phase_offset_rad)
-	return base * wave * smooth_ramp
+	var sprint_bonus: float = 0.0
+	if is_sprinting and race_stamina != null:
+		var prof_top: float = _handling_profile.top_speed_mps if _handling_profile != null else base_top_speed_mps
+		var prof_burst: float = _handling_profile.signature_burst_bonus_mps if _handling_profile != null else 6.2
+		sprint_bonus = race_stamina.get_sprint_bonus_mps(prof_top, prof_burst, 1.0)
+	return (base * wave + sprint_bonus) * smooth_ramp
 
 
 func step_rival(
@@ -155,7 +170,8 @@ func step_rival(
 	base_top_speed_mps: float,
 	spline_track: TrackSplineRibbon3D,
 	arch0_spline_s: float,
-	total_len: float
+	total_len: float,
+	other_progresses: Array[float] = []
 ) -> void:
 	set_paused_animation(paused)
 	if paused or delta <= 0.0:
@@ -171,7 +187,28 @@ func step_rival(
 			stop_at_finish()
 		return
 
-	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec)
+	var is_sprinting: bool = false
+	if race_stamina != null:
+		var gap_ahead_m: float = INF
+		var gap_behind_m: float = INF
+		for other_s: float in other_progresses:
+			var diff: float = other_s - lap_s
+			if diff > 0.0 and diff < gap_ahead_m:
+				gap_ahead_m = diff
+			elif diff < 0.0 and -diff < gap_behind_m:
+				gap_behind_m = -diff
+		race_stamina.drafting = RaceStamina.is_drafting(lap_s, other_progresses, race_stamina.draft_range_m)
+		var dist_to_finish: float = maxf(0.0, total_len - lap_s)
+		var wants_sprint: bool = RaceStamina.decide_rival_sprint(
+			race_stamina,
+			race_stamina.sprinting,
+			gap_ahead_m,
+			gap_behind_m,
+			dist_to_finish
+		)
+		is_sprinting = race_stamina.step(delta, wants_sprint)
+
+	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, is_sprinting)
 	lap_s += current_speed_mps * delta
 	var just_finished: bool = false
 	if lap_s >= total_len:
@@ -187,7 +224,7 @@ func step_rival(
 		stop_at_finish()
 	elif mount_character != null and is_instance_valid(mount_character):
 		mount_character.follow_leap(_vertical_vel, _is_airborne, delta)
-		mount_character.update_motion_visuals(current_speed_mps, maxf(1.0, base_top_speed_mps), false, false)
+		mount_character.update_motion_visuals(current_speed_mps, maxf(1.0, base_top_speed_mps), false, is_sprinting)
 
 
 func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spline_s: float, total_len: float, delta: float = 0.0) -> void:

@@ -6,12 +6,12 @@ extends RefCounted
 const CONFIG_PATH: String = "res://data/racing/sprint_stamina.json"
 
 const BUILTIN_DEFAULTS: Dictionary = {
-	"sprint_sec": 4.0,
-	"refill_sec": 14.0,
+	"sprint_seconds": 4.0,
+	"refill_seconds": 14.0,
 	"draft_refill_mult": 1.8,
 	"draft_range_m": 12.0,
 	"unlock_fraction": 0.25,
-	"speed_bonus_mult": 1.0,
+	"sprint_speed": null,
 	"rival_engage_fill": 0.55,
 	"rival_reserve_fill": 0.28,
 	"rival_full_dump_fill": 0.92,
@@ -23,12 +23,12 @@ const BUILTIN_DEFAULTS: Dictionary = {
 }
 
 var mount_id: StringName = &""
-var sprint_sec: float = 4.0
-var refill_sec: float = 14.0
+var sprint_seconds: float = 4.0
+var refill_seconds: float = 14.0
 var draft_refill_mult: float = 1.8
 var draft_range_m: float = 12.0
 var unlock_fraction: float = 0.25
-var speed_bonus_mult: float = 1.0
+var sprint_speed: Variant = null
 
 var rival_engage_fill: float = 0.55
 var rival_reserve_fill: float = 0.28
@@ -56,12 +56,13 @@ func configure_for_mount(p_mount_id: StringName = &"", config_path: String = CON
 
 
 func apply_config(cfg: Dictionary) -> void:
-	sprint_sec = maxf(0.1, float(cfg.get("sprint_sec", BUILTIN_DEFAULTS["sprint_sec"])))
-	refill_sec = maxf(0.1, float(cfg.get("refill_sec", BUILTIN_DEFAULTS["refill_sec"])))
+	sprint_seconds = maxf(0.1, float(cfg.get("sprint_seconds", BUILTIN_DEFAULTS["sprint_seconds"])))
+	refill_seconds = maxf(0.1, float(cfg.get("refill_seconds", BUILTIN_DEFAULTS["refill_seconds"])))
 	draft_refill_mult = maxf(1.0, float(cfg.get("draft_refill_mult", BUILTIN_DEFAULTS["draft_refill_mult"])))
 	draft_range_m = maxf(0.0, float(cfg.get("draft_range_m", BUILTIN_DEFAULTS["draft_range_m"])))
 	unlock_fraction = clampf(float(cfg.get("unlock_fraction", BUILTIN_DEFAULTS["unlock_fraction"])), 0.0, 1.0)
-	speed_bonus_mult = maxf(0.0, float(cfg.get("speed_bonus_mult", BUILTIN_DEFAULTS["speed_bonus_mult"])))
+	var raw_sprint_speed: Variant = cfg.get("sprint_speed", null)
+	sprint_speed = maxf(0.0, float(raw_sprint_speed)) if (raw_sprint_speed is float or raw_sprint_speed is int) else null
 
 	rival_engage_fill = clampf(float(cfg.get("rival_engage_fill", BUILTIN_DEFAULTS["rival_engage_fill"])), 0.0, 1.0)
 	rival_reserve_fill = clampf(float(cfg.get("rival_reserve_fill", BUILTIN_DEFAULTS["rival_reserve_fill"])), 0.0, 1.0)
@@ -80,12 +81,21 @@ func reset() -> void:
 	sprinting = false
 
 
+func get_sprint_bonus_mps(top_speed_mps: float, signature_burst_bonus_mps: float, tune_accel_surge: float = 1.0) -> float:
+	var target_sprint_speed: float = (
+		float(sprint_speed)
+		if (sprint_speed is float or sprint_speed is int)
+		else (top_speed_mps + signature_burst_bonus_mps * tune_accel_surge)
+	)
+	return maxf(0.0, target_sprint_speed - top_speed_mps)
+
+
 func step(delta: float, wants_sprint: bool) -> bool:
 	if delta <= 0.0:
 		return sprinting
 
 	if wants_sprint and not locked and fill > 0.0:
-		fill = maxf(0.0, fill - delta / sprint_sec)
+		fill = maxf(0.0, fill - delta / sprint_seconds)
 		if fill <= 1e-6:
 			fill = 0.0
 			locked = true
@@ -96,7 +106,7 @@ func step(delta: float, wants_sprint: bool) -> bool:
 
 	sprinting = false
 	var mult: float = draft_refill_mult if drafting else 1.0
-	fill = minf(1.0, fill + (delta / refill_sec) * mult)
+	fill = minf(1.0, fill + (delta / refill_seconds) * mult)
 	if fill >= 1.0 - 1e-6:
 		fill = 1.0
 	if locked and fill + 1e-6 >= unlock_fraction:

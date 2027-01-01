@@ -45,29 +45,39 @@ func _assert(cond: bool, msg: String) -> void:
 
 func _test_config_and_overrides() -> void:
 	var st: RaceStamina = RaceStamina.new(&"mount_horse")
-	_assert(is_equal_approx(st.sprint_sec, 4.0), "default sprint_sec == 4.0 (got %.3f)" % st.sprint_sec)
-	_assert(is_equal_approx(st.refill_sec, 14.0), "default refill_sec == 14.0 (got %.3f)" % st.refill_sec)
+	_assert(is_equal_approx(st.sprint_seconds, 4.0), "default sprint_seconds == 4.0 (got %.3f)" % st.sprint_seconds)
+	_assert(is_equal_approx(st.refill_seconds, 14.0), "default refill_seconds == 14.0 (got %.3f)" % st.refill_seconds)
 	_assert(is_equal_approx(st.draft_refill_mult, 1.8), "default draft_refill_mult == 1.8 (got %.3f)" % st.draft_refill_mult)
 	_assert(is_equal_approx(st.draft_range_m, 12.0), "default draft_range_m == 12.0 (got %.3f)" % st.draft_range_m)
 	_assert(is_equal_approx(st.unlock_fraction, 0.25), "default unlock_fraction == 0.25 (got %.3f)" % st.unlock_fraction)
-	_assert(is_equal_approx(st.speed_bonus_mult, 1.0), "default speed_bonus_mult == 1.0 (got %.3f)" % st.speed_bonus_mult)
+	_assert(st.sprint_speed == null, "default sprint_speed == null")
+	_assert(is_equal_approx(st.get_sprint_bonus_mps(19.6, 7.2, 1.0), 7.2), "default sprint_speed null uses signature_burst_bonus_mps * tune_accel_surge")
+	_assert(is_equal_approx(st.get_sprint_bonus_mps(19.6, 7.2, 1.25), 9.0), "default sprint_speed null scales by tune_accel_surge")
+
+	# Verify reserved per-mount keys exist as null in defaults
+	var raw_cfg: Dictionary = RaceStamina.load_config(&"mount_horse")
+	for rk: String in ["run_speed", "acceleration", "jump_height", "agility", "weight"]:
+		_assert(raw_cfg.has(rk) and raw_cfg[rk] == null, "reserved key '%s' is present and null in defaults" % rk)
 
 	# Missing file falls back cleanly to built-in defaults
 	var st_missing: RaceStamina = RaceStamina.new(&"mount_horse", "res://data/racing/__missing_stamina__.json")
-	_assert(is_equal_approx(st_missing.sprint_sec, 4.0) and is_equal_approx(st_missing.refill_sec, 14.0), "missing config falls back to built-in defaults")
+	_assert(is_equal_approx(st_missing.sprint_seconds, 4.0) and is_equal_approx(st_missing.refill_seconds, 14.0), "missing config falls back to built-in defaults")
 
 	# Per-mount override from a temporary JSON file
 	var tmp_path: String = "user://_test_sprint_stamina_ovr_%d.json" % OS.get_process_id()
 	var ovr_json: Dictionary = {
 		"defaults": {
-			"sprint_sec": 4.0,
-			"refill_sec": 14.0,
-			"speed_bonus_mult": 1.0,
+			"sprint_seconds": 4.0,
+			"refill_seconds": 14.0,
+			"sprint_speed": null,
 		},
 		"mounts": {
 			"mount_lion": {
-				"sprint_sec": 5.5,
-				"speed_bonus_mult": 1.25,
+				"sprint_seconds": 5.5,
+				"sprint_speed": 26.0,
+			},
+			"mount_pony": {
+				"sprint_speed": 15.0,
 			}
 		}
 	}
@@ -79,10 +89,13 @@ func _test_config_and_overrides() -> void:
 
 		var st_lion: RaceStamina = RaceStamina.new(&"mount_lion", tmp_path)
 		var st_pony: RaceStamina = RaceStamina.new(&"mount_pony", tmp_path)
-		_assert(is_equal_approx(st_lion.sprint_sec, 5.5), "per-mount override sprint_sec=5.5 applied to mount_lion (got %.3f)" % st_lion.sprint_sec)
-		_assert(is_equal_approx(st_lion.speed_bonus_mult, 1.25), "per-mount override speed_bonus_mult=1.25 applied to mount_lion (got %.3f)" % st_lion.speed_bonus_mult)
-		_assert(is_equal_approx(st_lion.refill_sec, 14.0), "unoverridden key refill_sec inherits default on mount_lion")
-		_assert(is_equal_approx(st_pony.sprint_sec, 4.0) and is_equal_approx(st_pony.speed_bonus_mult, 1.0), "mount without override keeps defaults")
+		var st_horse: RaceStamina = RaceStamina.new(&"mount_horse", tmp_path)
+		_assert(is_equal_approx(st_lion.sprint_seconds, 5.5), "per-mount override sprint_seconds=5.5 applied to mount_lion (got %.3f)" % st_lion.sprint_seconds)
+		_assert(is_equal_approx(float(st_lion.sprint_speed), 26.0), "per-mount override sprint_speed=26.0 applied to mount_lion")
+		_assert(is_equal_approx(st_lion.get_sprint_bonus_mps(21.0, 8.2, 1.0), 5.0), "sprint_speed override bonus = sprint_speed - top_speed (26 - 21 = 5)")
+		_assert(is_equal_approx(st_lion.refill_seconds, 14.0), "unoverridden key refill_seconds inherits default on mount_lion")
+		_assert(is_equal_approx(st_pony.get_sprint_bonus_mps(17.6, 5.6, 1.0), 0.0), "sprint_speed below top_speed clamps bonus to 0.0")
+		_assert(is_equal_approx(st_horse.sprint_seconds, 4.0) and st_horse.sprint_speed == null, "mount without override keeps defaults")
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
 
 

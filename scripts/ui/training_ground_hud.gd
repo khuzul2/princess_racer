@@ -734,7 +734,10 @@ func _update_live_telemetry() -> void:
 			else:
 				_controls_hint_lbl.text = "Mouse Aim Flight • W/S Surge & Hover • A/D Bank • Space Climb/Drift • Ctrl Land • Hold Alt Free-Look • E Dismount"
 		else:
-			_controls_hint_lbl.text = "Mouse Look • WASD Ride • Space Jump/Drift • Tap/Hold LMB/RMB Attack & Charge • [Q] Lock • 1-3 Weapons • E Dismount"
+			if _solo_race_mode:
+				_controls_hint_lbl.text = "Mouse Look • WASD Ride • Hold Shift: sprint • Space Jump/Drift • Tap/Hold LMB/RMB Attack"
+			else:
+				_controls_hint_lbl.text = "Mouse Look • WASD Ride • Space Jump/Drift • Tap/Hold LMB/RMB Attack & Charge • [Q] Lock • 1-3 Weapons • E Dismount"
 	elif _bound_camera != null and _bound_camera.target_explorer != null:
 		var ex: OnFootExplorerController = _bound_camera.target_explorer
 		var spd: float = Vector2(ex.velocity.x, ex.velocity.z).length()

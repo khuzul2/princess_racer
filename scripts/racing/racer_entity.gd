@@ -549,6 +549,9 @@ func notify_dummy_impact(hit_pos_ws: Vector3) -> void:
 
 
 func _rebuild_locomotion_controller() -> void:
+	var prev_stamina: RaceStamina = null
+	if locomotion is GroundLocomotionController:
+		prev_stamina = (locomotion as GroundLocomotionController).race_stamina
 	if locomotion != null and is_instance_valid(locomotion):
 		if locomotion.get_parent() != null:
 			locomotion.get_parent().remove_child(locomotion)
@@ -561,6 +564,7 @@ func _rebuild_locomotion_controller() -> void:
 	else:
 		locomotion = GroundLocomotionController.new()
 		locomotion.name = "GroundLocomotionController"
+		(locomotion as GroundLocomotionController).race_stamina = prev_stamina
 	add_child(locomotion)
 	locomotion.setup_controller(self, handling_profile)
 	locomotion.drift_boost_released.connect(func(tier: int, b: float) -> void: boost_triggered.emit(tier, b))

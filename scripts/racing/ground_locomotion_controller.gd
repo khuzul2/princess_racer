@@ -155,7 +155,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		var wants_sprint: bool = sig_held and throttle_in > 0.05 and not brake_held
 		is_race_sprinting = race_stamina.step(delta, wants_sprint)
 		if is_race_sprinting:
-			var sprint_bonus: float = _profile.signature_burst_bonus_mps * _profile.tune_accel_surge * race_stamina.speed_bonus_mult
+			var sprint_bonus: float = race_stamina.get_sprint_bonus_mps(_profile.top_speed_mps, _profile.signature_burst_bonus_mps, _profile.tune_accel_surge)
 			_boost_bonus_mps = maxf(_boost_bonus_mps, sprint_bonus)
 			_boost_timer = maxf(_boost_timer, 0.04)
 			if not _was_race_sprinting:
