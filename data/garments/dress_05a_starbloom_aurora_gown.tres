@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_r3h7h"]
+
+[resource]
+script = ExtResource("1_r3h7h")
+id = &"dress_05a_starbloom_aurora_gown"
+display_name = "Starbloom Aurora Gown"
+slot = 3
+sort_order = 250
+scene_path = "res://assets/characters/garments/layer4_dresses/dress_05a_starbloom_aurora_gown.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/dress_05a_starbloom_aurora_gown.png"
+hidden_body_zones = 2
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+layer_tier = 3
+skirt_shell_radii = Vector4(0.3038, 0.4012, 0.4922, 0.5111)
+rear_bustle_pad = 0.12
+tuck_sleeves = true
+one_piece = true
+wind_flutter_strength = 0.75
+float_gravity_scale = 0.85
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

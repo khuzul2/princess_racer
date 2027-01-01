@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clean_and_decimate as cad  # noqa: E402
 import dress_coat_tucks  # noqa: E402
 import fit_garment_to_princess as kit  # noqa: E402
+import starbloom_gown  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -52,6 +53,7 @@ TAG_DRESS = 20
 TAG_SLEEVE = 21
 TAG_FRILL = 22          # moves like TAG_BODY, and lies down flat under a coat
 TAG_SLIM = 23           # a narrow skirt around both legs that moves with them
+TAG_OPEN = 24           # like TAG_DRESS, for a skirt that is open at the back: `open_share` of the dress gives the angles
 
 # Mesh parts for the morph transfer: cloth, and ornaments that must stay rigid.
 PART_CLOTH = 1
@@ -195,6 +197,8 @@ class TailorForm:
     def radius(self, z: float, phi: float) -> float:
         zf = max(0.0, min(self.N_Z - 1.001, (z - self.Z_LO) / (self.Z_HI - self.Z_LO) * (self.N_Z - 1)))
         af = (phi / (2.0 * math.pi) * self.N_ANG) % self.N_ANG
+        if af >= self.N_ANG:                     # an angle just below zero can be rounded up to the full circle
+            af = 0.0
         z0, a0 = int(zf), int(af)
         ft, fa = zf - z0, af - a0
         a1 = (a0 + 1) % self.N_ANG
@@ -929,7 +933,7 @@ def _sleeve_weights(ref, co: Vector) -> dict:
     return {f"{prefix}UpperArm": 1.0}
 
 
-def skin_dress(obj, arm_obj, ref, wtags, slayers, cloth_from, share):
+def skin_dress(obj, arm_obj, ref, wtags, slayers, cloth_from, share, open_share=CLOSED_SHARE):
     """Bind the dress to the 99-bone skeleton. Rigid ornaments take one set of weights from their centre."""
     obj.parent = arm_obj
     mod = obj.modifiers.new(name="Armature", type="ARMATURE")
@@ -962,8 +966,8 @@ def skin_dress(obj, arm_obj, ref, wtags, slayers, cloth_from, share):
         rigid = anchors.get(vi)
         # Ornaments on the skirt move with the cloth grid, so they keep weights per vertex
         co = rigid if (rigid is not None and rigid.z > 0.95) else v.co
-        if tag == TAG_DRESS:
-            acc = _dress_weights(ref, co, cloth_from, share)
+        if tag in (TAG_DRESS, TAG_OPEN):
+            acc = _dress_weights(ref, co, cloth_from, open_share if tag == TAG_OPEN else share)
         elif tag == TAG_SLEEVE:
             acc = _sleeve_weights(ref, co)
         elif tag == TAG_SLIM:
@@ -1995,6 +1999,9 @@ DRESSES = {
 }
 
 
+DRESSES.update(starbloom_gown.dresses(sys.modules[__name__]))
+
+
 def clear_body(obj, ref, wtags, slayers):
     """
     The clearance pass of the kit lifts whole patches of cloth and throws points out of skin creases by up to 3 cm.
@@ -2141,13 +2148,15 @@ def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
     arm_copy = kit.clone_armature(ref.arm_obj)
     gb = spec["build"](ref, form)
     raw_tris = sum(len(f.verts) - 2 for f in gb.bm.faces)
-    assert raw_tris <= DRESS_TRI_BUDGET, f"{dress_id}: {raw_tris} triangles are over the budget of {DRESS_TRI_BUDGET}"
-    obj, wtags = gb.finalize_object(DRESS_TRI_BUDGET)
+    budget = spec.get("tri_budget", DRESS_TRI_BUDGET)
+    assert raw_tris <= budget, f"{dress_id}: {raw_tris} triangles are over the budget of {budget}"
+    obj, wtags = gb.finalize_object(budget)
     slayers = list(gb.last_slayers)
     kit_slayers = [PART_CLOTH if part == PART_TRIM else part for part in slayers]
 
     clear_body(obj, ref, wtags, kit_slayers)
-    skin_dress(obj, arm_copy, ref, wtags, slayers, spec["cloth_from"], spec.get("chain_share", CLOSED_SHARE))
+    skin_dress(obj, arm_copy, ref, wtags, slayers, spec["cloth_from"], spec.get("chain_share", CLOSED_SHARE),
+               spec.get("open_share", CLOSED_SHARE))
     kit.transfer_morphs_and_tucks(obj, ref, min_clear=DRESS_CLEARANCE, slayers=kit_slayers, wtags=wtags)
     settle_sliders(obj, ref, wtags, slayers)
     if spec["tuck_sleeves"]:
@@ -2217,10 +2226,11 @@ def check_dress(record: dict, glb_abs: str, bones, body_bvhs: dict, cage_abs: st
     """
     spec = DRESSES[record["id"]]
     tucks = ["Tuck_Coat", "Tuck_Coat_Skirt"] + [name for name in ("Tuck_Sleeves", "Tuck_Cape") if spec.get(name.lower())]
-    record.update(kit.verify_exported_glb(glb_abs, bones, DRESS_TRI_BUDGET, tucks, **body_bvhs))
+    budget = spec.get("tri_budget", DRESS_TRI_BUDGET)
+    record.update(kit.verify_exported_glb(glb_abs, bones, budget, tucks, **body_bvhs))
     inside = kit._verify_royal_idle_arm_clearance(cage_abs, glb_abs, record["id"])
     assert inside == 0, f"{record['id']}: {inside} points of the dress are inside the lowered arms"
-    print(f"[Dresses] PASS {record['id']} tris={record['tris']}/{DRESS_TRI_BUDGET} bones={record['bone_count']} "
+    print(f"[Dresses] PASS {record['id']} tris={record['tris']}/{budget} bones={record['bone_count']} "
           f"morphs={len(record['shape_keys'])}")
 
 

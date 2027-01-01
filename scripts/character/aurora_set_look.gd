@@ -1,0 +1,40 @@
+class_name AuroraSetLook
+extends RefCounted
+## Surface of the set Aurora (platinum, "Starbloom"): its own star embroidery, the band of light in the cloth and white metal.
+## Colours still come from the palette of each piece. Glow, colour shift and sparkles can start from the same masks.
+
+## Every piece of the set has this word in its id.
+const NAME: String = "starbloom"
+## Masks drawn by tools/blender_mcp/bake_starbloom_masks.py, with the channels of the couture atlas.
+const MASKS: String = "tex_starbloom_masks_rgba.png"
+
+
+static func covers(gdata: GarmentData) -> bool:
+	return String(gdata.id).contains(NAME)
+
+
+## `own_fabric` = the player did not choose another fabric in the styling panel.
+static func apply(mat: ShaderMaterial, gdata: GarmentData, masks: Texture2D, flat_ilm: Texture2D, own_fabric: bool) -> void:
+	mat.set_shader_parameter("aurora_band", 1.0)
+	mat.set_shader_parameter("white_metal", 1.0)
+	if GarmentData.is_jewelry_slot(gdata.slot) or masks == null:
+		return
+	mat.set_shader_parameter("use_couture_atlas", true)
+	mat.set_shader_parameter("couture_filigree_lace_tex", masks)
+	mat.set_shader_parameter("couture_ilm_ao_tex", flat_ilm)
+	mat.set_shader_parameter("couture_uv_scale", Vector2.ONE)
+	mat.set_shader_parameter("use_couture_normal", false)
+	mat.set_shader_parameter("use_couture_baked_ao", false)
+	if not own_fabric:
+		return
+	# Opaque cloth
+	mat.set_shader_parameter("couture_filigree_intensity", 1.0)
+	mat.set_shader_parameter("couture_damask_intensity", 0.70)
+	mat.set_shader_parameter("couture_silk_sheen", 0.34)
+	mat.set_shader_parameter("couture_ink_intensity", 0.0)
+	mat.set_shader_parameter("couture_glint_intensity", 0.0)
+	# Sheer cloth
+	mat.set_shader_parameter("filigree_intensity", 1.0)
+	mat.set_shader_parameter("base_opacity", 0.36)
+	mat.set_shader_parameter("fresnel_opacity_boost", 0.16)
+	mat.set_shader_parameter("pearl_sheen_intensity", 0.45)

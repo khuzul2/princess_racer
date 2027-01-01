@@ -4,6 +4,7 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_toon, specular_
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
 #include "res://shaders/anime_couture_weave.gdshaderinc"
+#include "res://shaders/anime_aurora_band.gdshaderinc"
 
 // 100% Noise-Free Silky Translucent Pearl-Rose Glass-Organza & Delicate Chantilly Floral Lace Shader
 // Supports 3-channel UV2 palette recoloring, Fresnel silk-organza edge glow, gold filigree MatCap,
@@ -227,6 +228,10 @@ void fragment() {
 	if (use_uv2_palette) {
 		col = mix(primary_color.rgb, secondary_color.rgb, clamp(UV2.x, 0.0, 1.0));
 		col = mix(col, trim_color.rgb, v_uv2_trim);
+		if (aurora_band > 0.0) {
+			vec4 rays = use_couture_atlas ? texture(couture_filigree_lace_tex, UV * couture_uv_scale) : vec4(0.0, 0.5, 0.0, 0.0);
+			col = aurora_colour(primary_color.rgb, secondary_color.rgb, trim_color.rgb, UV2.x, invert_uv2_y ? 1.0 - UV2.y : UV2.y, rays);
+		}
 		float pat_inv = 1.0 / max(garment_pattern_scale, 0.40);
 		float body_gate = 1.0 - v_uv2_trim;
 		if (garment_pattern_id == 1) {

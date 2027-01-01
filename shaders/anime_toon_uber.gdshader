@@ -4,6 +4,7 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
 #include "res://shaders/anime_couture_weave.gdshaderinc"
+#include "res://shaders/anime_aurora_band.gdshaderinc"
 
 // Base Albedo & Palette Recoloring
 group_uniforms BaseAlbedo;
@@ -854,6 +855,10 @@ void fragment() {
 	if (use_uv2_palette) {
 		vec3 pal = mix(primary_color.rgb, secondary_color.rgb, clamp(UV2.x, 0.0, 1.0));
 		pal = mix(pal, trim_color.rgb, uv2_trim);
+		if (aurora_band > 0.0) {
+			vec4 rays = use_couture_atlas ? texture(couture_filigree_lace_tex, UV * couture_uv_scale) : vec4(0.0, 0.5, 0.0, 0.0);
+			pal = aurora_colour(primary_color.rgb, secondary_color.rgb, trim_color.rgb, UV2.x, invert_uv2_y ? 1.0 - UV2.y : UV2.y, rays);
+		}
 		float pat_inv = 1.0 / max(garment_pattern_scale, 0.40);
 		float body_gate = 1.0 - uv2_trim;
 		// Procedural fabric & anime dress-up patterns (0=Plain, 1=Plaid, 2=Lace, 3=Maille, 4=Diamonds, 5=Ermine, 6=Polka Dots, 7=Stars, 8=Hearts, 9=Stripes)
@@ -1704,7 +1709,7 @@ void light() {
 			);
 			if (use_matcap || is_trim_g1) {
 				vec3 m_base1 = is_trim_g1
-					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, vec3(1.0, 0.86, 0.42), 0.52) : vec3(1.0, 0.84, 0.40))
+					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, metal_gleam(vec3(1.0, 0.86, 0.42)), 0.52) : vec3(1.0, 0.84, 0.40))
 					: (ALBEDO * 1.22 + vec3(0.06));
 				SPECULAR_LIGHT += eval_sakuga_metal_bands(NORMAL, VIEW, m_base1) * LIGHT_COLOR * (0.60 + 0.40 * atten_band) * back_s1;
 			} else {
@@ -2010,7 +2015,7 @@ void light() {
 				float g1 = smoothstep(0.42, 0.62, NORMAL.x * 0.38 + NORMAL.y * 0.80);
 				float g2 = pow(max(0.0001, ndh_g), 24.0) * 0.85 + smoothstep(0.76, 0.90, NORMAL.x * 0.30 + NORMAL.y * 0.88) * 0.55;
 				vec3 metal_base = is_trim_gold
-					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, vec3(1.0, 0.88, 0.52), 0.45) : vec3(1.0, 0.86, 0.48))
+					? (use_uv2_palette ? mix(trim_color.rgb * 1.15, metal_gleam(vec3(1.0, 0.88, 0.52)), 0.45) : vec3(1.0, 0.86, 0.48))
 					: (ALBEDO * 1.22 + vec3(0.06));
 				vec3 gold_c = mix(metal_base, vec3(1.0, 0.98, 0.93), clamp(g2, 0.0, 1.0));
 				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78;
@@ -2078,7 +2083,7 @@ void light() {
 				? mix(ALBEDO * 1.34 + vec3(0.035, 0.020, 0.008), mount_rim_tint, 0.42)
 				: mix(ALBEDO * 1.25 + vec3(0.14), backlight_rim_color.rgb, 0.78);
 			float rim_scale = is_mount_coat ? (0.48 * mount_white_rim_guard) : 1.0;
-			SPECULAR_LIGHT += rim_col * LIGHT_COLOR * (rim_fres * opp_side * up_gate * sh_gate * backlight_rim_intensity * (is_hair ? 1.35 : 1.0) * 1.28 * rim_scale);
+			SPECULAR_LIGHT += aurora_rim(rim_col) * LIGHT_COLOR * (rim_fres * opp_side * up_gate * sh_gate * backlight_rim_intensity * (is_hair ? 1.35 : 1.0) * 1.28 * rim_scale);
 		}
 	} else {
 		// ALT 4 — Twilight Cinema (60% Shadow Coverage + Deep Cobalt-Indigo + Blazing 1.75x HDR Rim)
