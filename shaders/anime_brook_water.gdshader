@@ -43,16 +43,16 @@ void fragment() {
 	}
 
 	// The drawn ground is coarser than the real bank, with straight edges. Where the water is shallow its edge wanders up
-	// and down the bank, and no film of water covers flat grass. Walls keep their waterline.
+	// and down the bank, and no film of water covers flat grass. In the deep brook legs, piers and stones keep their waterline.
 	vec2 p = v_place.xz;
 	float wave = paint_noise(p * 0.45);
 	float ripple = paint_noise(p * 1.7 + vec2(3.0, 8.0));
 	float bank = abs(UV.x * 2.0 - 1.0) + (wave - 0.5) * 0.16;
 	float gentle = 1.0 - smoothstep(0.15, 0.40, v_depth);
-	depth -= (0.03 + 0.14 * wave + 0.07 * ripple) * (1.0 - smoothstep(0.15, 0.50, depth));
+	depth -= (0.03 + 0.14 * wave + 0.07 * ripple) * (1.0 - smoothstep(0.15, 0.50, depth)) * (1.0 - smoothstep(0.45, 0.95, v_depth));
 	depth = min(depth, (0.90 - bank) * 2.6);
 	float edge = clamp(fwidth(depth) * 1.5, 0.004, 0.03);
-	if (depth <= 0.003) {
+	if (depth <= 0.003 || CAMERA_POSITION_WORLD.y < v_place.y) { // from below there is no water to see: the camera may dip into it
 		discard;
 	}
 
@@ -65,7 +65,7 @@ void fragment() {
 	float stroke = mix(paint_noise(vec2(across * 1.25 + bend * 5.0, along * 0.30 + 2.0)), 0.5, smoothstep(0.40, 1.20, pixel_m));
 	float fine = mix(paint_noise(vec2(across * 3.6 + bend * 9.0, along * 0.85 + 7.0)), 0.5, smoothstep(0.12, 0.40, pixel_m));
 
-	float tone = max(depth, v_depth * 0.6) / 1.15 + (broad - 0.5) * 0.50 + (stroke - 0.5) * 0.24;
+	float tone = max(depth, v_depth * 0.85) / 1.15 + (broad - 0.5) * 0.50 + (stroke - 0.5) * 0.24;
 	pic = mix(CLEAR, BLUE, smoothstep(0.04, 0.40, tone));
 	pic = mix(pic, DEEP, smoothstep(0.52, 0.98, tone));
 

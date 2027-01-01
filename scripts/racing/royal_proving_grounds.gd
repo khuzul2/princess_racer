@@ -24,6 +24,7 @@ const TERRAIN_GRID_N: int = 208
 const EYRIE_CENTER_XZ: Vector2 = Vector2(64.0, -58.0)
 const EYRIE_HEIGHT_M: float = 22.0
 const WATER_SURFACE_Y: float = -1.48
+const BELLY_M: float = 1.0 # a mount called beside her may come to stand this much higher than she does
 const CASTLE_FLAG: Vector3 = Vector3(0.9, 43.75, -7.4) # on the pole of the castle model's great tower
 
 const GROUND_MOUNT_IDS: Array[StringName] = [
@@ -1203,6 +1204,7 @@ func _build_figure8_spline_track() -> void:
 		0.96, 0.30, 0.0, 0.0, 0.0, 0.25, 0.85, 1.0,
 	])
 	spline_track.build_from_control_points(pts, banks, cobbles, Callable(RoyalProvingGrounds, "sample_terrain_height"))
+	(spline_track.get_node("SplineRoadStaticBody") as StaticBody3D).collision_layer |= PaintedLandscape.GROUND_LAYER
 
 
 # =============================================================================
@@ -1710,6 +1712,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			["OrchardCrestJumpRamp", Vector3(148.0, 0.0, 64.0)],
 		]:
 			var r_inst: TrackJumpRamp3D = ramp_packed.instantiate() as TrackJumpRamp3D
+			r_inst.collision_layer |= PaintedLandscape.GROUND_LAYER
 			r_inst.name = String(r_spec[0])
 			_kit_container.add_child(r_inst)
 			var rp_ws: Vector3 = r_spec[1] as Vector3
@@ -3191,7 +3194,7 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 				var l_sc: float = rng_w.randf_range(0.76, 1.28)
 				var l_xf: Transform3D = Transform3D(
 					Basis(Vector3.UP, rng_w.randf_range(0.0, TAU)).scaled(Vector3.ONE * l_sc),
-					Vector3(wx, WATER_SURFACE_Y + 0.028, wz)
+					Vector3(wx, WATER_SURFACE_Y + 0.045, wz) # above the waves also where it bobs down
 				)
 				w_xfs.append(l_xf)
 				var q_wf: float = 0.0 if (rng_w.randf() < 0.72) else 0.25
@@ -3691,37 +3694,45 @@ func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity, on_f
 		Vector2(2.6, 2.6), Vector2(-2.6, 2.6), Vector2(2.6, -2.6), Vector2(-2.6, -2.6),
 		Vector2(4.0, 0.0), Vector2(-4.0, 0.0),
 	]
+	var away_from_mounts: Vector2 = desired_xz
 	for off: Vector2 in cand_offsets:
 		var pt: Vector2 = desired_xz + off
 		if pt.length() > 215.0:
 			pt = pt.normalized() * 215.0
-		var clear_ok: bool = true
-		for other: RacerEntity in all_racers:
-			if other == null or not is_instance_valid(other) or other == exclude_racer or not other.visible:
-				continue
-			if pt.distance_to(Vector2(other.global_position.x, other.global_position.z)) < 1.90:
-				clear_ok = false
-				break
-		if clear_ok and off != Vector2.ZERO and on_foot_at.is_finite():
-			clear_ok = _can_stand_beside(on_foot_at, pt)
-		if clear_ok:
+		if not _steeds_at(pt, exclude_racer).is_empty():
+			continue
+		if off == Vector2.ZERO or not on_foot_at.is_finite() or _can_stand_beside(on_foot_at, pt):
 			return pt
-	return desired_xz
+		if away_from_mounts == desired_xz:
+			away_from_mounts = pt
+	# No room beside her, as on a narrow ledge: the mount that is parked there goes home, unless this is its stall
+	for other: RacerEntity in _steeds_at(desired_xz, exclude_racer):
+		other.return_to_home_station()
+	return desired_xz if _steeds_at(desired_xz, exclude_racer).is_empty() else away_from_mounts
+
+
+func _steeds_at(xz: Vector2, except: RacerEntity) -> Array[RacerEntity]:
+	var found: Array[RacerEntity] = []
+	for other: RacerEntity in all_racers:
+		if is_instance_valid(other) and other != except and other.visible and xz.distance_to(Vector2(other.global_position.x, other.global_position.z)) < 1.90:
+			found.append(other)
+	return found
 
 
 ## The height of what one stands on at this place: the ground, or what lies on it, such as a ledge of the cliff or a bridge.
-## feet_y: how high one is now. flying: only ground and cliff count then, not the tree or the roof that one flies over
+## feet_y: how high one is now. flying: only ground, cliff, roads and ramps count then, not the tree or roof that one flies over
 func _standing_height(xz: Vector2, feet_y: float, flying: bool) -> float:
 	var ground_y: float = sample_terrain_height(xz.x, xz.y)
+	var from_y: float = maxf(feet_y, ground_y) + 25.0 if flying else feet_y + BELLY_M
 	var hit: Dictionary = _first_solid(
-		Vector3(xz.x, feet_y + 0.6, xz.y), Vector3(xz.x, minf(feet_y, ground_y) - 6.0, xz.y), PaintedLandscape.GROUND_LAYER if flying else 1
+		Vector3(xz.x, from_y, xz.y), Vector3(xz.x, minf(feet_y, ground_y) - 6.0, xz.y), PaintedLandscape.GROUND_LAYER if flying else 1
 	)
 	return ground_y if hit.is_empty() else (hit["position"] as Vector3).y
 
 
 ## Can a mount stand beside her? Nothing solid may be in between, and the ground there has to be about as high.
 func _can_stand_beside(feet: Vector3, xz: Vector2) -> bool:
-	var belly: Vector3 = feet + Vector3.UP
+	var belly: Vector3 = feet + Vector3.UP * BELLY_M
 	if not _first_solid(belly, Vector3(xz.x, belly.y, xz.y), 1).is_empty():
 		return false
 	var hit: Dictionary = _first_solid(Vector3(xz.x, belly.y, xz.y), Vector3(xz.x, belly.y - 2.2, xz.y), 1)
