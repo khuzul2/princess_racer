@@ -84,6 +84,14 @@ History, moved out of `implementation-plan.md` on 2026-12-30. Read a section onl
 #### `[x]` Sprint 3.4 — V6 Hard-Gated Pipeline Tooling, Multi-Angle `60 FPS` `.mp4` Video Harness & Zero-Clipping Gates
 * **Verified in Project:** `res://tools/render_mount_cards_and_sheets.gd` (`1080p60` `.mp4` + 16-frame filmstrips + worst-clearance macros + `bench8`), `res://tools/export_rider_envelopes.gd`, and `res://tools/headless_mount_audit.gd` (`G1–G35`, including `G18–G22`, `G23–G28`, and `G35` Sky floor/appendage coherence).
 
+#### `[x]` Sprint 3.5, ground mounts: pony, horse, unicorn and kirin built new *(Gates B and C approved 2027-01-01)*
+* **Built by Claude on 2026-12-31:** new bodies, coats, hair and tack after the approved sheets, and new joints, weights and gaits. The pony was built new on the owner's wish. The rider sits in the saddle with the boots in the stirrups and holds the reins. When nobody rides, the reins lie on the saddle as on the sheets (`mount_resting_reins.gd`).
+* **How they are built:** `tools/blender_mcp/build_ground_mounts.py -- --mount=<id>` with its `ground_*.py` helpers. `bootstrap_canonical_mounts.py` leaves these four alone unless `--only` names them. `mount_base.glb` is a copy of the horse.
+* **Jump and blows:** a jump in the race follows the real flight (`follow_leap()` in `mount_character.gd`). Blows from the saddle count from the saddle (`princess_combat_controller.gd`).
+* **Saved colours:** "Save & equip" stores all colours of a mount, so a new model would wear those of the old one. The line `"palette": 2` in `default_config` sets aside what was saved before (`mounts_profile.gd`). Raise the number when a mount gets new paint.
+* **Rider's clothes, on all ten mounts:** the shaders' envelope around the saddle no longer opens trousers, a tucked blouse and a fitted vest in the gallop.
+* **Reviews:** Neon X-high, 72 findings. Audit by Opus 5.6 at max effort, no blocker, 13 findings. All checked, what was right is fixed.
+
 ---
 
 ## `[x]` Royal Proving Grounds — Cross-Milestone Playable Sandbox & Feature Ownership Map
