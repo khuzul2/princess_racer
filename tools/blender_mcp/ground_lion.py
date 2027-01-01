@@ -263,7 +263,7 @@ class LionHead(Head):
         side = np.cross(axis, f)
         side /= np.linalg.norm(side)
         rows = []
-        for t, wide in ((-0.18, 0.70), (0.14, 0.93), (0.44, 1.04), (0.72, 0.95), (0.92, 0.64)):
+        for t, wide in ((-0.18, 0.70), (0.12, 0.92), (0.35, 1.02), (0.57, 1.03), (0.76, 0.91), (0.90, 0.68), (0.975, 0.39)):
             o, w, d = a + axis * ln * t, width * wide * k, depth * k * (0.35 + 0.65 * wide)
             rows.append([o + side * u * w + f * v * d for u, v in ((1.0, 0.45), (0.74, -0.45), (0.0, -0.85), (-0.74, -0.45), (-1.0, 0.45), (-0.66, 0.18), (0.0, -0.28), (0.66, 0.18))])
         ids = [self.put(r, "ear_R") for r in rows]
@@ -394,7 +394,7 @@ class LionTemplate(Loft):
         self.co += head.co
         self.tag += head.tag
         self.head_base = base
-        ear = [base + i for i, x in enumerate(head.tag) if x == "ear_R"]  # five rings of eight points, then the tip
+        ear = [base + i for i, x in enumerate(head.tag) if x == "ear_R"]  # seven rings of eight points, then the tip
         self.ear_base, self.ear_tip = ear[0], ear[-1]
         self.zip_open(self.last, [base + v for v in first])
         self.faces += [tuple(base + v for v in f) for f in head.faces]
