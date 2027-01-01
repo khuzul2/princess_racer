@@ -12,6 +12,8 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 
 **Charged power moves (2026-12-31, approved by the owner):** in the Proving Grounds a charged hit throws the patrol knight in an arc and breaks the straw dummies. A full charge adds half a second of slow motion, a close-up and a large effect of light, and every hit has a sound. `scripts/combat/charged_moves_3d.gd` directs it, `headless_charged_moves_verify.gd` checks it.
 
+**New shoes (2027-01-01):** 12 remodelled pairs, stockings with a foot; approved, in `main`.
+
 **Wardrobe fixes (2026-12-31):** custom colour pickers no longer crash the wardrobe or Royal Stables, makeup pickers stay open, 13 blank outfit cards are redrawn, and the gloves and wrists view shows the hands. Checked by `tools/headless_wardrobe_ui_verify.gd`. Open: dresses that replace top and skirt (another conversation).
 
 | Area / Milestone | Status | Verified Checks & Current Notes |
@@ -19,7 +21,7 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 | **Milestone 0** — Base Princess Rig & 12 Canonical UV Masks | `[x]` | `headless_uv_mask_audit.gd` **`EXIT 0`** (`12/12` masks). `headless_fit_test.gd` passes base rig (`99/99` bones, `42/42` morphs, `6/6` sockets, frozen SHA-256 `C310044C...`, `0` cranium violations), shoes, twin-braid symmetry, wooden armory, and equestrian suspension — *the script exits `1` on `Gate P6d` (wing `7 mm` too close) and `Gate P6f` (lance crosses a wing), both on `mount_pegasus.glb` and part of Milestone 3*. |
 | **Milestone 1** — Engine Scaffold, Shaders, Hair & Character Creator | `[x]` | `verify_shaders.gd` **`EXIT 0`** (`24/24` shaders), `headless_settings_shader_verify.gd` **`EXIT 0`**, `headless_m1_verify.gd` **`EXIT 0`** (`42` hair modules / `3,150` combos, `9` orthogonal 3D body handles, `Skin.duplicate()`, JSON persistence). |
 | **Milestone 2** — Garment Fitting Pipeline & 14-Slot Royal Wardrobe | `[x]` | `145/145` items across `14` slots (`84` garments + `61` accessories), `5x` 2K couture atlases, `0` CPU-skinned body/inter-layer penetrations, `Option C` restyling & JSON round-trip verified; wardrobe with wind confirmed fine by owner on `2026-12-30`; `headless_m2_verify.gd` **`EXIT 0`**. |
-| **Milestone 3** — 10-Mount Roster, Rigs, Configurator & Rework | `[~]` | Roster, configurator, rider and checks are built. Open: findings on horse and unicorn, new gaits for pony, horse, unicorn and kirin, visual faults on griffin, wyvern and dragon, `7 mm` wing clearance on Pegasus, manes and fur of the flying mounts, and the approvals. `headless_mount_audit.gd --v6-strict` exits `1` with `48` errors, `headless_fit_test.gd` with `P6d` and `P6f` on Pegasus. Status and approvals: Milestone 3 below. |
+| **Milestone 3** — 10-Mount Roster, Rigs, Configurator & Rework | `[~]` | Roster, configurator, rider and checks are built. Pony, horse, unicorn and kirin are new and approved. Open: the lion is being built new, visual faults on griffin, wyvern and dragon, `7 mm` wing clearance on Pegasus, manes and fur of the flying mounts, and their approvals. `headless_mount_audit.gd --v6-strict` exits `0`, `headless_fit_test.gd` exits `1` with `P6d` and `P6f` on Pegasus. Status and approvals: Milestone 3 below. |
 | **Royal Proving Grounds** (Cross-Milestone Playable Sandbox) | `[x]` | Wired to Main Menu Blade #2 (`Royal Proving Grounds`). `headless_proving_grounds_verify.gd` **`EXIT 0`** (`T1–T8`, `R11–R12`, `M1`, `F1`, `W1`, `A1`, `L1`, `H1`, `F2`, `C1`) & `headless_road_and_path_audit.gd` **`EXIT 0`** (`R1–R10`, `R13`). Contributes verified foundations to **Milestones 4, 5, 8, and 9** (mapped in `docs/milestones_archive.md`). |
 | **Milestones 4, 5, 8, 9** — Racing, Combat, Hub & Flight | `[~]` | Core locomotion, Countryside `.glb` track kit, wooden practice combat, on-foot explorer, and 120 Hz flight systems verified inside **Royal Proving Grounds**; dedicated Track G1 race scene, `RaceDirector` race flow/HUD, Dual-HP & 5 final weapons, full 3D Royal Hub, economy/progression, and 8-flyer `headless_flight_test.gd` remain `[ ]`. |
 | **Milestones 6, 7, 10, 11** — Rivals, Real Mobs/Snatch, Cups, Release | `[ ]` | Not started (`scenes/hub/` and `assets/rivals_and_princes/` empty; no Tracks G1–G3 or S1–S3 race scenes yet). |
@@ -45,15 +47,15 @@ Claude directs the whole project (see `CLAUDE.md`). Each step is built on its ow
 
 | Step | What changes | Main files | Waits for | Status |
 | :---: | :--- | :--- | :--- | :---: |
-| 1 | **Living face:** blinking, eyes that lead into a turn, a smile after a win, a wince on a hit | new script in `scripts/character/`, hook in `scripts/character/princess_character.gd` | - | `[ ]` |
-| 2 | **Hits with force:** she steps in, leaps or draws back, so that the weapon touches its target. A short freeze, sparks where the blow lands, a trail that follows the blade, a target that swings away and a small push of the camera. A sweep and a full circle with the lance. In the saddle the blow lands when the target is beside her | `scripts/combat/` (new: `melee_feedback_3d.gd`, `melee_impact_vfx_3d.gd`, `weapon_trail_3d.gd`), new in `scripts/character/`: `lance_attack_pose.gd`, `combat_footwork_pose.gd`; four new shaders; check `headless_hit_feedback_verify` | - | `[x]` |
+| 1 | **Living face:** ten looks in an extra model file, blinking, eyes that lead into a turn. What happens in the race changes her look; surprised and worried are not used yet | `scripts/character/princess_living_face.gd`, `tools/blender_mcp/living_face/` | - | `[x]` |
+| 2 | **Hits with force:** she steps in, leaps or draws back, so that the weapon touches its target. A short freeze, sparks, a trail behind the blade and a small push of the camera. In the saddle the blow lands when the target is beside her | `scripts/combat/melee_*.gd`, `weapon_trail_3d.gd`; `lance_attack_pose.gd` and `combat_footwork_pose.gd` in `scripts/character/`; check `headless_hit_feedback_verify` | - | `[x]` |
 | 3 | **Camera that feels speed:** a pulse with the stride, lean in bends, speed lines and blurred edges on a boost, a slider for each | `scripts/racing/racer_chase_camera_3d.gd`, `scripts/ui/royal_settings_panel.gd`, `scripts/autoloads/save_manager.gd`, new overlay shader in `shaders/` | - | `[ ]` |
 | 4 | **Rider who looks ahead:** her head turns into the bend or towards a rival (keeping it level belongs to the new gallops) | `RiderSeatedModifier3D` in `scripts/racing/mount_character.gd` | new gallops of the ground mounts | `[ ]` |
 | 5 | **Dust at every hoof strike:** dust, grass and splashes where each hoof lands, longer trails in a drift | `scripts/racing/racer_entity.gd`, new effect script in `scripts/racing/` | - | `[ ]` |
 | 6 | **Relaxed stance:** breathing, shifting weight, soft hands and a glance around, in the game and in the menus | `scripts/character/princess_character.gd`, `scripts/character/princess_animation_controller.gd` | - | `[ ]` |
 | 7 | **Real jumps and changes of pace:** the existing jump movement while racing, backward steps in reverse, each new pace starts on the matching leg | `scripts/racing/mount_character.gd` (`update_motion_visuals`), `scripts/racing/racer_entity.gd` | new gallops of the ground mounts | `[ ]` |
 | 8 | **Shadow under the feet:** a soft dark patch under shoes and hooves, also in the shade | new script in `scripts/character/`, hooks in `scripts/racing/racer_entity.gd` and `scripts/character/on_foot_explorer_controller.gd` | - | `[ ]` |
-| 9 | **Visible faults:** the straight edge of the blush, white strips on the hair, burnt orange highlights, mottled trunks, pale shrubs | `shaders/anime_toon_uber.gdshader`, `shaders/anime_hair_bangs_stencil.gdshader`, `scripts/racing/track_kit_builder.gd` | - | `[ ]` |
+| 9 | **Visible faults:** her hair shows the picked colour, without white strips and burnt orange; all four blush styles are soft | `shaders/painted_hair.gdshaderinc`, `scripts/character/hair_rig_helper.gd` | - | `[x]` |
 | 13 | **Princess who reacts:** hit, fall, get up, mount, dismount, cheer and win | new clip file in `assets/characters/princess_base/` (`princess_animations.glb` stays as it is), `scripts/character/princess_animation_controller.gd` | - | `[ ]` |
 | 14 | **Steps that match her speed:** walk, run and sprint that plant her feet, also on slopes and stairs | `scripts/character/princess_animation_controller.gd`, `scripts/character/on_foot_explorer_controller.gd` | - | `[ ]` |
 | 15 | **Layered hair:** separate painted locks with thin ends, one hairstyle first | one new style in `assets/characters/hair/` and `data/hair/`, `scripts/character/anime_hair_physics_modifier.gd` | - | `[ ]` |
@@ -63,10 +65,11 @@ Claude directs the whole project (see `CLAUDE.md`). Each step is built on its ow
 
 Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part of the ground mounts under Milestone 3; the others wait until the owner asks for them. Steps 19, 20, 22 and 23 are not assigned yet.
 
-**Landscape in the look of an anime film** (the owner chose it on 2026-12-31): the Royal Proving Grounds have painted trees, bushes and flowers of 18 kinds, painted ground, stone and mountains, brush strokes on the distant meadow, and dabs of paint on distant things (three sliders in the graphics settings, like those of the lens blur). Castle, aqueduct and the crag at the water mill are new models. Code: `scripts/racing/painted_*.gd`, `scripts/racing/paint_strokes_3d.gd`, `shaders/painted_*`. The models and their pictures are built by `tools/blender_mcp/painted_flora/`. Another track gets the look by building a `PaintedLandscape` as `royal_proving_grounds.gd` does. Castle, windmill and trees no longer stand in the road, and Gate C1.i of `tools/headless_proving_grounds_verify.gd` keeps it free. The ramp now reaches the gate of the flying mounts' platform. This also settles the mottled trunks and pale shrubs of step 9.
+**Landscape in the look of an anime film** (the owner chose it on 2026-12-31): the Royal Proving Grounds have painted trees, bushes and flowers of 18 kinds, painted ground, stone and mountains, brush strokes on the distant meadow, and dabs of paint on distant things (three sliders in the graphics settings, like those of the lens blur). Castle, aqueduct and the crag at the water mill are new models. Code: `scripts/racing/painted_*.gd`, `scripts/racing/paint_strokes_3d.gd`, `shaders/painted_*`. The models and their pictures are built by `tools/blender_mcp/painted_flora/`. Another track gets the look by building a `PaintedLandscape` as `royal_proving_grounds.gd` does. Castle, windmill and trees no longer stand in the road, and Gate C1.i of `tools/headless_proving_grounds_verify.gd` keeps it free. The ramp now reaches the gate of the flying mounts' platform.
 
 Fixed between the steps: the quiver lies on her right hip, on foot and in the saddle, and no longer floats behind her back (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`).
 
+Also fixed: on foot, mantles, capes and long coats hang around her body and no longer cut through it when she runs and turns. The legs also no longer jump at the start and end of a sprint (`scripts/character/continuum_cloth_lattice.gd`, `layered_cloth_physics_modifier.gd`, `cloth_arm_guard.gd`, `princess_animation_controller.gd`, check `headless_cloth_run_verify`). The owner approved the film on 2026-12-31. Audit leftovers (all minor): a gown shows through the mantle for a moment after she stops or rolls, a knee shows through the front of short light skirts in a sprint, the sword handle passes through the mantle.
 Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). Open: body sliders below zero are not fitted (a slit in the court ballgown at very narrow hips, skin spots in the star gown at a very small bust).
 
 ---
@@ -85,19 +88,18 @@ How they were built, their checks and which later milestone reuses each part of 
 
 #### `[~]` Sprints 3.5–3.7 — Mount, Mane & Hair Rework (Gates A, B & C)
 
-##### Status: ground mounts (pony, horse, unicorn, kirin; lion is approved and locked)
-* 2026-12-30: taken over by Claude. Next: the `G1–G35` findings on horse and unicorn, then the new gaits (Priority 1 in the notes), then Gate B for horse, unicorn and kirin and Gate C for all four.
+##### Status: ground mounts (pony, horse, unicorn, kirin, then the lion)
+* 2027-01-01: pony, horse, unicorn and kirin are built new after their approved sheets and are on `main`. The owner approved models and animations (Gates B and C). How they are built, and what to do when a mount gets new paint: `docs/milestones_archive.md`, Sprint 3.5.
+* Next: the lion. The owner finds him worse than the other four now, so he is being built new too. He is not on `main` before his reviews, his audit and his own Gates B and C.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
 * 2026-12-30: taken over by Claude. Next: the 7 mm on Pegasus and the rejected griffin, wyvern and dragon (Priority 2 in the notes), then Gate B. After that the manes and fur with their own Gates A and B (alicorn: A is approved), then Gate C.
 
-##### Approvals by the owner (state of 2026-12-30)
+##### Approvals by the owner (state of 2027-01-01)
 | Mount | A: references | B: model on video | C: animations on video |
 | :--- | :--- | :--- | :--- |
-| Lion | approved | approved | approved. **Locked: ask the owner before any change.** |
-| Pony | approved | approved | open, needs the new gaits |
-| Horse, unicorn | approved | open, faults to fix first | open, needs the new gaits |
-| Kirin | approved | open, new videos and audit needed | open, needs the new gaits |
+| Pony, horse, unicorn, kirin | approved | approved | approved |
+| Lion | approved | open, is being built new on the owner's feedback | open |
 | Pegasus | body approved, mane not started | open | open |
 | Alicorn | body and mane approved | open | open |
 | Griffin, wyvern, dragon | body approved, fur and crest not started | open, rejected by the audit | open |

@@ -22,6 +22,50 @@ func _assert(cond: bool, msg: String) -> void:
 		printerr("[headless_proving_grounds_verify] FAIL: %s" % msg)
 
 
+## Her face answers to what happens to her, not to what happens to others.
+func _check_her_face(pg: RoyalProvingGrounds, racer: RacerEntity) -> void:
+	var face: PrincessLivingFace = pg.combat_controller.get_active_princess().living_face
+	pg._rings_chained = 0
+	var laughs: int = 0
+	for i: int in 12:
+		pg._on_wind_bell_rung(racer, i)
+		laughs += 1 if face.get_look() == PrincessLivingFace.Look.LAUGH else 0
+	_assert(laughs == 1, "Of 12 wind bells only the one that completes the chain makes her laugh (%d)" % laughs)
+	pg._rings_chained = 0
+	var dummy: TrainingDummyTarget3D = pg.dummy_targets[0]
+	var looks: Array[PrincessLivingFace.Look] = []
+	for bump: Array in [[pg.all_racers[1], 16.0], [racer, 4.0], [racer, 16.0]]:
+		face.show_look(PrincessLivingFace.Look.SMILE, 1.0)
+		dummy._hit_cooldown = 0.0
+		dummy.struck_by = bump[0]
+		dummy.strike_from_direction(Vector3.FORWARD, bump[1])
+		looks.append(face.get_look())
+	_assert(looks == [PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.WINCE], "She winces when she rides into a dummy, not at a walk and not when a dummy meets a parked mount")
+	face.end_look()
+
+
+func _check_her_face_on_foot(pg: RoyalProvingGrounds) -> void:
+	var face: PrincessLivingFace = pg.combat_controller.get_active_princess().living_face
+	var dummy: TrainingDummyTarget3D = pg.dummy_targets[0]
+	var looks: Array[PrincessLivingFace.Look] = []
+	for way: Array in [[Vector3(0.0, 6.5, 0.0), 0.0], [Vector3(0.0, 0.0, -8.4), 0.3], [Vector3.ZERO, 0.001], [Vector3(0.0, 0.0, -5.0), 0.0]]:
+		face.show_look(PrincessLivingFace.Look.SMILE, 1.0)
+		dummy._hit_cooldown = 0.0
+		pg.explorer.velocity = way[0]
+		pg.explorer._roll_timer = way[1]
+		pg.explorer._is_fast_step = false
+		if way[0] == Vector3.ZERO: # the last step of a roll
+			pg.explorer._physics_process(1.0 / 60.0)
+			_assert(pg.explorer._roll_timer == 0.0 and pg.explorer.velocity.length() > 4.5, "The last step of a dodge roll is still fast")
+		dummy._on_body_entered(pg.explorer)
+		looks.append(face.get_look())
+	var smile: PrincessLivingFace.Look = PrincessLivingFace.Look.SMILE
+	_assert(looks == [smile, smile, smile, PrincessLivingFace.Look.WINCE], "On foot she winces when she runs into a dummy, not when she jumps or rolls beside it")
+	pg.explorer.velocity = Vector3.ZERO
+	pg.explorer._roll_timer = 0.0
+	face.end_look()
+
+
 func _has_nan_vec3(v: Vector3) -> bool:
 	return is_nan(v.x) or is_nan(v.y) or is_nan(v.z) or is_inf(v.x) or is_inf(v.y) or is_inf(v.z)
 
@@ -190,6 +234,8 @@ func _run() -> void:
 
 		_assert(not _has_nan_vec3(racer.global_position), "%s global position NaN-free" % mid_s)
 		racer.use_external_input = false
+		if idx == 0:
+			_check_her_face(pg, racer)
 
 		# Force immediate safe dismount & verify single PrincessCharacter returns to explorer
 		var dis_ok: bool = racer.request_dismount(true)
@@ -197,6 +243,8 @@ func _run() -> void:
 		_assert(pg.explorer.is_active_explorer and pg.explorer.princess != null and pg.explorer.princess.get_instance_id() == orig_princess_id, "Princess returned intact to OnFootExplorer after %s" % mid_s)
 		racer.return_to_home_station()
 		await physics_frame
+		if idx == 0:
+			_check_her_face_on_foot(pg)
 
 	pg.recall_all_unmounted_steeds()
 	await physics_frame

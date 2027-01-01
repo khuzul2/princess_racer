@@ -44,6 +44,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import clean_and_decimate as cad
+import shoe_lasts
 
 # =============================================================================
 # CONSTANTS & FROZEN CONTRACTS
@@ -126,7 +127,7 @@ SLOT_TRI_BUDGETS = {
     "BOTTOM": 3600,
     "LEGWEAR": 1400,
     "GLOVES": 1400,
-    "SHOES": 1500,
+    "SHOES": 4000,
 }
 
 SKIRT_CHAINS = [
@@ -1392,8 +1393,11 @@ class GarmentBuilder:
             self.add_quad_grid(wing_grid, mat="mat_metal", uv2=(0.0, 1.0), uv_y_range=(0.0, 0.0), double_sided=True)
         self.stamp_and_clamp_side_from(_v_side_start, side, 0.0036)
 
-    def finalize_object(self, max_tris: int):
-        """Convert bmesh to Blender Object, enforce poly budget, and return mesh_obj + wtag array."""
+    def finalize_object(self, max_tris: int, decimate: bool = True):
+        """
+        Convert bmesh to Blender Object, enforce poly budget, and return mesh_obj + wtag array.
+        decimate=False: stop with an error instead of thinning out a mesh whose vertices carry rigging marks.
+        """
         me = bpy.data.meshes.new(self.name + "_Mesh")
         self.bm.normal_update()
         self.bm.to_mesh(me)
@@ -1459,6 +1463,8 @@ class GarmentBuilder:
         for _ in range(3):
             if cad.count_tris(obj) <= max_tris:
                 break
+            if not decimate:
+                raise RuntimeError(f"{self.name}: {cad.count_tris(obj)} triangles, but only {max_tris} are allowed")
             cad.enforce_tri_budget(obj, int(max_tris * 0.94))
 
         # Read back wtags & slayers after any cleanup/decimation
@@ -2494,6 +2500,11 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
     gb = GarmentBuilder(item_id, ref, off)
     z_waist, z_skirt_bot = 0.96, 0.34
     z_cape_top, z_cape_bot = 1.30, 0.28
+
+    # Footwear is built on lasts in shoe_lasts.py; the shoe branches further down are no longer reached.
+    if slot == "SHOES":
+        shoe_lasts.build_shoe(item_id, gb, ref)
+        return gb, z_waist, z_skirt_bot, z_cape_top, z_cape_bot
 
     # =========================================================================
     # LAYER 1: INNER_TOP (9 items — ALL Sternum-Bridged Couture Torso Lofts, ZERO raw body shells!)
@@ -7767,7 +7778,7 @@ def main():
         max_tris = SLOT_TRI_BUDGETS[slot]
 
         gb, z_w, z_sb, z_ct, z_cb = build_item_geometry(item_id, slot, ref)
-        mesh_obj, wtags = gb.finalize_object(max_tris)
+        mesh_obj, wtags = gb.finalize_object(max_tris, decimate=slot != "SHOES")
 
         # Post-decimation Patch-Coherent foldClearance + Welded Body BVH Outward Pushout Pass (guarantees 0 neutral clipping!)
         # Note: On shoe_03a_court_ribbon_heels, keep delicate ankle satin ribbons snug (+3.4 mm over stocking) instead of 9.6 mm thick boot offset!
@@ -7776,29 +7787,35 @@ def main():
             else (0.0145 if item_id == "outer_06a_gossamer_fairy_shawl"
                   else (0.0034 if item_id == "shoe_03a_court_ribbon_heels" else SLOT_OFFSETS[slot]))
         )
-        enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
+        if slot != "SHOES":  # shoes keep their distance to the skin by construction
+            enforce_body_bvh_clearance(ref, mesh_obj, clear_m, wtags=wtags, slayers=gb.last_slayers, sides=gb.last_sides)
 
         active_chains = list(ACTIVE_CLOTH_CHAINS.get(item_id, []))
         uses_skirt = any(c.startswith("Skirt_") for c in active_chains)
         uses_cape = any(c.startswith("Cape_") for c in active_chains)
 
         _assign_couture_barycentric_skinning(mesh_obj, arm_copy, ref, wtags, z_w, z_sb, z_ct, z_cb, sides=gb.last_sides)
-        transfer_morphs_and_tucks(
-            mesh_obj, ref,
-            min_clear=clear_m,
-            add_tuck_torso=tuck_torso,
-            add_tuck_sleeves=tuck_sleeves,
-            add_tuck_lower_cuff=tuck_cuff,
-            slayers=gb.last_slayers,
-            wtags=wtags,
-            sides=gb.last_sides,
-        )
+        if slot == "SHOES":
+            shoe_lasts.rig_shoe(mesh_obj, ref, BODY_HEIGHT_MORPHS)
+        else:
+            transfer_morphs_and_tucks(
+                mesh_obj, ref,
+                min_clear=clear_m,
+                add_tuck_torso=tuck_torso,
+                add_tuck_sleeves=tuck_sleeves,
+                add_tuck_lower_cuff=tuck_cuff,
+                slayers=gb.last_slayers,
+                wtags=wtags,
+                sides=gb.last_sides,
+            )
         enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045)
         verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)
         layer_tier, skirt_shell_radii, rear_bustle_pad = compute_shell_profile_metadata(
             mesh_obj, slot, z_w, z_sb, active_chains, ref,
         )
         cad.bake_outline_vertex_colors(mesh_obj, tip_thin_uv_y=0.92, zero_boundary_alpha=False)
+        if slot == "SHOES":
+            shoe_lasts.quiet_rims(mesh_obj)
         # Thin inverted-hull outline alpha inside the narrow 8mm inner-thigh groin saddle on bifurcated shorts/trousers!
         if slot == "BOTTOM" and (not uses_skirt or item_id == "bottom_08a_swashbuckler_sash_trousers") and mesh_obj.data.color_attributes:
             ca = mesh_obj.data.color_attributes.active_color
@@ -7856,6 +7873,7 @@ def main():
     extreme_bvh = ref.extreme_bvh
     tall_slender_bvh = ref.tall_slender_bvh
     athletic_curvy_bvh = ref.athletic_curvy_bvh
+    shoe_bodies = shoe_lasts.test_bodies(ref)
     final_items = []
     for rec in manifest_entries:
         expected_tucks = []
@@ -7869,8 +7887,9 @@ def main():
 
         stats = verify_exported_glb(
             rec["glb_abs"], expected_bones, SLOT_TRI_BUDGETS[rec["slot"]], expected_tucks,
-            body_bvh=body_bvh, extreme_bvh=extreme_bvh, tall_slender_bvh=tall_slender_bvh,
-            athletic_curvy_bvh=athletic_curvy_bvh,
+            **(shoe_bodies if rec["slot"] == "SHOES" else dict(
+                body_bvh=body_bvh, extreme_bvh=extreme_bvh, tall_slender_bvh=tall_slender_bvh,
+                athletic_curvy_bvh=athletic_curvy_bvh)),
         )
         out_rec = {k: v for k, v in rec.items() if k != "glb_abs"}
         out_rec.update(stats)

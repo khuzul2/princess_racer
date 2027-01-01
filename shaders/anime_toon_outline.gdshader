@@ -2,9 +2,11 @@ shader_type spatial;
 render_mode cull_front, unshaded, depth_draw_opaque;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/cloth_arm_guard.gdshaderinc"
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.14, 1.0);
 uniform float outline_width : hint_range(0.0, 0.02, 0.0002) = 0.0022;
+uniform float trace_lift : hint_range(0.0, 1.0, 0.01) = 1.0; // how far the soft trace is lifted to rosewood; at 0 it keeps its own colour, for dark leather
 uniform bool use_vertex_color_normal = true;
 uniform float min_distance_scale : hint_range(0.2, 2.0, 0.05) = 0.65;
 uniform float max_distance_scale : hint_range(0.5, 4.0, 0.05) = 2.0;
@@ -303,16 +305,24 @@ void vertex() {
 				}
 			}
 		}
+		if (arm_guard_elbow_l.w > 0.0) {
+			vec3 arm_pos = VERTEX;
+			vec3 arm_nrm = NORMAL;
+			lay_over_arms(arm_pos, arm_nrm, 1.0 - lat_gate);
+			VERTEX = arm_pos;
+			smooth_n = normalize(smooth_n + arm_nrm - NORMAL);
+		}
 		if (mounted_envelope_active) {
+			float hangs = clamp(abs(CUSTOM0.z), 0.0, 1.0); // see anime_toon_uber.gdshader
 			vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			float toff = mounted_tier_offset;
 			for (int iter_m = 0; iter_m < 2; iter_m++) {
 				wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 				wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);
 				wp_m = _push_out_capsule(wp_m, mount_env_a2, mount_env_b2, mount_env_r2 + toff);
-				wp_m = _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff);
+				wp_m = mix(wp_m, _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), hangs);
 			}
-			VERTEX = (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz;
+			VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, hangs);
 		}
 		if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 			float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
@@ -421,7 +431,7 @@ void fragment() {
 	vec3 out_ink = outline_color.rgb;
 	if (g_anime_shader_style == 0 && g_anime_outline_mode == 1) {
 		// Soft warm rosewood-sepia couture dye trace instead of dark black marker line
-		out_ink = mix(outline_color.rgb * 1.45 + vec3(0.14, 0.10, 0.12), vec3(0.38, 0.28, 0.30), 0.35);
+		out_ink = mix(outline_color.rgb, mix(outline_color.rgb * 1.45 + vec3(0.14, 0.10, 0.12), vec3(0.38, 0.28, 0.30), 0.35), trace_lift);
 	} else if (g_anime_outline_mode == 2) {
 		// Mode 2: Classic Dark Genga Ink (crisp warm espresso-charcoal cel animation ink)
 		out_ink = mix(outline_color.rgb * 0.36, vec3(0.062, 0.040, 0.052), 0.78);
