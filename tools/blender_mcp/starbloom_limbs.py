@@ -174,7 +174,7 @@ def _lace_top(t, s):
 def _stocking_colour(p):
     """Violet at the thigh, a curtain of green light on the calf: the hue is in the texture, here is how much of it."""
     z = p.z
-    return light(float(np.interp(z, (0.180, 0.250, 0.330, 0.410, 0.500, 0.570), (0.84, 0.92, 0.78, 0.52, 0.36, 0.42))))
+    return light(float(np.interp(z, (0.180, 0.250, 0.330, 0.410, 0.500, 0.570), (0.60, 0.64, 0.55, 0.40, 0.29, 0.34))))
 
 
 def _stockings(t):
