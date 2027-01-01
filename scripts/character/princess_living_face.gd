@@ -199,8 +199,10 @@ func show_look_soon(look: Look, wait_sec: float, hold_sec: float) -> void:
 	_next_hold_sec = hold_sec
 
 
+## Also takes back a look that show_look_soon() has asked for.
 func end_look() -> void:
 	_look_left_sec = 0.0
+	_next_in_sec = 0.0
 
 
 func get_look() -> Look:
@@ -250,12 +252,12 @@ func _process_modification_with_delta(delta: float) -> void:
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null or _face == null:
 		return
-	if not _face.is_visible_in_tree():
-		_facing_before = INF
-		return
 	var dt: float = 0.0 if still else clampf(delta, 0.0, 0.1)
 	_ease_look(dt)
 	_step_blink(dt)
+	if not _face.is_visible_in_tree(): # her looks go on meanwhile, so that none waits until she is seen again
+		_facing_before = INF
+		return
 	if not still:
 		_turn_eyes_and_head(skel, dt)
 	_sweat_sec = _sweat_sec + dt if _now[SWEAT] > 0.3 else 0.0

@@ -179,6 +179,7 @@ void fragment() {
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
 	vec3 hair_c = vec3(0.0); // the painted colour of her hair, see painted_hair.gdshaderinc
+	bool hair_sun = painted_hair && g_anime_shader_style == 0 && LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR, LUMA) > 0.001 && SPECULAR_LIGHT == vec3(0.0);
 	float lit_factor = 0.0;
 	float atten_band = 1.0;
 	vec3 w_norm = normalize(v_world_normal);
@@ -187,14 +188,17 @@ void light() {
 	}
 
 	if (painted_hair && g_anime_shader_style == 0) {
-		if (LIGHT_IS_DIRECTIONAL) {
+		// into SPECULAR_LIGHT, because Godot multiplies DIFFUSE_LIGHT by ALBEDO once more
+		if (hair_sun) {
 			lit_factor = hair_lit(ndotl, ATTENUATION, cel_threshold);
 			vec3 in_shade = mix(vec3(1.0), HAIR_SHADE, clamp(shadow_depth, 0.0, 1.1));
-			float depth = hair_depth(ALBEDO, hair_root_color.rgb, hair_tip_color.rgb, v_hair_c0.x);
-			hair_c = hair_paint(ALBEDO, depth, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.5), LIGHT_COLOR);
-			DIFFUSE_LIGHT += hair_light(hair_c, ALBEDO);
+			float depth = hair_depth(ALBEDO, hair_root_color.rgb, hair_tip_color.rgb, v_hair_c0, v_uv.x);
+			float glow = hair_glow(v_hair_c0.y, ndotl, dot(-LIGHT, VIEW));
+			hair_c = hair_paint(ALBEDO, depth, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.5), glow, LIGHT_COLOR);
+			hair_c = apply_anime_halftone_shadow(hair_c, hair_c * mix(1.0, 0.4, lit_factor), lit_factor, 1.0, FRAGCOORD.xy, VIEWPORT_SIZE, false, v_uv);
+			SPECULAR_LIGHT += light_for_picture(hair_c);
 		} else {
-			DIFFUSE_LIGHT += hair_lamp(LIGHT_COLOR, ATTENUATION, ndotl);
+			SPECULAR_LIGHT += hair_lamp(ALBEDO, LIGHT_COLOR, ATTENUATION, ndotl);
 		}
 	} else if (g_anime_shader_style == 1) {
 		atten_band = smoothstep(0.40, 0.46, ATTENUATION);
@@ -399,15 +403,16 @@ void light() {
 				: (smoothstep(0.018, 0.006, abs(v_uv.y - (ring_y + 0.056))) * 0.24);
 			hl_band = clamp(max(main_hl, sub_hl), 0.0, 1.0) * tip_fade;
 		}
-		vec3 half_vec = normalize(LIGHT + VIEW);
+		vec3 half_vec = LIGHT + VIEW;
+		half_vec = dot(half_vec, half_vec) > 0.000001 ? normalize(half_vec) : NORMAL; // 0 when the sun stands exactly behind her
 		float spec_gate = crisp_hs
 			? smoothstep(0.66, 0.71, clamp(dot(NORMAL, half_vec), 0.0, 1.0))
 			: smoothstep(0.50, 0.84, clamp(dot(NORMAL, half_vec), 0.0, 1.0));
 		float style_hm = (g_anime_shader_style == 3) ? 0.50 : (crisp_hs ? 1.35 : 1.05);
 		if (painted_hair && g_anime_shader_style == 0) {
-			if (LIGHT_IS_DIRECTIONAL) {
+			if (hair_sun) {
 				float shine = hl_band * mix(0.5 * smoothstep(0.5, 0.9, dot(NORMAL, VIEW)), spec_gate, lit_factor);
-				DIFFUSE_LIGHT += hair_light(hair_shine(hair_c, ALBEDO, LIGHT_COLOR * mix(0.25, 1.0, lit_factor), shine), ALBEDO) - hair_light(hair_c, ALBEDO);
+				SPECULAR_LIGHT += light_for_picture(hair_shine(hair_c, ALBEDO, LIGHT_COLOR * mix(0.25, 1.0, lit_factor), shine)) - light_for_picture(hair_c);
 			}
 			hl_band = 0.0;
 		}

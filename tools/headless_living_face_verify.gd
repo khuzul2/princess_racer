@@ -120,7 +120,15 @@ func _check_looks() -> void:
 	_lf.show_look(PrincessLivingFace.Look.WINCE, 1.0)
 	await _frames(20)
 	_assert(_lf.get_look() == PrincessLivingFace.Look.WINCE, "F2 a look that waits gives way to a newer one")
+	_lf.show_look_soon(PrincessLivingFace.Look.SMIRK, 0.2, 1.0)
 	_lf.end_look()
+	await _frames(20)
+	_assert(_lf.get_look() == PrincessLivingFace.Look.CALM, "F2 ending a look also takes back the one that waits")
+	_lf.show_look(PrincessLivingFace.Look.WINCE, 0.3)
+	_princess.visible = false
+	await _frames(40)
+	_princess.visible = true
+	_assert(_lf.get_look() == PrincessLivingFace.Look.CALM, "F2 a look runs out while she is hidden")
 	_lf._blink_wait = 1.0
 
 
