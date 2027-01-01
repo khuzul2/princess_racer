@@ -578,7 +578,12 @@ def accent_uv(t):
     return place
 
 
+LEATHER, SHINE = (0.62, 0.43, 0.41), (0.80, 0.63, 0.59)  # the two accent colours in mount_lion.tres
+
+
 def paint_accents(detail_path, mask_path, size=1024):
+    """Nose, mouth and teeth. In the stables the accent colours paint the nose, its leather and the shine in its middle: the
+    mask says where, and there the picture is divided by the lion's own two colours, so that with them he looks as drawn here."""
     v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
     v, img = 1.0 - v, np.ones((size, size, 3))
     col = lambda *c: np.array(c, float)
@@ -592,8 +597,10 @@ def paint_accents(detail_path, mask_path, size=1024):
     # nose: brown leather with a dark upper edge, black crescents around the nostrils and a rose middle with a groove
     x, y, on = window(NOSE)
     w, row = NOSE_BOX[0] + (NOSE_BOX[1] - NOSE_BOX[0]) * x, NOSE_BOX[2] + (NOSE_BOX[3] - NOSE_BOX[2]) * (1.0 - y)
-    c = mix(col(0.50, 0.35, 0.31), col(0.62, 0.43, 0.41), smooth(368.6, 371.0, row))
-    c = mix(c, col(0.72, 0.54, 0.51), smooth(3.4, 0.6, np.hypot(w - 1.8, 1.3 * (row - 371.6))))
+    c = mix(col(0.50, 0.35, 0.31), col(*LEATHER), smooth(368.6, 371.0, row))
+    shine = smooth(3.4, 0.6, np.hypot(w - 1.8, 1.3 * (row - 371.6)))
+    mask = np.round(255.0 * np.stack([on * (1.0 - 0.5 * shine), on * 0.5 * shine, 0.0 * on], 2)) / 255.0
+    c = mix(c, col(0.72, 0.54, 0.51), shine)
     c = mix(c, col(0.42, 0.26, 0.25), smooth(373.4, 376.6, row))
     wing = np.interp(row, (368.0, 369.0, 370.0, 371.0, 372.5, 374.0, 375.5, 377.5), (16.0, 10.0, 7.6, 6.0, 4.9, 4.0, 2.9, 1.2))
     dark = np.maximum(smooth(-0.4, 0.5, w - wing), smooth(367.3, 366.7, row))
@@ -631,5 +638,8 @@ def paint_accents(detail_path, mask_path, size=1024):
     x, y, on = window(TEETH)
     c = mix(col(0.86, 0.72, 0.58), col(0.99, 0.96, 0.90), smooth(0.05, 0.40, y))
     img[on] = c[on]
+    linear = lambda s: np.where(s > 0.04045, ((s + 0.055) / 1.055) ** 2.4, s / 12.92)
+    img = linear(np.clip(img, 0, 1)) / (1.0 - mask.sum(2, keepdims=True) + mask[..., :1] * linear(col(*LEATHER)) + mask[..., 1:2] * linear(col(*SHINE)))
+    img = np.where(img > 0.0031308, 1.055 * np.maximum(img, 1e-9) ** (1 / 2.4) - 0.055, 12.92 * img)
     write_png(detail_path, (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
-    write_png(mask_path, np.zeros((64, 64, 3), np.uint8))
+    write_png(mask_path, (mask * 255 + 0.5).astype(np.uint8))

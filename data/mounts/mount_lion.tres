@@ -24,10 +24,10 @@ label_body = "Golden Fur Coat"
 label_secondary = "Chest & Muzzle"
 label_mane = "Sun-Crest Mane & Tuft"
 label_wings = "Wings"
-label_accents = "Claws & Crown Crest"
+label_accents = "Nose & Shine"
 default_config = {
-"accent_primary": Color(0.28, 0.14, 0.10, 1),
-"accent_secondary": Color(0.96, 0.78, 0.30, 1),
+"accent_primary": Color(0.62, 0.43, 0.41, 1),
+"accent_secondary": Color(0.8, 0.63, 0.59, 1),
 "body_primary": Color(0.865, 0.69, 0.465, 1),
 "body_secondary": Color(0.95, 0.87, 0.74, 1),
 "body_trim": Color(0.43, 0.23, 0.19, 1),

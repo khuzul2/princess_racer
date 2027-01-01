@@ -2536,8 +2536,6 @@ func _apply_mount_materials() -> void:
 					smat.set_shader_parameter("scale_sheen_intensity", 0.0)
 					smat.set_shader_parameter("terminator_glow", 0.0) # or a red line runs down dark hooves where the light ends
 					smat.set_shader_parameter("shade_tint", 1.0 if id_l == "mount_pony" else 0.35)
-					if id_l == "mount_lion": # or the light from behind paints the corner of his open mouth white
-						smat.set_shader_parameter("backlight_rim_intensity", 0.0)
 				if omat != null:
 					omat.set_shader_parameter("outline_width", 0.0030 if is_sheet_coat else 0.0020)
 					if is_sheet_coat:
@@ -5006,6 +5004,8 @@ func _rein_tint() -> Color:
 			return _plain_leather() * Color(1.043, 0.997, 0.959)
 		"mount_kirin":
 			return _plain_leather() * Color(0.956, 0.923, 0.958)
+		"mount_lion":
+			return (_current_config.get("tack_primary", Color(0.78, 0.53, 0.50)) as Color) * Color(0.86, 0.86, 0.86) # like his breast strap
 	return (_current_config.get("tack_trim", Color(0.92, 0.78, 0.42)) as Color).lightened(0.08)
 
 
@@ -5339,7 +5339,7 @@ static func _write_catenary_ribbon_buffers(
 			tang = Vector3.FORWARD
 		var ref_up: Vector3 = Vector3.RIGHT if absf(tang.dot(Vector3.UP)) > 0.95 else Vector3.UP
 		var side_v: Vector3 = tang.cross(ref_up).normalized()
-		if upright: # a rein that climbs steeply keeps its broad side to the outside, or it would twist where it stands upright
+		if upright and absf(tang.x) < 0.95: # a rein that climbs steeply keeps its broad side to the outside, or it would twist where it stands upright
 			side_v = (Vector3.RIGHT - tang * tang.x).normalized()
 		var up_v: Vector3 = side_v.cross(tang).normalized()
 		var row_base: int = v_offset + i * N_SEG
@@ -5387,6 +5387,8 @@ func _sync_atmosphere_to_materials() -> void:
 		var eff_rim: float = minf(_atmo_rim_intensity, 0.10) if is_mane_group else _atmo_rim_intensity
 		if group == _tack_mats and is_drawn_tack:
 			eff_rim = 0.0 # a rim light would lie as a white bar on the side of every strap
+		elif group == _accent_mats and mid_rim == "mount_lion":
+			eff_rim = 0.0 # or the light from behind paints the corner of his open mouth white
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:

@@ -13,6 +13,7 @@ const MIN_GROUND_BONES: int = 58
 const MIN_SKY_BONES: int = 72
 const MIN_UPSTREAM_SEED_FILES: int = 4
 const UNBRIDLED: PackedStringArray = ["mount_lion"] # the approved sheet shows no bridle: the reins run from the rings of the breast strap
+const POUNCES: PackedStringArray = ["mount_lion"] # the approved movement sheet shows this signature in full flight, all four paws off the ground
 const CAT_FOLD: Dictionary = {"mount_lion": -0.60} # in the swing a cat closes its elbow and its stifle to about 55 degrees; a horse's knee and stifle never fold like that
 
 const NON_EQUINE_IDS: PackedStringArray = [
@@ -1178,21 +1179,37 @@ func _audit_v6_probes(mc: MountCharacter, md: MountData, findings: Array[String]
 						if pair.x == pair.y:
 							continue
 						edge_cnt[pair] = int(edge_cnt.get(pair, 0)) + 1
-				# An edge that another surface of the same mesh closes is no hole: the lion's lips pass into the lining of his open mouth.
+				# The lips of an open mouth pass into its lining, which is another surface. From such an edge on the lining counts as skin,
+				# so a hole in it shows, while single fangs, which touch no open edge, stay out.
+				var lining: Array[Vector3i] = []
 				for s: int in range(body_mi.mesh.get_surface_count()):
-					if s == body_surf:
+					var lining_mat: Material = body_mi.mesh.surface_get_material(s)
+					var lining_name: String = lining_mat.resource_name.to_lower() if lining_mat != null else ""
+					if s == body_surf or not (lining_name.contains("accents") or lining_name.contains("oral")):
 						continue
-					var next_arr: Array = body_mi.mesh.surface_get_arrays(s)
-					var next_pts: PackedVector3Array = next_arr[Mesh.ARRAY_VERTEX]
-					var next_idx: PackedInt32Array = next_arr[Mesh.ARRAY_INDEX]
-					for i: int in range(next_idx.size()):
-						var ends: PackedInt32Array = PackedInt32Array()
-						for c: int in [i, i + 1 if i % 3 < 2 else i - 2]:
-							var q: Vector3 = to_mc * next_pts[next_idx[c]]
-							ends.append(int(pos_id_map.get(Vector3i(roundi(q.x * 2000.0), roundi(q.y * 2000.0), roundi(q.z * 2000.0)), -1)))
-						var shared: Vector2i = Vector2i(mini(ends[0], ends[1]), maxi(ends[0], ends[1]))
-						if edge_cnt.has(shared):
-							edge_cnt[shared] = int(edge_cnt[shared]) + 1
+					var lining_arr: Array = body_mi.mesh.surface_get_arrays(s)
+					var lining_ids: PackedInt32Array = PackedInt32Array()
+					for lp: Vector3 in (lining_arr[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+						var lk: Vector3i = Vector3i((to_mc * lp * 2000.0).round())
+						if not pos_id_map.has(lk):
+							pos_id_map[lk] = next_pid
+							next_pid += 1
+						lining_ids.append(int(pos_id_map[lk]))
+					var lining_idx: PackedInt32Array = lining_arr[Mesh.ARRAY_INDEX] as PackedInt32Array if lining_arr[Mesh.ARRAY_INDEX] is PackedInt32Array else PackedInt32Array(range(lining_ids.size()))
+					for ti: int in range(lining_idx.size() / 3):
+						lining.append(Vector3i(lining_ids[lining_idx[ti * 3]], lining_ids[lining_idx[ti * 3 + 1]], lining_ids[lining_idx[ti * 3 + 2]]))
+				var grows: bool = true
+				while grows:
+					grows = false
+					for li: int in range(lining.size() - 1, -1, -1):
+						var t3: Vector3i = lining[li]
+						var sides: Array[Vector2i] = [Vector2i(mini(t3.x, t3.y), maxi(t3.x, t3.y)), Vector2i(mini(t3.y, t3.z), maxi(t3.y, t3.z)), Vector2i(mini(t3.z, t3.x), maxi(t3.z, t3.x))]
+						if int(edge_cnt.get(sides[0], 0)) == 1 or int(edge_cnt.get(sides[1], 0)) == 1 or int(edge_cnt.get(sides[2], 0)) == 1:
+							for side: Vector2i in sides:
+								if side.x != side.y:
+									edge_cnt[side] = int(edge_cnt.get(side, 0)) + 1
+							lining.remove_at(li)
+							grows = true
 				var open_edges: int = 0
 				for ek: Variant in edge_cnt.keys():
 					if int(edge_cnt[ek]) == 1:
@@ -2916,14 +2933,23 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 						head_tack_tri_samples.append((p2 + p0) * 0.5)
 
 			if head_tack_pts.is_empty() and id_str in UNBRIDLED:
+				var seat_node: Node3D = mc.find_child("SaddleAnchor", true, false) as Node3D
+				var rings: PackedVector3Array = PackedVector3Array()
 				for ring: String in ["ReinBit_L", "ReinBit_R"]:
-					var bit_node: Node3D = mc.find_child(ring, true, false) as Node3D
+					var ring_node: Node3D = mc.find_child(ring, true, false) as Node3D
 					var gap: float = INF
-					for ts: Dictionary in tack_surfs:
-						for tp: Vector3 in _skin_surface_to_local(ts, skel, inv_mc):
-							gap = minf(gap, tp.distance_to(inv_mc * bit_node.global_position)) if bit_node != null else INF
+					if ring_node != null and seat_node != null:
+						rings.append(inv_mc * ring_node.global_position)
+						for ts: Dictionary in tack_surfs:
+							var strap_pts: PackedVector3Array = _skin_surface_to_local(ts, skel, inv_mc)
+							var strap: PackedByteArray = _rides_on(ts, [skel.find_bone("Spine_05")])
+							for v: int in range(strap.size()):
+								if strap[v] == 1 and strap_pts[v].z < (inv_mc * seat_node.global_position).z - 0.25: # the breast strap, not the pad behind it
+									gap = minf(gap, strap_pts[v].distance_to(rings[rings.size() - 1]))
 					if gap > 0.03:
 						findings.append("G24c FAIL: %s has no bridle, and its %s hangs %.0f mm beside the breast strap (> 30 mm)." % [id_str, ring, gap * 1000.0])
+				if rings.size() == 2 and rings[0].distance_to(rings[1] * Vector3(-1.0, 1.0, 1.0)) > 0.005:
+					findings.append("G24c FAIL: %s rein rings lie askew, left %s and right %s." % [id_str, rings[0], rings[1]])
 			elif head_tack_pts.size() < 12:
 				findings.append("G24c FAIL: %s missing conformal bridle (only %d Head-weighted Mount_Tack verts; need >= 12)." % [id_str, head_tack_pts.size()])
 			else:
@@ -3591,7 +3617,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 
 	# G32a & G32b (Always-On Terrestrial Locomotion & Signature Gates):
 	# - G32a: Zero Backwards Moonwalking (stance v_fwd < -0.05 m/s, aerial swing v_fwd > +0.05 m/s) across anim_move_slow & anim_move_fast
-	# - G32b: Heroic Pitch-Up Royal Rear in anim_signature (Head rises >= +0.18m, FrontFoot lifts >= +0.14m, RearFoot stays planted <= +0.08m)
+	# - G32b: Heroic Pitch-Up Royal Rear in anim_signature (Head rises >= +0.18m, FrontFoot lifts >= +0.14m, RearFoot stays planted <= +0.08m;
+	#         a mount in POUNCES leaps instead, so its RearFoot has to leave the ground by >= +0.12m)
 	if md.domain == MountData.MountDomain.GROUND and skel != null and ap != null:
 		var g32_head_i: int = skel.find_bone("Head")
 		var g32_pelv_i: int = skel.find_bone("Pelvis")
@@ -3656,7 +3683,10 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				if rf_l >= 0:
 					var rf0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, rf_l)
 					var rfm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, rf_l)
-					if (rfm.y - rf0.y) > 0.08:
+					if id_str in POUNCES:
+						if (rfm.y - rf0.y) < 0.12:
+							findings.append("G32b FAIL: %s anim_signature Pounce RearFoot_L stayed down (dy=%+.3fm < +0.12m; the sheet shows it in the air)." % [id_str, rfm.y - rf0.y])
+					elif (rfm.y - rf0.y) > 0.08:
 						findings.append("G32b FAIL: %s anim_signature Rear RearFoot_L lifted off ground (dy=%+.3fm > +0.08m; hind feet must stay planted!)." % [id_str, rfm.y - rf0.y])
 			skel.reset_bone_poses()
 			skel.force_update_all_bone_transforms()

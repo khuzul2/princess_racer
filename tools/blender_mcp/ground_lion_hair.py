@@ -133,7 +133,8 @@ class LionComb:
             weight = self._flowing(path, chain(a1, "LR"[side]), start=start, full=1.0, gain=gain(a1) if callable(gain) else gain, reach=0.9, breast=breast)
             stamp = cells(a1) if callable(cells) else cells
             out.append(dict(points=path, width=(brim if brim is not None and i in (0, len(row) + len(other) - 1) else width) * k, weight=weight, stamp=stamp[i % len(stamp)], v0=v[0], v1=v[1], belly=belly, power=power, blunt=blunt))
-        mesh.fleece(out, lambda p: hoods[int(p[0] > 0)].normal(p), ts=ts, split=split, ridge=ridge * k, groove=groove * k, over=over * k, under=under * k, edge=(brim or edge) * k, surf=self.surf, gap=gap * k, free=free, **{"comb": 0.6, "swell": 0.15, "tuck": 0.002, **more})
+        facing = lambda p: hoods[int(p[0] > 0)].normal(p) if abs(p[0]) > 1e-4 else unit(hoods[0].normal(p) + hoods[1].normal(p))  # or the locks in the middle lean to the left
+        mesh.fleece(out, facing, ts=ts, split=split, ridge=ridge * k, groove=groove * k, over=over * k, under=under * k, edge=(brim or edge) * k, surf=self.surf, gap=gap * k, free=free, **{"comb": 0.6, "swell": 0.15, "tuck": 0.002, **more})
 
     def _flowing(self, path, chain, breast, **hang):
         """Weights of a lock by its middle line alone, evened out along it: all corners of a row move as one, or a lock
