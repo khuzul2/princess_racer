@@ -1,15 +1,17 @@
-class_name FineShore
+class_name FineGround
 extends RefCounted
 
-## The banks of the brook in smaller pieces. The ground is a grid of 3.65 m, so on a steep bank the water line would run in
-## long straight pieces with corners. Every cell of that grid with a piece of shore is cut into PARTS x PARTS smaller ones.
-## Towards a cell that stays whole its edge stays straight, so no gap opens.
+## Ground in smaller pieces where its grid of 3.65 m is too coarse: on the banks of the brook, where the water line would run
+## in long straight pieces with corners, and on the steep hill around the mill. Every such cell of the grid is cut into
+## PARTS x PARTS smaller ones. Towards a cell that stays whole its edge stays straight, so no gap opens.
 
 const PARTS: int = 4
 const CELLS_BESIDE: int = 4 # so many cells to each side of the middle of the brook can hold its shore
 const BROOK_X: Vector2 = Vector2(-170.0, 43.5) # west of it nobody comes near the brook
 const NEAR_WATER_M: float = 0.15
 const NEAR_CORNER_M: float = 2.0 # no shore in a cell whose corners are all this much higher, or all lower, than the water
+const MILL_HILL: Rect2 = Rect2(-68.0, -118.0, 54.0, 44.0)
+const OFF_M: float = 0.35 # on that hill a cell is cut if it lies this far off the shape of the ground somewhere
 
 ## The heights of the corners of the small pieces, row by row. The key is the number of the cell's first corner in the
 ## grid of the ground, see PaintedLandscape.height_at().
@@ -21,26 +23,13 @@ var _cell_m: float = RoyalProvingGrounds.TERRAIN_EXTENT_M / RoyalProvingGrounds.
 
 ## rows: the corners of the grid of the ground.
 func _init(rows: Array[PackedVector3Array]) -> void:
-	var water: float = RoyalProvingGrounds.WATER_SURFACE_Y
-	var start: float = -RoyalProvingGrounds.TERRAIN_EXTENT_M * 0.5
-	for column: int in range(int((BROOK_X.x - start) / _cell_m), int((BROOK_X.y - start) / _cell_m) + 1):
-		var x: float = start + column * _cell_m
-		var middle: int = int((RoyalProvingGrounds.sample_brook_center_z(x + _cell_m * 0.5) - start) / _cell_m)
+	for column: int in range(_cell(BROOK_X.x), _cell(BROOK_X.y) + 1):
+		var middle: int = _cell(RoyalProvingGrounds.sample_brook_center_z(rows[0][column].x + _cell_m * 0.5))
 		for line: int in range(middle - CELLS_BESIDE, middle + CELLS_BESIDE + 1):
-			var around: Array[float] = [rows[line][column].y, rows[line][column + 1].y, rows[line + 1][column].y, rows[line + 1][column + 1].y]
-			if around.min() > water + NEAR_CORNER_M or around.max() < water - NEAR_CORNER_M:
-				continue
-			var heights: PackedFloat32Array = PackedFloat32Array()
-			var low: float = INF
-			var high: float = -INF
-			for j: int in PARTS + 1:
-				for i: int in PARTS + 1:
-					var y: float = RoyalProvingGrounds.sample_terrain_height(x + _cell_m * i / PARTS, start + _cell_m * (line + float(j) / PARTS))
-					low = minf(low, y)
-					high = maxf(high, y)
-					heights.append(y)
-			if low < water + NEAR_WATER_M and high > water - NEAR_WATER_M:
-				cells[line * _row + column] = heights
+			_cut(rows, line, column, false)
+	for line: int in range(_cell(MILL_HILL.position.y), _cell(MILL_HILL.end.y) + 1):
+		for column: int in range(_cell(MILL_HILL.position.x), _cell(MILL_HILL.end.x) + 1):
+			_cut(rows, line, column, true)
 	for at: int in cells:
 		for k: int in range(1, PARTS):
 			if not cells.has(at - _row):
@@ -51,6 +40,36 @@ func _init(rows: Array[PackedVector3Array]) -> void:
 				_straighten(at, k * (PARTS + 1), 0, PARTS * (PARTS + 1), float(k) / PARTS)
 			if not cells.has(at + 1):
 				_straighten(at, k * (PARTS + 1) + PARTS, PARTS, (PARTS + 1) * (PARTS + 1) - 1, float(k) / PARTS)
+
+
+func _cell(place: float) -> int:
+	return int((place + RoyalProvingGrounds.TERRAIN_EXTENT_M * 0.5) / _cell_m)
+
+
+## Cuts a cell if the water line runs through it, or, with by_shape, if it lies far off the shape of the ground.
+func _cut(rows: Array[PackedVector3Array], line: int, column: int, by_shape: bool) -> void:
+	var near: Vector3 = rows[line][column]
+	var right: float = rows[line][column + 1].y
+	var across: float = rows[line + 1][column + 1].y
+	var down: float = rows[line + 1][column].y
+	var water: float = RoyalProvingGrounds.WATER_SURFACE_Y
+	if not by_shape and (minf(minf(near.y, right), minf(across, down)) > water + NEAR_CORNER_M or maxf(maxf(near.y, right), maxf(across, down)) < water - NEAR_CORNER_M):
+		return
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	var low: float = INF
+	var high: float = -INF
+	var off: float = 0.0
+	for j: int in PARTS + 1:
+		for i: int in PARTS + 1:
+			var fx: float = float(i) / PARTS
+			var fz: float = float(j) / PARTS
+			var y: float = RoyalProvingGrounds.sample_terrain_height(near.x + _cell_m * fx, near.z + _cell_m * fz)
+			low = minf(low, y)
+			high = maxf(high, y)
+			off = maxf(off, absf(y - between(near.y, right, across, down, fx, fz)))
+			heights.append(y)
+	if off > OFF_M if by_shape else (low < water + NEAR_WATER_M and high > water - NEAR_WATER_M):
+		cells[line * _row + column] = heights
 
 
 func _straighten(at: int, corner: int, from: int, to: int, part: float) -> void:

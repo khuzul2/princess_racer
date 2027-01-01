@@ -63,7 +63,7 @@ var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
 var _crown_shape: SphereShape3D = SphereShape3D.new()
 
 var _heights: PackedFloat32Array = PackedFloat32Array() # corners of the ground mesh, row by row
-var _shore: FineShore
+var _fine: FineGround
 var _road: PackedFloat32Array = PackedFloat32Array() # distance to the middle of the road
 var _road_side: int = int(VALLEY_HALF_M * 2.0 / ROAD_CELL_M) + 1
 var _props: Dictionary[Vector2i, Array] = {} # cell -> boxes of houses, walls and fences: way into the box, the box
@@ -113,15 +113,15 @@ func stand_in_for(glb_path: String) -> Node3D:
 
 
 ## The corners of the ground mesh, so that plants stand exactly on it.
-func take_ground(rows: Array[PackedVector3Array], shore: FineShore) -> void:
-	_shore = shore
+func take_ground(rows: Array[PackedVector3Array], fine: FineGround) -> void:
+	_fine = fine
 	_heights.clear()
 	for row: PackedVector3Array in rows:
 		for corner: Vector3 in row:
 			_heights.append(corner.y)
 
 
-## The height of the drawn ground; finer: with the small pieces at the shore of the brook.
+## The height of the drawn ground; finer: with its small pieces, see FineGround.
 func height_at(x: float, z: float, finer: bool = true) -> float:
 	var side: int = RoyalProvingGrounds.TERRAIN_GRID_N
 	var fx: float = clampf((x / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
@@ -129,9 +129,9 @@ func height_at(x: float, z: float, finer: bool = true) -> float:
 	var at: int = int(fz) * (side + 1) + int(fx)
 	fx -= floorf(fx)
 	fz -= floorf(fz)
-	if finer and _shore.cells.has(at):
-		return _shore.height(at, fx, fz)
-	return FineShore.between(_heights[at], _heights[at + 1], _heights[at + side + 2], _heights[at + side + 1], fx, fz)
+	if finer and _fine.cells.has(at):
+		return _fine.height(at, fx, fz)
+	return FineGround.between(_heights[at], _heights[at + 1], _heights[at + side + 2], _heights[at + side + 1], fx, fz)
 
 
 ## Distance to the middle of the road in metres, at most ROAD_FAR_M.

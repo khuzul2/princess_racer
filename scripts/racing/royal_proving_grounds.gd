@@ -1009,7 +1009,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			await loader.yield_frame()
 
 	var col_faces: PackedVector3Array = PackedVector3Array()
-	var shore: FineShore = FineShore.new(verts_grid)
+	var fine: FineGround = FineGround.new(verts_grid)
 	for gz2: int in range(TERRAIN_GRID_N):
 		for gx2: int in range(TERRAIN_GRID_N):
 			var v00: Vector3 = verts_grid[gz2][gx2]
@@ -1027,8 +1027,8 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var c11: Color = cols_grid[gz2 + 1][gx2 + 1]
 			var c01: Color = cols_grid[gz2 + 1][gx2]
 
-			if shore.cells.has(gz2 * (TERRAIN_GRID_N + 1) + gx2):
-				shore.build(st, col_faces, gz2 * (TERRAIN_GRID_N + 1) + gx2, [v00, v10, v11, v01], [n00, n10, n11, n01], [c00, c10, c11, c01])
+			if fine.cells.has(gz2 * (TERRAIN_GRID_N + 1) + gx2):
+				fine.build(st, col_faces, gz2 * (TERRAIN_GRID_N + 1) + gx2, [v00, v10, v11, v01], [n00, n10, n11, n01], [c00, c10, c11, c01])
 				continue
 			st.set_normal(n00); st.set_color(c00); st.set_uv(Vector2(v00.x, v00.z) * 0.1); st.add_vertex(v00)
 			st.set_normal(n10); st.set_color(c10); st.set_uv(Vector2(v10.x, v10.z) * 0.1); st.add_vertex(v10)
@@ -1053,7 +1053,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		_distant_forest_mode = clampi(int(gm.get("distant_forest_mode")), 0, 2)
 	painted_landscape = PaintedLandscape.new(self)
 	add_child(painted_landscape)
-	painted_landscape.take_ground(verts_grid, shore)
+	painted_landscape.take_ground(verts_grid, fine)
 	TrackKitBuilder.painted_landscape = painted_landscape
 	terrain_material = PaintedLook.make_ground("anime_terrain_splat.gdshader", {
 		"eyrie_center_xz": EYRIE_CENTER_XZ,
@@ -3098,28 +3098,20 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			true,
 			440.0
 		)
-	# Clean Poly Haven CC0 Mossy Cream-Limestone Outcrops framing the grassy North-Gorge pasture shoulders east of the Watermill (0 skirt fans!)
-	if ResourceLoader.exists(TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB):
-		for ph_esc: Array in [
-			[Vector2(-41.5, sample_brook_center_z(-41.5) - 14.5), -18.0, 2.15, true],
-			[Vector2(-29.5, sample_brook_center_z(-29.5) - 15.2), 26.0, 2.05, false],
-		]:
-			var pep: Vector2 = ph_esc[0] as Vector2
-			var p_glb: String = TrackKitBuilder.KIT_PH_MOSS_BOULDER_B_GLB if (bool(ph_esc[3]) and ResourceLoader.exists(TrackKitBuilder.KIT_PH_MOSS_BOULDER_B_GLB)) else TrackKitBuilder.KIT_PH_MOSS_BOULDER_A_GLB
-			TrackKitBuilder.instantiate_glb_prop(
-				_kit_container,
-				p_glb,
-				Vector3(pep.x, sample_terrain_height(pep.x, pep.y) - 0.22, pep.y),
-				Vector3(0.0, float(ph_esc[1]), 0.0),
-				Vector3.ONE * float(ph_esc[2]),
-				0.0,
-				false,
-				true,
-				420.0
-			)
-			if loader != null and loader.should_yield():
-				loader.set_stage_fraction(0.25)
-				await loader.yield_frame()
+	# Boulders that stick out of the steep hill east of the watermill, so deep in it that they stand on their lower side too
+	for boulder: Array in [
+		[Vector2(-41.5, sample_brook_center_z(-41.5) - 14.5), 62.0, 1.9, 0, 0.3],
+		[Vector2(-29.5, sample_brook_center_z(-29.5) - 15.2), 205.0, 2.0, 1, 1.5],
+	]:
+		var place: Vector2 = boulder[0]
+		TrackKitBuilder.instantiate_glb_prop(
+			_kit_container, TrackKitBuilder.RIVER_BOULDERS[boulder[3]],
+			Vector3(place.x, sample_terrain_height(place.x, place.y) - float(boulder[4]), place.y),
+			Vector3(0.0, float(boulder[1]), 0.0), Vector3.ONE * float(boulder[2]), 0.0, false, true, 420.0
+		)
+		if loader != null and loader.should_yield():
+			loader.set_stage_fraction(0.25)
+			await loader.yield_frame()
 	var built: int = 0
 	for wfs: Dictionary in wf_specs:
 		var wf: TrackWaterfallCascade3D = TrackWaterfallCascade3D.new()
