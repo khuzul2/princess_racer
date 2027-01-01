@@ -19,6 +19,9 @@ LEAF = ((0, .62), (.45, 1.0), (.76, .86), (.91, .48), (1, 0))
 ROUND = ((0, .56), (.28, .88), (.52, 1.0), (.68, .92), (.80, .73), (.90, .47), (.97, .19), (1, 0))
 OVAL = ((0, .56), (.30, .93), (.52, 1.0), (.70, .87), (.84, .58), (.94, .26), (1, 0))      # a soft point
 BROAD = ((0, .62), (.44, 1.0), (.73, .89), (.90, .47), (1, 0))      # broad, with a point
+PLUME = ((0, .48), (.34, .94), (.62, 1.0), (.84, .86), (.958, .52), (1, 0))      # with round ends: a long one, a broad one, and a finger whose outer half is narrow
+LOBE = ((0, .62), (.46, 1.0), (.79, .94), (.945, .56), (1, 0))
+FINGER = ((0, .50), (.32, .97), (.52, .97), (.70, .62), (.945, .44), (1, 0))
 GREAT = ((0, .70), (.55, 1.0), (.80, .97), (.90, .78), (.97, .42), (1, 0))
 THUMB = ((0, .14), (.16, .62), (.44, 1.0), (.74, .82), (.91, .44), (1, 0))      # small feathers on the hand: narrow where they begin, too, for nothing covers their roots
 SCALLOP = ((.07, .46), (.27, 1.0), (.50, .50), (.73, 1.0), (.93, .46))      # points of the rear edge for the ends of two great coverts: across it, and how far out
@@ -40,7 +43,7 @@ class Wing:
         their length behind the arm, thickness above and below the arm, and how far the column lies in front of the arm.
         The flight feathers grow between the upper and the lower sheet of the arm, which is open at its rear edge;
         `gap` is the distance of both sheets from the plane there, `stack` how far the outer feathers lie below the inner ones.
-        flight: (kind, s, direction, length, width) from the tip inwards; direction 0 = outwards, 90 = backwards.
+        flight: (kind, s, direction, length, width[, how far above the plane of the arm]) from the tip inwards; direction 0 = outwards, 90 = backwards.
         nose: table (s, half thickness) of a round front edge; slim: how many of the outer primaries have a narrow tip of their own,
         the others are as broad as the secondaries; droop: how far the inner feathers bend down towards their ends; shapes: outlines of both kinds;
         sweep: by how many degrees the feathers curve back towards their points: first and last primary, all others; thumb: small feathers that lie on the
@@ -57,7 +60,7 @@ class Wing:
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
         self.S, self.E, self.W, self.H = [np.asarray(p, float) for p in (S, E, W, H)]
         self.col = np.array([tuple(p) + (0.0,) * (8 - len(p)) for p in panel])
-        self.fl = [dict(kind=k, s=s, a=a, l=l, w=w) for k, s, a, l, w in flight]
+        self.fl = [dict(kind=k, s=s, a=a, l=l, w=w, h=sum(h)) for k, s, a, l, w, *h in flight]
         for k in ('primary', 'secondary', 'tertial'):
             for i, q in enumerate([q for q in self.fl if q['kind'] == k]):
                 q['i'] = i
@@ -69,9 +72,9 @@ class Wing:
         self.V = self.A + self.d * c[:, 4:5]
         self.layout()
 
-    def larger(self, k, root, dihedral, primary=1.0, front=None):
+    def larger(self, k, root, dihedral, primary=1.0, front=None, shapes=None):
         """The same wing `k` times as large on another root; `primary` makes the feathers of the hand longer still. front: other places of the front
-        edge for single columns of the panel, before the change of size."""
+        edge for single columns of the panel, before the change of size; shapes: other outlines of the feathers."""
         q = dict(self.plan, panel=[tuple((front or {}).get(j, x) if i == 2 else x for i, x in enumerate(c)) for j, c in enumerate(self.plan['panel'])])
         plan = {n: q[n] * k for n in ('thick', 'gap', 'stack', 'lift', 'scallop', 'droop')}
         plan['sweep'], plan['thumb'] = q['sweep'], [(s * k, a, l * k, w * k, x * k) for s, a, l, w, x in q['thumb']]
@@ -81,8 +84,8 @@ class Wing:
         plan['nose'] = None if q['nose'] is None else [(s * k, h * k) for s, h in q['nose']]
         plan.update({n: tuple(x * k for x in q[n]) for n in 'SEWH'})
         plan['panel'] = [tuple(x if i == 3 else x * k for i, x in enumerate(c)) for c in q['panel']]      # only the angles stay
-        plan['flight'] = [(kind, s * k, a, l * k * (primary if kind == 'primary' else 1), w * k) for kind, s, a, l, w in q['flight']]
-        w = Wing(root, dihedral, roll=self.roll, res=self.res, slim=self.slim, shapes=(self.shapes['primary'], self.shapes['secondary']), **plan)
+        plan['flight'] = [(kind, s * k, a, l * k * (primary if kind == 'primary' else 1), w * k, *(x * k for x in h)) for kind, s, a, l, w, *h in q['flight']]
+        w = Wing(root, dihedral, roll=self.roll, res=self.res, slim=self.slim, shapes=shapes or (self.shapes['primary'], self.shapes['secondary']), **plan)
         w.size = k
         return w
 
@@ -417,7 +420,7 @@ class Wing:
                 up = self.lift * min(1 - x, .75) * smoothstep(1, .55, x) - self.droop * smoothstep(.35, 1, x)
             if self.arch:
                 up = 0.0
-            out.append(self.leaf(rig, q, img, h0=-self.below(q), up=up, bend=self.sweep[0] + (self.sweep[1] - self.sweep[0]) * x if pr else self.sweep[2], lead=.36 + .06 * x if own == 'primary' else .44))
+            out.append(self.leaf(rig, q, img, h0=q['h'] - self.below(q), up=up, bend=self.sweep[0] + (self.sweep[1] - self.sweep[0]) * x if pr else self.sweep[2], lead=.36 + .06 * x if own == 'primary' else .44))
         for i, (s, a, l, w, inset) in enumerate(self.thumb):  # they lie on the upper side of the hand, and only their points reach over the front edge
             f = np.interp(s, self.L[:, 0], self.L[:, 1]) - inset
             q = dict(kind='thumb', s=s, a=a, l=l, w=w, i=99, f=f)

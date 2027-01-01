@@ -75,7 +75,7 @@ class Loft:
     """A tube along a curved line. Rows: x, y, z, half width, height above, height below (metres).
 
     `side` is the direction of the half width; it stays roughly constant along the line.
-    `cap` = rounded length beyond the first and the last row. `power` 2 is an ellipse, more is boxier.
+    `cap` = rounded length beyond the first and the last row. `power` 2 is an ellipse, more is boxier; a pair stands for the upper and the lower half.
     """
     def __init__(self, rows, side=(1, 0, 0), cap=None, power=2.0, n=10):
         rows = np.asarray(rows, float)
@@ -155,7 +155,7 @@ class Loft:
         a, b, c, R, arc, _ = self.local(P)
         A = R[:, 0]
         B = np.where(b >= 0, R[:, 1], R[:, 2])
-        p = self.p
+        p = self.p if np.isscalar(self.p) else np.where(b >= 0, *self.p)
         u, v = np.abs(a) / A, np.abs(b) / B
         s = u ** p + v ** p
         m = s ** (1 / p)

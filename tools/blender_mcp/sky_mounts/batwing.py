@@ -49,7 +49,6 @@ class BatWing:
         self.arm, self.edge = np.asarray(arm, float), np.asarray(edge, float)
         self.scallop, self.bow, self.thick, self.camber, self.web, self.res = scallop, bow, thick, camber, web, res
         self.cuff, self.coat = cuff, None                    # coat: the skin of the body (shoulder.Coat)
-        self.ribs = self.places(ribs)
         self.palm, self.rad = palm, np.asarray(finger, float)
         n = len(self.dg)
         self.mid = .5 * (self.dg[0]['a'] + self.dg[-1]['a'])
@@ -62,14 +61,27 @@ class BatWing:
             v = self.dir2(q['a'] + q['bow'] * (t - .35)) * q['l']
             q['C'] = q['p'] + np.vstack([[0, 0], np.cumsum(.5 * (v[1:] + v[:-1]) * np.diff(t)[:, None], 0)])
             q['t'], q['T'] = t, unit(v)
+        self.ribs = self.bays(ribs)
 
-    def places(self, n):
-        """Where between two fingers the columns of the skin stand: close together where its edge turns."""
-        u = np.linspace(0, 1, 401)
-        x, y = u * .60, np.mean(self.scallop) * 1.25 * (1 - np.abs(2 * u - 1) ** self.bow)
-        turn = np.abs(np.gradient(np.unwrap(np.arctan2(np.gradient(y), np.gradient(x)))))
-        q = np.cumsum(turn / turn.sum() + .45 / len(u))
-        return np.interp((np.arange(n) + 1) / (n + 1), (q - q[0]) / (q[-1] - q[0]), u)
+    def bays(self, n):
+        """The free edge between two fingers is a round arc from tip to tip, `scallop` of its width deep. Returns for every bay the n
+        columns of the skin: where they stand between the fingers, seen from the palm (0..1), and by how much they are shorter than there."""
+        out = []
+        for k in range(len(self.dg) - 1):
+            a, b, o = self.dg[k]['C'][-1], self.dg[k + 1]['C'][-1], self.B[k + 1]
+            x = b - a
+            n_ = np.array([x[1], -x[0]]) / np.linalg.norm(x)
+            n_ = n_ if n_ @ (o - a) > 0 else -n_
+            half = 2 * np.arctan(2 * self.scallop[k])              # half the angle of the arc
+            t = np.linspace(-1, 1, n + 2)[1:-1] * half
+            r = .5 * np.linalg.norm(x) / np.sin(half)
+            E = .5 * (a + b) + np.outer(np.sin(t) * r, unit(x)) + np.outer((np.cos(t) - np.cos(half)) * r, n_)
+            g = lambda p: np.arctan2(p[..., 1], p[..., 0])
+            ga, gb = g(a - o), g(b - o)
+            u = (g(E - o) - ga) / (gb - ga)
+            l = np.linalg.norm(a - o) * (1 - u) + np.linalg.norm(b - o) * u
+            out.append(np.column_stack([u, 1 - np.linalg.norm(E - o, axis=1) / l]))
+        return out
 
     # ------------------------------------------------------------ places
     def at(self, s, f, h=0.0):
@@ -274,26 +286,33 @@ class BatWing:
             A, B_ = [fg[k][i][3] for i in range(1, 5)], [fg[k + 1][i][0] for i in range(1, 5)]
             ap = self.B[k + 1]
             cols = [[(Bv[k + 1],) * 2] + [(a,) * 2 for a in A]]
-            for u in self.ribs:
+            lines = [[V[c[0]] for c in cols[0]]]
+            for m, (u, short) in enumerate(self.ribs[k]):
                 sh = 1 - abs(2 * u - 1) ** self.bow
                 col = [(Bv[k + 1],) * 2]
+                lines.append([V[Bv[k + 1]]])
                 for i in range(4):
                     a, b = V[A[i]] - ap, V[B_[i]] - ap
                     la, lb = np.linalg.norm(a), np.linalg.norm(b)
                     ga, gb = np.arctan2(a[1], a[0]), np.arctan2(b[1], b[0])
                     g, l = ga * (1 - u) + gb * u, la * (1 - u) + lb * u
-                    l *= 1 - self.scallop[k] * sh * (.19, .57, .975, 1.0)[i]
+                    l *= 1 - short * (.19, .57, .975, 1.0)[i]
                     wm = 1 - abs(2 * u - 1)                          # only so do the halves shrink evenly when the hand closes
                     near = 'WingDigit%d' % (k + 1 + (u > .5))
                     t2 = (0, .5, 1, 1)[i]
                     w = {'WingMembrane%d' % (3 + k): wm * (1 - .3 * t2), near + '_01': (1 - wm) * (1 - t2), near + '_02': (1 - wm) * t2}
                     for q_ in (k + 1, k + 2):
                         w['WingDigit%d_02' % q_] = w.get('WingDigit%d_02' % q_, 0) + .15 * t2 * wm
-                    col.append(sheet(ap + l * np.array([np.cos(g), np.sin(g)]), self.camber * sh * (.37, .78, .22, 0)[i], w, i == 3))
-                cols.append(col)
+                    p = ap + l * np.array([np.cos(g), np.sin(g)])
+                    lines[-1].append(p)
+                    if i == 2 and 0 < m < len(self.ribs[k]) - 1:     # only beside the fingers, whose last joint ends there, the skin has a row just before its edge
+                        continue
+                    col.append(sheet(p, self.camber * sh * (.37, .78, .22, 0)[i], w, i == 3))
+                cols.append(col + col[-1:] * (5 - len(col)))
             cols.append([(Bv[k + 1],) * 2] + [(b,) * 2 for b in B_])
+            lines.append([V[c[0]] for c in cols[-1]])
             strips(cols)
-            self.mem.append([[V[c[0]] for c in col] for col in cols])
+            self.mem.append(lines)
         # behind the arm: one column per ring, from its rear corner to the edge
         rows = (.24, .52, .78, 1.0)
         far = [{'WingMembrane0': 1.0}, {'WingMembrane0': .7, 'WingMembrane1': .3}, {'WingMembrane0': .25, 'WingMembrane1': .75}]
@@ -347,6 +366,8 @@ class BatWing:
         if self.cuff:
             free[ring[0]] = 0
             P, W = lay_sleeve(self, self.coat, P, F, W, **self.lay)
+            s = P - self.at(*self.S)                         # above the shoulder it folds when the wing is raised, and the hull would show in the fold as a dotted line
+            free[(np.linalg.norm(s, axis=1) < .17) & (s[:, 2] > -.02)] = 0
             for i in (1, 0):                                 # the painting is as long there as the sleeve has become
                 a, b = np.array(ring[i]), np.array(ring[i + 1])
                 Q[a, 0] = Q[b, 0] - np.linalg.norm(P[a] - P[b], axis=1)
@@ -421,7 +442,7 @@ class BatWing:
         out = []
         x = np.linspace(-.6, 2.0, 74)
         lines = [(self.bone_line(x)[0], x)]
-        lines += [(q['C'], q['t']) for q in self.dg]
+        lines += [(self.finger(k, RINGS)[0], RINGS) for k in range(len(self.dg))]
         for n, (C, t) in enumerate(lines):
             a, b = C[:-1], C[1:] - C[:-1]
             q = P[:, None] - a[None]
@@ -489,7 +510,7 @@ class BatWing:
         """Colour weights (R, G, B of the three wing colours, A light through the skin) and a tone map.
 
         look: 'top' and 'low' with warm = how much of the second and third colour the skin shows, least = how much of it even at the bones,
-        hue = rows (grey, r, g, b) that turn the greys of arm and fingers into the darks of the body, gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
+        plates = how firmly the plates on the fingers are drawn, hue = rows (grey, r, g, b) that turn the greys of arm and fingers into the darks of the body, gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
         r, q = self.res, 4
         S = Sheet(r)
         w = int((self.low[0] - .0013) * r)
@@ -504,13 +525,23 @@ class BatWing:
             up = lambda A: enlarge(np.asarray(A, float).reshape(shape), q, (r, x1 - x0))
             Y, X = np.mgrid[0:r, x0:x1] + .5
             fine = place(Y, X)
-            B = [tuple(up(a) for a in b) for b in self.bones2(P)]
+            # beyond the ends of a bone the sign of its distance flips from one place to the next; between the two lies no bone
+            wide = lambda d, a: np.where(d > .12, np.where(a < 0, -d, d), a)
+            B = [(wide(up(np.abs(a)), up(a)), up(t), up(h)) for a, t, h in self.bones2(P)]
             kp, uu, vv, ww = self.panels(P)
             uu, vv, ww, edge = up(uu), up(vv), up(ww), up(self.rim(P))
             near = edge < .022                               # the line along the edge needs the exact distance, or it breaks into dashes
             edge[near] = self.rim(fine[near])
             kn = np.repeat(np.repeat(kp.reshape(shape), q, 0), q, 1)[:r, :x1 - x0]
+            if self.web:                                     # all skin in front of the arm belongs together, however near the columns behind the arm are
+                a, h = B[0][0], B[0][2]
+                kn = np.where((a * np.sign(self.bones2(np.mean(self.front_web, 0)[None])[0][0][0]) > .5 * h), -1, kn)
             uu, vv, ww = (np.where(kn < 0, c, a) for a, c in ((uu, .37), (vv, .55), (ww, .30)))       # the skin in front of the elbow is a piece without columns
+            for n in range(len(self.dg) - 1):                # by its distance from both fingers: so veins and folds bend like them, without corners
+                m = kn == n
+                a, b = np.abs(B[n + 1][0][m]), np.abs(B[n + 2][0][m])
+                uu[m] = a / np.maximum(a + b, 1e-6)
+            quiet = np.where(kn == len(self.dg) - 1, smoothstep(.42, .62, uu), 1.0)              # no veins behind the elbow
             gap = np.min([np.abs(a) - h for a, t, h in B], 0)              # metres to the next bone
             # --- skin: red at the bones, glowing in the middle, streaks that run from the bones to the edge
             col = kn * 7.3
@@ -532,7 +563,7 @@ class BatWing:
                 at = u1 + bow * np.sin(vv * 2.6 + col + 9 * u1)
                 broad = .0046 * (1 - .55 * vv)
                 branch = np.where(vv > .46, np.abs(uu - at - np.sign(bow) * .22 * (vv - .46)) * ww, 9)
-                j = np.maximum(smoothstep(broad, .25 * broad, np.abs(uu - at) * ww) * smoothstep(v1, v1 + .20, vv), .7 * smoothstep(.8 * broad, .2 * broad, branch)) * smoothstep(.97, .62, vv) * dark * L.get('veins', 1.0)
+                j = np.maximum(smoothstep(broad, .25 * broad, np.abs(uu - at) * ww) * smoothstep(v1, v1 + .20, vv), .7 * smoothstep(.8 * broad, .2 * broad, branch)) * smoothstep(.97, .62, vv) * dark * L.get('veins', 1.0) * quiet
                 T = T * (1 - j[..., None] * (1 - np.array(L.get('vein', (.80, .52, .50)))))
             ink = .92 * smoothstep(.0042, .0018, edge)
             T = T * (1 + .10 * smoothstep(.0145, .0075, edge) * smoothstep(.0035, .0060, edge))[..., None]
@@ -549,12 +580,16 @@ class BatWing:
                     ln = self.dg[n - 1]['l']
                     knob = np.exp(-((t - RINGS[2]) * ln / .030) ** 2) + np.exp(-(t * ln / .045) ** 2)
                     bt = L.get('fingers', .90) * (1 - .32 * x ** 2.0) + .10 * knob * (1 - x ** 2)
-                line = .95 * smoothstep(.0032, .0013, h - np.abs(a)) * (smoothstep(.02, .20, t) if n == 0 else 1)
-                f = on[..., None]
-                T = np.where(f, ramp(np.clip(bt, 0, 1), L['hue']) if 'hue' in L else np.clip(bt, 0, 1)[..., None] * np.array([1.0, .97, .97]), T)
-                C = np.where(f, np.array(L.get('bone', (1.0, 0, 0))), C)
-                ink = np.where(on, line, ink)
-                glow = np.where(on, 0, glow)
+                    at_ = t * ln / .036
+                    plate = np.mod(at_ + .24 * np.sin(1.9 * at_ + 2.1 * n) + .10 * np.sin(4.3 * at_ + n) - .42 * x ** 1.7, 1)       # uneven plates lie across it where it leaves the palm; further out it is smooth
+                    bt = bt * (1 + L.get('plates', 0) * smoothstep(.58, .06, t) * smoothstep(1.0, .70, x) * (.06 * smoothstep(.50, .92, plate) - .22 * smoothstep(.22, .02, plate)))
+                cover = np.clip((h - np.abs(a)) * r * self.k + .5, 0, 1) * (on | (x <= 1.1) & (n > 0) | (x <= 1.1) & (t < 1.985))      # no steps at its edge
+                line = .95 * smoothstep(.0031, .0011, np.abs(h - np.abs(a) - .0006)) * (smoothstep(.02, .20, t) if n == 0 else 1) * (x <= 1.1)
+                f = cover[..., None]
+                T = T * (1 - f) + (ramp(np.clip(bt, 0, 1), L['hue']) if 'hue' in L else np.clip(bt, 0, 1)[..., None] * np.array([1.0, .97, .97])) * f
+                C = C * (1 - f) + np.array(L.get('bone', (1.0, 0, 0))) * f
+                ink = np.maximum(ink * (1 - cover), line)
+                glow = glow * (1 - cover)
             # palm: the knot where all bones meet
             c = .5 * (self.W + self.H)
             d = np.linalg.norm((fine - c) @ np.array([self.dir2(self.mid), self.front(self.mid)]).T / np.array([.062, .082]), axis=-1)
@@ -706,9 +741,9 @@ class BatFlap(Flap):
                 m.D[:, i] = m.D[:, i] @ about(x if sg > 0 else x * [1, -1, -1], a * 1.8 * np.sin(2 * np.pi * (5 * m.t - .19 * k - (.3 if sg < 0 else 0))))
 
 
-def lay_sleeve(wing, coat, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135, fillet=()):
+def lay_sleeve(wing, coat, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=.135, fillet=(), least=.0040):
     """Lays the round root of a wing on the skin of the shoulder (shoulder.Coat): `edge` above it at its rim, `gap` elsewhere. It moves with the skin
-    under it. fillet: points of a second ring, which bends the sleeve out of the skin. Returns the places and weights of the points P of the arm, whose
+    under it, at no place lower than `least`. fillet: points of a second ring, which bends the sleeve out of the skin. Returns the places and weights of the points P of the arm, whose
     triangles are F."""
     from mathutils import Vector
     tree, C, T, Ws = coat.tree, coat.V, coat.F, coat.W
@@ -745,9 +780,9 @@ def lay_sleeve(wing, coat, P, F, W, gap=.010, edge=.007, reach=(-.02, .07), low=
         for f in near:
             for b in grid:
                 d, _, _, n = clear(at(b @ a[f]))
-                if d < .004:
+                if d < least:
                     worst += 1
-                    a[f] += E.T @ n * (.0045 - d) * .8
+                    a[f] += E.T @ n * (least + .0005 - d) * .8
         if not worst:
             break
     P, W = np.array([at(x) for x in a]), W.copy()

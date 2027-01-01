@@ -143,10 +143,67 @@ class Paper(gt.Paper):
     def cell(self, name, band, a, b, look, scale=.5, **more):
         edge = look == 'rim'
         scale = 1.6 if look.startswith('gem') else scale      # small pieces that the eye goes to
-        super().cell(name, 'edge' if edge else band, a, b, look, scale, **more)
-        if edge:
-            self.cells[name]['band'] = band
+        lo, hi = self.BANDS['edge' if edge else band]
+        wide, tall = (a[1] - a[0]) * scale + .005, (b[1] - b[0]) * scale + .006
+        top = self.pen['edge' if edge else band]         # the free upper end of the column, as steps: from, height; the field goes where it comes to lie lowest
+        if not isinstance(top[0], tuple):
+            top[:] = [(lo, .010)]
+        best = None
+        for x in [x for x, _ in top] + [max(lo, hi + .005 - wide)]:
+            if x + wide <= hi + .005 + 1e-6:
+                y = max(h for i, (q, h) in enumerate(top) if q < x + wide - 1e-9 and (top[i + 1][0] if i + 1 < len(top) else hi + .005) > x + 1e-9)
+                best = min(best or (9, 9), (y, x))
+        if best is None or best[0] + tall > 1.001:
+            raise ValueError('no room for %s: %.3f x %.3f' % (name, wide, tall))
+        y, x = best
+        after = [h for q, h in top if q <= x + wide + 1e-9][-1]
+        top[:] = sorted([t for t in top if t[0] < x - 1e-9 or t[0] > x + wide + 1e-9] + [(x, y + tall), (x + wide, after)])
+        self.cells[name] = dict(more, band=band, look=look, u=x, v=y, a=a, b=b, scale=scale)
         return name
+
+
+#           half of a stirrup iron (out, up) above its tread
+IRON = ((0.0, .150), (.020, .146), (.045, .118), (.0595, .074), (.0660, .030), (.0672, .002), (.0545, -.0022))
+TURN = 6.0                                                # degrees by which its outer branch is turned to the rear: it stands across the foot
+
+
+def hang(tack, rows, tread, half, weights):
+    """The stirrup leather from the last of its `rows` on the flap down to the iron, where its clasp takes up the bow. weights(f): bones on that way."""
+    last, end, way = rows[-1], tread + np.array([0, 0, .135]), np.array([0.0, math.copysign(1.0, rows[-1]['side'][1]), 0.0])
+    for f in (.34, 1.0):
+        rows.append(dict(mid=last['mid'] + (end - last['mid']) * f, side=unit(last['side'] * (1 - f) + way * f), out=unit(last['out'] * (1 - f) + np.array([1.0, 0, 0]) * f),
+                         half=half * (1 - .12 * f), base=last['base'], w=weights(f)))
+    tack.ribbon(rows, .0055, 'leather', 'leathers', slope=.0035)
+
+
+def stirrup(tack, tread, weights, turn=TURN):
+    """An iron for the right foot: a narrow bow that stands across the foot, so that the boot goes through it, on a broad flat tread."""
+    a = math.radians(turn)
+    wide, ahead, up = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0]), np.array([0.0, 0, 1])
+    loop = [*IRON, *((-x, y) for x, y in IRON[:0:-1])]
+    n, points, away, size = len(loop), [], [], []
+    for i, (x, y) in enumerate(loop):
+        d = np.array(loop[(i + 1) % n]) - np.array(loop[i - 1])
+        d = unit(np.array([-d[1], d[0]]))
+        d = -d if d @ np.array([x, y - .06]) < 0 else d
+        points.append(tread + wide * x + up * y)
+        away.append(wide * d[0] + up * d[1])
+        size.append((.0030, .0185) if y < .01 else (.0045, .0058))
+    rings, cell = [], tack.plain('metal', 'stirrup')
+    for p, d, (r, h) in zip(points, away, size):         # the bow has a ridge outside, the tread is a plate: a ridge under it would be a knife's edge in front and behind
+        low = (ahead * h * .90, ahead * -h * .90) if h > .01 else (ahead * 0,)
+        ids = [tack.put(q, weights) for q in (p - d * r * .6 + ahead * h, p - d * r * .6 - ahead * h, *(p + d * r * 1.2 + q for q in low))]
+        rings.append([*ids[:2], ids[-1], ids[2]])
+    for i in range(n):
+        j, a, b = (i + 1) % n, rings[i], rings[(i + 1) % n]
+        step, mid = min(.07, float(np.linalg.norm(points[j] - points[i]))), .5 * (points[i] + points[j])
+        paper = tack.paper.uv(cell, (.01, .005), (.03, .005), (.03, .005 + step), (.01, .005 + step))
+        for k in range(4):
+            l = (k + 1) % 4
+            f = [(a[k], 0), (a[l], 1), (b[l], 2), (b[k], 3)]
+            f = [q for q, e in zip(f, (True, a[l] != a[k], True, b[l] != b[k])) if e]
+            if len(f) > 2:
+                tack.face(tuple(q for q, _ in f), [paper[e] for _, e in f], np.mean([tack.co[q] for q, _ in f], axis=0) - mid, 100.0)
 
 
 class Saddler(gt.Harness):
@@ -202,7 +259,7 @@ class Saddler(gt.Harness):
         hit = [p[1] + (q[1] - p[1]) * (a - p[0]) / (q[0] - p[0]) for p, q in zip(line[:-1], line[1:]) if min(p[0], q[0]) <= a <= max(p[0], q[0]) and p[0] != q[0]]
         return max(hit)
 
-    def girth(self, y, wide=1.0, rows=7):
+    def girth(self, y, wide=1.0, rows=7, off=0.0):
         """Comes out below the flap, passes over the edge of the pad and widens below the belly."""
         self.tack.now = 'girth'
         k, s, b = self.k, self.saddle, self.saddle.barrel
@@ -215,40 +272,23 @@ class Saddler(gt.Harness):
             self.tack.ribbon(top, .0045, 'leather', 'girth top', slope=.003, weights=stiff)
             path = self._way(y, edge + .072, end)
             path[-1][0] = 0.0
-            low = self.tack.lay(path, ((0.0, .15, .6, 1.0), tuple(w * k * wide for w in (4.7, 5.6, 7.6, 8.2))), rows=rows, floor=((0, .10, .3), (.0055, .0045, .002)), lift=.0022)
+            low = self.tack.lay(path, ((0.0, .15, .6, 1.0), tuple(w * k * wide for w in (4.7, 5.6, 7.6, 8.2))), rows=rows, floor=((0, .10, .3), (.0055, .0045, .002 + off)), lift=.0022 + off)
             self.tack.ribbon(low, .0052, 'leather', 'girth', slope=.004, ends=(True, False), weights=stiff)
         self.pair(make)
 
-    def stirrups(self, sock, top, low=None, turn=28.0):
+    def stirrups(self, sock, top, low=None, turn=TURN):
         """Leathers over the flaps, then hanging free, and the irons with their treads at `sock`. top: place under the skirt."""
         s, tread, up = self.saddle, np.asarray(sock, float), np.array([0.0, 0, 1])
-        a = math.radians(turn)
-        wide, ahead = np.array([math.cos(a), -math.sin(a), 0.0]), np.array([math.sin(a), math.cos(a), 0.0])
         iron, low = {'Spine_02': 1.0}, tread[1] if low is None else low
 
         def make():
             self.tack.now = 'leathers'
             a0, a1 = self._edge(top, s.skirt) + .0025, self._edge(low, s.flap) - .012
             rows = self.tack.lay(self._way(top, a0, .5 * (a0 + a1), a1, y1=low), 3.8 * self.k, ts=(0.0, .5, 1.0), over=s.flat)
-            last, eye = rows[-1], tread + up * .146
-            way = np.array([0.0, math.copysign(1.0, last['side'][1]), 0.0])
-            for f in (.34, 1.0):
-                skin = self.coat.weights(last['base'])
-                w = {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in set(skin) | set(iron)}
-                rows.append(dict(mid=last['mid'] + (eye - last['mid']) * f, side=unit(last['side'] * (1 - f) + way * f), out=unit(last['out'] * (1 - f) + np.array([1.0, 0, 0]) * f),
-                                 half=3.8 * self.k * (1 - .12 * f), base=last['base'], w=w))
-            self.tack.ribbon(rows, .0055, 'leather', 'leathers', slope=.0035)
+            skin = self.coat.weights(rows[-1]['base'])
+            hang(self.tack, rows, tread, 3.8 * self.k, lambda f: {b: skin.get(b, 0.0) * (1 - f) + iron.get(b, 0.0) * f for b in set(skin) | set(iron)})
             self.tack.now = 'iron'
-            loop = [(x, y) for x, y in gt.IRON] + [(-x, y) for x, y in gt.IRON[:0:-1]]
-            n, points, away, size = len(loop), [], [], []
-            for i, (x, y) in enumerate(loop):
-                d = np.array(loop[(i + 1) % n]) - np.array(loop[i - 1])
-                d = unit(np.array([-d[1], d[0]]))
-                d = -d if d @ np.array([x, y - .06]) < 0 else d
-                points.append(tread + wide * x + up * y)
-                away.append(wide * d[0] + up * d[1])
-                size.append((.0072, .0105) if y < .01 else (.0045, .0055))
-            self.tack.wire(points, away, [ahead] * n, size, iron, 'stirrup')
+            stirrup(self.tack, tread, iron, turn)
         self.pair(make)
 
     def billet(self, y0, y1, share=(.42, .80)):
@@ -265,6 +305,24 @@ class Saddler(gt.Harness):
         self.pair(make)
 
     # ---------------------------------------------------------- straps along points on the skin
+    @contextlib.contextmanager
+    def broadly(self, half):
+        """Straps laid in here bank as the skin does across their whole width. The smooth normal of a coarse skin can lean twice as much, then one edge stands off."""
+        near, ray = self.coat.near, self.coat.ray
+
+        def bank(p):
+            q, n = near(p)
+            a = unit(np.cross(n, (0.0, 1, 0) if abs(n[1]) < .8 else (1.0, 0, 0)))
+            across = []
+            for d in (a, np.cross(n, a)):
+                ends = [ray(q + d * s * half + n * .05, -n) for s in (1, -1)]
+                across.append(ends[0] - ends[1] if all(e is not None for e in ends) else d)
+            m = unit(np.cross(*across))
+            return q, m * (1.0 if m @ n > 0 else -1.0)
+        self.coat.near = bank
+        yield
+        del self.coat.near
+
     def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, cut=None, tied=None, drawn=None, **more):
         """A strap through `points` of the right side; `middle` says which ends go on in the mirrored half. half in metres.
         cut: two places; the last end follows the line between them instead of being square. tied: a ring (middle, way out,
@@ -316,8 +374,9 @@ class Saddler(gt.Harness):
         w = {bone: 1.0} if bone else self.coat.weights(q)
         self.pair(lambda: self.tack.badge(q, m, (0, 0, 1), gt.circle(r, n), thick, w, lift=lift, bevel=False, look=look, **more))
 
-    def plate(self, name, p, kind, size, thick=.0085, up=(0, 0, 1), lift=.0045, bone=None, look=None, **more):
-        """Worked plate on the middle line at the point p. size: metres per unit of its outline (PLATES)."""
+    def plate(self, name, p, kind, size, thick=.0085, up=(0, 0, 1), lift=.0045, bone=None, look=None, flush=None, **more):
+        """Worked plate on the middle line at the point p. size: metres per unit of its outline (PLATES). flush: its rim is bent down until
+        it stands so far off the skin, on the middle line and at the sides; flat, its ends stick up from a round skull."""
         self.tack.now = name
         q, n = self.coat.near(p)
         q[0] = n[0] = 0.0
@@ -328,6 +387,15 @@ class Saddler(gt.Harness):
             a, b, c = (np.asarray(t.co[v], float) for v in f[:3])
             if min(f) >= low + len(gt.PLATES[kind]) and np.cross(b - a, c - a) @ n < 0:
                 t.faces[i], t.uv[i] = f[::-1], t.uv[i][::-1]
+        if flush is not None:
+            n, rim, count = unit(n), gt.PLATES[kind], len(gt.PLATES[kind])
+            rings = ((low, 1.0), (len(t.co) - 2 * count - 1, 1.0), (len(t.co) - count - 1, .6))        # underside, edge, face
+            for i, (x, _) in enumerate(rim):
+                q = np.asarray(t.co[low + i], float)
+                skin = self.coat.ray(q + n * .05, -n)
+                down = 0.0 if skin is None else max(0.0, (q - skin) @ n - float(np.interp(abs(x), (0, max(abs(c[0]) for c in rim)), flush)))
+                for first, share in rings:
+                    t.co[first + i] = np.asarray(t.co[first + i], float) - n * down * share
 
     def hoop(self, name, p, r, wire=.0036, off=.008, bone=None, count=8, out=None):
         """Ring that lies on the skin at the point p, on both sides."""
@@ -365,13 +433,18 @@ class Saddler(gt.Harness):
         return [np.round(np.clip(a, 0, 1) * 255).astype(np.uint8) for a in (detail, mask)]
 
 
-def around_hips(h, axis, line, half, rows=8):
+def around_hips(h, axis, line, half, rows=8, flat=None):
     """Rows of a band round the hip to below the tail, one ring over the cleft of the thighs, for the tack of `h`. line: degrees from the front and heights, seen
-    from an upright line in the pelvis at `axis`. Also the angles at which the skin was measured, the height there and how far the lower edge lies from the line."""
+    from an upright line in the pelvis at `axis`. flat: from this angle on the band runs straight across behind both thighs, below the root of the tail.
+    Also the angles at which the skin was measured, the height there and how far the lower edge lies from the line."""
     fine = np.radians(np.arange(40, 181, 2.0))
     z = np.interp(np.degrees(fine), *zip(*line))
     ring = lambda dz: np.array([np.linalg.norm(h.coat.ray(axis + (0, 0, q + dz), (np.sin(a), np.cos(a), 0)) - axis - (0, 0, q + dz)) for a, q in zip(fine, z)])
-    bare = low, high = ring(-half), ring(half)
+    low, high = ring(-half), ring(half)
+    if flat:
+        chord = np.cos(np.radians(flat)) / np.cos(fine)
+        low, high = (np.where(fine > np.radians(flat), np.minimum(q, np.interp(np.radians(flat), fine, q) * chord), q) for q in (low, high))
+    bare = low, high
     for _ in range(3):                                          # bridges the hollows
         low, high = (np.maximum(q, np.convolve(np.concatenate([q[8:0:-1], q, q[-2:-10:-1]]), np.full(17, 1 / 17), 'valid')) for q in (low, high))
     turns = np.radians(np.linspace(line[0][0], 180, rows))
@@ -497,17 +570,29 @@ def gild(f, d, tone=.84, line=.0011):
 
 
 def dyed_seat(f, style):
-    """The seat between its seams in the colour of the cloth, the skirt around it in leather with a gold hem. A gold piping parts the two and widens to a band below
-    the cantle; with `pommel dye` in the style the front of the pommel is gold too."""
+    """The seat between its seams in the colour of the cloth, the skirt around it and the arch of the pommel in leather. A gold piping parts the two and widens to a band below
+    the cantle; with `pommel dye` in the style the front edge of the pommel is gold."""
     gp.seat(f, style)
     sx, (seam, roll, top, middle) = drawn_at(f)
     behind = smoothstep(552.0, 574.0, sx)
     line = roll - .0060
-    cloth = sx > np.interp(f.a, (roll, middle), (499.0, 505.0))
+    arch = (sx - np.interp(f.a, (roll, middle), (511.0, 518.0))) * style['px']       # how far behind the arch of the pommel
+    cloth, gold = arch > 0, sx < np.interp(f.a, (roll, middle), (496.5, 500.5))
     f.dye(f.cover(f.a - line) * cloth, 'cloth')
-    f.shade(np.where(f.a > line, np.where(cloth, 1.06, .80), 1.0))                   # the gold of the pommel faces the sun, which would wash it out to cream
+    f.shade(np.where(f.a > line, np.where(cloth, 1.06, np.where(gold, .80, 1.0)), 1.0))        # the gold of the pommel faces the sun, which would wash it out to cream
+    f.light(np.where((f.a > line) & ~cloth & ~gold, .55 * gp.bump(arch + .020, .016), 0.0))
+    gild(f, np.where(f.a > line, .0026 - np.abs(arch), -1.0))
     gild(f, np.minimum(f.a - line + .0062 + .0100 * behind, line + .0012 - f.a))
     gild(f, .0058 - f.a)
+
+
+def hung(f, style):
+    """Stirrup leather; the gold clasp at its lower end holds the iron."""
+    gp.strap(f, style, line=.0042, shadow=.018)
+    c = f.cell
+    half, left = np.interp(f.b, c['run'], c['half']), c['b'][1] - f.b
+    gild(f, np.minimum(.030 - left, half + .002 - np.abs(f.a)), .86)
+    f.stroke(np.maximum(np.abs(left - .016) - .0012, np.abs(f.a) - .55 * half), .0010, .40)
 
 
 def edged(f, style):
@@ -572,7 +657,7 @@ def knob(f, style):
     f.tone = .52 + .28 * smoothstep(1.02, .60, x) + .16 * smoothstep(.60, .05, np.hypot(f.a / full + .22, f.b / full - .28))
 
 
-LOOKS = {'dyed seat': dyed_seat, 'edged': edged, 'knob': knob, 'gem': gem(.68), 'gem big': gem(.56), 'gem top': gem(.68, .84)}
+LOOKS = {'dyed seat': dyed_seat, 'leathers': hung, 'edged': edged, 'knob': knob, 'gem': gem(.68), 'gem big': gem(.56), 'gem top': gem(.68, .84)}
 STRAPS = ('girth top', 'girth', 'strap', 'chest', 'crown', 'throat', 'cheek', 'nose')
 STYLES = {                                   # diamond: size of the quilting; dyes and tones by the name of the look
     'mount_griffin': dict(diamond=.060, tones={n: .86 for n in STRAPS} | {'cheek': 1.06}, **{'pommel dye': 'metal'}),

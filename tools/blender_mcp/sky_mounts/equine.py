@@ -20,6 +20,7 @@ import ground_rig as gr
 import ground_tack as gk
 import ground_template as gt
 from ground_hair import RestSurface, chain_weight, paint_silk, paint_strands
+import ground_loft
 from ground_loft import PX
 import ground_styles as gs
 from . import feathers, livery, saddlery, shoulder, tresses
@@ -143,6 +144,19 @@ class Harness(gk.Harness):
     TURNS = (0, 15, 31, 48, 66, 84)              # its columns, in degrees from the front
     ROWS = 3
 
+    def stirrups(self):
+        """Leathers over the flaps, then hanging free, and irons that stand across the foot. Returns the place of the right tread."""
+        k, s, t = self.k, self.saddle, self.t
+        out, drop = self.style['stirrup']
+        tread = np.array([out, s.px(517.0, 0)[1], t.at(t.spec['saddle'][0], 357.0)[2] + drop])
+
+        def make():
+            rows = self.tack.lay(s.path((517, 'skirt'), (517, 410), (517, 442)), 4.0 * k, ts=(0.0, .33, .66, 1.0), over=s.flat)
+            saddlery.hang(self.tack, rows, tread, 4.0 * k, lambda f: {'Leather_R': 1.0})
+            saddlery.stirrup(self.tack, tread, {'Iron_R': 1.0})
+        self.pair(make)
+        return tread
+
     def billets(self):
         """Without the small stud below the pommel, which would lie under the wing."""
         self.stud = lambda *a: None
@@ -179,7 +193,7 @@ class Harness(gk.Harness):
             path = [q for x in pad for q in (self.saddle.path(x, (x[0] - 5, x[1] + 2))[:1] if x[0] > 480 else [self.spot('flank', *x)])]
             path.append(self.around(math.radians(corner[0]), height(corner[1])))
             rows = []
-            self.pair(lambda: rows.extend(self.strap(path, half, 'leather', 'breast strap', 5, box=n == 'a', floor=((0.0, .22, .40, .62), (.019, .019, .015, .003)), over=self.saddle.pads)))
+            self.pair(lambda: rows.extend(self.over_pad(path, half * k, box=n == 'a')))
             tack.now = 'buckle'
             r = rows[spec.get('buckle', 3)]
             self.pair(lambda: tack.badge(r['mid'] + r['out'] * .0035, r['out'], unit(np.cross(r['side'], r['out'])), [(x * k * half / 2.8, y * k) for x, y in ((3.9, 2.9), (3.9, -2.9), (-3.9, -2.9), (-3.9, 2.9))],
@@ -189,6 +203,15 @@ class Harness(gk.Harness):
         tack.now = 'chest strap'
         material, sy = style['chest']
         self.pair(lambda: self.chest_strap(sy, 503 + self.saddle.shift, 4.2 * k, material))
+
+    def over_pad(self, path, half, box, thick=.004):
+        """A strap that comes out below the flap and lies with its whole thickness on the pad, until it goes down to the coat."""
+        rows = self.tack.lay(path, half, rows=5, floor=((0.0, .12, .26, .46), (.018, .015, .009, .003)), over=self.saddle.pads)
+        run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff([r['mid'] for r in rows], axis=0), axis=1))])
+        for r, t in zip(rows, run / run[-1]):
+            r['mid'] = r['mid'] + r['out'] * (thick * (1 - smoothstep(.34, .60, t)))
+        self.tack.ribbon(rows, thick, 'leather', 'breast strap', box=box, slope=.0012)
+        return rows
 
     def breast_band(self):
         """The band climbs over the edge of the pad and ends there under a rosette. `climb` in the style: heights of the band above the coat
@@ -367,6 +390,13 @@ class Comb(gs.Comb):
             mesh.verts[-1] = mesh.verts[-1] + outs[-1, 1] * stiff[-1, 1]
 
 
+    def temples(self, mesh, locks, high=3.0, v=(.05, .62)):
+        """Small locks beside the ears that fall from the crest over the upper ends of the headstall; without them one looks there under the edge of the mane.
+        locks: side, half width, line of (sx, sy, w) and cell."""
+        for side, width, line, cell in locks:
+            mesh.lock(self.free([(x, y, -side * w) for x, y, w in line]), width * self.k, high * self.k, self.out, lambda t, p: self.skin(p), ts=(0, .16, .34, .54, .76, 1), sides=3,
+                      stamp=gs.OVER[cell], v0=v[0], v1=v[1], root=.55, belly=.40, power=1.25, cup=.45, soft=.8)
+
     def tufts(self, mesh, feathers, cells=(1, 3, 2, 4), v=(.08, .96)):
         """A small wing of single curved feathers on the outer side of every fetlock, swept back and up. feathers: half width, height of the ridge, line
         of (back, up, out) in cm from the skin there, from the upper one down."""
@@ -406,12 +436,17 @@ class Horse:
     def __init__(self, mount_id, body, wing, harness, horn=False, fetlock_wings=False):
         gt.MOUNTS[mount_id], gk.STYLES[mount_id] = body, harness
         self.id, self.wing, self.horn, self.fetlock_wings = mount_id, wing, horn, fetlock_wings
-        self.t, self.paper = gt.Template(mount_id), gt.Template('mount_horse')
+        self.t = gt.Template(mount_id)
+        plain = ground_loft.EYES['horse']
+        ground_loft.EYES['horse'] = dict(plain, **{k: ground_loft.EYES[body['lids']][k] for k in ('rim', 'lid')})       # its eyelids have as many corners: the texture is laid out on this template
+        self.paper = gt.Template('mount_horse')
+        ground_loft.EYES['horse'] = plain
         for _, wall in self.t.hooves:                             # it starts inside the skin; as wide as the skin's edge, both would cross in a ragged line
             ring = np.array(wall.co[:12])
             wall.co[:12] = list(ring.mean(0) + (ring - ring.mean(0)) * (.90, .90, 1))
         self.rims = {}
         self.ankles()
+        self.lips()
         self.k, self.head = self.t.k, self.t.head
         self.anchor = self.t.joint(gt.SOCKETS['SaddleAnchor'])
         self.joints = gr.Rig(None, self.t)
@@ -428,6 +463,21 @@ class Horse:
                 mid = .5 * (ring.min(0) + ring.max(0))
                 for v, q in zip(ids, mid + (ring - mid) * (wide, long, 1)):
                     self.t.co[v] = q
+
+    def lips(self):
+        """A mouth that closes: on the template the lower lip ends 11 pixels behind the upper one. It reaches forward here below the edge of the upper lip, whose front corner is rounder."""
+        h, base = self.t.head, self.t.head_base
+        low = [i for i, g in enumerate(h.tag) if g == 'chin']
+        for i in range(low[0], low[-1] + 1):                      # with the points of the hollow behind its edge
+            x, y, w = (float(v[0]) for v in h.pixel(h.co[i]))
+            k = float(np.clip((332.0 - x) / 13.6, 0, 1))
+            h.co[i] = self.t.co[base + i] = h.p(x - 7.2 * k ** 1.2, y + (1.6 * k if h.tag[i] == 'chin' and y > 365.0 - 14.0 * (1 - k) else 0), w * (1 - .28 * k))
+        i = low[0] - 1
+        h.co[i] = self.t.co[base + i] = h.p(*h.lip(309.2, 365.7))
+        i, (x, y, _), edge = low[-1], h.pixel(h.co[low[-1]]), h.pixel(h.co[low[-6]])                # the middle of its front edge is as high as the corners beside it
+        h.co[i] = self.t.co[base + i] = h.p(float(x[0]), float(edge[1][0]) + .5)
+        lip = h.lip
+        h.lip = lambda x, y: (lambda q: (q[0], q[1] - 1.0 * float(np.clip((326.0 - x) / 10.0, 0, 1))))(lip(x, y))      # the painted line between them lies a little higher there
 
     def skin(self):
         """Skin, hooves, horn and eyes with weights by the names of the joints."""

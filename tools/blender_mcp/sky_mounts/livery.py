@@ -9,7 +9,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import ground_coat as gc
 import ground_tack_paint as gp
-from . import paint
+from . import paint, saddlery
 from .batwing import noise
 from .mantle import Mantle
 from .shapes import unit
@@ -500,7 +500,7 @@ def jewel_band(f, style):
 LOOKS = {
     'jewel band': jewel_band, 'heart gem': gem(.76, sharp=(0, 5)), 'drop gem': gem(.70),
     'breastplate': breastplate, 'vee': brow_plate, 'gilded flaps': gilded_flaps, 'gilded seat': gilded_seat, 'gold horn': gold_horn, 'boss': boss, 'crowned seat': crowned_seat, 'hip band': scroll_band, 'pendant': pendant,
-    'girth': lambda f, s: gp.strap(f, s, line=.0060, hem=True, keepers=((.34, .026),)), 'leathers': lambda f, s: gp.strap(f, s, line=.0042, shadow=.018, keepers=((.90, .014),)),
+    'girth': lambda f, s: gp.strap(f, s, line=.0060, hem=True, keepers=((.34, .026),)), 'leathers': saddlery.hung,
     'breast strap': lambda f, s: gp.strap(f, s, line=.0036, keepers=((.90, .009),), holes=(.42, .47, .52)),
 }
 

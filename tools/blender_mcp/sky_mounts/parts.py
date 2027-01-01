@@ -238,12 +238,13 @@ def disc_cap(c, r, gaze, up, ang, rings, segs, squash=1.0):
     return np.array(V), facing(np.array(V), np.array(F), np.asarray(c, float)), np.array(q)
 
 
-def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1, uv=None, tag='lid', at=None, sink=0.15):
+def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1, uv=None, tag='lid', at=None, sink=0.15, tuck=0.0):
     """Eyelid: a gore of a ball that turns around the eye.
 
     `edge(a)` gives the height of the free rim in degrees over the angle a (degrees, + is outward),
     `back` is where the lid disappears into the head (a height or a function of the angle), `half` how far it reaches to
-    both sides. `at` names the angles of its stations instead, `sink` says which part of its thickness it loses towards its back.
+    both sides. `at` names the angles of its stations instead, `sink` says which part of its thickness it loses towards its back,
+    `tuck` how much deeper its two ends lie.
     """
     g = unit(gaze)
     s = unit(np.cross(g, up))
@@ -259,7 +260,8 @@ def lid(mat, c, r, gaze, up, edge, back, half, nu=8, nv=3, thick=0.0025, sign=1,
         ar, pr = np.radians(aa), np.radians(psi)
         return np.asarray(c) + rr * (np.cos(ar) * (np.cos(pr) * g + np.sin(pr) * w) + np.sin(ar) * s)
     # closed: a ring per station and a point at both corners of the eye
-    V = [at(a[0], 1)] + [at(aa, k) for aa in a[1:-1] for k in range(n)] + [at(a[-1], 1)]
+    in_ = lambda p: p - unit(p - np.asarray(c)) * tuck
+    V = [in_(at(a[0], 1))] + [at(aa, k) for aa in a[1:-1] for k in range(n)] + [in_(at(a[-1], 1))]
     q = [[0, .3]] + [[run[i + 1], (0, .3, 1)[k] if nv == 1 else k / (nv + 1)] for i in range(nu - 1) for k in range(n)] + [[1, .3]]
     e = len(V) - 1
     o = 1 + (nu - 2) * n

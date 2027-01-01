@@ -91,7 +91,7 @@ How they were built, their checks and which later milestone reuses each part of 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
 * 2026-12-30: taken over by Claude. Models with mane and fur first (Gate B), then movement (Gate C).
 * 2026-12-31: all five rebuilt with `tools/blender_mcp/build_sky_mounts.py`.
-* 2027-01-01: version 6 answers Neon's fifth review. Strict audit and fit test pass. On branch `claude/project-thread-mxd26z`, not on `main`. Next: sixth review, Opus audit, turntable videos for the owner.
+* 2027-01-01: version 7 answers Neon's sixth review. Strict audit and fit test pass. On branch `claude/project-thread-mxd26z`, not on `main`. Next: last review, Opus audit, turntable videos for the owner.
 
 ##### Approvals by the owner (state of 2026-12-30)
 | Mount | A: references | B: model on video | C: animations on video |

@@ -15,7 +15,7 @@ front = lambda X, Y: np.array([(X - 1542) * S, 1.420 + (376 - Y) * S])          
 UP = np.array([0, 0, 1.0])
 
 # ---------------------------------------------------------------- the ball of the eye looks half ahead, half to the side
-EYE = np.array([.0752, 1.2362, 1.4225])
+EYE = np.array([.0752, 1.2362, 1.4225]) - .0080 * np.array([.7071, .7071, 0])      # deep under the brow
 EYE_R, WIDE = .046, 1.24                              # radius, and how much wider the eye is along the skin, so that it is round from the side and from ahead
 GAZE = unit([.707, .707, .0])
 ALONG = unit(np.cross(GAZE, UP))
@@ -47,14 +47,15 @@ EDGE = np.array([[.043, 1.362, 1.414, .017, .011], [.0735, 1.321, 1.427, .026, .
 RISE = unit([-.36, -.16, .86])                        # from the edge up over the bulge
 BROW = Loft([[*(e[:3] + RISE * e[3] * .94), e[3], e[4], e[4]] for e in EDGE], side=-RISE, cap=(.014, .03))
 CREASE = EDGE[:, :3] + np.array([.0010, .0026, .0036, .0036, .0016, .0004])[:, None] * unit([.80, .55, -.25])     # its sharp rim hangs over the eye
-SOCKET = Ellipsoid(EYE + GAZE * .075 + [0, 0, -.010], [.090, .053, .052], np.column_stack([ALONG, GAZE, UP]) @ rot([0, 1, 0], 9))
+SOCKET = Ellipsoid(EYE + GAZE * .075 + [0, 0, -.012], [.090, .0575, .055], np.column_stack([ALONG, GAZE, UP]) @ rot([0, 1, 0], 9))
+WAX = Ellipsoid([.028, 1.318, 1.392], [.034, .050, .036])        # the feathers end on the beak in one smooth curve
 MOUTH = Ellipsoid([0, 1.400, 1.316], [.066, .088, .034])          # hollow between the halves of the beak
 HINGE = np.array([0, 1.226, 1.335])
 
 
 def add_to(s):
     """Adds the head to the shape of the body."""
-    s.add(SKULL, .05).add(FACE, .030).add(FOREHEAD, .030).add(CHEEK, .05).add(JOWL, .026).add(THROAT, .06).add(GULAR, .05).add(NAPE, .06)
+    s.add(SKULL, .05).add(FACE, .030).add(FOREHEAD, .030).add(CHEEK, .05).add(JOWL, .026).add(THROAT, .06).add(GULAR, .05).add(NAPE, .06).add(WAX, .020)
     s.cut(SOCKET, .012)
     s.add(BROW, .018)
     s.cut(MOUTH, .008)
@@ -81,7 +82,7 @@ RIDGE = ((0, 1), (.52, .82), (.88, .26), (1, -.46), (.86, -.95), (0, -.84))
 TROUGH = ((0, .45), (.72, .98), (1, .72), (.93, -.15), (.56, -.86), (0, -1))
 #        lips from the side (pixels of the drawing): middle, half their height and their thickness in metres, from inside the beak to the corner of the mouth; they lie on the skin
 LIP_UP = ((172, 450, 29, .0060), (196, 458, 20, .0066), (216, 462.5, 11.5, .0066), (238, 462.5, 6.0, .0060), (268, 462, 5.0, .0056), (298, 462.2, 4.8, .0054), (315, 465.2, 3.4, .0040))
-LIP_LOW = ((172, 497, 15, .0060), (196, 492.5, 15, .0066), (216, 483, 9.8, .0066), (238, 475.2, 6.8, .0062), (268, 472.2, 5.5, .0058), (298, 471.6, 5.0, .0056), (315.5, 468.2, 3.4, .0040))
+LIP_LOW = ((172, 490, 7, .0050), (196, 487.5, 9.5, .0060), (216, 482.6, 9.0, .0066), (238, 475.2, 6.8, .0062), (268, 472.2, 5.5, .0058), (298, 471.6, 5.0, .0056), (315.5, 468.2, 3.4, .0040))
 SIDE = dict(y=1.230, z=1.452, s=1.65, u=.52, v=.02)   # the beak lies in the texture as seen from the side ...
 LIPS = (.53, .985, .425, .485)                        # ... and the lips stretched out below it: u0, u1, v0, v1
 
@@ -152,22 +153,24 @@ def beak():
 
 
 # ---------------------------------------------------------------- eyes
+LID_AT = (-72, -52.3, -47, -38, -26, -13, 0, 13, 26, 38, 47, 52.3, 72)
+lower_rim = lambda a: RIM * np.sqrt(np.maximum(1 - (np.asarray(a, float) / 53.0) ** 2, 0))
+
+
 def eyes():
     out = []
-    V, F, s, w = sphere_patch(EYE, EYE_R - .003, GAZE, UP, 52, 48, 3, 2)                             # hidden behind the iris: an eagle shows no white
-    out.append(widen(Part('eye_sclera', V, F, crease=90, tag='sclera')))
     V, F, q = disc_cap(EYE, EYE_R + .0010, GAZE, UP, 62, 2, 14)
     p = Part('eye_iris', V, F, crease=90, tag='iris')
     k = 62 / RIM / (2 * 1.38)                                                                        # the picture of the iris ends at the lids, what lies further out is its dark rim
-    p.uv = np.stack([.25 + q[:, 0] * k * .5, .5 - q[:, 1] * k], 1)
+    p.uv = np.stack([.25 + q[:, 0] * k * .5556, .5 - q[:, 1] * k], 1)                               # round in the shader, whose iris is .20 wide and .36 high
     out.append(widen(p))
-    around = lambda a: np.sqrt(np.maximum(1 - (a / 53.0) ** 2, 0))                                    # a round opening, its top cut by the brow
-    up_edge = lambda a: min(RIM * around(a), 35 + .30 * a)
-    lo_edge = lambda a: -RIM * around(a)
+    up_edge = lambda a: min(lower_rim(a), 35 + .30 * a)                                              # a round opening, its top cut by the brow
     out.append(widen(lid('body', EYE, EYE_R, GAZE, UP, up_edge, 92, 72, 7, 2, .0050, tag='lid_up')))
-    out.append(widen(lid('body', EYE, EYE_R, GAZE, UP, lo_edge, -88, 72, 8, 2, .0030, tag='lid_low', at=(-72, -51.5, -40, -22, 0, 22, 40, 51.5, 72))))
+    out.append(widen(lid('body', EYE, EYE_R, GAZE, UP, lambda a: -lower_rim(a), -88, 72, 8, 2, .0038, tag='lid_low', at=LID_AT)))
     for p in out[-2:]:
         p.ol[:] = 0.0                                                                                 # no ink line on the dark skin
+    low = out[-1]
+    low.N = unit(low.N * .25 + GAZE + UP * .45)                                                       # the ring of bare skin takes the light as the face around it does
     return out
 
 
@@ -250,16 +253,27 @@ CHEEK_FEATHERS = (([(330, 512), (376, 520), (392, 540), (357, 556), (320, 536)],
                   ([(420, 388), (464, 386), (494, 393), (517, 412), (486, 436), (424, 434)], (.99, .05), (1, 4)), ([(410, 352), (446, 352), (482, 373), (462, 391), (420, 392)], (.96, .26), (1, 4)))
 
 
+#        small white feathers over the root of the ear, so that it grows out of the plumage of the head
+EAR_ROOTS = tuple(([(x - .30 * l * c + .5 * w * s_, y - .30 * l * s_ - .5 * w * c), (x + .35 * l * c + .52 * w * s_, y + .35 * l * s_ - .52 * w * c), (x + .78 * l * c + .28 * w * s_, y + .78 * l * s_ - .28 * w * c), (x + l * c, y + l * s_),
+                    (x + .78 * l * c - .30 * w * s_, y + .78 * l * s_ + .30 * w * c), (x + .35 * l * c - .52 * w * s_, y + .35 * l * s_ + .52 * w * c), (x - .30 * l * c - .5 * w * s_, y - .30 * l * s_ + .5 * w * c)], (c, s_), (1, 5))
+                  for x, y, l, w, c, s_ in ((474, 210, 48, 30, .82, -.57), (484, 238, 50, 30, .88, -.47), (488, 268, 48, 30, .95, -.31), (486, 296, 46, 30, .98, -.10), (446, 212, 44, 30, .82, -.57), (456, 236, 46, 30, .88, -.47),
+                                            (460, 264, 46, 30, .95, -.31), (460, 292, 42, 28, .98, -.05), (424, 226, 40, 28, .85, -.52), (430, 250, 42, 28, .90, -.43), (434, 276, 40, 28, .96, -.28)))
+
+
 def draw_ears(shape):
     """White at the head, pale gold further out."""
     from .collar import feathers_of
     tone = lambda X, Y: 1 - smoothstep(18, 108, np.hypot(X - 412, (Y - 268) * 1.05))
-    return feathers_of(shape, EAR_BOX, EAR_FEATHERS, tone, dict(tip=.05, side=.20, streak=.05, edge=.16, ink=.62, line=1.5, cast=.30, light=.30, reach=16))
+    look = dict(tip=.05, side=.20, streak=.05, edge=.16, ink=.62, line=1.5, cast=.30, light=.30, reach=16)
+    hard, soft = (feathers_of(shape, EAR_BOX, EAR_FEATHERS + EAR_ROOTS, tone, dict(look, **more)) for more in ({}, dict(side=.10, ink=.30, cast=.20, edge=.08)))
+    Y, X = (np.indices(shape) + .5) / np.array(shape)[:, None, None]
+    w = smoothstep(135, 80, np.hypot(EAR_BOX[0] + X * (EAR_BOX[2] - EAR_BOX[0]) - 408, EAR_BOX[1] + Y * (EAR_BOX[3] - EAR_BOX[1]) - 262))      # fainter lines at the root
+    return tuple(a * (1 - w) + b * w for a, b in zip(hard, soft))
 
 
 def draw_cheeks(shape):
     from .collar import feathers_of
-    return feathers_of(shape, CHEEK_BOX, CHEEK_FEATHERS, lambda X, Y: np.ones_like(X), dict(tip=.04, side=.13, streak=.05, edge=.10, ink=.50, line=1.2, cast=.16, light=0.0, reach=10))
+    return feathers_of(shape, CHEEK_BOX, CHEEK_FEATHERS, lambda X, Y: np.ones_like(X), dict(tip=.08, side=.20, streak=.06, edge=.16, ink=.66, line=1.5, cast=.30, light=0.0, reach=13))
 
 
 # ---------------------------------------------------------------- painting
@@ -277,18 +291,37 @@ def _rim(P):
 
 
 def lid_look(k, v, u):
-    """Mask and shades of a lid from its rim (v = 1/3) to the back: a dark line, then on the lower lid a thin pale golden ring of bare skin."""
-    v = np.asarray(v, float)[:, None]
-    ink, shade, ring = np.array([.17, .105, .09]), np.array([.62, .52, .48]), np.array([.98, .86, .62])
+    """Mask and shades of a lid from its rim (v = 1/3) to the back: a dark line, then on the lower lid a pale golden ring of bare skin that ends in a thin line."""
+    u, v = np.asarray(u, float)[None], np.asarray(v, float)[:, None]
     if k == 0:
-        t = ink + (shade - ink) * smoothstep(.62, .80, v)
+        ink, shade = np.array([.17, .105, .09]), np.array([.62, .52, .48])
+        t = ink + (shade - ink) * smoothstep(.62, .80, v)[..., None]
+        t = t + (np.array(CORNER) - t) * (smoothstep(.24, .14, u) * np.ones_like(v))[..., None]                 # in the corner at the beak as the skin there
     else:
-        t = ink + (ring - ink) * smoothstep(.405, .430, v)
-        t = t + (shade * 1.25 - t) * smoothstep(.475, .520, v)
-    return np.tile([1.0, 0, 0, 0], (len(v), len(u), 1)), np.repeat(t[:, None], len(u), 1)
+        a = -72 + 144 * u
+        h = lower_rim(a) + np.maximum(v - 1 / 3, 0) * 1.5 * (88 - lower_rim(a))
+        t = around_eye(EYE_R * np.sin(np.arccos(np.cos(np.radians(a)) * np.cos(np.radians(h)))))        # by the true angle to the middle of the eye
+        t = t + (np.array(CORNER) - t) * (smoothstep(.31, .17, u) * smoothstep(.30, .60, t[..., 1] + .25))[..., None]      # the golden ring fades into the dark corner at the beak
+    return np.tile([1.0, 0, 0, 0], (*t.shape[:2], 1)), t
 
 
-INK, TAN = (.56, .455, .41), (.95, .83, .62)
+def around_eye(r):
+    """Shades around the eye by the distance to its axis (metres): a dark line, a pale golden ring of bare skin, a thin grey brown line, then the white of the face."""
+    r = np.asarray(r, float)[..., None]
+    t = np.array([.17, .105, .09]) * np.ones_like(r)
+    for at, soft, colour in ((.0352, .0006, (.985, .90, .72)), (.0402, .0006, (.60, .51, .46)), (.0424, .0010, (.985, .97, .955))):
+        t = t + (np.array(colour) - t) * smoothstep(at - soft, at + soft, r)
+    return t
+
+
+INK, TAN = (.56, .455, .41), (.945, .865, .74)
+CORNER = (.345, .255, .225)                           # dark skin in the corner of the eye at the beak
+#        lines of the face in the left view: points, width, strength
+FOLDS = ((((182, 360), (183, 345), (186, 331), (200, 313), (226, 300)), 2.6, .62), (((156, 346), (153, 331), (160, 316)), 2.4, .40), (((309, 328), (320, 318), (333, 306)), 2.2, .40),
+         (((332, 412), (360, 397), (377, 373), (396, 352), (432, 322)), 2.3, .42), (((240, 414), (252, 424), (270, 430)), 2.4, .34), (((252, 436), (274, 447), (298, 453)), 2.3, .30), (((322, 459), (334, 468), (349, 475)), 2.4, .40),
+         (((232, 322), (262, 312), (300, 312)), 2.2, .18))
+WEDGE = [(308, 335), (326, 347), (342, 355), (356, 351), (374, 343), (396, 338), (420, 328), (446, 313), (420, 319), (396, 326), (368, 330), (338, 331)]
+FRONT_TUFTS = ((1542, 320), (1548, 334), (1556, 343), (1570, 348), (1577, 341), (1583, 329), (1585.5, 345), (1589, 359), (1597, 378), (1603, 396))
 #        from here over there to there (degrees from the top, y), width, strength, colour
 STROKES = (((20, 1.262), (29, 1.232), (29, 1.196), .0013, .34, INK), ((34, 1.262), (43, 1.236), (45, 1.204), .0013, .32, INK), ((10, 1.214), (15, 1.184), (12, 1.152), .0013, .32, INK),
            ((36, 1.222), (45, 1.186), (52, 1.140), .0042, .42, TAN), ((45, 1.226), (55, 1.190), (62, 1.144), .0046, .46, TAN), ((55, 1.214), (64, 1.182), (71, 1.142), .0042, .42, TAN),
@@ -309,23 +342,47 @@ def paint_face(c, wet=(.40, .16, .16)):
     # the hollow around the eye: warm grey towards the beak
     q, u, over = _rim(P)
     below = np.where(q < .05, smoothstep(.0016, -.0010, over), 1)
+    roof = np.maximum(smoothstep(-.64, -.80, c.N[:, 2]), smoothstep(.015, .020, q) * smoothstep(.60, .56, over / np.maximum(q, 1e-4)))      # the hollow reaches up behind the rim of the brow
+    below = np.maximum(below, np.where(side_ & (y > 1.14) & (X < 322), roof, 0))
     bowl = head * smoothstep(.0095, .0030, np.abs(k)) * smoothstep(.150, .110, x) * (y > 1.17) * below
     fore = bowl * smoothstep(1.262, 1.318, y)
     c.tone[:] = c.tone * (1 - .75 * bowl[:, None]) + np.array([.93, .895, .875]) * .75 * bowl[:, None]
     tint(bowl * (.30 + .36 * fore) * smoothstep(1.385, 1.425, z), (.74, .65, .61))
     tint(smoothstep(.062, .044, r) * (e > .0) * bowl * .30, (.70, .60, .55))
+    # the ring around the eye goes on from the lid on the skin
+    o = P - EYE
+    o = o - ((o @ ALONG) * (1 - 1 / WIDE))[:, None] * ALONG
+    a = np.linalg.norm(o - (o @ GAZE)[:, None] * GAZE, axis=1)
+    near = np.where(side_ & (o @ GAZE > 0) & (np.linalg.norm(o, axis=1) < .075), 1.0, 0)
+    w = np.maximum(smoothstep(.0448, .0430, a) * smoothstep(.006, -.006, P[:, 2] - EYE[2] - .22 * (o @ ALONG)), smoothstep(.0358, .0346, a) * smoothstep(.0008, -.0008, over))      # above only the dark line, below the brow
+    w = (near * w)[:, None]
+    c.tone[:] = c.tone * (1 - w) + around_eye(a) * w
+    # right before the eye, in the corner at the beak, the skin is dark and hides where the lids end
+    w = np.where(side_ & (y > 1.20), smoothstep(23, 7, np.hypot((X - 283) * .88, (Y - 368) * np.where(Y > 368, 1.05, 1.5))), 0) * below * smoothstep(-.012, .002, -(o @ ALONG))
+    c.tone[:] = c.tone * (1 - .92 * w[:, None]) + np.array(CORNER) * .92 * w[:, None]
+    w = (near * below * smoothstep(.0460, .0385, a) * smoothstep(.008, .016, -(o @ ALONG)) * smoothstep(398, 380, Y))[:, None]      # and along the front of the iris as dark as its rim
+    c.tone[:] = c.tone * (1 - w) + around_eye(0) * w
     # below the sharp rim of the brow all is dark; the rim itself is a thin line that runs out at both ends
     ends = smoothstep(0, .16, u) * smoothstep(.93, .70, u)
-    lower = np.maximum(smoothstep(.02, -.12, c.N[:, 2]) * smoothstep(.006, -.001, k), smoothstep(.004, -.004, k) * smoothstep(.028, .016, q) * (z > EYE[2]) * smoothstep(.22, .05, c.N[:, 2]))
-    lower = np.where(y > 1.14, lower, 0) * below
-    tint(lower * smoothstep(.052, .022, q) * (.40 + .60 * ends), (.58, .485, .45))                      # the hollow is grey brown,
+    lower = np.where((y > 1.14) & (q < .05), smoothstep(.020, .008, k), 0) * below
+    tint(lower * smoothstep(.034, .004, q) * (.35 + .65 * ends), (.60, .52, .48))                      # the hollow is grey brown,
     w = .0088 * np.sin(np.pi * np.clip(.13 + .92 * u, 0, 1)) ** .8 * smoothstep(.95, .72, u)           # right below the rim runs a dark line that swells over the eye
     tint(lower * smoothstep(w + .0016, w - .0014, q) * smoothstep(.93, .80, u), (.20, .125, .11))
     tint(smoothstep(.0030, .0014, q) * np.minimum(.25 + .75 * ends, smoothstep(.90, .74, u)) * .90, (.26, .17, .15))
     # the groove between brow and forehead, folds behind the eye
-    for line, w, a in ((((183, 350), (185, 331), (200, 313), (226, 300)), 2.2, .62), (((341, 350), (362, 360), (380, 378)), 1.5, .34), (((344, 366), (358, 378), (366, 394)), 1.3, .28),
-                       (((262, 430), (290, 440), (322, 441)), 1.4, .22), (((232, 322), (262, 312), (300, 312)), 1.4, .20)):
-        tint(np.where(side_, pen(line, X, Y, w), 0) * a, (.50, .40, .37))
+    for line, w, a in FOLDS:
+        tint(np.where(side_, pen(line, X, Y, w, 1.8), 0) * a, (.50, .40, .37))
+    # below the tail of the brow a grey brown wedge runs out to the back, and a tan stroke below it
+    d, t = to_line(WEDGE + WEDGE[:1], X, Y)
+    tint(np.where(side_, smoothstep(-1.3, 1.3, np.where(inside(WEDGE, X, Y), d, -d)), 0) * (.90 - .62 * smoothstep(345, 425, X)), (.60, .535, .495))
+    tint(np.where(side_, pen(((350, 375), (387, 360), (420, 336), (445, 313)), X, Y, 5.5, 3.0), 0) * .62, (.86, .80, .74))
+    # dark in the corner of the eye towards the beak
+    tint(np.where(side_, smoothstep(34, 6, np.hypot((X - 250) * .80, (Y - 366) * 1.5)), 0) * below * .72, (.56, .505, .475))
+    # pointed white feathers of the forehead over the beak, grey between them
+    Xf, Yf = 1542 + x / S, 376 - (z - 1.420) / S
+    d, _ = to_line(FRONT_TUFTS, Xf, Yf)
+    k = np.where(head & (y > 1.30) & (c.N[:, 1] > .10), smoothstep(-1.2, 1.2, np.where(inside(FRONT_TUFTS + ((1542, 420),), Xf, Yf), d, -d)), 0)
+    tint(k * .80 * smoothstep(1.395, 1.42, z), (.83, .79, .77))
     # short strokes of feathers on the crown and the nape, golden ones lead into the ears; they lie along the head: degrees from the top, y
     a, flank = np.degrees(np.arctan2(x, z - 1.40)) * .0026, np.where(head & (z > 1.44), 1.0, 0)
     for (a0, y0), (a1, y1), (a2, y2), w, k, colour in STROKES:
@@ -339,10 +396,10 @@ def paint_face(c, wet=(.40, .16, .16)):
     tint(np.where(out, smoothstep(26, 2, far), 0) * .22, (.76, .69, .66))
     # the throat lies in a soft shade down to the first feathers of the neck
     front = np.where(head & (Y > 505) & (y > 1.13), smoothstep(1.318, 1.284, z), 0) * smoothstep(1.13, 1.19, y)
-    tint(front * .16, (.80, .725, .69))
+    tint(front * .55, (.83, .80, .79))
     # what lies behind the lips: dark red, seen only when the mouth opens
     line = mouth_line(y)
-    half = .0100 * smoothstep(1.240, 1.285, y)                                                         # it narrows to nothing towards the corner of the mouth
+    half = np.interp(y, [1.240, 1.285, 1.330, 1.360], [0, .0052, .0066, .0100])                                                         # it narrows to nothing towards the corner of the mouth
     m = np.where(side_ & (y > 1.240) & (y < 1.375) & (x > .035), smoothstep(half + .0015, half - .0015, np.abs(z - line)) * smoothstep(1.243, 1.252, y), 0)
     q = np.where((y > 1.29) & (x < .10), MOUTH.dist(P), 1.0)
     m = (np.maximum(m, smoothstep(.0085, .0045, q)) * smoothstep(1.302, 1.309, z))[:, None]               # nothing of it below the chin
@@ -351,8 +408,8 @@ def paint_face(c, wet=(.40, .16, .16)):
     c.tone[:] = c.tone * (1 - m) + (np.array([.78, .34, .33]) * (1 - deep) + np.asarray(wet) * deep) * m
 
 
-MOUTH_EDGE = ((66, 590), (74, 530), (80, 515), (95, 505), (110, 503), (130, 500), (150, 485), (165, 481), (180, 481), (200, 475), (250, 466), (300, 466))
-CERE = ((103, 381), (112, 384), (120, 400), (130, 418), (150, 433), (165, 450), (177, 458))
+MOUTH_EDGE = ((66, 590), (70.5, 545), (74, 526), (80.5, 515.5), (89, 508.5), (99, 505), (112, 504.6), (125, 503.4), (133.5, 498), (141.5, 490.5), (151.5, 484.6), (164, 481.2), (185, 479.6), (202, 475), (220, 470.5), (255, 467), (300.5, 467))
+CERE = ((98, 383), (106, 384), (113.5, 388.5), (118.5, 397.5), (123.5, 409), (130.5, 418.5), (141, 427), (153, 435), (164, 444.5), (176, 456.5))
 TOP = ((165, 345), (152, 347), (130, 353), (100, 375), (70, 400), (50, 425), (35, 460), (28, 490), (30, 520), (40, 550), (66, 586))
 FLOOR = ((78, 526), (100, 530), (130, 528), (165, 519), (210, 511), (235, 512))
 
@@ -372,36 +429,37 @@ def paint_beak(A, T, u, v):
     top, along = to_line(TOP, X, Y)
     edge, _ = to_line(MOUTH_EDGE, X, Y)
     # round: light along the ridge, deeper orange towards the cutting edge and the hook
-    tint(up * smoothstep(34, 100, top) * .80, (.95, .80, .64))
-    tint(up * smoothstep(34, 4, edge) * .45, (.90, .72, .55))
-    tint(up * smoothstep(505, 580, Y) * smoothstep(100, 70, X) * .75, (.80, .56, .40))
-    tint(up * smoothstep(9, 1, top) * .28, (.86, .68, .50))
+    tint(up * smoothstep(34, 100, top) * .80, (.95, .90, .90))
+    tint(up * smoothstep(36, 4, edge) * smoothstep(192, 140, X) * .70, (.84, .80, .84))
+    tint(up * smoothstep(490, 578, Y) * smoothstep(104, 70, X) * .90, (.76, .71, .78))
+    tint(up * smoothstep(9, 1, top) * .30, (.84, .74, .68))
     k = up * np.exp(-((top - 17) / 8.5) ** 2) * smoothstep(.10, .24, along) * smoothstep(.86, .60, along)
     A[..., 1] -= .85 * k
     A[..., 2] += .85 * k
     T[:] = T * (1 - k[..., None]) + np.array([1, 1, 1.0]) * k[..., None]
     # the cere: a thin line, a little lighter behind it
     d, _ = to_line(CERE, X, Y)
-    tint(up * pen(CERE, X, Y, 1.9) * .62, (.50, .30, .17))
+    tint(up * pen(CERE, X, Y, 1.7) * .70, (.50, .34, .24))
     # nostril: a pointed drop that falls to the back
-    a, b = np.array([137.0, 399]), np.array([168.0, 422])
+    a, b = np.array([137.5, 401.5]), np.array([168.5, 421.0])
     q, l = (b - a) / np.linalg.norm(b - a), np.linalg.norm(b - a)
     t, w = ((X - a[0]) * q[0] + (Y - a[1]) * q[1]) / l, (X - a[0]) * -q[1] + (Y - a[1]) * q[0]
-    hw = 7.4 * np.sin(np.pi * np.clip(t, 0, 1) ** .72) ** .8
-    tint(up * smoothstep(hw + 5.0, hw + 1.0, np.abs(w)) * (t > -.1) * (t < 1.1) * .35, (.70, .48, .30))
+    hw = 5.7 * np.sin(np.pi * np.clip(t, 0, 1) ** .62) ** .8
+    tint(up * smoothstep(hw + 5.0, hw + 1.0, np.abs(w)) * (t > -.1) * (t < 1.1) * .35, (.72, .58, .50))
     tint(up * smoothstep(hw + .9, hw - .9, np.abs(w)) * (t > 0) * (t < 1), (.24, .13, .10))
     # lower half: in the shade of the upper one
     f, _ = to_line(FLOOR, X, Y)
-    tint(lower * 1.0, (.96, .87, .72))
-    tint(lower * smoothstep(22, 3, edge) * .45, (.80, .62, .45))
-    tint(lower * smoothstep(9, 1, f) * .35, (.82, .66, .50))
+    tint(lower * 1.0, (.86, .80, .83))
+    tint(lower * smoothstep(22, 3, edge) * .50, (.82, .74, .76))
+    tint(lower * smoothstep(9, 1, f) * .35, (.82, .74, .74))
+    tint(lower * smoothstep(150, 90, X) * .6, (.88, .84, .88))
     tint(on * smoothstep(3.0, 1.2, edge) * (X > 72) * (X < 210) * .85, (.34, .19, .13))
     # lips: a round wire with a dark line on both sides
     s, w = (u - LIPS[0]) / (LIPS[1] - LIPS[0]), (v - .5 * (LIPS[2] + LIPS[3])) / (.5 * (LIPS[3] - LIPS[2]))
     lip = (u > .5) & (v >= LIPS[2] - .008) & (v < .5)
     A[lip, :3] = (0, 1, 0)
     T[lip] = (.97, .93, .88)
-    tint(lip * (v > .5 * (LIPS[2] + LIPS[3]) - 1) * smoothstep(.30, .05, s) * .5, (.90, .76, .58))
-    tint(lip * smoothstep(-.35, -.95, w) * .50, (.82, .62, .44))                                         # w = -1 at the mouth
-    tint(lip * smoothstep(-.72, -.90, w), (.36, .21, .14))
+    tint(lip * (v > .5 * (LIPS[2] + LIPS[3]) - 1) * smoothstep(.30, .05, s) * .5, (.92, .86, .84))
+    tint(lip * smoothstep(-.35, -.95, w) * .50, (.84, .74, .72))                                         # w = -1 at the mouth
+    tint(lip * smoothstep(-.72, -.90, w) * smoothstep(.20, .40, s), (.36, .21, .14))                       # further ahead the line is drawn on the beak
     tint(lip * smoothstep(.72, .92, w) * smoothstep(.30, .50, s), (.40, .24, .16))                       # the other edge has a line only where the lip lies on the face

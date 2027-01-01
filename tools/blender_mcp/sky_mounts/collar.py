@@ -117,7 +117,7 @@ def ring(skin, line, row, root, end, lift, strip, belly=.55, soft=.94, tag='ruff
 
 # ---------------------------------------------------------------- the picture of a ring
 GOLD = dict(tone=(.34, .02), tip=.26, side=.13, ink=.66, line=.0017, cast=.34, light=.34, quill=.10, root=.30, streak=.045, border=.34)
-WHITE = dict(tone=(1.0, 1.0), tip=.05, side=.15, ink=.40, line=.0014, cast=.24, light=0.0, quill=.07, root=.10, streak=.045, border=.10)
+WHITE = dict(tone=(1.0, 1.0), tip=.05, side=.15, ink=.40, line=.0014, cast=.24, light=0.0, quill=.05, root=.10, streak=.040, border=.10, crown=((.235, 15, .26), (.120, 15, .22)))
 
 
 def feather(U, K, left, right, tip, size, shoulder=None):
@@ -168,7 +168,8 @@ def draw(shape, row, look, size, seed=0):
         L[s_] *= 1 - cast
         f = s - .22 * np.abs(q)
         b_ = (s * (tip[1] - .5 * (left[1] + right[1])) * size[1] - np.abs(q) * .5 * (right[0] - left[0]) * size[0] * 1.3)                # metres along the fine barbs that leave the quill
-        hair = .5 + .25 * np.sin(b_ * 1130 + 2.6 * np.sin(b_ * 71 + k)) + .25 * np.sin(b_ * 613 + 3 * np.sin(b_ * 47 + 2 * k))
+        hair = .5 + .25 * np.sin(b_ * 1710 + 2.6 * np.sin(b_ * 71 + k)) + .25 * np.sin(b_ * 925 + 3 * np.sin(b_ * 47 + 2 * k))
+        hair *= smoothstep(.30, .75, .5 + .5 * np.sin(s * 7.3 + 1.7 * k + 2.2 * np.sin(q * 2.6 + k)))                                            # only here and there, or they read as the veins of a leaf
         tone = look['tone'][0] + (look['tone'][1] - look['tone'][0]) * smoothstep(-.25, .70, f) + .05 * r(k, 6)
         shade = look['tip'] * smoothstep(.25, 1.0, f) + look['side'] * smoothstep(-.10, .95, turn * q) * smoothstep(-.35, .15, s) + look['streak'] * smoothstep(.50, 1.0, hair) * smoothstep(-.3, .2, s)
         shade = shade + .5 * look['cast'] * smoothstep(-.10, -.55, s) + .04 * r(k, 7)
@@ -181,6 +182,17 @@ def draw(shape, row, look, size, seed=0):
         T[s_] = T[s_] * (1 - on) + tone * on
         D[s_] = D[s_] * (1 - on) + np.maximum(shade, fine) * on
         L[s_] = L[s_] * (1 - on) + shine * (1 - fine) * on
+    for j, (top, n, ink) in enumerate(look.get('crown', ())):                       # small feathers of the skin above hang over the root of the sheet, so that no straight edge shows
+        q = (X * n + .5 * (j % 2)) % 1 * 2 - 1
+        c = np.floor(X * n + .5 * (j % 2))
+        at = top * (1 + .30 * (np.vectorize(lambda z: hash01(int(z), seed, 31 + j))(c[:1]) - .5))
+        far = (at * (1 - .62 * np.abs(q) ** 1.7) - K) * size[1]                     # metres above its lower edge
+        on = smoothstep(-.0006, .0006, far)
+        cast = smoothstep(-.0100, -.0005, far) * (1 - on)
+        D = np.maximum(D, .55 * look['cast'] * cast)
+        fine = ink * smoothstep(look['line'] + .0008, look['line'] - .0004, far) * (.5 + .5 * smoothstep(-.9, .5, q))
+        D = D * (1 - on) + np.maximum(.02 + .11 * smoothstep(.024, .002, far), fine) * on
+        T, L = T * (1 - on) + look['tone'][0] * on, L * (1 - on)
     return np.clip(T, 0, 1), L, np.clip(D, 0, 1)
 
 
@@ -286,7 +298,7 @@ def lock(C, out, high, wide, uv, tag='tuft'):
             F += [[q, r, r + 4], [q, r + 4, q + 4]]
     F += [[4 * k - 4 + j, 4 * k - 4 + (j + 1) % 4, 4 * k] for j in range(4)]
     p = outward(Part('mane', V, np.array(F), uv=np.array(U, float), crease=75, tag=tag))
-    p.ol = p.ol * smoothstep(.10, .45, np.linalg.norm(p.V - C[0], axis=1) / np.linalg.norm(C[-1] - C[0]))       # nothing marks where it grows out of the tuft
+    p.ol = p.ol * smoothstep(.60, .90, np.linalg.norm(p.V - C[0], axis=1) / np.linalg.norm(C[-1] - C[0]))       # on the dark tuft the line would show as a lighter thread
     return p
 
 
@@ -312,10 +324,10 @@ def draw_flame(shape, seed=0):
         return np.where((s > 0) & (s < 1), smoothstep(wide * (1 + soft) + .004, wide * (1 - soft), np.abs(bend - at - lean * (t - top))), 0)
     crisp = lambda edge, width=.012: smoothstep(-width, width, t - edge)
     r = lambda k, z: hash01(k, seed + 7, z)
-    D = np.full(shape, .43)                                                # the fur of the tail
-    D += .15 * crisp(points(7, .015, .15, 1))
-    D += .14 * crisp(.52 - points(6, 0, .26, 3, .3))                       # darker towards the tips, in points that reach back to the thick of the tuft
-    D += .11 * crisp(.80 - points(8, 0, .22, 5, .6))
+    D = np.full(shape, .54)                                                # the fur of the tail
+    D += .15 * crisp(points(7, .010, .11, 1))
+    D += .13 * crisp(.44 - points(6, 0, .26, 3, .3))                       # darker towards the tips, in points that reach back to the thick of the tuft
+    D += .08 * crisp(.76 - points(8, 0, .22, 5, .6))
     L = np.zeros(shape)
     for k in range(7):                                                     # locks: the shade beside a line, pointed like it
         at, top = (k + .5 + .5 * (r(k, 1) - .5)) / 7, .06 + .22 * r(k, 2)
@@ -326,10 +338,10 @@ def draw_flame(shape, seed=0):
         at = (k + .5 + .6 * (r(k, 5) - .5)) / 9
         top = .20 + .09 * r(k, 6)
         m = stroke(at, top, top + .15 + .20 * r(k, 7), .020 + .018 * r(k, 8), -.02, .35)
-        L = np.maximum(L, (.36 + .28 * r(k, 9)) * m)
-        L = np.maximum(L, .40 * stroke(at + .045, top + .05, top + .17 + .10 * r(k, 10), .007, -.02, .5))
+        L = np.maximum(L, (.09 + .10 * r(k, 9)) * m)
+        L = np.maximum(L, .12 * stroke(at + .045, top + .05, top + .17 + .10 * r(k, 10), .007, -.02, .5))
     for k in range(6):                                                     # single light hairs further down
         at, top = (k + .3 + .4 * r(k, 11)) / 6, .52 + .14 * r(k, 12)
-        L = np.maximum(L, .30 * stroke(at, top, top + .24, .011, .02, .5))
+        L = np.maximum(L, .10 * stroke(at, top, top + .24, .011, .02, .5))
     L = L * (1 - smoothstep(.70, .86, D))
     return np.full(shape, .35), L, np.clip(D * (1 - .8 * L), 0, 1)

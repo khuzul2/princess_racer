@@ -48,6 +48,18 @@ def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, 
     return len(R)
 
 
+def fringe(c, half, spacing, direction, smooth, weights, head=None, **look):
+    """The last scales before smooth skin or broad plates, painted once more so that they lie over that edge. smooth(P, N): above .5 where no scales grow.
+    head: none on the face, where the jaw and its chin have edges of their own."""
+    def last(R, N):
+        F = direction(R)
+        F = unit(F - N * (F * N).sum(1, keepdims=True))
+        S, d = np.cross(N, F), spacing(R)[:, None]
+        on = lambda a, b=0.0: smooth(R + F * d * a + S * d * b, N) < .5
+        return on(0) & on(1.05) & on(.6, .28) & on(.6, -.28) & ~(on(1.9) & on(1.1, .62) & on(1.1, -.62)) & (True if head is None else head.hq(R)[0] < .02)
+    lay(c, half, spacing, direction, last, weights, **look)
+
+
 class Worn:
     """A canvas whose texels lie where the skin is worn (paint.Canvas)."""
     def __init__(self, c):
@@ -154,6 +166,15 @@ def _box(res, b):
     return (x > -.06) & (x < 1.06) & (y > -.02) & (y < 1.02), np.clip(x, 0, 1), np.clip(y, 0, 1)
 
 
+def grown(x, y, lines, fibres=60.0):
+    """Shade of a horny plate that has grown line by line: fine steps parallel to its rear edge (where along it, how deep) and hair-thin fibres towards it."""
+    T = 1 - .035 * smoothstep(.60, .95, .5 + .5 * np.sin(x * fibres + 2.0 * np.sin(y * 6))) * smoothstep(.15, .45, y)
+    for at, k in lines:
+        e = y - at - .012 * np.sin(7 * x + 9 * at)
+        T = T * (1 - .15 * k * smoothstep(.017, .004, np.abs(e))) * (1 + .05 * k * np.exp(-((e - .026) / .016) ** 2))
+    return T
+
+
 def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
     """One plate of the brow: x from its upper edge over the ridge (.5) to its lower edge, y from its front, which lies in the shade of the plate before it, to
     its rear edge. The light half runs out into the point above, the shaded one follows the lower edge; an ink line goes around it."""
@@ -166,6 +187,7 @@ def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
     H = L(H, dark, smoothstep(.30, .04, y) * .62)
     H = L(H, low * .86, smoothstep(.80, 1.0, x) * .6)
     H = L(H, np.minimum(H * 1.08, 1), smoothstep(.84, .90, y) * smoothstep(.965, .945, y))
+    H = H * grown(x, y, ((.44, .6), (.60, .8), (.75, 1.0)))[..., None]
     line = np.max([smoothstep(.962, .978, y), smoothstep(.030, .014, x) * .8, smoothstep(.962, .982, x)], 0)
     return L(H, ink, .88 * line)
 
@@ -245,11 +267,13 @@ def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, ro
     if tile is not None:                                 # back plate: in the shade of the plate before it, a soft light on its ridge, a light edge behind
         on, x, y = _box(res, tile)
         a = np.abs(2 * x - 1)
-        H = (.88 - .10 * smoothstep(.06, .55, a) + .13 * smoothstep(.58, .66, a) - .10 * smoothstep(.72, 1.0, a) + .10 * np.exp(-(a / .055) ** 2))[..., None] * np.ones(3)
+        H = (.90 - .12 * smoothstep(.05, .45, a) + .12 * smoothstep(.48, .57, a) - .12 * smoothstep(.66, 1.0, a) + .10 * np.exp(-(a / .050) ** 2))[..., None] * np.ones(3)
         H = mix(H, smoothstep(.66, .10, y) * .66, [.50, .50, .55])
-        H = mix(H, smoothstep(.034, .012, np.abs(a - .60)) * .45, [.42, .42, .48])
+        H = mix(H, smoothstep(.034, .012, np.abs(a - .50)) * .40, [.42, .42, .48])
         H = mix(H, smoothstep(.70, .93, y) * smoothstep(1.02, .5, a) * .50, [1.0, 1.0, 1.0])
+        H = H * grown(x, y, ((.52, .6), (.66, .9), (.79, 1.0)), 90.0)[..., None]
         H = mix(H, smoothstep(.955, .99, y) * .50, [.55, .52, .56])
+        H = mix(H, smoothstep(.055, .045, y), [.66, .68, .74])                                   # the hollow side, in the shade
         T = np.where(on[..., None], H, T)
     if fin is None:
         return np.dstack([np.round(np.clip(T, 0, 1) * 255).astype(np.uint8), np.full((res, res, 1), 255, np.uint8)])

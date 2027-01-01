@@ -21,7 +21,7 @@ const FUR_COLLAR_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/tex_fur_co
 const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_iris_mask_rgba.png"
 ## Winged mounts with a plain animal's eye: half width and height of the pupil, place and size of the light in it.
 const CLEAN_EYES: Dictionary = {
-	"mount_griffin": [Vector2(0.28, 0.28), Vector3(0.12, -0.20, 0.17)],
+	"mount_griffin": [Vector2(0.355, 0.355), Vector3(0.28, -0.235, 0.14)],
 	"mount_dragon": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
 	"mount_wyvern": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
 	"mount_pegasus": [Vector2(0.50, 0.50), Vector3(-0.27, -0.22, 0.24)],
@@ -34,8 +34,8 @@ const WINGED_REINS: Dictionary = {
 	"mount_dragon": [[0.099, 0.20, 0.79, 0.228, 0.0, 0.068], [0.205, 0.237, 0.753, 0.832, 0.05, 0.136]],
 	"mount_wyvern": [[0.03, 0.302, 0.712, 0.598, -0.017, 0.11], [0.19, 0.477, 0.608, 0.377, 0.058, 0.194]],
 	"mount_griffin": [[0.153, 0.238, 0.631, 0.257, -0.004, 0.02], [0.206, 0.156, 0.606, 0.417, 0.08, 0.098]],
-	"mount_pegasus": [[0.039, 0.195, 0.645, 0.855, 0.038, 0.062], [0.159, 0.507, 0.999, 2.378, 0.042, 0.279]],
-	"mount_alicorn": [[0.054, 0.245, 0.591, 0.864, 0.022, 0.126], [0.21, 0.32, 0.962, 1.317, -0.03, 0.397]],
+	"mount_pegasus": [[0.049, 0.171, 0.945, 1.0, 0.016, -0.2], [0.159, 0.507, 0.999, 2.378, 0.042, 0.279]],
+	"mount_alicorn": [[0.087, 0.218, 0.674, 0.77, -0.028, -0.2], [0.21, 0.32, 0.962, 1.317, -0.03, 0.397]],
 }
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
@@ -2180,6 +2180,9 @@ func _apply_mount_materials() -> void:
 					if id_l == "mount_dragon" or id_l == "mount_wyvern":
 						im.set_shader_parameter("pupil_color", Color(0.05, 0.02, 0.03)) # a thin slit looks brown in the default colour
 						im.set_shader_parameter("iris_radius_scale", 1.0) # its dark rim ends where the iris does
+					elif id_l == "mount_griffin":
+						im.set_shader_parameter("iris_radius_scale", 1.082) # its dark ring ends at the lids
+						im.set_shader_parameter("clean_shade", 0.85) # darker up into the shade of the brow
 				mi.set_surface_override_material(surf_i, im)
 				_iris_mats.append(im)
 				continue
@@ -5048,6 +5051,8 @@ func _sync_atmosphere_to_materials() -> void:
 			eff_rim = 0.0 # a rim light would lie as a white bar on the side of every strap
 		if is_mane_group and mid_tack in ["mount_wyvern", "mount_dragon"]:
 			eff_rim = 0.0 # their mane is plates and spikes: on such flat faces it looks like glass
+		if is_mane_group and mid_tack == "mount_griffin":
+			eff_rim *= 0.3 # its dark tail tuft would turn pale at the edges
 		for m: Variant in group:
 			var sm: ShaderMaterial = m as ShaderMaterial
 			if sm == null:

@@ -81,7 +81,7 @@ def crown(c, half, head):
     """Plates on the forehead: a row along the middle from the bridge of the nose to the nape and two more on either side, each over the one behind it."""
     f, u, x = head.hq(half.worn)
     top = np.flatnonzero((half.N @ head.u > .15) & (f > -.14) & (f < .36) & (u > .05) & (x > -.002))
-    P, D, S, ways = [], [], [], head.look['crown']
+    P, D, S, beside, ways = [], [], [], [], head.look['crown']
     for x0, shift in ways['rows']:
         q = ways['from'] - shift
         while q > ways['to']:
@@ -89,7 +89,7 @@ def crown(c, half, head):
             j = top[np.argmin((f[top] - q) ** 2 + (x[top] - x0 * s) ** 2)]
             n = half.N[j]
             p = head.hp(q, u[j], x0 * s)
-            P.append((p - n * ((p - half.worn[j]) @ n), n)); S.append(s)
+            P.append((p - n * ((p - half.worn[j]) @ n), n)); S.append(s); beside.append(x0 > 0)
             D.append(head.hd(-1, .1, .30 * np.sign(x0)))
             q -= s * .74
     P, N, D, S = np.array([p[0] for p in P]), np.array([p[1] for p in P]), np.array(D), np.array(S)
@@ -97,7 +97,7 @@ def crown(c, half, head):
 
     def style(j):
         k = fade[j]
-        return dict(tone=.86 + .05 * hash01(j, 51), tip=.14 * k, sharp=1.25, ink=.80 * k, inkc=DARK, dark=.26 * k, line=.0026, shadow=.007, melt=(.04, .40), turn=3, warm=.03, facet=.15 * k)
+        return dict(tone=.86 + .05 * hash01(j, 51), tip=.14 * k, sharp=1.25, ink=.80 * k, inkc=DARK, dark=.26 * k, line=.0026, shadow=.007, melt=(.04, .40), turn=3, warm=.03, facet=.15 * k * beside[j])          # a plate on the middle line is the same on both sides
     Brush(Worn(c), .022).lay(P, N, D, 1.55 * S, 1.12 * S, None, (P - head.o) @ head.f, style, seed=9)
 
 
@@ -168,7 +168,8 @@ def face(c, head):
     ink, light = cells(S['cells'], X, Y)
     T += k * pale * light * .75 * (1.0 - T)
     T *= 1 - .62 * k * pale * ink * (1 - np.mean(DARK))
-    for (line, wide, a), w in [(q, red) for q in S['ink']] + [(q, k * pale * .85) for q in S['jaw']] + [(q, k) for q in S['edge']]:
+    edge = k * (1 - pale * smoothstep(.035, .055, head.hq(c.P1[i])[0]))                # on the open jaw the end of this line would be a stain
+    for (line, wide, a), w in [(q, red) for q in S['ink']] + [(q, k * pale * .85) for q in S['jaw']] + [(q, edge) for q in S['edge']]:
         T *= 1 - a * w * pen(line, X, Y, wide, 1.3) * (1 - np.mean(DARK))
     c.tone[i], c.mask[i] = T[:, None] ** (1 + pale[:, None] * hue(head)), M
     # the end of the snout, which the drawing does not show: seen from the front, in millimetres
@@ -199,9 +200,14 @@ def inside(c, shape, head):
     lip = np.interp(f, *head.lip)
     r = np.hypot(f, u)
     fold = .5 + .5 * np.cos(2 * np.pi * (r + .004 * (a / 20) ** 2) / .0185)
-    corner = 1 - smoothstep(lip - .035, lip - .022, x) * smoothstep(*S['corner'][::-1], f)
-    k = smoothstep(-24, -19, a) * smoothstep(4, -1, a) * smoothstep(lip + .024, lip + .018, x) * smoothstep(.150, .110, f) * smoothstep(-.004, .010, f) * corner
-    lay(k, web * (1 - .15 * smoothstep(.35, 1.0, fold))[:, None] * (1 - .45 * smoothstep(.090, .040, x)[:, None]))
+    outer = smoothstep(lip - .035, lip - .022, x)                # on the cheek the two lips run on beside it and meet when the mouth closes: no rose thread is left between them
+    half = np.radians(head.open) / 2 * r * 1000                  # millimetres from the middle line of this skin to where it ends
+    d = np.abs(np.radians(a + head.open / 2)) * r * 1000
+    shuts = smoothstep(.86, .97, head.shuts(f, u))
+    k = smoothstep(-24, -19, a) * smoothstep(4, -1, a) * (1 - outer) + outer * smoothstep(half - 3.6, half - 4.8, d) * shuts
+    k = k * smoothstep(lip + .024, lip + .018, x) * smoothstep(.150, .110, f) * smoothstep(-.004, .010, f)
+    lay(k, web * (1 - .20 * smoothstep(.45, 1.0, fold))[:, None] * (1 - .45 * (1 - outer) * smoothstep(.090, .040, x))[:, None])
+    c.draw(near * outer * smoothstep(half + .4, half - 1.0, d) * smoothstep(half - 5.2, half - 4.0, d) * shuts * smoothstep(.135, .120, f) * .90, head.lips)
     wall = smoothstep(-24, -19, a) * smoothstep(26, 16, a) * smoothstep(lip - .012, lip - .024, x) * smoothstep(.150, .120, f) * smoothstep(.0, .012, f)
     lay(wall, deep)                                          # the wall of the throat between both hollows; no gums there, or they would meet on its middle line
     # the hollows: how far around them a place lies, 0 = the middle of the palate or of the floor, 1 = the height of the lips

@@ -49,14 +49,14 @@ def tile(at, h, ends=((-1, .72, -.02), (-.62, .80, .26), (0, 1.0, 1.0), (.62, .8
     for j in range(4):
         a, b, c, d = j, j + 1, 6 + j, 5 + j
         F += [[a, b, c], [a, c, d]] if j < 2 else [[a, b, d], [b, c, d]]
+    V += V[5:10]; uv += [(.5 + .5 * x, .02) for x, _, _ in ends]; uv[10] = (.5, .02)         # the hollow side is plain and dark
     V, F = np.array(V), np.array(F)
     if np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]).sum(0) @ np.sum(ways, 0) < 0:
         F = F[:, ::-1]
-        under = [[5 + j, 6 + j, 10] for j in range(4)]
+        under = [[11 + j, 12 + j, 10] for j in range(4)]
     else:
-        under = [[6 + j, 5 + j, 10] for j in range(4)]
+        under = [[12 + j, 11 + j, 10] for j in range(4)]
     F = np.vstack([F, under])
-    # the hollow side has corners of its own, so that the edge stays sharp
     uv = np.array(uv) * np.subtract(TILE_BOX[2:], TILE_BOX[:2]) + TILE_BOX[:2]
     return Part(mat, V, F, uv=uv, crease=38, tag=tag)
 

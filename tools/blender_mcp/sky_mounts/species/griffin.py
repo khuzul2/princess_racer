@@ -95,7 +95,7 @@ def skeleton():
     r.pair('Stirrup', 'Spine_02', STIRRUP, (0, 0, 1), socket=True)
     r.bone('PassengerSnatchAnchor', 'Pelvis', [0, -.322, 1.072], (0, 0, 1), socket=True)
     r.bone('ChamfronSocket', 'Head', [0, 1.262, 1.560], (0, 0, 1), socket=True)
-    r.pair('ReinBit', 'Head', BIT, (0, 0, 1), socket=True)
+    r.pair('ReinBit', 'Head', REIN, (0, 0, 1), socket=True)
     r.bone('Jaw', 'Head', eh.HINGE, (0, 1, -.06))
     r.pair('Ear', 'Head', [.120, 1.130, 1.540], (.45, -.55, .70), z=(0, .8, .6))
     r.pair('Eye', 'Head', EYE, GAZE, z=UP)
@@ -122,7 +122,7 @@ def skeleton():
 
 # ---------------------------------------------------------------- wings
 ROOT = np.array([.262, .672, 1.085])
-WING = pegasus.WING.larger(1.03, ROOT, 46, primary=.98)        # the wing of the winged horses, on the shoulder of the griffin
+WING = pegasus.WING.larger(1.03, ROOT, 46, primary=.98, shapes=(feathers.FINGER, feathers.LOBE))        # the wing of the winged horses, on the shoulder of the griffin
 
 BROWN, CREAM, DARK = np.eye(3)
 _mix = feathers.mix
@@ -432,7 +432,7 @@ def paint_body(c, shape, half):
     deep = np.where(t < 110, .045, 0)                              # from behind one looks far under the points of the last ring
     k = (smoothstep(lo + deep + .006, lo + deep + .030, arc) * smoothstep(hi + .012, hi - .004, arc) * (TRUNK.dist(P) < .06) * (y > .70))[:, None]
     gold = smoothstep(ring_at(0)[1](t) + .010, ring_at(0)[1](t) - .030, arc)[:, None] * k                       # golden where the golden rings lie over it
-    c.tone[:] = c.tone * (1 - k) + (np.array([.95, .93, .90]) * (1 - gold) + np.array([.65, .56, .49]) * gold) * k
+    c.tone[:] = c.tone * (1 - k) + (np.array([.95, .93, .90]) * (1 - gold) + np.array([.74, .65, .57]) * gold) * k
     # the colours of the rings themselves above the notches of the last one, where a gap between two feathers may show the neck
     notch = ring_at(-1)[0](t) + .55 * (lo - ring_at(-1)[0](t))
     w = smoothstep(notch - .002, notch + .014, arc) * k[:, 0]
@@ -481,8 +481,9 @@ SEAT = [(-.135, .022, .148, .080), (-.120, .050, .165, .088), (-.070, -.002, .18
         (.160, -.014, .180, .070), (.191, .036, .132, .080), (.206, .022, .118, .072)]
 GIRTH = .300                                          # close behind the elbows
 BIT = np.array([.131, 1.212, 1.318])
+REIN = np.array([.1420, 1.1977, 1.3150])              # behind the rear of the ring's wire, which hides the cut end of the rein
 # breastplate: places and heights at the side, then angles (0 = middle of the breast) and heights in front; between the root of the wing and the forelegs
-REAR = -.17, ((44, .846), (90, .812), (122, .774), (150, .734), (180, .706)), .0195, 8, 97      # seen from an upright line at this y: degrees from the front and heights, half width, rows, place of the boss
+REAR = -.17, ((44, .846), (90, .806), (122, .756), (150, .7060), (180, .6815)), .0195, 8, 97      # seen from an upright line at this y: degrees from the front and heights, half width, rows, place of the boss
 STRAP = ((.391, .934), (.445, .936), (.545, .935), (.645, .928), (.725, .921)), (64, 48, 32, 16, 0), (.916, .890, .848, .805, .768)
 
 
@@ -490,9 +491,8 @@ def tack(fit):
     from ..saddlery import Saddler
     t = Saddler(fit, ID, (.281, 1.080), .775, columns=((478, 499.5), (540, 540), (600, 600)), slant=21)
     t.seat()
-    t.girth(GIRTH)
-    t.stirrups(STIRRUP, .290, turn=16)
-    t.billet(.330, .270)
+    t.girth(GIRTH, off=.0016)                             # its belly breathes when it calls
+    t.stirrups(STIRRUP, .290)
     # breastplate: from the pad under the wings to a medal on the breast, and from there between the forelegs to the girth
     side = fit.cast([[0, y, z] for y, z in STRAP[0]], [1, 0, 0])[0]
     b, z = np.radians(STRAP[1]), np.array(STRAP[2])
@@ -508,7 +508,7 @@ def tack(fit):
     from ..saddlery import around_hips
     axis = np.array([0, REAR[0], 0])
     with t.on_thighs():
-        rows, fine, z, low_ = around_hips(t, axis, REAR[1], REAR[2], REAR[3])
+        rows, fine, z, low_ = around_hips(t, axis, REAR[1], REAR[2], REAR[3], flat=152)
         t.tack.now = 'hips'
         t.pair(lambda: t.tack.ribbon(rows, .0050, 'leather', 'edged', box=False, ends=(False, False), slope=.0012, scale=.42, studs=.055))
         at = np.radians(REAR[4])
@@ -521,7 +521,7 @@ def tack(fit):
     a = np.radians([0, 20, 40, 58, 75, 90])
     top = fit.cast([0, 1.166, 1.430], np.stack([np.sin(a), 0 * a + .03, np.cos(a)], 1))[0]
     low = fit.cast([[0, y, z] for y, z in ((1.193, 1.345), (1.184, 1.368), (1.177, 1.396))], [1, 0, 0])[0]
-    tied = t.hoop('bit', BIT - [.008, 0, 0], .0215, .0046, off=.0075, bone='Head', count=11)
+    tied = t.hoop('bit', BIT - [.008, 0, 0], .0215, .0046, off=.0075, bone='Head', count=10)
     t.belt('crown', np.vstack([low, top[::-1]]), .0102, look='cheek', rows=10, middle=(False, True), bone='Head', tied=tied)
     brow = fit.cast(np.array([[0, 1.350, 1.45], [.036, 1.325, 1.45], [.070, 1.276, 1.45], [.099, 1.223, 1.45], [.122, 1.177, 1.45]]), [0, 0, 1])[0]
     t.belt('brow', brow, .0110, 'metal', 'brow', rows=5, middle=(True, False), bone='Head')
@@ -532,19 +532,19 @@ def tack(fit):
 # ---------------------------------------------------------------- neck, golden collar, cheeks, ears and tail tuft
 #        root and points along the neck (nape, throat), height of the points above the skin (nape, side, throat), its feathers, and how they are drawn. Each ring begins
 #        well above the notches of the one before; the white feathers of the neck are those of option GB1, the golden collar below them is that of sheet 08
-RINGS = (dict(root=(1.705, 1.700), end=(1.500, 1.475), lift=(.026, .044, .036), row=collar.Row(9, .35, 3, 1.3, (.40, .72)), look=collar.WHITE),
-         dict(root=(1.645, 1.640), end=(1.405, 1.425), lift=(.024, .036, .038), row=collar.Row(10, .46, 1, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.92, .46), tip=.12)),
-         dict(root=(1.545, 1.560), end=(1.300, 1.370), lift=(.022, .034, .040), row=collar.Row(11, .47, 2, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.60, .14), tip=.20)),
-         dict(root=(1.440, 1.500), end=(1.195, 1.315), lift=(.018, .032, .040), row=collar.Row(11, .47, 4, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.34, .0), tip=.30)))
+RINGS = (dict(root=(1.705, 1.700), end=(1.500, 1.475), lift=(.025, .037, .031), row=collar.Row(9, .35, 3, 1.3, (.40, .72)), look=collar.WHITE),
+         dict(root=(1.645, 1.640), end=(1.405, 1.425), lift=(.022, .030, .031), row=collar.Row(10, .46, 1, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.92, .46), tip=.12)),
+         dict(root=(1.545, 1.560), end=(1.300, 1.370), lift=(.020, .027, .032), row=collar.Row(11, .47, 2, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.60, .14), tip=.20)),
+         dict(root=(1.440, 1.500), end=(1.195, 1.315), lift=(.016, .024, .030), row=collar.Row(11, .47, 4, 1.1, (.40, .72)), look=dict(collar.GOLD, tone=(.34, .0), tip=.30)))
 RING_BACK = (0, 0, .014, .048)
 STRIP = [(0, .170 * i, 1, .170 * (i + 1)) for i in range(len(RINGS))]
 EAR_STRIP, CHEEK_STRIP = (.0, .690, .275, 1.0), (.285, .690, .600, 1.0)
 TUFT_STRIP = (.615, .700, .865, .990)
 TUFT = [[0, -.830, .2505], [0, -.900, .253], [0, -.970, .268], [0, -1.035, .296], [0, -1.095, .338], [0, -1.145, .390], [0, -1.190, .455]]
-TUFT_HIGH = ((0, .0205), (.10, .028), (.24, .047), (.40, .062), (.55, .059), (.70, .044), (.84, .025), (.93, .011), (1, 0))
-TUFT_WIDE = ((0, .0205), (.10, .025), (.24, .039), (.40, .049), (.55, .046), (.70, .034), (.84, .019), (.93, .008), (1, 0))
+TUFT_HIGH = ((0, .0215), (.08, .030), (.22, .055), (.38, .073), (.54, .070), (.70, .053), (.84, .030), (.93, .013), (1, 0))
+TUFT_WIDE = ((0, .0215), (.08, .027), (.22, .046), (.38, .060), (.54, .057), (.70, .042), (.84, .023), (.93, .010), (1, 0))
 # free locks: angle from its upper side, from where to where they run along the tuft, how far from its middle they end, half breadth
-LOCKS = ((24, .26, .88, .046, .024), (82, .34, .97, .034, .022), (146, .16, .74, .060, .024), (180, .34, .90, .040, .022))
+LOCKS = ((24, .24, .90, .024, .027), (82, .32, .98, .015, .025), (146, .14, .78, .044, .027), (180, .32, .92, .026, .025))
 
 
 def ring_at(i):
@@ -552,7 +552,7 @@ def ring_at(i):
     ease = lambda ab: lambda t: ab[0] + (ab[1] - ab[0]) * (1 - np.cos(np.radians(t))) / 2
     back = lambda t: RING_BACK[i] * np.exp(-((t - 66) / 24) ** 2)
     root, end = ease(RINGS[i]['root']), ease(RINGS[i]['end'])
-    low = lambda t: (.075 if i == 0 else 0) * np.exp(-((t - 112) / 42) ** 4)                       # the white ones begin below the fringe of the cheek and the ring of the bit
+    low = lambda t: (.075, .050, .010, 0)[i] * np.exp(-((t - 112) / 42) ** 4)                       # the white ones begin below the fringe of the cheek and the ring of the bit
     return lambda t: root(t) + .4 * back(t) - low(t), lambda t: end(t) + back(t)
 
 
@@ -577,13 +577,16 @@ def mane(fit, rig):
     for p, bone in ((eh.ears(plumes.inner(EAR_STRIP)), 'Ear_R'), (eh.cheeks(plumes.inner(CHEEK_STRIP)), 'Head')):
         p.W = rig.one(bone, len(p.V))
         out += fit.pair(p)
-    # tail tuft: a full flame with a few free points along its edge
+    return out + tuft(rig)
+
+
+def tuft(rig):
+    """Tail tuft: a full flame with a few free points along its edge that close in on its tip."""
     line = spline_(TUFT, 4)[[0, 3, 7, 11, 15, 19, 22, 24]]
     k = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
     k = k / k[-1]
     size = lambda A, q=k: np.interp(q, *np.array(A).T)
-    out.append(collar.flame(line, size(TUFT_HIGH), size(TUFT_WIDE), TUFT_STRIP, sides=3))
-    names = ['Tail_07', 'TailDyn_01', 'TailDyn_02', 'TailDyn_03']
+    out = [collar.flame(line, size(TUFT_HIGH), size(TUFT_WIDE), TUFT_STRIP, sides=3)]
     (u0, v0, u1, v1), at = TUFT_STRIP, lambda q: np.stack([np.interp(q, k, line[:, j]) for j in range(3)], -1)
     for a, q0, q1, end, wide in LOCKS:
         q = np.interp([0, .55, 1], [0, 1], [q0, q1])
@@ -599,8 +602,7 @@ def mane(fit, rig):
             out.append(p.mirrored(rig.twin))
             out[-1].uv = p.uv.copy()
     for p in out:
-        if p.tag == 'tuft':
-            p.W = rig.along(p.V, names, .06, line[-1])
+        p.W = rig.along(p.V, ['Tail_07', 'TailDyn_01', 'TailDyn_02', 'TailDyn_03'], .06, line[-1])
     return out
 
 

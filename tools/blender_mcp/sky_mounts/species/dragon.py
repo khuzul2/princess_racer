@@ -46,8 +46,9 @@ TAIL = Loft(TAILP, cap=(.05, .012))
 
 WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.62, 54), (20, 1.36, 41), (46, 1.14, 27), (74, .97, 12)], cuff=True, bow=2.0,
                        arm=[(-.065, .154, .142, .128, .110), (-.045, .124, .124, .107, .094), (.015, .115, .113, .104, .090), (.095, .108, .104, .100, .082), (.33, .097, .104, .089, .083), (.62, .064, .076, .061, .061), (.90, .071, .092, .067, .065), (1.12, .066, .084, .061, .059),
-                            (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.175, .185, .195), thumb=(.12, .80, .34),
-                       edge=[(.183, -.213), (.33, -.315), (.50, -.432), (.77, -.590), (.93, -.655), (1.10, -.712), (1.28, -.790)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.70, .80, .50))
+                            (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.215, .22, .23), thumb=(.12, .80, .34),
+                       edge=[(.183, -.205), (.335, -.285), (.525, -.405), (.755, -.600), (.930, -.617), (1.105, -.662), (1.290, -.755)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.905, .975, .42))
+WING.lay['least'] = .0062                               # the skin of the shoulder swells under it as it breathes
 
 
 def body():
@@ -68,13 +69,14 @@ def body():
 
 
 def detail(P):
-    """Finer triangles in the head and in the toes."""
+    """Finer triangles in the head and in the toes, and where the hip makes the outline behind the rider."""
     t = .0310 + np.maximum(P[:, 2] - .075, 0) * .6 + np.maximum(np.minimum(np.abs(P[:, 1] - .90), np.abs(P[:, 1] + .150)) - .11, 0) * .5      # toes
     w = .046 + np.maximum(np.linalg.norm(P - WING.at(.03, 0), axis=1) - .10, 0) * .6
-    return 1.14 * np.min([HEAD.detail(P), t, w], 0)
+    hip = [.052 + np.maximum(np.linalg.norm(P - q, axis=1) - .070, 0) * .6 for q in ([.330, -.200, .900], [.375, -.240, .750])]
+    return 1.14 * np.min([HEAD.detail(P), t, w, *hip], 0)
 
 
-MESH = dict(h0=.012, chord=.0120, lo=.0165, hi=.125, iters=7, pins=[[0, -2.062, .452]] + [p + d * .019 for t in (FTOE, HTOE) for _, p, d in t], held=HEAD.held())
+MESH = dict(h0=.012, chord=.0120, lo=.0165, hi=.125, iters=7, pins=[[0, -2.062, .452], *HEAD.pins()] + [p + d * .019 for t in (FTOE, HTOE) for _, p, d in t], held=HEAD.held())
 
 
 # ---------------------------------------------------------------- skeleton
@@ -217,6 +219,7 @@ def firm(P):
     a, b, _, R, arc, _ = TRUNK.local(P)
     top = np.degrees(np.arctan2(np.abs(a) / R[:, 0], b / np.where(b >= 0, R[:, 1], R[:, 2])))
     k = np.max([smoothstep(.075, -.01, s.dist(P)) for s in (DELTOID, THIGH, BOSS)], 0)
+    k = np.maximum(k, .85 * smoothstep(-.14, -.04, np.where(P[:, 1] > SPLIT, BELLY.place(P)[4], UNDER.place(P)[4])))        # a clean edge against the plates
     neck = smoothstep(.90, 1.06, P[:, 2]) * (P[:, 1] > .5)
     tail = .85 * smoothstep(SPLIT + .10, SPLIT - .20, P[:, 1]) * smoothstep(.10, .30, P[:, 2])
     shin = .75 * smoothstep(.06, .0, np.minimum(FOREARM.dist(P), CALF.dist(P)))
@@ -232,16 +235,24 @@ def spacing(P):
     return np.minimum(s, .046 + .20 * np.maximum(np.linalg.norm(P - WING.o, axis=1) - .13, 0))
 
 
-def plates(c, side):
-    """Belly plates from the throat to the end of the tail."""
+def plated(P, N=None):
+    """1 on the plates of throat, belly and tail."""
+    t = P[:, 1] <= SPLIT
+    rim = np.where(t, UNDER.place(P)[4], BELLY.place(P)[4])
+    return smoothstep(-.003, .003, rim) * np.where(t, 1.0, HEAD.below(P) > .5) * (np.minimum(FLEG.dist(P), HLEG.dist(P)) > np.minimum(TRUNK.dist(P), TAIL.dist(P)) - .010)
+
+
+def plates(c, side, half):
+    """Belly plates from the throat to the end of the tail; the last scales of the flank lie over their edge."""
     y = c.P[:, 1]
     free = c.coarse(lambda Q, _: HEAD.below(Q))
     scales.belly(c, BELLY, (y > SPLIT) & side & (free > .01), fade=free, ink=(.42, .42, .42), side=(.62, .62, .62))
     scales.belly(c, UNDER, (y <= SPLIT) & side, ink=(.42, .42, .42), side=(.62, .62, .62))
+    scales.fringe(c, half, spacing, flow, plated, lambda R: zone(R) * [0, 0, 1, 1], head=HEAD, bold=lambda R: np.maximum(.22 + .78 * firm(R), .9), turn=5, tone=.875, firm=.82, dark=.24, shadow=.007, facet=.10, line=.0055, hint=0.0, sharp=(1.25, .25), size=(1.95, 1.50))
 
 
 def paint_body(c, shape, half):
-    drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, plates, WING.joint,
+    drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, lambda c, side: plates(c, side, half), WING.joint,
                          bold=lambda R: .22 + .78 * firm(R), hint=lambda R: .72 - .64 * firm(R), facet=.10, tone=.862, line=.0055, ink=.82)
 
 
@@ -262,7 +273,7 @@ def paint_mane():
 
 
 def paint_wings():
-    arm = dict(arm=.86, round=.16, fingers=.80, hue=drakeskin.RED)
+    arm = dict(arm=.86, round=.16, fingers=.97, plates=.25, hue=drakeskin.RED)
     return WING.paint(dict(top=dict(warm=.20, gold=0, glow=.25, tone=.90, rim=.10, veins=.8, **arm), low=dict(warm=1.0, gold=.45, glow=.60, rim=.10, veins=.75, **arm)))
 
 
@@ -280,7 +291,6 @@ def tack(fit):
     t.seat()
     t.girth(GIRTH)
     t.stirrups(STIRRUP, .301)
-    t.billet(.341, .281)
     # breastplate: from under the flap over the pad and below the wings to a medal on the breast, and from there between the forelegs to the girth
     side = fit.cast([[0, y, z] for y, z in STRAP[0]], [1, 0, 0])[0]
     b, z = np.radians(STRAP[1]), np.array(STRAP[2])
@@ -325,11 +335,11 @@ def mane(fit, rig):
 
 
 # ---------------------------------------------------------------- movement
-REST_N = (-.876, -.482, .12)                          # where the upper side of the resting hand looks: to the body and back
+REST_N = (-.891, -.437, .12)                          # where the upper side of the resting hand looks: to the body and back
 REST = batwing.fan(REST_N, (20, 8, 26, 45, 66))        # palm and fingers: how far they hang below the horizontal
 MOVE = dict(
     # resting wings (sheet 03): the arm rises beside the princess, the wrist with its claw is the highest point, the fingers open outwards and hang in a bow like the ribs of an umbrella
-    fold=dict(E=(.70, .20, 1.32), W=(.80, .0, 2.0), hand=REST[0], digits=REST[1:], arm_n=(-.45, -.10, .8), fore_n=(-.86, -.35, .10), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90, 1.0, 1.06, 1.06, 1.06), thumb=(.10, .45, .85)),
+    fold=dict(E=(.72, .16, 1.55), W=(.84, -.04, 2.12), hand=REST[0], digits=REST[1:], arm_n=(-.72, -.56, .16), fore_n=(-.80, -.58, .0), hand_n=REST_N, digit_n=REST_N, sag=-3.5, gather=(.90, .90, 1.0, 1.06, 1.06, 1.06), thumb=(.10, .45, .85)),
     # in the dive the fingers close to an arrow beside the princess
     stoop=dict(E=(0.73, 0.25, 1.35), W=(0.78, 0.95, 1.43), hand=(-.02, -.985, .17), digits=[(-.02, -.96, .27), (-.04, -.985, .13), (-.06, -.998, -.01), (-.08, -.99, -.13)],
                arm_n=(0.53, 0.69, 0.49), fore_n=(-.45, .10, .89), hand_n=(-.62, .12, .77), digit_n=(-.62, .12, .77), sag=-4.0, gather=(.40, .50)),

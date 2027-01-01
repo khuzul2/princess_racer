@@ -6,7 +6,7 @@ of the jaw is the origin. The mouth is modelled open and closed afterwards, so t
 two skins that touch. A species passes its tables; what is not given stays as on the dragon.
 """
 import numpy as np
-from .shapes import Shape, Loft, Ellipsoid, rot, unit
+from .shapes import Shape, Loft, Ellipsoid, rot, spline, unit
 from .parts import Part, tube, disc_cap, lid, outward
 from .skin import HalfTube, Front, Hollow, Cavity
 from .uvpaint import smoothstep
@@ -37,48 +37,50 @@ HORN = [(.064, .112, .064, .030, .030, .030), (.020, .150, .086, .050, .050, .05
         (-.385, .2510, .201, .0205, .021, .020), (-.435, .2780, .208, .011, .011, .011), (-.478, .312, .212, 0, 0, 0)]
 #           crest of the brow: its upper edge, the ridge in its middle and its lower edge that hangs over the eye, each as f, u, x from the nose backwards;
 #           plates that lie over each other: front end, end of ridge and lower edge, point (and how much of the rise it gets)
-CREST = dict(up=((.258, .150, .054), (.236, .163, .061), (.190, .177, .069), (.150, .184, .080), (.100, .185, .093), (.050, .184, .104), (0, .182, .112), (-.03, .180, .116)),
-             ridge=((.262, .139, .058), (.240, .148, .074), (.190, .161, .088), (.140, .168, .102), (.090, .167, .113), (.030, .167, .122), (0, .169, .126)),
+CREST = dict(up=((.258, .150, .050), (.236, .163, .053), (.190, .177, .058), (.150, .184, .068), (.100, .187, .081), (.050, .187, .094), (0, .184, .104), (-.03, .181, .110)),
+             ridge=((.262, .139, .058), (.240, .148, .074), (.190, .160, .088), (.140, .167, .102), (.090, .167, .113), (.030, .167, .122), (0, .169, .126)),
              low=((.256, .130, .058), (.226, .123, .071), (.200, .125, .080), (.175, .134, .090), (.140, .142, .100), (.100, .141, .109), (.050, .144, .118), (.010, .158, .121)),
-             plates=((.262, .192, .160), (.204, .134, .098), (.148, .078, .038), (.092, .026, .002, .35)), rise=(.036, .010))
+             plates=((.262, .192, .150), (.204, .134, .088), (.148, .078, .030), (.092, .026, -.004, .5)), rise=(.016, .010))
 #           spikes of the +X side or the middle: f, u, x, length, half width, direction, how flat; the second list sits on the jaw
 SPIKES = [(.052, .082, .108, .108, .019, (-1, -.30, .30), .62)]
-CROWN = [(.086, .192, 0, .088, .036, (-1, .80, 0), .40), (.004, .200, 0, .092, .034, (-1, .60, 0), .42), (-.076, .188, 0, .100, .034, (-1, .64, 0), .42)]
-SPURS = [(.004, -.008, .102, .066, .017, (-1, -.28, .52), .75), (.030, -.058, .098, .100, .027, (-1, -.60, .45), .72), (.072, -.078, .084, .054, .017, (-.72, -.72, .32), .75), (.126, -.070, .070, .040, .014, (-.62, -.76, .24), .8),
-         (.362, -.060, 0, .034, .0150, (-.16, -1, 0), .9), (.410, -.048, 0, .056, .028, (.42, -.90, 0), .8)]
+CROWN = [(.086, .192, 0, .088, .036, (-1, .80, 0), .40), (.008, .200, 0, .092, .033, (-1, .62, 0), .42), (-.062, .191, 0, .096, .029, (-1, .66, 0), .46)]
+SPURS = [(.010, -.010, .102, .070, .025, (-1, -.22, .46), .70), (.036, -.056, .098, .100, .035, (-1, -.54, .40), .66), (.080, -.074, .084, .056, .022, (-.78, -.66, .30), .72), (.130, -.068, .070, .040, .017, (-.68, -.72, .22), .8)]
+#           points of the chin, pulled out of the jaw (in the closed mouth): rows f, u, half width, to the front, to the rear; the last row is the point
+CHIN = ([(.372, -.035, .034, .045, .040), (.405, -.058, .026, .030, .026), (.4365, -.0865, .004, .004, .004)], [(.336, -.055, .020, .024, .020), (.331, -.085, .011, .011, .010), (.3265, -.1025, .003, .003, .003)])
+#           how much narrower everything is from where on along the head, so that the snout tapers
+SLIM = ((.24, .34, .40, .45), (1, .95, .86, .82))
 #           the hollow of the mouth, cut out of the skull (f, u, half width, how high the palate arches, how far down) and out of the jaw (in the closed mouth; how far up, how deep)
 ROOF = [(.085, .040, .048, .008, .030), (.130, .044, .057, .020, .050), (.180, .030, .057, .036, .050), (.207, .027, .0545, .044, .050), (.250, .037, .0490, .040, .050), (.293, .040, .0455, .036, .050), (.350, .027, .0410, .042, .050),
         (.395, .029, .0320, .034, .050), (.416, .030, .0200, .022, .040)]
 FLOOR = [(.075, .026, .058, .020, .010), (.120, .034, .062, .030, .024), (.160, .033, .057, .030, .032), (.200, .027, .052, .030, .030), (.250, .037, .045, .030, .036), (.295, .037, .039, .030, .036), (.345, .025, .033, .030, .028),
          (.385, .024, .0250, .030, .024), (.403, .023, .0150, .020, .015)]
-#           teeth of upper and lower jaw: f, x, length, half width; one fang and a few points show in the closed mouth, the others when it opens
-TEETH = (((.418, .028, .021, .0082), (.392, .041, .011, .0062), (.358, .0510, .048, .0125), (.320, .0560, .017, .0082), (.288, .0590, .015, .0076), (.254, .0625, .016, .0078), (.220, .0660, .030, .0100)),
-         ((.404, .019, .020, .0078), (.372, .032, .040, .0108), (.332, .038, .018, .0078), (.294, .042, .022, .0084), (.254, .047, .018, .0076), (.214, .053, .015, .0070)))
-GUMS = ((.0, .1, .144, .187, .207, .254, .293, .357, .407, .441), (.024, .040, .041, .018, .019, .037, .040, .021, .027, .024), (.004, .024, .027, .005, .006, .023, .026, .007, .011, .008))      # f, then the height of the roots above and below
-TONGUE = [(.085, .006, .036, .016, .014), (.130, .026, .043, .019, .014), (.180, .030, .042, .018, .013), (.235, .024, .037, .016, .011), (.290, .020, .030, .014, .010), (.340, .018, .021, .012, .008), (.378, .024, 0, 0, 0)]          # f, u, half width, above, below
+#           teeth of upper and lower jaw: f, how far they stand out of the gum, half their width there; a few show in the closed mouth, the others when it opens
+TEETH = (((.423, .016, .0075), (.406, .025, .0092), (.386, .018, .0080), (.359, .049, .0122), (.327, .026, .0102), (.303, .021, .0095), (.280, .019, .0091), (.258, .018, .0088), (.236, .017, .0085), (.215, .015, .0080), (.195, .013, .0070)),
+         ((.409, .016, .0075), (.393, .021, .0086), (.366, .042, .0122), (.338, .022, .0098), (.315, .021, .0094), (.292, .020, .0091), (.269, .019, .0088), (.246, .018, .0085), (.224, .016, .0080), (.203, .013, .0070)))
+TONGUE = [(.085, .004, .034, .016, .014), (.130, .027, .041, .021, .014), (.178, .036, .041, .021, .014), (.230, .030, .037, .018, .012), (.282, .019, .031, .015, .010), (.330, .016, .023, .012, .008), (.362, .022, .013, .009, .006), (.386, .034, 0, 0, 0)]          # f, u, half width, above, below
 #           ear of skin between spines: place, then from its upper edge down: offset, direction, length, half thickness, how far the edge is drawn in between two spines
 EAR = ((-.012, .070, .104), [((0, .040, 0), (-.93, .055, .36), .300, .006, 0), ((0, .020, .004), (-.93, .102, .36), .306, .019, 0), ((0, .002, 0), (-.93, .02, .36), .268, .005, 0), (None, None, 0, .003, .34),
                           ((0, -.024, -.004), (-.858, -.365, .363), .215, .007, 0), (None, None, 0, .003, .30), ((0, -.058, -.010), (-.652, -.689, .314), .135, .006, 0)])
 EAR_ROWS = (0, .52, 1.0)
-FURROW = ((1, 0), (.55, .92), (0, .42), (-.55, .92), (-1, 0), (0, -1))             # outline of the tongue, with a furrow along its middle
+FURROW = ((1, 0), (.80, .62), (.36, .97), (0, .72), (-.36, .97), (-.80, .62), (-1, 0), (0, -1))             # outline of the tongue, with a furrow along its middle
 TURN = np.arange(8) * np.pi / 4
 LIP = ((0, .08, .16, .245, .33, .43), (.088, .088, .078, .063, .056, .038))              # half width of the gap between the lips
 #           what the painter needs to know: colours of the mouth, lines of the drawing, plates on the forehead (rows beside the middle and how far they are shifted,
 #           both in parts of a plate and metres; from where to where along the head; size along the head); corner: from where forward the skin between the jaws has the colour of the mouth
 #           opening of the eye, measured in the drawing: angles along it (the rear corner is +) and heights of the upper and the lower lid; where the lids have a corner
 LIDS = (((-39.8, -10.7), (-32.6, -6.8), (-19.7, 3.9), (-7.7, 13.6), (7.7, 21.7), (23.8, 24.0), (35.0, 23.5), (39.8, 21.7)), ((-39.8, -10.7), (-28.0, -17.7), (-9.7, -23.0), (7.7, -19.7), (23.8, -7.8), (35.0, 7.8), (39.8, 21.7)))
-LID_AT = (-44, -39.8, -20, 3, 24, 39.8, 50), (-44, -39.8, -27, -12, 4, 19, 31, 39.8, 50)
-LOOK = dict(muzzle=(.95, .85, .66), gums=(.75, .51, .53), palate=(.59, .38, .42), floor=(.61, .39, .42), throat=(.36, .21, .25), web=(.81, .58, .61), lines=drakelines.DRAGON, corner=(.055, .072),
+LID_AT = (-44, -39.8, -25, -8, 9, 25, 39.8, 50), (-44, -39.8, -31, -20, -8, 4, 15, 25, 33, 39.8, 50)
+LOOK = dict(muzzle=(.95, .85, .66), gums=(.75, .51, .53), palate=(.59, .38, .42), floor=(.61, .39, .42), throat=(.36, .21, .25), web=(.81, .58, .61), lines=drakelines.DRAGON, corner=(.040, .048),
             crown={'rows': ((0, 0), (.56, .019), (1.12, 0), (1.68, .019)), 'from': .31, 'to': -.12, 'size': ((-.12, .10, .20, .31), (.052, .052, .042, .025))})
 
 
 class Head:
     def __init__(self, at, nod=15.0, opened=18.0, bite=1.0, eye=(.129, .115, .0645), r_eye=.057, gaze=(.70, .70, .02), skull=SKULL, bridge=BRIDGE, edge=EDGE, power=2.5, cheek=((.010, .050, .070), (.054, .086, .064)), bone=BONE, pad=PAD, brow=BROW,
-                 nostril=((.396, .088, .046), (.029, .042, .033)), hook=((.422, .034, 0), (.043, .030, .028)), snout=((.418, .072, 0), (.046, .034, .048)), slit=(.406, .088), socket=(.045, .024, .029), sunk=.014, jaw=JAW, seam=SEAM, horns=((HORN, 6),),
-                 crest=CREST, nose_horn=(.408, .096, .096, .038), spikes=SPIKES, crown=CROWN, spurs=SPURS, teeth=TEETH, gums=GUMS, tongue=TONGUE, roof=ROOF, floor=FLOOR, fork=(), ear=EAR, lids=LIDS, hold=.090,
-                 lips=(.34, .20, .24), lip=LIP, rim=((.125, .398), (.110, .382)), look=None, sheet=((628, 452), (.152, .114, .083)), plain=False):
+                 nostril=((.396, .088, .046), (.029, .042, .033)), hook=((.422, .034, 0), (.043, .030, .028)), snout=((.418, .072, 0), (.046, .034, .048)), slit=(.406, .088), socket=(.045, .024, .029), sunk=.014, jaw=JAW, chin=CHIN, slim=SLIM, seam=SEAM, horns=((HORN, 6),),
+                 crest=CREST, nose_horn=(.408, .096, .096, .038), spikes=SPIKES, crown=CROWN, spurs=SPURS, teeth=TEETH, tongue=TONGUE, roof=ROOF, floor=FLOOR, fork=(), ear=EAR, lids=LIDS, hold=.090,
+                 lips=(.34, .20, .24), lip=LIP, rim=((.125, .398), (.110, .382)), top=(.215, .375, .021), look=None, sheet=((628, 452), (.152, .114, .083)), plain=False):
         """nod: how far the head looks down; opened: angle of the mouth as it is modelled; bite: how much further it closes than the table of the jaw
-        says; seam: line of the closed lips; edge: the upper lip; slit: place of the nostrils; eye, sunk: place of the eye and how much deeper it lies; lids: its opening; roof, floor: the hollow of the mouth in the skull and in the jaw; rim: from where to where along the head its edges are followed; fork: length of the two tips of the tongue; hold: how far around the jaw the skin of the throat
+        says; chin: its points; slim: how much narrower the snout becomes towards its tip; seam: line of the closed lips; edge: the upper lip; slit: place of the nostrils; eye, sunk: place of the eye and how much deeper it lies; lids: its opening; roof, floor: the hollow of the mouth in the skull and in the jaw; rim: from where to where along the head its edges are followed; top: from where to where the bridge of the nose is flat, and half its width; fork: length of the two tips of the tongue; hold: how far around the jaw the skin of the throat
         follows it; sheet: a pixel of the drawing and the place of the head that it shows."""
         a = np.radians(nod)
         self.o, self.f, self.u, self.x = np.asarray(at, float), np.array([0, np.cos(a), -np.sin(a)]), np.array([0, np.sin(a), np.cos(a)]), np.array([1.0, 0, 0])
@@ -86,13 +88,20 @@ class Head:
         self.seam_ = np.asarray(seam, float)
         self.gaze = unit(gaze[0] * self.x + gaze[1] * self.f + gaze[2] * self.u)
         self.eye = self.hp(*eye) - self.gaze * sunk
+        # the snout tapers: all places and widths beside the middle shrink towards its tip
+        k = lambda f: np.interp(f, *slim)
+        thin = lambda R, *c: [[v * k(r[0]) if i in c else v for i, v in enumerate(r)] for r in R]
+        skull, bridge, edge, bone, pad, brow = (thin(R, 2, 3) for R in (skull, bridge, edge, bone, pad, brow))
+        jaw, roof, floor, chin, tongue = thin(jaw, 2), thin(roof, 2), thin(floor, 2), [thin(R, 2) for R in chin], thin(tongue, 2)
+        nostril, hook, snout = (((p[0], p[1], p[2] * k(p[0])), (r[0] * k(p[0]), *r[1:])) for p, r in (nostril, hook, snout))
+        lip, fork = (lip[0], [w * k(f) for f, w in zip(*lip)]), thin(fork, 2, 3)
         self.skull = Loft(self.rows(skull), power=power, cap=(.05, .026))
         self.bridge = Loft(self.rows(bridge), power=2.2, cap=(.05, .026))
         self.cheek, self.nose, self.hook, self.snout = self.ball(*cheek), self.ball(*nostril), self.ball(*hook), self.ball(*snout)
         self.brow = Loft(self.rows(brow), side=(.35, 0, -.94), cap=(.02, .04))
         self.edge = Loft(self.rows(edge), cap=(.02, .012))
         self.bone, self.pad = Loft(self.rows(bone), cap=(.02, .03)), Loft(self.rows(pad), cap=(.02, .02))
-        self.upper, self.lower = [lambda a, T=np.array(T).T: np.interp(a, *T) for T in lids]
+        self.upper, self.lower = [lambda a, T=spline(np.array(T, float), 6).T: np.interp(a, *T) for T in lids]
         # the skin swells to a low mound around the eyeball, and a slanting almond is cut out of it; the lids close it again
         self.orbit = Ellipsoid(self.eye, np.full(3, r_eye + .0022))
         (a0, e0), (a1, e1) = lids[0][0], lids[0][-1]
@@ -101,15 +110,16 @@ class Head:
         across = unit(np.cross(out, UP))
         turn = np.column_stack([across, out, np.cross(across, out)]) @ rot([0, 1, 0], -np.degrees(np.arctan2(e1 - e0, a1 - a0)))
         self.socket = Ellipsoid(self.eye + out * r_eye * .72, socket, turn)
-        jawed = lambda deg: Loft(self.rows([(*self.jawed(f, u, deg), 0, w, a, b) for f, u, w, a, b in jaw]), power=2.6, cap=(.03, .018))
+        jawed = lambda deg: Loft(self.rows([(*self.jawed(f, u, deg), 0, w, a, b) for f, u, w, a, b in jaw]), power=(3.2, 2.0), cap=(.03, .018))          # a broad rim for the teeth, round below
         self.jaw, self.shut = jawed(opened), jawed(-bite)      # as it is modelled, and in the closed mouth
+        self.points = [Loft([[*self.hp(*self.jawed(f, u, opened)), w, a, b] for f, u, w, a, b in R], cap=(.02, .003)) for R in chin]
         self.roof = Loft([[*self.hp(f, u), w, a, b] for f, u, w, a, b in roof], power=2.3, cap=(.020, .012))
         hollow = lambda deg: Loft([[*self.hp(*self.jawed(f, u, deg)), w, a, b] for f, u, w, a, b in floor], power=2.3, cap=(.020, .010))
         self.floor, self.shut_floor, self.shut_jaw = hollow(opened), hollow(0), jawed(0).dist       # as it is modelled, and as the table of the jaw says
         self.tip = skull[-1][0] + .030, self.jawed(jaw[-1][0], jaw[-1][1])
         self.horn_rows, self.crest, self.nose_horn, self.spikes, self.crown, self.spurs = horns, crest, nose_horn, spikes, crown, spurs
-        self.fangs, self.gums, self.tongue_, self.fork, self.ear_, self.lips = teeth, gums, tongue, fork, ear, lips
-        self.lip, self.rim, self.look, self.full = lip, rim, dict(LOOK, **(look or {})), None
+        self.fangs, self.tongue_, self.fork, self.ear_, self.lips = teeth, tongue, fork, ear, lips
+        self.lip, self.rim, self.top, self.slim, self.look, self.full = lip, rim, top, slim, dict(LOOK, **(look or {})), None
         self.lines, self.cones, self.plain = None, [], plain
 
     # ------------------------------------------------------------ places
@@ -165,7 +175,18 @@ class Head:
         """Skull and jaw to the shape of the body."""
         s.add(self.skull, .045).add(self.bridge, .022).add(self.cheek, .040).add(self.snout, .020).add(self.nose, .016).add(self.hook, .018).add(self.bone, .018).add(self.pad, .018).add(self.orbit, .022).add(self.brow, .014).add(self.edge, .017)
         s.cut(self.socket, .006)
-        return s.add(self.jaw, .012).cut(self.roof, .008).cut(self.floor, .008)
+        s.add(self.jaw, .012)
+        for p in self.points:
+            s.add(p, .014)
+        return s.cut(self.roof, .008).cut(self.floor, .008)
+
+    def pins(self):
+        """The points of the chin, where the triangles of the skin need a corner."""
+        return [p.C[-1] + p.T[-1] * .0025 for p in self.points]
+
+    def jaw_dist(self, P):
+        """Distance to the lower jaw and its chin."""
+        return np.min([self.jaw.dist(P)] + [p.dist(P) for p in self.points], 0)
 
     def flesh(self, P):
         """Distance to the skin of the upper head as if there was no hollow in it, negative inside: what lies deeper is hidden in the closed mouth."""
@@ -203,9 +224,17 @@ class Head:
             self.lines = np.stack(self.hq(a), 1), np.column_stack([back, q[:, 2]])
         return self.lines
 
+    def flat(self):
+        """The edge between the top of the snout and its side: with corners of the mesh on it the bridge of the nose is flat on top and no roof."""
+        row, u = [], np.arange(.06, .24, .0005)
+        for f in np.linspace(*self.top[:2], 6):
+            x = self.top[2] * np.interp(f, *self.slim)
+            row.append(tuple(self.hp(f, u[np.flatnonzero(self.flesh(self.hp(f, u, x)) < 0)[-1]], x).tolist()))
+        return row
+
     def held(self, step=.027):
         """Rows of points on these edges that hold the thin walls from the first triangles on."""
-        out = []
+        out = [self.flat()]
         for line in self.rims():
             run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
             at = np.linspace(0, run[-1], int(round(run[-1] / step)) + 1)
@@ -220,21 +249,28 @@ class Head:
         head = .041 + np.maximum(far(-.08, .46, -.20, .22, .6) - .06, 0) * .7
         e = .0165 + np.maximum(np.linalg.norm(P - self.eye - self.gaze * .036, axis=1) - .050, 0) * .32
         n = .023 + np.maximum(np.linalg.norm(P - self.hp(self.slit[0], self.slit[1] - .006, .045), axis=1) - .040, 0) * .45
+        chin = np.min([.019 + np.maximum(np.linalg.norm(P - q, axis=1) - .018, 0) * .5 for q in self.pins()], 0)
         throat = .038 + np.maximum(np.linalg.norm((P - self.hp(*self.jawed(.10, -.175))) * [.6, 1, 1], axis=1) - .08, 0) * .6
-        return np.min([jaw, head, e, n, throat], 0)
+        return np.min([jaw, head, e, n, chin, throat], 0)
 
     def zones(self):
         return [HalfTube('head', [self.skull, self.bridge, self.cheek, self.brow, self.nose, self.hook], ['Head'], soft=.030, width=.34, size=1.62),
                 Front('nose', [self.skull, self.bridge, self.nose, self.hook], ['Head'], soft=.030, origin=self.hp(self.tip[0] - .032, 0), axis=self.f, up=self.u, size=1.62),
-                HalfTube('jaw', [self.jaw], ['Jaw'], soft=.010, width=.26, size=1.35),
+                HalfTube('jaw', [self.jaw, *self.points], ['Jaw'], soft=.010, width=.26, size=1.35, dome=.05),
                 Hollow('socket', self.socket, self.brow, self.eye, size=1.62),
                 Cavity('palate', [self.roof], width=.30, size=1.35), Cavity('floor', [self.floor], width=.28, size=1.35)]
 
     def share(self, V):
         """How far a place on the skin follows the jaw: only what lies below the gap of the mouth."""
         f, u, _ = self.hq(V)
-        a = self.angle(f, u)
-        return smoothstep(-5, -13, a) * smoothstep(self.hold, .006, self.jaw.dist(V)) * smoothstep(-.018, .105, f) * smoothstep(.018, .058, np.hypot(f, u))
+        a, r = self.angle(f, u), np.hypot(f, u)
+        throat = smoothstep(-18, -30, a)                     # it folds in a wide bow; the cheek gives way right behind the corner of the mouth, or the lips would not meet there
+        lips = np.clip((-a - .6) / (self.open - 1.2), 0, 1)        # in even steps, so that the whole strip between the lips closes into one line
+        return lips * smoothstep(self.hold, .006, self.jaw_dist(V)) * (self.shuts(f, u) * (1 - throat) + smoothstep(-.018, .105, f) * smoothstep(.018, .058, r) * throat)
+
+    def shuts(self, f, u):
+        """How far the lips meet when the mouth closes: 1 from the corner of the mouth forward, 0 at the hinge of the jaw."""
+        return smoothstep(-.018, .060, f) * smoothstep(.010, .040, np.hypot(f, u))
 
     def gives(self, V):
         """Skin of the throat that stretches when the mouth closes: none of the shade in the fold of the open mouth there."""
@@ -298,9 +334,9 @@ class Head:
         p.V, p.N = self.shut_at(p.V), p.N @ rot([1, 0, 0], self.bite).T
         return p
 
-    def bones(self, r, neck, bit=(.082, .012, .124), rein=(.0562, .0286, .1224)):
+    def bones(self, r, neck, bit=(.082, .012, .124), rein=(.0541, .0166, .1120)):
         """Joints and sockets of the head; `neck` is the bone that carries it. bit: beside the corner of the mouth, where the ring lies on the skin;
-        rein: the rear of its wire, where the rein is tied."""
+        rein: behind the rear of its wire, which hides the cut end of the rein."""
         self.bit = self.hp(*bit)
         r.bone('ChamfronSocket', 'Head', self.hp(.17, .20), (0, 0, 1), socket=True)
         r.pair('ReinBit', 'Head', self.hp(*rein), (0, 0, 1), socket=True)
@@ -320,18 +356,22 @@ class Head:
             f, u, l, r = self.nose_horn
             p, d = self.hp(f, u, 0), self.hd(-.10, 1)
             rim = r * (np.cos(TURN)[:, None] * unit(self.f - d * (self.f @ d)) + .5 * np.sin(TURN)[:, None] * self.x)
-            far = next((k for k in np.arange(0, .060, .0015) if on_skin.depth(p - d * k + rim).max() < -.0015), .060)
+            far = next((k for k in np.arange(0, .060, .0015) if on_skin.depth(p - d * k + rim).max() < -.0045), .060)
             out.append(spike(p - d * far, d, l + far, r, -self.f, .30, .50, 6, 2, PLATE_BOX, tag='nosehorn'))
             self.cones.append((p - d * far, p + d * l, r * .7, 0))
         def put(rows, tag, depth, worn=lambda p: p, box=PLATE_BOX):
             out = []
+            way = lambda q: unit(np.array([(depth((q + e)[None]) - depth((q - e)[None]))[0] for e in np.eye(3) * .002]))
             for f, u, x, l, r, d, flat in rows:
                 p, d = self.hp(f, u, x), self.hd(*d)
-                a = unit(np.cross(d, self.u if abs(d @ self.u) < .8 else self.f))
-                rim = r * (np.cos(TURN)[:, None] * a + np.sin(TURN)[:, None] * np.cross(d, a))
-                far = next((k for k in np.arange(0, .045, .0015) if depth(p - d * k + rim).max() < -.0015), .045)       # its root lies in the skin all around
-                out.append(spike(p - d * far, d, l + far, r, self.u, .14, flat, 4, 2, box, tag=tag))
-                self.cones.append((worn(p - d * far), worn(p + d * l), r * .85, 0))
+                for _ in range(4):
+                    p = p - way(p) * depth(p[None])[0]
+                n, tip, a = way(p), p + d * l, unit(np.cross(d, self.u if abs(d @ self.u) < .8 else self.f))
+                rim = r * (flat * np.cos(TURN)[:, None] * a + np.sin(TURN)[:, None] * np.cross(d, a))
+                p = p - n * next((k for k in np.arange(0, .070, .0015) if depth(p - n * k + rim).max() < -.0015), .070)          # the whole rim of its root lies just below the skin, so that it grows out of it
+                l = np.linalg.norm(tip - p)
+                out.append(spike(p, tip - p, l, r, self.u, .14, flat, 4, 2, box, tag=tag))
+                self.cones.append((worn(p), worn(tip), r * .85, 0))
             return out
         crown = []
         for f, u, x, l, r, d, flat in self.crown:
@@ -371,20 +411,21 @@ class Head:
         """Crest over the eye: horn plates that lie over each other, each bulging a little, with a soft ridge along its middle and its point up and back.
         Their lower edges run on into one line that hangs over the eye."""
         c, out = self.crest, []
-        rise, step = c['rise']
+        rise = c['rise'][0]
         def line(name):
             q = np.array(c[name])[::-1]
             return lambda f: np.array([np.interp(f, q[:, 0], q[:, k]) for k in range(3)])
         up, mid, low = line('up'), line('ridge'), line('low')
         ways = ((0, 1, .45), (0, .25, 1), (0, -.25, 1))
         for k, (f0, f1, f2, *low_) in enumerate(c['plates']):
-            V, uv, rows = [], [], (0, .5, 1.0) if k else (0, .14, .52, 1.0)          # the first plate ends in a round knob
+            V, uv, rows, dive = [], [], (0, .5, 1.0) if k else (0, .14, .52, 1.0), k == len(c['plates']) - 1          # the first plate ends in a round knob, the last one goes down into the root of the horn
+            step = .0025 if dive else c['rise'][1]
             for q in rows:
                 f = f0 + (f1 - f0) * q
                 h = np.interp(q, (0, .5, 1), (-.007, .0025, step)) if k else np.interp(q, (0, .14, .52, 1), (-.004, .0045, .005, step))
                 for j, (at, w) in enumerate(zip((up, mid, low), ways)):
                     last = q == 1.0 and j == 0
-                    V.append(self.hp(*at(f2 if last else f)) + self.hd(*w) * (rise * (low_[0] if low_ else 1) if last else h * (.5 if j == 0 else 1)))
+                    V.append(self.hp(*at(f2 if last else f)) + self.hd(*w) * (step - .006 if dive and last else rise * (low_[0] if low_ else 1) if last else h * (.5 if j == 0 else 1)))
                     uv.append([.5 * j, q])
             n = 3 * (len(rows) - 1)
             m = f0 + (f1 - f0) * .62                          # one point inside the head closes the wedge
@@ -409,26 +450,38 @@ class Head:
         return out
 
     def teeth(self, on_skin):
-        """Every tooth starts inside the lip, where nobody sees its root, and the upper ones reach down in front of the closed lower lip."""
-        out = []
-        for rows, root, d, tag in ((self.fangs[0], self.gums[1], (-.10, -1, .04), 'tooth_up'), (self.fangs[1], self.gums[2], (.02, 1, .06), 'tooth_low')):
-            for f, x, l, r in rows:
-                p, d_ = self.hp(f, np.interp(f, self.gums[0], root), x), self.hd(*d)
-                while tag == 'tooth_low' and l > .010 and self.flesh(self.shut_at(p + d_ * (l + .010))[None])[0] > -.004:
+        """Every tooth grows out of the crest of its lip, its root hidden in the gum; the upper ones reach down in front of the closed lower lip."""
+        out, back = [], rot([1, 0, 0], -self.open).T
+        jaw = lambda P: on_skin.depth(self.o + (P - self.o) @ back)          # the jaw is modelled open, its teeth are placed in the closed mouth
+        level, on = np.stack([self.f, self.x]) * .002, lambda line, f: self.hp(*(np.interp(f, line[:, 0], line[:, k]) for k in range(3)))
+        for rows, line, d, tag, depth in zip(self.fangs, self.rim_lines(), ((-.10, -1, .04), (.02, 1, .05)), ('tooth_up', 'tooth_low'), (on_skin.depth, jaw)):
+            for f, l, r in rows:
+                p, d_, run = on(line, f), self.hd(*d), on(line, f + .004) - on(line, f - .004)
+                run = unit(run - self.u * (run @ self.u))    # the broad side of the tooth follows the lip, also around the front
+                out_ = np.cross(run, self.u)
+                while tag == 'tooth_low' and l > .010 and self.flesh(self.shut_at(p + d_ * l)[None])[0] > -.004:
                     l -= .001                                # hidden in the closed mouth
-                tip, a, b = p + d_ * (l + .010), self.f, self.x
-                flat = min(.86, .0085 / r)                   # not thicker than the gum can hold
-                rim = r * (np.cos(TURN)[:, None] * a + flat * np.sin(TURN)[:, None] * b)
-                for _ in range(40):                          # its root moves into the gum until the skin closes all around it
-                    q = on_skin.depth(p + rim)
-                    if q.max() < -.0035:
+                big = l > .03
+                if tag == 'tooth_up':                        # it hangs outside the lower jaw
+                    q = p + d_ * l * .5
+                    way = unit((self.shut.dist(q + level) - self.shut.dist(q - level)) @ level)
+                    p = p + way * next((k for k in np.arange(0, .012, .0005) if self.shut.dist((q + way * k)[None])[0] > .0030), .012)
+                tip = p + d_ * l
+                while tag == 'tooth_up' and self.shut.dist(p + (tip - p) * np.array([[.4], [.7], [1.0]])).min() < .0030:
+                    tip = tip + way * .001
+                best = None
+                for deep in np.arange(.005, .028, .001):     # its root goes into the gum until the skin closes all around it
+                    t = deep / (l + deep)
+                    root = p - d_ * deep
+                    w = r / (1 - t ** 1.6 if big else 1 - t)
+                    flat = min(.86, .0052 / w)               # not thicker than the gum can hold
+                    k = depth(root + w * (np.cos(TURN)[:, None] * run + flat * np.sin(TURN)[:, None] * out_)).max()
+                    if best is None or k < best[0]:
+                        best = k, root, w, flat
+                    if k < -.002:
                         break
-                    out_ = on_skin.shape.normal((p + rim)[q.argmax()][None])[0]
-                    p = p - d_ * .0007 - b * (out_ @ b) * .0009
-                while tag == 'tooth_up' and self.shut.dist(p + (tip - p) * np.array([[.62], [.8], [1.0]])).min() < .0030:
-                    tip = tip + b * .001
-                long = np.linalg.norm(tip - p)
-                out.append(spike(p, tip - p, long, r * min(long / (l + .010), 1.4) ** .8, -self.f, .26, flat, 5 if l > .02 else 4, 2 if l > .02 else 1, (0, 0, 1, 1), 'teeth', tag))
+                _, root, w, flat = best
+                out.append(spike(root, tip - root, np.linalg.norm(tip - root), w, -run, .22 * (run @ self.f) ** 2, flat, 5 if big else 4, 2 if big else 1, (0, 0, 1, 1), 'teeth', tag))
         return [self.bitten(p) if p.tag == 'tooth_low' else p for p in out]
 
     def tongue(self):
@@ -447,8 +500,8 @@ class Head:
         p = Part('eye_iris', V, F, crease=90, tag='iris')
         p.uv = np.stack([.25 + (q[:, 0] + .14) * .175, .5 - (q[:, 1] + .10) * .315], 1)              # the pupil sits a little further forward; the dark rim ends with the cap: no white shows
         out.append(p)
-        out.append(lid('body', E, R, G, UP, self.upper, lambda a: self.upper(a) + 46, 0, nv=1, thick=.0066, sink=.30, at=LID_AT[0], tag='lid_up'))
-        out.append(lid('body', E, R, G, UP, self.lower, lambda a: min(self.lower(a) - 31, -21), 0, nv=1, thick=.0060, sink=.60, at=LID_AT[1], tag='lid_low'))
+        out.append(lid('body', E, R, G, UP, self.upper, lambda a: self.upper(a) + np.interp(a, (-40, -15, 15, 40), (34, 46, 46, 30)), 0, nv=1, thick=.0066, sink=.30, tuck=.0075, at=LID_AT[0], tag='lid_up'))
+        out.append(lid('body', E, R, G, UP, self.lower, lambda a: min(self.lower(a) - 31, -21), 0, nv=1, thick=.0060, sink=.60, tuck=.0065, at=LID_AT[1], tag='lid_low'))
         return out
 
     def ear(self):
@@ -503,12 +556,12 @@ class Head:
         a, f, u, x = self.mouth(P)
         front = smoothstep(-8, -12, a) * smoothstep(.015, .055, f)
         back = smoothstep(.010, -.010, u + .16 * f) * smoothstep(.075, .035, f) * smoothstep(-.030, .005, f)       # further back the drawing says where it ends (drakeskin.jaw)
-        return np.maximum(front, back) * smoothstep(.052, .022, self.jaw.dist(P)) * (np.linalg.norm(P - self.hp(.17, -.06), axis=1) < .44)
+        return np.maximum(front, back) * smoothstep(.052, .022, self.jaw_dist(P)) * (np.linalg.norm(P - self.hp(.17, -.06), axis=1) < .44)
 
     def below(self, P):
         """How far the belly plates may be drawn: not on the head, and fading out where the skin of the throat follows the jaw."""
         f, u, _ = self.hq(P)
-        return smoothstep(.015, -.015, u) * smoothstep(.24, .07, self.share(P)) * np.maximum(smoothstep(.075, .040, f), smoothstep(.020, .044, self.jaw.dist(P)))
+        return smoothstep(.015, -.015, u) * smoothstep(.24, .07, self.share(P)) * np.maximum(smoothstep(.075, .040, f), smoothstep(.020, .044, self.jaw_dist(P)))
 
     def under(self, P):
         """Underside of the jaw and the first skin of the throat behind it."""
@@ -530,16 +583,19 @@ class Head:
 
     # ------------------------------------------------------------ bridle
     def bridle(self, t, fit, cheek=((.0785, .048), (.076, .070), (.0735, .096), (.0725, .1392)), nose=((.124, .053), (.166, .058), (.210, .067), (.252, .086), (.280, .111)), bridge=.294,
-               band=((.150, 0), (.1465, .020), (.139, .040), (.1295, .059), (.1185, .076)), cut=((.1305, .0755), (.107, .0843)), ring=.0235, kind='diadem', stone=.0036):
+               band=((.150, 0), (.1465, .020), (.139, .040), (.1295, .059), (.1185, .076)), cut=((.1305, .0703), (.107, .0740)), ring=.0235, kind='diadem', stone=.0036,
+               crown=(((-.134, 0), (-.132, .030), (-.126, .058), (-.115, .080)), ((-.100, .112), (-.0885, .0985)))):
         """A ring at the corner of the mouth with two straps tied to it: one runs up behind the eye below the plates of the brow, the other one along the
         upper lip and over the bridge of the nose. No strap closes the jaws. Between the brows the strap comes out again as a golden band with a stone;
-        its end follows the line of the plates (cut: front and rear corner)."""
+        its end follows the line of the plates (cut: front and rear corner). Behind the horns it goes on over the nape and forward again to the root of the ear or of the horn on the cheek (crown: places seen from above, then from the side)."""
         side = lambda pts: fit.cast(np.stack([self.hp(f, u) for f, u in pts]), self.x)[0]
         above = lambda pts: fit.cast(np.stack([self.hp(f, 0, x) for f, x in pts]), self.u)[0]
         tied = t.hoop('bit', self.bit - self.x * .006, ring, .0048, off=.0075, bone='Head', count=14)
         t.belt('cheek', side(cheek), .0105, look='cheek', rows=4, bone='Head', lift=.0030, tied=tied, ends=(True, False))
-        t.belt('nose', np.vstack([side(nose), above([(bridge, .024), (bridge + .004, 0)])]), .0110, look='cheek', rows=6, middle=(False, True), bone='Head', lift=.0030, tied=tied)
-        t.belt('band', above(band), .0140, 'metal', 'brow', rows=5, middle=(True, False), bone='Head', cut=above(cut))
-        t.plate('jewel', above(band[:1])[0], kind, stone, .0065, up=-(self.u - self.f), lift=.0030, bone='Head', look='gem top', bend=1.0)
+        t.belt('nose', np.vstack([side(nose), above([(bridge, .022), (bridge + .003, 0)])]), .0110, look='cheek', rows=6, middle=(False, True), bone='Head', lift=.0030, tied=tied)
+        with t.broadly(.0140):
+            t.belt('band', above(band), .0140, 'metal', 'brow', rows=5, middle=(True, False), bone='Head', cut=above(cut))
+        t.plate('jewel', above(band[:1])[0], kind, stone, .0050, up=-(self.u - self.f), lift=.0030, bone='Head', look='gem top', bend=1.0, flush=(.0010, .0070))
+        t.belt('crown', np.vstack([above(crown[0]), side(crown[1])]), .0105, look='cheek', rows=6, middle=(True, False), lift=.0030, bone='Head')     # the skin of the nape slides under it
         self.tied = tied
-        return {k: 'bridle' for k in ('cheek', 'nose', 'bit', 'band', 'jewel')}
+        return {k: 'bridle' for k in ('cheek', 'nose', 'bit', 'band', 'jewel', 'crown')}

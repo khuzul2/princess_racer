@@ -86,6 +86,51 @@ class Skin:
         beside = (self.rim[t] & b).any(1) | (self.end[t] & ~b & (b.sum(1) == 2)[:, None]).any(1)
         return np.where(beside, np.abs(d), d)
 
+    def soon(self, P, far):
+        """Like `closest` for points within `far`, by Blender's search tree and many times faster. Returns height, closest point and triangle; the triangle is -1 where the skin is farther away."""
+        import bpy                                       # brings mathutils along
+        from mathutils.bvhtree import BVHTree
+        if not hasattr(self, 'tree'):
+            self.tree = BVHTree.FromPolygons(self.V.tolist(), self.F.tolist(), all_triangles=True)
+            # the face on the other side of every edge, by the corner the edge lies opposite to
+            key = np.unique(np.round(self.V, 5), axis=0, return_inverse=True)[1].ravel()
+            e = np.sort(key[self.F][:, [[1, 2], [2, 0], [0, 1]]], 2).reshape(-1, 2)
+            i = np.unique(e, axis=0, return_inverse=True)[1].ravel()
+            o = np.argsort(i, kind='stable')
+            same = np.flatnonzero(i[o][1:] == i[o][:-1])
+            self.next = np.arange(len(e)) // 3
+            self.next[o[same]], self.next[o[same + 1]] = o[same + 1] // 3, o[same] // 3
+            self.next = self.next.reshape(-1, 3)
+        P = np.atleast_2d(np.asarray(P, float))
+        t = np.array([-1 if j is None else j for _, _, j, _ in map(lambda p: self.tree.find_nearest(p, far), P.tolist())], int)
+        m = np.flatnonzero(t >= 0)
+        h, X = np.full(len(P), float(far)), P.copy()
+        if not len(m):
+            return h, X, t
+        p, f = P[m], t[m]
+        A, B, C = (self.T[f][:, i] for i in range(3))
+        e0, e1, w = B - A, C - A, p - A
+        d00, d01, d11, d20, d21 = (e0 * e0).sum(-1), (e0 * e1).sum(-1), (e1 * e1).sum(-1), (w * e0).sum(-1), (w * e1).sum(-1)
+        q = np.maximum(d00 * d11 - d01 * d01, 1e-24)
+        v, u = (d11 * d20 - d01 * d21) / q, (d00 * d21 - d01 * d20) / q
+        bar = np.stack([1 - u - v, v, u], -1)
+        best = np.where((bar >= 0).all(1), ((p - (bar[..., None] * self.T[f]).sum(1)) ** 2).sum(-1), 1e9)
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            a, b = self.T[f][:, i], self.T[f][:, j]
+            s = np.clip(((p - a) * (b - a)).sum(-1) / np.maximum(((b - a) ** 2).sum(-1), 1e-24), 0, 1)
+            d = ((p - a - (b - a) * s[:, None]) ** 2).sum(-1)
+            n = np.zeros(bar.shape)
+            n[:, i], n[:, j] = 1 - s, s
+            bar, best = np.where((d < best)[:, None], n, bar), np.minimum(best, d)
+        x = (bar[..., None] * self.T[f]).sum(1)
+        zero = bar < 1e-6
+        k = zero.argmax(1)
+        side = np.where((zero.sum(1) == 1)[:, None], self.n[f] + self.n[self.next[f, k]], np.where((zero.sum(1) == 2)[:, None], self.N[self.F[f, bar.argmax(1)]], self.n[f]))
+        d = np.sqrt(best)
+        beside = (self.rim[f] & zero).any(1) | (self.end[f] & ~zero & (zero.sum(1) == 2)[:, None]).any(1)
+        h[m], X[m] = np.where(~beside & (((p - x) * side).sum(1) < 0), -d, d), x
+        return h, X, t
+
     def weights(self, P):
         _, _, _, t, b = self.closest(P)
         return (self.W[self.F[t]] * b[..., None]).sum(1)
@@ -254,7 +299,7 @@ def _settle(job):
         need = np.zeros(len(q))
         if len(sel) > 3:
             low = Skin(body[k], G[sel])
-            h = gap - low.height(np.einsum('sk,fkd->fsd', SAMPLES, q[p.F]).reshape(-1, 3)).reshape(len(p.F), -1).min(1)
+            h = gap - low.soon(np.einsum('sk,fkd->fsd', SAMPLES, q[p.F]).reshape(-1, 3), .06)[0].reshape(len(p.F), -1).min(1)
             for j in range(3):
                 np.maximum.at(need, p.F[:, j], h)
             # the skin has corners between these places: look at the spots of the tack that lie next to them
@@ -262,10 +307,10 @@ def _settle(job):
             b = b[((b > q.min(0) - .01) & (b < q.max(0) + .01)).all(1)]
             if len(b):
                 top = Skin(q, p.F)
-                d, x, _, t, _ = top.closest(b)
-                m = np.abs(d) < .010
+                _, x, t = top.soon(b, .010)
+                m = t >= 0
                 if m.any():
-                    h = gap * .6 - low.height(x[m])
+                    h = gap * .6 - low.soon(x[m], .06)[0]
                     for j in range(3):
                         np.maximum.at(need, top.F[t[m], j], h)
         return need

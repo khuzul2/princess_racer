@@ -20,16 +20,20 @@ class Zone:
 
 
 class HalfTube(Zone):
-    """Middle parts: unrolled from the back (u = 0) to the belly."""
-    def __init__(self, *a, width=0.7, **k):
+    """Middle parts: unrolled from the back (u = 0) to the belly. dome: so much of the front end is unrolled around a point on the line, for a blunt end with a spur."""
+    def __init__(self, *a, width=0.7, dome=0.0, **k):
         super().__init__(*a, **k)
-        self.width = width
+        self.width, self.dome = width, dome
 
     def chart(self, P):
         a, b, c, R, arc, _ = self.line.local(P)
         B = np.where(b >= 0, R[:, 1], R[:, 2])
         f = np.arctan2(np.abs(a) / R[:, 0], b / B) / np.pi
-        return np.stack([f * self.width, arc + np.where((arc <= 1e-9) | (arc >= self.line.arc[-1] - 1e-9), c, 0)], 1), 0.0
+        y = arc + np.where((arc <= 1e-9) | (arc >= self.line.arc[-1] - 1e-9), c, 0)
+        if self.dome:
+            y0 = self.line.arc[-1] - self.dome
+            y = np.where(y > y0, y0 + self.line.rad[-1].mean() * np.arctan2(y - y0, np.maximum(np.hypot(a, b), 1e-4)), y)
+        return np.stack([f * self.width, y], 1), 0.0
 
 
 class Tube(Zone):
