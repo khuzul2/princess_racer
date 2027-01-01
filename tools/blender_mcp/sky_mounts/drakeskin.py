@@ -26,10 +26,10 @@ def grade(c, main, pale):
     c.mask[:, 0] = np.clip(1 - (1 - k[:, 0]) / np.maximum(1 - c.mask[:, 1], 1e-3), 0, 1)        # the game lays the jaw's colour over the belly's: without this the first colour shines through where they meet
 
 
-def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacing, plates, joint, bold, hint=lambda P: np.full(len(P), .15), main=RED, pale=CREAM, sharp=(1.25, .25), size=(1.95, 1.50), facet=.115, tone=.86, line=.0026, ink=.74):
+def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacing, plates, wing, bold, hint=lambda P: np.full(len(P), .15), main=RED, pale=CREAM, sharp=(1.25, .25), size=(1.95, 1.50), facet=.115, tone=.86, line=.0026, ink=.74):
     """toes, feet, legs, trunk: the shapes they consist of; zone, flow, spacing: colour, direction and distance of the scales; bold: how
-    firmly they are drawn; plates(c, side): draws the broad plates of the belly, side tells what belongs to the trunk; joint(P): where the wings grow out
-    of the shoulder; there is no shade there, so that nobody sees where one ends and the other begins."""
+    firmly they are drawn; plates(c, side): draws the broad plates of the belly, side tells what belongs to the trunk; wing: where it grows out
+    of the shoulder there is no shade, and its last scales are kept for it, so that nobody sees where one ends and the other begins."""
     P = c.P
     z = P[:, 2]
     D = lambda *k: c.coarse(lambda Q, _: np.min([s.dist(Q) for s in k], 0))
@@ -40,7 +40,7 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
     fold = np.maximum(c.coarse(lambda Q, _: head.gives(Q)), throat)
     open_ = open_ * (1 - fold) + np.maximum(open_, .92) * fold
     # nor on the front of the chin, where the texels are drawn out long and every small change shows as a stripe
-    seam = np.maximum(joint(c.P1), smoothstep(.20, .55, c.N1 @ head.f) * smoothstep(head.tip[0] - .105, head.tip[0] - .065, f) * smoothstep(.030, .005, u))
+    seam = np.maximum(wing.joint(c.P1), smoothstep(.20, .55, c.N1 @ head.f) * smoothstep(head.tip[0] - .105, head.tip[0] - .065, f) * smoothstep(.030, .005, u))
     open_ = open_ * (1 - seam) + seam
     fold = np.maximum(fold, seam)
     c.ilm[:, 0] = c.ilm[:, 0] * (1 - fold) + np.maximum(c.ilm[:, 0], .97) * fold
@@ -49,7 +49,9 @@ def paint_skin(c, shape, half, head, toes, feet, legs, trunk, zone, flow, spacin
     c.tone[:] = tone
     skin = lambda R: zone(R) * [1, 0, 1, 1]
     keep = lambda R, M: (head.bare(R) < .5) & (np.min([t.dist(R) for t in toes], 0) > .004)
-    scales.lay(c, half, spacing, flow, keep, skin, bold=bold, hint=hint, sharp=sharp, size=size, turn=5, facet=facet, tone=tone + .005, firm=ink, dark=.24, shadow=.007, line=line)
+    wing.scales = lambda c, **more: scales.lay(c, half, spacing, flow, keep, skin, bold=bold, hint=hint, sharp=sharp, size=size, turn=5, facet=facet, tone=tone + .005, firm=ink, dark=.24, shadow=.007, line=line, **more)
+    wing.flow = flow
+    wing.scales(c)
     crown(c, half, head)
     plates(c, d_trunk - d_leg < .014)
     jaw(c, head, throat)
@@ -98,7 +100,9 @@ def crown(c, half, head):
     def style(j):
         k = fade[j]
         return dict(tone=.86 + .05 * hash01(j, 51), tip=.14 * k, sharp=1.25, ink=.80 * k, inkc=DARK, dark=.26 * k, line=.0026, shadow=.007, melt=(.04, .40), turn=3, warm=.03, facet=.15 * k * beside[j])          # a plate on the middle line is the same on both sides
+    old, top = c.tone.copy(), smoothstep(.25, .45, c.N1 @ head.u)[:, None]                 # not on the side, where their points would look out below the brow
     Brush(Worn(c), .022).lay(P, N, D, 1.55 * S, 1.12 * S, None, (P - head.o) @ head.f, style, seed=9)
+    c.tone[:] = old * (1 - top) + c.tone * top
 
 
 def seen(c, head):
@@ -206,7 +210,8 @@ def inside(c, shape, head):
     shuts = smoothstep(.86, .97, head.shuts(f, u))
     k = smoothstep(-24, -19, a) * smoothstep(4, -1, a) * (1 - outer) + outer * smoothstep(half - 3.6, half - 4.8, d) * shuts
     k = k * smoothstep(lip + .024, lip + .018, x) * smoothstep(.150, .110, f) * smoothstep(-.004, .010, f)
-    lay(k, web * (1 - .20 * smoothstep(.45, 1.0, fold))[:, None] * (1 - .45 * (1 - outer) * smoothstep(.090, .040, x))[:, None])
+    shade = (.88 * smoothstep(.084, .058, f))[:, None]           # dark in the corner: what is left of it in the closed mouth belongs to the line between the lips
+    lay(k, (web * (1 - shade) + deep * shade) * (1 - .20 * smoothstep(.45, 1.0, fold))[:, None] * (1 - .45 * (1 - outer) * smoothstep(.090, .040, x))[:, None])
     c.draw(near * outer * smoothstep(half + .4, half - 1.0, d) * smoothstep(half - 5.2, half - 4.0, d) * shuts * smoothstep(.135, .120, f) * .90, head.lips)
     wall = smoothstep(-24, -19, a) * smoothstep(26, 16, a) * smoothstep(lip - .012, lip - .024, x) * smoothstep(.150, .120, f) * smoothstep(.0, .012, f)
     lay(wall, deep)                                          # the wall of the throat between both hollows; no gums there, or they would meet on its middle line
@@ -251,7 +256,9 @@ def inside(c, shape, head):
     hole = patch(head.look['lines']['nostril'], X, Y, 2.0) * k
     c.tone[:] = c.tone * (1 - .92 * hole[:, None]) + np.array([.20, .10, .13]) * .92 * hole[:, None]
     # the wall of the hole for the eye below the lids; its edge, which looks out beside them, stays skin
-    c.draw(near * smoothstep(.0045, .0015, np.abs(head.socket.dist(P))) * smoothstep(-.003, -.008, np.linalg.norm(P - head.eye, axis=1) - head.r_eye) * .9, (.28, .14, .16))
+    q = P - head.eye
+    wall = np.linalg.norm(q, axis=1) - head.r_eye + .008 * smoothstep(.008, .024, -(q @ head.f)) * smoothstep(.016, .006, q @ head.u)          # at the rear corner more of it stays skin, for one looks past the end of the lower lid there
+    c.draw(near * smoothstep(.0045, .0015, np.abs(head.socket.dist(P))) * smoothstep(-.003, -.008, wall) * .9, (.28, .14, .16))
 
 
 def paint(c, k, colour, base):
@@ -268,8 +275,9 @@ def lid_look(k, v, u, main=RED, ink=(.17, .08, .11), ring=(1.0, .97, .90), deep=
     d, ink, ring = (v - .3) * 44, np.array(ink), np.array(ring)                  # millimetres from the rim
     lay = lambda A, B, w: A + (B - A) * w[..., None]
     if k == 0:
-        g, pale = deep + (.80 - deep) * smoothstep(9, 26, d), 0 * d
-        t = lay(ramp(g, main), ink, smoothstep(7.0, 4.6, d))
+        end = smoothstep(.84, .94, u)                        # the last of it looks out behind the lower lid, as skin
+        g, pale = (deep + (.80 - deep) * smoothstep(9, 26, d)) * (1 - end) + .66 * end, 0 * d
+        t = lay(ramp(g, main), ink, smoothstep(7.0, 4.6, d) * (1 - end))
     else:
         wide = 3.4 * smoothstep(.30, .55, u) * smoothstep(.93, .86, u)          # breadth of the pale line
         g = .86 - .26 * smoothstep(9.5, 5.0, d) - .13 * smoothstep(5.0, 2.0, np.abs(d - 15)) * smoothstep(.15, .4, u) * smoothstep(.95, .75, u)

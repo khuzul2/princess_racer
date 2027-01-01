@@ -22,16 +22,20 @@ def flow(P, lines, snout, head, reach, blend=.022):
     return unit(unit(f) * (1 - h) + unit(P - snout) * h)
 
 
-def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0, firm=.62, dark=.34, shadow=.012, line=.0026):
+def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, bold=1.0, ink=DARK, cell=.022, sharp=(2.3, .8), size=(1.95, 1.36), turn=8, facet=0.0, firm=.62, dark=.34, shadow=.012, line=.0026, place=None, order=None, more=None):
     """Scales all over the skin. spacing(P): their distance; weights(P): colour zones; keep(P, N): where they grow;
     hint: part of them that is hardly drawn; bold(P) or a number: strength of the drawing; sharp: 1 = lozenges with straight sides,
     2 and more = round ends; size: length and width in distances; facet: light on the upper half of each one; firm: strength of its
-    outline; dark, shadow: how dark and how wide its shadow on the next ones is; line: width of the outline."""
+    outline; dark, shadow: how dark and how wide its shadow on the next ones is; line: width of the outline. place(roots, normals, directions, distances) may
+    move them onto another surface and says which ones are drawn there; order(P): the higher, the later and on top of the others; more: further ones
+    as (places where they are worn, normals, places on the skin, directions)."""
     # laid on the skin as it is worn, chosen by the place on the shape
     R1, N, R = scatter(half.worn, half.F, spacing, seed=seed, rest=half.V)
     ok = keep(R, N)
     R1, N, R = R1[ok], N[ok], R[ok]
     F = direction(R)
+    if more is not None:
+        R1, N, R, F = (np.concatenate(q) for q in zip((R1, N, R, F), more))
     F = unit(F - N * (F * N).sum(1, keepdims=True))
     s = spacing(R)
     i = np.arange(len(R))
@@ -39,12 +43,17 @@ def lay(c, half, spacing, direction, keep, weights, seed=4, hint=.34, tone=.88, 
     W = weights(R + F * (s * .5)[:, None])
     b = bold(R) if callable(bold) else np.full(len(R), float(bold))
     hint = hint(R) if callable(hint) else np.full(len(R), float(hint))
+    on = np.ones(len(R), bool)
+    if place is not None:
+        R1, N, F, on = place(R1, N, F, s)
 
     def style(j):
+        if not on[j]:
+            return None
         k = b[j] * (.28 if r3[j] < hint[j] else 1.0)
         return dict(tone=tone + .085 * (r1[j] - .5), tip=.05 + .10 * k, sharp=sharp[0] + sharp[1] * r2[j], ink=firm * k, dark=dark * k, line=line, shadow=min(shadow, .28 * s[j]),
                     melt=(.02, .42), turn=turn, warm=.03, inkc=ink, facet=facet * k)
-    Brush(Worn(c), cell).lay(R1, N, F, size[0] * s, size[1] * s, W, .8 * R[:, 1] + .6 * R[:, 2], style, seed=seed)
+    Brush(Worn(c), cell).lay(R1, N, F, size[0] * s, size[1] * s, W, .8 * R[:, 1] + .6 * R[:, 2] if order is None else order(R), style, seed=seed)
     return len(R)
 
 
@@ -166,15 +175,6 @@ def _box(res, b):
     return (x > -.06) & (x < 1.06) & (y > -.02) & (y < 1.02), np.clip(x, 0, 1), np.clip(y, 0, 1)
 
 
-def grown(x, y, lines, fibres=60.0):
-    """Shade of a horny plate that has grown line by line: fine steps parallel to its rear edge (where along it, how deep) and hair-thin fibres towards it."""
-    T = 1 - .035 * smoothstep(.60, .95, .5 + .5 * np.sin(x * fibres + 2.0 * np.sin(y * 6))) * smoothstep(.15, .45, y)
-    for at, k in lines:
-        e = y - at - .012 * np.sin(7 * x + 9 * at)
-        T = T * (1 - .15 * k * smoothstep(.017, .004, np.abs(e))) * (1 + .05 * k * np.exp(-((e - .026) / .016) ** 2))
-    return T
-
-
 def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
     """One plate of the brow: x from its upper edge over the ridge (.5) to its lower edge, y from its front, which lies in the shade of the plate before it, to
     its rear edge. The light half runs out into the point above, the shaded one follows the lower edge; an ink line goes around it."""
@@ -187,7 +187,6 @@ def brow_plate(x, y, low, dark, ink=(.42, .30, .28), light=(1.0, 1.0, 1.0)):
     H = L(H, dark, smoothstep(.30, .04, y) * .62)
     H = L(H, low * .86, smoothstep(.80, 1.0, x) * .6)
     H = L(H, np.minimum(H * 1.08, 1), smoothstep(.84, .90, y) * smoothstep(.965, .945, y))
-    H = H * grown(x, y, ((.44, .6), (.60, .8), (.75, 1.0)))[..., None]
     line = np.max([smoothstep(.962, .978, y), smoothstep(.030, .014, x) * .8, smoothstep(.962, .982, x)], 0)
     return L(H, ink, .88 * line)
 
@@ -218,10 +217,10 @@ def horn_sheet(horn, plate, claw_, res=1024, rings=13, root=(.66, .52, .50), tip
     # plates and short spikes: the two halves of a ridge, a dark root, a light point
     on, x, y = _box(res, plate)
     up = smoothstep(.48, .52, x)[..., None]
-    H = (.97 * up + low * (1 - up)) * (1 - .018 * smoothstep(.5, .95, .5 + .5 * np.sin(x * 25 + 1.6 * np.sin(y * 5))) * smoothstep(1, .5, y))[..., None]
+    H = (.91 * up + low * (1 - up)) * (1 - .018 * smoothstep(.5, .95, .5 + .5 * np.sin(x * 25 + 1.6 * np.sin(y * 5))) * smoothstep(1, .5, y))[..., None]
     H = H * (1 + .06 * np.exp(-((x - .56) / .035) ** 2))[..., None]
-    H = mix(H, smoothstep(.36, .0, y) * .55, dark)
-    H = mix(H, smoothstep(.62, 1.0, y) * .45, [1.0, .99, .94])
+    H = mix(H, smoothstep(.55, .0, y) * .80, dark)
+    H = mix(H, smoothstep(.62, 1.0, y) * .30, [1.0, .99, .94])
     T = np.where(on[..., None], H, T)
     if band is not None:
         on, x, y = _box(res, band)
@@ -271,7 +270,6 @@ def spike_sheet(spike, fin=None, rays=None, res=1024, centre=.62, scale=1.25, ro
         H = mix(H, smoothstep(.66, .10, y) * .66, [.50, .50, .55])
         H = mix(H, smoothstep(.034, .012, np.abs(a - .50)) * .40, [.42, .42, .48])
         H = mix(H, smoothstep(.70, .93, y) * smoothstep(1.02, .5, a) * .50, [1.0, 1.0, 1.0])
-        H = H * grown(x, y, ((.52, .6), (.66, .9), (.79, 1.0)), 90.0)[..., None]
         H = mix(H, smoothstep(.955, .99, y) * .50, [.55, .52, .56])
         H = mix(H, smoothstep(.055, .045, y), [.66, .68, .74])                                   # the hollow side, in the shade
         T = np.where(on[..., None], H, T)

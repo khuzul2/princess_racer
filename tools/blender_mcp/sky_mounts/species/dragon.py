@@ -47,8 +47,8 @@ TAIL = Loft(TAILP, cap=(.05, .012))
 WING = batwing.BatWing([.281, .74, 1.168], 15, S=(0, 0), E=(.64, -.28), W=(1.25, .10), digits=[(-8, 1.62, 54), (20, 1.36, 41), (46, 1.14, 27), (74, .97, 12)], cuff=True, bow=2.0,
                        arm=[(-.065, .154, .142, .128, .110), (-.045, .124, .124, .107, .094), (.015, .115, .113, .104, .090), (.095, .108, .104, .100, .082), (.33, .097, .104, .089, .083), (.62, .064, .076, .061, .061), (.90, .071, .092, .067, .065), (1.12, .066, .084, .061, .059),
                             (1.45, .054, .062, .049, .048), (1.78, .046, .049, .041, .041), (1.97, .052, .053, .044, .044)], scallop=(.215, .22, .23), thumb=(.12, .80, .34),
-                       edge=[(.183, -.205), (.335, -.285), (.525, -.405), (.755, -.600), (.930, -.617), (1.105, -.662), (1.290, -.755)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.905, .975, .42))
-WING.lay['least'] = .0062                               # the skin of the shoulder swells under it as it breathes
+                       edge=[(.224, -.234), (.376, -.342), (.514, -.486), (.744, -.734), (.983, -.705), (1.174, -.724), (1.344, -.800)], palm=(.172, .056, .025), finger=(.0270, .0235, .0245, .0155, 0), ribs=5, web=(.905, .975, .60, .65))
+WING.lay.update(least=.0062, reach=(-.02, .22))              # the skin of the shoulder swells under it as it breathes; the arm rises in a long curve
 
 
 def body():
@@ -154,7 +154,7 @@ def claws():
     for pre, T in (('f', FTOE), ('h', HTOE)):
         for i, (_, p, d) in enumerate(T):
             out.append(spike(p + d * .002 + [0, 0, .004], unit(d + [0, 0, .20]), .096 if pre == 'f' else .086, .0215, (0, 0, -1), .52, .92, 4, 2, CLAW_BOX, tag='%sclaw%d' % (pre, i)))
-    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.182, .043), tips=(.120, .0225))):
+    for p, d, l, r, bone, back in WING.claws(dict(thumb=(.182, .043), tips=(.120, .0185))):
         out.append(spike(p, d, l, r, back, .80 if 'Thumb' in bone else .22, 1.0, *((5, 3) if 'Thumb' in bone else (4, 2)), CLAW_BOX, tag='w:' + bone))
     return out
 
@@ -252,8 +252,11 @@ def plates(c, side, half):
 
 
 def paint_body(c, shape, half):
-    drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, lambda c, side: plates(c, side, half), WING.joint,
+    drakeskin.paint_skin(c, shape, half, HEAD, [t[0] for t in FTOE + HTOE], (FHAND, HFOOT), (FLEG, DELTOID, FHAND, HLEG, THIGH, HFOOT), (TRUNK, BREAST, TAIL), zone, flow, spacing, lambda c, side: plates(c, side, half), WING,
                          bold=lambda R: .22 + .78 * firm(R), hint=lambda R: .72 - .64 * firm(R), facet=.10, tone=.862, line=.0055, ink=.82)
+    for q, d, l, r in ELBOW_SPIKES + HEEL_SPIKES:            # shade at the foot of the spikes, longer on the side they lean to
+        a = c.P1 - on_skin(np.array(q))[0]
+        c.draw(smoothstep(2.3 * r, .9 * r, np.linalg.norm(a - np.outer(np.clip(a @ unit(d), 0, .8 * r), unit(d)), axis=1)) * .62, (.50, .40, .44))
 
 
 def paint_ear():
@@ -274,7 +277,7 @@ def paint_mane():
 
 def paint_wings():
     arm = dict(arm=.86, round=.16, fingers=.97, plates=.25, hue=drakeskin.RED)
-    return WING.paint(dict(top=dict(warm=.20, gold=0, glow=.25, tone=.90, rim=.10, veins=.8, **arm), low=dict(warm=1.0, gold=.45, glow=.60, rim=.10, veins=.75, **arm)))
+    return WING.paint(dict(fold=MOVE['fold'], scales=dict(line=.0045, firm=.80), top=dict(warm=.20, gold=0, glow=.25, tone=.90, rim=.10, veins=.8, **arm), low=dict(warm=1.0, gold=.45, glow=.60, rim=.10, veins=.75, **arm)))
 
 
 # ---------------------------------------------------------------- saddle and bridle

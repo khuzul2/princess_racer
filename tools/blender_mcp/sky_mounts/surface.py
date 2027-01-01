@@ -284,7 +284,64 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
         V, chain = follow(V, F, plane, line)
         pins = pins | {tuple(q) for q in V[chain].tolist()}
         V = relax(V, F, plane, shape, H, 4, pins)
-    return V, F, plane
+    return upright(V, F, plane, shape, pins)
+
+
+def upright(V, F, plane, shape, pins=(), rounds=40):
+    """Where a triangle has folded over and looks into the body, an edge beside it is turned, or, where that doesn't help, two of its corners become one, until all of them look outwards."""
+    V, F, plane = V.copy(), F.copy(), plane.copy()
+    way = shape.normal(V)
+    fixed = np.array([tuple(p) in pins for p in V.tolist()])
+
+    def look(t):
+        n = np.cross(V[t[1]] - V[t[0]], V[t[2]] - V[t[0]])
+        m = way[list(t)].sum(0)
+        return float(n @ m / (np.linalg.norm(n) * np.linalg.norm(m) + 1e-15))
+
+    def turn(i, k):
+        best = None
+        for c in range(3):
+            a, b, p = (int(F[i][(c + j) % 3]) for j in range(3))                    # the edge a-b and the corner opposite to it
+            j = [j for j in np.flatnonzero((F == a).any(1) & (F == b).any(1)) if j != i]
+            q = int(next(v for v in F[j[0]] if v not in (a, b))) if len(j) == 1 else p
+            if q == p or ((F == p).any(1) & (F == q).any(1)).any():
+                continue
+            new = (a, q, p), (q, b, p)
+            gain = min(look(t) for t in new) - min(k[i], k[j[0]])
+            if gain > .05 and (best is None or gain > best[0]):
+                best = gain, j[0], new
+        if best:
+            F[i], F[best[1]] = best[2]
+        return best
+
+    def merge(i, k):
+        """The corner of an edge that may go, and its place on the other one."""
+        best = None
+        for c in range(3):
+            for a, b in ((F[i][c], F[i][(c + 1) % 3]), (F[i][(c + 1) % 3], F[i][c])):               # a goes, b stays
+                A, B = (F == a).any(1), (F == b).any(1)
+                if plane[a] and not plane[b] or len(np.intersect1d(F[A], F[B])) != 2 + (A & B).sum():
+                    continue
+                new = np.where(F[A & ~B] == a, b, F[A & ~B])
+                low = min(look(t) for t in new) if len(new) else -1
+                if low > max(.1, k[i] + .05) and (best is None or (not fixed[a], low) > best[:2]):
+                    best = not fixed[a], low, a, b, A & B
+        if best:
+            F[F == best[2]] = best[3]
+            return ~best[4]
+    for _ in range(rounds):
+        k = np.array([look(t) for t in F])
+        bad = [i for i in np.argsort(k) if k[i] < .1]
+        if any(turn(i, k) for i in bad):
+            continue
+        stay = next((m for m in (merge(i, k) for i in bad) if m is not None), None)
+        if stay is None:
+            break
+        F = F[stay]
+    used = np.unique(F)
+    at = np.full(len(V), -1)
+    at[used] = np.arange(len(used))
+    return V[used], at[F], plane[used]
 
 
 def joined(V, F, rows):

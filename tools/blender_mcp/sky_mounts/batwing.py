@@ -10,9 +10,8 @@ from types import SimpleNamespace
 import numpy as np
 from . import scales
 from .shapes import unit
-from .motion import about, basis, slerp, Flap, Y, Z
+from .motion import about, basis, deform, slerp, Flap, Motion, Y, Z
 from .feathers import corner_part, Sheet
-from .surface import Nearest
 from .uvpaint import smoothstep, hash01, ramp, raster
 
 RINGS = np.array([0, .30, .62, .96, 1.0])                # rings along a finger; the knuckle lies at .62, the claw starts at .96
@@ -35,11 +34,11 @@ class BatWing:
         """digits: (direction, length, bow in degrees) from the front to the body; direction 0 = outwards, 90 = backwards.
         arm: rings as (place, front, rear, above, below); place runs 0..1 from shoulder to elbow and 1..2 to the wrist.
         edge: points (s, f) of the rear edge behind the rings 2, 3, ... of the arm. palm: width, length, half thickness.
-        web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut; there it takes the place of the front of the arm. bow: shape of the edge between
+        web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut, and how far it follows the elbow when the arm bends; there it takes the place of the front of the arm. bow: shape of the edge between
         two fingers, 2 = a round bow, more = steep at the fingers and flat in the middle. cuff: the arm begins with a round sleeve that is
         laid on the skin of the shoulder (lay_sleeve). thumb: where the claw at the wrist points, outwards, forward and up."""
         self.o, self.seam = np.asarray(root, float), None    # seam: where the sleeve ends on the skin
-        self.skin = None                                     # places and tones of the painted skin (build.assemble)
+        self.scales = self.flow = None                       # draws the scales of the body once more; how they lie (drakeskin.paint_skin)
         self.lay = dict(edge=.0045, reach=(-.02, .12), fillet=range(8, 16))
         d = np.radians(dihedral)
         self.ex, self.ey, self.ez = np.array([np.cos(d), 0, np.sin(d)]), np.array([0, 1.0, 0]), np.array([-np.sin(d), 0, np.cos(d)])
@@ -49,6 +48,7 @@ class BatWing:
         self.arm, self.edge = np.asarray(arm, float), np.asarray(edge, float)
         self.scallop, self.bow, self.thick, self.camber, self.web, self.res = scallop, bow, thick, camber, web, res
         self.cuff, self.coat = cuff, None                    # coat: the skin of the body (shoulder.Coat)
+        self.crook = .12                                     # how wide the painted front of the arm is rounded in the bend of the elbow
         self.palm, self.rad = palm, np.asarray(finger, float)
         n = len(self.dg)
         self.mid = .5 * (self.dg[0]['a'] + self.dg[-1]['a'])
@@ -170,7 +170,7 @@ class BatWing:
     # ------------------------------------------------------------ mesh
     def build(self, rig):
         """The whole +X wing."""
-        J = rig.jidx
+        J, self.rig = rig.jidx, rig
         V, Q, H, Wt = [], [], [], []                     # places (s, f), places in the painting, heights, weights
         F, want, side, skin = [], [], [], []
         self.thin = 0                                        # 1 while the thin skin is laid
@@ -341,7 +341,7 @@ class BatWing:
                 u = float(np.clip((V[rail[j]] - p0) @ (p1 - p0) / ((p1 - p0) @ (p1 - p0)), 0, 1))
                 e = p0 * (1 - u) + p1 * u
                 e = e + (V[rail[j]] - e) * (1 - (1 - self.web[2]) * min(1.0, 3.2 * u * (1 - u) * 1.25))
-                tip.append(add(e, 0, mix(Wt[rail[0]], Wt[rail[-1]], u)))
+                tip.append(add(e, 0, mix(mix(Wt[rail[0]], Wt[rail[-1]], u), Wt[rail[j]], self.web[3] if len(self.web) > 3 else 0)))
             tip.append(rail[-1])
             for j, i in enumerate(webbed):                   # from the upper and the lower side of the arm to one edge
                 for c, sd in ((1, 0), (7, 1)):
@@ -375,9 +375,12 @@ class BatWing:
                 Q[m, 0] = .5 * (Q[a, 0] + Q[b, 0])
         self.layout(Q)
         uv = np.stack([self.flat_uv(Q[F], 0), self.flat_uv(Q[F], 1)])[side, np.arange(len(F))]
-        if self.cuff:
-            m = np.isin(F, [*sum(ring[:5], []), *(q[0] for q in between)]).all(1)
-            self.sleeve = uv[m], P[F[m]]
+        n = np.zeros_like(P)
+        for i in range(3):
+            np.add.at(n, F[:, i], np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]))
+        on = np.isin(F, [*sum(ring, []), *(q[0] for q in between)])
+        m = on.any(1)
+        self.sleeve = uv[m], P[F[m]], unit(n + 1e-15)[F[m]], W[F[m]], on[m].all(1)          # what the scales of the arm are laid on; the last one: the arm itself, without the thin skin beside it
         p = corner_part('wings', P, F, uv, W, 62, 'batwing', ol=np.where(skin[:, None], 0.0, free[F]))
         if self.cuff:                                        # at its rim the sleeve is lit like the skin on which it ends
             d = np.linalg.norm(p.V[:, None] - self.seam[0], axis=2)
@@ -398,17 +401,43 @@ class BatWing:
             d = np.minimum(d, np.linalg.norm(P - a - np.clip((P - a) @ e / (e @ e), 0, 1)[:, None] * e, axis=1))
         return A, d
 
-    def joint(self, P):
-        """How near a place on the body is to the rim of the sleeve: 1 at the rim and below the sleeve, 0 a little away from it."""
-        if self.seam is None:
-            return np.zeros(len(P))
+    def under(self, P):
+        """Distance of places to the rim of the sleeve, and whether the sleeve lies over them."""
         (A, d), R = self.off(P), self.seam[0]
         q, inside = P[:, 1:], np.zeros(len(P), bool)          # seen from the side
         for a, b in zip(A[:, 1:], np.roll(A, -1, 0)[:, 1:]):
             up = (a[1] > q[:, 1]) != (b[1] > q[:, 1])
             inside ^= up & (q[:, 0] < a[0] + (q[:, 1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1] + 1e-12))
         near = np.linalg.norm(P - R.mean(0), axis=1) < np.linalg.norm(R - R.mean(0), axis=1).max() + .10
-        return near * np.where(inside & (d < .14), 1.0, smoothstep(.030, .004, d))
+        return np.where(near, d, 9.0), near & inside
+
+    def arriving(self, P, D):
+        """Whether scales with the directions D at the places P run from the body onto the sleeve (1) or the other way, off it (0), by the nearest place of the rim."""
+        A = self.off(P[:1])[0]
+        A = np.concatenate([A + (np.roll(A, -1, 0) - A) * k for k in np.linspace(0, 1, 9)[:-1]])
+        d = P[:, None] - A
+        j = np.linalg.norm(d, axis=2).argmin(1)
+        q = unit(d[np.arange(len(P)), j] + 1e-4 * self.ex)
+        return smoothstep(-.10, .35, (unit(D) * q).sum(1) * np.where(self.under(P)[1], 1, -1))
+
+    def cover(self, skin):
+        """A function that says how far the skin of the body (fit.Skin), or the sleeve where that lies over it, is above a place p in the direction n."""
+        from mathutils import bvhtree
+        T = self.sleeve[1]
+        whole, sleeve = (bvhtree.BVHTree.FromPolygons(V.tolist(), F.tolist()) for V, F in ((skin.V, skin.F), (T.reshape(-1, 3), np.arange(3 * len(T)).reshape(-1, 3))))
+
+        def above(p, n, far=.05):
+            s = np.array([1.0 if p[0] >= 0 else -1.0, 1, 1])
+            hits = whole.ray_cast(p + far * n, -n, 2 * far)[3], sleeve.ray_cast((p + far * n) * s, -n * s, 2 * far)[3]
+            return max(far - h for h in (*hits, 2 * far) if h is not None)
+        return above
+
+    def joint(self, P):
+        """How near a place on the body is to the rim of the sleeve: 1 at the rim and below the sleeve, 0 a little away from it."""
+        if self.seam is None:
+            return np.zeros(len(P))
+        d, inside = self.under(P)
+        return np.where(inside & (d < .14), 1.0, smoothstep(.030, .004, d))
 
     def claws(self, look):
         """Claws of thumb and fingers: base, direction, length, thickness and bone (+X side). tips: how far a finger's claw reaches beyond its end, and its thickness."""
@@ -459,6 +488,10 @@ class BatWing:
                 half = half * (1 + (.25 * smoothstep(.30, .05, at) if self.cuff else 0))
             else:
                 half = np.interp(at, RINGS, np.maximum(self.rad, .004))
+            if n == 0:                                       # in the bend of the elbow its front side runs on in a curve, without a notch
+                D = [np.linalg.norm(P - c0 - np.clip((P - c0) @ v / (v @ v), 0, 1)[:, None] * v, axis=1) - self.arm[np.argmin(np.abs(self.arm[:, 0] - w_)), 1]
+                     for c0, v, w_ in ((self.S, self.E - self.S, .75), (self.E, self.W - self.E, 1.25))]
+                half = half + (across > 0) * np.maximum(self.crook - np.abs(D[0] - D[1]), 0) ** 2 / (4 * self.crook)
             out.append((np.sign(across) * dist, at, half))
         return out
 
@@ -510,10 +543,11 @@ class BatWing:
         """Colour weights (R, G, B of the three wing colours, A light through the skin) and a tone map.
 
         look: 'top' and 'low' with warm = how much of the second and third colour the skin shows, least = how much of it even at the bones,
-        plates = how firmly the plates on the fingers are drawn, hue = rows (grey, r, g, b) that turn the greys of arm and fingers into the darks of the body, gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines."""
+        plates = how firmly the plates on the fingers are drawn, hue = rows (grey, r, g, b) that turn the greys of arm and fingers into the darks of the body, gold = share of the third colour, rim = how far the first colour comes in from the free edge (metres), glow = light through it, vein = tint of the veins; 'ink' = colour of the lines, 'fold' = the wing at rest (see BatFlap.folded), 'scales' = look of those on the arm."""
         r, q = self.res, 4
         S = Sheet(r)
         w = int((self.low[0] - .0013) * r)
+        arm = self.scaled(look['top'].get('arm', .86), look.get('fold'), **look.get('scales', {}))
         for side, key in ((0, 'top'), (1, 'low')):
             L = look[key]
             u0, v0 = (self.top, self.low)[side]
@@ -575,7 +609,7 @@ class BatWing:
                 if n == 0:
                     on &= (t < 1.985)
                     root = smoothstep(.02, .30, t) if self.cuff else 1.0          # where it grows out of the shoulder it looks like the skin around it
-                    bt = self.scaled(a, t, x <= 1.06, 1 / self.k / r, L.get('arm', .86)) * (1 - L.get('round', .30) * x ** 2.2 * root)
+                    bt = arm[:, x0:x1] * (1 - L.get('round', .30) * x ** 2.2 * root)
                 else:
                     ln = self.dg[n - 1]['l']
                     knob = np.exp(-((t - RINGS[2]) * ln / .030) ** 2) + np.exp(-(t * ln / .045) ** 2)
@@ -599,44 +633,75 @@ class BatWing:
             C = C * (1 - kk) + np.array(L.get('bone', (1.0, 0, 0))) * kk
             ink = np.maximum(ink * (1 - kk[..., 0]), .5 * smoothstep(.07, .02, np.abs(d - 1)))
             S.put((slice(0, r), slice(x0, x1)), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), look.get('ink', INK))
-        if self.skin is not None and self.cuff:
-            self.grow(S, look)
         return S.maps()
 
-    def grow(self, S, look):
-        """From its rim on the sleeve carries on the painting of the skin under it, so that the scales of the body run over the edge; those of the arm follow."""
-        P1, tone = self.skin
-        uv, V = self.sleeve
-        at, has, _ = raster(uv.reshape(-1, 2), np.arange(3 * len(uv)).reshape(-1, 3), self.res, {'P': V.reshape(-1, 3)}, 6)
-        d = self.off(at['P'])[1]
-        i, near = np.flatnonzero(d < .08), np.flatnonzero(np.linalg.norm(P1 - self.o, axis=1) < .45)
-        g, j = Nearest(P1[near]).query(at['P'][i], 6)
-        g = np.exp(-(g / .0022) ** 2) + 1e-9                 # the mean of the texels around a place, so that no edge ends in steps
-        under = (tone[near[j]] * (g / g.sum(1, keepdims=True))[..., None]).sum(1)
-        y, x = (q[i] for q in np.nonzero(has))
-        d, L = d[i, None], look['top']
-        body, arm = smoothstep(.050, .032, d), smoothstep(.036, .058, d)
-        plain = ramp(np.array([L.get('arm', .86)]), L['hue'])
-        S.T[y, x] = (plain * (1 - arm) + S.T[y, x] * arm) * (1 - body) + under * body
+    def along(self, P):
+        """Places along the arm in metres from the shoulder, and how far they belong to the forearm."""
+        q = np.stack([(P - self.o) @ self.ex, (P - self.o) @ self.ey], -1)
+        a, b = unit(self.E - self.S), unit(self.W - self.E)
+        k = smoothstep(-.10, .10, (q - self.E) @ unit(a + b))
+        return (q - self.S) @ a * (1 - k) + (np.linalg.norm(self.E - self.S) + (q - self.E) @ b) * k, k
 
-    def scaled(self, a, t, on, px, tone):
-        """Greys of the arm: the same scales as on the body, laid towards the hand, firm at the shoulder and only hinted at further out.
-        a: metres across the bone, t: place along it (0..2), on: where the arm is, px: size of a texel."""
-        s = np.interp(t, [-.6, 0, 1, 2], [-.6 * np.linalg.norm(self.E - self.S), 0, np.linalg.norm(self.E - self.S), np.linalg.norm(self.E - self.S) + np.linalg.norm(self.W - self.E)])
-        at = lambda P, *v: np.interp(P[:, 0] - 10, np.array([0, .25, .60, .95, 1.4]), v)
-        i = np.flatnonzero(on.ravel())
-        across = a.ravel()[i] * np.pi / 2                    # the painting is laid around half the arm
-        P = np.stack([s.ravel()[i] + 10, across, 0 * across], 1)
-        up = np.tile([0, 0, 1.0], (len(P), 1))
-        c = SimpleNamespace(P1=P, N1=up, px=np.full(len(P), px * 1.25), tone=np.full((len(P), 3), float(tone)), mask=np.zeros((len(P), 4)))
-        lo, hi = P.min(0) - .05, P.max(0) + .05
-        V = np.array([[lo[0], lo[1], 0], [hi[0], lo[1], 0], [hi[0], hi[1], 0], [lo[0], hi[1], 0]])
-        scales.lay(c, SimpleNamespace(worn=V, V=V.copy(), F=np.array([[0, 1, 2], [0, 2, 3]])), lambda Q: at(Q, .046, .046, .042, .036, .028), lambda Q: np.tile([1.0, 0, 0], (len(Q), 1)),
-                   lambda Q, N: np.ones(len(Q), bool), lambda Q: np.zeros((len(Q), 4)), bold=lambda Q: at(Q, 1.0, .90, .75, .55, .40), hint=lambda Q: at(Q, .10, .15, .40, .55, .72),
-                   sharp=(1.25, .25), size=(1.95, 1.50), turn=5, facet=.115, tone=tone + .005, firm=.74, dark=.24, shadow=.007)
-        out = np.full(a.size, float(tone))
-        out[i] = c.tone.mean(1)
-        return out.reshape(a.shape)
+    def eased(self, V, N, W, fold):
+        """Places and normals on the wing halfway between spread and at rest."""
+        m = Motion(self.rig, 1 / 60)
+        f = BatFlap(m, self)
+        f.apply(f.pose(), f.folded(**fold), .5)
+        S = m.skin([0])
+        W = W.reshape(-1, W.shape[-1])
+        return deform(V.reshape(-1, 3), W, S)[0].reshape(V.shape), unit(np.einsum('vj,jab,vb->va', W, S[0][:, :3, :3], N.reshape(-1, 3))).reshape(N.shape)
+
+    def scaled(self, tone, fold=None, **look):
+        """Greys of the arm as a picture. The last scales of the shoulder run over the rim of the sleeve; the next ones lie towards the hand, firm at first and only hinted at further out.
+        Every one has its place in space, on a wing that is half folded, so that none is stretched where the sleeve rises out of the shoulder, neither in flight nor at rest. look: see scales.lay."""
+        from mathutils import Vector, bvhtree
+        uv, V, N, W, own = self.sleeve
+        V1, N1 = (V, N) if fold is None else self.eased(V, N, W, fold)
+        at, has, _ = raster(uv.reshape(-1, 2), np.arange(3 * len(uv)).reshape(-1, 3), self.res, {'P': V1.reshape(-1, 3), 'N': N1.reshape(-1, 3)}, 6)
+        P, out = at['P'], np.full(has.shape, float(tone))
+        c = SimpleNamespace(P1=P, N1=unit(at['N']), px=np.full(len(P), 1.25 / self.k / self.res), tone=np.full((len(P), 3), float(tone)), mask=np.zeros((len(P), 4)))
+        # every triangle of the arm as it is built and as it is worn here, and the way from one to the other
+        V, V1 = V[own], V1[own]
+        side = lambda T: unit(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]) + 1e-15)
+        frame = lambda T: np.stack([T[:, 1] - T[:, 0], T[:, 2] - T[:, 0], side(T)], -1)
+        J, up = frame(V1) @ np.linalg.pinv(frame(V)), side(V1)
+        F = np.arange(3 * len(V)).reshape(-1, 3)
+        tree = bvhtree.BVHTree.FromPolygons(V.reshape(-1, 3).tolist(), F.tolist())
+        on = lambda Q: np.array([tree.find_nearest(Vector(q))[2] for q in Q], int)
+        part = lambda Q, *v: np.interp(self.along(Q)[0], np.array([0, .25, .60, .95, 1.4]), v)
+        a, b = self.out(unit(self.E - self.S)), self.out(unit(self.W - self.E))
+        joined = self.scales is not None and self.seam is not None
+        new = (lambda Q: 1 - (smoothstep(.15, .02, self.under(Q)[0]) * self.arriving(Q, self.flow(Q)))[:, None]) if joined else lambda Q: np.ones((len(Q), 1))             # 0 at the rim where they still lie as on the shoulder
+
+        def way(Q):
+            k, n = self.along(Q)[1][:, None], new(Q)
+            return np.einsum('nab,nb->na', J[on(Q)], (self.flow(Q) * (1 - n) if joined else 0) + unit(a * (1 - k) + b * k) * n)
+        order = lambda Q: (Q - self.o) @ [0, .8, .6] * joined - self.along(Q)[0]               # each one lies over those towards which it points
+        if joined:                                           # where the scales of the shoulder don't run onto the arm, its own first ones come out from below the rim
+            R = self.off(self.seam[0])[0]
+            go = np.linalg.norm(np.roll(R, -1, 0) - R, axis=1)
+            way_ = np.concatenate([[0], np.cumsum(go)])
+            R = np.stack([np.interp(np.arange(0, way_[-1], .034), way_, np.append(R[:, j], R[0, j])) for j in range(3)], 1)
+            R = R[self.arriving(R + .06 * (R.mean(0) + .1 * self.ex - R), self.flow(R)) < .5]
+            t = on(R + .03 * (R.mean(0) + .1 * self.ex - R)) if len(R) else np.zeros(0, int)
+            D = unit(np.einsum('nab,b->na', J[t], a))
+            look = dict(more=(V1[t, 0] + np.einsum('nab,nb->na', J[t], R - V[t, 0]) - .034 * D, up[t], R - .04 * a, D), **look)
+        scales.lay(c, SimpleNamespace(worn=V1.reshape(-1, 3), V=V.reshape(-1, 3), F=F), lambda Q: part(Q, .046, .046, .042, .036, .028), way, lambda Q, N: np.ones(len(Q), bool), lambda Q: np.zeros((len(Q), 4)),
+                   **dict(dict(bold=lambda Q: part(Q, 1.0, .90, .75, .55, .40), hint=lambda Q: part(Q, 0, .08, .36, .55, .72), sharp=(1.25, .25), size=(1.95, 1.50), turn=5, facet=.115, tone=tone + .005, firm=.74,
+                               dark=.24, shadow=.007, order=order), **look))
+        if joined:
+            def over(R, N, D, s):
+                """Those that reach over the rim, and the ones that would lie close behind it, lifted onto the sleeve."""
+                R, N, D, (d, inside) = R.copy(), N.copy(), D.copy(), self.under(R)
+                drawn = (d < np.where(inside, .030, 1.95 * s + .010)) & (self.arriving(R, D) > .35)
+                for i in np.flatnonzero(drawn):
+                    q, _, t, _ = tree.find_nearest(Vector(R[i]))
+                    to = V1[t, 0] + J[t] @ (np.array(q) - V[t, 0])
+                    R[i], N[i], D[i] = (to, up[t], J[t] @ D[i]) if inside[i] else (R[i] + to - np.array(q), N[i], D[i])
+                return R, N, unit(D - N * (D * N).sum(1, keepdims=True)), drawn
+            self.scales(c, place=over)
+        out[has] = c.tone.mean(1)
+        return out
 
     def flap(self, m):
         return BatFlap(m, self)

@@ -32,30 +32,58 @@ def spike(root, d, length, r, back=(0, 0, 1), curve=.25, flat=1.0, segs=4, rings
     return p
 
 
-def tile(at, h, ends=((-1, .72, -.02), (-.62, .80, .26), (0, 1.0, 1.0), (.62, .80, .26), (1, .72, -.02)), first=False, mat='mane', tag='crest'):
+def raised(V, N, F, q, above, clear=.0015, front=.42):
+    """Moves the corners V of a plate along their ways N, except those of its first row, until it lies over the surface from the share `front` of its length on."""
+    g = np.linspace(.04, .92, 7)
+    B = np.array([(a, b, 1 - a - b) for a in g for b in g if a + b < .97])
+    T, w = np.repeat(F, len(B), 0), np.tile(B, (len(F), 1))
+    keep = (w * q[T]).sum(1) > front * q.max()
+    T, w = T[keep], w[keep]
+    m = w * (T >= 5)
+    m /= (m * m).sum(1, keepdims=True) + 1e-9
+    for _ in range(14):
+        P, D = np.einsum('ij,ijk->ik', w, np.array(V)[T]), unit(np.einsum('ij,ijk->ik', w, np.array(N)[T]))
+        lack = np.maximum(np.array([above(a, b) for a, b in zip(P, D)]) + clear, 0)
+        if lack.max() < 5e-4:
+            break
+        up = np.zeros(len(N))
+        np.maximum.at(up, T, .6 * lack[:, None] * m)
+        for i in range(5, len(N)):
+            V[i] = V[i] + N[i] * up[i]
+
+
+def tile(at, h, ends=((-1, .72, -.02), (-.62, .80, .26), (0, 1.0, 1.0), (.62, .80, .26), (1, .72, -.02)), first=False, mat='mane', tag='crest', mid=None, above=None):
     """Broad plate over the back that lies over the next one like a tile: its front and its sides go into the skin, its rear edge is a wide point that stands off by h.
     at(x, q): place on the skin and the way out of it, x across from -1 to 1, q along the plate; ends: for every column its place across, where it ends and how far it is lifted there;
-    first: no plate lies before it, so none shades its front edge."""
-    V, uv, ways = [], [], []
+    first: no plate lies before it, so none shades its front edge; mid: share of the length at which another row of corners follows the skin, where it isn't even enough for a flat plate;
+    above(p, n): how far the surface is above a place; the plate is raised until nothing of it lies below that, except its front."""
+    V, uv, ways, N = [], [], [], []
     for x, q, k in ends:
         p, n = at(x, 0.0)
-        V.append(p - n * (.004 if first else .004 if abs(x) == 1 else .010)); uv.append((.5 + .5 * x, .20 * first)); ways.append(n)          # deep enough to stay in the skin when the neck bends
+        V.append(p - n * (.004 if first else .004 if abs(x) == 1 else .010)); uv.append((.5 + .5 * x, .20 * first)); ways.append(n); N.append(n)          # deep enough to stay in the skin when the neck bends
+    for x, q, k in ends if mid else ():
+        p, n = at(x, q * mid)
+        V.append(p + n * (h * k * mid ** 1.5 + (0 if abs(x) == 1 else .004))); uv.append((.5 + .5 * x, .20 * first + (1 - .20 * first) * mid)); N.append(n)
     for x, q, k in ends:
         p, n = at(x, q)
-        V.append(p + n * (h * k + (0 if abs(x) == 1 else .003))); uv.append((.5 + .5 * x, 1))
+        V.append(p + n * (h * k + (0 if abs(x) == 1 else .003))); uv.append((.5 + .5 * x, 1)); N.append(n)
+    o = len(V)
     p, n = at(0.0, .62)                                   # below the point, where the hollow side meets the skin
     V.append(p - n * .003); uv.append((.5, .30))
     F = []
-    for j in range(4):
-        a, b, c, d = j, j + 1, 6 + j, 5 + j
-        F += [[a, b, c], [a, c, d]] if j < 2 else [[a, b, d], [b, c, d]]
-    V += V[5:10]; uv += [(.5 + .5 * x, .02) for x, _, _ in ends]; uv[10] = (.5, .02)         # the hollow side is plain and dark
+    for i in range(0, o - 5, 5):
+        for j in range(4):
+            a, b, c, d = i + j, i + j + 1, i + j + 6, i + j + 5
+            F += [[a, b, c], [a, c, d]] if j < 2 else [[a, b, d], [b, c, d]]
+    if above:
+        raised(V, N, np.array(F), np.array([q for _, q in uv[:o]]), above)
+    V += V[o - 5:o]; uv += [(.5 + .5 * x, .02) for x, _, _ in ends]; uv[o] = (.5, .02)         # the hollow side is plain and dark
     V, F = np.array(V), np.array(F)
     if np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]).sum(0) @ np.sum(ways, 0) < 0:
         F = F[:, ::-1]
-        under = [[11 + j, 12 + j, 10] for j in range(4)]
+        under = [[o + 1 + j, o + 2 + j, o] for j in range(4)]
     else:
-        under = [[12 + j, 11 + j, 10] for j in range(4)]
+        under = [[o + 2 + j, o + 1 + j, o] for j in range(4)]
     F = np.vstack([F, under])
     uv = np.array(uv) * np.subtract(TILE_BOX[2:], TILE_BOX[:2]) + TILE_BOX[:2]
     return Part(mat, V, F, uv=uv, crease=38, tag=tag)
