@@ -180,16 +180,8 @@ void fragment() {
 	// cast none, the crowns in the canopy mask paint one calm shape of shade.
 	float leaves = tree_shade(xz);
 	float close = 1.0 - smoothstep(9.0, 26.0, cam_dist);
-	float rim = 0.0;
 	vec2 ray = sun_ray_xz(v_world_pos);
-	if (r < 27.0) {
-		// the shade of the trees around the courtyard reaches in from its rim
-		float big = paint_noise(ray * 0.17 + 3.0) * 0.62 + paint_noise(ray * 0.39 + 8.0) * 0.38;
-		float leaf = paint_noise(ray * 1.9) * 0.6 + paint_noise(ray * 4.4) * 0.4;
-		float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0);
-		rim = smoothstep(0.50, 0.57, big * 0.55 + reach * 0.50 + (leaf - 0.5) * mix(0.05, 0.26, close) - 0.06) * b.z;
-		rim *= 1.0 - smoothstep(9.0, 22.0, -from_cam.y);
-	}
+	float rim = court_shade(v_world_pos, ray, close, -from_cam.y) * b.z;
 	float dots = 0.0;
 	if (max(leaves - 0.02, rim) > 0.01) {
 		dots = sun_dots(ray) * mix(0.10, 1.0, close) * max(smoothstep(0.02, 0.25, leaves), step(0.01, rim));
