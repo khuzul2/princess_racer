@@ -21,11 +21,13 @@ const vec3 SHADE = vec3(0.680, 0.770, 0.900);
 
 varying vec3 pic;
 varying float v_across; // metres across, with a start of its own for every stream
+varying vec2 v_place; // in the world, from above
 
 void vertex() {
 	v_across = UV.x * wide_m + COLOR.a * 40.0 + fract(NODE_POSITION_WORLD.z * 0.37) * 50.0;
 	float ripple = sin(UV.y * 16.0 - TIME * 6.0 + UV.x * 23.0) * 0.03 * sin(clamp(UV.y, 0.0, 1.0) * PI);
 	VERTEX += NORMAL * ripple * (1.0 - COLOR.g);
+	v_place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 }
 
 // Strokes that run down with the water. x: metres across, fall: seconds since the crest, cells: strokes per metre,
@@ -40,19 +42,18 @@ void fragment() {
 	}
 	float pixel_m = fwidth(v_across); // so many metres of water lie behind one pixel: finer strokes would only flicker
 	if (COLOR.g > 0.5) {
-		vec2 from_middle = UV * 2.0 - 1.0;
-		float r = length(from_middle);
-		float t = TIME * 1.2;
-		vec2 way = from_middle / max(r, 0.001);
-		float n = paint_noise(way * 2.6 + vec2(r * 3.0 - t * 0.5, 4.0)) * 0.6 + paint_noise(way * 6.0 + vec2(r * 6.0 - t * 0.9, 9.0)) * 0.4;
-		float boil = 1.0 - smoothstep(0.16, 0.44, r + (n - 0.5) * 0.5);
-		float rings = smoothstep(0.35, 0.75, sin(r * 21.0 - t * 2.4 + (n - 0.5) * 6.0)) * smoothstep(0.22, 0.34, r) * smoothstep(0.34, 0.50, n);
-		float foam = max(boil, rings * (1.0 - smoothstep(0.55, 0.90, r)));
+		// Foam in flakes that drift away with the brook. All discs share one pattern, so two that overlap become one patch.
+		float dense = 1.0 - smoothstep(0.05, 1.00, length(UV * 2.0 - 1.0));
+		vec2 p = v_place + vec2(TIME * 0.45, 0.0);
+		float n = paint_noise(p * 0.85 + vec2(0.0, TIME * 0.06)) * 0.44 + paint_noise(p * 2.3 - vec2(TIME * 0.25, 3.0)) * 0.34;
+		n += paint_noise(p * 6.1 + vec2(5.0, TIME * 0.30)) * 0.22;
+		float flakes = n + dense * 0.72 - 0.74;
+		float foam = smoothstep(0.0, clamp(pixel_m, 0.02, 0.10), flakes);
 		float raw = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 		vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
 		foam *= raw > 0.00001 ? smoothstep(0.02, 0.34, VERTEX.z - behind.z / behind.w) : 1.0;
 		ALPHA = foam * 0.92;
-		pic = mix(PALE, FOAM, smoothstep(0.25, 0.75, foam));
+		pic = mix(PALE, FOAM, smoothstep(0.02, 0.15, flakes));
 	} else {
 		float v = clamp(UV.y, 0.0, 1.0);
 		float x = v_across;

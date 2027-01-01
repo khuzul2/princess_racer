@@ -23,6 +23,7 @@ const TREE_TALL_M: Dictionary[String, float] = {
 	"tree_linden": 9.05, "tree_sakura": 9.37, "tree_sakura_young": 8.74, "tree_birch": 10.27,
 	"tree_poplar": 13.95, "tree_willow": 8.60, "tree_fir": 11.94, "tree_apple": 5.53,
 }
+const GROUND_LAYER: int = 2 # solid bodies that are the ground itself, hills and cliff, lie on this physics layer, too
 ## How the light moods colour paint in the sun and in the shade; the mood Meadowbrook shows it as it was painted.
 const MOOD_TINTS: Dictionary[String, Array] = {
 	"meadowbrook_pavilion": [Vector3(1.0, 1.0, 1.0), Vector3(1.0, 1.0, 1.0)],
@@ -320,6 +321,8 @@ func _build_cliff() -> void:
 	if rocks == null:
 		return
 	rocks.name = "EyrieCliff"
+	for body: StaticBody3D in rocks.find_children("*", "StaticBody3D", true, false):
+		body.collision_layer |= GROUND_LAYER
 	for part: Node in rocks.find_children("*", "MeshInstance3D", true, false):
 		for plant_row: Array in (part.get_meta(&"extras", {}) as Dictionary).get("plants", []):
 			var kind: String = plant_row[0]

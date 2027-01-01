@@ -472,6 +472,7 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 	_assert(min_pair_m >= 1.65, "Gate M1.j Zero overlapping mount capsules across all 10 steeds (min_pair=%.2fm >= 1.65m)" % min_pair_m)
 
 	_audit_mount_called_on_a_ledge(pg)
+	_audit_mount_called_over_a_tree(pg)
 
 	# 4. Bug 2D Regression: Pressing [E] high in mid-air engages auto-flare landing and NEVER drops player mid-air after 2.4 s!
 	pg.whistle_and_mount_by_id(&"mount_pegasus")
@@ -498,13 +499,11 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 
 ## On a ledge of the cliff below the platform a called mount has to stand on the rock. Inside it she could not get out.
 func _audit_mount_called_on_a_ledge(pg: RoyalProvingGrounds) -> void:
-	var space: PhysicsDirectSpaceState3D = pg.get_world_3d().direct_space_state
 	var ledge: Vector3 = Vector3.INF
 	for step: int in range(2000):
 		var xz: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ + Vector2.from_angle(step * 2.4) * (19.0 + step * 0.01)
-		var ground_y: float = RoyalProvingGrounds.sample_terrain_height(xz.x, xz.y)
-		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(xz.x, 30.0, xz.y), Vector3(xz.x, ground_y, xz.y), 1))
-		if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.9 and String((hit["collider"] as Node).get_path()).contains("EyrieCliff") and hit["position"].y > ground_y + 2.0:
+		var hit: Dictionary = _highest_solid(pg, xz)
+		if (hit["normal"] as Vector3).y > 0.9 and String((hit["collider"] as Node).get_path()).contains("EyrieCliff") and hit["position"].y > RoyalProvingGrounds.sample_terrain_height(xz.x, xz.y) + 2.0:
 			ledge = hit["position"]
 			break
 	if ledge == Vector3.INF:
@@ -514,6 +513,43 @@ func _audit_mount_called_on_a_ledge(pg: RoyalProvingGrounds) -> void:
 	pg.whistle_and_mount_by_id(&"mount_unicorn" if pg.active_racer.mount_id != &"mount_unicorn" else &"mount_horse")
 	var off_m: float = pg.active_racer.global_position.y - ledge.y
 	_assert(absf(off_m) < 0.5, "Gate M1.o A mount called on a ledge of the cliff stands on the rock (%.2f m off at %s)" % [off_m, ledge])
+
+	# another mount stands where the called one would come: it steps aside, but neither into the rock nor down the cliff
+	for racer: RacerEntity in pg.all_racers:
+		if racer.mount_id == &"mount_pony":
+			racer.global_position = ledge + Vector3(0.9, 0.1, 0.0)
+	pg.whistle_and_mount_by_id(&"mount_kirin")
+	var at: Vector3 = pg.active_racer.global_position
+	off_m = at.y - (_highest_solid(pg, Vector2(at.x, at.z))["position"] as Vector3).y
+	_assert(absf(off_m) < 0.5 and absf(at.y - ledge.y) < 1.5, "Gate M1.o Beside a parked mount it stands on the rock, too (%.2f m off at %s)" % [off_m, at])
+
+
+## Over a tree she calls a flying mount and stays in the air, and a mount that cannot fly stands on the ground below.
+func _audit_mount_called_over_a_tree(pg: RoyalProvingGrounds) -> void:
+	for crown: Vector3 in pg.painted_landscape._valley_crowns:
+		var xz: Vector2 = Vector2(crown.x, crown.y)
+		var top: Dictionary = _highest_solid(pg, xz)
+		var ground_y: float = RoyalProvingGrounds.sample_terrain_height(xz.x, xz.y)
+		if top["collider"] != pg.painted_landscape._forest_body or top["position"].y < ground_y + 5.0:
+			continue
+		pg.whistle_and_mount_by_id(&"mount_pegasus")
+		var over: float = top["position"].y + 2.0
+		pg.active_racer.global_position = Vector3(xz.x, over, xz.y)
+		pg.active_racer.locomotion.call("engage_midair_flight_transfer", 0.0)
+		pg.whistle_and_mount_by_id(&"mount_griffin")
+		var now: float = pg.active_racer.global_position.y
+		_assert(absf(now - over) < 0.1 and pg.active_racer.locomotion.is_flying_active(), "Gate M1.p A flying mount called 2 m over a tree takes over in the air (at %.1f m, she was at %.1f m)" % [now, over])
+		pg.whistle_and_mount_by_id(&"mount_horse")
+		now = pg.active_racer.global_position.y
+		_assert(absf(now - ground_y) < 0.8, "Gate M1.p A horse called from there stands on the ground, not in the tree (%.2f m over the ground)" % (now - ground_y))
+		return
+	_assert(false, "Gate M1.p There is a tree to fly over")
+
+
+func _highest_solid(pg: RoyalProvingGrounds, xz: Vector2) -> Dictionary:
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(Vector3(xz.x, 60.0, xz.y), Vector3(xz.x, -20.0, xz.y), 1)
+	q.exclude = pg.all_racers.map(func(racer: RacerEntity) -> RID: return racer.get_rid())
+	return pg.get_world_3d().direct_space_state.intersect_ray(q)
 
 
 func _audit_gate_f1_skyriding_controls_and_camera(pg: RoyalProvingGrounds) -> void:

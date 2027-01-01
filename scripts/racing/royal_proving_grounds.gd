@@ -779,12 +779,6 @@ func apply_lighting_preset(preset_id: String) -> void:
 		sky_material.set_shader_parameter("sun_direction", key_light.global_transform.basis.z.normalized())
 
 	var light_fwd: Vector3 = -key_light.global_transform.basis.z if key_light != null else Vector3(0.0, -0.6, -0.8)
-	if brook_material != null:
-		brook_material.set_shader_parameter("sky_reflection_tint", sky_top.lerp(sky_hor, 0.38))
-		brook_material.set_shader_parameter("sun_dir_ws", light_fwd)
-		brook_material.set_shader_parameter("caustics_strength", 0.0)
-		brook_material.set_shader_parameter("sun_sparkle_strength", 0.55 if is_twilight else 1.55)
-
 	for wf: TrackWaterfallCascade3D in _waterfalls:
 		if wf != null and is_instance_valid(wf):
 			wf.apply_atmosphere_tint(sky_hor, is_twilight)
@@ -1082,6 +1076,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		await loader.yield_frame()
 	var terrain_sb: StaticBody3D = StaticBody3D.new()
 	terrain_sb.name = "ValleyTerrainStaticBody"
+	terrain_sb.collision_layer |= PaintedLandscape.GROUND_LAYER
 	add_child(terrain_sb)
 	var terrain_cs: CollisionShape3D = CollisionShape3D.new()
 	var concave: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
@@ -1145,12 +1140,8 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	var brook_mi: MeshInstance3D = MeshInstance3D.new()
 	brook_mi.name = "MeadowbrookStreamMesh"
 	brook_mi.mesh = wst.commit()
-	brook_material = ShaderMaterial.new()
-	brook_material.shader = ResourceLoader.load("res://shaders/anime_brook_water.gdshader") as Shader
-	brook_material.set_shader_parameter("paint_grid", load(PaintedLook.FLORA + "paint_grid.png"))
-	var peb_path: String = TEX_DIR.path_join("tex_cobble_village_road_albedo.png")
-	if ResourceLoader.exists(peb_path):
-		brook_material.set_shader_parameter("riverbed_pebble_tex", ResourceLoader.load(peb_path))
+	brook_material = PaintedLook.make("anime_brook_water.gdshader", {"wide_m": half_bw * 2.0, "caustics_strength": 0.0})
+	brook_mi.sorting_offset = -2000.0 # before all else that lets light through: waterfalls, foam and plants stand in it
 	brook_mi.material_override = brook_material
 	brook_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(brook_mi)
@@ -3691,7 +3682,8 @@ func _on_racer_dismount_ready(racer: RacerEntity, returned_princess: PrincessCha
 		hud.show_toast("Dismounted cleanly  •  Steed remains parked nearby ([R] to recall to stall)", 2.2)
 
 
-func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity) -> Vector2:
+## on_foot_at: where she stands. Without it, or in the air, a place beside her counts as free without a look at what is there.
+func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity, on_foot_at: Vector3 = Vector3.INF) -> Vector2:
 	# Bug 2C Fix: Guarantee >= 1.90 m horizontal separation from ALL other parked steeds!
 	var cand_offsets: Array[Vector2] = [
 		Vector2.ZERO,
@@ -3710,26 +3702,42 @@ func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity) -> V
 			if pt.distance_to(Vector2(other.global_position.x, other.global_position.z)) < 1.90:
 				clear_ok = false
 				break
+		if clear_ok and off != Vector2.ZERO and on_foot_at.is_finite():
+			clear_ok = _can_stand_beside(on_foot_at, pt)
 		if clear_ok:
 			return pt
 	return desired_xz
 
 
-## The height of what one stands on at this place: the ground, or a ledge of the cliff or a bridge above it.
-## from_y: the height where one is now, or comes down from
-func _standing_height(xz: Vector2, from_y: float) -> float:
+## The height of what one stands on at this place: the ground, or what lies on it, such as a ledge of the cliff or a bridge.
+## feet_y: how high one is now. flying: only ground and cliff count then, not the tree or the roof that one flies over
+func _standing_height(xz: Vector2, feet_y: float, flying: bool) -> float:
 	var ground_y: float = sample_terrain_height(xz.x, xz.y)
-	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
-		Vector3(xz.x, maxf(from_y, ground_y) + 2.0, xz.y), Vector3(xz.x, ground_y - 6.0, xz.y), 1
+	var hit: Dictionary = _first_solid(
+		Vector3(xz.x, feet_y + 0.6, xz.y), Vector3(xz.x, minf(feet_y, ground_y) - 6.0, xz.y), PaintedLandscape.GROUND_LAYER if flying else 1
 	)
+	return ground_y if hit.is_empty() else (hit["position"] as Vector3).y
+
+
+## Can a mount stand beside her? Nothing solid may be in between, and the ground there has to be about as high.
+func _can_stand_beside(feet: Vector3, xz: Vector2) -> bool:
+	var belly: Vector3 = feet + Vector3.UP
+	if not _first_solid(belly, Vector3(xz.x, belly.y, xz.y), 1).is_empty():
+		return false
+	var hit: Dictionary = _first_solid(Vector3(xz.x, belly.y, xz.y), Vector3(xz.x, belly.y - 2.2, xz.y), 1)
+	return not hit.is_empty() and (hit["normal"] as Vector3).y > 0.7
+
+
+## The first solid thing between two points, mounts and the princess left out. Empty if there is none.
+func _first_solid(from: Vector3, to: Vector3, layers: int) -> Dictionary:
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, layers)
 	var bodies: Array[RID] = []
 	for r: RacerEntity in all_racers:
 		bodies.append(r.get_rid())
 	if explorer != null:
 		bodies.append(explorer.get_rid())
 	q.exclude = bodies
-	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
-	return ground_y if hit.is_empty() else (hit["position"] as Vector3).y
+	return get_world_3d().direct_space_state.intersect_ray(q)
 
 
 func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
@@ -3759,8 +3767,8 @@ func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
 		summon_pos = explorer.global_position
 		summon_yaw = explorer.global_rotation.y
 
-	var safe_xz: Vector2 = _find_clear_summon_xz(Vector2(summon_pos.x, summon_pos.z), target_r)
-	var ground_y: float = _standing_height(safe_xz, summon_pos.y)
+	var safe_xz: Vector2 = _find_clear_summon_xz(Vector2(summon_pos.x, summon_pos.z), target_r, Vector3.INF if was_flying_high else summon_pos)
+	var ground_y: float = _standing_height(safe_xz, summon_pos.y, was_flying_high)
 	var target_is_sky: bool = (target_r.mount_data != null and target_r.mount_data.domain == MountData.MountDomain.SKY)
 	var spawn_y: float = ground_y + 0.08
 	var midair_handoff: bool = false
