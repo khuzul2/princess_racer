@@ -364,20 +364,25 @@ def below_mane(t, px, pos, nrm, leg):
     quads = [(j * places + i, j * places + i + 1, (j + 1) * places + i + 1, (j + 1) * places + i) for j in range(24) for i in range(places - 1)]
     hood = BVHTree.FromPolygons([Vector(q) for q in np.concatenate([flat, flat * (-1, 1, 1)])], quads + [tuple(v + n for v in f) for f in quads])
     skin = BVHTree.FromPolygons([Vector(q) for q in t.co], [tuple(f) for f in t.faces])
-    rim = t.pixel(np.array([skin.find_nearest(Vector(q))[0] for q in flat[-places:]]))
-    rim = curve(rim[:12], np.linspace(0.0, 1.0, 23))  # across the withers
-    at, off, _ = beside(px, rim)
-    fall = curve((grid[-1] - grid[-4])[:12], np.linspace(0.0, 1.0, 23))  # the way the hair leaves the rim
-    along = np.gradient(rim, axis=0)
-    along /= np.linalg.norm(along, axis=1, keepdims=True)
-    down = (fall * along).sum(axis=1)
-    lean = np.clip(down / np.maximum(np.linalg.norm(fall - down[:, None] * along, axis=1), 1e-6), -0.8, 0.8)
-    way = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(rim, axis=0), axis=1))]
-    rng, strands = np.random.default_rng(11), []
-    for x in np.arange(-2.0, way[-1], 1.5):
-        reach = rng.uniform(4.0, 9.0)
-        strands.append((x, reach, reach * float(np.interp(x, way, lean)), rng.uniform(1.3, 2.0), 1.0))
-    out = np.maximum(wisps(at, np.linalg.norm(off, axis=1), strands), smooth(26.0, 16.0, px[:, 2]) * (px[:, 0] > 478.0) * (px[:, 1] < 420.0)) * ~leg  # up to the saddle
+    def fringe(j, a, b, rng, *reach):
+        """Strands from row `j` of the hood, between its places `a` and `b`, out over the coat."""
+        rim = t.pixel(np.array([skin.find_nearest(Vector(q))[0] for q in flat[j * places + a : j * places + b]]))
+        rim, fall = (curve(p, np.linspace(0.0, 1.0, 2 * (b - a) - 1)) for p in (rim, (grid[j] - grid[j - 3])[a:b]))
+        at, off, _ = beside(px, rim)
+        along = np.gradient(rim, axis=0)
+        along /= np.linalg.norm(along, axis=1, keepdims=True)
+        down = (fall * along).sum(axis=1)  # the way the hair leaves the rim
+        lean = np.clip(down / np.maximum(np.linalg.norm(fall - down[:, None] * along, axis=1), 1e-6), -0.8, 0.8)
+        way = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(rim, axis=0), axis=1))]
+        strands = []
+        for x in np.arange(-2.0, way[-1], 1.5):
+            far = rng.uniform(*reach)
+            strands.append((x, far, far * float(np.interp(x, way, lean)), rng.uniform(1.3, 2.0), 1.0))
+        return wisps(at, np.linalg.norm(off, axis=1), strands)
+
+    rng = np.random.default_rng(11)
+    out = np.maximum(fringe(24, 0, 12, rng, 4.0, 9.0), smooth(26.0, 16.0, px[:, 2]) * (px[:, 0] > 478.0) * (px[:, 1] < 420.0))  # up to the saddle
+    out = np.maximum(out, fringe(19, 29, places, np.random.default_rng(12), 6.0, 14.0) * (px[:, 0] < 430.0)) * ~leg  # and on the breast
     lines = np.stack([curve(np.array(row, float), np.linspace(0.0, 1.0, 33)) for row in HOOD])  # strands follow the nearest lines of the hood
     place = np.zeros(len(px))
     for i in range(0, len(px), 20000):
@@ -394,7 +399,10 @@ def below_mane(t, px, pos, nrm, leg):
         a, c = flat[quads[j * (places - 1) + n][0]], flat[quads[j * (places - 1) + n][3]]
         down = (j + np.clip((np.array((abs(hit[0][0]), *hit[0][1:])) - a) @ (c - a) / ((c - a) @ (c - a)), 0, 1)) / 24.0
         end = np.interp(place[i] * 16.0, np.arange(200), ends) if leg[i] or place[i] > 1.7 else 1.1
+        if not leg[i]:  # the strands on the breast
+            end += (0.80 - end) * float(smooth(4.7, 5.0, place[i]))
         out[i] = max(out[i], min(1.0, 8.0 * down) * float(smooth(0.03, -0.03, down - end)))
+    out[(px[:, 0] > 430.0) & (px[:, 1] > np.interp(px[:, 0], (430.0, 438.0, 450.0, 462.0), (454.5, 450.5, 444.5, 437.0)))] = 0.0  # none below the breast strap
     return out * (0.95 + 0.05 * np.interp(place * 22.0, np.arange(260), tones)) * np.where(leg, smooth(508.0, 480.0, px[:, 1]), 1.0)
 
 

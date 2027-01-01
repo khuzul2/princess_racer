@@ -30,7 +30,7 @@ HORN = ((499.5, 361.0, 6.6, 6.2), (499.4, 354.6, 3.9, 4.2), (497.4, 350.9, 5.4, 
 STYLE = {
     "seat": SEAT, "core": 392.0, "seat row": 372.0, "leathers": 522.0, "stirrup": (0.322, -0.590), "rim": 4.6,
     "skirt lift": ((490, 500, 520, 540, 555, 568, 582), (0.030, 0.030, 0.029, 0.030, 0.034, 0.039, 0.042)),
-    "breast": ("flank", (502.0, 399.4), (496.4, 405), (490, 411), (481, 419.5), (472, 428.5), (462, 437), (450, 445), (437, 453), (427, 458.9)),  # it ends under the mane
+    "breast": ("flank", (502.0, 399.4), (496.4, 405), (490, 411), (481, 419.5), (472, 428.5), (462, 437), (450, 444.5), (438, 450.5), (430, 454.5), "front", (45.5, 459.5), (40.5, 463)),  # it ends under the mane, far enough in for the pounce, which swings the hair forward
 }
 
 
@@ -106,7 +106,7 @@ class LionHarness(gk.Harness):
         """Leather strap from below the flap to the breast, where the mane hides it, with the rings for the reins."""
         k, tack, coat = self.k, self.tack, self.coat
         band = self.even(self.track(self.style["breast"]))
-        self.pair(lambda: self.strap(band, 4.4, "leather", "breast", 11, 0.0048, floor=((0.0, 0.05, 0.14, 0.22), (0.0140, 0.0160, 0.0150, 0.0040)), over=self.saddle.pads, ends=(True, False), box=False))
+        self.pair(lambda: self.strap(band, 4.4, "leather", "breast", 12, 0.0048, floor=((0.0, 0.043, 0.122, 0.191), (0.0140, 0.0160, 0.0150, 0.0040)), over=self.saddle.pads, ends=(True, False), box=False))
         q, n = coat.near(self.spot("flank", 465.5, 434.5))
         self.pair(lambda: tack.ring(q + n * 0.0115, n, 7.4 * k, (1.7 * k, 1.1 * k), {"Spine_05": 1.0}, count=10, look="bit"))  # like the socket of the rein
         self.bit = q + n * 0.0125 + np.array([0.0, -5.0 * k, 5.0 * k])
@@ -244,7 +244,7 @@ def quilt(f, style):
 
 
 gp.STYLES["mount_lion"] = dict(
-    looks={"flaps": flaps, "seat": seat, "quilt": quilt, "breast": lambda f, s: gp.strap(f, s, line=0.0045, shadow=0.012, keepers=((0.175, 0.008), (0.215, 0.008)))},
+    looks={"flaps": flaps, "seat": seat, "quilt": quilt, "breast": lambda f, s: gp.strap(f, s, line=0.0045, shadow=0.012, keepers=((0.152, 0.008), (0.187, 0.008)))},
     dyes={"horn": GOLD, "cushion wall": GOLD}, tones={"horn": 0.95, **{n: 0.86 for n in ("girth top", "girth", "chest", "breast", "leathers")}})
 
 

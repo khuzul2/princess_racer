@@ -359,9 +359,13 @@ def lion(c):
         chains.append((f"ManeDynSideC_{tag}", "Neck_01", line(((450, 306, 18), (470, 335, 20), (484, 368, 21)), side)))
     hoods = [Layer(c.t, HOOD, side) for side in (LEFT, RIGHT)]
     calm = lambda a: 0.30 if a < 3.2 else 0.55  # less wind in the locks before the saddle and her hands
+    places = np.linspace(0.0, 8.8, 15)
     for hood in hoods:
-        c.lining(mane, hood, np.linspace(0.0, 8.8, 15))
+        for part in (places[:9], places[11:]):  # the breast strap passes between them
+            c.lining(mane, hood, part)
+    first = len(mane.alpha)
     c.tier(mane, hoods, DARK, cells=lambda a: UNDER if a < 3.0 else DEEP, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynBrisket", brim=10.0, sink=5.5, rise=1.0, gap=3.0, split=4, gain=calm)
+    mane.alpha[first:] = [0.0] * (len(mane.alpha) - first)  # no ink line: it would cover these locks where the pounce shows them from inside
     c.tier(mane, hoods, BROWN, cells=lambda a: AMBER if 2.0 < a < 5.0 else UNDER, chain=lambda a, tag: f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideA_{tag}" if a < 6.0 else "ManeDynBrisket", brim=7.5, rise=4.0, gain=calm, breast=(0.18, 0.0))
     c.tier(mane, hoods, GOLD_RING, cells=lambda a: AMBER if a > 8.0 else RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynBrisket", rise=5.0, gap=0.5, free=0.25, breast=None)
     c.tier(mane, hoods, GOLD_CROWN, cells=CROWN, chain=lambda a, tag: "ManeDynCrown", sink=1.0, rise=3.0, flick=3.0, gap=0.5, edge=3.0, width=5.0, lining=RING, split=4)
