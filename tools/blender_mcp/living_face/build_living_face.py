@@ -11,6 +11,7 @@ What is added to the 42 shapes that the sliders use:
     mat_mouth_line         a thin line along the lips. It has no width while the mouth is shut and grows as it opens.
     mat_sweat              a drop of sweat on her left cheek. It is a mere point until Expr_Sweat lets it grow, and
                            Expr_Sweat_Run lets it run down.
+    second UV of mat_face  1 where the lips turn inwards: her shader paints these places dark while the mouth is open
 """
 import json
 import os
@@ -53,8 +54,9 @@ PAIRS = {  # her surface -> surface of the seed
     "mat_face_brow": "FaceBrow", "mat_eye_iris": "EyeIris", "mat_eye_highlight": "EyeHighlight", "mat_face": "Face_00", "mat_eye_extra": "EyeExtra",
 }
 
-# The line along the lips: widest width in metres, how far it stands before the skin, and the opening at which it is full
-LINE_UP, LINE_DOWN, LINE_BEFORE, LINE_FULL_AT = 0.0020, 0.0014, 0.0004, 0.005
+# The line along the lips: widest width of each half and least width in metres, how far it stands before the skin, and the opening at which it is full
+LINE_UP, LINE_DOWN, LINE_CORNER, LINE_BEFORE, LINE_FULL_AT = 0.0020, 0.0014, 0.0006, 0.0004, 0.005
+LINE_SHUT_CORNER = 0.0020  # so much wider at corners that hardly open, as with clenched teeth: there a fold of skin would show
 LINE_POINTS = 28
 
 # The drop of sweat: where it hangs (x from the middle of the face, height), how far it runs down, half its width, its height
@@ -190,7 +192,8 @@ def seed_moves(seed, names, shape, which, weights):
 # Lips and teeth
 # =====================================================================================================================
 def rims_of_the_mouth(skin, wide_open):
-    """The edges of the upper and of the lower lip, each from her right corner of the mouth to her left one, as vertex numbers."""
+    """The edges of the upper and of the lower lip, each from her right corner of the mouth to her left one, as vertex numbers,
+    and all vertices at the edge of the opening."""
     p, faces = skin["arrays"]["POSITION"], skin["faces"]
     places = {}
     same = np.array([places.setdefault(tuple(np.round(x * 1e5).astype(int)), len(places)) for x in p])
@@ -199,7 +202,7 @@ def rims_of_the_mouth(skin, wide_open):
     lips = [v for v in range(len(p)) if same[v] in edge and abs(p[v][0]) < 0.018 and 1.41 < p[v][1] < 1.42 and p[v][2] < -0.08]
     up = sorted((v for v in lips if wide_open[v][1] > 0.004), key=lambda v: p[v][0])
     down = sorted((v for v in lips if wide_open[v][1] < -0.004), key=lambda v: p[v][0])
-    return up, down
+    return up, down, lips
 
 
 def along(values, xs, at):
@@ -217,7 +220,7 @@ class Lips:
 
     def __init__(self, skin, wide_open):
         p, normals = skin["arrays"]["POSITION"].astype(float), skin["arrays"]["NORMAL"].astype(float)
-        up, down = rims_of_the_mouth(skin, wide_open)
+        up, down, whole = rims_of_the_mouth(skin, wide_open)
         places = {}
         same = np.array([places.setdefault(tuple(np.round(x * 1e5).astype(int)), len(places)) for x in p])
         first, near = {}, defaultdict(set)
@@ -237,6 +240,19 @@ class Lips:
                 k = min(ways, key=lambda q: np.linalg.norm(p[first[q]] - p[first[k]]) + np.linalg.norm((p + wide_open)[first[q]] - (p + wide_open)[first[k]]))
             return first[k]
 
+        def is_front(v):
+            """The lower lip has two edges, one behind the other. Open wide, the front one hangs down like a bow, the other lies above it."""
+            (x, y), q = (p + wide_open)[v, :2], (p + wide_open)[down][:, :2]
+            a, b = q[q[:, 0] < x - 1e-5], q[q[:, 0] > x + 1e-5]
+            if not len(a) or not len(b):
+                return True
+            way = (b[None, :, 1] - a[:, None, 1]) / (b[None, :, 0] - a[:, None, 0])
+            return y < (a[:, None, 1] + (x - a[:, None, 0]) * way).min() + 0.0003
+
+        behind = [v for v in down if not is_front(v)]  # only near the corners
+        near_middle = min(abs(p[v][0]) for v in behind)
+        self.rim = up, [v for v in down if v in behind or abs(p[v][0]) < near_middle]
+        down = [v for v in down if is_front(v)]
         self.up, self.down = sorted({front_of(v) for v in up}, key=lambda v: p[v][0]), down
         left = max(p[self.up][:, 0].min(), p[down][:, 0].min())
         right = min(p[self.up][:, 0].max(), p[down][:, 0].max())
@@ -247,6 +263,12 @@ class Lips:
             n = smooth(smooth(along(normals[vs], p[vs][:, 0], self.x)))
             n[:, 1] = 0.0
             self.facing[side] = n / np.linalg.norm(n, axis=1, keepdims=True)
+        # From the last of these places the edges run on to the two corners of the mouth, over one more vertex each.
+        upper = sorted((v for v in whole if wide_open[v][1] > 0.0), key=lambda v: p[v][0])
+        a, d = upper[0], upper[-1]
+        b, c = (min((v for v in whole if lo < p[v][0] < hi), key=lambda v: wide_open[v][1]) for lo, hi in ((p[a][0], left), (right, p[d][0])))
+        beyond = [v for v in self.up if p[a][0] < p[v][0] < left], [v for v in self.up if right < p[v][0] < p[d][0]]
+        self.ends = {"up": ([a] + beyond[0], beyond[1] + [d]), "down": ([a, b], [c, d])}
 
     def edge(self, side, move=None):
         """Where the edge of this lip lies after the move."""
@@ -258,35 +280,72 @@ class Lips:
         vs = self.up if side == "up" else self.down
         return [vs[int(np.abs(self.p[vs][:, 0] - x).argmin())] for x in self.x]
 
+    def around(self, side, move=None):
+        """The edge of this lip from one corner of the mouth to the other."""
+        q, (first, last) = self.p + (0.0 if move is None else move), self.ends[side]
+        return np.vstack([q[first], self.edge(side, move), q[last]])
+
+    def hole(self, move=None):
+        """How high the hole between the lips is at each place."""
+        q = self.p + (0.0 if move is None else move)
+        above, below = (along(q[vs], self.p[vs][:, 0], self.x)[:, 1] for vs in self.rim)
+        return smooth((above - below)[:, None])[:, 0]
+
+    def turned_in(self, faces, wide_open):
+        """1 for each vertex of the skin inside the edge of the open mouth, where the lips turn inwards, 0 for all others."""
+        q, inside, outside = self.p + wide_open, np.zeros(len(self.p), bool), np.ones(len(self.p), bool)
+        edges = [self.around(side, wide_open)[:, :2] for side in ("up", "down")]
+        front = self.p[self.up + self.down + [v for side in self.ends.values() for end in side for v in end]]
+        low, high = np.vstack(edges).min(0) - 0.001, np.vstack(edges).max(0) + 0.001
+        for v in np.nonzero((q[:, 2] < 0.7 * self.p[self.up][:, 2].mean()) & (q[:, :2] > low).all(1) & (q[:, :2] < high).all(1))[0]:
+            (x, y), far = q[v, :2], []
+            for edge in edges:
+                a, way = edge[:-1], np.diff(edge, axis=0)
+                t = np.clip(((q[v, :2] - a) * way).sum(1) / (way ** 2).sum(1), 0.0, 1.0)[:, None]
+                far.append(np.linalg.norm(a + t * way - q[v, :2], axis=1).min())
+            between = np.interp(x, edges[1][:, 0], edges[1][:, 1]) < y < np.interp(x, edges[0][:, 0], edges[0][:, 1])
+            on_edge = np.linalg.norm(front - self.p[v], axis=1).min() < 0.0002
+            inside[v] = between and min(far) > (0.00025 if on_edge else 0.00002)
+            outside[v] = not between and min(far) > 0.0005
+        for t in faces[outside[faces].any(1)]:  # one inner vertex belongs to the skin of the chin, too
+            inside[t] = False
+        return inside.astype(float)
+
 
 def mouth_line(lips, moves):
-    """A ribbon along both lips that reaches into the opening. Each shape widens it by how far it opens the mouth there."""
-    n, s = LINE_POINTS, lips.s
-    thin = np.sin(np.pi * s) ** 0.35  # to nothing in the corners of the mouth
-    full = {"up": LINE_UP * thin, "down": LINE_DOWN * thin}
-    start = {side: lips.edge(side) + lips.facing[side] * LINE_BEFORE for side in full}
+    """A ribbon around the opening, one half along each lip. Each shape widens it by how far it opens the mouth there."""
+    sides, wide_open = {"up": LINE_UP, "down": LINE_DOWN}, moves["Expr_Mouth_Joy"]
+    more = {side: (len(lips.ends[side][0]), len(lips.ends[side][1])) for side in sides}
+    facing = {side: np.pad(lips.facing[side], (more[side], (0, 0)), "edge") for side in sides}
+    full, start, far = {}, {}, {}
+    for side, width in sides.items():
+        steps = np.linalg.norm(np.diff(lips.around(side, wide_open), axis=0), axis=1)
+        far[side] = np.concatenate([[0.0], np.cumsum(steps)]) / steps.sum()
+        full[side] = width * np.abs(np.sin(np.pi * far[side])) ** 0.35
+        start[side] = lips.around(side) + facing[side] * LINE_BEFORE
     out = {"places": np.vstack([start["up"], start["up"], start["down"], start["down"]]), "moves": {}}
-    out["normals"] = np.vstack([lips.facing["up"]] * 2 + [lips.facing["down"]] * 2)
-    out["near"] = lips.near("up") * 2 + lips.near("down") * 2
-    out["uv"] = np.vstack([np.stack([s, np.full(n, v)], 1) for v in (0.0, 0.33, 0.66, 1.0)])
-    shut = lips.edge("up")[:, 1] - lips.edge("down")[:, 1]
+    out["normals"] = np.vstack([facing["up"]] * 2 + [facing["down"]] * 2)
+    out["near"] = [v for side in sides for v in (lips.ends[side][0] + lips.near(side) + lips.ends[side][1]) * 2]
+    out["uv"] = np.vstack([np.stack([far[side], np.full(len(far[side]), v)], 1) for side, v in (("up", 0.0), ("up", 0.33), ("down", 0.66), ("down", 1.0))])
+    shut = lips.hole()
     for name, move in moves.items():
-        up, down = lips.edge("up", move), lips.edge("down", move)
-        open_by = np.clip((up[:, 1] - down[:, 1] - shut) / LINE_FULL_AT, 0.0, 1.0)
+        open_by = np.clip((lips.hole(move) - shut - 0.0002) / LINE_FULL_AT, 0.0, 1.0)
+        open_by = np.maximum(open_by, 0.8 * open_by.max())  # not much thinner where the corners stay nearly shut
+        corner = LINE_CORNER + LINE_SHUT_CORNER * np.clip(1.0 - lips.hole(move)[[0, -1]].mean() / 0.005, 0.0, 1.0)
+        middle = 0.5 * (lips.edge("up", move) + lips.edge("down", move))[LINE_POINTS // 2]
         rows = {}
-        for side, edge, way in (("up", up, -1.0), ("down", down, 1.0)):
-            run = np.gradient(edge, axis=0)
-            into = np.cross(run, lips.facing[side])
+        for side in sides:
+            edge = lips.around(side, move)
+            into = np.cross(np.gradient(edge, axis=0), facing[side])
             into /= np.maximum(np.linalg.norm(into, axis=1, keepdims=True), 1e-9)
-            into *= np.sign(into[:, 1:2]) * way
-            moved = edge - lips.edge(side)
-            rows[side] = (moved, moved + into * (full[side] * open_by)[:, None])
+            into *= np.where(((middle - edge) * into).sum(1) < 0.0, -1.0, 1.0)[:, None]
+            moved = edge - lips.around(side)
+            rows[side] = (moved, moved + into * (np.maximum(full[side], corner) * np.pad(open_by, more[side], "edge"))[:, None])
         out["moves"][name] = np.vstack([rows["up"][0], rows["up"][1], rows["down"][1], rows["down"][0]])
-    faces = []
-    for row in (0, 2):
-        for i in range(n - 1):
-            a, b, c, d = row * n + i, row * n + i + 1, (row + 1) * n + i, (row + 1) * n + i + 1
-            faces += [[a, c, b], [b, c, d]]
+    faces, n = [], len(far["up"])
+    for begin, count in ((0, n), (2 * n, len(far["down"]))):
+        for i in range(begin, begin + count - 1):
+            faces += [[i, i + count, i + 1], [i + 1, i + count, i + count + 1]]
     out["faces"] = np.array(faces)
     # The front of a triangle runs against the clock: look at the first one in the wide laugh.
     q = out["places"] + out["moves"]["Expr_Mouth_Joy"]
@@ -382,11 +441,14 @@ class Inside:
     def open(self, skin_move, moves, teeth_up, tongue):
         up, down = self.heights(skin_move)
         moves = moves.copy()
-        self.put(moves, "up", lambda x: up(x) - teeth_up * self.bow(x))
+
+        def edge(x):  # the last teeth stay above the lip, or one of them would show alone in the far corner of her mouth
+            back = np.clip((np.abs(x - self.middle) / self.half - 1.0) / 0.2, 0.0, 1.0)
+            return up(x) + back * (up(self.lips.x).max() + 0.0015 - up(x)) - teeth_up * self.bow(x)
+
+        self.put(moves, "up", edge)
         now = self.p + moves
         floor = now[self.tongue][:, 1].min()
-        hidden = max(self.lips.edge("down", skin_move)[:, 1].min() - 0.005, floor)  # an anime mouth shows no lower teeth
-        moves[self.rows["down"], 1] += np.minimum(hidden - now[:, 1], 0.0)[self.rows["down"]]
         # the tongue lies flat on the floor of the mouth
         x, y = np.array([self.middle]), now[self.tongue][:, 1]
         front = self.tongue & (np.abs(self.p[:, 0] - self.middle) < 0.004)
@@ -394,6 +456,9 @@ class Inside:
         wanted = (down(x) + tongue * (up(x) - down(x)))[0]
         flat = np.clip((wanted - floor) / (top - floor), 0.05, 1.0)
         moves[self.tongue, 1] += (floor + (y - floor) * flat) - y
+        # An anime mouth shows no lower teeth. They shrink to a point in the tongue: below it they would come out through a small jaw.
+        low = self.rows["down"]
+        moves[low] = (self.p + moves)[self.tongue].mean(0) - np.array([0.0, 0.004, 0.0]) - self.p[low]
         return moves
 
     def shut(self, skin_move, moves):
@@ -401,10 +466,8 @@ class Inside:
         moves = moves.copy()
         self.put(moves, "up", lambda x: down(x) + 0.50 * (up(x) - down(x)) + 0.5 * TEETH_GAP)
         self.put(moves, "down", lambda x: down(x) + 0.50 * (up(x) - down(x)) - 0.5 * TEETH_GAP)
-        for row in self.rows.values():  # narrower, and the last teeth stand back, so that none comes out through a corner
-            x = (self.p + moves)[row][:, 0] - self.middle
-            moves[row, 0] -= 0.12 * x
-            moves[row, 2] += 0.007 * np.clip((np.abs(x) / self.half - 0.60) / 0.30, 0.0, 1.0)
+        for row in self.rows.values():  # a little narrower, so that none comes out through a corner
+            moves[row, 0] -= 0.06 * ((self.p + moves)[row][:, 0] - self.middle)
         moves[self.tongue, 1] -= 0.010
         return moves
 
@@ -488,6 +551,8 @@ def main():
     w, materials, primitives = Writer(), [], []
     for s in hers:
         attributes = {}
+        if s is skin:  # a second pair of picture coordinates: her shader paints the lips dark where they turn inwards
+            s["arrays"]["TEXCOORD_1"] = np.stack([lips.turned_in(skin["faces"], raw["mat_face"]["MTH_Joy"]), np.zeros(len(lips.p))], 1).astype("<f4")
         for k, v in s["arrays"].items():
             attributes[k] = w.add(v, normalized=k == "COLOR_0" and v.dtype.kind == "u", limits=k == "POSITION")
         targets = [{"POSITION": w.add_moves(m, 1e-7), "NORMAL": w.add_moves(t, 1e-5)} for m, t in zip(s["moves"], s["turns"])]

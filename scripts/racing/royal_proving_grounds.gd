@@ -3585,9 +3585,12 @@ func _on_combat_bow_aim_changed(is_aiming: bool, draw_ratio: float) -> void:
 
 
 ## Her face answers to what has just happened. In the close-up of a finisher she keeps her battle cry.
-func _show_look(look: PrincessLivingFace.Look, hold_sec: float, wait_sec: float = 0.0) -> void:
+## not_in_a_blow: the face of her own charge, blow or shot, and her smirk after it, count more
+func _show_look(look: PrincessLivingFace.Look, hold_sec: float, wait_sec: float = 0.0, not_in_a_blow: bool = false) -> void:
 	var her: PrincessCharacter = combat_controller.get_active_princess() if combat_controller != null else null
 	if her == null or her.living_face == null or (charged_moves != null and charged_moves.get_cut_in().shows_her_face()):
+		return
+	if not_in_a_blow and her.living_face.get_look() not in [PrincessLivingFace.Look.CALM, PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.LAUGH]:
 		return
 	if wait_sec > 0.0:
 		her.living_face.show_look_soon(look, wait_sec, hold_sec)
@@ -3844,8 +3847,9 @@ func _on_wind_bell_rung(racer: RacerEntity, ring_idx: int) -> void:
 		return
 	if racer != active_racer:
 		return
+	var last_missing: bool = _rings_chained == 7
 	_rings_chained = mini(8, _rings_chained + 1)
-	_show_look(PrincessLivingFace.Look.LAUGH if _rings_chained == 8 else PrincessLivingFace.Look.SMILE, 2.2 if _rings_chained == 8 else 1.4)
+	_show_look(PrincessLivingFace.Look.LAUGH if last_missing else PrincessLivingFace.Look.SMILE, 2.2 if last_missing else 1.4)
 	var notes: PackedStringArray = PackedStringArray(["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti", "High Do"])
 	var note_s: String = notes[posmod(ring_idx, notes.size())]
 	if camera_rig != null:
@@ -3855,10 +3859,16 @@ func _on_wind_bell_rung(racer: RacerEntity, ring_idx: int) -> void:
 		hud.update_course_progress_text("Wind-Bell Chain: %d/8" % _rings_chained)
 
 
-func _on_dummy_struck(_dummy: TrainingDummyTarget3D, impact_speed_mps: float) -> void:
+func _on_dummy_struck(dummy: TrainingDummyTarget3D, impact_speed_mps: float) -> void:
 	if not _build_complete:
 		return
-	_show_look(PrincessLivingFace.Look.WINCE, 0.5)
+	var her_body: Node3D = explorer
+	if active_racer != null:
+		her_body = active_racer
+	if dummy.struck_by != her_body: # a patrol knight has walked into a mount that stands about
+		return
+	if impact_speed_mps > 4.5: # a bump at a walk does not hurt
+		_show_look(PrincessLivingFace.Look.WINCE, 0.5, 0.0, true)
 	if camera_rig != null:
 		camera_rig.trigger_boost_shake(0.24)
 	if hud != null:

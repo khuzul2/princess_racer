@@ -1049,6 +1049,9 @@ func _gate_joust_once() -> void:
 
 	var racer: RacerEntity = _pg.active_racer
 	var k: TargetKnockout3D = _cm.get_knockout(_knight)
+	# He starts his walk anew: from two other places of it the horse would run into the archery target on its way.
+	_knight._patrol_t = 0.0
+	await _frames(2)
 	# Approach from the open east side of the courtyard heading west (-X) toward CourtyardPatrolKnight_01.
 	var yaw: float = PI * 0.5
 	var start: Vector3 = _knight.global_position + Vector3(22.0, 0.0, 0.75)

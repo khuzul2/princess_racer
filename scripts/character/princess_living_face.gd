@@ -40,7 +40,10 @@ const LOOKS: Dictionary = {
 	Look.SMIRK: {&"Expr_Eye_Angry": 0.55, &"Expr_Mouth_Fun": 0.35, &"Mouth_Smirk_R": 0.60, TILT: 1.0, HEIGHT: -0.25},
 	Look.FOCUSED: {&"Expr_Eye_Angry": 0.50, TILT: 0.9, HEIGHT: -0.35},
 	Look.GRITTED: {&"Expr_Eye_Angry": 0.75, &"Expr_Mouth_Grit": 1.0, &"Expr_Sweat": 1.0, TILT: 1.25, HEIGHT: -0.5},
-	Look.SHOUT: {&"Expr_Eye_Angry": 0.60, &"Expr_Mouth_A": 0.9, TILT: 1.15, HEIGHT: -0.3},
+	Look.SHOUT: {
+		&"Expr_Joy_L": 0.15, &"Expr_Joy_R": 0.15, &"Expr_Eye_Angry": 0.85, &"Expr_Mouth_A": 0.9, &"Expr_Mouth_E": 0.2, &"Expr_Mouth_Joy": 0.45,
+		TILT: 1.5, HEIGHT: -0.5,
+	},
 	Look.WINCE: {&"Expr_Joy_L": 1.0, &"Expr_Eye_Angry": 0.65, &"Expr_Mouth_Grit": 0.9, &"Expr_Sweat": 1.0, TILT: 1.15, HEIGHT: -0.4},
 	Look.SURPRISED: {&"Expr_Eye_Wide": 1.0, &"Expr_Mouth_O": 0.7, ARCH: 0.6, TILT: -0.2, HEIGHT: 0.9},
 	Look.WORRIED: {&"Expr_Eye_Sorrow": 0.85, &"Expr_Mouth_Sorrow": 0.6, TILT: -1.2, HEIGHT: 0.2},
@@ -101,6 +104,8 @@ var _head: int = -1
 var _look: Look = Look.CALM
 var _look_left_sec: float = 0.0
 var _look_strength: float = 1.0
+var _look_stays: bool = false
+var _blow_before: Vector2 = Vector2.ZERO
 var _mood_strength: float = 1.0
 var _next_look: Look = Look.CALM
 var _next_hold_sec: float = 0.0
@@ -179,11 +184,13 @@ func _stand_behind_controller() -> void:
 	get_parent().move_child(self, ac.get_index() + (1 if get_index() > ac.get_index() else 0))
 
 
-## Shows a look and holds it. A new look replaces the one before. at_once: without the two or three frames on the way
+## Shows a look and holds it. A new look replaces the one before, and so does the face of her next charge, blow or shot.
+## at_once: without the two or three frames on the way, and nothing but a new look replaces it
 func show_look(look: Look, hold_sec: float, strength: float = 1.0, at_once: bool = false) -> void:
 	_look = look
 	_look_left_sec = hold_sec
 	_look_strength = strength
+	_look_stays = at_once
 	_next_in_sec = 0.0
 	if at_once:
 		_set_goal(look, strength)
@@ -202,6 +209,7 @@ func show_look_soon(look: Look, wait_sec: float, hold_sec: float) -> void:
 ## Also takes back a look that show_look_soon() has asked for.
 func end_look() -> void:
 	_look_left_sec = 0.0
+	_look_stays = false
 	_next_in_sec = 0.0
 
 
@@ -283,6 +291,22 @@ func _mood() -> Look:
 	return Look.CALM
 
 
+## True in the step in which she begins to charge, to strike or to aim.
+func _starts_a_blow() -> bool:
+	var ac: PrincessAnimationController = _princess.get_animation_controller()
+	var now: Vector2 = Vector2.ZERO # what she does, and how far along her blow is
+	if ac != null and is_instance_valid(ac):
+		if ac.is_melee_charging():
+			now.x = 1.0
+		elif ac.is_melee_attacking():
+			now = Vector2(2.0, ac.get_active_melee_fraction())
+		elif ac.is_bow_aiming_or_drawing() or ac.is_couched_lance_active():
+			now.x = 3.0
+	var starts: bool = now.x > 0.0 and (now.x != _blow_before.x or now.y < _blow_before.y - 0.05)
+	_blow_before = now
+	return starts
+
+
 func _set_goal(look: Look, strength: float) -> void:
 	var shapes: Dictionary = LOOKS[look]
 	for i: int in CHANNELS:
@@ -296,6 +320,8 @@ func _ease_look(dt: float) -> void:
 		_set_goal(Look.CALM, 1.0)
 		_now = _goal.duplicate()
 		return
+	if _starts_a_blow() and not _look_stays:
+		end_look()
 	if _next_in_sec > 0.0:
 		_next_in_sec -= dt
 		if _next_in_sec <= 0.0:
@@ -397,7 +423,9 @@ func _show() -> void:
 	var shut: float = _blink_now()
 	for i: int in SHAPES.size():
 		var w: float = _now[i]
-		if i <= LAST_EYE_SHAPE and i > JOY_R:
+		if i <= JOY_R:
+			w *= _lid_way
+		elif i <= LAST_EYE_SHAPE:
 			w *= 1.0 - shut
 		elif i == SMIRK_SLIDER and _princess.current_profile != null:
 			w = maxf(w, _princess.current_profile.get_morph("Mouth_Smirk_R"))

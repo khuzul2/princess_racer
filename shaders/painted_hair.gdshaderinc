@@ -6,6 +6,7 @@ uniform bool painted_hair = false;
 uniform float painted_shine = 1.0; // shine on the locks; less on the scalp below them
 
 const float CLEAR_DAY = 2.795; // how bright the sun of a clear day in the Proving Grounds is (LIGHT_COLOR)
+const float DIMMEST_SUN = 0.5; // a dimmer directional light does not count, or it could take the sun's place
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec3 HAIR_SHADE = vec3(0.33, 0.215, 0.27);
 const vec3 STUBBLE_SHADE = vec3(0.42, 0.29, 0.28); // closer to the shade of her skin

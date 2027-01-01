@@ -179,7 +179,7 @@ void fragment() {
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
 	vec3 hair_c = vec3(0.0); // the painted colour of her hair, see painted_hair.gdshaderinc
-	bool hair_sun = painted_hair && g_anime_shader_style == 0 && LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR, LUMA) > 0.001 && SPECULAR_LIGHT == vec3(0.0);
+	bool hair_sun = painted_hair && g_anime_shader_style == 0 && LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR, LUMA) > DIMMEST_SUN && SPECULAR_LIGHT == vec3(0.0);
 	float lit_factor = 0.0;
 	float atten_band = 1.0;
 	vec3 w_norm = normalize(v_world_normal);
@@ -197,7 +197,7 @@ void light() {
 			hair_c = hair_paint(ALBEDO, depth, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.5), glow, LIGHT_COLOR);
 			hair_c = apply_anime_halftone_shadow(hair_c, hair_c * mix(1.0, 0.4, lit_factor), lit_factor, 1.0, FRAGCOORD.xy, VIEWPORT_SIZE, false, v_uv);
 			SPECULAR_LIGHT += light_for_picture(hair_c);
-		} else if (dot(LIGHT_COLOR, LUMA) > 0.001) { // a light too dim for a sun must not take its place, a negative one is left out
+		} else if (dot(LIGHT_COLOR, LUMA) > (LIGHT_IS_DIRECTIONAL ? DIMMEST_SUN : 0.001)) { // a negative lamp is left out
 			SPECULAR_LIGHT += hair_lamp(ALBEDO, LIGHT_COLOR, ATTENUATION, ndotl);
 		}
 	} else if (g_anime_shader_style == 1) {

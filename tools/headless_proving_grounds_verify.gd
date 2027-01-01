@@ -22,6 +22,28 @@ func _assert(cond: bool, msg: String) -> void:
 		printerr("[headless_proving_grounds_verify] FAIL: %s" % msg)
 
 
+## Her face answers to what happens to her, not to what happens to others.
+func _check_her_face(pg: RoyalProvingGrounds, racer: RacerEntity) -> void:
+	var face: PrincessLivingFace = pg.combat_controller.get_active_princess().living_face
+	pg._rings_chained = 0
+	var laughs: int = 0
+	for i: int in 12:
+		pg._on_wind_bell_rung(racer, i)
+		laughs += 1 if face.get_look() == PrincessLivingFace.Look.LAUGH else 0
+	_assert(laughs == 1, "Of 12 wind bells only the one that completes the chain makes her laugh (%d)" % laughs)
+	pg._rings_chained = 0
+	var dummy: TrainingDummyTarget3D = pg.dummy_targets[0]
+	var looks: Array[PrincessLivingFace.Look] = []
+	for bump: Array in [[pg.all_racers[1], 16.0], [racer, 4.0], [racer, 16.0]]:
+		face.show_look(PrincessLivingFace.Look.SMILE, 1.0)
+		dummy._hit_cooldown = 0.0
+		dummy.struck_by = bump[0]
+		dummy.strike_from_direction(Vector3.FORWARD, bump[1])
+		looks.append(face.get_look())
+	_assert(looks == [PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.SMILE, PrincessLivingFace.Look.WINCE], "She winces when she rides into a dummy, not at a walk and not when a dummy meets a parked mount")
+	face.end_look()
+
+
 func _has_nan_vec3(v: Vector3) -> bool:
 	return is_nan(v.x) or is_nan(v.y) or is_nan(v.z) or is_inf(v.x) or is_inf(v.y) or is_inf(v.z)
 
@@ -190,6 +212,8 @@ func _run() -> void:
 
 		_assert(not _has_nan_vec3(racer.global_position), "%s global position NaN-free" % mid_s)
 		racer.use_external_input = false
+		if idx == 0:
+			_check_her_face(pg, racer)
 
 		# Force immediate safe dismount & verify single PrincessCharacter returns to explorer
 		var dis_ok: bool = racer.request_dismount(true)

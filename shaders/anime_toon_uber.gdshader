@@ -662,7 +662,9 @@ void vertex() {
 void fragment() {
 	// Keep strict backface culling on base body/face meshes, while allowing hair, wings, and modular garments
 	// (open coat linings, flared skirts, fairy shawls) to render shaded undersides cleanly.
-	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && wing_translucency_strength <= 0.001 && !FRONT_FACING) {
+	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
+	bool in_mouth = is_face_sdf && mouth_line_shown < 0.999 && (!FRONT_FACING || v_uv2.x > 0.3);
+	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && wing_translucency_strength <= 0.001 && !FRONT_FACING && !in_mouth) {
 		discard;
 	}
 	// Flip view-space NORMAL on two-sided garment inner linings, wings & sculpted fur/hair locks so Fresnel rim, velvet fuzz & ndotl evaluate cleanly!
@@ -1489,12 +1491,17 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
+	if (in_mouth) { // as dark as the rest of it, in any light
+		ALBEDO = vec3(0.0);
+		EMISSION = vec3(0.085, 0.012, 0.014);
+		NORMAL = VIEW;
+	}
 }
 
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
 	vec3 hair_c = vec3(0.0); // the painted colour of her hair, see painted_hair.gdshaderinc
-	bool hair_sun = painted_hair && g_anime_shader_style == 0 && LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR, LUMA) > 0.001 && SPECULAR_LIGHT == vec3(0.0);
+	bool hair_sun = painted_hair && g_anime_shader_style == 0 && LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR, LUMA) > DIMMEST_SUN && SPECULAR_LIGHT == vec3(0.0);
 	float cel_lit = 0.0;
 	float lit_factor = 0.0;
 	float atten_band = 1.0;
@@ -1674,7 +1681,7 @@ void light() {
 			hair_c = hair_paint(ALBEDO, depth, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.5), glow, LIGHT_COLOR);
 			hair_c = apply_anime_halftone_shadow(hair_c, hair_c * mix(1.0, 0.4, lit_factor), lit_factor, 1.0, FRAGCOORD.xy, VIEWPORT_SIZE, false, v_uv);
 			SPECULAR_LIGHT += light_for_picture(hair_c);
-		} else if (dot(LIGHT_COLOR, LUMA) > 0.001) { // a light too dim for a sun must not take its place, a negative one is left out
+		} else if (dot(LIGHT_COLOR, LUMA) > (LIGHT_IS_DIRECTIONAL ? DIMMEST_SUN : 0.001)) { // a negative lamp is left out
 			SPECULAR_LIGHT += hair_lamp(ALBEDO, LIGHT_COLOR, ATTENUATION, ndotl);
 		}
 	} else if (g_anime_shader_style == 1) {

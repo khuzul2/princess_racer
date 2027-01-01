@@ -92,6 +92,27 @@ func _check_own_face() -> void:
 			missing.append(shape)
 	_assert(missing.is_empty(), "F1 all shapes of the looks are there %s" % ", ".join(missing))
 	scene.free()
+	_check_lower_teeth(living)
+
+
+## An anime mouth shows no lower teeth: they shrink to a point inside it, or a small jaw would let them out through her chin.
+func _check_lower_teeth(living: ArrayMesh) -> void:
+	for s: int in living.get_surface_count():
+		if living.surface_get_material(s).resource_name != "mat_face_mouth":
+			continue
+		var pictures: PackedVector2Array = living.surface_get_arrays(s)[Mesh.ARRAY_TEX_UV]
+		var shapes: Array[Array] = living.surface_get_blend_shape_arrays(s)
+		for shape: String in ["Expr_Mouth_A", "Expr_Mouth_O", "Expr_Mouth_Joy"]:
+			var moved: PackedVector3Array = shapes[_face.find_blend_shape_by_name(shape)][Mesh.ARRAY_VERTEX]
+			var box: AABB = AABB()
+			var count: int = 0
+			for i: int in moved.size():
+				if pictures[i].x < 0.4 and pictures[i].y >= 0.25 and pictures[i].y < 0.5:
+					box = AABB(moved[i], Vector3.ZERO) if count == 0 else box.expand(moved[i])
+					count += 1
+			_assert(count > 50 and box.get_longest_axis_size() < 0.0005, "F1 %s hides her lower teeth (%d points within %.2f mm)" % [shape, count, 1000.0 * box.get_longest_axis_size()])
+		return
+	_assert(false, "F1 the inside of her mouth is there")
 
 
 func _point(arrays: Array, i: int) -> Array:
@@ -129,6 +150,18 @@ func _check_looks() -> void:
 	await _frames(40)
 	_princess.visible = true
 	_assert(_lf.get_look() == PrincessLivingFace.Look.CALM, "F2 a look runs out while she is hidden")
+	var ac: PrincessAnimationController = _princess.ensure_animation_controller()
+	var held: Array[bool] = []
+	for at_once: bool in [false, true]:
+		_lf.show_look(PrincessLivingFace.Look.SMIRK, 5.0, 1.0, at_once)
+		await _frames(3)
+		ac.begin_melee_charge(&"wooden_sword", false)
+		await _frames(3)
+		held.append(ac.is_melee_charging() and _lf.get_look() == PrincessLivingFace.Look.SMIRK)
+		ac.cancel_melee_charge()
+		_lf.end_look()
+		await _frames(3)
+	_assert(held == [false, true], "F2 her next charge ends a look, but not one that a close-up holds")
 	_lf._blink_wait = 1.0
 
 
@@ -179,6 +212,10 @@ func _check_blink() -> void:
 		await process_frame
 		most = maxf(most, _shape("Expr_Blink_L"))
 	_assert(most > 1.15, "F3 larger eyes need a longer way of the lids (%.2f)" % most)
+	_lf.show_look(PrincessLivingFace.Look.LAUGH, 1.0)
+	await _frames(20)
+	_assert(_shape("Expr_Joy_L") > 1.15 and _shape("Expr_Joy_R") > 1.15, "F3 also when she laughs with her eyes shut (%.2f)" % _shape("Expr_Joy_L"))
+	_lf.end_look()
 	_princess.apply_profile(PrincessProfile.new(), false)
 
 
