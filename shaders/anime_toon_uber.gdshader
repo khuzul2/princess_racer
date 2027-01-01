@@ -4,6 +4,7 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/painted_hair.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
+#include "res://shaders/mane_flow.gdshaderinc"
 
 // Base Albedo & Palette Recoloring
 group_uniforms BaseAlbedo;
@@ -162,6 +163,8 @@ group_uniforms HairShading;
 uniform bool is_hair = false;
 uniform bool use_seamfree_fur_detail = false;
 uniform float painted_light : hint_range(0.0, 1.0) = 0.0; // strand picture with the tone in red, light in green above it, shade and ink in blue below it
+uniform vec3 hair_shade_power = vec3(1.0); // colour of the shade in a strand picture: above 1 a channel gets darker faster, (1, 1.3, 1.65) is a warm brown
+uniform float hair_aurora : hint_range(0.0, 1.0) = 0.0; // painted hair only: root and tip meet in violet, the light turns from cream to mint, the shade is violet
 uniform bool is_shaved_stubble = false;
 uniform bool is_bare_cranium = false;
 uniform vec4 stubble_skin_color : source_color = vec4(1.0, 0.94, 0.91, 1.0);
@@ -222,6 +225,8 @@ uniform float mount_pattern_intensity : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float mount_pattern_scale : hint_range(0.5, 2.0, 0.02) = 1.0;
 uniform float scale_sheen_intensity : hint_range(0.0, 2.0, 0.01) = 0.0;
 uniform float wing_translucency_strength : hint_range(0.0, 2.0, 0.01) = 0.0;
+uniform float wing_shadow_through : hint_range(0.0, 1.0, 0.01) = 0.0; // how much light passes thin wing skin where arm and fingers cast a shadow on it (palette_mask_tex.a)
+uniform float covert_lift : hint_range(0.0, 0.08, 0.001) = 0.0; // metres by which the small feathers of a wing are drawn nearer to the camera (share per corner: COLOR.a), so that no flight feather below cuts through them
 uniform bool disable_fur_pearl_ring = false;
 
 // V5 Mounted Concentric Garment Collision Envelope (4 World-Space Mount+Saddle Capsules)
@@ -613,7 +618,9 @@ void vertex() {
 		}
 		VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, hangs);
 	}
-	if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
+	if (mane_flow > 0.0) {
+		VERTEX += mane_flow_offset(v_local_pos, CUSTOM0.y);
+	} else if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 		float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
 		float hw_wmag = length(hair_wind_local);
 		float hw_env = clamp(hw_wmag / 14.0, 0.0, 1.35) * hw_flex;
@@ -682,6 +689,12 @@ void vertex() {
 	}
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	if (covert_lift > 0.0 && PROJECTION_MATRIX[3][3] < 0.5) { // along the line of sight, so that nothing moves in the picture; the shadow map of the sun keeps the real place
+		vec3 sight = CAMERA_POSITION_WORLD - v_world_pos;
+		float far = max(length(sight), 0.0001);
+		float lift = min(covert_lift, far * 0.1) * COLOR.a * smoothstep(-0.02, 0.06, dot(v_world_normal, sight / far));
+		VERTEX += (inverse(MODEL_MATRIX) * vec4(sight / far * lift, 0.0)).xyz;
+	}
 }
 
 void fragment() {
@@ -689,11 +702,23 @@ void fragment() {
 	// (open coat linings, flared skirts, fairy shawls) to render shaded undersides cleanly.
 	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
 	bool in_mouth = is_face_sdf && mouth_line_shown < 0.98 && (!FRONT_FACING || v_uv2.x > 0.3);
-	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && !use_vertex_color && wing_translucency_strength <= 0.001 && !FRONT_FACING && !in_mouth) {
+	// Thin wing skin (`wing_shadow_through`, without an outline: COLOR.a) has a sheet of its own for each side, and only the one whose side looks at the
+	// camera may show. The single face tells which: the carried normal looks away from the real side where a folding wing swings the skin far round an arm bone.
+	bool thin_skin = wing_shadow_through > 0.001 && COLOR.a < 0.02;
+	vec3 skin_normal = NORMAL;
+	if (wing_shadow_through > 0.001) { // the whole wing, not `thin_skin` alone: dFdx needs four neighbouring pixels that all come this way
+		skin_normal = normalize((VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz + vec3(0.0, 0.0, 0.00001));
+		vec3 flat_normal = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)) + vec3(0.0, 0.0, 1e-12));
+		flat_normal *= dot(flat_normal, VIEW) < 0.0 ? -1.0 : 1.0;
+		skin_normal = normalize(mix(flat_normal, skin_normal, smoothstep(0.0, 0.5, dot(flat_normal, skin_normal)))); // there the real surface lights it
+	}
+	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && !use_vertex_color && (wing_translucency_strength <= 0.001 || wing_shadow_through > 0.001) && !FRONT_FACING && !in_mouth) {
 		discard;
 	}
 	// Flip view-space NORMAL on two-sided garment inner linings, wings & sculpted fur/hair locks so Fresnel rim, velvet fuzz & ndotl evaluate cleanly!
-	if ((use_uv2_palette || is_hair || wing_translucency_strength > 0.001) && !FRONT_FACING) {
+	if (thin_skin) {
+		NORMAL = skin_normal;
+	} else if ((use_uv2_palette || is_hair || wing_translucency_strength > 0.001) && !FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
 	// Compute glTF V-aware trim weight once so lace, tartan, quilted, and ermine all match UV2 convention
@@ -808,9 +833,12 @@ void fragment() {
 			vec3 matte_ridge = hair_tip_color.rgb * 1.15 + vec3(0.04, 0.02, 0.01);
 			col = mix(col, matte_ridge, smoothstep(0.54, 0.88, det_r) * dark_w * 0.55);
 			if (painted_light > 0.0) {
-				vec3 drawn = mix(hair_root_color.rgb, hair_tip_color.rgb, smoothstep(0.18, 0.62, tex_albedo.r));
-				drawn = mix(drawn, mix(sqrt(drawn), vec3(1.0), 0.3), clamp((tex_albedo.g - tex_albedo.r) / max(1.0 - tex_albedo.r, 0.02), 0.0, 1.0));
-				drawn *= mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0));
+				float tone = smoothstep(0.18, 0.62, tex_albedo.r);
+				vec3 drawn = mix(hair_root_color.rgb, hair_tip_color.rgb, tone);
+				drawn.g *= 1.0 - hair_aurora * 0.42 * tone * (1.0 - tone);
+				vec3 lit_strand = mix(sqrt(drawn), vec3(1.0), 0.3) * mix(vec3(1.0), mix(vec3(1.04, 0.98, 0.82), vec3(0.88, 1.03, 0.98), tone), hair_aurora);
+				drawn = mix(drawn, lit_strand, clamp((tex_albedo.g - tex_albedo.r) / max(1.0 - tex_albedo.r, 0.02), 0.0, 1.0));
+				drawn *= pow(vec3(mix(0.22, 1.0, clamp(tex_albedo.b / max(tex_albedo.r, 0.02), 0.0, 1.0))), mix(vec3(1.0), vec3(1.0, 1.10, 0.84), hair_aurora) * hair_shade_power);
 				col = mix(col, drawn, painted_light);
 			}
 			if (use_hair_flow) {
@@ -1994,8 +2022,13 @@ void light() {
 		// ALT 3 / V3 — Style 0: Royal Atelier / Infinity Nikki Subsurface Couture & Velvety Creature Hybrid
 		bool is_mount_coat = (use_mount_body_zones || use_mount_pattern || use_mount_surface_tex || wing_translucency_strength > 0.01 || (!is_hair && !is_skin_px && ilm_matclass > 0.45));
 		atten_band = is_skin_px ? smoothstep(0.06, 0.94, ATTENUATION) : smoothstep(0.12, 0.88, ATTENUATION);
-		if (use_mount_body_zones) {
-			atten_band = mix(1.0, atten_band, smoothstep(cel_threshold + 0.08, cel_threshold + 0.38, ndotl));
+		if (use_mount_body_zones || wing_translucency_strength > 0.01) { // where light only grazes coat or wing, the shadow map shows as a hatch pattern
+			float wing_a = wing_translucency_strength > 0.01 && use_palette_mask ? texture(palette_mask_tex, v_uv).a : 0.0;
+			float wing_coat = smoothstep(0.02, 0.05, wing_a) * smoothstep(0.12, 0.08, wing_a); // the coat that runs up a wing is painted with this alpha: it takes nearly the whole shadow, or a pale ring stands around its root
+			atten_band = mix(1.0, atten_band, max(0.8 * wing_coat, smoothstep(cel_threshold + 0.08, cel_threshold + 0.38, ndotl)));
+			if (wing_shadow_through > 0.001) {
+				atten_band = mix(atten_band, 1.0, wing_shadow_through * smoothstep(0.02, 0.30, wing_a));
+			}
 		}
 		// Soft anatomical & couture shadow wrap (eliminates razor-hard 2-tone plastic steps on creature barrels & silk folds!)
 		float nikki_soft = is_skin_px
@@ -2104,7 +2137,7 @@ void light() {
 				vec3 gold_c = mix(metal_base, vec3(1.0, 0.98, 0.93), clamp(g2, 0.0, 1.0));
 				float metal_str = use_matcap ? max(matcap_intensity, 0.72) : 0.78 * (is_trim_gold ? gold_gleam : 1.0);
 				SPECULAR_LIGHT += gold_c * LIGHT_COLOR * ((g1 * 0.38 + g2 * 0.78) * metal_str * (0.38 + 0.62 * atten_band) * back_spec_scale);
-			} else if ((!disable_fur_pearl_ring && is_mount_coat) || wing_translucency_strength > 0.01) {
+			} else if (!disable_fur_pearl_ring && is_mount_coat) {
 				// V4 Velvety Brushed Equine/Feline Groom Sheen: Anisotropic satin muscle gleam + warm peach-gold grazing peach-fuzz (white_damp prevents RGB 255 blowout on snow-white Unicorn/Pegasus/Alicorn!)
 				vec3 h_fur = normalize(LIGHT + VIEW);
 				float ndh_f = clamp(dot(NORMAL, h_fur), 0.0, 1.0);

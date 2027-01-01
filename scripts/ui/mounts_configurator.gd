@@ -1074,7 +1074,7 @@ func _get_gait_labels() -> PackedStringArray:
 	return (
 		PackedStringArray(["Idle", "Hover", "Soar", "Dive"])
 		if _active_domain == 1
-		else PackedStringArray(["Idle", "Trot", "Gallop", "Rear"])
+		else PackedStringArray(["Idle", "Trot", "Gallop", "Pounce" if _active_mount_id == &"mount_lion" else "Rear"])
 	)
 
 
@@ -1730,6 +1730,9 @@ func _build_mount_coat_and_wings() -> void:
 			_push_undo_snapshot()
 			_active_config["surface_texture"] = sidx
 			_refresh_surface_texture_buttons()
+			if sidx > 0 and float(_active_config.get("texture_relief", 0.68)) < 0.02: # as on dragon, wyvern and lion, where nothing would show
+				_active_config["texture_relief"] = 0.3
+				_sync_ui_from_config()
 			_commit_config_change()
 		)
 		st_grid.add_child(sb)
@@ -1998,6 +2001,8 @@ func _build_mount_coat_and_wings() -> void:
 			)
 			wst_grid.add_child(wb)
 			_wing_surface_tex_btns[widx] = wb
+		for part: Control in [wt_lbl, match_coat_btn, wst_grid]: # painted wings show no other texture
+			part.visible = not ResourceLoader.exists("res://assets/mounts/masks/%s_wing_detail.png" % _active_mount_id)
 
 		var wflow: HFlowContainer = _make_dot_flow()
 		_content_vb.add_child(wflow)
@@ -2092,9 +2097,11 @@ func _build_mount_mane_and_eyes() -> void:
 	)
 
 	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Anime Jewel Eyes", _font_sans))
+	var jewel_eyes: bool = not MountCharacter.CLEAN_EYES.has(String(_active_mount_id)) # the others have one plain kind of eye
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Anime Jewel Eyes" if jewel_eyes else "Eyes", _font_sans))
 
 	var iris_grid: GridContainer = GridContainer.new()
+	iris_grid.visible = jewel_eyes
 	iris_grid.columns = 3
 	iris_grid.add_theme_constant_override("h_separation", 5)
 	iris_grid.add_theme_constant_override("v_separation", 5)
@@ -2168,11 +2175,11 @@ func _build_mount_mane_and_eyes() -> void:
 	var apick: HBoxContainer = HBoxContainer.new()
 	apick.add_theme_constant_override("separation", 12)
 	_content_vb.add_child(apick)
-	_add_inline_custom_dot(apick, "accent_primary", "Hooves/Claws", cur_ap, func(c: Color) -> void:
+	_add_inline_custom_dot(apick, "accent_primary", lbl_acc.get_slice(" & ", 0), cur_ap, func(c: Color) -> void:
 		_active_config["accent_primary"] = c
 		_commit_config_change()
 	)
-	_add_inline_custom_dot(apick, "accent_secondary", "Horn/Beak", cur_as, func(c: Color) -> void:
+	_add_inline_custom_dot(apick, "accent_secondary", lbl_acc.get_slice(" & ", lbl_acc.get_slice_count(" & ") - 1), cur_as, func(c: Color) -> void:
 		_active_config["accent_secondary"] = c
 		_commit_config_change()
 	)

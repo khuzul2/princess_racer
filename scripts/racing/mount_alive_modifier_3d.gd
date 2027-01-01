@@ -44,6 +44,7 @@ var _spine_indices: PackedInt32Array = PackedInt32Array()
 var _idx_chest: int = -1
 var _foreleg_indices: PackedInt32Array = PackedInt32Array()
 var _foreleg_lean: PackedFloat32Array = PackedFloat32Array() # how far each foot stands beside its shoulder blade's own x axis
+var _foreleg_slant: PackedByteArray = PackedByteArray() # 1: the blade leans inwards so far (lion) that a scale along its own x axis would lift the foot
 var _neck_indices: PackedInt32Array = PackedInt32Array()
 var _idx_head: int = -1
 var _idx_jaw: int = -1
@@ -140,6 +141,7 @@ func _cache_bone_indices(skel: Skeleton3D) -> void:
 	_tail_indices.clear()
 	_foreleg_indices.clear()
 	_foreleg_lean.clear()
+	_foreleg_slant.clear()
 	_whisker_l_indices.clear()
 	_whisker_r_indices.clear()
 	_wing_l_flutter_indices.clear()
@@ -152,7 +154,9 @@ func _cache_bone_indices(skel: Skeleton3D) -> void:
 		if leg >= 0 and foot >= 0 and skel.get_bone_parent(leg) == _idx_chest:
 			_foreleg_indices.append(leg)
 			var reach: Vector3 = skel.get_bone_global_rest(leg).affine_inverse() * skel.get_bone_global_rest(foot).origin
-			_foreleg_lean.append((skel.get_bone_rest(leg).basis * (reach * Vector3(0.0, 1.0, 1.0))).x)
+			var slant: bool = absf(skel.get_bone_rest(leg).basis.x.normalized().x) < 0.995
+			_foreleg_slant.append(1 if slant else 0)
+			_foreleg_lean.append((skel.get_bone_rest(leg).basis * (reach * Vector3(1.0 if slant else 0.0, 1.0, 1.0))).x)
 	_idx_head = skel.find_bone("Head")
 	_idx_jaw = skel.find_bone("Jaw")
 	_idx_ear_l = skel.find_bone("Ear_L")
@@ -226,7 +230,8 @@ func _apply_breathing(skel: Skeleton3D) -> void:
 			for i: int in range(_foreleg_indices.size()):
 				var leg: int = _foreleg_indices[i]
 				skel.set_bone_pose_position(leg, (skel.get_bone_pose_position(leg) - Vector3(_foreleg_lean[i] * (expand_x - 1.0), 0.0, 0.0)) / Vector3(expand_x, 1.0, 1.0))
-				skel.set_bone_pose_scale(leg, skel.get_bone_pose_scale(leg) / Vector3(expand_x, 1.0, 1.0))
+				if _foreleg_slant[i] == 0:
+					skel.set_bone_pose_scale(leg, skel.get_bone_pose_scale(leg) / Vector3(expand_x, 1.0, 1.0))
 
 	if not _neck_indices.is_empty():
 		var n0: int = _neck_indices[0]
@@ -436,7 +441,9 @@ func _clamp_wing_side_outward(skel: Skeleton3D, sh_idx: int, el_idx: int, wr_idx
 		if dy_up > 0.06:
 			var dx_out: float = maxf(0.0, (tip_o.x - sh_o.x) * side_sign)
 			var ang_from_vert: float = atan2(dx_out, dy_up)
-			var min_v_half_ang: float = deg_to_rad(lerpf(48.0, 72.0, bank_env))
+			# Wing tips that stand behind the rider may stay steep there: those of dragon and wyvern at rest, feathered ones in a dive.
+			var stands_behind: float = smoothstep(0.45, 0.70, (sh_o.z - tip_o.z) * _mount_forward_sign)
+			var min_v_half_ang: float = deg_to_rad(lerpf(lerpf(48.0, 14.0, stands_behind), 72.0, bank_env))
 			var need_roll: float = maxf(0.0, min_v_half_ang - ang_from_vert) * smoothstep(0.06, 0.20, dy_up)
 			var aft_yaw: float = side_sign * _mount_forward_sign * (need_roll * 0.16 + deg_to_rad(24.0) * bank_env)
 			var total_roll: float = side_sign * (need_roll + deg_to_rad(14.0) * bank_env)

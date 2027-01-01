@@ -91,6 +91,12 @@ enum OpticalProfile {
 	CUSTOM = 3,
 }
 
+enum PaintStrokesStyle {
+	SOFT_DABS = 0,
+	BRUSH_STROKES = 1,
+	CRISP_PATCHES = 2,
+}
+
 enum DistantForestMode {
 	FULL_DETAIL_FAR = 0,
 	VALLEY_ONLY = 1,
@@ -159,6 +165,7 @@ var dof_transition_span_m: float = 165.0
 var paint_strokes_strength: float = 1.00 # dabs of paint on distant things, see PaintStrokes3D
 var paint_strokes_from_m: float = 24.0
 var paint_strokes_span_m: float = 165.0
+var paint_strokes_style: PaintStrokesStyle = PaintStrokesStyle.SOFT_DABS
 
 # World & Stage Rendering Settings (Locked Gate Defaults: Clouds ON, Trees in Valley and Hills, Stage Option B1)
 var volumetric_clouds_enabled: bool = true
@@ -342,6 +349,17 @@ func get_optical_profile_label(op: int) -> String:
 		OpticalProfile.CUSTOM:
 			return "Custom Optics"
 	return "Nikki Dream"
+
+
+func get_paint_strokes_style_label(style: int) -> String:
+	match style:
+		PaintStrokesStyle.SOFT_DABS:
+			return "Soft Dabs"
+		PaintStrokesStyle.BRUSH_STROKES:
+			return "Brush Strokes"
+		PaintStrokesStyle.CRISP_PATCHES:
+			return "Crisp Patches"
+	return "Soft Dabs"
 
 
 func get_distant_forest_mode_label(mode: int) -> String:
@@ -718,6 +736,14 @@ func set_paint_strokes_span_m(span_m: float, save_now: bool = true) -> void:
 	graphics_settings_changed.emit()
 
 
+## No optical profile has a style of its own: a new style keeps the profile, and a new profile keeps the style.
+func set_paint_strokes_style(style: int, save_now: bool = true) -> void:
+	paint_strokes_style = clampi(style, 0, 2) as PaintStrokesStyle
+	if save_now and not _is_cli_automated:
+		save_settings()
+	graphics_settings_changed.emit()
+
+
 # =============================================================================
 # World & Stage Rendering Mutators (Clouds [F6], Distant Forests [F7], Stage Backdrop [F8])
 # =============================================================================
@@ -846,6 +872,7 @@ func reset_to_defaults(apply_os_window: bool = true, save_now: bool = true, path
 	anime_outline_strength = 1.00
 
 	_populate_optical_profile_values(OpticalProfile.NIKKI_DREAM)
+	paint_strokes_style = PaintStrokesStyle.SOFT_DABS
 
 	volumetric_clouds_enabled = true
 	distant_forest_mode = DistantForestMode.VALLEY_AND_HILLS
@@ -1116,6 +1143,7 @@ func save_settings(path: String = SETTINGS_CFG_PATH) -> Error:
 	cfg.set_value("optics", "paint_strokes_strength", paint_strokes_strength)
 	cfg.set_value("optics", "paint_strokes_from_m", paint_strokes_from_m)
 	cfg.set_value("optics", "paint_strokes_span_m", paint_strokes_span_m)
+	cfg.set_value("optics", "paint_strokes_style", int(paint_strokes_style))
 
 	cfg.set_value("world_rendering", "volumetric_clouds_enabled", volumetric_clouds_enabled)
 	cfg.set_value("world_rendering", "distant_forest_mode", int(distant_forest_mode))
@@ -1165,6 +1193,7 @@ func load_settings(path: String = SETTINGS_CFG_PATH, apply_os_window: bool = tru
 	paint_strokes_strength = clampf(float(cfg.get_value("optics", "paint_strokes_strength", strokes)), 0.0, 2.0)
 	paint_strokes_from_m = clampf(float(cfg.get_value("optics", "paint_strokes_from_m", dof_focus_distance_m)), 12.0, 160.0)
 	paint_strokes_span_m = clampf(float(cfg.get_value("optics", "paint_strokes_span_m", dof_transition_span_m)), 40.0, 320.0)
+	paint_strokes_style = clampi(int(cfg.get_value("optics", "paint_strokes_style", int(PaintStrokesStyle.SOFT_DABS))), 0, 2) as PaintStrokesStyle
 
 	volumetric_clouds_enabled = bool(cfg.get_value("world_rendering", "volumetric_clouds_enabled", true))
 	distant_forest_mode = clampi(int(cfg.get_value("world_rendering", "distant_forest_mode", int(DistantForestMode.VALLEY_AND_HILLS))), 0, 2) as DistantForestMode
