@@ -225,7 +225,7 @@ def seen(view, window, top=196.0):
 
 
 def under(w, h, rng, mane):
-    """Dark fur for undersides, for the hollow behind the rim and for the elbows, lighter and darker by strands."""
+    """Dark fur for undersides, lighter and darker by strands."""
     v, u = np.meshgrid((np.arange(h) + 0.5) / h, (np.arange(w) + 0.5) / w, indexing="ij")
     flow, shine = u + 0.03 * np.sin(2 * math.pi * (0.8 * v + rng.uniform())), np.full((h, w), 66.0)
     for i in range(12):

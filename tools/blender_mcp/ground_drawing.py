@@ -1,6 +1,6 @@
 """A drawn part of an approved sheet as a large clean picture: cut out along its outline, leader lines closed, the paper around
 it filled with what lies at its edge, enlarged, and its strands drawn again as long clean strokes. A script that paints a mount
-can read the artist's own lines and colours from it instead of inventing some. Used by `ground_lion_hair_paint.py`.
+can read the artist's own lines and colours from it instead of inventing some. Used by `ground_lion_hair_paint.py` and `ground_lion_drawn.py`.
 """
 import bpy
 import numpy as np

@@ -10,7 +10,6 @@ const MOUNT_SURFACE_ATLAS_PATH: String = "res://assets/mounts/masks/tex_mount_su
 const MOUNT_PATTERN_ATLAS_PATH: String = "res://assets/mounts/masks/tex_mount_patterns_atlas.png"
 const TACK_MASK_TEX_PATH: String = "res://assets/mounts/masks/tex_mount_tack_mask.png"
 const TACK_ART_TEX_PATH: String = "res://assets/mounts/masks/%s_tack_%s.png"
-const LION_BODY_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_lion_detail_albedo.png"
 const LION_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_lion_mane_detail.png"
 const PONY_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_pony_mane_detail.png"
 const HORSE_MANE_DETAIL_TEX_PATH: String = "res://assets/mounts/masks/mount_horse_mane_detail.png"
@@ -23,6 +22,7 @@ const IRIS_MASK_TEX_PATH: String = "res://assets/characters/princess_base/masks/
 const HAIR_FLOW_TEX_PATH: String = "res://assets/characters/princess_base/masks/tex_hair_strand_flow_rgba.png"
 const PRINCESS_CHAR_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 const SHEET_MOUNTS: Array[String] = ["mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion"] # built after their approved sheets
+const LION_MANE_FLOW: float = 0.055 # metres that the wind of a gallop carries the loosest tips of his mane
 
 ## Where the wrist of her left hand is while it holds both reins, above the front of the saddle, and the right hand has sword
 ## or lance: from SaddleAnchor, for a rider of scale 1.
@@ -2285,7 +2285,6 @@ func _apply_mount_materials() -> void:
 	var surf_tex: Texture2D = _get_cached_tex(MOUNT_SURFACE_ATLAS_PATH)
 	var pat_atlas_tex: Texture2D = _get_cached_tex(MOUNT_PATTERN_ATLAS_PATH)
 	var ilm_tex: Texture2D = _resolve_mount_mask("res://assets/mounts/masks/%s_ilm_rgba.png" % String(_mount_data.id))
-	var lion_body_detail_tex: Texture2D = _get_cached_tex(LION_BODY_DETAIL_TEX_PATH)
 	var lion_mane_detail_tex: Texture2D = _get_cached_tex(LION_MANE_DETAIL_TEX_PATH)
 	var pony_mane_detail_tex: Texture2D = _get_cached_tex(PONY_MANE_DETAIL_TEX_PATH)
 	var horse_mane_detail_tex: Texture2D = _get_cached_tex(HORSE_MANE_DETAIL_TEX_PATH)
@@ -2332,7 +2331,7 @@ func _apply_mount_materials() -> void:
 			var orig_am_mane: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_mane != null:
 				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life
-				var flutter: float = (0.15 if is_collar_mesh else 0.35) if is_sheet_coat else 1.0
+				var flutter: float = (0.15 if is_collar_mesh else 1.0 if id_l == "mount_lion" else 0.35) if is_sheet_coat else 1.0
 				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter, id_l == "mount_lion")
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
@@ -2414,6 +2413,7 @@ func _apply_mount_materials() -> void:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				smat.set_shader_parameter("is_hair", true)
 				smat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
+				smat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 				smat.set_shader_parameter("use_hair_flow", is_closed_fm2_mane and hair_flow_tex != null and not is_sheet_coat)
 				if is_closed_fm2_mane and hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
@@ -2460,6 +2460,7 @@ func _apply_mount_materials() -> void:
 					omat.set_shader_parameter("use_seamfree_fur_detail", not is_draconic_frill)
 					omat.set_shader_parameter("outline_width", 0.0036 if is_sheet_coat else (0.0014 if is_closed_fm2_mane else 0.0012))
 					omat.set_shader_parameter("set_back", 0.010 if id_l == "mount_lion" else 0.0) # his locks lie close on each other
+					omat.set_shader_parameter("mane_flow", LION_MANE_FLOW if id_l == "mount_lion" else 0.0)
 					if is_sheet_coat:
 						omat.set_shader_parameter("trace_lift", 0.0)
 					smat.next_pass = omat
@@ -2653,6 +2654,7 @@ func _setup_spring_simulator() -> void:
 		_spring_sim.set_setting_count(0)
 		_fur_modifier = MountFurPhysicsModifier3D.new()
 		_fur_modifier.name = "MountFurPhysicsModifier3D"
+		_fur_modifier.flowing = id_l == "mount_lion"
 		_skeleton.add_child(_fur_modifier)
 		_active_spring_bones = _fur_modifier.setup_fur_modifier(self, _fur_gpu_mats)
 	else:
@@ -4156,6 +4158,8 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 			var lf: float = 0.0
 			if w_is_clump[wid2] > 0.5 and not is_tail_v:
 				lf = clampf(_smoothstep_f(0.015, 0.48, dyn_w_per_v[vi]), 0.0, 1.0) if max_dyn_w > 0.05 else 0.5
+			elif is_tail_v and as_one:
+				pass # its tuft swings on its springs alone
 			elif is_tail_v:
 				var hw_vt: float = clampf(((p - p_pv).length() - 0.50) / 0.52, 0.0, 1.0)
 				lf = clampf(_smoothstep_f(0.02, 0.38, dyn_w_per_v[vi]) * rim_ok, 0.0, 1.0) if max_dyn_w > 0.05 else (hw_vt * rim_ok)
@@ -4583,6 +4587,9 @@ func _attach_rider_ik() -> void:
 		_rider_seated_mod.rise_scale = 0.60
 		_rider_seated_mod.jump_forward_m = -0.060
 		_rider_seated_mod.jump_fold_deg = 30.0
+		if mid_s == "mount_lion": # his pounce is a leap: she folds forward with him
+			_rider_seated_mod.rear_fold_deg = 24.0
+			_rider_seated_mod.rear_forward_m = 0.030
 	var min_knee_x_species: float = 0.340
 	if mid_s == "mount_horse":
 		min_knee_x_species = 0.348
@@ -4736,7 +4743,7 @@ func _update_rider_rein_grips() -> void:
 		rest_grip_r = Vector3(0.19, 0.20, -0.15)
 		rest_grip_l = rest_grip_r * Vector3(-1.0, 1.0, 1.0)
 		ahead = Vector3(0.20, 0.19, -0.19)
-	# While the mount rears, her hands go forward along the crest and leave the reins long.
+	# While the mount rears or leaps, her hands go forward along the crest and leave the reins long.
 	var base_l: Vector3 = rest_grip_l.lerp(ahead * Vector3(-1.0, 1.0, 1.0), rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
 	var base_r: Vector3 = rest_grip_r.lerp(ahead, rear_env) * rig_scale + Vector3(0.0, pel_lift * 0.88, -pel_lift * 0.25)
 	var one: float = smoothstep(0.0, 1.0, _rein_hold.x) * (1.0 - rear_env)
@@ -5025,7 +5032,7 @@ func _is_sheet_mount() -> bool:
 	return _mount_data != null and String(_mount_data.id) in SHEET_MOUNTS
 
 
-## Without a rider the reins of the four ground mounts lie on the saddle, as long as it is to be seen.
+## Without a rider the reins of a ground mount lie on the saddle, as long as it is to be seen.
 func _reins_rest() -> bool:
 	if is_rider_visible() or _tack_nodes.is_empty() or not _tack_nodes[0].visible or _saddle_anchor == null or not _saddle_anchor.is_inside_tree():
 		return false

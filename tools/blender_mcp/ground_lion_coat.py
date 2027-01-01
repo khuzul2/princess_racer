@@ -98,7 +98,7 @@ def layout(t):
     own = accent_uv(t)
     for i, p in enumerate(part):
         if p in OWN:
-            uv[i] = [own[v][p] for v in t.faces[i]]
+            uv[i] = [own[v][p if all(p in own[c] for c in t.faces[i]) else "lower"] for v in t.faces[i]]
     return uv, part
 
 
@@ -397,11 +397,11 @@ def accent_uv(t):
         if tag == "nose":
             w0, w1, y0, y1 = NOSE_BOX
             place.setdefault(v, {})["nose"] = spot(NOSE, (px[v][2] - w0) / (w1 - w0), 1.0 - (px[v][1] - y0) / (y1 - y0))
-    for box, (edge, gums, middle, end) in ((UPPER, t.head.jaws["up"]), (LOWER, t.head.jaws["low"])):
+    for jaw, box, (edge, gums, middle, end) in (("mouth", UPPER, t.head.jaws["up"]), ("lower", LOWER, t.head.jaws["low"])):  # both meet in the corner of the mouth and in its depth
         for x, row in ((0.0, edge), (0.36, gums), (1.0, middle)):
             for i, v in enumerate(row):
-                place.setdefault(base + v, {}).setdefault("mouth", spot(box, x, 0.08 + 0.92 * i / (len(edge) - 1)))
-        place.setdefault(base + end, {})["mouth"] = spot(UPPER, 0.6, 0.0)
+                place.setdefault(base + v, {})[jaw] = spot(box, x, 0.08 + 0.92 * i / (len(edge) - 1))
+        place.setdefault(base + end, {})[jaw] = spot(box, 0.6, 0.0)
     for ring, tip in t.head.fangs:
         for i, v in enumerate(ring):
             place.setdefault(base + v, {})["teeth"] = spot(TEETH, i / 3.0, 0.0)

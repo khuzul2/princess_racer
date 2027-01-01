@@ -3672,14 +3672,14 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var hd_s0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, g32_head_i)
 				var hd_sm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, g32_head_i)
 				if (hd_sm.y - hd_s0.y) < 0.18:
-					findings.append("G32b FAIL: %s anim_signature Rear failed to pitch chest/head UP (dHead_y=%+.3fm < +0.18m; nose-down buck!)." % [id_str, hd_sm.y - hd_s0.y])
+					findings.append("G32b FAIL: %s anim_signature %s failed to pitch chest/head UP (dHead_y=%+.3fm < +0.18m; nose-down buck!)." % [id_str, "Pounce" if id_str in POUNCES else "Rear", hd_sm.y - hd_s0.y])
 				var ff_l: int = skel.find_bone("FrontFoot_L")
 				var rf_l: int = skel.find_bone("RearFoot_L")
 				if ff_l >= 0:
 					var ff0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, ff_l)
 					var ffm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, ff_l)
 					if (ffm.y - ff0.y) < 0.14:
-						findings.append("G32b FAIL: %s anim_signature Rear FrontFoot_L failed to lift (dy=%+.3fm < +0.14m)." % [id_str, ffm.y - ff0.y])
+						findings.append("G32b FAIL: %s anim_signature %s FrontFoot_L failed to lift (dy=%+.3fm < +0.14m)." % [id_str, "Pounce" if id_str in POUNCES else "Rear", ffm.y - ff0.y])
 				if rf_l >= 0:
 					var rf0: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", 0.0, rf_l)
 					var rfm: Vector3 = _sample_bone_local(mc, skel, ap, "anim_signature", t_mid, rf_l)

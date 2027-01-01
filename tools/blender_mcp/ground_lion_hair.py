@@ -43,6 +43,11 @@ LONG = (0.0, 0.07, 0.15, 0.24, 0.34, 0.45, 0.56, 0.66, 0.745, 0.82, 0.885, 0.945
 WIDE = 0.12  # one place around the hood measured in shares of the way to its rim
 
 
+def _held(loose):
+    """Share of a spring that makes hair this loose for the wind (0 to 1), see `_ensure_mane_custom0_mesh` in mount_character.gd."""
+    return 0.015 + 0.225 * (0.5 - math.sin(math.asin(1.0 - 2.0 * min(loose, 1.0)) / 3.0)) if loose > 0.0 else 0.0
+
+
 class Layer:
     """Smooth surface through paths from the root to the tip, on one side of the mount."""
 
@@ -183,7 +188,7 @@ class LionComb:
             deep = 2.5 if closes and i == len(row) - 1 else 0.0
             for x, (a, s) in zip(STEPS, curve([(WIDE * a, s) for a, s in way], STEPS)):
                 p = hood.point(a / WIDE, s)
-                up = -sink + (sink + rise) * float(smoothstep(0.0, grow, x)) + high * (max(0.0, x - 0.68) / 0.32) ** 1.7 - deep
+                up = -sink + (sink + rise) * float(smoothstep(0.0, grow, x)) + high * (max(0.0, x - 0.68) / 0.32) ** (3.0 if starts[n] == last else 2.2) - deep
                 path.append((p + hood.normal(p) * up * k) * ((0, 1, 1) if starts[n] in (0, last) else (1, 1, 1)))
             a1 = way[-1][0]
             weight = self._flowing(path, chain(a1, "LR"[side]), start=start, full=1.0, gain=gain(a1) if callable(gain) else gain, reach=0.9, breast=breast)
@@ -205,15 +210,23 @@ class LionComb:
             if not under:
                 mesh.uvs[i] = (tuple(tuple(at[v]) for v in mesh.faces[i]), soft, under)
 
-    def flame(self, mesh, side, way, half, high, closed, near):
+    def flame(self, mesh, side, way, half, high, closed, chain, loose, near):
         """A lock of its own on the hood: its root grows out of the hair below, with which it moves, and its tip curls away from
         it. `way` is that of its middle line in points of the sheet, `half` its half width and `high` the height of its back. It
-        has an underside from the row `closed` on, where it stands off the hair."""
+        has an underside from the row `closed` on, where it stands off the hair. Its tip follows the wind with the spring `chain`."""
         k, hood, base, last = self.k, self.hoods[int(side >= 0)], len(mesh.verts), len(FLAME) - 1
         flat = (1, 1, 1) if side else (0, 1, 1)
         line = curve(self.free(way, side or 1), [row[0] for row in FLAME])
         ways = np.gradient(line, axis=0)
-        for i, (_, wide, low, back, under) in enumerate(FLAME):
+        root, rest = ({bone: w for bone, w in mesh.weights[near.find(Vector(line[i]))[1]].items() if "Dyn" not in bone} for i in (0, last - 3))
+        for w in (root, rest):  # a corner has room for three of them beside the spring, and the middle of the neck lies between its ends
+            middle = 0.5 * w.pop("Neck_02", 0.0)
+            w["Neck_01"], w["Neck_03"] = w.get("Neck_01", 0.0) + middle, w.get("Neck_03", 0.0) + middle
+        for i, (share, wide, low, back, under) in enumerate(FLAME):
+            far, soft = float(smoothstep(0.0, FLAME[last - 3][0], share)), _held(loose * share)  # it bends evenly where head and neck move apart
+            held = sorted(((bone, (1.0 - far) * root.get(bone, 0.0) + far * rest.get(bone, 0.0)) for bone in {**root, **rest}), key=lambda w: -w[1])[:3]
+            held, whole = dict(held), sum(w for _, w in held)
+            held = {bone: w / whole * (1.0 - soft) + (soft if bone == chain else 0.0) for bone, w in {chain: 0.0, **held}.items()}
             p, flow, out = line[i], unit(ways[i]), hood.normal(line[i]) * flat
             N = unit(out - flow * float(out @ flow))
             B = np.cross(flow, N) * half * wide * k
@@ -223,7 +236,7 @@ class LionComb:
                 mesh.verts.append(q)
                 mesh.proxy.append(out)
                 mesh.alpha.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.8)[i])
-                mesh.weights.append(dict(mesh.weights[near.find(Vector(line[min(i, last - 3)]))[1]]))
+                mesh.weights.append(dict(held))
         at, rows = base, []
         for i in range(last):
             rows.append(range(at, at + (4 if i >= closed else 3)))
@@ -284,22 +297,22 @@ class LionComb:
 
     def lining(self, mesh, hood, places, near):
         """Closes the mane behind: dark fur under the tips of its rim and from there to the skin, as seen from the saddle."""
-        rows = [[], [], [], []]
+        rows, shares = [[], [], [], [], []], (0.68, 0.80, 0.92)
         for a in places:
-            p, r, flow = hood.point(a, 0.68), hood.point(a, 0.92), unit(hood.point(a, 0.95) - hood.point(a, 0.85))
-            deep = 1.5 + 3.0 * (1.0 - float(smoothstep(0.3, 1.2, a)))  # the lock along the parting lies lower than its neighbours
-            p, r = p - hood.normal(p) * deep * self.k, r - hood.normal(r) * (deep + 1.0) * self.k
-            q = np.array(self.surf.skin.find_nearest(Vector(0.8 * r + 0.2 * p))[0][:])
-            held = mesh.weights[near.find(Vector(p))[1]], mesh.weights[near.find(Vector(r))[1]], self.skin(q)
-            for row, c, out, x, y in zip(rows, (p, r, 0.5 * (r + q) + flow * 2.5 * self.k, q), (hood.normal(p), unit(hood.normal(r) + flow), flow, flow), (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.5, 1.0)):
+            flow, deep = unit(hood.point(a, 0.95) - hood.point(a, 0.85)), 2.5 + 2.0 * (1.0 - float(smoothstep(0.3, 1.2, a)))  # the lock along the parting lies lower than its neighbours
+            under = [hood.point(a, s) - hood.normal(hood.point(a, s)) * (deep + more) * self.k for s, more in zip(shares, (0.0, 0.5, 1.0))]
+            q = np.array(self.surf.skin.find_nearest(Vector(0.8 * under[2] + 0.2 * under[0]))[0][:])
+            held = [mesh.weights[near.find(Vector(p))[1]] for p in under]
+            held.append({bone: 0.5 * (held[2].get(bone, 0.0) + w) for bone, w in {**dict.fromkeys(held[2], 0.0), **self.skin(q)}.items()})
+            for row, c, out, w in zip(rows, (*under, 0.5 * (under[2] + q) + flow * 2.5 * self.k, q), (*(hood.normal(p) for p in under[:2]), unit(hood.normal(under[2]) + flow), flow, flow), (*held, self.skin(q))):
                 mesh.verts.append(c)
                 mesh.proxy.append(out)
                 mesh.alpha.append(0.0)
-                mesh.weights.append({bone: sum(h.get(bone, 0.0) * w for h, w in zip(held, (x, 1.0 - x - y, y))) for bone in {*held[0], *held[1], *held[2]}})
+                mesh.weights.append(dict(w))
                 row.append(len(mesh.verts) - 1)
         across = [0.1 + 0.8 * abs((0.9 * a) % 2.0 - 1.0) for a in places]
         faces = [((m[i], m[i + 1], n[i + 1], n[i]), tuple(mesh.uv(UNDER[1], across[j], v) for j, v in ((i, v0), (i + 1, v0), (i + 1, v1), (i, v1))), False)
-                 for m, n, v0, v1 in zip(rows[:-1], rows[1:], (0.95, 0.75, 0.48), (0.75, 0.48, 0.22)) for i in range(len(places) - 1)]
+                 for m, n, v0, v1 in zip(rows[:-1], rows[1:], (0.97, 0.86, 0.75, 0.48), (0.86, 0.75, 0.48, 0.22)) for i in range(len(places) - 1)]
         mesh._add_sheet(faces, 0.8)
 
 
@@ -335,6 +348,7 @@ FLAMES = (  # which sides have it, the way of its middle line, half width, heigh
     ((1, -1), ((353.5, 306, 5), (361, 294, 8.5), (375, 284.2, 11), (390, 279.4, 13.5), (401.5, 277.4, 17.0), (410.5, 272.5, 24.2)), 8.5, 3.0, 3),
     ((1, -1), ((359, 303, 11), (367.5, 294, 18.5), (382.5, 284, 24.5), (400, 281.8, 29.0), (414, 284.0, 36), (427.5, 285.6, 44.5)), 8.5, 3.0, 3),
     ((1, -1), ((366.5, 303.5, 18), (377, 295.5, 28.5), (391, 289.5, 36), (402, 290.5, 42.5), (413.5, 296.6, 55.5)), 6.5, 3.0, 4),
+    ((0,), ((359.5, 393, 0), (358.2, 403, 0), (355.6, 412, 0), (350.6, 419.6, 0)), 7.0, 3.0, 5),  # throat
     ((1, -1), ((424, 285.0, 21.5), (434, 290.6, 22), (443.5, 296.3, 21.5), (450.5, 299.0, 21), (457.5, 298.6, 20)), 7.5, 1.8, 4),  # crest
     ((1, -1), ((446, 300.5, 23.5), (454.5, 309, 23), (461.5, 318, 22), (468, 325.8, 21.5), (476.5, 328.0, 20.5)), 7.5, 1.8, 4),
     ((1, -1), ((463.5, 321.5, 22), (470, 332.5, 21), (476.5, 342, 19.5), (482, 349.3, 18), (489.5, 352.8, 16)), 7.0, 1.8, 4),
@@ -349,9 +363,9 @@ EAR_FUR = (  # light strands from the front edge of the ear into its cup: where 
     ((375.1, 319.4, 26.3), (383.4, 318.8, 38.0)), ((375.8, 321.4, 27.0), (392.2, 321.8, 48.8)), ((377.1, 323.6, 27.8), (385.2, 322.6, 40.0)),
     ((378.4, 325.6, 28.5), (393.0, 326.6, 49.2)), ((379.8, 327.6, 29.3), (388.0, 327.0, 43.0)),
 )
-ELBOW = (  # locks behind the elbow, each over the next one: root, tip, half width, how far the tip bends out
-    ((477.5, 486.0, 58.0), (490.6, 504.0, 59.5), 3.6, 2.8), ((473.2, 494.5, 54.5), (490.6, 510.0, 60.5), 4.6, 2.0), ((472.2, 501.0, 52.5), (490.6, 516.0, 61.5), 5.0, 1.6),
-    ((472.0, 506.5, 52.0), (491.8, 522.8, 61.5), 5.4, 2.0), ((472.4, 511.5, 51.0), (486.8, 526.0, 57.5), 4.8, 1.4), ((473.0, 517.0, 48.5), (483.0, 531.0, 53.0), 4.2, 1.0),
+ELBOW = (  # fur behind the elbow from the top down: where it grows from the leg, and its hem of tips and hollows by turns
+    ((479.0, 480.0), (480.4, 480.0, 55.0)), ((474.5, 493.5), (492.2, 503.8, 60.5)), ((478.6, 497.5), (489.4, 505.0, 59.5)), ((473.6, 502.0), (493.4, 508.8, 61.0)), ((478.2, 505.6), (489.0, 510.4, 60.0)),
+    ((474.0, 509.5), (492.8, 513.0, 61.0)), ((478.0, 513.0), (487.0, 517.2, 59.5)), ((474.8, 516.5), (490.2, 522.4, 60.0)), ((477.8, 520.0), (484.2, 523.0, 57.5)), ((475.4, 523.0), (482.8, 529.4, 56.0)), ((477.0, 526.0), (479.6, 526.8, 53.5)), ((475.6, 528.5), (477.0, 531.5, 52.0)),
 )
 TUFT = (  # end of the tail: upper edge, lower edge, half width across
     (707.5, 543.4, 707.5, 550.4, 3.4), (715.0, 536.8, 715.0, 556.5, 9.8), (722.5, 533.5, 723.0, 560.5, 13.2), (732.0, 530.0, 733.0, 562.6, 15.0),
@@ -427,40 +441,28 @@ def tail_tuft(c, mesh, chains, *, rings=12, sides=14):
 
 
 def elbow_fur(c, mesh, side):
-    """Dark locks that grow from the back of the elbow and hang over each other. A sheet below them closes the gaps that open
-    between them when the leg reaches out. From the side they show the drawing."""
-    k, first, new, below = c.k, len(mesh.verts), [], []
-
-    def put(p, out, alpha, weights):
-        mesh.verts.append(p)
-        mesh.proxy.append(out)
-        mesh.alpha.append(alpha)
-        mesh.weights.append(dict(weights))
-        return len(mesh.verts) - 1
-
-    for root, tip, half, bend in ELBOW:
-        foot, end = c.free((root, tip), side)
-        foot, N = (np.array(q) for q in c.surf.skin.find_nearest(Vector(foot))[:2])
-        weights, bow = c.rig.skin(foot)[0], 0.55 * foot + 0.45 * end + np.array((0.3 * side, 0.6, -0.8)) * bend * k
-        base, last, line = len(mesh.verts), len(mesh.verts) + 10, []
-        for t, wide, high in zip((0.0, 0.32, 0.60, 0.84, 1.0), (0.0, 0.85, 0.95, 0.42, 0.0), (-0.3, 1.2, 1.6, 0.9, 0.0)):
-            p, flow = foot * (1 - t) ** 2 + bow * 2 * t * (1 - t) + end * t * t, (bow - foot) * (1 - t) + (end - bow) * t
-            out = unit(N * (1 - t) + unit((0.90 * side, -0.35, 0.25)) * t)
-            across = unit(np.cross(out, flow)) * half * wide * k * side
-            for q in (p + across, p + out * high * k, p - across) if wide else (p + out * high * k,):
-                put(q, out, 0.7 * min(1.0, 2.0 * t), weights)
-            line.append((p - out * 0.3 * k, out, weights))
-        new.append([((base, base + 1 + y, base + 1 + x), x == 2) for x, y in ((0, 1), (1, 2), (2, 0))])
-        new[-1] += [((a + x, a + y, a + y + 3, a + x + 3) if a + 3 < last else (a + x, a + y, last), x == 2) for a in range(base + 1, last, 3) for x, y in ((0, 1), (1, 2), (2, 0))]
-        below.append(line[:3])
-    below = [[put(p, out, 0.0, weights) for p, out, weights in line] for line in below]
+    """Dark fur behind the elbow in one piece: it grows from the outer side and the back of the leg and ends in short tips. From
+    the side it shows the drawing. Its hem moves as one, its roots with the skin."""
+    k, first, rows, held = c.k, len(mesh.verts), [], []
+    outward, backward = unit((0.85 * side, -0.35, 0.30)), unit((0.25 * side, -0.9, 0.15))
+    for (x, y), hem in ELBOW:
+        (p, out), (q, _) = (tuple(np.array(v[:]) for v in c.surf.skin.find_nearest(Vector(c.free((at,), side)[0]))[:2]) for at in ((x, y, 62.0), (x + 9.0, y, 44.0)))
+        end = np.array(c.free((hem,), side)[0])
+        rows.append(((p - out * 0.5 * k, unit(out + 0.5 * outward)), (0.5 * (p + end) + outward * 2.4 * k, outward), (end, unit(outward + backward)), (0.5 * (q + end) + backward * 0.8 * k, backward), (q - backward * 0.5 * k, backward)))
+        held.append(c.rig.skin(p)[0])
+    whole = {bone: sum(w.get(bone, 0.0) for w in held) / len(held) for bone in {bone for w in held for bone in w}}
+    for row, own in zip(rows, held):
+        for (p, out), alpha, share in zip(row, (0.0, 0.3, 0.7, 0.3, 0.0), (0.0, 0.35, 0.6, 0.35, 0.0)):
+            mesh.verts.append(p)
+            mesh.proxy.append(out)
+            mesh.alpha.append(alpha)
+            mesh.weights.append({bone: (1.0 - share) * own.get(bone, 0.0) + share * w for bone, w in whole.items()})
     window = _window(c, c.t.pixel(np.array(mesh.verts[first:])))
-    at = _seen(c, mesh, FUR, window)
-    for faces in new:
-        mesh._add_closed([(f, tuple(at(v) for v in f)) for f, _ in faces], 0.7, [under for _, under in faces])
-    sheet = [(a[i], b[i], b[i + 1], a[i + 1]) for a, b in zip(below[:-1], below[1:]) for i in (0, 1)]
-    mesh._add_sheet([(f, tuple(at(v) for v in f), False) for f in sheet], 0.7)
-    mesh.locks += len(ELBOW)
+    at, n = _seen(c, mesh, FUR, window), len(rows[0])
+    faces = [(a + i, a + i + n, a + i + n + 1, a + i + 1) for a in range(first, first + n * (len(rows) - 1), n) for i in range(n - 1)]
+    way = 1 if mesh._looks_out([(f, None, False) for f in faces]) else -1
+    mesh._add_sheet([(f[::way], tuple(at(v) for v in f[::way]), False) for f in faces], 0.7, turn=False)
+    mesh.locks += 1
     return paint.ELBOW, window, 96.0
 
 
@@ -511,7 +513,7 @@ def lion(c):
     mane.lit = 0.05
     line = lambda pts, side=1: [tuple(p) for p in c.free(pts, side)]
     chains.append(("ManeDynCrown", "Head", line(((392, 284, 0), (424, 288, 0), (452, 303, 0)))))
-    chains.append(("ManeDynBrisket", "Chest", line(((384, 455, 0), (394, 485, 0), (411, 514, 0)))))
+    chains.append(("ManeDynCheekMid", "Chest", line(((384, 455, 0), (394, 485, 0), (411, 514, 0)))))
     for side, tag in ((LEFT, "L"), (RIGHT, "R")):
         chains.append((f"ManeDynCheek_{tag}", "Head", line(((394, 372, 50), (396, 402, 52), (390, 432, 44)), side)))
         chains.append((f"ManeDynSideA_{tag}", "Neck_03", line(((420, 350, 60), (432, 380, 70), (434, 412, 70)), side)))
@@ -519,10 +521,10 @@ def lion(c):
         chains.append((f"ManeDynSideC_{tag}", "Neck_01", line(((446, 308, 20), (466, 336, 24), (480, 366, 25)), side)))
     meet = lambda a, width: math.exp(-(((a - 5.4) / width) ** 2))  # locks beside each other that hang on different springs are pulled wide where these swing apart
     calm = lambda a: 0.30 if a < 3.2 else 0.55 - 0.34 * meet(a, 1.6)  # less wind in the locks before the saddle and her hands
-    hem = lambda a: 0.30 + 0.25 * float(smoothstep(6.0, 8.0, a)) - 0.17 * meet(a, 1.2)  # and in the hem over the shoulders, which would stand off like cloth
+    hem = lambda a: 0.12 + 0.18 * float(smoothstep(2.6, 4.2, a)) + 0.25 * float(smoothstep(6.0, 8.0, a)) - 0.17 * meet(a, 1.2)  # and in the hem over the shoulders, which would stand off like cloth
     beard = lambda a: 0.55 - 0.33 * float(smoothstep(6.0, 9.0, a))  # and below the chin, where it would press the golden tips into the breast
     first = len(mane.verts)
-    c.tier(mane, MANTLE, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynBrisket", sink=2.0, rise=0.4, grow=0.10, ridge=1.2, groove=0.6, over=1.6, under=1.4, ts=LONG, split=8, gain=hem, bare=0.80)
+    c.tier(mane, MANTLE, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynCheekMid", sink=2.0, rise=0.4, grow=0.10, ridge=1.2, groove=0.6, over=1.6, under=1.4, ts=LONG, split=8, gain=hem, bare=0.80)
     near = kdtree.KDTree(len(mane.verts))
     for i in range(first, len(mane.verts)):
         near.insert(Vector(mane.verts[i]), i)
@@ -531,13 +533,15 @@ def lion(c):
     for hood in c.hoods:
         for part in (places[:12], places[14:]):  # the breast strap passes between them
             c.lining(mane, hood, part, near)
-    c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynBrisket", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(8.0, 0.2))
+    c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynCheekMid", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(8.0, 0.2))
     ring = len(mane.verts)
-    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynBrisket", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(8.0, 0.3))
+    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynCheekMid", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(8.0, 0.3))
     flames = len(mane.verts)
     for sides, *what in FLAMES:
         for side in sides:
-            c.flame(mane, side, *what, near)
+            tip, tag = what[0][-1], "LR"[side > 0]
+            chain, loose = ("ManeDynCrown_02", 0.08 if tip[2] > 50 else 0.15) if tip[0] < 430 and tip[1] < 300 else ("ManeDynCheekMid_02", 0.3) if side == 0 else (f"ManeDynSideC_{tag}_02", 0.20) if tip[2] < 30 else (f"ManeDynSideA_{tag}_02", 0.55)
+            c.flame(mane, side, *what, chain, loose, near)
     c.spread(mane)
     c.clear_ears(mane, 0, ring)
     c.clear_ears(mane, ring, flames, down=True)
