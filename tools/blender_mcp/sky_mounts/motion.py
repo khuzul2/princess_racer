@@ -264,7 +264,7 @@ class Flap:
     def pose(self, up=0.0, back=0.0, twist=0.0, elbow=0.0, wrist=0.0, bend=0.0, hand=0.0, close=0.0, flex=0.0, slot=0.0, wash=0.0, straight=90.0):
         """up: lift of the arm; back: sweep; twist: leading edge up; elbow, wrist: folding in the plane;
         bend, hand: lift of forearm and hand against the arm; close: 0 = fan open, 1 = feathers straight back;
-        flex: feather tips bent up; slot: feathers turned like a blind; wash: rear edge lifted."""
+        flex: feather tips bent up; slot: outer halves of the hand's feathers turned like a blind; wash: rear edge lifted."""
         w, n, m = self.w, self.n0, self.m
         up, back, twist, elbow, wrist, bend, hand, close, flex, slot, wash = (np.broadcast_to(np.asarray(k, float), (m.n,)) for k in (up, back, twist, elbow, wrist, bend, hand, close, flex, slot, wash))
         ex, ey = w.ex, w.ey
@@ -279,10 +279,9 @@ class Flap:
             pr = 'Primary' in name
             k = int(name[-1])
             f = flex * (.25 if pr else .12)
-            Q = about(n, g) @ about(d, slot * (1.0 if pr else .45)) @ about(np.cross(d, n), f + (0 if pr else wash))
-            D[name] = Q
-            if pr:
-                D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), flex * (.55 + .12 * k))
+            D[name] = about(n, g) @ about(np.cross(d, n), f + (0 if pr else wash))
+            if pr:                                           # only the outer half turns: under the coverts it would cut through them
+                D[name.replace('Primary', 'PrimaryTip')] = about(np.cross(d, n), flex * (.55 + .12 * k)) @ about(d, slot)
         return D
 
     def folded(self, E, W, hand, fan, arm_n=(.8, 0, .6), fore_n=(.96, 0, .28), hand_n=(.985, 0, .17), feather_n=(.98, 0, .2), bend=0.0, trim=None):

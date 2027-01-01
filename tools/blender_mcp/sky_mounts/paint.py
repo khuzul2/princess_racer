@@ -11,8 +11,9 @@ class Canvas:
     ilm:  R light in the hollows, G highlight on ridges (0.5 = none), B material, A ink line.
     tone: drawn shading that multiplies the colour (feathers, fur, soft hollows), at twice the size.
     """
-    def __init__(self, uv, F, V, N, res=2048, pad=16, worn=None):
-        """worn: places and normals after a mouth that was shaped open has been closed; what lies over the skin that gives way is drawn there."""
+    def __init__(self, uv, F, V, N, res=2048, pad=16, worn=None, jaw=None):
+        """worn: places and normals after a mouth that was shaped open has been closed; what lies over the skin that gives way is drawn there.
+        jaw: how far every corner follows the lower jaw."""
         self.res = res
         V1, N1 = (V, N) if worn is None else worn
         e, g = V1[F[:, 1:]] - V1[F[:, :1]], uv[F[:, 1:]] - uv[F[:, :1]]
@@ -23,7 +24,8 @@ class Canvas:
         pull = np.max([np.abs(np.log(np.maximum(side(V1, i, j), 1e-6) / np.maximum(side(V, i, j), 1e-6))) for i, j in ((0, 1), (1, 2), (2, 0))], 0)
         give = np.zeros(len(V))
         np.maximum.at(give, F.ravel(), np.repeat(smoothstep(.35, .70, pull), 3))
-        at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N, 'S': size, 'P1': V1, 'N1': N1, 'G': give}, pad)
+        at, self.has, self.tri = raster(uv, F, res, {'P': V, 'N': N, 'S': size, 'P1': V1, 'N1': N1, 'G': give, 'J': np.zeros(len(V)) if jaw is None else jaw}, pad)
+        self.jaw = at['J'][:, 0]
         length = lambda n: n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
         self.P, self.N, self.P1, self.N1 = at['P'], length(at['N']), at['P1'], length(at['N1'])
         self.px = np.clip(at['S'][:, 0], .0004, .004)     # size of a texel on the model, in metres

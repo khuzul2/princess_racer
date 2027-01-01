@@ -218,6 +218,7 @@ uniform float mount_pattern_scale : hint_range(0.5, 2.0, 0.02) = 1.0;
 uniform float scale_sheen_intensity : hint_range(0.0, 2.0, 0.01) = 0.0;
 uniform float wing_translucency_strength : hint_range(0.0, 2.0, 0.01) = 0.0;
 uniform float wing_shadow_through : hint_range(0.0, 1.0, 0.01) = 0.0; // how much light passes thin wing skin where arm and fingers cast a shadow on it (palette_mask_tex.a)
+uniform float covert_lift : hint_range(0.0, 0.08, 0.001) = 0.0; // metres by which the small feathers of a wing are drawn nearer to the camera (share per corner: COLOR.a), so that no flight feather below cuts through them
 uniform bool disable_fur_pearl_ring = false;
 
 // V5 Mounted Concentric Garment Collision Envelope (4 World-Space Mount+Saddle Capsules)
@@ -678,6 +679,12 @@ void vertex() {
 	}
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	if (covert_lift > 0.0 && PROJECTION_MATRIX[3][3] < 0.5) { // along the line of sight, so that nothing moves in the picture; the shadow map of the sun keeps the real place
+		vec3 sight = CAMERA_POSITION_WORLD - v_world_pos;
+		float far = length(sight);
+		float lift = min(covert_lift, far * 0.1) * COLOR.a * smoothstep(-0.02, 0.06, dot(v_world_normal, sight / far));
+		VERTEX += (inverse(MODEL_MATRIX) * vec4(sight / far * lift, 0.0)).xyz;
+	}
 }
 
 void fragment() {

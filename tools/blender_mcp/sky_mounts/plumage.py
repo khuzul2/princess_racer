@@ -28,9 +28,9 @@ class Plumage(Mantle):
         l, w = self.long(np.clip(1 + rho, 0, 1))
         return e, np.cross(N, e), l, w
 
-    def paint(self, c, colours, line=.0017, mask=None):
+    def paint(self, c, colours, line=.0017, mask=None, keep=None):
         """Paints them on the canvas `c` of the body, both sides at once, so that none is halved at the middle line. colours: tones at their roots and at their points;
-        mask: the colour of the coat that they have."""
+        mask: the colour of the coat that they have; keep(P): how much of their drawing stays where they are only hinted at."""
         if self.bare:
             return
         rho = self.on(c.P)
@@ -39,6 +39,7 @@ class Plumage(Mantle):
         self.draw(S, c.P[i], c.N[i], [D[i] for D in to_next(*np.nonzero(c.has), c.P, c.res)], coat=(-3, -2), line=line)
         k = S.C[:, :2]
         on = np.clip(k.sum(1), 0, 1)[:, None]
-        c.tone[i] = S.T * (k @ np.asarray(colours, float) + (1 - on) * c.tone[i])
+        T = S.T if keep is None else S.T * (q := keep(c.P[i])[:, None]) + .95 * (1 - q)
+        c.tone[i] = T * (k @ np.asarray(colours, float) + (1 - on) * c.tone[i])
         if mask is not None:
             c.mask[i] = c.mask[i] * (1 - on) + np.asarray(mask, float) * on

@@ -36,7 +36,7 @@ def body_mesh(sp, cache=None, log=None):
 
     def make():
         half = surface.remesh(s, m['h0'], m['chord'], m['lo'], m['hi'], sp.detail, m.get('iters', 8), log=log, pins=m.get('pins', ()), lines=m.get('lines', ()), held=m.get('held', ()))
-        return half
+        return surface.retubed(half, s, sp.TAIL, *m['tail']) if 'tail' in m else half
     return s, cached(cache, sp.ID + '_' + h.hexdigest()[:12], make)
 
 
@@ -139,7 +139,7 @@ def assemble(sp, mesh, shape, rig, res=2048, maps=True):
     groups = {'Mount_Body': ps, 'Mount_Mane': mn, 'Mount_Tack': tk}
     if not maps:
         return groups, {}
-    c = paint.Canvas(half.uv, half.F, *drawn, res, worn=(half.V, half.N))
+    c = paint.Canvas(half.uv, half.F, *drawn, res, worn=(half.V, half.N), jaw=half.W[:, rig.jidx['Jaw']] if 'Jaw' in rig.jidx else None)
     skin_ = copy.copy(half)
     skin_.V, skin_.N, skin_.worn = *drawn, half.V
     sp.paint_body(c, shape, skin_)

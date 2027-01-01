@@ -98,3 +98,31 @@ def clear(coat, P, F, fixed=(), least=.002, rounds=12):
             break
         P += move * 1.2 * hold[:, None]
     return P
+
+
+def crossing(A, B):
+    """Whether any of the triangles A (n, 3, 3) and B cut each other."""
+    near = (A.min(1)[:, None] <= B.max(1)[None]).all(-1) & (A.max(1)[:, None] >= B.min(1)[None]).all(-1)
+    A, B = A[near.any(1)], B[near.any(0)]
+    for S, T in ((A, B), (B, A)):
+        e, g = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+        for i in range(3):
+            a, d = S[:, i][:, None], (S[:, (i + 1) % 3] - S[:, i])[:, None]
+            h = np.cross(d, g[None])
+            det = (e[None] * h).sum(-1)
+            f = np.where(np.abs(det) > 1e-14, 1 / np.where(det == 0, 1, det), 0)
+            r = a - T[None, :, 0]
+            q = np.cross(r, e[None])
+            u, v, t = f * (r * h).sum(-1), f * (d * q).sum(-1), f * (g[None] * q).sum(-1)
+            if ((f != 0) & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)).any():
+                return True
+    return False
+
+
+def apart(P, F, others, way, step=.0008, rounds=20):
+    """Moves a feather along `way` until it cuts none of the triangles `others`."""
+    for _ in range(rounds):
+        if not crossing(P[F], others):
+            break
+        P = P + np.asarray(way) * step
+    return P

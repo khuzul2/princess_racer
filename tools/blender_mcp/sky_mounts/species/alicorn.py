@@ -19,11 +19,11 @@ gl.EYES['alicorn'] = dict(
     lashes=(((6.4, -5.1), (11.2, -8.0)), ((8.8, -4.5), (15.4, -6.6))))
 BODY = dict(sheet=7, k=.0055, saddle=(515.9, .031), ground=652.0, eye=(338.0, 312.0), lids='alicorn',
             head=dict(scale=.965, slim=.97, muzzle=dict(rise=(0, .2, .7, 1.5, 1.9), wide=(1, 1.01, 1.05, 1.08, 1.06), chin_rise=(0, .2, .7, 1.5), chin_wide=(1, 1.02, 1.06, 1.09), bridge=(.84, .94), slant=14.0)),
-            ear=dict(base=(366.0, 259, 20.0), tip=(355.5, 218.5, 26.5), width=9.2, depth=6.4, bend=1.6, face=(.34, .93, .05), sink=10.0))
+            ear=dict(base=(366.0, 259, 20.9), tip=(355.5, 218.5, 27.2), width=9.2, depth=6.4, bend=1.6, face=(.34, .93, .05), sink=10.0))
 ANCHOR = np.array([0, .0311, 1.6225])
 ROOT = ANCHOR + [.250, .433, -.066]
 SIZE = .84                                          # the wings of the Pegasus, as large as on sheet 2, with its round ends, and more arched: so no part of them is a mere line from half behind
-WING = pegasus.WING.larger(SIZE, ROOT, 50, shapes=(feathers.PLUME, feathers.LOBE), arch=(.095, .80, .050, .90), thumb=((1.105, 11, .235, .060, .060), (1.085, 9, .160, .052, .050)), cuff=.08, inner=(
+WING = pegasus.WING.larger(SIZE, ROOT, 50, shapes=(feathers.PLUME, feathers.LOBE), arch=(.095, .80, .050, .90), thumb=((1.105, 11, .235, .060, .060), (1.085, 9, .160, .052, .050)), cuff=.08, covers=3, inner=(
     (.420, 94, .460, .126), (.346, 95, .370, .118), (.276, 94, .280, .100, .004), (.220, 88, .190, .086, .005)))         # short enough for the rider's knee
 WING.flare = (.076, .071, .020, .036)               # behind the arm the sleeve ends before the saddle pad
 
@@ -63,19 +63,19 @@ CURLS = (                                          # half width, line, share tha
 )
 CHAINS = (((384, 262), (398, 282), (402, 305), (402, 330), (410, 356)), ((411, 276), (427, 298), (433, 318), (438, 336), (448, 344)), ((439, 303), (453, 319), (459, 337), (468, 360)))
 FORELOCK = (                                       # half width, line with the half width there, cell, from the horn outwards: twin masses, parted by it, that pass in front of the ears and sweep around the brow; the inner lock ends above the eye, the outer one runs on behind it
-    (7.4, ((387, 284, .4, 5.5), (375, 271.8, .9, 6.6), (364.5, 269.4, 1.6, 7.6), (355.5, 270, 2.8, 7.2), (346.5, 274.5, 6.8, 6.4), (342, 281.5, 12, 6.4), (343, 289, 17, 5.4), (346, 295, 20.5, 3.2), (347, 299, 23, 1.4), (345.5, 302.5, 25, 0)), 4),
-    (8.4, ((387, 284.5, 2.4, 5.5), (374.5, 272.6, 3.0, 6), (364, 270.6, 3.8, 5), (354, 271.6, 5, 4.4), (346.2, 275, 7.8, 3.8), (342.8, 282, 13.4, 5.2), (345, 290, 20.2, 7), (352.5, 298, 25, 6), (359, 306.5, 28, 4), (361, 315.5, 30.5, 1.9), (358.5, 324, 33.5, 0)), 0),
+    (7.4, ((387, 284, .4, 5.5), (375, 272.4, .7, 6), (364.5, 271.6, 1.2, 6), (355, 272.6, 1.8, 5.4), (343, 277.2, 5.6, 4.4), (336.4, 283.2, 12.0, 4.4), (336.2, 289.8, 16.2, 5.0), (339.4, 296, 19.8, 3.4), (341.8, 300.4, 22.8, 1.5), (340.6, 304, 25, 0)), 4),
+    (8.4, ((387, 284.5, 2.4, 5.5), (374.5, 273.4, 2.4, 5), (364, 272.8, 2.8, 3.8), (353, 274.2, 2.8, 2.8), (341.8, 278.2, 5.8, 2.6), (335.6, 283.6, 12.0, 3.8), (338.0, 290.0, 19.2, 5.6), (345.6, 298, 25, 6), (354.5, 306.4, 28.4, 4.2), (358, 315.6, 31, 1.9), (356.5, 324, 34, 0)), 0),
 )
-FLICK = (4.6, ((369, 276, 3), (357, 272, 5), (346, 272.5, 8.4), (341.5, 276, 13.6), (341.8, 281.5, 18), (343.8, 286, 22), (345, 287.6, 25.2), (344.4, 285.6, 28)), .62)      # on top of them, a slim strand that leaves the temple and curls up
+FLICK = (4.4, ((366, 276, 2.6), (355, 274.5, 3.6), (343.8, 276.2, 6), (336.2, 279.8, 11), (335.2, 284.4, 16.6), (337.6, 288, 21.3), (340, 289.2, 25), (339.6, 287, 28)), .74)      # on top of them, a slim strand that leaves the temple and curls up
 TAIL = (                                           # outer edge, inner edge, half width, shift: one full S from the dock, whose end turns inwards; from behind it swings to the left and back
     (616.5, 391, 627.5, 396.5, 4.4, 0), (637.5, 378, 643.5, 392.5, 8.4, .5), (656.5, 372, 655.5, 396, 13, 2), (673.5, 377.5, 663, 408, 18, 4.5), (687, 389.5, 667, 423.5, 22.5, 7), (696.5, 405, 667, 439, 25.5, 8.5),
     (701, 424, 664.5, 453, 27, 8), (701.5, 444, 660.5, 468, 27, 5), (699, 464, 657, 483, 26, .5), (697, 484, 656, 499, 24.5, -4.5), (698.5, 503, 659.5, 514, 23, -8.5), (703, 520, 666.5, 528, 21, -10.5),
     (706.5, 537, 675, 541, 17.5, -10), (706, 553, 682, 554.5, 13, -6.5), (701, 567, 686, 566, 8.4, -1), (693, 577.5, 684.5, 574.5, 4.2, 5), (682, 584, 682, 584, 0, 11),
 )
 LOCKS = (                                          # half width, place around the bundle, where it lies on it, its line from there: the ends curl outwards
-    (12.4, 27, .17, .48, ((700, 470, 13), (701.5, 484, 12), (705.5, 497, 11.5), (712, 508, 13), (720.5, 514.5, 17), (729, 516, 22.5), (736, 512, 29)), dict(belly=.62, power=1.2, rings=13)),
-    (12.0, 84, .24, .54, ((682, 492, 21.5), (683.5, 510, 18), (687, 528, 14.5), (692, 545, 13.5), (698.5, 559, 16.5), (706.5, 568.5, 22.5), (716, 571.5, 29.5)), dict(belly=.60, power=1.2, rings=12)),
-    (11.4, -52, .20, .56, ((699, 497, -25), (701.5, 512.5, -29), (705, 528, -32), (710.5, 541.5, -34), (719, 551, -37), (730, 554, -41)), dict(belly=.60, power=1.2, rings=12)),
+    (12.4, 27, .17, .48, ((700, 470, 13), (701.5, 485, 12), (705, 499, 11.5), (710.5, 512, 12.5), (717.5, 523, 15), (725.5, 531.5, 18.5), (734, 537.5, 22)), dict(belly=.62, power=1.2, rings=13)),
+    (12.0, 84, .24, .54, ((682, 492, 21.5), (683.5, 510, 18), (687, 528, 14.5), (691.5, 545, 13.5), (697.5, 560, 15), (704.5, 572.5, 18), (713, 582, 21.5)), dict(belly=.60, power=1.2, rings=12)),
+    (11.4, -52, .20, .56, ((699, 497, -25), (701.5, 512.5, -29), (705, 528, -32), (710, 543, -33.5), (717, 555.5, -35), (726.5, 564.5, -37)), dict(belly=.60, power=1.2, rings=12)),
     (11.4, -104, .22, .56, ((676, 497, -30), (677.5, 515, -34), (683, 533, -34.5), (689, 549, -30), (692.5, 563.5, -24), (690, 575, -19)), dict(belly=.58, power=1.3)),
     (9.6, 154, .22, .54, ((661, 500, 3), (664, 517, -1), (670.5, 532, -4), (679, 543, -5), (690, 547.5, -4)), dict(belly=.60, power=1.4)),
 )
@@ -86,7 +86,7 @@ TUFT = (                                           # small wing at the fetlock: 
     (2.5, .9, ((.2, -3.8, -.8), (3.9, -1.4, 1.3), (7.3, 1.2, 2.3), (9.9, 4.4, 3.4), (11.2, 8.3, 4.6))),
     (2.0, .8, ((.8, -4.6, -.8), (3.9, -3.3, 1.0), (6.8, -1.4, 1.9), (9.2, 1.1, 2.9), (10.5, 4.2, 3.9))),
 )
-ROWS = dict(over=dict(pegasus.ROWS['over'], ts=(0, .05, .10, .15, .21, .28, .37, .47, .57, .67, .77, .87, .945, 1)), tuck=pegasus.ROWS['tuck'], under=pegasus.ROWS['under'], fringe=dict(v=(.02, .58), ts=(0, .12, .25, .38, .50, .62, .75, .88, 1), split=2, edge=5, ridge=1.1, groove=0, spread=.16, lines=(.40, .70), middle=(352, 284), free=.22, bare=.80))   # the fringe is parted early: further down its two locks run the same way, and the outer one could be turned over
+ROWS = dict(over=dict(pegasus.ROWS['over'], ts=(0, .05, .10, .15, .21, .28, .37, .47, .57, .67, .77, .87, .945, 1)), tuck=pegasus.ROWS['tuck'], under=pegasus.ROWS['under'], fringe=dict(v=(.02, .58), ts=(0, .12, .25, .38, .50, .62, .75, .88, 1), split=2, edge=3.0, ridge=1.1, groove=0, spread=.16, lines=(.40, .70), middle=(352, 284), free=.22, bare=.80))   # the fringe is parted early: further down its two locks run the same way, and the outer one could be turned over
 
 
 def shorter(lock, end):
@@ -101,7 +101,7 @@ def hair(c):
     """One surface on either side of the crest, whose locks part further down, two ribbons beside the horn made the same way, and a tail as one bundle."""
     mane, rows = HairMesh(), {k: dict(b, **ROWS[a]) for k, a, b in (('over', 'over', gs.FLEECE), ('tuck', 'tuck', gs.TUCK), ('under', 'under', gs.LOWER))}
     chains = c.side_chains(CHAINS)
-    c.cap(mane, 452, 352, ((352, 3), (374, 5), (386, 24), (408, 33), (428, 26), (441, 13), (452, .8)), lift=1.0, crown=((352, 2.6), (364, 2.0), (374, -.8), (388, -.4), (400, 1.0)), count=11, columns=5)
+    c.cap(mane, 452, 352, ((352, 3), (374, 5), (386, 24), (408, 33), (428, 26), (441, 13), (452, .8)), lift=1.0, crown=((352, 3.0), (364, 3.6), (375, .2), (388, -.4), (400, 1.0)), count=11, columns=5)
     c.mane(mane, LEFT, MANE, mass=True, over=dict(roll=12.5, fleece=rows['over']), under=dict(fleece=rows['under']))
     right = c.other(MANE, (0,), 425, 1.05, (4, 2))
     right[4] = shorter(right[4], 356.5)                # this tip would touch the root of the wing while she rears
@@ -114,7 +114,7 @@ def hair(c):
     c.curls(mane, CURLS, v=(.02, .62))
     for side in (LEFT, RIGHT):
         width, line, on = FLICK
-        c.curls(mane, ((width, [(x, y, -side * d) for x, y, d in line], on),), gap=2.8, head=.8, v=(.02, .42))
+        c.curls(mane, ((width, [(x, y, -side * d) for x, y, d in line], on),), gap=1.4, high=2.4, head=.8, v=(.02, .42))
     c.plume(mane, chains, TAIL, LOCKS, ridges=5, rings=15, look=dict(rings=10, height=4.0, belly=.52, power=1.6, root=.30, lining=OUTER[1]))
     tufts = HairMesh()
     c.tufts(tufts, TUFT, cells=(WHITE,) * 4, turn=(50, 33, 16, 0))
@@ -137,7 +137,7 @@ MOVE = dict(pegasus.MOVE, pivot=(0, .03, 1.38),
     # at rest the wings rise beside the princess and lean back, the hand opens to a wide fan, as on the sheet
     fold=leaned(dict(E=ROOT + SIZE * np.array([.284, -.284, .4385]), W=ROOT + SIZE * np.array([.408, -.323, .9587]), hand=(.17, -.58, .80), arm_n=(-.80, -.20, .50), fore_n=(-.94, -.28, .16), hand_n=(-.92, -.34, 0),
                      fan=[(s * SIZE, *d) for s, *d in ((.315, .38, -.92, -.10), (.51, .36, -.93, -.03), (.70, .33, -.94, .06), (.90, .30, -.93, .19), (1.05, .26, -.90, .34), (1.10, .24, -.87, .43), (1.17, .20, -.78, .59), (1.23, .17, -.68, .71), (1.285, .10, -.52, .86))],
-                     bend=-8.0, feather_n=None, trim=((4.1, -.2), (2.9, .5), (6.5, 1.3), (8.7, 0), (6.8, -.3), (7.1, .2), (13.3, .5), (13.4, 0), (12.5, -1), (10.1, -1.1), (10.5, .5))), ROOT, 12),
+                     bend=-8.0, feather_n=None, trim=((2.1, 0.6), (-1, 0.9), (5.2, 1.4), (10.3, 0.2), (7.5, 0.3), (6.5, 1), (7.9, 2.5), (6.4, 0.5), (7.4, -1.8), (5.1, -2.6), (6.2, -2))), ROOT, 12),
     rise_back=(-6, -2),
     stoop=dict(E=ROOT + SIZE * np.array([.410, -.344, .157]), W=ROOT + SIZE * np.array([.417, -.8716, .265]), hand=(-.02, -.965, .26), arm_n=(-.36, .05, .93), fore_n=(-.42, .16, .89), hand_n=(-.42, .23, .87), bend=-3.0,
                fan=[(s * SIZE, *d) for s, *d in pegasus.MOVE['stoop']['fan']], feather_n=(-.42, .20, .88)))

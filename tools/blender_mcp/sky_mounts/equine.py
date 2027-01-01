@@ -37,6 +37,12 @@ FAN = ((-1.3, 1.6), (-.2, 6.2), (2.2, 10.9), (5.8, 14.6), (5.1, 10.9), (8.0, 11.
 HUB = (2.6, 5.2)                             # sees every corner of the outline
 FAN_SIZE = 1.5                               # how many times larger the wings at the fetlocks are than their drawing
 SLIM = (('crown_%s', .885, .89),)             # rows of the legs: how wide and how long they stay
+EAR = (                                      # rings of an ear from its foot up: place along it, how wide and deep; then across and forward: rim, flank; back; then the hollow: beside its middle, middle
+    (-.20, .50, .62, (.24, 1.20), (.96, .30), -.60, (.14, 1.10), 1.02),
+    (.09, .66, .86, (.20, .84), (.98, -.08), -1.0, (.12, .70), .58),
+    (.36, 1.0, 1.0, (.98, .34), (.78, -.58), -1.0, (.52, -.10), -.60),
+    (.62, .85, .90, (1.0, .30), (.72, -.62), -1.0, (.52, -.117), -.62),
+    (.83, .48, .72, (1.0, .30), (.72, -.62), -1.0, (.52, -.117), -.62))
 CELLS = {'hoof': (.02, .02, .32, .42), 'fan': (.69, .02, .97, .58), 'disc': (.70, .64, .94, .88), 'sole': (.03, .48, .33, .78)}      # places on the texture of the hard parts: u0, v0, u1, v1; the horn keeps its column
 PIECES = {'iron': 'iron', 'breast': 'breastplate plate buckle chest medal hips pendant', 'bridle': 'crown throat cheek nose brow rosette bit jewel'}      # parts of the harness; the rest is the saddle
 gk.PLATES['vee'] = ((0, 6.2), (6.5, 5.9), (12.8, 4.4), (12.0, -.8), (5.4, -5.8), (0, -14.5), (-5.4, -5.8), (-12.0, -.8), (-12.8, 4.4), (-6.5, 5.9))      # brow plate, as in ground_tack.PLATES
@@ -366,6 +372,15 @@ class Comb(gs.Comb):
             del mesh.uv
             self.__dict__.pop('head', None)
 
+    def ridge(self, mesh, *given, **look):
+        """As on the ground mounts, but it comes out from under the locks before it with a narrow root, where it began like a band that is cut off."""
+        lock = mesh.lock
+        mesh.lock = lambda path, *a, **k: lock([path[0] - self.out(path[0]) * 5.0 * self.k, *path[1:]], *a, **dict(k, root=.15))
+        try:
+            super().ridge(mesh, *given, **look)
+        finally:
+            del mesh.lock
+
     def curls(self, mesh, locks, gap=2.0, high=3.4, head=None, v=(.10, .90)):
         """Locks that rise out of the finished mane and leave it with a tip that curls up. locks: half width, line of (sx, sy, w), share of its length
         that hugs the mane. The front one lies on the root of the one behind it. head: as `wrap` of `forelock`, for strands on the forehead."""
@@ -448,7 +463,9 @@ class Horse:
             wall.co[:12] = list(ring.mean(0) + (ring - ring.mean(0)) * (.90, .90, 1))
         self.rims = {}
         self.ankles()
+        self.ears()
         self.lips()
+        self.lids()
         self.k, self.head = self.t.k, self.t.head
         self.anchor = self.t.joint(gt.SOCKETS['SaddleAnchor'])
         self.joints = gr.Rig(None, self.t)
@@ -466,6 +483,26 @@ class Horse:
                 for v, q in zip(ids, mid + (ring - mid) * (wide, long, 1)):
                     self.t.co[v] = q
 
+    def ears(self):
+        """Ears that grow out of the head. On the template their open side runs down to the skull and ends there as if cut off; here both rims meet above it, and
+        the foot is a round stem."""
+        h, n = self.t.head, self.t.ear_base
+        ear = self.t.spec['ear']
+        a, b, k = h.p(*ear['base']), h.p(*ear['tip']), PX * h.s
+        axis, size = unit(b - a), np.linalg.norm(b - a)
+        x, y, z = ear['face']
+        c, s = math.cos(h.a), math.sin(h.a)
+        f = np.array([x, y * c - z * s, z * c + y * s])
+        f = unit(f - axis * (f @ axis))
+        side = np.cross(axis, f)
+        for i, (t, wide, deep, rim, flank, back, inner, middle) in enumerate(EAR):
+            o = a + axis * size * t + side * ear.get('bend', 0.0) * k * math.sin(math.pi * max(0.0, t)) - f * .10 * size * math.sin(math.pi * float(np.clip(t, 0, 1)))
+            o = o - np.array([ear.get('sink', 0.0) * k, 0, 0]) * (t < 0)
+            row = [(rim[0], rim[1]), (flank[0], flank[1]), (0, back), (-flank[0], flank[1]), (-rim[0], rim[1]), (-inner[0], inner[1]), (0, middle), (inner[0], inner[1])]
+            for j, (u, v) in enumerate(row):
+                q = o + side * u * wide * ear['width'] * k + f * v * deep * ear['depth'] * k
+                self.t.co[n + 8 * i + j] = h.co[n + 8 * i + j - self.t.head_base] = q
+
     def lips(self):
         """A mouth that closes: on the template the lower lip ends 11 pixels behind the upper one. It reaches forward here below the edge of the upper lip, whose front corner is rounder."""
         h, base = self.t.head, self.t.head_base
@@ -480,6 +517,16 @@ class Horse:
         h.co[i] = self.t.co[base + i] = h.p(float(x[0]), float(edge[1][0]) + .5)
         lip = h.lip
         h.lip = lambda x, y: (lambda q: (q[0], q[1] - 1.0 * float(np.clip((326.0 - x) / 10.0, 0, 1))))(lip(x, y))      # the painted line between them lies a little higher there
+
+    def lids(self):
+        """An outer corner of the eye that lies in the skin: on the template the rim stands some millimetres proud of it there, which drew a stray dash of ink above the lash."""
+        h, base = self.t.head, self.t.head_base
+        for i, g in enumerate(h.tag):
+            if g == 'lid':
+                x, y, w = (float(v[0]) for v in h.pixel(h.co[i]))
+                k = float(smoothstep(5.5, 9.4, x - h.look['at'][0]))
+                if k:
+                    h.co[i] = self.t.co[base + i] = h.p(x, y, w - np.sign(w) * 1.25 * k)
 
     def skin(self):
         """Skin, hooves, horn and eyes with weights by the names of the joints."""

@@ -9,6 +9,7 @@ import math
 import numpy as np
 import ground_tack as gt                     # brings Blender's modules along, so it comes before mathutils
 import ground_tack_paint as gp
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from ground_hair import smoothstep
 from .parts import Part
@@ -323,10 +324,11 @@ class Saddler(gt.Harness):
         yield
         del self.coat.near
 
-    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, cut=None, tied=None, drawn=None, **more):
+    def belt(self, name, points, half, band='leather', look='strap', rows=6, thick=.0042, ends=(True, True), box=True, middle=(False, False), bone=None, scale=.5, cut=None, tied=None, drawn=None, hug=None, **more):
         """A strap through `points` of the right side; `middle` says which ends go on in the mirrored half. half in metres.
         cut: two places; the last end follows the line between them instead of being square. tied: a ring (middle, way out,
-        radius) around whose wire the first end goes. drawn: what its look needs to know."""
+        radius) around whose wire the first end goes. drawn: what its look needs to know. hug: gap in which its hidden corners follow
+        the coat, so that no daylight shows below it where it runs over the back."""
         self.tack.now = name
         P = np.array(points, float)
         for i, m in zip((0, -1), middle):
@@ -347,8 +349,30 @@ class Saddler(gt.Harness):
                 r['mid'] = m + r['out'] * ((r['mid'] - m) @ r['out'])
                 r['half'] = .5 * float(np.linalg.norm(s))
                 r['side'] = s / np.linalg.norm(s) * np.sign(s @ r['side'])
+            first = len(self.tack.co)
             self.tack.ribbon(way, thick, band, look, ends=ends, box=box, slope=.0012, weights=w, scale=scale, **(drawn or {}))
+            if hug is not None:
+                self._hug(way, first, hug)
         self.pair(strap)
+
+    def _hug(self, way, first, gap):
+        """Brings the two hidden corners of every row of a strap down to the coat; `gap` stays, also between the rows."""
+        def room(p, n):
+            hit = self.coat.tree.ray_cast(Vector(p + n * .004), Vector(-n), .06)
+            return hit[3] - .004 - gap if hit[0] is not None else 0.0
+        at = lambda i, j: np.asarray(self.tack.co[first + 4 * i + 2 + j], float)
+        low = np.array([[np.clip(room(at(i, j), r['out']), 0, .012) for j in (0, 1)] for i, r in enumerate(way)])
+        for _ in range(4):
+            for i in range(len(way) - 1):
+                n = unit(way[i]['out'] + way[i + 1]['out'])
+                for j in (0, 1):
+                    a, b = at(i, j) - way[i]['out'] * low[i, j], at(i + 1, j) - way[i + 1]['out'] * low[i + 1, j]
+                    short = max(-room(a + (b - a) * f, n) for f in (.15, .3, .5, .7, .85))
+                    if short > 0:
+                        low[i, j], low[i + 1, j] = max(low[i, j] - short, 0), max(low[i + 1, j] - short, 0)
+        for i, r in enumerate(way):
+            for j in (0, 1):
+                self.tack.co[first + 4 * i + 2 + j] = at(i, j) - r['out'] * low[i, j]
 
     def keel(self, name, points, half, look='strap', thick=.0042, scale=.5, ahead=0.0, **more):
         """A strap along the middle line of the body, from the breast down and back between the forelegs. It gets one

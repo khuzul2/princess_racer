@@ -35,7 +35,7 @@ class BatWing:
         arm: rings as (place, front, rear, above, below); place runs 0..1 from shoulder to elbow and 1..2 to the wrist.
         edge: the free edge of the skin behind the arm, from the body outwards. hole: columns (ring of the arm, s, f) around the rider's leg; feet: columns (ring, x, y, z) to
         places on the flank behind the saddle, from the front to the rear, where the skin grows out of the body; arc: from there one hollow arc runs to the tip of the last finger: (degrees forward, metres) how it leaves
-        the flank, the same for the fingertip, and the rings of its columns; hold: how the skin bends down to the flank (metres, power); bones: (s, f) of the four hidden bones that carry this skin, from the flank outwards. palm: width, length, half thickness.
+        the flank, the same for the fingertip, and the rings of its columns; rise: how far off the flank its corners lie, more where the flank is round between them; hold: how the skin bends down to the flank (metres, power); bones: (s, f) of the four hidden bones that carry this skin, from the flank outwards. palm: width, length, half thickness.
         web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut, and how far it follows the elbow when the arm bends; there it takes the place of the front of the arm. bow: shape of the edge between
         two fingers, 2 = a round bow, more = steep at the fingers and flat in the middle. cuff: the arm begins with a round sleeve that is
         laid on the skin of the shoulder (lay_sleeve). thumb: where the claw at the wrist points, outwards, forward and up."""
@@ -67,7 +67,7 @@ class BatWing:
         self.ribs = self.bays(ribs)
         # the skin behind the arm: columns from a ring of the arm to the free edge
         e, tip = edge, self.dg[-1]['C'][-1]
-        self.feet, self.hold = np.array([p[1:] for p in e['feet']], float), e.get('hold', (.70, 1.3))
+        self.feet, self.hold, self.rise = np.array([p[1:] for p in e['feet']], float), e.get('hold', (.70, 1.3)), e.get('rise', .009)
         corner = np.column_stack([(self.feet - self.o) @ self.ex, (self.feet - self.o) @ self.ey])
         (a0, l0), (a1, l1), rings = e['arc']
         g = lambda a: np.array([np.cos(np.radians(a)), np.sin(np.radians(a))])
@@ -328,7 +328,7 @@ class BatWing:
         def grown(p):
             """Place in the wing, height and weights of the skin where it grows out of the flank at p."""
             on, out, w, _ = self.coat.under(p)
-            d = on + out * .009 - self.o
+            d = on + out * self.rise - self.o
             return np.array([d @ self.ex, d @ self.ey]), d @ self.ez, {n: float(w[i]) for n, i in J.items() if w[i] > .04}
         foot = [grown(p) for p in self.feet]
 

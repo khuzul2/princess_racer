@@ -1,7 +1,7 @@
 """From a Shape to a clean low-poly half mesh: even triangles, finer where the form is tight."""
 from math import dist, sqrt
 import numpy as np
-from .shapes import surface_nets
+from .shapes import surface_nets, unit
 
 
 class Nearest:
@@ -285,6 +285,58 @@ def remesh(shape, h0, chord, lo, hi, extra=None, iters=9, grid=None, log=None, p
         pins = pins | {tuple(q) for q in V[chain].tolist()}
         V = relax(V, F, plane, shape, H, 4, pins)
     return upright(V, F, plane, shape, pins)
+
+
+def retubed(mesh, shape, tube, start, step, turns=(90, 30, -30, -90)):
+    """The free end of a tail as an even tube: behind `start` (metres along the Loft) the triangles of the remesher, which leave a thin part only three or four
+    corners around and so a twisted ribbon, give way to rings of these corners (degrees, of the half with x >= 0) about `step` apart, sewn to the rest."""
+    V, F, plane = (np.array(A) for A in mesh)
+    place = lambda P: (lambda i, k: tube.arc[i] * (1 - k) + tube.arc[i + 1] * k)(*tube.locate(P))
+    t = place(V)
+    on = (np.abs(tube.dist(V)) < .03) & (np.linalg.norm(V - tube.C[tube.locate(V)[0]], axis=1) < .12)
+    gone = on[F].all(1) & (t[F].mean(1) > start)
+    E = np.concatenate([F[~gone][:, [0, 1]], F[~gone][:, [1, 2]], F[~gone][:, [2, 0]]])
+    lost = {tuple(sorted(e)) for a in (F[gone][:, [0, 1]], F[gone][:, [1, 2]], F[gone][:, [2, 0]]) for e in a.tolist()}
+    nxt = {a: b for a, b in E.tolist() if tuple(sorted((a, b))) in lost}        # the rim, in the direction of the triangles that stay
+    rim = [next(v for v in nxt if v not in nxt.values())]
+    while rim[-1] in nxt:
+        rim.append(nxt[rim[-1]])
+    assert len(rim) == len(nxt) + 1 and plane[rim[0]] and plane[rim[-1]], 'the tail is not cut in one clean line'
+    ring = lambda A, at: np.stack([np.interp(at, tube.arc, A[:, c]) for c in range(A.shape[1])], 1)
+    at0 = np.full(len(rim), t[rim].mean())                           # the rim moves into one cross-section
+    for _ in range(4):
+        V[rim] += unit(ring(tube.T, t[rim])) * (at0 - t[rim])[:, None]
+        V[rim] = shape.project(V[rim], 3, plane[rim])
+        t[rim] = place(V[rim])
+    n = max(int(round((tube.arc[-1] - at0[0]) / step)), 1)
+    at = np.linspace(at0[0], tube.arc[-1], n + 1)[1:]
+    C, S, U, R = ring(tube.C, at), unit(ring(tube.S, at)), unit(ring(tube.U, at)), ring(tube.rad, at)
+    w = np.radians(np.asarray(turns, float))
+    c, s = np.where(np.abs(np.cos(w)) < 1e-9, 0, np.cos(w)), np.sin(w)
+    P = C[:, None] + S[:, None] * (R[:, :1] * c)[..., None] + U[:, None] * (np.where(s > 0, R[:, 1:2], R[:, 2:3]) * s)[..., None]
+    m, o = len(w), len(V)
+    V2 = np.vstack([V, P.reshape(-1, 3), (C[-1] + tube.T[-1] * tube.cap[1])[None]])
+    rows = [list(range(o + j * m, o + (j + 1) * m)) for j in range(n)]
+    if dist(V2[rim[0]], V2[rows[0][0]]) > dist(V2[rim[0]], V2[rows[0][-1]]):
+        rows = [r[::-1] for r in rows]
+    new = []
+    for A, B in zip([rim] + rows[:-1], rows):                        # from one ring to the next, over the shorter diagonal
+        x = y = 0
+        while x < len(A) - 1 or y < len(B) - 1:
+            da = dist(V2[A[x + 1]], V2[B[y]]) if x < len(A) - 1 else np.inf
+            db = dist(V2[A[x]], V2[B[y + 1]]) if y < len(B) - 1 else np.inf
+            if da < db:
+                new.append((A[x + 1], A[x], B[y]))
+                x += 1
+            else:
+                new.append((A[x], B[y], B[y + 1]))
+                y += 1
+    new += [(rows[-1][j + 1], rows[-1][j], o + n * m) for j in range(m - 1)]
+    F2 = np.vstack([F[~gone], np.array(new)])
+    flat = np.concatenate([plane, np.tile(c == 0, n), [True]])
+    V2[flat, 0] = 0
+    used, inv = np.unique(F2, return_inverse=True)
+    return V2[used], inv.reshape(-1, 3), flat[used]
 
 
 def upright(V, F, plane, shape, pins=(), rounds=40):

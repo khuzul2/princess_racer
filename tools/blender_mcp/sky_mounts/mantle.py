@@ -7,6 +7,7 @@ from .surface import Nearest
 from .uvpaint import hash01, smoothstep
 
 WHITE, GROUND = (.98, .02, 0), (.62, .38, 0)
+STYLE = dict(line=.0015, shaft=.10, splits=0, root_dark=.10, tone=.965, dark=.50, vary=.02, barbs=.010, rim=.05, blend=(.15, .80), warm=0.0)      # how they are drawn (feathers.Sheet.plume)
 
 
 class Places(Sheet):
@@ -215,7 +216,7 @@ class Mantle:
                 continue
             edge = smoothstep(-.55, -1.0, rho)                # the first ones come out of the coat
             k = .5 + .5 * smoothstep(-1, .3, rho)
-            st = dict(dict(line=.0015, shaft=.10, splits=0, root_dark=.10, tone=.965, dark=.50, vary=.02, barbs=.010, rim=.05, blend=(.15, .80), warm=0.0), **dict(self.look, **more))
+            st = dict(STYLE, **dict(self.look, **more))
             if r[3] < .30:                                    # some are only hinted at
                 st.update(fade=.65, dark=st['dark'] * .5)
             st.update(dark=st['dark'] * k, melt=.85 * edge, fade=max(st.get('fade', 0), .45 * edge), glow=COAT * float(smoothstep(coat[1], coat[0], rho)))

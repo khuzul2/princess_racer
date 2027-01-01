@@ -25,7 +25,7 @@ const CLEAN_EYES: Dictionary = {
 	"mount_griffin": [Vector2(0.355, 0.355), Vector3(0.28, -0.235, 0.14)],
 	"mount_dragon": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
 	"mount_wyvern": [Vector2(0.090, 0.36), Vector3(-0.27, -0.12, 0.085)],
-	"mount_pegasus": [Vector2(0.50, 0.50), Vector3(-0.27, -0.22, 0.24)],
+	"mount_pegasus": [Vector2(0.40, 0.40), Vector3(-0.24, -0.24, 0.20)],
 }
 ## Ways of the live reins on the winged mounts, as two bend points between bit ring and hand: how far the
 ## first one stands out from the neck, the places of both along the rein, the share of that width at the
@@ -2362,7 +2362,7 @@ func _apply_mount_materials() -> void:
 		var is_collar_mesh: bool = mi_name_l.contains("collar")
 		var is_fetlock_mesh: bool = mi_name_l.contains("fetlock")
 		var is_mane_mesh: bool = mi_name_l.contains("mane") or mi_name_l.contains("tail_plume") or is_collar_mesh or is_fetlock_mesh
-		if _mount_data != null and _mount_data.has_wings and mi_name_l.contains("body"):
+		if _mount_data != null and _mount_data.has_wings and own_wing_det == null and mi_name_l.contains("body"): # wings with a painting of their own stay as modelled
 			var orig_am_wing: ArrayMesh = mi.mesh as ArrayMesh
 			if orig_am_wing != null:
 				mi.mesh = _ensure_bilateral_wing_surface_mesh(orig_am_wing, _skeleton, mi.skin)
@@ -2556,6 +2556,7 @@ func _apply_mount_materials() -> void:
 				if own_wing_det != null: # painted scales and feathers shine like those of the body, or the root of the wing stands out from the shoulder
 					smat.set_shader_parameter("disable_fur_pearl_ring", true)
 					smat.set_shader_parameter("velvet_sheen", 0.05 if is_feathered_wing else 0.08)
+					smat.set_shader_parameter("covert_lift", 0.04 if is_feathered_wing else 0.0)
 				smat.set_shader_parameter("use_mount_pattern_atlas", pat_atlas_tex != null)
 				if pat_atlas_tex != null:
 					smat.set_shader_parameter("mount_pattern_tex", pat_atlas_tex)

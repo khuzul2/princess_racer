@@ -222,15 +222,15 @@ def cutout(edge, inner, flat, N, uv, thick=.0045, soft=.85, tag='ear', quiet=())
 
 def feathers_of(shape, box, pieces, tone, look):
     """Picture of a piece in the pixels of its drawing. box = X0, Y0, X1, Y1; pieces = outlines of its feathers, the later ones lie on top, each with the
-    direction in which it grows; tone(X, Y) = where the colour lies between pale gold (0) and white (1)."""
+    direction in which it grows, which of its corners are free, and what it has of its own in look; tone(X, Y) = where the colour lies between pale gold (0) and white (1)."""
     from .strokes import to_line, patch
     h, w = shape
     Y, X = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
     X, Y = box[0] + X * (box[2] - box[0]), box[1] + Y * (box[3] - box[1])
     T = tone(X, Y)
     L, D = np.zeros(shape), np.full(shape, look.get('root', 0.0))
-    for k, (line, way, free) in enumerate(pieces):
-        P = np.asarray(line, float)
+    for k, (line, way, free, *own) in enumerate(pieces):
+        P, look = np.asarray(line, float), dict(look, **own[0]) if own else look
         on = patch(P, X, Y, .8)
         far, along = to_line(np.vstack([P, P[:1]]), X, Y)
         a, z = P[free[0]:free[1] + 1], unit(np.asarray(way, float))
@@ -256,19 +256,23 @@ def feathers_of(shape, box, pieces, tone, look):
 
 
 # ---------------------------------------------------------------- the tuft at the end of a tail
-def flame(line, high, wide, strip, sides=4, tag='tuft'):
-    """A full tuft that runs out to a point. line = its middle, the last place is the point; high, wide = half its height and its width at every place but the last.
+def flame(line, high, wide, strip, sides=4, tag='tuft', root=0.0):
+    """A full tuft that runs out to a point. line = its middle, the last place is the point; high, wide = half its height and its width at every place but the last;
+    root = by how much every second corner of its beginning reaches back over the tail, and the others forward: it grows out of the tail in points.
     In the texture its right half is spread from the upper side (u0) to the lower one (u1), v from the tail to the point; the left half shows the same picture."""
     from .parts import Part, outward
     C, k = np.asarray(line, float), len(line) - 1
     T = unit(np.gradient(C, axis=0))
     U = unit(np.cross(np.tile([1.0, 0, 0], (k + 1, 1)), T))
     U *= np.sign(U[0, 2]) or 1.0
+    S = np.cross(T, U)
+    S *= np.sign(S[:, :1])
     a = np.arange(2 * sides) * np.pi / sides                                     # around it from the upper side, first down the right half
-    ring = lambda i: C[i] + np.outer(np.cos(a), U[i]) * high[i] + np.outer(np.sin(a), [1.0, 0, 0]) * wide[i]
+    ring = lambda i: C[i] + np.outer(np.cos(a), U[i]) * high[i] + np.outer(np.sin(a), S[i]) * wide[i]
     arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]
     u0, v0, u1, v1 = strip
     n, share = 2 * sides, np.minimum(np.arange(2 * sides), 2 * sides - np.arange(2 * sides)) / sides
+    first = ring(0) + np.outer(np.where(np.arange(n) % 2, root, -root), T[0])
     uv = np.vstack([np.column_stack([u0 + (u1 - u0) * share, np.full(n, v0 + (v1 - v0) * arc[i] / arc[-1])]) for i in range(k)] + [[[.5 * (u0 + u1), v1]]])
     F = [[0, j, j + 1] for j in range(1, n - 1)]
     for i in range(k - 1):
@@ -279,41 +283,36 @@ def flame(line, high, wide, strip, sides=4, tag='tuft'):
     F += [[o + j, o + (j + 1) % n, k * n] for j in range(n)]
     F = np.array(F)
     F[:n - 2] = F[:n - 2, ::-1]
-    p = outward(Part('mane', np.vstack([ring(i) for i in range(k)] + [C[k:]]), F, uv=uv, crease=100, tag=tag))
+    p = outward(Part('mane', np.vstack([first] + [ring(i) for i in range(1, k)] + [C[k:]]), F, uv=uv, crease=100, tag=tag))
     p.ol = p.ol * smoothstep(v0 + .02 * (v1 - v0), v0 + .22 * (v1 - v0), p.uv[:, 1])       # no line where it grows out of the tail
     return p
 
 
-def lock(C, out, high, wide, uv, tag='tuft'):
-    """A free lock of the tuft that lies on it at first and then leaves it. C = its middle, the last place is its point; out = away from the tuft at every place;
-    high, wide = half its thickness and half its breadth at every place but the last; uv = place in the picture at every place, and half the breadth there."""
+def hair_end(foot, tip, out, wide, deep, uv, tag='tuft'):
+    """A pointed end of hair that leaves a tuft: a slim pyramid whose foot is buried in it. out = away from the tuft at its foot; uv = place of foot and point in the picture, half its breadth there.
+    It has the tuft's own light and shade, so that only its outline stands out."""
     from .parts import Part, outward
-    C, o, k = np.asarray(C, float), np.asarray(out, float), len(C) - 1
-    w = unit(np.gradient(C, axis=0))
-    o = unit(o - w * (o * w).sum(1)[:, None])
-    s = np.cross(w, o)
-    V = np.vstack([[C[i] + o[i] * high[i], C[i] + s[i] * wide[i], C[i] - o[i] * high[i], C[i] - s[i] * wide[i]] for i in range(k)] + [C[k:]])
-    (at, half) = uv
-    U = np.vstack([[(u, v), (u + half, v), (u, v), (u - half, v)] for u, v in at[:k]] + [at[k:]])
-    F = [[0, 2, 1], [0, 3, 2]]
-    for i in range(k - 1):
-        for j in range(4):
-            q, r = 4 * i + j, 4 * i + (j + 1) % 4
-            F += [[q, r, r + 4], [q, r + 4, q + 4]]
-    F += [[4 * k - 4 + j, 4 * k - 4 + (j + 1) % 4, 4 * k] for j in range(4)]
-    p = outward(Part('mane', V, np.array(F), uv=np.array(U, float), crease=75, tag=tag))
-    p.ol = p.ol * smoothstep(.60, .90, np.linalg.norm(p.V - C[0], axis=1) / np.linalg.norm(C[-1] - C[0]))       # on the dark tuft the line would show as a lighter thread
+    foot, tip, out = np.asarray(foot, float), np.asarray(tip, float), unit(np.asarray(out, float))
+    w = unit(tip - foot)
+    out = unit(out - w * (out @ w))
+    s = np.cross(w, out)
+    V = np.array([foot + s * wide, foot - s * wide, foot - out * deep, tip])
+    (a, b, half) = uv
+    p = outward(Part('mane', V, np.array([[0, 1, 2], [0, 1, 3], [1, 2, 3], [2, 0, 3]]), uv=np.array([(a[0] - half, a[1]), (a[0] + half, a[1]), a, b], float), crease=181, tag=tag))
+    p.N[:] = out
+    p.ol = np.where(np.linalg.norm(p.V - tip, axis=1) < 1e-6, 1.0, 0.0)
     return p
 
 
 def draw_flame(shape, seed=0):
-    """Picture of the tuft as drawn hair: it grows in points out of the fur of the tail, gets darker in long points towards its tips, and carries a band of pointed
-    lights where it is thickest. A few crisp lines part it into locks."""
+    """Picture of the tuft as drawn hair: the fur of the tail runs out into it in long points, its sides and its tip are darker, a few crisp lines part it into locks
+    and pointed lights lie where it is thickest."""
     h, w = shape
     t, q = (np.indices((h, w)) + .5) / np.array([h, w])[:, None, None]
-    bend = q + .060 * np.sin(3.4 * t + .8) * np.sin(np.pi * q)            # the locks follow the curve of the tuft
+    bend = q + .050 * np.sin(3.4 * t + .8) * np.sin(np.pi * q)            # the locks follow the curve of the tuft
+    r = lambda k, z: hash01(k, seed + 7, z)
 
-    def points(n, low, high, z, shift=0.0, power=1.25):
+    def points(n, low, high, z, shift=0.0, power=1.15):
         """A line of n uneven points across the tuft: how far along it they reach."""
         x = bend * n + shift
         k = np.floor(x)
@@ -327,25 +326,19 @@ def draw_flame(shape, seed=0):
         wide = half * np.sin(np.pi * s ** .8) ** blunt + 1e-5
         return np.where((s > 0) & (s < 1), smoothstep(wide * (1 + soft) + .004, wide * (1 - soft), np.abs(bend - at - lean * (t - top))), 0)
     crisp = lambda edge, width=.012: smoothstep(-width, width, t - edge)
-    r = lambda k, z: hash01(k, seed + 7, z)
-    D = np.full(shape, .54)                                                # the fur of the tail
-    D += .15 * crisp(points(7, .010, .11, 1))
-    D += .13 * crisp(.44 - points(6, 0, .26, 3, .3))                       # darker towards the tips, in points that reach back to the thick of the tuft
-    D += .08 * crisp(.76 - points(8, 0, .22, 5, .6))
+    D = np.full(shape, .44)                                                # the fur of the tail
+    D += .14 * crisp(points(5, .03, .40, 1))                               # which runs out into the tuft
+    D += .11 * crisp(.62 - points(6, 0, .30, 3, .3))                       # darker towards the tip, in points that reach back to the thick of the tuft
+    D += .09 * crisp(.86 - points(7, 0, .22, 5, .6))
     L = np.zeros(shape)
-    for k in range(7):                                                     # locks: the shade beside a line, pointed like it
-        at, top = (k + .5 + .5 * (r(k, 1) - .5)) / 7, .06 + .22 * r(k, 2)
-        end = .72 + .28 * r(k, 3)
-        D = np.maximum(D, D + .12 * stroke(at + .030, top + .04, end, .046, .02, .25))
-        D = np.maximum(D, .90 * stroke(at, top, end, .0085, .02, .6))
-    for k in range(9):                                                     # the band of light, every point of it as long as chance has it
-        at = (k + .5 + .6 * (r(k, 5) - .5)) / 9
-        top = .20 + .09 * r(k, 6)
-        m = stroke(at, top, top + .15 + .20 * r(k, 7), .020 + .018 * r(k, 8), -.02, .35)
-        L = np.maximum(L, (.09 + .10 * r(k, 9)) * m)
-        L = np.maximum(L, .12 * stroke(at + .045, top + .05, top + .17 + .10 * r(k, 10), .007, -.02, .5))
-    for k in range(6):                                                     # single light hairs further down
-        at, top = (k + .3 + .4 * r(k, 11)) / 6, .52 + .14 * r(k, 12)
-        L = np.maximum(L, .10 * stroke(at, top, top + .24, .011, .02, .5))
-    L = L * (1 - smoothstep(.70, .86, D))
-    return np.full(shape, .35), L, np.clip(D * (1 - .8 * L), 0, 1)
+    for k in range(6):                                                     # locks: the shade beside a line, pointed like it
+        at, top = (k + .5 + .5 * (r(k, 1) - .5)) / 6, .16 + .22 * r(k, 2)
+        end = .74 + .24 * r(k, 3)
+        D = D + .11 * stroke(at + .034, top + .03, end, .050, .02, .25)
+        D = np.maximum(D, .88 * stroke(at, top, end, .0070, .02, .6))
+    for k in range(7):                                                     # the band of light, every point of it as long as chance has it
+        at = (k + .5 + .6 * (r(k, 5) - .5)) / 7
+        top = .22 + .12 * r(k, 6)
+        L = np.maximum(L, (.07 + .07 * r(k, 9)) * stroke(at, top, top + .18 + .22 * r(k, 7), .022 + .020 * r(k, 8), -.02, .30))
+    L = L * (1 - smoothstep(.70, .84, D))
+    return np.full(shape, .56), L, np.clip(D * (1 - .8 * L), 0, 1)
