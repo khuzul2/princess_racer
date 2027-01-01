@@ -47,6 +47,9 @@ HIPS_Z = (0.84, 0.70)
 FIXED_Z = 0.55
 FIXED_ANG = math.radians(80.0)
 FIXED_LIFT_M = 0.6
+# The coats are open in front, 20 degrees to each side. Above the waist no coat lies there, so nothing has to give way.
+FRONT_ANG = (math.radians(14.0), math.radians(22.0))
+FRONT_Z = (0.93, 1.00)
 # Skirts with a hem below this height are floor-length.
 LONG_HEM_Z = 0.30
 
@@ -226,7 +229,8 @@ def add_coat_tucks(obj, ref, form, moving, coat_paths):
 
     def under_coat(d, skin, height, phi):
         new = press(d, look_up(room, height, phi) - skin, look_up(width, height, phi) - skin)
-        return d + (new - d) * float(smoothstep(TOP_Z[0], TOP_Z[1], height))
+        front = (1.0 - float(smoothstep(*FRONT_ANG, abs(phi)))) * float(smoothstep(*FRONT_Z, height))
+        return d + (new - d) * float(smoothstep(TOP_Z[0], TOP_Z[1], height)) * (1.0 - front)
 
     moves = np.array([move_over_skin(ref, form, co, under_coat) if moving[vi] and co.z < TOP_Z[0] else Vector()
                       for vi, co in enumerate(points)])

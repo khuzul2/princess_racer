@@ -814,13 +814,28 @@ func equip_hair_slots(scalp_id: StringName, bangs_id: StringName, back_id: Strin
 	hair_equipped.emit(scalp_id, bangs_id, back_id)
 
 
+## How far the skirt of a dress goes in under a long coat. In the saddle a short skirt follows the bones, and her thighs
+## come through it when it is pressed all the way.
+func _coat_skirt_share() -> float:
+	var grid: ContinuumClothLattice = _layered_cloth_mod.get_skirt_lattice() if _layered_cloth_mod != null else null
+	return 0.5 if (_mounted_env_active and grid != null and grid.y_top - grid.y_bot < 0.42) else 1.0
+
+
 func set_mounted_collision_envelope(
 	active: bool,
 	caps_a_ws: PackedVector3Array,
 	caps_b_ws: PackedVector3Array,
 	caps_r_ws: PackedFloat32Array
 ) -> void:
+	var was_mounted: bool = _mounted_env_active
 	_mounted_env_active = active and caps_a_ws.size() > 0 and caps_b_ws.size() > 0 and caps_r_ws.size() > 0
+	# The cloth grid needs the full dress on foot and the tucked one in the saddle, see `_apply_wardrobe_tucks_and_zones`.
+	if _dress_under_long_coat and was_mounted != _mounted_env_active:
+		_set_slot_morph("BOTTOM", "Tuck_Coat", 1.0 if _mounted_env_active else 0.0)
+		_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
+		_bind_continuum_cloth_meshes()
+		_set_slot_morph("BOTTOM", "Tuck_Coat", 1.0)
+		_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", _coat_skirt_share())
 	var n: int = mini(caps_a_ws.size(), mini(caps_b_ws.size(), caps_r_ws.size())) if _mounted_env_active else 0
 	_mounted_env_a.resize(n)
 	_mounted_env_b.resize(n)
@@ -2793,14 +2808,15 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	var peek_base_or_mannequin: bool = _mannequin_peek_enabled or _base_lingerie_preview_enabled
 	set_hidden_body_zones(0 if peek_base_or_mannequin else combined_zones)
 	# A dress lies down under a long coat or a cape (keys from tools/blender_mcp/dress_coat_tucks.py). The cloth grid takes its
-	# rest shape from the mesh at the bind, so the moving cloth gets `Tuck_Coat` too. It must not get the other two, which
-	# follow after the bind: the skirt keeps its full width in the grid, or her legs come through it.
+	# rest shape from the mesh at the bind, so the keys follow after it: the skirt keeps its full width in the grid, or her
+	# legs come through it, and the narrow hips of `Tuck_Coat` would leave a ledge that throws the coat up. Only in the saddle
+	# the grid needs `Tuck_Coat`, or the dress bulges over the coat.
 	_dress_under_long_coat = outer_chain.begins_with("Skirt_") and GarmentData.is_one_piece_id(profile.get_equipped_item("BOTTOM"))
 	var under_coat: float = 1.0 if _dress_under_long_coat else 0.0
 	var outer_data: GarmentData = (wdb.call("get_garment", outer_id) as GarmentData) if (wdb != null and _is_slot_equipped(profile, "OUTER_COAT")) else null
 	# A see-through cape hides nothing, whatever fabric she picks for it.
 	var under_cape: bool = outer_chain.begins_with("Cape_") and cape_fclass != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE) and not (outer_data != null and outer_data.is_sheer)
-	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
+	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat if _mounted_env_active else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
 	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
@@ -2854,7 +2870,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat)
+	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
+	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
 
