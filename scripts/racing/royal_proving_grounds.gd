@@ -1009,6 +1009,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			await loader.yield_frame()
 
 	var col_faces: PackedVector3Array = PackedVector3Array()
+	var shore: FineShore = FineShore.new(verts_grid)
 	for gz2: int in range(TERRAIN_GRID_N):
 		for gx2: int in range(TERRAIN_GRID_N):
 			var v00: Vector3 = verts_grid[gz2][gx2]
@@ -1026,6 +1027,9 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var c11: Color = cols_grid[gz2 + 1][gx2 + 1]
 			var c01: Color = cols_grid[gz2 + 1][gx2]
 
+			if shore.cells.has(gz2 * (TERRAIN_GRID_N + 1) + gx2):
+				shore.build(st, col_faces, gz2 * (TERRAIN_GRID_N + 1) + gx2, [v00, v10, v11, v01], [n00, n10, n11, n01], [c00, c10, c11, c01])
+				continue
 			st.set_normal(n00); st.set_color(c00); st.set_uv(Vector2(v00.x, v00.z) * 0.1); st.add_vertex(v00)
 			st.set_normal(n10); st.set_color(c10); st.set_uv(Vector2(v10.x, v10.z) * 0.1); st.add_vertex(v10)
 			st.set_normal(n11); st.set_color(c11); st.set_uv(Vector2(v11.x, v11.z) * 0.1); st.add_vertex(v11)
@@ -1049,7 +1053,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 		_distant_forest_mode = clampi(int(gm.get("distant_forest_mode")), 0, 2)
 	painted_landscape = PaintedLandscape.new(self)
 	add_child(painted_landscape)
-	painted_landscape.take_ground(verts_grid)
+	painted_landscape.take_ground(verts_grid, shore)
 	TrackKitBuilder.painted_landscape = painted_landscape
 	terrain_material = PaintedLook.make_ground("anime_terrain_splat.gdshader", {
 		"eyrie_center_xz": EYRIE_CENTER_XZ,

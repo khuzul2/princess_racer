@@ -153,7 +153,8 @@ void fragment() {
 	float gentle = 1.0 - smoothstep(0.15, 0.40, v_depth);
 	depth -= (0.03 + 0.14 * wave + 0.07 * ripple) * (1.0 - smoothstep(0.15, 0.50, depth)) * (1.0 - smoothstep(0.45, 0.95, v_depth));
 	depth = min(depth, (0.90 - bank) * 2.6);
-	float edge = clamp(fwidth(depth) * 1.5, 0.004, 0.03);
+	float soft = max(fwidth(depth) * 1.5, 0.004);
+	float edge = min(soft, 0.03);
 	if (depth <= 0.003 || CAMERA_POSITION_WORLD.y < v_place.y) { // from below there is no water to see: the camera may dip into it
 		discard;
 	}
@@ -203,9 +204,11 @@ void fragment() {
 
 	// Foam: a line along the shore, a thinner one that follows it, and the wake of the mill
 	float swell = paint_noise(p * 0.8 + vec2(TIME * 0.11, 4.0));
-	float foam = 1.0 - smoothstep(0.0, edge, depth - mix(0.006, 0.070, smoothstep(0.35, 0.85, swell)));
+	float thick = mix(0.006, 0.070, smoothstep(0.35, 0.85, swell));
+	// a line that is thinner than a pixel is drawn wider and paler, or it would break into dashes
+	float foam = (1.0 - smoothstep(0.0, soft, depth - thick)) * (thick + 0.002) / (thick + soft * 0.5);
 	float second = abs(depth - 0.145 - 0.035 * sin(TIME * 0.8 + wave * 9.0));
-	foam = max(foam, (1.0 - smoothstep(0.006, 0.006 + edge, second)) * smoothstep(0.52, 0.64, swell) * gentle * 0.8);
+	foam = max(foam, (1.0 - smoothstep(0.006, 0.006 + soft, second)) * min(0.020 / (0.012 + soft), 1.0) * smoothstep(0.52, 0.64, swell) * gentle * 0.8);
 	float flakes = paint_noise(vec2(across * 1.1, along * 0.42)) * 0.48 + paint_noise(vec2(across * 2.9 + 4.0, along * 1.1)) * 0.32;
 	flakes += paint_noise(vec2(across * 7.0, along * 2.7 + 9.0)) * 0.20 + COLOR.g * (1.7 - 1.5 * UV.x) - 0.95;
 	foam = max(foam, smoothstep(0.0, clamp(pixel_m, 0.02, 0.10), flakes) * 0.9);

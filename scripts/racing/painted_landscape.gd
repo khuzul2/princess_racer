@@ -63,6 +63,7 @@ var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
 var _crown_shape: SphereShape3D = SphereShape3D.new()
 
 var _heights: PackedFloat32Array = PackedFloat32Array() # corners of the ground mesh, row by row
+var _shore: FineShore
 var _road: PackedFloat32Array = PackedFloat32Array() # distance to the middle of the road
 var _road_side: int = int(VALLEY_HALF_M * 2.0 / ROAD_CELL_M) + 1
 var _props: Dictionary[Vector2i, Array] = {} # cell -> boxes of houses, walls and fences: way into the box, the box
@@ -112,27 +113,25 @@ func stand_in_for(glb_path: String) -> Node3D:
 
 
 ## The corners of the ground mesh, so that plants stand exactly on it.
-func take_ground(rows: Array[PackedVector3Array]) -> void:
+func take_ground(rows: Array[PackedVector3Array], shore: FineShore) -> void:
+	_shore = shore
 	_heights.clear()
 	for row: PackedVector3Array in rows:
 		for corner: Vector3 in row:
 			_heights.append(corner.y)
 
 
-func height_at(x: float, z: float) -> float:
+## The height of the drawn ground; finer: with the small pieces at the shore of the brook.
+func height_at(x: float, z: float, finer: bool = true) -> float:
 	var side: int = RoyalProvingGrounds.TERRAIN_GRID_N
 	var fx: float = clampf((x / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
 	var fz: float = clampf((z / RoyalProvingGrounds.TERRAIN_EXTENT_M + 0.5) * side, 0.0, side - 0.001)
 	var at: int = int(fz) * (side + 1) + int(fx)
 	fx -= floorf(fx)
 	fz -= floorf(fz)
-	var near: float = _heights[at]
-	var across: float = _heights[at + side + 2]
-	if fx >= fz: # every square of the mesh is cut from this corner to the one across
-		var right: float = _heights[at + 1]
-		return near + (right - near) * fx + (across - right) * fz
-	var down: float = _heights[at + side + 1]
-	return near + (down - near) * fz + (across - down) * fx
+	if finer and _shore.cells.has(at):
+		return _shore.height(at, fx, fz)
+	return FineShore.between(_heights[at], _heights[at + 1], _heights[at + side + 2], _heights[at + side + 1], fx, fz)
 
 
 ## Distance to the middle of the road in metres, at most ROAD_FAR_M.
@@ -204,6 +203,7 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 		var place: Vector3 = _small_places[i]
 		if not _in_bush(place.x, place.z, 0.84, 0.0):
 			_valley.add(_small_kinds[i], place, _small_looks[i].x, _small_looks[i].y)
+	_plant_shore()
 	await _valley.build(loader)
 	await _hills.build(loader)
 	var meadow: PaintedMeadow = PaintedMeadow.new(self)
@@ -337,6 +337,12 @@ func _build_cliff() -> void:
 			for plant_row: Array in (part.get_meta(&"extras", {}) as Dictionary).get("plants", []):
 				var kind: String = plant_row[0]
 				var foot: Vector3 = Vector3(plant_row[1], plant_row[2], plant_row[3])
+				var known: float = height_at(foot.x, foot.z, false) # the model was built on the ground without finer pieces
+				var ground: float = height_at(foot.x, foot.z)
+				if ground != known and absf(foot.y - known) < 0.4:
+					if ground < RoyalProvingGrounds.WATER_SURFACE_Y + 0.08:
+						continue
+					foot.y += ground - known
 				_valley.add(kind, foot, plant_row[4], plant_row[5], plant_row[6])
 				if String(PaintedFlora.KINDS[kind]["sort"]) == "tree":
 					_note_crown(_valley_crowns, kind, foot, plant_row[4])
@@ -445,6 +451,34 @@ func _plant_small(kind: String, x: float, z: float, size: float, petal: float) -
 		_small_kinds.append(kind)
 		_small_places.append(Vector3(x, height_at(x, z) - 0.03, z))
 		_small_looks.append(Vector2(size, petal))
+
+
+## Long grass and ferns in groups at both shores of the brook, here and there with flowers. Between the groups the bank
+## stays open. The cliff brings its own plants.
+func _plant_shore() -> void:
+	_rng.seed = 23
+	for side: float in [-1.0, 1.0]:
+		var x: float = -150.0
+		while x < 34.0:
+			x += _rng.randf_range(0.25, 0.75)
+			var group: float = sin(x * 0.42 + side * 1.3) + 0.7 * sin(x * 1.13 + side * 2.9)
+			if group < -0.15:
+				continue
+			var middle: float = RoyalProvingGrounds.sample_brook_center_z(x)
+			var away: float = 2.0
+			while away < 11.5 and height_at(x, middle + side * away) < RoyalProvingGrounds.WATER_SURFACE_Y - 0.03:
+				away += 0.15
+			if away >= 11.5:
+				continue
+			for k: int in range(_rng.randi_range(1, 2)):
+				var z: float = middle + side * (away + _rng.randf_range(-0.15, 0.30) + k * _rng.randf_range(0.4, 1.0))
+				var foot: Vector3 = Vector3(x + k * _rng.randf_range(-0.3, 0.3), 0.0, z)
+				foot.y = height_at(foot.x, z) - 0.03
+				if on_eyrie(Vector2(foot.x, z), 41.0, 6.4) or road_at(foot.x, z) < 5.6 or _in_bush(foot.x, z, 0.9, 0.1) or in_prop(foot + Vector3(0.0, 0.3, 0.0), 0.15):
+					continue
+				var roll: float = _rng.randf()
+				var kind: String = "grass_tuft" if roll < 0.70 else ("fern" if roll < 0.88 else ("daisy" if roll < 0.95 else "lupine"))
+				_valley.add(kind, foot, _rng.randf_range(0.85, 1.25) + 0.25 * clampf(group, 0.0, 1.0), _rng.randf())
 
 
 # --- which places are free

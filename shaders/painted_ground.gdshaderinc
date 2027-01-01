@@ -137,13 +137,14 @@ vec3 paint_meadow(vec3 p, vec3 n, float cam_dist, vec2 strokes, vec2 dx, vec2 dy
 	// on hills the patches do not stretch downwards
 	big += mix(paint_noise(p.xz * 0.058 - vec2(1.4, 3.7)), paint_noise(vec2(dot(p.xz, vec2(0.71)), p.y * 1.5) * 0.058), hill) * 0.38;
 	float far = smoothstep(9.0, 30.0, cam_dist);
+	float drawn = max(far, hill); // the picture of the near meadow lies flat, so a hillside gets the strokes from near, too
 	float near_tone = 1.0;
-	if (far < 1.0) {
+	if (drawn < 1.0) {
 		near_tone = dot(textureGrad(painted_meadow, p.xz / 6.5, dx / 6.5, dy / 6.5).rgb, vec3(0.25, 0.65, 0.10)) / 0.265;
 	}
 	vec2 tufts = textureLod(tuft_map, clamp((p.xz + 220.0) / 440.0, vec2(0.002), vec2(0.998)), 0.0).rg;
 	float t = 0.44 + (big - 0.5) * 2.10 + (smoothstep(25.0, 110.0, cam_dist) - 0.35) * 0.20; // the foreground is painted deeper
-	t += mix((near_tone - 1.0) * 0.45, (strokes.x - 0.5) * 0.34 + (strokes.y - 0.5) * 0.62, far);
+	t += mix((near_tone - 1.0) * 0.45, (strokes.x - 0.5) * 0.34 + (strokes.y - 0.5) * 0.62, drawn);
 	t += (tufts.g * 0.30 - tufts.r * 0.34) * far;
 	vec3 c = mix(MEADOW_DARK, MEADOW_MID, smoothstep(0.08, 0.44, t));
 	c = mix(c, MEADOW_LIGHT, smoothstep(0.42, 0.76, t));

@@ -56,6 +56,14 @@ void fragment() {
 	float patch = paint_noise(v_world_pos.xz * 1.3 + v_world_pos.y * 0.6);
 	float green = smoothstep(moss_from, moss_from + moss_soft, n.y + (patch - 0.5) * 0.40) * moss;
 	vec3 moss_paint = mix(MEADOW_DARK, MEADOW_LIGHT, patch) * vec3(1.05, 0.96, 1.10);
+	vec3 dx = dFdx(v_world_pos);
+	vec3 dy = dFdy(v_world_pos);
+	if (own_shade && green > 0.004) { // a piece of the meadow lies on these rocks
+		const vec3 up = vec3(0.0, 1.0, 0.0);
+		vec3 from_cam = v_world_pos - CAMERA_POSITION_WORLD;
+		vec2 strokes = meadow_strokes(v_world_pos, up, from_cam, dx, dy);
+		moss_paint = paint_meadow(v_world_pos, up, max(length(from_cam), 28.0), strokes, dx.xz, dy.xz); // with strokes from near, too
+	}
 	if (own_shade) {
 		pic_sun *= mix(vec3(0.62, 0.64, 0.70), vec3(1.0), smoothstep(0.10, 0.72, UV2.y));
 		pic_shade *= mix(vec3(0.50, 0.55, 0.66), vec3(1.12), smoothstep(0.05, 0.85, UV2.y));
