@@ -17,8 +17,8 @@ const LOW_CUT_Y: float = 0.145
 const GAP: float = 0.0010
 ## What has to be left of it over every point of the skin.
 const LEAST_GAP: float = 0.0005
-## The skin is tested in the middle of edges longer than this, too.
-const LONG_EDGE: float = 0.011
+## The skin is tested at its vertices, and along its edges in steps no longer than this.
+const STEP: float = 0.0045
 ## Between the cut and this height the sock narrows from the leg tube to the foot.
 const FITTED_Y: float = 0.146
 ## Columns around the foot. They begin at the same side as the UVs of the leg tubes and run the same way.
@@ -33,6 +33,7 @@ const BENDS: float = 0.6
 const PLANES: Array[Vector4] = [
 	Vector4(0.0000, 0.1650, -0.0668, 0.1650), Vector4(0.0000, 0.1605, -0.0667, 0.1595), Vector4(0.0000, 0.1550, -0.0665, 0.1525), Vector4(0.0000, 0.1498, -0.0660, 0.1451),
 	Vector4(0.0010, 0.1360, -0.0650, 0.1308), Vector4(0.0010, 0.1313, -0.0650, 0.1260), Vector4(0.0026, 0.1215, -0.0645, 0.1130), Vector4(0.0062, 0.1105, -0.0655, 0.0980),
+	Vector4(0.0085, 0.1060, -0.0665, 0.0905),
 	Vector4(0.0110, 0.1015, -0.0675, 0.0830), Vector4(0.0170, 0.0930, -0.0702, 0.0690), Vector4(0.0230, 0.0840, -0.0732, 0.0560), Vector4(0.0290, 0.0755, -0.0742, 0.0440),
 	Vector4(0.0340, 0.0675, -0.0705, 0.0335), Vector4(0.0390, 0.0605, -0.0625, 0.0265), Vector4(0.0445, 0.0557, -0.0500, 0.0243), Vector4(0.0500, 0.0510, -0.0345, 0.0240),
 	Vector4(0.0555, 0.0463, -0.0180, 0.0247), Vector4(0.0610, 0.0415, -0.0010, 0.0245), Vector4(0.0665, 0.0370, 0.0160, 0.0185), Vector4(0.0720, 0.0330, 0.0330, 0.0100),
@@ -40,9 +41,7 @@ const PLANES: Array[Vector4] = [
 	Vector4(0.1015, 0.0225, 0.0965, 0.0035), Vector4(0.1085, 0.0200, 0.1068, 0.0015), Vector4(0.1145, 0.0183, 0.1135, 0.0040), Vector4(0.1185, 0.0170, 0.1180, 0.0075),
 ]
 ## From this ring on the sock bridges the gaps between the toes.
-const TOES_FROM: int = 22
-## The body shapes move only the first rings. Below them the foot is the same on every body.
-const MOVING_ROWS: int = 6
+const TOES_FROM: int = 23
 
 static var _meshes: Dictionary = {}
 static var _feet: Dictionary = {}
@@ -94,7 +93,7 @@ class Foot extends RefCounted:
 	## Four of each for every point.
 	var bones: PackedInt32Array = PackedInt32Array()
 	var weights: PackedFloat32Array = PackedFloat32Array()
-	## Name of a blend shape -> how far it moves the points of the first MOVING_ROWS rows.
+	## Name of a blend shape that reaches down to the foot -> how far it moves each point.
 	var moves: Dictionary = {}
 
 
@@ -114,6 +113,27 @@ class Ring extends RefCounted:
 	var quarters: PackedFloat32Array = PackedFloat32Array()
 	## Where each column stands, as a share of its quarter.
 	var marks: PackedFloat32Array = PackedFloat32Array()
+
+
+## Places on the skin that the sock must cover, and the triangles of the sock over them.
+class Cover extends RefCounted:
+	## Each place is at `share` on the way from vertex `a` of the skin to vertex `b`.
+	var a: PackedInt32Array = PackedInt32Array()
+	var b: PackedInt32Array = PackedInt32Array()
+	var share: PackedFloat32Array = PackedFloat32Array()
+	## Three points of the sock for each place.
+	var corners: PackedInt32Array = PackedInt32Array()
+
+	func add(from: int, to: int, at: float) -> void:
+		a.append(from)
+		b.append(to)
+		share.append(at)
+
+	func places(skin: PackedVector3Array) -> PackedVector3Array:
+		var out: PackedVector3Array = PackedVector3Array()
+		for i: int in range(a.size()):
+			out.append(skin[a[i]].lerp(skin[b[i]], share[i]))
+		return out
 
 
 ## The triangles and vertices of a new foot, numbered on from the vertices of the leg.
@@ -175,7 +195,10 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float) -> ArrayMe
 			# the stocking is the tube that reaches the floor, whatever else is worn around it
 			var stocking: Hem = null
 			for hem: Hem in hems:
-				if hem.side == side and hem.goes_on and (stocking == null or hem.bottom < stocking.bottom):
+				if hem.side != side or not hem.goes_on:
+					continue
+				_follow_skin(surfaces[hem.surface], shapes[hem.surface], names, hem, feet[side] as Foot)
+				if stocking == null or hem.bottom < stocking.bottom:
 					stocking = hem
 			if stocking == null:
 				continue
@@ -336,13 +359,16 @@ static func _once_around(pairs: PackedInt32Array, arrays: Array) -> PackedInt32A
 	if growth < 0.0:
 		pairs.reverse()
 	var after: Dictionary = {} # place -> the pair that begins there
-	var first: int = 0
+	var first: int = -1
 	for i: int in range(0, pairs.size(), 2):
-		if pos[pairs[i]].is_equal_approx(pos[pairs[i + 1]]):
-			continue
-		after[pos[pairs[i]].snappedf(0.00001)] = i
-		if uv[pairs[i]].x < uv[pairs[first]].x:
+		var place: Vector3 = pos[pairs[i]].snappedf(0.00001)
+		if place == pos[pairs[i + 1]].snappedf(0.00001):
+			continue # the cut only touches a corner of that triangle
+		after[place] = i
+		if first < 0 or uv[pairs[i]].x < uv[pairs[first]].x:
 			first = i
+	if first < 0:
+		return PackedInt32Array()
 	var line: PackedInt32Array = PackedInt32Array()
 	var at: int = first
 	while true:
@@ -473,12 +499,15 @@ static func _foot(arrays: Array, tris: PackedInt32Array, shapes: Array, names: P
 			pos.append(p)
 			tip = minf(tip, p.z)
 		tris[i] = int(number[p])
-	var probes: PackedVector3Array = pos.duplicate() # places that the sock must cover: the vertices, and the middle of long edges
+	var probes: Cover = Cover.new() # places that the sock must cover: the vertices, and more along the edges
+	for v: int in range(pos.size()):
+		probes.add(v, v, 0.0)
 	for i: int in range(tris.size()):
 		var a: int = tris[i]
 		var b: int = tris[i + 1 if i % 3 < 2 else i - 2]
-		if a < b and pos[a].distance_squared_to(pos[b]) > LONG_EDGE * LONG_EDGE:
-			probes.append(0.5 * (pos[a] + pos[b]))
+		var steps: int = ceili(pos[a].distance_to(pos[b]) / STEP) if a < b else 0
+		for k: int in range(1, steps):
+			probes.add(a, b, float(k) / steps)
 
 	var planes: Array[Plane] = [] # they look forward
 	var rings: Array[Ring] = []
@@ -488,7 +517,7 @@ static func _foot(arrays: Array, tris: PackedInt32Array, shapes: Array, names: P
 		rings.append(Ring.new())
 	planes.append(Plane(Vector3.FORWARD, -tip + 0.00001)) # touches the longest toe
 	var passed: PackedInt32Array = PackedInt32Array() # the number of planes behind each of them
-	for p: Vector3 in probes:
+	for p: Vector3 in probes.places(pos):
 		var low: int = 0
 		var high: int = planes.size() - 1
 		while low < high:
@@ -511,10 +540,9 @@ static func _foot(arrays: Array, tris: PackedInt32Array, shapes: Array, names: P
 	var skin: PackedVector3Array = PackedVector3Array()
 	var of: PackedInt32Array = PackedInt32Array() # four vertices of the skin for each point of the sock
 	var parts: PackedFloat32Array = PackedFloat32Array() # and how much of each
-	var bulges: PackedVector3Array = PackedVector3Array() # corners of the skin outside of the line between two columns
-	var under: PackedInt32Array = PackedInt32Array() # the first of these two
+	var cover: Cover = Cover.new()
 	for ring: Ring in rings:
-		_place_columns(ring, pos, skin, of, parts, bulges, under)
+		_place_columns(ring, pos, skin, of, parts, cover)
 	# the longest toe touches a flat cap in front of the last ring
 	var last: int = skin.size() - COLUMNS
 	var middle: Vector3 = Vector3.ZERO
@@ -528,24 +556,51 @@ static func _foot(arrays: Array, tris: PackedInt32Array, shapes: Array, names: P
 			parts.append_array(parts.slice((last + j) * 4, (last + j) * 4 + 4))
 
 	var foot: Foot = Foot.new()
-	foot.points = _clear_of_skin(skin, probes, planes, passed, bulges, under)
+	var normals: PackedVector3Array = _normals(skin)
+	for i: int in range(skin.size()):
+		foot.points.append(skin[i] + normals[i] * GAP)
+	_find_triangles(cover, probes, pos, foot.points, planes, passed)
+	_clear_of_skin(foot.points, normals, cover, pos, PackedInt32Array(range(cover.a.size())))
+
+	# the body shapes that reach down to the foot, and the places where one of them moves the skin or the sock over it
+	var reach: Dictionary = {}
+	var skin_moves: PackedByteArray = PackedByteArray()
+	skin_moves.resize(pos.size())
+	for b: int in range(names.size()):
+		var whole: PackedVector3Array = shapes[b][Mesh.ARRAY_VERTEX]
+		var moved: PackedVector3Array = PackedVector3Array()
+		var reaches: bool = false
+		for v: int in range(ids.size()):
+			moved.append(whole[ids[v]])
+			if not moved[v].is_equal_approx(pos[v]):
+				skin_moves[v] = 1
+				reaches = true
+		if reaches:
+			reach[names[b]] = moved
+	var sock_moves: PackedByteArray = PackedByteArray()
+	sock_moves.resize(skin.size())
+	for k: int in range(of.size()):
+		if skin_moves[of[k]] > 0:
+			sock_moves[k / 4] = 1
+	var moving: PackedInt32Array = PackedInt32Array()
+	for i: int in range(cover.a.size()):
+		if skin_moves[cover.a[i]] + skin_moves[cover.b[i]] + sock_moves[cover.corners[i * 3]] + sock_moves[cover.corners[i * 3 + 1]] + sock_moves[cover.corners[i * 3 + 2]] > 0:
+			moving.append(i)
+	for shape_name: String in reach:
+		var moved: PackedVector3Array = reach[shape_name]
+		var points: PackedVector3Array = foot.points.duplicate()
+		for k: int in range((sock_moves.rfind(1) + 1) * 4):
+			points[k / 4] += (moved[of[k]] - pos[of[k]]) * parts[k]
+		_clear_of_skin(points, normals, cover, moved, moving)
+		for i: int in range(points.size()):
+			points[i] -= foot.points[i]
+		foot.moves[shape_name] = points
+
 	var width: int = (arrays[Mesh.ARRAY_WEIGHTS] as PackedFloat32Array).size() / body_pos.size()
-	for i: int in range(of.size()):
-		of[i] = ids[of[i]]
+	for k: int in range(of.size()):
+		of[k] = ids[of[k]]
 	for i: int in range(skin.size()):
 		_mix_bones(arrays[Mesh.ARRAY_BONES], arrays[Mesh.ARRAY_WEIGHTS], width, of.slice(i * 4, i * 4 + 4), parts.slice(i * 4, i * 4 + 4), foot.bones, foot.weights)
-	for b: int in range(names.size()):
-		var moved: PackedVector3Array = shapes[b][Mesh.ARRAY_VERTEX]
-		var move: PackedVector3Array = PackedVector3Array()
-		var most: float = 0.0
-		for i: int in range(MOVING_ROWS * COLUMNS):
-			var way: Vector3 = Vector3.ZERO
-			for k: int in range(i * 4, i * 4 + 4):
-				way += (moved[of[k]] - body_pos[of[k]]) * parts[k]
-			move.append(way)
-			most = maxf(most, way.length_squared())
-		if most > 0.0:
-			foot.moves[names[b]] = move
 	return foot
 
 
@@ -653,8 +708,8 @@ static func _straighten(rings: Array[Ring]) -> void:
 			before = here
 
 
-## Adds the points of the columns on one ring, and the corners of the skin that stick out between them.
-static func _place_columns(ring: Ring, pos: PackedVector3Array, skin: PackedVector3Array, of: PackedInt32Array, parts: PackedFloat32Array, bulges: PackedVector3Array, under: PackedInt32Array) -> void:
+## Adds the points of the columns on one ring, and to `cover` the corners of the skin that stick out between them.
+static func _place_columns(ring: Ring, pos: PackedVector3Array, skin: PackedVector3Array, of: PackedInt32Array, parts: PackedFloat32Array, cover: Cover) -> void:
 	var first: int = skin.size()
 	var count: int = ring.points.size()
 	var segments: PackedInt32Array = PackedInt32Array()
@@ -682,31 +737,23 @@ static func _place_columns(ring: Ring, pos: PackedVector3Array, skin: PackedVect
 			i = (i + 1) % count
 			if (ring.points[i] - flat[j]).cross(chord) > GAP - LEAST_GAP:
 				var edge: int = ring.line[i]
-				bulges.append(pos[ring.ends[edge * 2]].lerp(pos[ring.ends[edge * 2 + 1]], ring.share[edge]))
-				under.append(first + j)
+				cover.add(ring.ends[edge * 2], ring.ends[edge * 2 + 1], ring.share[edge])
+				cover.corners.append_array(PackedInt32Array([first + j, first + (j + 1) % COLUMNS, first + j + COLUMNS]))
 
 
-## The rings of the sock: GAP away from the skin, and further where a place between them would come through.
-static func _clear_of_skin(skin: PackedVector3Array, probes: PackedVector3Array, planes: Array[Plane], passed: PackedInt32Array, bulges: PackedVector3Array, under: PackedInt32Array) -> PackedVector3Array:
-	var normals: PackedVector3Array = _normals(skin)
-	var sock: PackedVector3Array = PackedVector3Array()
-	for i: int in range(skin.size()):
-		sock.append(skin[i] + normals[i] * GAP)
-	# the triangle over each probe: in the cell between two rings that is nearest, or beside it
-	var spots: PackedVector3Array = bulges.duplicate()
-	var corners: PackedInt32Array = PackedInt32Array()
-	for left: int in under:
-		corners.append_array(PackedInt32Array([left, left - left % COLUMNS + (left + 1) % COLUMNS, left + COLUMNS]))
-	for v: int in range(probes.size()):
+## Adds the probes to `cover`, each with the triangle over it: in the cell between two rings that is nearest, or beside it.
+static func _find_triangles(cover: Cover, probes: Cover, pos: PackedVector3Array, sock: PackedVector3Array, planes: Array[Plane], passed: PackedInt32Array) -> void:
+	var spots: PackedVector3Array = probes.places(pos)
+	for v: int in range(spots.size()):
 		var r: int = passed[v] - 1
-		if r < 0 or probes[v].y > PLANES[1].y:
+		if r < 0 or spots[v].y > PLANES[1].y:
 			continue
-		var behind: float = planes[r].distance_to(probes[v])
-		var t: float = behind / (behind - planes[r + 1].distance_to(probes[v]))
+		var behind: float = planes[r].distance_to(spots[v])
+		var t: float = behind / (behind - planes[r + 1].distance_to(spots[v]))
 		var near: float = INF
 		var column: int = 0
 		for j: int in range(COLUMNS):
-			var away: float = sock[r * COLUMNS + j].lerp(sock[(r + 1) * COLUMNS + j], t).distance_squared_to(probes[v])
+			var away: float = sock[r * COLUMNS + j].lerp(sock[(r + 1) * COLUMNS + j], t).distance_squared_to(spots[v])
 			if away < near:
 				near = away
 				column = j
@@ -716,32 +763,40 @@ static func _clear_of_skin(skin: PackedVector3Array, probes: PackedVector3Array,
 			var a: int = r * COLUMNS + j % COLUMNS
 			var b: int = r * COLUMNS + (j + 1) % COLUMNS
 			for three: PackedInt32Array in [PackedInt32Array([a, b, a + COLUMNS]), PackedInt32Array([b + COLUMNS, a + COLUMNS, b])]:
-				var parts: Vector3 = _parts(probes[v], sock[three[0]], sock[three[1]], sock[three[2]])
+				var parts: Vector3 = _parts(spots[v], sock[three[0]], sock[three[1]], sock[three[2]])
 				var inside: float = minf(parts.x, minf(parts.y, parts.z))
 				if inside > best:
 					best = inside
 					found = three
 			if best >= 0.0:
 				break
-		spots.append(probes[v])
-		corners.append_array(found)
+		cover.add(probes.a[v], probes.b[v], probes.share[v])
+		cover.corners.append_array(found)
+
+
+## Moves the sock further out where the places `which` of the skin would come through.
+static func _clear_of_skin(sock: PackedVector3Array, normals: PackedVector3Array, cover: Cover, pos: PackedVector3Array, which: PackedInt32Array) -> void:
+	var spots: PackedVector3Array = PackedVector3Array()
+	for i: int in which:
+		spots.append(pos[cover.a[i]].lerp(pos[cover.b[i]], cover.share[i]))
+	var corners: PackedInt32Array = cover.corners
 	for _round: int in range(4):
 		var push: PackedFloat32Array = PackedFloat32Array()
 		push.resize(sock.size())
-		for i: int in range(spots.size()):
+		for n: int in range(which.size()):
+			var i: int = which[n]
 			var a: Vector3 = sock[corners[i * 3]]
 			var b: Vector3 = sock[corners[i * 3 + 1]]
 			var c: Vector3 = sock[corners[i * 3 + 2]]
-			var missing: float = LEAST_GAP + (spots[i] - a).dot((c - a).cross(b - a).normalized())
+			var missing: float = LEAST_GAP + (spots[n] - a).dot((c - a).cross(b - a).normalized())
 			if missing <= 0.0:
 				continue
-			var parts: Vector3 = _parts(spots[i], a, b, c).clampf(0.0, 1.0)
+			var parts: Vector3 = _parts(spots[n], a, b, c).clampf(0.0, 1.0)
 			for k: int in range(3):
 				var corner: int = corners[i * 3 + k]
 				push[corner] = maxf(push[corner], missing * parts[k] / parts.length_squared())
 		for i: int in range(sock.size()):
 			sock[i] += normals[i] * push[i]
-	return sock
 
 
 ## The shares of the corners in the place of a triangle that is nearest to `p`. One of them is negative outside.
@@ -768,6 +823,22 @@ static func _normals(points: PackedVector3Array) -> PackedVector3Array:
 
 
 # -- joining both ------------------------------------------------------------
+
+
+## Lets the body shapes move the edge of a tube as far as the skin inside it. The edge lies between two rows of the model
+## that are far apart, and would come to lie inside a fuller ankle.
+static func _follow_skin(arrays: Array, shapes: Array, names: PackedStringArray, hem: Hem, foot: Foot) -> void:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for s: int in range(shapes.size()):
+		if not foot.moves.has(names[s]):
+			continue
+		var move: PackedVector3Array = foot.moves[names[s]]
+		var moved: PackedVector3Array = shapes[s][Mesh.ARRAY_VERTEX]
+		for i: int in range(hem.line.size()):
+			var column: float = hem.turns[(i + 1) / 2] * COLUMNS
+			var j: int = floori(column)
+			moved[hem.line[i]] = pos[hem.line[i]] + move[posmod(j, COLUMNS)].lerp(move[posmod(j + 1, COLUMNS)], column - j)
+		shapes[s][Mesh.ARRAY_VERTEX] = moved
 
 
 ## Lets the sock grow out of the edge `hem` of a leg.
@@ -798,7 +869,9 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 			continue # the last column has the same place, on the other side of the seam
 		var stands_off: Vector3 = pos[hem.line[i * 2]].lerp(pos[hem.line[i * 2 + 1]], share) - points[j]
 		var leg_normal: Vector3 = leg_normals[hem.line[i * 2]].lerp(leg_normals[hem.line[i * 2 + 1]], share)
-		for r: int in range(MOVING_ROWS):
+		for r: int in range(rows):
+			if fade[r] == 0.0:
+				break
 			points[r * COLUMNS + j] += stands_off * fade[r]
 			normals[r * COLUMNS + j] = normals[r * COLUMNS + j].lerp(leg_normal, fade[r]).normalized()
 	var way: PackedFloat32Array = PackedFloat32Array([0.0]) # of each row from the cut
@@ -844,8 +917,7 @@ static func _add_foot(arrays: Array, shapes: Array, names: PackedStringArray, he
 			var move: PackedVector3Array = foot.moves[names[s]]
 			moved = fresh_pos.duplicate()
 			for v: int in range(moved.size()):
-				if sheet.rows[v] < MOVING_ROWS:
-					moved[v] += move[sheet.rows[v] * COLUMNS + sheet.columns[v] % COLUMNS]
+				moved[v] += move[sheet.rows[v] * COLUMNS + sheet.columns[v] % COLUMNS]
 		_grow(target, Mesh.ARRAY_VERTEX, moved)
 		_grow(target, Mesh.ARRAY_NORMAL, fresh_normals)
 		_grow(target, Mesh.ARRAY_TANGENT, fresh_tangents)

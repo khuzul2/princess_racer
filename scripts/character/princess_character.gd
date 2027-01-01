@@ -1873,8 +1873,9 @@ static func build_couture_garment_material(
 	var id_l: String = String(gdata.id).to_lower()
 	var is_shoe: bool = gdata.slot == GarmentData.GarmentSlot.SHOES
 	var is_leg_or_shoe: bool = (gdata.slot == GarmentData.GarmentSlot.LEGWEAR or is_shoe)
-	if is_shoe and override_fabric_class < 0 and not is_metal_hint and fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL):
-		fclass = int(GarmentData.FabricMaterialClass.SUPPLE_LEATHER) # the boot under the plates; plates have a metal surface of their own
+	if is_shoe and not is_metal_hint and fclass == int(GarmentData.FabricMaterialClass.FORGED_PLATE_METAL) and fclass == int(gdata.fabric_class):
+		# The boot under the plates, which have a metal surface of their own. Also when a card or a style names the shoe's own class.
+		fclass = int(GarmentData.FabricMaterialClass.SUPPLE_LEATHER)
 
 	var filigree_tex: Texture2D = _get_cached_couture_tex("tex_couture_filigree_lace_rgba.png")
 	var ilm_tex: Texture2D = _get_flat_couture_ilm() if is_shoe else _get_cached_couture_tex("tex_couture_ilm_ao_rgba.png")

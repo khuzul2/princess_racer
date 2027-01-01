@@ -1676,6 +1676,9 @@ void light() {
 			}
 		}
 		lit_factor = cel_s1 * atten_band;
+		if (smooth_shade_side) {
+			atten_band *= smoothstep(cut_s1 - 0.003, cut_s1 + 0.003, ndotl_s1);
+		}
 		// Deep vintage cel-acetate shadow fill (zero 3D hemisphere gradient) + warm technicolor cel highlight
 		float val_s1 = clamp(mix(0.88, is_skin_px ? 0.48 : 0.31, shadow_depth), 0.12, 0.90);
 		vec3 sh_s1 = compute_anime_chromatic_shadow(ALBEDO, vec3(0.52, 0.38, 0.68), is_skin_px, 0.36, val_s1);
@@ -2092,6 +2095,9 @@ void light() {
 			}
 		}
 		lit_factor = cel_step * atten_band;
+		if (smooth_shade_side) {
+			atten_band *= smoothstep(0.28 - 0.05, 0.28 + 0.25, ndotl);
+		}
 
 		vec3 indigo_env = vec3(0.24, 0.28, 0.72);
 		float tw_val = clamp(mix(0.86, is_skin_px ? 0.50 : 0.38, clamp(shadow_depth, 0.0, 1.08)), 0.32, 0.90);
