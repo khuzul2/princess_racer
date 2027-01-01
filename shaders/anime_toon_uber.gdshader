@@ -9,6 +9,13 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_toon, specular_toon, ambie
 group_uniforms BaseAlbedo;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, hint_default_white;
 uniform vec4 base_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform bool use_vertex_color = false;
+uniform bool disable_ground_contact_ao = false;
+uniform float painterly_dapple_strength : hint_range(0.0, 0.35, 0.01) = 0.0;
+uniform vec4 self_emission_color : source_color = vec4(1.0, 0.85, 0.50, 1.0);
+uniform float self_emission_energy : hint_range(0.0, 8.0, 0.05) = 0.0;
+uniform float hover_highlight : hint_range(0.0, 1.5, 0.01) = 0.0;
+uniform vec4 hover_highlight_color : source_color = vec4(1.0, 0.92, 0.62, 1.0);
 uniform bool use_skin_mask = false;
 uniform sampler2D skin_mask_tex : filter_linear, repeat_disable, hint_default_white;
 uniform bool use_palette_mask = false;
@@ -682,7 +689,7 @@ void fragment() {
 	// (open coat linings, flared skirts, fairy shawls) to render shaded undersides cleanly.
 	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
 	bool in_mouth = is_face_sdf && mouth_line_shown < 0.98 && (!FRONT_FACING || v_uv2.x > 0.3);
-	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && wing_translucency_strength <= 0.001 && !FRONT_FACING && !in_mouth) {
+	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && !use_vertex_color && wing_translucency_strength <= 0.001 && !FRONT_FACING && !in_mouth) {
 		discard;
 	}
 	// Flip view-space NORMAL on two-sided garment inner linings, wings & sculpted fur/hair locks so Fresnel rim, velvet fuzz & ndotl evaluate cleanly!
@@ -851,6 +858,16 @@ void fragment() {
 			effective_tint = mix(vec3(1.0), base_tint.rgb, clamp((black - 4.0 * share.a) / max(black, 0.01), 0.0, 1.0));
 		}
 		col = tex_albedo.rgb * effective_tint;
+		if (use_vertex_color) {
+			col *= COLOR.rgb;
+			if (painterly_dapple_strength > 0.001) {
+				vec3 wp = v_world_pos;
+				float b1 = sin(wp.x * 0.72 + cos(wp.z * 0.64 + wp.y * 0.45)) * cos(wp.z * 0.68 - sin(wp.x * 0.58));
+				float b2 = sin(wp.x * 2.35 - wp.z * 1.95 + wp.y * 1.80) * cos(wp.z * 2.65 + wp.x * 1.45);
+				float brush = b1 * 0.62 + b2 * 0.38;
+				col *= vec3(1.0 + brush * painterly_dapple_strength * 0.85, 1.0 + brush * painterly_dapple_strength * 0.95, 1.0 - brush * painterly_dapple_strength * 0.45);
+			}
+		}
 	}
 
 	float muz_w = 0.0;
@@ -1511,6 +1528,17 @@ void fragment() {
 		EMISSION += weapon_charge_color.rgb * (rim_wc * 1.35);
 	}
 
+	if (self_emission_energy > 0.001) {
+		EMISSION += self_emission_color.rgb * self_emission_energy;
+	}
+
+	if (hover_highlight > 0.001) {
+		float fres_hh = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.95);
+		float rim_hh = (0.08 + 1.05 * fres_hh) * hover_highlight;
+		col = mix(col, col * 1.12 + hover_highlight_color.rgb * 0.04, clamp(hover_highlight * 0.22, 0.0, 0.26));
+		EMISSION += hover_highlight_color.rgb * (rim_hh * 0.44);
+	}
+
 	ALBEDO = col;
 	ROUGHNESS = is_skin_pixel ? 0.99 : 0.88;
 	METALLIC = (use_uv2_palette && !FRONT_FACING) ? 0.5 : 0.0;
@@ -1530,6 +1558,10 @@ void fragment() {
 
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
+	if (use_vertex_color && !LIGHT_IS_DIRECTIONAL) {
+		float omni_lit = smoothstep(-0.18, 0.55, ndotl) * ATTENUATION;
+		DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * omni_lit * 0.95;
+	} else {
 	vec3 hair_c = vec3(0.0); // the painted colour of her hair, see painted_hair.gdshaderinc
 	bool hair_sun = painted_hair && g_anime_shader_style == 0 && LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR, LUMA) > DIMMEST_SUN && SPECULAR_LIGHT == vec3(0.0);
 	float cel_lit = 0.0;
@@ -2017,7 +2049,7 @@ void light() {
 
 		vec3 final_c = mix(sh_rgb, lit_rgb, lit_factor);
 		// V4 Ground-Contact AO under hooves, paws & riding boots (grounds steeds & Princess organically onto sunlit flagstones!)
-		if (!is_face_sdf && !is_hair && !is_jewelry_mode && wing_translucency_strength <= 0.001) {
+		if (!disable_ground_contact_ao && !is_face_sdf && !is_hair && !is_jewelry_mode && wing_translucency_strength <= 0.001) {
 			float ground_prox = smoothstep(0.01, 0.16, max(0.0, v_local_pos.y));
 			final_c *= mix(0.76, 1.0, ground_prox);
 		}
@@ -2325,5 +2357,6 @@ void light() {
 			float j_gl = smoothstep(0.70, 0.95, j_sp) * smoothstep(0.32, 0.86, ndh_jw);
 			SPECULAR_LIGHT += vec3(1.0, 0.98, 0.90) * LIGHT_COLOR * (j_gl * couture_glint_intensity * 1.55);
 		}
+	}
 	}
 }

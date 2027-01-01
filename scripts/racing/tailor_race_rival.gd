@@ -35,6 +35,12 @@ var _vertical_vel: float = 0.0
 var _is_airborne: bool = false
 var _was_on_ramp: bool = false
 var _has_vertical_y: bool = false
+var _current_lane_m: float = 0.0
+var _stumble_timer: float = 0.0
+var _stumble_duration: float = 1.0
+var _stumble_speed_factor: float = 1.0
+var _stumble_speed_mult: float = 1.0
+var _base_orient_yaw: float = 0.0
 
 
 func configure_rival(
@@ -80,7 +86,8 @@ func configure_rival(
 		return false
 
 	var fwd_sign: float = mount_character.get_mount_forward_sign()
-	_orientation_holder.rotation = Vector3(0.0, PI if fwd_sign > 0.0 else 0.0, 0.0)
+	_base_orient_yaw = PI if fwd_sign > 0.0 else 0.0
+	_orientation_holder.rotation = Vector3(0.0, _base_orient_yaw, 0.0)
 	mount_character.set_rider_visible(true, rider_profile)
 	mount_character.set_gait_mode(MountCharacter.GaitMode.IDLE)
 	_handling_profile = MountHandlingProfile.create_for_mount(md)
@@ -117,6 +124,13 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	_is_airborne = false
 	_was_on_ramp = false
 	_has_vertical_y = false
+	_current_lane_m = lane_offset_m
+	_stumble_timer = 0.0
+	_stumble_duration = 1.0
+	_stumble_speed_factor = 1.0
+	_stumble_speed_mult = 1.0
+	if _orientation_holder != null and is_instance_valid(_orientation_holder):
+		_orientation_holder.rotation = Vector3(0.0, _base_orient_yaw, 0.0)
 	if race_stamina != null:
 		race_stamina.reset()
 	set_paused_animation(false)
@@ -131,6 +145,11 @@ func stop_at_finish() -> void:
 	_vertical_vel = 0.0
 	_is_airborne = false
 	_was_on_ramp = false
+	_stumble_timer = 0.0
+	_stumble_speed_factor = 1.0
+	_stumble_speed_mult = 1.0
+	if _orientation_holder != null and is_instance_valid(_orientation_holder):
+		_orientation_holder.rotation = Vector3(0.0, _base_orient_yaw, 0.0)
 	if race_stamina != null:
 		race_stamina.sprinting = false
 		race_stamina.drafting = false
@@ -170,6 +189,20 @@ func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, spr
 	return (base * wave + sprint_bonus) * smooth_ramp
 
 
+func apply_obstacle_stumble(speed_keep_factor: float = 0.60, duration_sec: float = 1.0) -> void:
+	_stumble_speed_factor = clampf(speed_keep_factor, 0.1, 0.95)
+	_stumble_speed_mult = _stumble_speed_factor
+	_stumble_duration = maxf(0.1, duration_sec)
+	_stumble_timer = _stumble_duration
+	_sprint_bonus_mps = 0.0
+	if race_stamina != null:
+		race_stamina.sprinting = false
+
+
+func is_stumbling() -> bool:
+	return _stumble_timer > 0.0
+
+
 func step_rival(
 	delta: float,
 	is_racing: bool,
@@ -179,7 +212,8 @@ func step_rival(
 	spline_track: TrackSplineRibbon3D,
 	arch0_spline_s: float,
 	total_len: float,
-	other_progresses: Array[float] = []
+	other_progresses: Array[float] = [],
+	obstacles: RaceObstacles = null
 ) -> void:
 	set_paused_animation(paused)
 	if paused or delta <= 0.0:
@@ -195,6 +229,25 @@ func step_rival(
 			stop_at_finish()
 		return
 
+	if _stumble_timer > 0.0:
+		_stumble_timer = maxf(0.0, _stumble_timer - delta)
+	var stumbling: bool = _stumble_timer > 0.0
+
+	var prev_lane_m: float = _current_lane_m
+	var prev_world_y: float = global_position.y
+	if obstacles != null:
+		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _current_lane_m, _is_airborne, current_speed_mps)
+		var target_lane: float = float(plan.get("target_lane_m", lane_offset_m))
+		var lane_rate: float = float(plan.get("lane_change_rate_mps", 4.4))
+		_current_lane_m = move_toward(_current_lane_m, target_lane, lane_rate * delta)
+		if bool(plan.get("should_jump", false)) and not _is_airborne and not stumbling:
+			_vertical_vel = float(plan.get("jump_impulse_mps", 8.2))
+			_is_airborne = true
+			if mount_character != null and is_instance_valid(mount_character):
+				mount_character.leap()
+	else:
+		_current_lane_m = move_toward(_current_lane_m, lane_offset_m, 4.0 * delta)
+
 	var is_sprinting: bool = false
 	if race_stamina != null:
 		var gap_ahead_m: float = INF
@@ -207,7 +260,7 @@ func step_rival(
 				gap_behind_m = -diff
 		race_stamina.drafting = RaceStamina.is_drafting(lap_s, other_progresses, race_stamina.draft_range_m)
 		var dist_to_finish: float = maxf(0.0, total_len - lap_s)
-		var wants_sprint: bool = RaceStamina.decide_rival_sprint(
+		var wants_sprint: bool = (not stumbling) and RaceStamina.decide_rival_sprint(
 			race_stamina,
 			race_stamina.sprinting,
 			gap_ahead_m,
@@ -218,7 +271,12 @@ func step_rival(
 
 	var target_sprint_bonus: float = _get_max_sprint_bonus_mps(base_top_speed_mps) if is_sprinting else 0.0
 	_sprint_bonus_mps = move_toward(_sprint_bonus_mps, target_sprint_bonus, SPRINT_BONUS_RAMP_MPS2 * delta)
-	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps)
+	if stumbling:
+		_stumble_speed_mult = _stumble_speed_factor
+	else:
+		_stumble_speed_mult = move_toward(_stumble_speed_mult, 1.0, 0.85 * delta)
+	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps) * _stumble_speed_mult
+	var prev_lap_s: float = lap_s
 	lap_s += current_speed_mps * delta
 	var just_finished: bool = false
 	if lap_s >= total_len:
@@ -229,6 +287,18 @@ func step_rival(
 		just_finished = true
 
 	_place_on_spline(lap_s, spline_track, arch0_spline_s, total_len, delta)
+
+	if obstacles != null and not just_finished:
+		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _current_lane_m, global_position.y, prev_lane_m, prev_world_y)
+		if bool(hit_res.get("hit", false)):
+			apply_obstacle_stumble(float(hit_res.get("speed_keep_factor", 0.60)), float(hit_res.get("duration_sec", 1.0)))
+
+	if _orientation_holder != null and is_instance_valid(_orientation_holder):
+		if _stumble_timer > 0.0:
+			var su: float = _stumble_timer / maxf(0.01, _stumble_duration)
+			_orientation_holder.rotation = Vector3(-0.14 * su, _base_orient_yaw, sin((1.0 - su) * PI * 5.0) * 0.13 * su)
+		else:
+			_orientation_holder.rotation = Vector3(0.0, _base_orient_yaw, 0.0)
 
 	if just_finished:
 		stop_at_finish()
@@ -268,7 +338,7 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 		var d_br: float = Vector2(center_ws.x, center_ws.z).distance_to(spline_track.bridge_center_xz)
 		var funnel: float = smoothstep(7.8, 20.0, d_br)
 		lane_scale = lerpf(0.72, 1.0, funnel)
-	var eff_lane: float = lane_offset_m * lane_scale
+	var eff_lane: float = _current_lane_m * lane_scale
 	var pos_ws: Vector3 = center_ws + right_ws * eff_lane
 
 	var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(pos_ws.x, pos_ws.z) + 0.06
@@ -316,6 +386,8 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 				_vertical_vel = maxf(_vertical_vel, 6.2)
 				_is_airborne = true
 				_vertical_y += _vertical_vel * delta
+				if mount_character != null and is_instance_valid(mount_character):
+					mount_character.leap()
 			else:
 				var dy_dt: float = (surface_y - _vertical_y) / maxf(0.001, delta)
 				_vertical_vel = clampf(dy_dt, 0.0, 9.0) if hit_ramp else 0.0
