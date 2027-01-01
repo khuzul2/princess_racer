@@ -378,6 +378,8 @@ var abort_message: String = ""
 var rivals: Array[TailorRaceRival] = []
 var prince_banner_post: Node3D = null
 var current_place: int = 1
+var player_stamina: RaceStamina = null
+var stamina_bar: RaceStaminaBar = null
 
 var _grounds: RoyalProvingGrounds = null
 var _arches_by_cp: Dictionary = {}
@@ -562,7 +564,12 @@ func _setup_tailor_race_elements() -> void:
 		rivals.append(rival)
 
 
+func _exit_tree() -> void:
+	_clear_player_stamina()
+
+
 func _abort_to_main_menu() -> void:
+	_clear_player_stamina()
 	if _grounds != null and is_instance_valid(_grounds):
 		_grounds._on_return_to_menu()
 
@@ -635,6 +642,23 @@ func _apply_default_race_handling(r: RacerEntity) -> void:
 		return
 	if r.handling_profile != null:
 		r.handling_profile.reset_tuning_multipliers()
+	if player_stamina == null or player_stamina.mount_id != r.mount_id:
+		player_stamina = RaceStamina.new(r.mount_id)
+	var gloco: GroundLocomotionController = r.locomotion as GroundLocomotionController
+	if gloco != null:
+		gloco.race_stamina = player_stamina
+	if stamina_bar != null:
+		stamina_bar.set_unlock_fraction(player_stamina.unlock_fraction)
+
+
+func _clear_player_stamina() -> void:
+	if _grounds != null and is_instance_valid(_grounds):
+		for r: RacerEntity in _grounds.all_racers:
+			if r != null and is_instance_valid(r) and r.locomotion is GroundLocomotionController:
+				(r.locomotion as GroundLocomotionController).race_stamina = null
+		if _grounds.active_racer != null and is_instance_valid(_grounds.active_racer) and _grounds.active_racer.locomotion is GroundLocomotionController:
+			(_grounds.active_racer.locomotion as GroundLocomotionController).race_stamina = null
+	player_stamina = null
 
 
 func _build_road_waypoints() -> void:
@@ -752,6 +776,7 @@ func _place_racer_at_start_line() -> void:
 	r.global_position = start_pos
 	r.global_rotation = Vector3(0.0, start_yaw, 0.0)
 	r.velocity = Vector3.ZERO
+	r.reset_visual_pose()
 	r.finish_vault_immediately()
 	if r.locomotion != null:
 		r.locomotion.reset_state()
@@ -770,6 +795,8 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 		_grounds.combat_controller.clear_target_lock()
 	_place_racer_at_start_line()
 	_apply_default_race_handling(_grounds.active_racer)
+	if player_stamina != null:
+		player_stamina.reset()
 	rules.start_countdown(COUNTDOWN_DURATION_SEC)
 	_waiting_for_ready = wait_for_scene_ready and not _is_scene_ready_for_countdown()
 	_go_banner_timer = 0.0
@@ -878,6 +905,7 @@ func _finish_race() -> void:
 		_grounds.active_racer.velocity = Vector3.ZERO
 		if _grounds.active_racer.locomotion != null:
 			_grounds.active_racer.locomotion.reset_state()
+		_grounds.active_racer.reset_visual_pose()
 
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	var prog: Progression = null
@@ -929,6 +957,15 @@ func _physics_process(_delta: float) -> void:
 		_last_move_dir_xz = disp.normalized()
 	rules.update_position_xz(_prev_racer_xz, curr_xz, WAYPOINT_RADIUS_M)
 	_prev_racer_xz = curr_xz
+	if player_stamina != null:
+		if is_tailor_race():
+			var r_progs: Array[float] = []
+			for rv: TailorRaceRival in rivals:
+				if rv != null and is_instance_valid(rv) and not rv.finished:
+					r_progs.append(rv.lap_s)
+			player_stamina.drafting = RaceStamina.is_drafting(_player_progress_m, r_progs, player_stamina.draft_range_m)
+		else:
+			player_stamina.drafting = false
 
 
 func _process(delta: float) -> void:
@@ -969,9 +1006,17 @@ func _process(delta: float) -> void:
 		if _grounds.active_racer != null and _grounds.active_racer.handling_profile != null:
 			base_top_spd = _grounds.active_racer.handling_profile.top_speed_mps
 		var is_race_active: bool = rules.is_racing()
+		var rival_s_snapshot: Array[float] = []
 		for rv: TailorRaceRival in rivals:
+			rival_s_snapshot.append(rv.lap_s if (rv != null and is_instance_valid(rv)) else -999.0)
+		for idx: int in range(rivals.size()):
+			var rv: TailorRaceRival = rivals[idx]
 			if rv != null and is_instance_valid(rv):
-				rv.step_rival(delta, is_race_active, paused, rules.elapsed_sec, base_top_spd, _grounds.spline_track, _arch0_spline_s, _spline_total_len)
+				var others: Array[float] = [_player_progress_m]
+				for j: int in range(rivals.size()):
+					if j != idx and rivals[j] != null and is_instance_valid(rivals[j]) and not rivals[j].finished:
+						others.append(rival_s_snapshot[j])
+				rv.step_rival(delta, is_race_active, paused, rules.elapsed_sec, base_top_spd, _grounds.spline_track, _arch0_spline_s, _spline_total_len, others)
 
 	_refresh_countdown_banner()
 	_refresh_race_hud()
@@ -1240,6 +1285,11 @@ func _refresh_race_hud() -> void:
 	if _race_hud_panel == null:
 		return
 	_race_hud_panel.visible = (not is_result_open()) and (not aborted_no_mount)
+	if stamina_bar != null:
+		var show_bar: bool = (not is_result_open()) and (not aborted_no_mount) and (not is_paused()) and (not _waiting_for_ready) and (rules.state == SoloRaceRules.State.COUNTDOWN or rules.state == SoloRaceRules.State.RACING)
+		stamina_bar.visible = show_bar
+		if show_bar and player_stamina != null:
+			stamina_bar.set_state(player_stamina.fill, player_stamina.locked, player_stamina.sprinting, player_stamina.drafting)
 	if not _race_hud_panel.visible:
 		return
 
@@ -1421,6 +1471,7 @@ func _wire_result_button_focus() -> void:
 
 func _on_princes_crafts_pressed() -> void:
 	clear_pending_solo_race_launch()
+	_clear_player_stamina()
 	_set_result_visible(false)
 	if _grounds == null or _grounds._is_exiting_to_menu:
 		return
@@ -1457,6 +1508,8 @@ func _set_result_visible(show_now: bool) -> void:
 		_result_backdrop.visible = show_now
 	if _race_hud_panel != null:
 		_race_hud_panel.visible = (not show_now) and (not aborted_no_mount)
+	if stamina_bar != null and show_now:
+		stamina_bar.visible = false
 	if _countdown_panel != null and show_now:
 		_countdown_panel.visible = false
 	if _grounds != null and _grounds.hud != null:
@@ -1474,6 +1527,7 @@ func _on_race_again_pressed() -> void:
 
 func _on_main_menu_pressed() -> void:
 	clear_pending_solo_race_launch()
+	_clear_player_stamina()
 	_set_result_visible(false)
 	if _grounds != null:
 		_grounds._on_return_to_menu()
@@ -1551,10 +1605,15 @@ func _build_overlay_ui() -> void:
 	rvb.add_child(_nav_lbl)
 
 	_hint_lbl = Label.new()
-	_hint_lbl.text = "[F5 / Backspace] Restart Race  •  [Esc] Game Menu"
+	_hint_lbl.text = "Hold Shift: sprint  •  [F5 / Backspace] Restart Race  •  [Esc] Game Menu"
 	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_sans(_hint_lbl, 10, RoyalAtelierThemeBuilder.GLASS_TEXT_MUTED)
 	rvb.add_child(_hint_lbl)
+
+	# 1b. Bottom-Center Race Sprint Stamina Bar
+	stamina_bar = RaceStaminaBar.new()
+	stamina_bar.visible = false
+	root_ctrl.add_child(stamina_bar)
 
 	# 2. Center Countdown Banner (3, 2, 1, GO!)
 	_countdown_panel = PanelContainer.new()
