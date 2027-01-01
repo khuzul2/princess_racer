@@ -2112,6 +2112,9 @@ static func build_couture_garment_material(
 	omat.set_shader_parameter("sheer_opacity", 1.0)
 	omat.set_shader_parameter("wind_flutter_strength", gdata.wind_flutter_strength)
 	omat.set_shader_parameter("invert_flutter_v", flip_v)
+	if AuroraSetLook.covers(gdata):
+		AuroraSetLook.lay_over_veils(mat, gdata)
+		AuroraSetLook.lay_over_veils(omat, gdata)
 	mat.next_pass = omat
 	return mat
 

@@ -11,6 +11,8 @@ uniform vec4 arm_guard_elbow_r = vec4(0.0);
 // Where her back and the top of her head point to
 uniform vec3 arm_guard_back = vec3(0.0, 0.0, 1.0);
 uniform vec3 arm_guard_up = vec3(0.0, 1.0, 0.0);
+// More room in metres for a shoulder piece that lies over the cloth of its own cape, or both would end up at the same height
+uniform float arm_guard_over = 0.0;
 group_uniforms;
 
 void _lay_over_arm(inout vec3 pos, inout vec3 nrm, float cloth_weight, vec4 shoulder, vec4 elbow) {
@@ -36,7 +38,7 @@ void _lay_over_arm(inout vec3 pos, inout vec3 nrm, float cloth_weight, vec4 shou
 
 	float height = dot(d, lift);
 	float facing = dot(nrm, lift);
-	r += 0.0025 * (1.0 + clamp(facing * 3.0, -1.0, 1.0)); // the outer side stays on top of the lining
+	r += (0.0025 + 0.5 * arm_guard_over) * (1.0 + clamp(facing * 3.0, -1.0, 1.0)); // the outer side stays on top of the lining
 	// The cape falls away to both sides of the arm like a tent that is 1.75 times as wide as the sleeve
 	float tent_w2 = 3.0625 * r * r;
 	vec3 beside = d - lift * height;

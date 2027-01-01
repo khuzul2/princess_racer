@@ -580,7 +580,7 @@ def figures(cut) -> list:
     """The mixtures of sliders on which all pieces of this game are tried on."""
     kit = cut.kit
     return [dict.fromkeys(kit.FAT_BUST_MORPHS, 1.0), dict.fromkeys(kit.TALL_SLENDER_MORPHS, 1.0), dict(kit.ATHLETIC_CURVY_MORPHS),
-            dict.fromkeys(kit.EXTREME_STACK_MORPHS, 1.0)]
+            dict.fromkeys(kit.EXTREME_STACK_MORPHS, 1.0)] + starbloom_sliders.STRONGEST
 
 
 def one_movement(cut, obj, ref, form, wtags, bow_at: float):

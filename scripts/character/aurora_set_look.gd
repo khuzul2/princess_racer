@@ -17,12 +17,22 @@ const SHEER_OPACITY: Dictionary[int, float] = {
 }
 
 
+## Room between the shoulder piece of the cape and its veils, where both are lifted over her arms (shaders/cloth_arm_guard.gdshaderinc).
+const OVER_THE_VEILS: float = 0.008
+
+
 static func covers(gdata: GarmentData) -> bool:
 	return String(gdata.id).contains(NAME)
 
 
 static func masks_of(gdata: GarmentData) -> String:
 	return LIMB_MASKS if gdata.slot in [GarmentData.GarmentSlot.LEGWEAR, GarmentData.GarmentSlot.SHOES] else MASKS
+
+
+## For opaque cloth and its outline
+static func lay_over_veils(mat: ShaderMaterial, gdata: GarmentData) -> void:
+	if gdata.slot == GarmentData.GarmentSlot.OUTER_COAT:
+		mat.set_shader_parameter("arm_guard_over", OVER_THE_VEILS)
 
 
 ## `own_fabric` = the player did not choose another fabric in the styling panel.

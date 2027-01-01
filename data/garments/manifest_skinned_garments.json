@@ -2303,7 +2303,7 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 3988,
+      "tris": 3984,
       "bone_count": 99,
       "materials": [
         "mat_cloth",

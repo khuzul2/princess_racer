@@ -43,6 +43,10 @@ OVER_CORSET = 0.0032                   # least distance of the collar to a corse
 OVER_SILK = 0.0010                     # and to the blouse, when it lies flat
 OVER_SLEEVE = 0.0048                   # of the collar of the gown to its sleeves, which turn below it when she moves her arms
 ORNAMENT = 0.0110                      # what stands off further than this is a bow or a pendant and no cloth of a corset
+STRONGEST = [dict.fromkeys(names, 1.0) for names in (               # further than the test figures of the kit: strong and tall, and all at once
+    ("Height_Tall", "Body_Muscle_Mass", "Body_Frame_Stocky", "Body_Shoulder_Width", "Body_Arm_Tone"),
+    ("Body_Fat_Mass", "Body_Muscle_Mass", "Body_Frame_Stocky", "Body_Bust_Size", "Body_Waist_Fullness", "Body_Hip_Width", "Body_Glute_Volume",
+     "Body_Thigh_Fullness", "Body_Shoulder_Width", "Body_Arm_Tone"))]
 SHOULDER = (0.122, 0.136)              # from here on the points of the collar lie on the sleeves
 
 
@@ -225,12 +229,15 @@ def read_worn(path: str):
     return np.concatenate(points), np.concatenate(tris), {name: np.concatenate(move) for name, move in moves.items()}
 
 
-def lift_over(cloth, tris, v, out, gap, rounds: int = 16):
-    """How far the points of `cloth` have to move until it covers the points `v` by `gap`, seen in their directions `out`."""
+def lift_over(cloth, tris, v, out, gap, rounds: int = 16, deep: float = 0.018):
+    """
+    How far the points of `cloth` have to move until it covers the points `v` by `gap`, seen in their directions `out`. They may
+    lie up to `deep` outside of it.
+    """
     fix, before, gap = np.zeros_like(cloth), np.full(len(v), np.inf), np.broadcast_to(gap, len(v))
     for _ in range(rounds):
         now = cloth + fix
-        who, miss, face, part = tailoring._peeps(v, out, now, tris, gap, 0.045, 0.018)
+        who, miss, face, part = tailoring._peeps(v, out, now, tris, gap, 0.045, deep)
         corner = now[tris[face]]
         slope = (tailoring.unit(np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])) * out[who]).sum(1)
         fits = (np.abs(slope) > 0.50) & (miss < 0.8 * before[who])     # not where the cloth is seen edge on, or gives way to the side
@@ -349,11 +356,20 @@ def settle_collar(worn, paths):
               f"on average and {size.max():.1f} mm at most, near {np.round(base[size.argmax()], 3)} {source if move is lift else ''}")
 
 
+def _garments(repo: str) -> list:
+    """Id, slot and file of all finished garments."""
+    with open(os.path.join(repo, "data/garments/manifest_skinned_garments.json"), "r", encoding="utf-8") as fh:
+        return [(item["id"], item["slot"], os.path.join(repo, item["glb_path"].removeprefix("res://"))) for item in json.load(fh)["items"]]
+
+
 def corsets(repo: str, without=()):
     """Files of the finished corsets and vests."""
-    with open(os.path.join(repo, "data/garments/manifest_skinned_garments.json"), "r", encoding="utf-8") as fh:
-        items = json.load(fh)["items"]
-    return [os.path.join(repo, item["glb_path"].removeprefix("res://")) for item in items if item["slot"] == "MID_TOP" and item["id"] not in without]
+    return [path for name, slot, path in _garments(repo) if slot == "MID_TOP" and name not in without]
+
+
+def finished(repo: str, starts):
+    """The garments whose ids start like this, with their files."""
+    return [(start, path) for start in starts for name, _slot, path in _garments(repo) if name.startswith(start)]
 
 
 def room_under(form, paths):
@@ -528,6 +544,69 @@ def lift_collar(obj, ref, names, collar, below, star, pairs, figures):
         if size.max() > 1.0:
             print(f"[Starbloom] {obj.name}: the collar rises by up to {size.max():.1f} mm near {np.round(base[size.argmax()], 3)} for {' + '.join(mix)}")
     write_moves(obj, base, moves)
+
+
+def lift_shoulders(worn, files, figures):
+    """
+    The shoulder piece of the cape stays outside of what it hides. `files` = the finished garments that can be worn under it, each
+    with the keys that the game sets in them then. The veils of the same cape count as well. Beside the long points at the back,
+    where the cloth turns away into the hollow behind her arm, it cannot rise far enough: there the veils go in.
+    """
+    base, form = worn.base, worn.form
+    lining, over_it = worn.mates
+    soft = (worn.flat == worn.flat.max()) & ~worn.rigid
+    cloth, (a, b, _) = np.zeros(len(base), dtype=bool), worn.threads
+    cloth[over_it], count = True, 0
+    while cloth.sum() > count:                                         # all that hangs together with what has a lining
+        count = cloth.sum()
+        cloth[a[cloth[b] & soft[a] & soft[b]]] = True
+    sheet = np.nonzero(cloth)[0]
+    turned = np.nonzero(soft & ~cloth)[0]                               # the collar on it follows the cloth below, and so does the star
+    star = np.nonzero(worn.rigid)[0]
+    beside = lambda points: sheet[[np.linalg.norm(base[sheet] - p, axis=1).argmin() for p in points]]
+    holds, clasp = beside(base[turned]), beside(base[star].mean(0)[None])[0]
+    over = worn.tris[cloth[worn.tris].all(1)]
+    n = 3
+    parts = np.array([(i, k, n - i - k) for i in range(n + 1) for k in range(n + 1 - i)]) / n
+    place = lambda co, faces: np.einsum("pk,tkx->tpx", parts, co[faces]).reshape(-1, 3)
+    below = []
+    for points, faces, moves, set_keys in files + [worn.others + ((),)]:
+        rest = points + sum((moves[key] for key in set_keys if key in moves), np.zeros_like(points))
+        faces = faces[rest[faces][:, :, 2].min(1) > 1.06]
+        at = place(rest, faces)
+        _q, way, _, _ = form.whole.near(at)
+        room = room_below(at, way, base, over, 0.050)
+        hidden = np.isfinite(room)
+        below.append((at[hidden], way[hidden], np.minimum(OVER_SLEEVE, 0.8 * room[hidden]), {name: place(moves[name], faces)[hidden] for name in worn.delta}))
+    at, way, gap = (np.concatenate([x[k] for x in below]) for k in range(3))
+    slides = {name: np.concatenate([x[3][name] for x in below]) for name in worn.delta}
+    upper, flap = np.isin(np.arange(len(base)), turned), worn.tris[np.isin(worn.tris, turned).all(1)]
+    on = place(base, over)                                              # what the turned collar hides of the shoulder piece
+    up = form.whole.near(on)[1]
+    room = room_below(on, up, base, flap, 0.030)
+    hidden = np.isfinite(room)
+    for mix in figures:
+        now = base + sum(worn.delta[name] * w for name, w in mix.items())
+        fix = lift_over(now, over, at + sum(slides[name] * w for name, w in mix.items()), way, gap, deep=0.032)
+        fix = soften(fix, cloth, worn.threads)
+        fix[lining], fix[turned], fix[star] = fix[over_it], fix[holds], fix[clasp]
+        fix += soften(lift_over(now + fix, flap, place(now + fix, over)[hidden], up[hidden], np.minimum(0.0016, 0.8 * room[hidden])), upper, worn.threads)
+        share_out(worn.delta, mix, fix)
+        size = np.linalg.norm(fix, axis=1) * 1000.0
+        if size.max() > 1.0:
+            print(f"[Starbloom] shoulder piece of the cape: rises by up to {size.max():.1f} mm near {np.round(base[size.argmax()], 3)} for {' + '.join(mix)}")
+    for name, move in worn.delta.items():
+        worn.write(name, move)
+    whole, moves = read_moves(worn.obj, list(worn.delta))
+    veil = worn.others[1]
+    veil = veil[(whole[veil][:, :, 1].max(1) < -0.030) & (whole[veil][:, :, 2].min(1) > 1.06)]
+    for mix in figures:
+        down = sink(whole, whole + sum(moves[name] * w for name, w in mix.items()), veil, worn.mine[over], 0.0030)
+        share_out(moves, mix, down)
+        size = np.linalg.norm(down, axis=1) * 1000.0
+        if size.max() > 1.0:
+            print(f"[Starbloom] veils of the cape: go in by up to {size.max():.1f} mm near {np.round(whole[size.argmax()], 3)} for {' + '.join(mix)}")
+    write_moves(worn.obj, whole, moves)
 
 
 def add_corset_tuck(obj, ref, form, moving, layers, paths):

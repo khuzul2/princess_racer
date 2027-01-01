@@ -1671,7 +1671,10 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
         laid[name] = _keep_clear(base, d, tris, form, np.broadcast_to(gap, len(form.body)))
         write(name, laid[name])
     if tailor.after:
-        tailor.after(types.SimpleNamespace(form=form, stacks=stacks, base=base, skin=q, out=nrm, delta=delta, tris=tris, threads=(a, b, degree), flat=flat,
+        rest = now.astype(float)                 # cloth of the same garment that is not the Tailor's, such as the veils of a cape
+        loose = np.array([t.vertices[:] for t in _loop_triangles(me)], dtype=int).reshape(-1, 3)
+        others = rest, loose[(ids[loose] <= 0).all(1)], {name: np.array([x.co[:] for x in blocks[name].data]) - rest for name in morphs}
+        tailor.after(types.SimpleNamespace(form=form, stacks=stacks, base=base, skin=q, out=nrm, delta=delta, tris=tris, threads=(a, b, degree), flat=flat, obj=obj, mine=mine, others=others,
                                            rigid=rigid, tucks=laid, write=write, mates=(i, j) if tailor.mates else (np.zeros(0, int),) * 2))
     me.shape_keys.use_relative = True
     me.update()

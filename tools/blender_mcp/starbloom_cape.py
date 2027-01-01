@@ -18,6 +18,7 @@ from mathutils.bvhtree import BVHTree
 import starbloom_gown as gown
 import starbloom_kit as sk
 import starbloom_shapes as shapes
+import starbloom_sliders
 import starbloom_tops as tops
 from starbloom_kit import TRIM, gauss, lerp, light, smoothstep
 from starbloom_limbs import Bench, pinned
@@ -35,9 +36,9 @@ NODES = (
     ((0.066, 0.0560, 1.3200), (0.154, 0.0990, 1.1000), 11),
     ((0.088, 0.0240, 1.3390), (0.166, 0.0690, 1.2340), 4),
     ((0.094, -0.0060, 1.3450), (0.306, -0.0040, 1.2620), 6),
-    ((0.088, -0.0320, 1.3420), (0.168, -0.0860, 1.2340), 6),
-    ((0.066, -0.0510, 1.3330), (0.142, -0.1260, 1.1120), 4),
-    ((0.034, -0.0620, 1.3250), (0.064, -0.1080, 1.1900), 5),
+    ((0.088, -0.0320, 1.3420), (0.170, -0.0980, 1.2280), 6),
+    ((0.066, -0.0510, 1.3330), (0.112, -0.1290, 1.1060), 4),
+    ((0.034, -0.0620, 1.3250), (0.055, -0.1100, 1.1900), 5),
     ((0.000, -0.0650, 1.3210), (0.000, -0.1160, 1.0920), 5),
 )
 
@@ -251,7 +252,15 @@ def _aurora_cape(t):
         at = cloth[-1][0] + Vector((0.0, 0.0060, 0.0170))
         with pinned(t, at) as bench:
             sk.star_crystal(bench, at, Vector((0.0, 1.0, 0.36)), 0.045, 0, part=0, wide=0.74, short=0.56, waist=0.30, hue=1.20, pale=0.32)
+    t.after = _over_all
     return 0.99, 0.34, Z_TOP, Z_LOW
+
+
+def _over_all(worn):
+    """On every figure the shoulder piece covers what hangs under it. Build the cape again when one of these changes its cut."""
+    keys = {"inner_12a": ("Tuck_Torso_Waist",), "mid_10a": (), "dress_05a": ("Tuck_Cape", "Tuck_Brooch")}         # as the game sets them under this cape
+    files = [starbloom_sliders.read_worn(path) + (keys[item],) for item, path in starbloom_sliders.finished(tops.REPO, keys)]
+    starbloom_sliders.lift_shoulders(worn, files, [{name: 1.0} for name in worn.delta] + [mix for _, mix in worn.stacks] + starbloom_sliders.STRONGEST)
 
 
 COATS = {"outer_10a_starbloom_aurora_cape": _aurora_cape}
