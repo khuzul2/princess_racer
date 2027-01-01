@@ -45,7 +45,7 @@
       "id": "obs_03_west_arc_fence",
       "kind": "low",
       "prop": "res://assets/tracks/kit/kit_split_rail_fence.glb",
-      "lap_s": 215.0,
+      "lap_s": 250.0,
       "lateral_m": 1.65,
       "half_width_m": 2.06,
       "half_length_m": 0.63,

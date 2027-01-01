@@ -79,7 +79,13 @@ The owner approved the plan on 2027-01-01 (Claude Doc "Princes, outfit tiers and
 
 ## Races: Tension and Tactics
 
-Asked by the owner on 2027-01-01 after trying the race. `[x]` 1 limited sprint in Solo and Tailor Race, rivals too (`data/racing/sprint_stamina.json`; he has not yet judged the feel) · `[ ]` 2 obstacles to jump or dodge · `[ ]` 3 mobs that slow riders and fight rivals · `[ ]` 4 princesses bump and attack each other.
+Asked by the owner on 2027-01-01 after trying the race. `[x]` 1 limited sprint in Solo and Tailor Race, rivals too (`data/racing/sprint_stamina.json`; he has not yet judged the feel) · `[x]` 2 obstacles to jump or dodge (`data/racing/obstacles.json`) · `[ ]` 3 mobs that slow riders and fight rivals · `[ ]` 4 princesses bump and attack each other.
+
+Noted by the owner on 2027-01-01, not yet analysed: `[ ]` easy, medium and hard difficulty for races. Found in his second test: the mount stops dead at the broken river crossing and on low road edges; wanted as options: a guide to the next gate and railroading like Mario Kart (proposals first).
+
+## Audio Phase: All Sounds and Music
+
+Noted by the owner on 2027-01-01, not yet analysed: `[ ]` a phase that adds all sound effects (the princesses too, for example when hit) and music. Allowed sources: CC0 assets, the Suno MCP and the ElevenLabs API.
 
 ## Finished: Milestones 0–2, Sprints 3.1–3.4 and the Royal Proving Grounds
 How they were built, their checks and which later milestone reuses each part of the Proving Grounds: `docs/milestones_archive.md`.
