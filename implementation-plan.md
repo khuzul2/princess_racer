@@ -63,7 +63,11 @@ Claude directs the whole project (see `CLAUDE.md`). Each step is built on its ow
 
 Steps 10, 11, 12 and 21 are about the mounts. Step 11, the new gallops, is part of the ground mounts under Milestone 3; the others wait until the owner asks for them. Steps 19, 20, 22 and 23 are not assigned yet.
 
+**Landscape in the look of an anime film** (the owner chose it on 2026-12-31): the Royal Proving Grounds have painted trees, bushes and flowers of 18 kinds, painted ground, stone and mountains, brush strokes on the distant meadow, and dabs of paint on distant things (three sliders in the graphics settings, like those of the lens blur). Castle, aqueduct and the crag at the water mill are new models. Code: `scripts/racing/painted_*.gd`, `scripts/racing/paint_strokes_3d.gd`, `shaders/painted_*`. The models and their pictures are built by `tools/blender_mcp/painted_flora/`. Another track gets the look by building a `PaintedLandscape` as `royal_proving_grounds.gd` does. Castle, windmill and trees no longer stand in the road, and Gate C1.i of `tools/headless_proving_grounds_verify.gd` keeps it free. The ramp now reaches the gate of the flying mounts' platform. This also settles the mottled trunks and pale shrubs of step 9.
+
 Fixed between the steps: the quiver lies on her right hip, on foot and in the saddle, and no longer floats behind her back (`scripts/character/quiver_on_hip.gd`, check `headless_quiver_verify`).
+
+Added at the owner's request: four one-piece dresses on their own Dress tab, which replace top, corset and skirt (approved 2026-12-31; `tools/blender_mcp/build_dresses.py`). Open: body sliders below zero are not fitted (a slit in the court ballgown at very narrow hips, skin spots in the star gown at a very small bust).
 
 ---
 
