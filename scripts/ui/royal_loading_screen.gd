@@ -79,16 +79,22 @@ static func resolve_destination_name(scene_path: String) -> String:
 static func change_to(tree: SceneTree, scene_path: String) -> Error:
 	if tree == null or scene_path.is_empty():
 		return ERR_INVALID_PARAMETER
-	scene_path = CastleNav.resolve_scene_path(scene_path)
 
 	# Headless tools and validators keep synchronous change_scene_to_file behavior.
 	if DisplayServer.get_name() == "headless":
-		var st_h: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(scene_path)
+		var resolved_h: String = CastleNav.peek_resolved_scene_path(scene_path)
+		var used_hub_h: bool = (resolved_h != scene_path)
+		var st_h: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(resolved_h)
+		var err_h: Error = ERR_CANT_OPEN
 		if st_h == ResourceLoader.THREAD_LOAD_LOADED:
-			var packed_h: PackedScene = ResourceLoader.load_threaded_get(scene_path) as PackedScene
+			var packed_h: PackedScene = ResourceLoader.load_threaded_get(resolved_h) as PackedScene
 			if packed_h != null:
-				return tree.change_scene_to_packed(packed_h)
-		return tree.change_scene_to_file(scene_path)
+				err_h = tree.change_scene_to_packed(packed_h)
+		if err_h != OK:
+			err_h = tree.change_scene_to_file(resolved_h)
+		if err_h == OK and used_hub_h and CastleNav.get_return_hub() == resolved_h:
+			CastleNav.clear_return_hub()
+		return err_h
 
 	# Ignore duplicate transition requests (e.g. double clicks) while a loading screen is active.
 	if is_active(tree):
@@ -101,15 +107,18 @@ static func change_to(tree: SceneTree, scene_path: String) -> Error:
 		tree.root.remove_child(old)
 		old.queue_free()
 
+	var resolved_path: String = CastleNav.peek_resolved_scene_path(scene_path)
+	var used_return_hub: bool = (resolved_path != scene_path)
+
 	var screen: RoyalLoadingScreen = RoyalLoadingScreen.new()
 	screen.name = NODE_NAME
 	screen.layer = LAYER_INDEX
 	screen.process_mode = Node.PROCESS_MODE_ALWAYS
-	screen._destination_name = resolve_destination_name(scene_path)
+	screen._destination_name = resolve_destination_name(resolved_path)
 	screen._staging_active = true
 	screen._last_yield_usec = Time.get_ticks_usec()
 	tree.root.add_child(screen)
-	screen._run_transition(scene_path)
+	screen._run_transition(resolved_path, used_return_hub)
 	return OK
 
 
@@ -242,7 +251,7 @@ func _set_progress(value: float) -> void:
 		_percent_label.text = "%d%%" % int(roundf(_progress * 100.0))
 
 
-func _run_transition(scene_path: String) -> void:
+func _run_transition(scene_path: String, consume_return_hub: bool = false) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# Draw at least one full frame of the loading screen before starting any heavy work.
 	await present_first_frame()
@@ -288,6 +297,8 @@ func _run_transition(scene_path: String) -> void:
 	if change_err != OK:
 		_abort_with_error(old_scene, "Could not switch to %s (error %d)" % [_destination_name, change_err])
 		return
+	if consume_return_hub and CastleNav.get_return_hub() == scene_path:
+		CastleNav.clear_return_hub()
 
 	# Wait for the new scene to become current_scene (change_scene_to_packed runs deferred).
 	var wait_frames: int = 0

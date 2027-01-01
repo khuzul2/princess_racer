@@ -119,6 +119,7 @@ var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
 var _is_ready_complete: bool = false
+var _is_transitioning: bool = false
 
 
 func _ready() -> void:
@@ -127,6 +128,15 @@ func _ready() -> void:
 	CastleNav.clear_pending_requests()
 	TrackKitBuilder.clear_caches()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+	# Reload saved princess & mount profiles from disk so discarded edits from
+	# Royal Persona / Wardrobe / Royal Stables never leak into Castle or races.
+	var sm_ready: Node = get_node_or_null("/root/SaveManager")
+	if sm_ready != null:
+		if sm_ready.has_method("load_profile"):
+			sm_ready.call("load_profile")
+		if sm_ready.has_method("load_mounts_profile"):
+			sm_ready.call("load_mounts_profile")
 
 	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
 	if loader != null:
@@ -182,6 +192,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.cursor_set_shape(DisplayServer.CURSOR_ARROW)
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null and gm.has_signal("graphics_settings_changed") and gm.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
 		gm.disconnect("graphics_settings_changed", _on_graphics_settings_changed)
@@ -213,6 +225,7 @@ func _process(delta: float) -> void:
 			else:
 				_state = NavState.OVERVIEW
 				_active_place_id = ""
+				_sync_cursor_shape()
 				_update_bottom_hint()
 
 	# Smooth per-place hover highlight glow
@@ -247,6 +260,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_cancel:
 		if _lighting_popover != null and _lighting_popover.visible:
 			_close_lighting_popover()
+		elif _is_top_bar_focused():
+			_release_ui_focus()
+		elif _state == NavState.OVERVIEW and _hovered_place_id.is_empty() and event is InputEventJoypadButton:
+			_focus_top_bar_button(_main_menu_btn)
 		else:
 			go_back(false)
 		get_viewport().set_input_as_handled()
@@ -293,6 +310,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					step_dir = -1
 				elif ke.keycode == KEY_RIGHT:
 					step_dir = 1
+				elif ke.keycode == KEY_UP:
+					_focus_top_bar_button(_main_menu_btn)
+					get_viewport().set_input_as_handled()
+					return
 				elif ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER or ke.keycode == KEY_SPACE:
 					if _selected_place_idx >= 0 and _selected_place_idx < PLACE_DEFS.size():
 						activate_place(String(PLACE_DEFS[_selected_place_idx]["id"]), false)
@@ -305,6 +326,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					step_dir = -1
 				elif jb.button_index == JOY_BUTTON_DPAD_RIGHT or jb.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 					step_dir = 1
+				elif jb.button_index == JOY_BUTTON_Y:
+					_on_toggle_lighting_popover()
+					get_viewport().set_input_as_handled()
+					return
+				elif jb.button_index == JOY_BUTTON_DPAD_UP or jb.button_index == JOY_BUTTON_START or jb.button_index == JOY_BUTTON_BACK:
+					_focus_top_bar_button(_main_menu_btn)
+					get_viewport().set_input_as_handled()
+					return
 				elif jb.button_index == JOY_BUTTON_A:
 					if _selected_place_idx < 0:
 						step_place(1)
@@ -316,6 +345,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			step_dir = -1
 		elif event.is_action_pressed("ui_right"):
 			step_dir = 1
+		elif event.is_action_pressed("ui_up"):
+			_focus_top_bar_button(_main_menu_btn)
+			get_viewport().set_input_as_handled()
+			return
 		elif event.is_action_pressed("ui_accept"):
 			if _selected_place_idx >= 0 and _selected_place_idx < PLACE_DEFS.size():
 				activate_place(String(PLACE_DEFS[_selected_place_idx]["id"]), false)
@@ -421,6 +454,8 @@ func set_hovered_place(place_id: String, immediate_glow: bool = false) -> void:
 
 
 func activate_place(place_id: String = "", instant_glide: bool = false) -> String:
+	if _is_transitioning or _state != NavState.OVERVIEW:
+		return ""
 	var target_id: String = place_id.strip_edges()
 	if target_id.is_empty():
 		target_id = get_selected_place_id()
@@ -436,6 +471,7 @@ func activate_place(place_id: String = "", instant_glide: bool = false) -> Strin
 	var def: Dictionary = PLACE_DEFS[idx]
 	var cam_name: String = String(def["cam"])
 	_start_camera_glide_to(cam_name, NavState.GLIDING_TO_PLACE, GLIDE_TO_PLACE_SEC)
+	_sync_cursor_shape()
 	if instant_glide or DisplayServer.get_name() == "headless":
 		_glide_t = 1.0
 		_apply_interpolated_camera(1.0)
@@ -444,17 +480,22 @@ func activate_place(place_id: String = "", instant_glide: bool = false) -> Strin
 
 
 func go_back(instant_glide: bool = false) -> void:
+	if _is_transitioning:
+		return
 	if _lighting_popover != null and _lighting_popover.visible:
 		_close_lighting_popover()
 		return
+	_release_ui_focus()
 	if _state == NavState.AT_PLACE or _state == NavState.GLIDING_TO_PLACE:
 		_hide_place_overlays()
 		_start_camera_glide_to("camera_main", NavState.GLIDING_TO_MAIN, GLIDE_TO_MAIN_SEC)
+		_sync_cursor_shape()
 		if instant_glide or DisplayServer.get_name() == "headless":
 			_glide_t = 1.0
 			_apply_interpolated_camera(1.0)
 			_state = NavState.OVERVIEW
 			_active_place_id = ""
+			_sync_cursor_shape()
 			_update_bottom_hint()
 		return
 	if _state == NavState.OVERVIEW and not _hovered_place_id.is_empty():
@@ -475,16 +516,18 @@ func apply_lighting_preset(preset_id: String, persist: bool = true) -> void:
 		_lighting_pill_btn.text = "Lighting: %s ▾" % short_lbl
 	_refresh_lighting_popover_styles()
 
-	var sm: Node = get_node_or_null("/root/SaveManager")
-	if sm != null:
-		if sm.has_method("set_active_atmosphere_id"):
-			sm.call("set_active_atmosphere_id", chosen_id)
-		sm.set("castle_lighting_preset", chosen_id)
-		if persist:
-			var gm: Node = get_node_or_null("/root/GraphicsManager")
-			var is_cli: bool = bool(gm.call("is_automated_cli_session")) if (gm != null and gm.has_method("is_automated_cli_session")) else (DisplayServer.get_name() == "headless")
-			if not is_cli and sm.has_method("save_gameplay_settings"):
-				sm.call("save_gameplay_settings")
+	# Castle lighting is per-princess (castle only) and must never alter
+	# preferred_atmosphere_id or SaveManager.active_atmosphere_id used by other screens.
+	if persist:
+		var sm: Node = get_node_or_null("/root/SaveManager")
+		if sm != null:
+			var prof: Variant = sm.get("current_profile")
+			if prof is PrincessProfile:
+				(prof as PrincessProfile).castle_lighting_preset_id = chosen_id
+				var gm: Node = get_node_or_null("/root/GraphicsManager")
+				var is_cli: bool = bool(gm.call("is_automated_cli_session")) if (gm != null and gm.has_method("is_automated_cli_session")) else (DisplayServer.get_name() == "headless")
+				if not is_cli and sm.has_method("save_profile"):
+					sm.call("save_profile", prof)
 
 
 # =============================================================================
@@ -708,26 +751,27 @@ func _spawn_princess_mounts() -> void:
 	var flying_id: StringName = _resolve_princess_mount_id(mp, sm, true)
 
 	if _spot_ground_mount != null:
-		_ground_mount = _instantiate_mount_at_spot(packed, _spot_ground_mount, ground_id, mp, wdb, false)
+		_ground_mount = _instantiate_mount_at_spot(packed, _spot_ground_mount, ground_id, mp, wdb, sm, false)
 	if _spot_flying_mount != null:
-		_flying_mount = _instantiate_mount_at_spot(packed, _spot_flying_mount, flying_id, mp, wdb, true)
+		_flying_mount = _instantiate_mount_at_spot(packed, _spot_flying_mount, flying_id, mp, wdb, sm, true)
 
 
 func _resolve_princess_mount_id(mp: MountsProfile, sm: Node, is_flying: bool) -> StringName:
 	var preferred: StringName = mp.equipped_flying_mount_id if is_flying else mp.equipped_ground_mount_id
-	var fallback: StringName = &"mount_pegasus" if is_flying else &"mount_horse"
-	if preferred.is_empty():
-		preferred = fallback
+	var allowed_pool: PackedStringArray = SaveManager.FLYING_MOUNT_IDS_ALL if is_flying else SaveManager.GROUND_MOUNT_IDS_ALL
 	if sm != null and sm.has_method("is_standard_mode") and bool(sm.call("is_standard_mode")):
-		if sm.has_method("is_mount_owned") and bool(sm.call("is_mount_owned", preferred)):
+		if not preferred.is_empty() and allowed_pool.has(String(preferred)) and sm.has_method("is_mount_owned") and bool(sm.call("is_mount_owned", preferred)):
 			return preferred
 		var owned_raw: Variant = sm.call("get_owned_mounts") if sm.has_method("get_owned_mounts") else []
 		if owned_raw is Array:
-			var allowed_pool: PackedStringArray = SaveManager.FLYING_MOUNT_IDS_ALL if is_flying else SaveManager.GROUND_MOUNT_IDS_ALL
 			for item: Variant in owned_raw as Array:
 				var sid: String = String(item)
 				if allowed_pool.has(sid):
 					return StringName(sid)
+		return &""
+	var fallback: StringName = &"mount_pegasus" if is_flying else &"mount_horse"
+	if preferred.is_empty():
+		preferred = fallback
 	return preferred
 
 
@@ -737,12 +781,16 @@ func _instantiate_mount_at_spot(
 	mount_id: StringName,
 	mp: MountsProfile,
 	wdb: Node,
+	sm: Node,
 	is_flying: bool
 ) -> Node3D:
-	if wdb == null or not wdb.has_method("get_mount"):
+	if mount_id.is_empty() or wdb == null or not wdb.has_method("get_mount"):
 		return null
 	var md: MountData = wdb.call("get_mount", mount_id) as MountData
 	if md == null:
+		var is_std: bool = sm != null and sm.has_method("is_standard_mode") and bool(sm.call("is_standard_mode"))
+		if is_std:
+			return null
 		var fallback_id: StringName = &"mount_pegasus" if is_flying else &"mount_horse"
 		md = wdb.call("get_mount", fallback_id) as MountData
 	if md == null:
@@ -886,6 +934,8 @@ func _complete_arrival_at_place(place_id: String) -> void:
 
 
 func _transition_to_subscreen(scene_path: String, detail: Dictionary) -> void:
+	if _is_transitioning:
+		return
 	_state = NavState.AT_PLACE
 	last_transition_target = scene_path
 	last_transition_detail = detail.duplicate(true)
@@ -907,8 +957,12 @@ func _transition_to_subscreen(scene_path: String, detail: Dictionary) -> void:
 	if suppress_scene_transitions:
 		return
 
+	_is_transitioning = true
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), scene_path)
 	if err != OK:
+		_is_transitioning = false
+		CastleNav.clear_return_hub()
+		CastleNav.clear_pending_requests()
 		if race_mode == "solo" or race_mode == "tailor":
 			SoloRace.clear_pending_solo_race_launch()
 		_show_toast("Failed to open screen (error %d)" % err)
@@ -1004,6 +1058,18 @@ func _build_hud() -> void:
 	_lighting_pill_btn.pressed.connect(_on_toggle_lighting_popover)
 	bar_hb.add_child(_lighting_pill_btn)
 
+	# Wire top-bar horizontal focus & Down-to-return-to-3D browsing
+	_main_menu_btn.focus_neighbor_left = _main_menu_btn.get_path_to(_lighting_pill_btn)
+	_main_menu_btn.focus_neighbor_right = _main_menu_btn.get_path_to(_lighting_pill_btn)
+	_main_menu_btn.focus_neighbor_top = _main_menu_btn.get_path_to(_main_menu_btn)
+	_main_menu_btn.focus_neighbor_bottom = _main_menu_btn.get_path_to(_main_menu_btn)
+	_lighting_pill_btn.focus_neighbor_left = _lighting_pill_btn.get_path_to(_main_menu_btn)
+	_lighting_pill_btn.focus_neighbor_right = _lighting_pill_btn.get_path_to(_main_menu_btn)
+	_lighting_pill_btn.focus_neighbor_top = _lighting_pill_btn.get_path_to(_lighting_pill_btn)
+	_lighting_pill_btn.focus_neighbor_bottom = _lighting_pill_btn.get_path_to(_lighting_pill_btn)
+	_main_menu_btn.gui_input.connect(_on_top_bar_btn_gui_input)
+	_lighting_pill_btn.gui_input.connect(_on_top_bar_btn_gui_input)
+
 	# Lighting Chooser Popover (all 9 RoyalStageBackdrop presets)
 	_lighting_popover = PanelContainer.new()
 	_lighting_popover.name = "LightingChooserPopover"
@@ -1043,10 +1109,15 @@ func _build_hud() -> void:
 		_lighting_popover_btns.append(b)
 
 	for i: int in range(_lighting_popover_btns.size()):
+		var cur_b: Button = _lighting_popover_btns[i]
 		var prev_b: Button = _lighting_popover_btns[(i - 1 + _lighting_popover_btns.size()) % _lighting_popover_btns.size()]
 		var next_b: Button = _lighting_popover_btns[(i + 1) % _lighting_popover_btns.size()]
-		_lighting_popover_btns[i].focus_neighbor_top = _lighting_popover_btns[i].get_path_to(prev_b)
-		_lighting_popover_btns[i].focus_neighbor_bottom = _lighting_popover_btns[i].get_path_to(next_b)
+		cur_b.focus_neighbor_top = cur_b.get_path_to(prev_b)
+		cur_b.focus_neighbor_bottom = cur_b.get_path_to(next_b)
+		cur_b.focus_neighbor_left = cur_b.get_path_to(cur_b)
+		cur_b.focus_neighbor_right = cur_b.get_path_to(cur_b)
+		cur_b.focus_previous = cur_b.get_path_to(prev_b)
+		cur_b.focus_next = cur_b.get_path_to(next_b)
 
 	# 3. Floating 3D-Projected Place Name Pill
 	_place_tag_panel = PanelContainer.new()
@@ -1201,10 +1272,15 @@ func _build_gate_race_board() -> void:
 
 	var chain: Array[Button] = [_gate_btn_solo, _gate_btn_tailor, _gate_btn_proving, _gate_btn_back]
 	for i: int in range(chain.size()):
+		var cur_b: Button = chain[i]
 		var prev_b: Button = chain[(i - 1 + chain.size()) % chain.size()]
 		var next_b: Button = chain[(i + 1) % chain.size()]
-		chain[i].focus_neighbor_top = chain[i].get_path_to(prev_b)
-		chain[i].focus_neighbor_bottom = chain[i].get_path_to(next_b)
+		cur_b.focus_neighbor_top = cur_b.get_path_to(prev_b)
+		cur_b.focus_neighbor_bottom = cur_b.get_path_to(next_b)
+		cur_b.focus_neighbor_left = cur_b.get_path_to(cur_b)
+		cur_b.focus_neighbor_right = cur_b.get_path_to(cur_b)
+		cur_b.focus_previous = cur_b.get_path_to(prev_b)
+		cur_b.focus_next = cur_b.get_path_to(next_b)
 
 
 func _build_plot_note_panel() -> void:
@@ -1248,6 +1324,13 @@ func _build_plot_note_panel() -> void:
 	RoyalAtelierThemeBuilder.apply_emerald_cta_button(_plot_note_back_btn, _font_sans, 13)
 	_plot_note_back_btn.pressed.connect(func() -> void: go_back(false))
 	vb.add_child(_plot_note_back_btn)
+	var self_p: NodePath = _plot_note_back_btn.get_path_to(_plot_note_back_btn)
+	_plot_note_back_btn.focus_neighbor_top = self_p
+	_plot_note_back_btn.focus_neighbor_bottom = self_p
+	_plot_note_back_btn.focus_neighbor_left = self_p
+	_plot_note_back_btn.focus_neighbor_right = self_p
+	_plot_note_back_btn.focus_previous = self_p
+	_plot_note_back_btn.focus_next = self_p
 
 
 func _make_board_button(label_txt: String, icon_name: String, is_primary: bool, cb: Callable) -> Button:
@@ -1274,6 +1357,7 @@ func _open_gate_race_board() -> void:
 		_gate_board_panel.visible = true
 	if _gate_btn_solo != null:
 		_gate_btn_solo.grab_focus()
+	_sync_cursor_shape()
 	_update_bottom_hint()
 
 
@@ -1285,6 +1369,7 @@ func _open_plot_note(plot_title: String) -> void:
 		_plot_note_panel.visible = true
 	if _plot_note_back_btn != null:
 		_plot_note_back_btn.grab_focus()
+	_sync_cursor_shape()
 	_update_bottom_hint()
 
 
@@ -1352,7 +1437,13 @@ func _sync_cursor_shape() -> void:
 # Callbacks & Helpers
 # =============================================================================
 func _on_main_menu_pressed() -> void:
+	if _is_transitioning:
+		return
 	_close_lighting_popover()
+	_hide_place_overlays()
+	_state = NavState.OVERVIEW
+	_active_place_id = ""
+	_sync_cursor_shape()
 	CastleNav.clear_return_hub()
 	CastleNav.clear_pending_requests()
 	SoloRace.clear_pending_solo_race_launch()
@@ -1360,9 +1451,12 @@ func _on_main_menu_pressed() -> void:
 	last_transition_detail = {"source": "main_menu_button"}
 	if suppress_scene_transitions:
 		return
+	_is_transitioning = true
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), MAIN_MENU_SCENE)
 	if err != OK:
-		get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+		var fallback_err: Error = get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+		if fallback_err != OK:
+			_is_transitioning = false
 
 
 func _on_gate_launch_race(mode_key: String) -> void:
@@ -1375,8 +1469,12 @@ func _on_gate_launch_race(mode_key: String) -> void:
 
 
 func _on_toggle_lighting_popover() -> void:
-	if _lighting_popover == null:
+	if _is_transitioning or _lighting_popover == null:
 		return
+	if _state == NavState.GLIDING_TO_PLACE:
+		_hide_place_overlays()
+		_active_place_id = ""
+		_start_camera_glide_to("camera_main", NavState.GLIDING_TO_MAIN, GLIDE_TO_MAIN_SEC)
 	_lighting_popover.visible = not _lighting_popover.visible
 	if _lighting_popover.visible:
 		_refresh_lighting_popover_styles()
@@ -1384,13 +1482,52 @@ func _on_toggle_lighting_popover() -> void:
 		if active_idx >= 0 and active_idx < _lighting_popover_btns.size():
 			_lighting_popover_btns[active_idx].grab_focus()
 	else:
-		_release_ui_focus()
+		_restore_overlay_or_release_focus()
+	_sync_cursor_shape()
 
 
 func _close_lighting_popover() -> void:
 	if _lighting_popover != null and _lighting_popover.visible:
 		_lighting_popover.visible = false
+		_restore_overlay_or_release_focus()
+		_sync_cursor_shape()
+
+
+func _restore_overlay_or_release_focus() -> void:
+	if _gate_board_panel != null and _gate_board_panel.visible and _gate_btn_solo != null:
+		_gate_btn_solo.grab_focus()
+	elif _plot_note_panel != null and _plot_note_panel.visible and _plot_note_back_btn != null:
+		_plot_note_back_btn.grab_focus()
+	else:
 		_release_ui_focus()
+
+
+func _focus_top_bar_button(btn: Button) -> void:
+	if btn != null and btn.visible:
+		btn.grab_focus()
+
+
+func _is_top_bar_focused() -> bool:
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return false
+	var owner_ctrl: Control = vp.gui_get_focus_owner()
+	return owner_ctrl != null and (owner_ctrl == _main_menu_btn or owner_ctrl == _lighting_pill_btn)
+
+
+func _on_top_bar_btn_gui_input(event: InputEvent) -> void:
+	if _is_any_modal_or_popover_open():
+		return
+	var is_down: bool = event.is_action_pressed("ui_down")
+	if not is_down and event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		is_down = ke.pressed and not ke.echo and ke.keycode == KEY_DOWN
+	if not is_down and event is InputEventJoypadButton:
+		var jb: InputEventJoypadButton = event as InputEventJoypadButton
+		is_down = jb.pressed and jb.button_index == JOY_BUTTON_DPAD_DOWN
+	if is_down:
+		_release_ui_focus()
+		get_viewport().set_input_as_handled()
 
 
 func _on_select_lighting_preset(preset_id: String) -> void:
@@ -1443,9 +1580,11 @@ func _get_highlighted_place_id() -> String:
 func _resolve_initial_lighting_preset() -> String:
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	if sm != null:
-		var saved_castle: String = str(sm.get("castle_lighting_preset")).strip_edges()
-		if not saved_castle.is_empty():
-			return saved_castle
+		var prof: Variant = sm.get("current_profile")
+		if prof is PrincessProfile:
+			var per_princess: String = (prof as PrincessProfile).castle_lighting_preset_id.strip_edges()
+			if not per_princess.is_empty():
+				return per_princess
 	return CastleLightingController.DEFAULT_LIGHTING_PRESET_ID
 
 

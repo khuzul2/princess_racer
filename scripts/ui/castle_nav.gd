@@ -26,6 +26,12 @@ static func get_return_hub() -> String:
 	return _return_hub_scene
 
 
+static func peek_resolved_scene_path(requested_path: String) -> String:
+	if requested_path == MAIN_MENU_SCENE and not _return_hub_scene.is_empty():
+		return _return_hub_scene
+	return requested_path
+
+
 static func resolve_scene_path(requested_path: String) -> String:
 	if requested_path == MAIN_MENU_SCENE and not _return_hub_scene.is_empty():
 		var target: String = _return_hub_scene

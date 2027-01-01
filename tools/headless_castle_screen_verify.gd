@@ -14,6 +14,7 @@ extends SceneTree
 const CASTLE_SCENE_PATH: String = "res://scenes/ui/castle_screen.tscn"
 const MAIN_MENU_SCENE_PATH: String = "res://scenes/ui/main_menu.tscn"
 const TEST_SETTINGS_PATH: String = "user://_castle_verify_gameplay_settings.json"
+const TEST_ROSTER_DIR: String = "user://_castle_verify_roster_tmp"
 
 const REQUIRED_PLACES: PackedStringArray = [
 	"place_mirror",
@@ -256,7 +257,186 @@ func _run_all() -> void:
 	await process_frame
 	await process_frame
 
+	# 8. Regression checks for Findings 1, 2, 4, and 5 (isolated temp roster dir)
+	await _verify_review_findings(packed)
+
 	_finish(logger)
+
+
+func _verify_review_findings(castle_packed: PackedScene) -> void:
+	var sm: Node = get_root().get_node_or_null("SaveManager")
+	var wdb: Node = get_root().get_node_or_null("WardrobeDB")
+	_assert(sm != null, "Findings test: SaveManager available")
+	if sm == null:
+		return
+
+	_remove_dir_recursive(ProjectSettings.globalize_path(TEST_ROSTER_DIR))
+	sm.call("set_roster_base_dir", TEST_ROSTER_DIR)
+
+	# --- Finding 1: Standard-mode wardrobe lock bypass & discarded Persona/Stables edits ---
+	var created_std: Dictionary = sm.call("create_character", "Aurelia", CharacterRoster.MODE_STANDARD) as Dictionary
+	_assert(bool(created_std.get("ok", false)), "Finding 1: created Standard princess")
+	var std_id: String = str(sm.call("get_active_character_id"))
+	_assert(not std_id.is_empty(), "Finding 1: active Standard character id resolved")
+	_assert(sm.call("update_character_meta", std_id, {"owned_mounts": ["mount_pony"]}) == OK, "Finding 2: updated owned_mounts to ['mount_pony']")
+
+	var saved_prof: PrincessProfile = sm.call("load_profile") as PrincessProfile
+	saved_prof.princess_name = "Aurelia"
+	saved_prof.preferred_atmosphere_id = "moonlit_pond"
+	saved_prof.castle_lighting_preset_id = "sunset_terrace"
+	saved_prof.set_equipped_item("INNER_TOP", &"inner_11a_tiefront_puff_crop")
+	saved_prof.set_equipped_item("BOTTOM", &"bottom_12b_sleek_riding_leggings")
+	sm.set("active_atmosphere_id", "moonlit_pond")
+	_assert(sm.call("save_profile", saved_prof) == OK, "Finding 1: saved clean Standard profile")
+
+	var saved_mp: MountsProfile = sm.call("load_mounts_profile") as MountsProfile
+	saved_mp.equipped_ground_mount_id = &"mount_pony"
+	saved_mp.equipped_flying_mount_id = &"mount_dragon" # unowned flying mount
+	saved_mp.set_mount_config(&"mount_pony", {"coat_primary": Color(0.2, 0.4, 0.8, 1.0)})
+	_assert(sm.call("save_mounts_profile", saved_mp) == OK, "Finding 1: saved clean mounts profile")
+
+	# Simulate in-place mutations from Wardrobe/Persona/Stables followed by Discard
+	var locked_item_id: StringName = &""
+	if wdb != null:
+		var gdict: Variant = wdb.get("garments")
+		if gdict is Dictionary:
+			for gid_v: Variant in (gdict as Dictionary).keys():
+				var gid_s: String = String(gid_v)
+				var gd: GarmentData = (gdict as Dictionary)[gid_v] as GarmentData
+				if gd != null and gd.slot == GarmentData.GarmentSlot.OUTER_COAT and not bool(sm.call("is_wardrobe_item_allowed", StringName(gid_s))):
+					locked_item_id = StringName(gid_s)
+					break
+	var dirty_prof: PrincessProfile = sm.get("current_profile") as PrincessProfile
+	dirty_prof.princess_name = "DiscardedName"
+	if not locked_item_id.is_empty():
+		dirty_prof.set_equipped_item("OUTER_COAT", locked_item_id)
+	var dirty_mp: MountsProfile = sm.get("current_mounts_profile") as MountsProfile
+	dirty_mp.set_mount_config(&"mount_pony", {"coat_primary": Color(0.95, 0.05, 0.05, 1.0)})
+
+	var c1: CastleScreen = castle_packed.instantiate() as CastleScreen
+	c1.suppress_scene_transitions = true
+	get_root().add_child(c1)
+	await process_frame
+	await process_frame
+
+	var reloaded_prof: PrincessProfile = sm.get("current_profile") as PrincessProfile
+	_assert(reloaded_prof.princess_name == "Aurelia", "Finding 1: Castle reloads saved name (got '%s')" % reloaded_prof.princess_name)
+	if not locked_item_id.is_empty():
+		_assert(reloaded_prof.get_equipped_item("OUTER_COAT") != locked_item_id, "Finding 1: Discarded locked outerwear does not leak into Castle/races")
+	var sub_lbl: Label = c1.get("_header_sub_lbl") as Label
+	_assert(sub_lbl != null and sub_lbl.text.contains("Aurelia"), "Finding 1: Castle nameplate shows saved princess name")
+	var reloaded_mp: MountsProfile = sm.get("current_mounts_profile") as MountsProfile
+	var reloaded_pony_cfg: Dictionary = reloaded_mp.get_mount_config(&"mount_pony", {})
+	var coat_c: Color = reloaded_pony_cfg.get("coat_primary", Color.BLACK) as Color
+	_assert(coat_c.is_equal_approx(Color(0.2, 0.4, 0.8, 1.0)), "Finding 1: Discarded mount coat color reverted from disk")
+
+	# --- Finding 2: Standard-mode unowned mount fallbacks in Castle & Royal Stables ---
+	_assert(c1.get_ground_mount() != null, "Finding 2: Owned ground mount spawned in Castle")
+	_assert(c1.get_flying_mount() == null, "Finding 2: No unowned flying mount spawned in Castle when princess owns none")
+
+	# Empty equipped_ground_mount_id in Standard mode must still pick owned mount_pony in Stables
+	reloaded_mp.equipped_ground_mount_id = &""
+	sm.call("save_mounts_profile", reloaded_mp)
+	CastleNav.request_mounts_domain(0)
+	var stables_packed: PackedScene = ResourceLoader.load(CastleScreen.MOUNTS_CONFIGURATOR_SCENE) as PackedScene
+	_assert(stables_packed != null, "Finding 2: mounts_configurator.tscn loads")
+	if stables_packed != null:
+		var stables: Node = stables_packed.instantiate()
+		get_root().add_child(stables)
+		await process_frame
+		await process_frame
+		var active_mid: StringName = stables.get("_active_mount_id") as StringName
+		_assert(active_mid == &"mount_pony", "Finding 2: Stables opens on owned mount_pony instead of locked fallback (got '%s')" % String(active_mid))
+		stables.queue_free()
+		await process_frame
+		await process_frame
+
+	# --- Finding 4: Per-princess Castle lighting never overwrites preferred_atmosphere_id / active_atmosphere_id ---
+	_assert(c1.get_active_lighting_preset_id() == "sunset_terrace", "Finding 4: Castle loaded princess A's castle_lighting_preset_id ('sunset_terrace')")
+	_assert(str(sm.get("active_atmosphere_id")) == "moonlit_pond", "Finding 4: Opening Castle did not alter SaveManager.active_atmosphere_id")
+	_assert((sm.get("current_profile") as PrincessProfile).preferred_atmosphere_id == "moonlit_pond", "Finding 4: Opening Castle did not alter preferred_atmosphere_id")
+	c1.apply_lighting_preset("meadowbrook_pavilion", true)
+	await process_frame
+	_assert(c1.get_active_lighting_preset_id() == "meadowbrook_pavilion", "Finding 4: Castle lighting changed to meadowbrook_pavilion")
+	_assert((sm.get("current_profile") as PrincessProfile).castle_lighting_preset_id == "meadowbrook_pavilion", "Finding 4: castle_lighting_preset_id updated on princess A")
+	_assert(str(sm.get("active_atmosphere_id")) == "moonlit_pond", "Finding 4: Changing Castle lighting preserved SaveManager.active_atmosphere_id")
+	_assert((sm.get("current_profile") as PrincessProfile).preferred_atmosphere_id == "moonlit_pond", "Finding 4: Changing Castle lighting preserved preferred_atmosphere_id")
+	sm.call("save_profile", sm.get("current_profile"))
+
+	# Second princess keeps her own independent Castle lighting & atmosphere
+	var created_b: Dictionary = sm.call("create_character", "Celestia", CharacterRoster.MODE_FREE) as Dictionary
+	_assert(bool(created_b.get("ok", false)), "Finding 4: created second princess")
+	var prof_b: PrincessProfile = sm.call("load_profile") as PrincessProfile
+	prof_b.preferred_atmosphere_id = "royal_rose_garden"
+	prof_b.castle_lighting_preset_id = "moonlit_pond"
+	sm.set("active_atmosphere_id", "royal_rose_garden")
+	sm.call("save_profile", prof_b)
+	c1.queue_free()
+	await process_frame
+	await process_frame
+
+	var c2: CastleScreen = castle_packed.instantiate() as CastleScreen
+	c2.suppress_scene_transitions = true
+	get_root().add_child(c2)
+	await process_frame
+	await process_frame
+	_assert(c2.get_active_lighting_preset_id() == "moonlit_pond", "Finding 4: Princess B loads her own castle lighting ('moonlit_pond')")
+	_assert(str(sm.get("active_atmosphere_id")) == "royal_rose_garden", "Finding 4: Princess B's active_atmosphere_id untouched")
+
+	# --- Finding 5: Camera-glide & HUD overlap races, guarded activate_place(), stale CastleNav cleanup ---
+	c2.set("_state", CastleScreen.NavState.GLIDING_TO_PLACE)
+	c2.set("_active_place_id", "place_mirror")
+	c2.set("_glide_t", 0.2)
+	c2.last_transition_target = ""
+	_assert(c2.activate_place("place_gate", true) == "", "Finding 5: activate_place() blocked while GLIDING_TO_PLACE")
+	c2.call("_on_toggle_lighting_popover")
+	_assert(int(c2.get("_state")) == int(CastleScreen.NavState.GLIDING_TO_MAIN), "Finding 5: Opening Lighting cancels GLIDING_TO_PLACE back to GLIDING_TO_MAIN")
+	c2._process(1.0)
+	_assert(int(c2.get("_state")) == int(CastleScreen.NavState.OVERVIEW) and c2.last_transition_target.is_empty(), "Finding 5: Cancelled glide finishes in OVERVIEW without yanking into sub-screen")
+	c2.call("_close_lighting_popover")
+
+	c2.set("_state", CastleScreen.NavState.GLIDING_TO_PLACE)
+	c2.set("_active_place_id", "place_mirror")
+	c2.set("_glide_t", 0.2)
+	c2.call("_on_main_menu_pressed")
+	_assert(int(c2.get("_state")) == int(CastleScreen.NavState.OVERVIEW), "Finding 5: Main Menu button cancels active glide")
+	c2._process(1.0)
+	_assert(c2.last_transition_target == CastleScreen.MAIN_MENU_SCENE, "Finding 5: Cancelled glide does not overwrite Main Menu transition")
+
+	# Transition error cleans up CastleNav return hub, pending requests, and SoloRace
+	c2.suppress_scene_transitions = false
+	c2.call("_transition_to_subscreen", "", {"creator_mode": 1, "mounts_domain": 1, "race_mode": "solo"})
+	_assert(CastleNav.get_return_hub().is_empty(), "Finding 5: Transition error clears CastleNav return hub")
+	_assert(CastleNav.consume_creator_mode() == -1 and CastleNav.consume_mounts_domain() == -1, "Finding 5: Transition error clears CastleNav pending requests")
+	_assert(not SoloRace.consume_pending_solo_race_launch(), "Finding 5: Transition error clears SoloRace pending launch")
+	c2.suppress_scene_transitions = true
+
+	c2.queue_free()
+	await process_frame
+	await process_frame
+
+	sm.call("set_roster_base_dir", "user://")
+	_remove_dir_recursive(ProjectSettings.globalize_path(TEST_ROSTER_DIR))
+
+
+func _remove_dir_recursive(abs_path: String) -> void:
+	if not DirAccess.dir_exists_absolute(abs_path):
+		return
+	var da: DirAccess = DirAccess.open(abs_path)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var item: String = da.get_next()
+	while not item.is_empty():
+		if item != "." and item != "..":
+			var child: String = abs_path.path_join(item)
+			if da.current_is_dir():
+				_remove_dir_recursive(child)
+			else:
+				DirAccess.remove_absolute(child)
+		item = da.get_next()
+	da.list_dir_end()
+	DirAccess.remove_absolute(abs_path)
 
 
 func _finish(logger: CaptureLogger) -> void:

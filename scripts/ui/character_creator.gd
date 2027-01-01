@@ -1669,6 +1669,9 @@ func _build_shell_ui() -> void:
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
+		var sm_disc: Node = get_node_or_null("/root/SaveManager")
+		if sm_disc != null and sm_disc.has_method("load_profile"):
+			profile = sm_disc.call("load_profile") as PrincessProfile
 		if not _pending_leave_scene.is_empty():
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
