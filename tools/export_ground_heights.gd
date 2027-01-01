@@ -1,6 +1,6 @@
 extends SceneTree
-## Writes the ground of the Proving Grounds as it is drawn: the height at every corner of its grid, one line for each x
-## and one number for each z. The Blender scripts that build rocks for a slope read it.
+## Writes the ground of the Proving Grounds: the height at every corner of its drawn grid, one line for each x and one number
+## for each z. The finer pieces of FineGround are left out. The Blender scripts that build rocks for a slope read it.
 ## Run: godot --headless --script res://tools/export_ground_heights.gd [-- <file>]     (default: test_output/ground_heights.csv)
 
 

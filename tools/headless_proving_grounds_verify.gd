@@ -480,6 +480,7 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 	_audit_mount_called_on_a_ledge(pg)
 	_audit_places_beside_her(pg)
 	_audit_mount_called_from_the_air(pg)
+	_audit_splash_only_in_the_brook(pg)
 
 	# 4. Bug 2D Regression: Pressing [E] high in mid-air engages auto-flare landing and NEVER drops player mid-air after 2.4 s!
 	pg.whistle_and_mount_by_id(&"mount_pegasus")
@@ -534,10 +535,8 @@ func _audit_mount_called_on_a_ledge(pg: RoyalProvingGrounds) -> void:
 ## All around the platform: a place that counts as free beside her has rock or grass about as high as hers, and where none is
 ## free, the mount that is parked there makes room.
 func _audit_places_beside_her(pg: RoyalProvingGrounds) -> void:
-	var pony: RacerEntity = null
-	for racer: RacerEntity in pg.all_racers:
-		if racer.mount_id == &"mount_pony":
-			pony = racer
+	var pony: RacerEntity = _mount_of(pg, &"mount_pony")
+	var horse: RacerEntity = _mount_of(pg, &"mount_horse")
 	var looked_at: int = 0
 	var worst_m: float = 0.0
 	var crowded: Vector3 = Vector3.INF
@@ -554,9 +553,9 @@ func _audit_places_beside_her(pg: RoyalProvingGrounds) -> void:
 				free += 1
 				looked_at += 1
 				worst_m = maxf(worst_m, absf(pg._standing_height(beside, feet.y, false) - feet.y))
-		if free == 0 and String((hit["collider"] as Node).get_path()).contains("EyrieCliff"):
+		if free == 0 and crowded == Vector3.INF and String((hit["collider"] as Node).get_path()).contains("EyrieCliff"):
 			pony.global_position = feet + Vector3(0.9, 0.1, 0.0)
-			if pg._find_clear_summon_xz(xz, pony, feet) == xz and crowded == Vector3.INF: # nobody else is near
+			if pg._summon_place(feet, pony, false).distance_to(feet) < 0.3: # there is room, and nobody else is near
 				crowded = feet
 			pony.return_to_home_station()
 	_assert(looked_at > 500 and worst_m < 1.3, "Gate M1.o Beside her means about as high as her (%d places around the platform, worst %.2f m)" % [looked_at, worst_m])
@@ -565,9 +564,9 @@ func _audit_places_beside_her(pg: RoyalProvingGrounds) -> void:
 		_assert(false, "Gate M1.o There is a ledge with room for one mount only")
 		return
 	pony.global_position = crowded + Vector3(0.9, 0.1, 0.0)
-	var took: Vector2 = pg._find_clear_summon_xz(Vector2(crowded.x, crowded.z), null, crowded)
-	var apart_m: float = took.distance_to(Vector2(pony.global_position.x, pony.global_position.z))
-	_assert(apart_m > 1.9, "Gate M1.o On a ledge with room for one the parked mount goes home (%.1f m apart at %s)" % [apart_m, crowded])
+	var off_m: float = pg._summon_place(crowded, horse, false).distance_to(crowded)
+	var from_home_m: float = pony.global_position.distance_to(pony._home_station_transform.origin)
+	_assert(off_m < 0.3 and from_home_m < 1.2, "Gate M1.o On a ledge with room for one the parked mount goes home and the called one gets her place (%.1f m and %.1f m off at %s)" % [from_home_m, off_m, crowded])
 
 
 ## Over a tree she calls a flying mount and stays in the air. A mount that cannot fly stands on the ground below, and over the
@@ -578,6 +577,17 @@ func _audit_mount_called_from_the_air(pg: RoyalProvingGrounds) -> void:
 	pg.whistle_and_mount_by_id(&"mount_horse")
 	var off_m: float = pg.active_racer.global_position.y - pg.spline_track.bridge_deck_y
 	_assert(absf(off_m) < 0.6, "Gate M1.p A horse called from over the stone bridge stands on the bridge (%.2f m off)" % off_m)
+
+	# over its walls, the mill and the rocks beside it there is no room below her: it comes as near to her as it fits
+	var horse: RacerEntity = pg.active_racer
+	var places: int = 0
+	var stuck: int = 0
+	for x: int in range(-16, 29):
+		for z: int in range(-22, 17):
+			var place: Vector3 = pg._summon_place(Vector3(bridge.x + x, pg.spline_track.bridge_deck_y + 12.0, bridge.y + z), horse, true)
+			places += 1
+			stuck += int(_is_in_stone(pg, horse, place))
+	_assert(stuck == 0, "Gate M1.p A horse called from the air has room wherever she flies over bridge and mill (%d of %d places without)" % [stuck, places])
 
 	for crown: Vector3 in pg.painted_landscape._valley_crowns:
 		var xz: Vector2 = Vector2(crown.x, crown.y)
@@ -595,6 +605,48 @@ func _audit_mount_called_from_the_air(pg: RoyalProvingGrounds) -> void:
 		_assert(absf(now - ground_y) < 0.8, "Gate M1.p A horse called from there stands on the ground, not in the tree (%.2f m over the ground)" % (now - ground_y))
 		return
 	_assert(false, "Gate M1.p There is a tree to fly over")
+
+
+## Long stretches of the road lie lower than the water of the brook, but dry: water splashes only where the brook crosses it.
+func _audit_splash_only_in_the_brook(pg: RoyalProvingGrounds) -> void:
+	var track: TrackSplineRibbon3D = pg.spline_track
+	var lower: int = 0
+	var wrong: int = 0
+	var fords: int = 0
+	for step: int in range(0, int(track.get_total_length_m()), 2):
+		var middle: Vector3 = track.to_global(track.curve.sample_baked(float(step)))
+		var hit: Dictionary = pg._first_solid(middle + Vector3.UP * 6.0, middle + Vector3.DOWN * 8.0, 1)
+		if hit.is_empty() or hit["position"].y > RoyalProvingGrounds.WATER_SURFACE_Y:
+			continue
+		var wet: bool = pg.is_in_brook(hit["position"])
+		var from_brook_m: float = absf(middle.z - RoyalProvingGrounds.sample_brook_center_z(middle.x))
+		if from_brook_m > 12.0:
+			lower += 1
+			wrong += int(wet)
+		elif from_brook_m < 4.0:
+			fords += 1
+			wrong += int(not wet)
+	_assert(lower > 50 and fords > 0 and wrong == 0, "Gate M1.q Water splashes where the brook crosses the road, not on the dry road that lies lower (%d low places, %d in the brook, %d wrong)" % [lower, fords, wrong])
+
+
+func _mount_of(pg: RoyalProvingGrounds, id: StringName) -> RacerEntity:
+	for racer: RacerEntity in pg.all_racers:
+		if racer.mount_id == id:
+			return racer
+	return null
+
+
+## Would the body of a mount that stands there be more than 0.2 m deep in something solid?
+func _is_in_stone(pg: RoyalProvingGrounds, racer: RacerEntity, feet: Vector3) -> bool:
+	var slim: CapsuleShape3D = CapsuleShape3D.new()
+	slim.radius = (racer._collider.shape as CapsuleShape3D).radius - 0.2
+	slim.height = (racer._collider.shape as CapsuleShape3D).height - 0.4
+	var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	q.shape = slim
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3.UP * 0.1 + racer._collider.position)
+	q.collision_mask = 1
+	q.exclude = pg._mounts_and_princess()
+	return not pg.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 func _take_pegasus_to(pg: RoyalProvingGrounds, place: Vector3) -> void:

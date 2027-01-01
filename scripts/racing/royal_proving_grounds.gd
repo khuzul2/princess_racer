@@ -24,7 +24,17 @@ const TERRAIN_GRID_N: int = 208
 const EYRIE_CENTER_XZ: Vector2 = Vector2(64.0, -58.0)
 const EYRIE_HEIGHT_M: float = 22.0
 const WATER_SURFACE_Y: float = -1.48
+const BROOK_HALF_M: float = 11.2 # the sheet of water reaches this far from the middle of the brook, its sides below the banks
+const BROOK_EAST_X: float = 43.5 # its end at the cliff
 const BELLY_M: float = 1.0 # a mount called beside her may come to stand this much higher than she does
+const SUMMON_LIFT_M: float = 0.08 # a called mount starts this much above the ground
+const SUMMON_WAYS: Array[Vector2] = [ # how far from her it may come to stand, the first places first
+	Vector2.ZERO,
+	Vector2(2.2, 0.0), Vector2(-2.2, 0.0), Vector2(0.0, 2.2), Vector2(0.0, -2.2),
+	Vector2(2.6, 2.6), Vector2(-2.6, 2.6), Vector2(2.6, -2.6), Vector2(-2.6, -2.6),
+	Vector2(4.0, 0.0), Vector2(-4.0, 0.0),
+]
+const MILL_BOULDERS: Array[Vector2] = [Vector2(-41.5, -87.5), Vector2(-29.5, -85.5)] # on the steep hill east of the mill
 const CASTLE_FLAG: Vector3 = Vector3(0.9, 43.75, -7.4) # on the pole of the castle model's great tower
 
 const GROUND_MOUNT_IDS: Array[StringName] = [
@@ -458,8 +468,7 @@ func _physics_process(delta: float) -> void:
 		if spline_track != null and active_racer.locomotion != null:
 			var proj: Dictionary = spline_track.project_world_point(active_racer.global_position)
 			var on_courtyard: bool = Vector2(active_racer.global_position.x, active_racer.global_position.z).length() < 26.5
-			var in_ford: bool = active_racer.global_position.y <= WATER_SURFACE_Y + 0.35
-			active_racer.locomotion.set_surface_type(bool(proj.get("is_on_road", false)) or on_courtyard, in_ford)
+			active_racer.locomotion.set_surface_type(bool(proj.get("is_on_road", false)) or on_courtyard, is_in_brook(active_racer.global_position))
 	elif explorer != null and is_instance_valid(explorer) and explorer.is_active_explorer:
 		focus_ws = explorer.get_camera_focus_world_position()
 	TrackKitBuilder.update_sightline_focus(focus_ws)
@@ -595,6 +604,11 @@ static func sample_brook_center_z(x: float) -> float:
 	# Bends smoothly north for x > 8.0 into the High Eyrie West Cliff plunge pool (37.5, -58.0) while preserving x <= 8.0 100% identically!
 	var headwater_bend: float = smoothstep(8.0, 39.0, x) * 22.5
 	return -54.0 + x * 0.24 + sin(x * 0.045) * 9.5 - headwater_bend
+
+
+## Does a mount that stands here have its hooves in the brook? Long stretches of the road lie lower than the water, but dry.
+static func is_in_brook(feet: Vector3) -> bool:
+	return feet.y <= WATER_SURFACE_Y + 0.35 and feet.x < BROOK_EAST_X and absf(feet.z - sample_brook_center_z(feet.x)) < BROOK_HALF_M
 
 
 static func eval_ghibli_grove_field(x: float, z: float) -> float:
@@ -1119,8 +1133,8 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 	var w_segs: int = 176
 	var lat_segs: int = 20
 	var x_min: float = -286.0
-	var x_max: float = 43.5
-	var half_bw: float = 11.2
+	var x_max: float = BROOK_EAST_X
+	var half_bw: float = BROOK_HALF_M
 	var cum_arc: float = 0.0
 	for wi: int in range(w_segs):
 		var x0: float = lerpf(x_min, x_max, float(wi) / float(w_segs))
@@ -1598,8 +1612,8 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 
 	# Lush riverbank rose bushes (kept strictly west of the bridge so 0 wooden trellis backsides ever block BridgeMillGorgeWaterfall in Shot 3!)
 	for rb_spec: Array in [
-		[Vector2(-70.5, sample_brook_center_z(-70.5) + 6.8), 162.0],
-		[Vector2(-71.5, sample_brook_center_z(-71.5) - 6.8), 18.0],
+		[Vector2(-70.5, sample_brook_center_z(-70.5) + 9.9), 106.0], # along the banks, with dry ground below them
+		[Vector2(-71.5, sample_brook_center_z(-71.5) - 7.3), 96.0],
 	]:
 		var rbp: Vector2 = rb_spec[0] as Vector2
 		TrackKitBuilder.instantiate_glb_prop(
@@ -1618,11 +1632,14 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			if Vector2(bld_x, bz_b).distance_to(Vector2(-62.0, bz)) < 7.4:
 				continue
 			group += 1
+			var model: int = group * 2 % 3
+			var size: float = 0.88 + absf(sin(bld_x)) * 0.36
+			var foot_y: float = sample_terrain_height(bld_x, bz_b) - 0.18
+			# one that would end at the water, as a flat white ring of foam, stands higher in the bed of the brook
+			foot_y += clampf(WATER_SURFACE_Y + 0.28 - foot_y - TrackKitBuilder.RIVER_BOULDER_TOPS[model] * size, 0.0, 0.45 * size)
 			TrackKitBuilder.instantiate_glb_prop(
-				_kit_container, TrackKitBuilder.RIVER_BOULDERS[group * 2 % 3],
-				Vector3(bld_x, sample_terrain_height(bld_x, bz_b) - 0.18, bz_b),
-				Vector3(0.0, bld_x * 19.0 + side_b * 45.0, 0.0),
-				Vector3.ONE * (0.88 + absf(sin(bld_x)) * 0.36)
+				_kit_container, TrackKitBuilder.RIVER_BOULDERS[model], Vector3(bld_x, foot_y, bz_b),
+				Vector3(0.0, bld_x * 19.0 + side_b * 45.0, 0.0), Vector3.ONE * size
 			)
 		if loader != null and loader.should_yield():
 			loader.set_stage_fraction(0.56)
@@ -3133,10 +3150,7 @@ func _build_cliffside_waterfalls_and_river_flora(loader: RoyalLoadingScreen = nu
 			440.0
 		)
 	# Boulders that stick out of the steep hill east of the watermill, so deep in it that they stand on their lower side too
-	for boulder: Array in [
-		[Vector2(-41.5, sample_brook_center_z(-41.5) - 14.5), 62.0, 1.9, 0, 0.3],
-		[Vector2(-29.5, sample_brook_center_z(-29.5) - 15.2), 205.0, 2.0, 1, 1.5],
-	]:
+	for boulder: Array in [[MILL_BOULDERS[0], 62.0, 1.9, 0, 0.3], [MILL_BOULDERS[1], 205.0, 2.0, 1, 1.5]]:
 		var place: Vector2 = boulder[0]
 		TrackKitBuilder.instantiate_glb_prop(
 			_kit_container, TrackKitBuilder.RIVER_BOULDERS[boulder[3]],
@@ -3672,30 +3686,56 @@ func _on_racer_dismount_ready(racer: RacerEntity, returned_princess: PrincessCha
 		hud.show_toast("Dismounted cleanly  •  Steed remains parked nearby ([R] to recall to stall)", 2.2)
 
 
-## on_foot_at: where she stands. Without it, or in the air, a place beside her counts as free without a look at what is there.
-func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity, on_foot_at: Vector3 = Vector3.INF) -> Vector2:
-	# Bug 2C Fix: Guarantee >= 1.90 m horizontal separation from ALL other parked steeds!
-	var cand_offsets: Array[Vector2] = [
-		Vector2.ZERO,
-		Vector2(2.2, 0.0), Vector2(-2.2, 0.0), Vector2(0.0, 2.2), Vector2(0.0, -2.2),
-		Vector2(2.6, 2.6), Vector2(-2.6, 2.6), Vector2(2.6, -2.6), Vector2(-2.6, -2.6),
-		Vector2(4.0, 0.0), Vector2(-4.0, 0.0),
-	]
-	var away_from_mounts: Vector2 = desired_xz
-	for off: Vector2 in cand_offsets:
-		var pt: Vector2 = desired_xz + off
-		if pt.length() > 215.0:
-			pt = pt.normalized() * 215.0
-		if not _steeds_at(pt, exclude_racer).is_empty():
+## Where a called mount comes to stand: where she is, or as near to her as there is room for it and no other mount is parked.
+## flying: she is in the air, see _standing_height.
+func _summon_place(at: Vector3, mount: RacerEntity, flying: bool) -> Vector3:
+	var here: Vector2 = Vector2(at.x, at.z)
+	var ways: Array[Vector2] = SUMMON_WAYS.duplicate()
+	if flying: # she comes down from high up, so the mount may also wait farther away, for example beside a castle
+		for ring_m: float in [7.0, 14.0, 24.0, 36.0]:
+			for k: int in range(8):
+				ways.append(Vector2.from_angle(TAU * k / 8.0) * ring_m)
+	var away: Vector2 = here
+	for way: Vector2 in ways:
+		var xz: Vector2 = (here + way).limit_length(215.0)
+		if not _steeds_at(xz, mount).is_empty():
 			continue
-		if off == Vector2.ZERO or not on_foot_at.is_finite() or _can_stand_beside(on_foot_at, pt):
-			return pt
-		if away_from_mounts == desired_xz:
-			away_from_mounts = pt
-	# No room beside her, as on a narrow ledge: the mount that is parked there goes home, unless this is its stall
-	for other: RacerEntity in _steeds_at(desired_xz, exclude_racer):
+		if away == here:
+			away = xz
+		if flying or way == Vector2.ZERO or _can_stand_beside(at, xz):
+			var place: Vector3 = Vector3(xz.x, _standing_height(xz, at.y, flying), xz.y)
+			if _has_room(mount, place) and not (flying and _is_shut_in(place)):
+				return place
+	# No room anywhere, as on a narrow ledge: a mount that is parked where she is goes home, unless this is its stall
+	for other: RacerEntity in _steeds_at(here, mount):
 		other.return_to_home_station()
-	return desired_xz if _steeds_at(desired_xz, exclude_racer).is_empty() else away_from_mounts
+	if _steeds_at(here, mount).is_empty():
+		away = here
+	return Vector3(away.x, _standing_height(away, at.y, flying), away.y)
+
+
+## Does the body of a mount fit in there? It may touch something solid, but deeper than a hand in it, it could be stuck.
+func _has_room(mount: RacerEntity, feet: Vector3) -> bool:
+	const TOUCH_M: float = 0.15
+	var slim: CapsuleShape3D = mount._collider.shape.duplicate() as CapsuleShape3D
+	slim.radius -= TOUCH_M
+	slim.height -= TOUCH_M * 2.0
+	var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	q.shape = slim
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3.UP * SUMMON_LIFT_M + mount._collider.position)
+	q.collision_mask = 1
+	q.exclude = _mounts_and_princess()
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+## Something solid on all sides, as inside a house that she flew over.
+func _is_shut_in(feet: Vector3) -> bool:
+	var belly: Vector3 = feet + Vector3.UP * BELLY_M
+	for k: int in range(8):
+		var way: Vector2 = Vector2.from_angle(TAU * k / 8.0) * 5.0
+		if _first_solid(belly, belly + Vector3(way.x, 0.0, way.y), 1).is_empty():
+			return false
+	return true
 
 
 func _steeds_at(xz: Vector2, except: RacerEntity) -> Array[RacerEntity]:
@@ -3729,13 +3769,17 @@ func _can_stand_beside(feet: Vector3, xz: Vector2) -> bool:
 ## The first solid thing between two points, mounts and the princess left out. Empty if there is none.
 func _first_solid(from: Vector3, to: Vector3, layers: int) -> Dictionary:
 	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, layers)
+	q.exclude = _mounts_and_princess()
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _mounts_and_princess() -> Array[RID]:
 	var bodies: Array[RID] = []
 	for r: RacerEntity in all_racers:
 		bodies.append(r.get_rid())
 	if explorer != null:
 		bodies.append(explorer.get_rid())
-	q.exclude = bodies
-	return get_world_3d().direct_space_state.intersect_ray(q)
+	return bodies
 
 
 func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
@@ -3772,16 +3816,13 @@ func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
 		summon_pos = explorer.global_position
 		summon_yaw = explorer.global_rotation.y
 
-	var safe_xz: Vector2 = _find_clear_summon_xz(Vector2(summon_pos.x, summon_pos.z), target_r, Vector3.INF if was_flying_high else summon_pos)
-	var ground_y: float = _standing_height(safe_xz, summon_pos.y, was_flying_high)
 	var target_is_sky: bool = (target_r.mount_data != null and target_r.mount_data.domain == MountData.MountDomain.SKY)
-	var spawn_y: float = ground_y + 0.08
-	var midair_handoff: bool = false
-	if target_is_sky and was_flying_high and summon_pos.y > ground_y + 3.5:
-		spawn_y = clampf(summon_pos.y, ground_y + 3.5, 86.0)
-		midair_handoff = true
-
-	target_r.global_position = Vector3(safe_xz.x, spawn_y, safe_xz.y)
+	var over_ground_m: float = summon_pos.y - _standing_height(Vector2(summon_pos.x, summon_pos.z), summon_pos.y, was_flying_high)
+	var midair_handoff: bool = target_is_sky and was_flying_high and over_ground_m > 3.5
+	if midair_handoff:
+		target_r.global_position = Vector3(summon_pos.x, minf(summon_pos.y, 86.0), summon_pos.z)
+	else:
+		target_r.global_position = _summon_place(summon_pos, target_r, was_flying_high) + Vector3.UP * SUMMON_LIFT_M
 	target_r.global_rotation = Vector3(0.0, summon_yaw, 0.0)
 	target_r.velocity = Vector3.ZERO
 	if target_r.locomotion != null:

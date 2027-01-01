@@ -40,6 +40,7 @@ PLATFORM, PLATFORM_R = np.array([64.0, -58.0]), 19.9
 RAMP_A, RAMP_B, RAMP_HALF = np.array([17.0, -13.0]), np.array([47.0, -42.0]), 7.0
 COURT, COURT_R = np.array([0.0, 0.0]), 31.0
 LEDGE_Y = 10.4  # on the side of the river the hill has a ledge at this height: the upper wall ends there
+WATER_Y = -1.48
 STEP = 0.5  # metres between the points of an outline
 
 
@@ -85,6 +86,12 @@ def rim(p):
     a, b, k = np.linalg.norm(p - PLATFORM) - PLATFORM_R, ramp_far(p) - RAMP_HALF, 4.0
     t = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
     return b + (a - b) * t - k * t * (1 - t)
+
+
+def brook_z(x):
+    """The middle of the brook."""
+    t = np.clip((x - 8.0) / 31.0, 0, 1)
+    return -54.0 + x * 0.24 + math.sin(x * 0.045) * 9.5 - 22.5 * t * t * (3 - 2 * t)
 
 
 def in_water(p, more=0.15):
@@ -493,7 +500,19 @@ def main():
     def kept_free(p):
         return in_water(p, 0.6) or ramp_far(p) < 6.3 or np.linalg.norm(p - COURT) < COURT_R + 1.0
 
-    growing = plants(cliff, PLATFORM, kept_free, cliff.rng)
+    def bare(x, y, z):
+        """High on the steep bank of the brook, where the ground is painted as rock and a plant would hang on it like a picture."""
+        p = np.array([x, z])
+        fall = math.hypot(cliff.ground.slope(p, np.array([1, 0])), cliff.ground.slope(p, np.array([0, 1])))
+        return x < 40 and abs(z - brook_z(x)) < 9.5 and abs(y - cliff.ground.at(p)) < 0.5 and fall > 1.2 and y > WATER_Y + 0.9
+
+    growing = [row for row in plants(cliff, PLATFORM, kept_free, cliff.rng) if not bare(*row[1:4])]
+    # bushes and ferns in front of the flat triangles of the ground at the foot of the small waterfall
+    for kind, x, z, size in (
+        ("bush_round", 34.1, -66.2, 0.80), ("fern", 34.5, -65.6, 1.25), ("bush_round", 35.2, -65.6, 0.62), ("fern", 33.6, -65.9, 1.10),
+        ("fern", 35.0, -65.0, 1.05), ("grass_tuft", 33.9, -65.2, 1.20), ("grass_tuft", 34.6, -66.7, 1.15), ("fern", 35.9, -65.3, 1.20),
+    ):
+        growing.append([kind, x, round(cliff.ground.at(np.array([x, z])) - 0.08, 3), z, size, 0.4, 1.0])
     triangles = save_glb(out, "kit_eyrie_cliff", [mesh], "PaintedRock", body=body, extras=dict(plants=growing))
     print({kind: sum(row[0] == kind for row in growing) for kind in sorted({row[0] for row in growing})})
     print("%d rocks %s, %d of %d triangles show, %d in the body" % (len(cliff.body), count, triangles, everything, len(body[1])))

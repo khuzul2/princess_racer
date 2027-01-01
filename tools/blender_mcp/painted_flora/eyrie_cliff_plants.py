@@ -97,4 +97,12 @@ def plants(cliff, middle, kept_free, rng):
     scatter((beds < -0.45) & (s.wall > 0.35) & (s.edge > 0.5), 80, 0.55, ["lupine"], (0.65, 1.0))
     scatter((s.edge < 0.6) & s.rock, 1100, 0.45, ["grass_tuft"], (0.9, 1.6))
     scatter(s.wall > 0.35, 1100, 0.75, ["grass_tuft", "grass_tuft", "grass_tuft", "fern"], (0.9, 1.5))
+
+    # the middle of a broad ledge would still be a plain green slab
+    grown, open_ledge = np.array([[row[1], row[3]] for row in rows]), np.argwhere(level & s.rock & (room > 0.35))
+    for cells in np.array_split(open_ledge, 40):
+        x, z = s.x[cells[:, 0], cells[:, 1]], s.z[cells[:, 0], cells[:, 1]]
+        near = np.hypot(x[:, None] - grown[:, 0], z[:, None] - grown[:, 1]).min(1) < 0.7
+        room[cells[near, 0], cells[near, 1]] = 0
+    scatter(s.rock & (room > 0.35), 400, 0.7, ["grass_tuft", "daisy", "grass_tuft", "fern", "grass_tuft"], (0.8, 1.3))
     return rows

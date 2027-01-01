@@ -13,6 +13,8 @@ uniform float wide_m = 8.0; // how wide a stream is halfway down
 uniform float fall_s = 2.1; // how many seconds the water falls
 uniform float pace = 0.55; // large waterfalls look larger when they fall slowly
 uniform float foot_fade = 0.03; // share of a stream that fades out at its foot
+uniform float water_y = 0.0; // height of the pool
+uniform float down_a_hill = 0.0; // 1: a hill carries it, and with the sun behind that hill the whole stream has one light
 
 const vec3 FOAM = vec3(0.860, 0.925, 0.955); // colours on the finished picture (linear)
 const vec3 PALE = vec3(0.450, 0.680, 0.790);
@@ -22,12 +24,14 @@ const vec3 SHADE = vec3(0.680, 0.770, 0.900);
 varying vec3 pic;
 varying float v_across; // metres across, with a start of its own for every stream
 varying vec2 v_place; // in the world, from above
+varying vec3 v_front; // the way the stream faces, in view space
 
 void vertex() {
 	v_across = UV.x * wide_m + COLOR.a * 40.0 + fract(NODE_POSITION_WORLD.z * 0.37) * 50.0;
 	float ripple = sin(UV.y * 16.0 - TIME * 6.0 + UV.x * 23.0) * 0.03 * sin(clamp(UV.y, 0.0, 1.0) * PI);
 	VERTEX += NORMAL * ripple * (1.0 - COLOR.g);
 	v_place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	v_front = MODELVIEW_NORMAL_MATRIX * NORMAL;
 }
 
 // Strokes that run down with the water. x: metres across, fall: seconds since the crest, cells: strokes per metre,
@@ -51,7 +55,11 @@ void fragment() {
 		float foam = smoothstep(0.0, clamp(pixel_m, 0.02, 0.10), flakes);
 		float raw = textureLod(depth_tex, SCREEN_UV, 0.0).r;
 		vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
-		foam *= raw > 0.00001 ? smoothstep(0.02, 0.34, VERTEX.z - behind.z / behind.w) : 1.0;
+		if (raw > 0.00001) {
+			behind.xyz /= behind.w;
+			foam *= smoothstep(0.02, 0.34, VERTEX.z - behind.z);
+			foam *= 1.0 - smoothstep(water_y - 0.10, water_y - 0.04, (INV_VIEW_MATRIX * vec4(behind.xyz, 1.0)).y); // none on the bank
+		}
 		ALPHA = foam * 0.92;
 		pic = mix(PALE, FOAM, smoothstep(0.02, 0.15, flakes));
 	} else {
@@ -95,6 +103,7 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float lit = ATTENUATION * (0.60 + 0.40 * abs(dot(NORMAL, LIGHT))); // light shines through it from behind
+		lit = mix(lit, 0.45, down_a_hill * (1.0 - smoothstep(0.0, 0.35, dot(normalize(v_front), LIGHT)))); // the hill itself casts no shadow
 		DIFFUSE_LIGHT += light_for_picture(mix(pic * SHADE * mood_shade, pic * mood_sun, lit));
 	} else {
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * pic * 0.25;

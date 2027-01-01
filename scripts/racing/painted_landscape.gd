@@ -197,6 +197,7 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 	_find_props()
 	_plant_single_trees()
 	_plant_hedges()
+	_plant_mill_hill()
 	if loader != null and loader.should_yield():
 		await loader.yield_frame()
 	await _plant_beds(loader)
@@ -325,6 +326,7 @@ func _plant_shrub(middle: Vector3, wide: float) -> void:
 ## tools/blender_mcp/painted_flora/build_eyrie_cliff.py.
 func _build_cliff() -> void:
 	var middle: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ
+	_shade_of_hill(middle)
 	for model: String in [TrackKitBuilder.KIT_EYRIE_CLIFF_GLB, TrackKitBuilder.KIT_EYRIE_TERRACE_GLB]:
 		var stone: Node3D = TrackKitBuilder.instantiate_glb_prop(
 			self, model, Vector3(middle.x, 0.0, middle.y), Vector3.ZERO, Vector3.ONE, 0.0, false, true, 0.0, false
@@ -348,6 +350,40 @@ func _build_cliff() -> void:
 				if String(PaintedFlora.KINDS[kind]["sort"]) == "tree":
 					_note_crown(_valley_crowns, kind, foot, plant_row[4])
 					_make_solid(_forest_body, kind, foot, plant_row[4], plant_row[6])
+
+
+## The ground casts no shadow, so the sun would shine through the hill onto the pool and the meadow behind it. A coarse copy
+## of the hill, well below its surface, casts the shadow in its place.
+func _shade_of_hill(middle: Vector2) -> void:
+	const STEP_M: float = 3.0
+	const HALF: int = 15
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	for i: int in range(-HALF, HALF + 1):
+		for j: int in range(-HALF, HALF + 1):
+			var p: Vector2 = middle + Vector2(i, j) * STEP_M
+			var low: float = height_at(p.x, p.y)
+			for side: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+				low = minf(low, height_at(p.x + side.x * STEP_M * 0.5, p.y + side.y * STEP_M * 0.5))
+			heights.append(low - 0.8)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in range(HALF * 2):
+		for j: int in range(HALF * 2):
+			var corners: PackedVector3Array = PackedVector3Array()
+			for c: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
+				corners.append(Vector3(middle.x + (c.x - HALF) * STEP_M, heights[c.x * (HALF * 2 + 1) + c.y], middle.y + (c.y - HALF) * STEP_M))
+			if maxf(maxf(corners[0].y, corners[1].y), maxf(corners[2].y, corners[3].y)) > 1.0:
+				for k: int in [0, 1, 2, 0, 2, 3]:
+					st.add_vertex(corners[k])
+	st.index()
+	var shade: MeshInstance3D = MeshInstance3D.new()
+	shade.name = "ShadeOfHill"
+	shade.mesh = st.commit()
+	var both_sides: StandardMaterial3D = StandardMaterial3D.new()
+	both_sides.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shade.material_override = both_sides
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(shade)
 
 
 func _plant_hedges() -> void:
@@ -375,6 +411,38 @@ func _plant_hedges() -> void:
 		body.add_child(shape)
 		spot.global_transform = was.orthonormalized()
 		spot.add_child(body)
+
+
+## The steep hill beside the mill: young trees, bushes and flowers in groups. Its two boulders lie in bushes and ferns, or
+## they would look like pebbles on a lawn.
+func _plant_mill_hill() -> void:
+	_rng.seed = 37
+	for tree: Array in [["tree_birch", -35.4, -88.6, 0.62], ["tree_sakura_young", -24.6, -88.4, 0.66], ["tree_birch", -45.2, -92.0, 0.52]]:
+		var foot: Vector3 = Vector3(tree[1], height_at(tree[1], tree[2]) - 0.25, tree[2])
+		_valley.add(tree[0], foot, tree[3], _rng.randf())
+		_note_crown(_valley_crowns, tree[0], foot, tree[3])
+		_note_bush(foot.x, foot.z, 0.5)
+		_make_solid(_forest_body, tree[0], foot, tree[3])
+	for boulder: Vector2 in RoyalProvingGrounds.MILL_BOULDERS:
+		for k: int in range(6):
+			var at: Vector2 = boulder + Vector2.from_angle(k * 1.1 - 0.9) * _rng.randf_range(2.2, 3.0)
+			_plant_bush("bush_round" if k != 3 else "rose_low", at.x, at.y, _rng.randf_range(0.65, 1.15), _rng.randf(), 0.20)
+		for k: int in range(30):
+			var at: Vector2 = boulder + Vector2.from_angle(k * 2.4) * _rng.randf_range(2.2, 4.4)
+			_plant_small("fern" if k % 5 < 2 else "grass_tuft", at.x, at.y, _rng.randf_range(0.9, 1.4), 0.0)
+	# x, z, the plants of the group, how many of them and how far they stand apart
+	for group: Array in [
+		[-46.0, -86.4, ["bush_round", "fern", "fern"], 6, 1.5], [-37.0, -84.8, ["bush_round", "fern", "lupine"], 9, 1.9],
+		[-33.6, -86.4, ["rose_low", "daisy", "grass_tuft"], 11, 1.8], [-25.0, -84.6, ["bush_round", "fern", "grass_tuft"], 8, 1.7],
+		[-38.0, -90.4, ["cosmos", "cosmos", "daisy"], 20, 2.4], [-31.0, -89.6, ["bush_round", "daisy", "fern"], 9, 1.8],
+		[-43.0, -93.4, ["bush_round", "grass_tuft", "fern"], 7, 1.8], [-33.0, -93.0, ["lupine", "lupine", "fern"], 8, 1.5],
+		[-27.0, -92.6, ["bush_round", "daisy", "grass_tuft"], 9, 1.9], [-22.4, -94.6, ["cosmos", "daisy", "grass_tuft"], 18, 2.3],
+		[-21.6, -89.4, ["bush_round", "fern", "lupine"], 8, 1.7], [-23.6, -99.4, ["bush_round", "fern", "daisy"], 8, 1.9],
+	]:
+		var petal: float = _rng.randf()
+		var turn: float = _rng.randf() * TAU
+		for k: int in range(int(group[3])):
+			_plant_in_bed(group[2][k % 3], group[0], group[1], k, group[4], turn, petal, _rng.randf_range(0.85, 1.15))
 
 
 ## Flower beds in natural groups with calm grass between them: one kind and one or two colours in every group. Bushes

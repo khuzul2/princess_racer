@@ -49,6 +49,7 @@ const RIVER_BOULDERS: Array[String] = [ # for the brook
 	"res://assets/tracks/kit/kit_river_boulders_2.glb",
 	"res://assets/tracks/kit/kit_river_boulders_3.glb",
 ]
+const RIVER_BOULDER_TOPS: Array[float] = [1.42, 0.98, 0.99] # how high they rise above their origin; they reach 0.5 m below it
 const KIT_ROYAL_VIADUCT_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_arch.glb"
 const KIT_ROYAL_VIADUCT_TOWER_GLB: String = "res://assets/tracks/kit/kit_royal_viaduct_tower.glb"
 const KIT_CELESTIAL_SPIRE_GLB: String = "res://assets/tracks/kit/kit_celestial_sky_spire.glb"
