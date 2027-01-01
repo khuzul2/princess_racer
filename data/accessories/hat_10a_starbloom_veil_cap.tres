@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_wk11o"]
+
+[resource]
+script = ExtResource("1_wk11o")
+id = &"hat_10a_starbloom_veil_cap"
+display_name = "Starbloom Aurora Veil"
+slot = 7
+sort_order = 130
+scene_path = "res://assets/characters/garments/layer6_hats/hat_10a_starbloom_veil_cap.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/hat_10a_starbloom_veil_cap.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_crown_compress = 0.55
+hat_brim_y = 0.116
+use_matcap = true
+is_sheer = true
+wind_flutter_strength = 0.55
+float_gravity_scale = 0.15
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

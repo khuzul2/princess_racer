@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_sfs63"]
+
+[resource]
+script = ExtResource("1_sfs63")
+id = &"crown_05a_starbloom_crystal_halo"
+display_name = "Starbloom Moon Crown & Halo"
+slot = 8
+sort_order = 90
+scene_path = "res://assets/characters/accessories/crowns/crown_05a_starbloom_crystal_halo.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/crown_05a_starbloom_crystal_halo.png"
+socket_id = &"headpiece"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.94509804, 0.92156863, 0.8666667, 1, 0.18431373, 0.8156863, 0.76862746, 1, 0.94509804, 0.92156863, 0.8666667, 1)

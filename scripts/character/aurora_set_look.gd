@@ -18,6 +18,12 @@ static func apply(mat: ShaderMaterial, gdata: GarmentData, masks: Texture2D, fla
 	mat.set_shader_parameter("aurora_band", 1.0)
 	mat.set_shader_parameter("white_metal", 1.0)
 	if GarmentData.is_jewelry_slot(gdata.slot) or masks == null:
+		# The only sheer parts of the jewellery are the lenses, which have a look of their own, and the glow of the halo
+		mat.set_shader_parameter("use_couture_atlas", false)
+		if gdata.slot == GarmentData.GarmentSlot.CROWN:
+			mat.set_shader_parameter("base_opacity", 0.55)
+			mat.set_shader_parameter("fresnel_opacity_boost", 0.0)
+			mat.set_shader_parameter("pearl_sheen_intensity", 0.0)
 		return
 	mat.set_shader_parameter("use_couture_atlas", true)
 	mat.set_shader_parameter("couture_filigree_lace_tex", masks)
@@ -35,6 +41,6 @@ static func apply(mat: ShaderMaterial, gdata: GarmentData, masks: Texture2D, fla
 	mat.set_shader_parameter("couture_glint_intensity", 0.0)
 	# Sheer cloth
 	mat.set_shader_parameter("filigree_intensity", 1.0)
-	mat.set_shader_parameter("base_opacity", 0.36)
+	mat.set_shader_parameter("base_opacity", 0.74 if gdata.slot == GarmentData.GarmentSlot.HAT else 0.36)
 	mat.set_shader_parameter("fresnel_opacity_boost", 0.16)
 	mat.set_shader_parameter("pearl_sheen_intensity", 0.45)

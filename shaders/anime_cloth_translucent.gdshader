@@ -201,7 +201,7 @@ void vertex() {
 }
 
 void fragment() {
-	if (!FRONT_FACING) {
+	if (!FRONT_FACING && aurora_band == 0.0) {
 		NORMAL = -NORMAL;
 	}
 	if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
@@ -338,7 +338,7 @@ void fragment() {
 			? clamp(max(lace_a, max(max(v_uv2_trim, pat_motif_a), fil_m)), 0.16, 1.0)
 			: clamp(base_opacity + fres * fresnel_opacity_boost + max(v_uv2_trim, pat_motif_a) * 0.55 + fil_m * 0.55, 0.15, 0.98);
 		// Soft pearlescent rim lift on translucent organza folds
-		col = mix(col, mix(col * 1.25 + vec3(0.08), backlight_rim_color.rgb, 0.45), fres * 0.52);
+		col = mix(col, mix(col * 1.25 + vec3(0.08), aurora_rim(backlight_rim_color.rgb), 0.45), fres * 0.52);
 	}
 
 	if (layer_contact_strength > 0.001 && layer_contact_bands.w > 0.5) {
@@ -416,7 +416,7 @@ void light() {
 	} else {
 		float rim_f = pow(1.0 - clamp(dot(n_side, VIEW), 0.0, 1.0), 2.4);
 		float rim_mult = (g_anime_shader_style == 4) ? 1.45 : ((g_anime_shader_style == 3) ? 0.65 : 1.0);
-		SPECULAR_LIGHT += backlight_rim_color.rgb * LIGHT_COLOR * (rim_f * (backlight_rim_intensity + pearl_sheen_intensity * 0.55) * rim_mult);
+		SPECULAR_LIGHT += aurora_rim(backlight_rim_color.rgb) * LIGHT_COLOR * (rim_f * (backlight_rim_intensity + pearl_sheen_intensity * 0.55) * rim_mult);
 	}
 	if (couture_glint_intensity > 0.001) {
 		vec3 h_gl = normalize(LIGHT + VIEW);

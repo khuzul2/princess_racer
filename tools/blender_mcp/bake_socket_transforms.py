@@ -45,6 +45,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import clean_and_decimate as cad  # noqa: E402
 import rig_accessory_chain as rac  # noqa: E402
+import starbloom_jewels  # noqa: E402
 
 HAT_MAX_TRIS = 1400
 ACC_MAX_TRIS = 750
@@ -2279,7 +2280,7 @@ def rig_socket_mesh(mesh_obj, idx_bind: dict, chains: dict):
             bn.use_deform = True
             parent_b = bn
             bnames.append(bname)
-            total_dyn += 1
+            total_dyn += 1 if "Dyn" in cname else 0  # others are plain bones, for an animation
         chain_bone_names[cname] = bnames
 
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -2293,29 +2294,33 @@ def rig_socket_mesh(mesh_obj, idx_bind: dict, chains: dict):
             vg_map[bn] = mesh_obj.vertex_groups.new(name=bn)
 
     for v in mesh_obj.data.vertices:
-        cname, t = idx_bind.get(v.index, (None, 0.0))
-        if cname is None or cname not in chain_bone_names:
-            vg_root.add([v.index], 1.0, "REPLACE")
-        else:
+        entry = idx_bind.get(v.index, (None, 0.0))
+        # A wide cloth shares a vertex between chains: a list of (chain, t, share)
+        for cname, t, share in (entry if isinstance(entry, list) else [(*entry, 1.0)]):
+            if share <= 0.0:
+                continue
+            if cname is None or cname not in chain_bone_names:
+                vg_root.add([v.index], share, "ADD")
+                continue
             bnames = chain_bone_names[cname]
             p_vg = vg_map[chain_parent_name[cname]]
             n_b = len(bnames)
             if t <= 0.02:
-                p_vg.add([v.index], 1.0, "REPLACE")
+                p_vg.add([v.index], share, "ADD")
             elif t < 0.14:
                 w_dyn = (t - 0.02) / 0.12
-                p_vg.add([v.index], 1.0 - w_dyn, "REPLACE")
-                vg_map[bnames[0]].add([v.index], w_dyn, "REPLACE")
+                p_vg.add([v.index], (1.0 - w_dyn) * share, "ADD")
+                vg_map[bnames[0]].add([v.index], w_dyn * share, "ADD")
             else:
                 u = max(0.0, min(1.0, (t - 0.14) / 0.86)) * (n_b - 1)
                 i0 = int(math.floor(u))
                 i1 = min(n_b - 1, i0 + 1)
                 frac = u - i0
                 if i0 == i1:
-                    vg_map[bnames[i0]].add([v.index], 1.0, "REPLACE")
+                    vg_map[bnames[i0]].add([v.index], share, "ADD")
                 else:
-                    vg_map[bnames[i0]].add([v.index], 1.0 - frac, "REPLACE")
-                    vg_map[bnames[i1]].add([v.index], frac, "REPLACE")
+                    vg_map[bnames[i0]].add([v.index], (1.0 - frac) * share, "ADD")
+                    vg_map[bnames[i1]].add([v.index], frac * share, "ADD")
 
     # Verify 100% of vertices are strictly weighted (zero orphaned/unweighted vertices!)
     for v in mesh_obj.data.vertices:
@@ -2361,7 +2366,7 @@ def build_and_export_item(item_spec: dict, bvh: BVHTree, center: Vector, landmar
     """Build, clean, rig, bake outline colors, export, and validate one socket item .glb."""
     item_id = item_spec["id"]
     slot = item_spec["slot"]
-    max_tris = HAT_MAX_TRIS if slot == "HAT" else ACC_MAX_TRIS
+    max_tris = item_spec.get("max_tris", HAT_MAX_TRIS if slot == "HAT" else ACC_MAX_TRIS)
     rel_dir = item_spec["rel_dir"]
     out_dir = os.path.join(project_root, rel_dir)
     os.makedirs(out_dir, exist_ok=True)
@@ -2416,7 +2421,8 @@ def build_and_export_item(item_spec: dict, bvh: BVHTree, center: Vector, landmar
         me.uv_layers.active = me.uv_layers["UVMap"]
 
     # Clean geometry, enforce cranium clearance, rig BEFORE decimation so vertex weights survive decimation 100%
-    cad.clean_mesh_geometry(mesh_obj)
+    if not item_spec.get("ready", False):  # a ready mesh keeps its sharp facets
+        cad.clean_mesh_geometry(mesh_obj)
     penetrations = 0
     if slot in ("HAT", "CROWN"):
         rac.enforce_cranium_clearance(bvh, center, mesh_obj, min_offset_m=0.0030)
@@ -3913,6 +3919,7 @@ def get_50_item_specs() -> list:
          "builder": build_neck_03b_diamond_riviere_necklace, "wind_flutter_strength": 0.20,
          "default_palette": ["#E2E8F4", "#F4FAFF", "#AEE4FF"]},
     ]
+    specs += starbloom_jewels.specs()
     return specs
 
 

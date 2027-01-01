@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_jkn0x"]
+
+[resource]
+script = ExtResource("1_jkn0x")
+id = &"bracelet_05a_starbloom_crystal_cuff"
+display_name = "Starbloom Crystal Cuff"
+slot = 11
+sort_order = 90
+scene_path = "res://assets/characters/accessories/bracelets/bracelet_05a_starbloom_crystal_cuff.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bracelet_05a_starbloom_crystal_cuff.png"
+socket_id = &"wrist_r"
+active_cloth_chains = PackedStringArray()
+fabric_class = 4
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+default_palette = PackedColorArray(0.94509804, 0.92156863, 0.8666667, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

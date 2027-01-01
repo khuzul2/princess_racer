@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_71giv"]
+
+[resource]
+script = ExtResource("1_71giv")
+id = &"eyewear_05b_starbloom_round_glasses"
+display_name = "Starbloom Round Glasses"
+slot = 9
+sort_order = 100
+scene_path = "res://assets/characters/accessories/eyewear/eyewear_05b_starbloom_round_glasses.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/eyewear_05b_starbloom_round_glasses.png"
+socket_id = &"eyewear_eyes"
+active_cloth_chains = PackedStringArray()
+fabric_class = 5
+layer_tier = 5
+hat_brim_y = 0.085
+use_matcap = true
+is_sheer = true
+default_palette = PackedColorArray(0.94509804, 0.92156863, 0.8666667, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

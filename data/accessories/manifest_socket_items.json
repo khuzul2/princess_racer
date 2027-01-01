@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "item_count": 61,
+  "item_count": 68,
   "slot_counts": {
-    "HAT": 12,
-    "CROWN": 8,
-    "EYEWEAR": 9,
-    "EARRINGS": 10,
-    "BRACELETS": 8,
-    "RINGS": 8,
-    "NECKLACE": 6
+    "HAT": 13,
+    "CROWN": 9,
+    "EYEWEAR": 10,
+    "EARRINGS": 11,
+    "BRACELETS": 9,
+    "RINGS": 9,
+    "NECKLACE": 7
   },
   "socket_transforms_path": "res://assets/characters/princess_base/socket_transforms.json",
   "max_hat_tris": 1400,
@@ -2172,6 +2172,254 @@
       "spring_bone_count": 1,
       "spring_bones": [
         "DropDyn_01"
+      ],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "hat_10a_starbloom_veil_cap",
+      "display_name": "Starbloom Aurora Veil",
+      "slot": "HAT",
+      "sort_order": 130,
+      "scene_path": "res://assets/characters/garments/layer6_hats/hat_10a_starbloom_veil_cap.glb",
+      "socket_id": "headpiece",
+      "bilateral": false,
+      "hat_crown_compress": 0.55,
+      "hat_brim_y": 0.116,
+      "use_matcap": true,
+      "is_sheer": true,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.55,
+      "float_gravity_scale": 0.15,
+      "default_palette": [
+        "#2A2974",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "tris": 1262,
+      "total_bones": 7,
+      "spring_bone_count": 6,
+      "spring_bones": [
+        "VeilDyn_L_01",
+        "VeilDyn_L_02",
+        "VeilDyn_M_01",
+        "VeilDyn_M_02",
+        "VeilDyn_R_01",
+        "VeilDyn_R_02"
+      ],
+      "materials": [
+        "mat_cloth",
+        "mat_metal",
+        "mat_sheer"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "crown_05a_starbloom_crystal_halo",
+      "display_name": "Starbloom Moon Crown & Halo",
+      "slot": "CROWN",
+      "sort_order": 90,
+      "scene_path": "res://assets/characters/accessories/crowns/crown_05a_starbloom_crystal_halo.glb",
+      "socket_id": "headpiece",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": true,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#F1EBDD",
+        "#2FD0C4",
+        "#F1EBDD"
+      ],
+      "tris": 1962,
+      "total_bones": 3,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal",
+        "mat_sheer"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "eyewear_05b_starbloom_round_glasses",
+      "display_name": "Starbloom Round Glasses",
+      "slot": "EYEWEAR",
+      "sort_order": 100,
+      "scene_path": "res://assets/characters/accessories/eyewear/eyewear_05b_starbloom_round_glasses.glb",
+      "socket_id": "eyewear_eyes",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": true,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#F1EBDD",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "tris": 716,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal",
+        "mat_sheer"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "earring_06a_starbloom_crystal_drops",
+      "display_name": "Starbloom Crystal Drops",
+      "slot": "EARRINGS",
+      "sort_order": 110,
+      "scene_path": "res://assets/characters/accessories/earrings/earring_06a_starbloom_crystal_drops.glb",
+      "socket_id": "earring_r",
+      "bilateral": true,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#F1EBDD",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "tris": 170,
+      "total_bones": 3,
+      "spring_bone_count": 2,
+      "spring_bones": [
+        "DropDyn_01",
+        "DropDyn_02"
+      ],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "bracelet_05a_starbloom_crystal_cuff",
+      "display_name": "Starbloom Crystal Cuff",
+      "slot": "BRACELETS",
+      "sort_order": 90,
+      "scene_path": "res://assets/characters/accessories/bracelets/bracelet_05a_starbloom_crystal_cuff.glb",
+      "socket_id": "wrist_r",
+      "bilateral": true,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#F1EBDD",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "tris": 724,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "ring_05a_starbloom_crystal_ring",
+      "display_name": "Starbloom Crystal Ring",
+      "slot": "RINGS",
+      "sort_order": 90,
+      "scene_path": "res://assets/characters/accessories/rings/ring_05a_starbloom_crystal_ring.glb",
+      "socket_id": "ring_r",
+      "bilateral": true,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#F1EBDD",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "tris": 140,
+      "total_bones": 1,
+      "spring_bone_count": 0,
+      "spring_bones": [],
+      "materials": [
+        "mat_metal"
+      ],
+      "has_uv": true,
+      "has_uv2": true,
+      "has_color_outline": true,
+      "nan_count": 0,
+      "cranium_penetrations": 0
+    },
+    {
+      "id": "neck_04a_starbloom_crystal_pendant",
+      "display_name": "Starbloom Crystal Pendant",
+      "slot": "NECKLACE",
+      "sort_order": 70,
+      "scene_path": "res://assets/characters/accessories/necklaces/neck_04a_starbloom_crystal_pendant.glb",
+      "socket_id": "neck_pendant",
+      "bilateral": false,
+      "hat_crown_compress": 0.0,
+      "hat_brim_y": 0.085,
+      "use_matcap": true,
+      "is_sheer": false,
+      "pattern_id": 0,
+      "wind_flutter_strength": 0.0,
+      "float_gravity_scale": 1.0,
+      "default_palette": [
+        "#F1EBDD",
+        "#58D6CC",
+        "#F1EBDD"
+      ],
+      "tris": 440,
+      "total_bones": 3,
+      "spring_bone_count": 2,
+      "spring_bones": [
+        "DropDyn_01",
+        "PendantDyn_01"
       ],
       "materials": [
         "mat_metal"
