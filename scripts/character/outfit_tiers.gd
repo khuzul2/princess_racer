@@ -131,6 +131,66 @@ static func make_badge(tier: String, font: Font = null) -> Control:
 	return pill
 
 
+static func should_show_lock_mark(tier: String, save_manager: Node) -> bool:
+	if tier.is_empty() or save_manager == null:
+		return false
+	if not save_manager.has_method("should_show_wardrobe_locks"):
+		return false
+	if not bool(save_manager.call("should_show_wardrobe_locks")):
+		return false
+	if save_manager.has_method("get_open_wardrobe_tiers"):
+		var open: PackedStringArray = save_manager.call("get_open_wardrobe_tiers") as PackedStringArray
+		return not open.has(tier)
+	return tier != "base"
+
+
+static func make_lock_mark(font: Font = null) -> Control:
+	var pill: PanelContainer = PanelContainer.new()
+	pill.name = "TierLockBadge"
+	pill.anchor_left = 1.0
+	pill.anchor_top = 0.0
+	pill.anchor_right = 1.0
+	pill.anchor_bottom = 0.0
+	pill.offset_left = -52.0
+	pill.offset_top = 5.0
+	pill.offset_right = -5.0
+	pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_theme_stylebox_override(
+		"panel",
+		RoyalAtelierThemeBuilder.make_glass_box(
+			Color(0.11, 0.06, 0.14, 0.90),
+			Color(0.84, 0.68, 0.42, 0.72),
+			1,
+			7,
+			5.0,
+			1.0
+		)
+	)
+
+	var lbl: Label = Label.new()
+	lbl.text = "Locked"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var resolved_font: Font = _resolve_font(font)
+	if resolved_font != null:
+		lbl.add_theme_font_override("font", resolved_font)
+	lbl.add_theme_font_size_override("font_size", 9)
+	lbl.add_theme_color_override("font_color", Color(0.95, 0.85, 0.66, 0.96))
+	lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.01, 0.05, 0.88))
+	lbl.add_theme_constant_override("shadow_offset_x", 0)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
+	pill.add_child(lbl)
+	return pill
+
+
+static func make_lock_mark_if_needed(tier: String, save_manager: Node, font: Font = null) -> Control:
+	if not should_show_lock_mark(tier, save_manager):
+		return null
+	return make_lock_mark(font)
+
+
 static func filter_items(items: Array[GarmentData], selected_tier: String) -> Array[GarmentData]:
 	if selected_tier.is_empty():
 		return items

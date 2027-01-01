@@ -2,6 +2,8 @@ extends Node3D
 
 const CHARACTER_CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
 const MOUNTS_CONFIGURATOR_SCENE: String = "res://scenes/ui/mounts_configurator.tscn"
+const CHARACTER_LIST_SCENE: String = "res://scenes/ui/character_list.tscn"
+const PRINCES_AND_CRAFTS_SCENE: String = "res://scenes/ui/princes_and_crafts.tscn"
 const ROYAL_PROVING_GROUNDS_SCENE: String = "res://scenes/tracks/royal_proving_grounds.tscn"
 const PRINCESS_CHAR_SCENE: PackedScene = preload("res://scenes/entities/princess_character.tscn")
 const UI_ART_DIR: String = "res://scenes/ui/art"
@@ -84,8 +86,12 @@ var _style_icon_active: StyleBoxFlat = null
 var _btn_creator: Button = null
 var _btn_mounts: Button = null
 var _btn_race: Button = null
+var _btn_solo_race: Button = null
 var _btn_graphics: Button = null
 var _btn_quit: Button = null
+var _btn_princesses: Button = null
+var _btn_princes_crafts: Button = null
+var _princesses_sub_label: Label = null
 
 var _settings_open: bool = false
 var _settings_panel: RoyalSettingsPanel = null
@@ -100,6 +106,7 @@ var _is_ready_complete: bool = false
 
 
 func _ready() -> void:
+	SoloRace.clear_pending_solo_race_launch()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var loader: RoyalLoadingScreen = RoyalLoadingScreen.get_active(get_tree())
 	var is_boot_loader: bool = false
@@ -598,6 +605,10 @@ func _build_hud() -> void:
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Royal Courtyard", _font_sans, "Tournament Edition"))
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
+	var roster_slot: VBoxContainer = VBoxContainer.new()
+	roster_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_vb.add_child(roster_slot)
+
 	var primary_stack: VBoxContainer = VBoxContainer.new()
 	primary_stack.add_theme_constant_override("separation", 8)
 	primary_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -632,6 +643,14 @@ func _build_hud() -> void:
 		_on_race_pressed
 	)
 
+	var solo_race_slot: VBoxContainer = VBoxContainer.new()
+	solo_race_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	primary_stack.add_child(solo_race_slot)
+
+	var progression_slot: VBoxContainer = VBoxContainer.new()
+	progression_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_vb.add_child(progression_slot)
+
 	card_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
 
 	var sys_stack: VBoxContainer = VBoxContainer.new()
@@ -656,6 +675,34 @@ func _build_hud() -> void:
 		BLADE_SYSTEM_H,
 		"",
 		_on_quit_pressed
+	)
+	_btn_princesses = _add_glass_blade(
+		roster_slot,
+		"Princesses",
+		"Playing as Princess Aurelia",
+		"icon_menu_crown.png",
+		BLADE_SYSTEM_H,
+		"Switch",
+		_on_princesses_pressed
+	)
+	_princesses_sub_label = _blade_subs[_blade_subs.size() - 1]
+	_btn_princes_crafts = _add_glass_blade(
+		progression_slot,
+		"Princes & Crafts",
+		"Royal Ribbons, Craft Levels & Princes",
+		"icon_menu_crown.png",
+		BLADE_SYSTEM_H,
+		"",
+		_on_princes_crafts_pressed
+	)
+	_btn_solo_race = _add_glass_blade(
+		solo_race_slot,
+		"Solo Race",
+		"1-Lap Ground Time Trial  •  Earn Royal Ribbons",
+		"icon_menu_steed.png",
+		BLADE_PRIMARY_H,
+		"Race",
+		_on_solo_race_pressed
 	)
 	_setup_focus_chain()
 
@@ -1178,12 +1225,19 @@ func _update_mount_pill_positions() -> void:
 
 
 func _setup_focus_chain() -> void:
-	var n: int = _blade_buttons.size()
+	var ordered: Array[Button] = []
+	for b: Button in [_btn_princesses, _btn_creator, _btn_mounts, _btn_race, _btn_solo_race, _btn_princes_crafts, _btn_graphics, _btn_quit]:
+		if b != null:
+			ordered.append(b)
+	for b: Button in _blade_buttons:
+		if not ordered.has(b):
+			ordered.append(b)
+	var n: int = ordered.size()
 	for i: int in range(n):
 		var prev_idx: int = (i - 1 + n) % n
 		var next_idx: int = (i + 1) % n
-		_blade_buttons[i].focus_neighbor_top = _blade_buttons[i].get_path_to(_blade_buttons[prev_idx])
-		_blade_buttons[i].focus_neighbor_bottom = _blade_buttons[i].get_path_to(_blade_buttons[next_idx])
+		ordered[i].focus_neighbor_top = ordered[i].get_path_to(ordered[prev_idx])
+		ordered[i].focus_neighbor_bottom = ordered[i].get_path_to(ordered[next_idx])
 
 
 func _is_blade_active(i: int) -> bool:
@@ -1300,6 +1354,8 @@ func _update_nameplate_text() -> void:
 	if pname.is_empty():
 		pname = "Princess Aurelia"
 	_nameplate_label.text = pname
+	if _princesses_sub_label != null:
+		_princesses_sub_label.text = "Playing as %s" % pname
 	if _nameplate_sub != null:
 		var preset: Dictionary = RoyalStageBackdrop.get_preset_by_index(_mood_index)
 		var world_lbl: String = String(preset.get("label", "Royal Rose Garden"))
@@ -1424,6 +1480,20 @@ func _on_creator_pressed() -> void:
 		_show_toast("Failed to open Royal Persona (error %d)" % err)
 
 
+func _on_princesses_pressed() -> void:
+	_close_popovers()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), CHARACTER_LIST_SCENE)
+	if err != OK:
+		_show_toast("Failed to open Princesses (error %d)" % err)
+
+
+func _on_princes_crafts_pressed() -> void:
+	_close_popovers()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), PRINCES_AND_CRAFTS_SCENE)
+	if err != OK:
+		_show_toast("Failed to open Princes & Crafts (error %d)" % err)
+
+
 func _on_mounts_pressed() -> void:
 	_close_popovers()
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), MOUNTS_CONFIGURATOR_SCENE)
@@ -1437,9 +1507,19 @@ func _on_sky_bay_pressed() -> void:
 
 func _on_race_pressed() -> void:
 	_close_popovers()
+	SoloRace.clear_pending_solo_race_launch()
 	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
 	if err != OK:
 		_show_toast("Failed to open Royal Proving Grounds (error %d)" % err)
+
+
+func _on_solo_race_pressed() -> void:
+	_close_popovers()
+	SoloRace.request_next_proving_grounds_as_solo_race()
+	var err: Error = RoyalLoadingScreen.change_to(get_tree(), ROYAL_PROVING_GROUNDS_SCENE)
+	if err != OK:
+		SoloRace.clear_pending_solo_race_launch()
+		_show_toast("Failed to open Solo Race (error %d)" % err)
 
 
 func _on_graphics_pressed() -> void:

@@ -24,6 +24,7 @@ var wake_ribbon: WingtipWakeRibbon3D = null
 
 var is_player_controlled: bool = false
 var input_blocked: bool = false
+var physics_frozen: bool = false
 var use_external_input: bool = false
 var external_input_state: Dictionary = {}
 var dismount_reparent_target: Node3D = null
@@ -126,7 +127,12 @@ func return_to_home_station() -> void:
 
 
 func can_accept_rider() -> bool:
-	return not is_player_controlled and mount_character != null and is_instance_valid(mount_character)
+	if is_player_controlled or mount_character == null or not is_instance_valid(mount_character):
+		return false
+	var sm: Node = get_node_or_null("/root/SaveManager") if is_inside_tree() else null
+	if sm != null and sm.has_method("is_mount_owned") and not bool(sm.call("is_mount_owned", mount_id)):
+		return false
+	return true
 
 
 func get_interact_radius_m() -> float:
@@ -320,6 +326,9 @@ func _physics_process(delta: float) -> void:
 				mount_character.set_ambient_world_wind_mps(w_ws_p, g_env_p)
 			else:
 				mount_character.set_ambient_world_wind_mps(Vector3.ZERO, 0.0)
+		return
+
+	if physics_frozen:
 		return
 
 	# Saddle-vault mount cubic Bezier interpolation on rider local offset

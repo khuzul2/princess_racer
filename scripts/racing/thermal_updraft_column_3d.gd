@@ -9,6 +9,7 @@ extends Area3D
 @export var is_golden_courtyard_lift: bool = false
 @export var target_lift_top_y: float = 24.5
 @export var lift_landing_target_ws: Vector3 = Vector3.ZERO
+@export var lift_enabled: bool = true
 
 var _vortex_root: Node3D = null
 var _active_racers: Array[RacerEntity] = []
@@ -24,6 +25,8 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _vortex_root != null:
 		_vortex_root.rotation.y += delta * (2.10 if is_golden_courtyard_lift else 1.65)
+	if not lift_enabled:
+		return
 	for i: int in range(_active_racers.size() - 1, -1, -1):
 		var r: RacerEntity = _active_racers[i]
 		if r == null or not is_instance_valid(r):
