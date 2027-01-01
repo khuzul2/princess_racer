@@ -693,14 +693,15 @@ void fragment() {
 	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
 	bool in_mouth = is_face_sdf && mouth_line_shown < 0.98 && (!FRONT_FACING || v_uv2.x > 0.3);
 	// Thin wing skin (`wing_shadow_through`, without an outline: COLOR.a) has a sheet of its own for each side, and only the one whose side looks at the
-	// camera may show. Its smooth normal counts more than the single face, or the other side would show as dashes where the skin creases.
-	// The two limits overlap a little, so that nowhere both are left out.
+	// camera may show. The single face tells which: the carried normal looks away from the real side where a folding wing swings the skin far round an arm bone.
 	bool thin_skin = wing_shadow_through > 0.001 && COLOR.a < 0.02;
 	vec3 skin_normal = NORMAL;
 	bool from_behind = !FRONT_FACING;
 	if (thin_skin) {
 		skin_normal = normalize((VIEW_MATRIX * vec4(v_world_normal, 0.0)).xyz + vec3(0.0, 0.0, 0.00001));
-		from_behind = dot(skin_normal, VIEW) < (FRONT_FACING ? -0.4 : 0.33);
+		vec3 flat_normal = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+		flat_normal *= dot(flat_normal, VIEW) < 0.0 ? -1.0 : 1.0;
+		skin_normal = normalize(mix(flat_normal, skin_normal, smoothstep(0.0, 0.5, dot(flat_normal, skin_normal)))); // there the real surface lights it
 	}
 	if (!is_hair && !use_uv2_palette && !is_sheer_fabric && (wing_translucency_strength <= 0.001 || wing_shadow_through > 0.001) && from_behind && !in_mouth) {
 		discard;

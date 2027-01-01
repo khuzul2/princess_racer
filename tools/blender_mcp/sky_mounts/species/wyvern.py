@@ -77,7 +77,7 @@ TAIL = Loft(TAILP, cap=(.05, .014))
 WING = batwing.BatWing([.224, .785, 1.128], 15, S=(0, 0), E=(.62, -.28), W=(1.17, .08), digits=[(-8, 1.51, 52), (20, 1.26, 40), (46, 1.05, 26), (74, .90, 12)], cuff=True, bow=2.0,
                        arm=[(-.060, .138, .127, .116, .099), (-.042, .110, .110, .097, .084), (.014, .102, .100, .094, .080), (.092, .097, .094, .090, .074), (.33, .087, .095, .080, .075), (.62, .058, .070, .055, .055), (.90, .064, .083, .060, .059), (1.12, .060, .077, .056, .054),
                             (1.45, .049, .057, .045, .044), (1.78, .042, .045, .037, .037), (1.97, .048, .049, .040, .040)], scallop=(.215, .22, .23), thumb=(.12, .80, .34),
-                       edge=dict(hole=[(4, .230, -.235), (5, .238, -.335), (5, .195, -.445), (6, .065, -.560)], feet=[(6, .160, .045, .895), (7, .168, -.055, .917)], rise=.016, rim=.0070, arc=((6, .42), (24, .42), (7, 7, 8, 9, None)), bones=[(.05, -.73), (.32, -.60), (.64, -.55), (.99, -.37)]), palm=(.160, .052, .023), finger=(.0245, .0215, .0225, .0145, 0), ribs=3, web=(.905, .975, .60, .65))
+                       edge=dict(hole=[(4, .230, -.235), (5, .238, -.335), (5, .195, -.445), (6, .065, -.560)], feet=[(6, .160, .045, .895), (7, .168, -.055, .917)], rise=.016, rim=.0070, arc=((6, .42), (24, .42), (7, 7, 8, 9, None)), bones=[(.05, -.73), (.32, -.60), (.64, -.55), (.99, -.37), (.572, -.444)]), palm=(.160, .052, .023), finger=(.0245, .0215, .0225, .0145, 0), ribs=3, web=(.905, .975, .60, .65))
 WING.lay['reach'] = (-.02, .22)                          # the arm rises out of the shoulder in a long curve
 TOES = HTOE + [SPUR]
 
@@ -347,7 +347,7 @@ def paint_wings():
 # ---------------------------------------------------------------- saddle and bridle
 ANCHOR = np.array([0, .330, 1.080])
 STIRRUP = np.array([.330, .406, .518])                  # hangs as far below the seat as on the horses, so that the princess sits as on them
-GIRTH = .300
+GIRTH = .392                                           # below the stirrup leathers, so that the flap hides its ends
 # breastplate: places and heights at the side below the wings, then angles (0 = middle of the breast) and heights in front
 # the lower corner of the pad behind the rider is cut away, for the thigh begins there
 PAD = ((493, None), (490, 360), (486.5, 372), (484, 385), (482, 400), (482, 413), (486, 429), (495, 439), (508, 443), (531, 443.5), (551, 442), (562, 437.5), (569, 430), (574, 419), (579, 404), (584, 387), (586.5, 371), (585, None))
@@ -371,7 +371,7 @@ def tack(fit):
     t.disc('dee', side[0] + [0, .006, 0], .0125, .0060, 7, look='knob', lift=.0160)       # a golden button holds its end on the flap
     a = np.radians([3, 26, 52, 78])                      # from the breast around to the belly
     below = fit.cast([0, .76, .78], np.stack([0 * a, np.cos(a), -np.sin(a)], 1))[0]
-    belly = fit.cast([[0, y, .78] for y in (.70, .58, .45, GIRTH + .02)], [0, 0, -1])[0]
+    belly = fit.cast([[0, y, .78] for y in (.70, .60, .50, GIRTH + .02)], [0, 0, -1])[0]
     t.keel('chest', np.vstack([below, belly]), .0160, lift=.0015, scale=.40, ahead=.006)
     t.plate('medal', front[-1] + [0, 0, .004], 'shield', .0047, look='gem')
     names = HEAD.bridle(t, fit, nose=((.124, .054), (.166, .058), (.210, .067), (.252, .086), (.280, .113)), stone=.0033)

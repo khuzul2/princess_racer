@@ -36,7 +36,7 @@ class BatWing:
         arm: rings as (place, front, rear, above, below); place runs 0..1 from shoulder to elbow and 1..2 to the wrist.
         edge: the free edge of the skin behind the arm, from the body outwards. hole: columns (ring of the arm, s, f) around the rider's leg; feet: columns (ring, x, y, z) to
         places on the flank behind the saddle, from the front to the rear, where the skin grows out of the body; arc: from there one hollow arc runs to the tip of the last finger: (degrees forward, metres) how it leaves
-        the flank, the same for the fingertip, and the rings of its columns; rise: how far off the flank its corners lie, more where the flank is round between them; rim: the same for the outer line of the root below them (see rooted); hold: how the skin bends down to the flank (metres, power); bones: (s, f) of the four hidden bones that carry this skin, from the flank outwards. palm: width, length, half thickness.
+        the flank, the same for the fingertip, and the rings of its columns; rise: how far off the flank its corners lie, more where the flank is round between them; rim: the same for the outer line of the root below them (see rooted); hold: how the skin bends down to the flank (metres, power); bones: (s, f) of the hidden bones that carry this skin: two for its free edges, the others where it folds most. palm: width, length, half thickness.
         web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut, and how far it follows the elbow when the arm bends; there it takes the place of the front of the arm. bow: shape of the edge between
         two fingers, 2 = a round bow, more = steep at the fingers and flat in the middle. cuff: the arm begins with a round sleeve that is
         laid on the skin of the shoulder (lay_sleeve). thumb: where the claw at the wrist points, outwards, forward and up."""
@@ -159,7 +159,7 @@ class BatWing:
         c, T, _ = self.finger(0, np.array([1.0]))
         r.pair('WingTip', 'WingDigit1_02', self.at(*c[0]), self.out(T[0]), z=self.ez)
         r.pair('WingThumbClaw', 'WingWrist', W, self.ey, z=self.ez)
-        # the skin: four behind the arm, which carry it where webbing.Web stretches it, and one between every two fingers
+        # the skin: some behind the arm, which carry it where webbing.Web stretches it, and one between every two fingers
         for i, (c, parent) in enumerate(self.web_bones):
             r.pair('WingWeb%d' % i, parent, self.at(*c), self.ey, z=self.ez)
         self.skins = [('WingMembrane%d' % k, 'WingWrist', self.B[k + 1], unit(self.dir2(.5 * (self.dg[k]['a'] + self.dg[k + 1]['a'])))) for k in range(len(self.dg) - 1)]
@@ -849,7 +849,7 @@ class BatWing:
         return BatFlap(m, self)
 
     def hang(self, rig, rear):
-        """The skin behind the arm hangs on its four hidden bones as it lies best in all the movements. Returns the weights of all points."""
+        """The skin behind the arm hangs on its hidden bones as it lies best in all the movements. Returns the weights of all points."""
         from .flight import Flyer
         self.rear = webbing.Web(rear, rig, self.at(*self.E), self.ez, ['WingWeb%d_R' % i for i in range(len(self.web_bones))])
         self.rear.learn(Flyer(rig, self, self.move).moves().values())
