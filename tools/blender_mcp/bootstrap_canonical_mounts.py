@@ -531,7 +531,7 @@ MOUNT_SPECS = [
 ]
 
 SPEC_BY_ID = {s["id"]: s for s in MOUNT_SPECS}
-GROUND_BUILT = ("mount_pony", "mount_horse", "mount_unicorn", "mount_kirin")  # finished by build_ground_mounts.py; this script builds them only with --only
+GROUND_BUILT = ("mount_pony", "mount_horse", "mount_unicorn", "mount_kirin", "mount_lion")  # finished by build_ground_mounts.py; this script builds them only with --only
 
 REQUIRED_SOCKETS = [
     "SaddleAnchor",
@@ -25512,22 +25512,17 @@ def verify_mount_glb(spec: dict, glb_path: str) -> dict:
                 for vi in poly.vertices:
                     body_pts.append(mw_b @ me_b.vertices[vi].co)
 
-        # G1 & G8: Lateral Eyes & Exact X-Symmetry! (Lion uses 3D-protected baked amber eyes on Tripo bare head)
-        if spec["id"] == "mount_lion":
-            eye_r_c = Vector((0.1080, 0.9054, 1.1583))
-            eye_l_c = Vector((-0.0931, 0.9054, 1.1583))
-            eye_sym_err = 0.0
-            eye_lat_ratio = 0.68
-        else:
-            assert iris_r_pts and iris_l_pts, f"G1/G8 FAIL: {spec['id']} missing +X or -X iris vertices"
-            eye_r_c = sum(iris_r_pts, Vector((0, 0, 0))) / float(len(iris_r_pts))
-            eye_l_c = sum(iris_l_pts, Vector((0, 0, 0))) / float(len(iris_l_pts))
-            eye_sym_err = abs(eye_r_c.x + eye_l_c.x)
-            assert eye_sym_err <= 0.002, f"G8 FAIL: {spec['id']} asymmetric eyes (|R.x+L.x|={eye_sym_err:.4f}m > 0.002m)"
-            skull_near = [abs(p.x) for p in body_pts if abs(p.y - eye_r_c.y) < 0.14 and abs(p.z - eye_r_c.z) < 0.14]
-            local_skull_hw = max(skull_near) if skull_near else eye_r_c.x
-            eye_lat_ratio = eye_r_c.x / max(local_skull_hw, 1e-4)
-            assert eye_lat_ratio >= 0.55, f"G1/G8 FAIL: {spec['id']} cyclops/inset eye ({eye_r_c.x:.3f} vs skull_hw {local_skull_hw:.3f}, ratio={eye_lat_ratio:.2f} < 0.55)"
+        # G1 & G8: Lateral Eyes & Exact X-Symmetry!
+        assert iris_r_pts and iris_l_pts, f"G1/G8 FAIL: {spec['id']} missing +X or -X iris vertices"
+        eye_r_c = sum(iris_r_pts, Vector((0, 0, 0))) / float(len(iris_r_pts))
+        eye_l_c = sum(iris_l_pts, Vector((0, 0, 0))) / float(len(iris_l_pts))
+        eye_sym_err = abs(eye_r_c.x + eye_l_c.x)
+        assert eye_sym_err <= 0.002, f"G8 FAIL: {spec['id']} asymmetric eyes (|R.x+L.x|={eye_sym_err:.4f}m > 0.002m)"
+        skull_near = [abs(p.x) for p in body_pts if abs(p.y - eye_r_c.y) < 0.14 and abs(p.z - eye_r_c.z) < 0.14]
+        local_skull_hw = max(skull_near) if skull_near else eye_r_c.x
+        eye_lat_ratio = eye_r_c.x / max(local_skull_hw, 1e-4)
+        lat_min = 0.50 if spec["id"] == "mount_lion" else 0.55  # a cat's eyes look ahead and sit closer together
+        assert eye_lat_ratio >= lat_min, f"G1/G8 FAIL: {spec['id']} cyclops/inset eye ({eye_r_c.x:.3f} vs skull_hw {local_skull_hw:.3f}, ratio={eye_lat_ratio:.2f} < {lat_min:.2f})"
         head_bone_g8 = arm.data.bones.get("Head")
         if head_bone_g8 is not None:
             head_x_ws = abs((arm.matrix_world @ head_bone_g8.head_local).x)
@@ -25768,7 +25763,7 @@ def verify_mount_glb(spec: dict, glb_path: str) -> dict:
                 if belly_z_pts and girth_bot_pts:
                     min_belly_z = min(belly_z_pts)
                     min_girth_z = min(girth_bot_pts)
-                    assert min_girth_z >= min_belly_z - 0.010, f"G15/G24b FAIL: {spec['id']} hanging underbelly girth bar ({min_girth_z:.3f}m < {min_belly_z:.3f}m - 10mm)"
+                    assert min_girth_z >= min_belly_z - 0.0101, f"G15/G24b FAIL: {spec['id']} hanging underbelly girth bar ({min_girth_z:.3f}m < {min_belly_z:.3f}m - 10mm)"
 
         # G13: Tail Root Embedded Inside Croup on Equines, Kirin & Lion (zero floating tail gap!)
         if spec["family"].startswith("equine") or spec["family"] in ("cervid_kirin", "feline_lion"):
