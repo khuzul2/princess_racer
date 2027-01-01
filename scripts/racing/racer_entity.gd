@@ -374,6 +374,9 @@ func _physics_process(delta: float) -> void:
 		if mount_character != null:
 			mount_character.follow_leap(velocity.y, bool(tele.get("is_airborne", false)), delta)
 			mount_character.update_motion_visuals(spd_mps, locomotion.get_max_reference_speed_mps(), is_fly, is_sig)
+			var face_of: PrincessCharacter = mount_character.get_rider_character()
+			if face_of != null and face_of.living_face != null:
+				face_of.living_face.look_into_turn(-(in_state.get("move", Vector2.ZERO) as Vector2).x)
 			var wm_r: Node = get_node_or_null("/root/WindManager")
 			if wm_r != null and bool(wm_r.call("is_ambient_wind_active")):
 				var w_ws_r: Vector3 = wm_r.call("sample_wind_velocity_mps", global_position) as Vector3

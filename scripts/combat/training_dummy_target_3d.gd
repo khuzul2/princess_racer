@@ -21,6 +21,8 @@ var _tilt_angle_rad: float = 0.0
 var _tilt_vel_rad_s: float = 0.0
 var _hit_cooldown: float = 0.0
 var _hit_area: Area3D = null
+## The mount or the walker that has run into it last
+var struck_by: Node3D = null
 var _hit_sparks: CPUParticles3D = null
 
 
@@ -187,7 +189,7 @@ func _build_dummy() -> void:
 	add_child(_hit_area)
 	var cs: CollisionShape3D = CollisionShape3D.new()
 	var cap: CapsuleShape3D = CapsuleShape3D.new()
-	cap.radius = 0.78
+	cap.radius = 0.86 # a mount that stops at its body from the front must still touch this
 	cap.height = 2.05
 	cs.shape = cap
 	_hit_area.add_child(cs)
@@ -195,6 +197,7 @@ func _build_dummy() -> void:
 
 
 func _on_body_entered(body: Node3D) -> void:
+	struck_by = body
 	if body is RacerEntity:
 		var r: RacerEntity = body as RacerEntity
 		var spd: float = r.locomotion.get_forward_speed_mps() if r.locomotion != null else 5.0
@@ -204,4 +207,4 @@ func _on_body_entered(body: Node3D) -> void:
 	elif body is OnFootExplorerController:
 		var ex: OnFootExplorerController = body as OnFootExplorerController
 		var dir2: Vector3 = (global_position - ex.global_position).normalized()
-		strike_from_direction(dir2, maxf(3.0, ex.velocity.length()))
+		strike_from_direction(dir2, maxf(3.0, Vector2(ex.velocity.x, ex.velocity.z).length())) # a jump beside it is no bump

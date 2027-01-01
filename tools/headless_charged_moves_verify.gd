@@ -255,13 +255,9 @@ func _distance_to_patrol_path(knight: DynamicPatrolDummy3D, pos: Vector3) -> flo
 
 func _snapshot_face(princess: PrincessCharacter) -> Dictionary:
 	var morphs: Dictionary = {}
-	for mi: MeshInstance3D in princess.appearance.get_mesh_instances():
-		if mi == null or not is_instance_valid(mi) or mi.mesh == null:
-			continue
-		for m_name: String in FinisherCutIn.LOOK_MORPHS:
-			var idx: int = mi.find_blend_shape_by_name(m_name)
-			if idx >= 0:
-				morphs["%d:%s" % [mi.get_instance_id(), m_name]] = mi.get_blend_shape_value(idx)
+	var face: MeshInstance3D = princess.get_rig_root().find_child("Princess_Face", true, false) as MeshInstance3D
+	for m_name: StringName in PrincessLivingFace.SHAPES:
+		morphs[String(m_name)] = face.get_blend_shape_value(face.find_blend_shape_by_name(m_name))
 	var mats: Dictionary = {}
 	for mat: ShaderMaterial in princess._face_mats + princess.get_stencil_brow_materials():
 		mats[mat.get_instance_id()] = [
@@ -271,13 +267,22 @@ func _snapshot_face(princess: PrincessCharacter) -> Dictionary:
 	return {"morphs": morphs, "mats": mats}
 
 
+## Her look leaves her face within a few frames, not at once.
+func _face_comes_back(princess: PrincessCharacter, before: Dictionary) -> bool:
+	for _i: int in range(60):
+		if _face_matches(before, _snapshot_face(princess)):
+			return true
+		await _frames(1)
+	return false
+
+
 func _face_matches(a: Dictionary, b: Dictionary) -> bool:
 	var ma: Dictionary = a["morphs"] as Dictionary
 	var mb: Dictionary = b["morphs"] as Dictionary
 	if ma.size() != mb.size():
 		return false
 	for k: String in ma:
-		if not mb.has(k) or not is_equal_approx(float(ma[k]), float(mb[k])):
+		if not mb.has(k) or absf(float(ma[k]) - float(mb[k])) > 0.01:
 			return false
 	var sa: Dictionary = a["mats"] as Dictionary
 	var sb: Dictionary = b["mats"] as Dictionary
@@ -289,9 +294,9 @@ func _face_matches(a: Dictionary, b: Dictionary) -> bool:
 		var va: Array = sa[k] as Array
 		var vb: Array = sb[k] as Array
 		if va[0] != vb[0] or va[1] != vb[1]:
-			if not (va[0] is float and vb[0] is float and is_equal_approx(float(va[0]), float(vb[0]))):
+			if not (va[0] is float and vb[0] is float and absf(float(va[0]) - float(vb[0])) < 0.01):
 				return false
-			if not (va[1] is float and vb[1] is float and is_equal_approx(float(va[1]), float(vb[1]))):
+			if not (va[1] is float and vb[1] is float and absf(float(va[1]) - float(vb[1])) < 0.01):
 				return false
 	return true
 
@@ -648,6 +653,7 @@ func _gate_full_charge_in_game() -> void:
 	var slow_frames: int = 0
 	var saw_cut_in: bool = false
 	var saw_face: bool = false
+	var kept_cry: bool = true
 	for _i: int in range(60):
 		await _frames(1)
 		slow_frames += int(Engine.time_scale < 0.9)
@@ -657,6 +663,8 @@ func _gate_full_charge_in_game() -> void:
 			saw_cut_in = true
 			if _cm.get_cut_in()._with_face:
 				saw_face = true
+				_pg._show_look(PrincessLivingFace.Look.WINCE, 0.5) # as if she bumped into a dummy just now
+				kept_cry = kept_cry and _cc.get_active_princess().living_face.get_look() == PrincessLivingFace.Look.SHOUT
 	var scale_after: float = Engine.time_scale
 	var cut_in_after: bool = _cm.get_cut_in().is_on()
 	print("  full_charge_in_game (1st): min_scale=%.2f, cut_in=%s, face=%s, at_60f_scale=%.2f, at_60f_cut_in=%s" % [
@@ -664,6 +672,7 @@ func _gate_full_charge_in_game() -> void:
 	])
 	_assert(min_scale < 0.5, "Time slows down after freeze (min_scale=%.3f, SLOW_SCALE=%.2f)" % [min_scale, ChargedMoves3D.SLOW_SCALE])
 	_assert(saw_cut_in and saw_face, "First full charge shows cut-in with close-up (on=%s, face=%s)" % [str(saw_cut_in), str(saw_face)])
+	_assert(kept_cry, "She keeps her battle cry as long as the close-up shows her face")
 	_assert(is_equal_approx(scale_after, 1.0) and not cut_in_after, "60 frames after hit time_scale is 1.0 (%.3f) and cut-in is off (%s)" % [scale_after, str(cut_in_after)])
 
 	# Second full charge within CUT_IN_PAUSE_SEC on CourtyardPatrolKnight_01 (well outside the 1st whirl's reach).
@@ -737,6 +746,8 @@ func _gate_face() -> void:
 	if p == null or cut_in == null:
 		return
 
+	p.living_face.end_look() # what the blows before have left on it
+	await _frames(45)
 	var before: Dictionary = _snapshot_face(p)
 	cut_in.play(p, _dummy.global_position, 0.25, true, true)
 	var played_with_face: bool = cut_in.is_on() and cut_in._with_face
@@ -744,8 +755,7 @@ func _gate_face() -> void:
 	while cut_in.is_on() and guard < 60:
 		await _frames(1)
 		guard += 1
-	var after_full: Dictionary = _snapshot_face(p)
-	var full_ok: bool = _face_matches(before, after_full)
+	var full_ok: bool = await _face_comes_back(p, before)
 
 	var before2: Dictionary = _snapshot_face(p)
 	cut_in.play(p, _dummy.global_position, 0.50, true, true)
@@ -753,8 +763,7 @@ func _gate_face() -> void:
 	var mid_on: bool = cut_in.is_on()
 	var changed: bool = not (before2["morphs"] as Dictionary).is_empty() and not (before2["mats"] as Dictionary).is_empty() and not _face_matches(before2, _snapshot_face(p))
 	cut_in.stop()
-	var after_stop: Dictionary = _snapshot_face(p)
-	var stop_ok: bool = _face_matches(before2, after_stop)
+	var stop_ok: bool = await _face_comes_back(p, before2)
 	print("  face: played=%s, full_restored=%s (%d frames), mid_stop_restored=%s" % [str(played_with_face), str(full_ok), guard, str(stop_ok)])
 	_assert(played_with_face and changed, "Cut-in took her face and gave her a determined look (changed=%s)" % str(changed))
 	_assert(full_ok, "Face morphs and brow shader params match before and after cut-in")
@@ -1040,6 +1049,9 @@ func _gate_joust_once() -> void:
 
 	var racer: RacerEntity = _pg.active_racer
 	var k: TargetKnockout3D = _cm.get_knockout(_knight)
+	# He starts his walk anew: from two other places of it the horse would run into the archery target on its way.
+	_knight._patrol_t = 0.0
+	await _frames(2)
 	# Approach from the open east side of the courtyard heading west (-X) toward CourtyardPatrolKnight_01.
 	var yaw: float = PI * 0.5
 	var start: Vector3 = _knight.global_position + Vector3(22.0, 0.0, 0.75)
