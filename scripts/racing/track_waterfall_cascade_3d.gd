@@ -10,11 +10,10 @@ const WATERFALL_SHADER: String = "painted_waterfall.gdshader"
 var in_front_m: float = 0.0 # so much farther in front of a hill, if this water meets another waterfall there
 var _waterfall_mat: ShaderMaterial = null
 var _sheet_mesh_inst: MeshInstance3D = null
-var _mist_particles: CPUParticles3D = null
-var _mist_mat: StandardMaterial3D = null
 
 const HILL_PLACES: int = 12 # across a stream, where the hill is measured
 const FOOT_FADE_M: float = 0.5 # so far above the pool a stream that runs down a hill begins to fade out
+const SPRING_M: float = 0.9 # so far behind its crest it comes out of the dark
 var _hill: Callable = Callable() # the height of the ground at (x, z), if the water runs down over a hill
 var _streams: int = 0
 
@@ -92,7 +91,7 @@ func _append_ribbon_curtain(
 			var out: float = fwd_t + channel_cup + fluting
 			if on_hill:
 				var place: int = mini(int(u * (HILL_PLACES - 1)), HILL_PLACES - 2)
-				out += lerpf(hill[place], hill[place + 1], u * (HILL_PLACES - 1) - place)
+				out += lerpf(hill[place], hill[place + 1], u * (HILL_PLACES - 1) - place) - (SPRING_M if r == 0 else 0.0)
 			var pt: Vector3 = rel_crest + fwd_dir * out
 			pt.y = y_t
 			pt += right_dir * (lat_offset_m + s_lat * w_cur * 0.5)
@@ -277,6 +276,7 @@ func build_cascade(
 	_sheet_mesh_inst.mesh = arr_mesh
 	_sheet_mesh_inst.material_override = _waterfall_mat
 	_sheet_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sheet_mesh_inst.sorting_offset = -30.0 if in_front_m == 0.0 else -20.0 # before the mist, and the one in front as the last
 	_sheet_mesh_inst.visibility_range_end = 420.0
 	_sheet_mesh_inst.visibility_range_end_margin = 35.0
 	_sheet_mesh_inst.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
@@ -311,24 +311,23 @@ func build_cascade(
 					true,
 					380.0
 				)
-		if ResourceLoader.exists(TrackKitBuilder.KIT_RIVER_BOULDERS_GLB):
-			# Seated strictly IN the turquoise river water (y = -0.38m) flanking left/right so ZERO boulders float in midair in front of white water AND central concentric plunge rings gleam openly!
-			var boulder_placements: Array[Dictionary] = [
-				{"pos": -right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.65 + Vector3(0.0, -0.38, 0.0), "yaw": 35.0, "sc": Vector3(1.24, 0.96, 1.24)},
-				{"pos": right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.85 + Vector3(0.0, -0.38, 0.0), "yaw": 145.0, "sc": Vector3(1.20, 0.94, 1.20)},
-			]
-			for bp: Dictionary in boulder_placements:
-				TrackKitBuilder.instantiate_glb_prop(
-					self,
-					TrackKitBuilder.KIT_RIVER_BOULDERS_GLB,
-					bp["pos"] as Vector3,
-					Vector3(0.0, float(bp["yaw"]), 0.0),
-					bp["sc"] as Vector3,
-					0.0,
-					false,
-					true,
-					340.0
-				)
+		# Seated strictly IN the turquoise river water (y = -0.38m) flanking left/right so ZERO boulders float in midair in front of white water AND central concentric plunge rings gleam openly!
+		var boulder_placements: Array[Dictionary] = [
+			{"model": 0, "pos": -right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.65 + Vector3(0.0, -0.38, 0.0), "yaw": 35.0, "sc": Vector3(1.24, 0.96, 1.24)},
+			{"model": 2, "pos": right_dir * (bottom_width_m * 0.62) + fwd_dir * 0.85 + Vector3(0.0, -0.38, 0.0), "yaw": 145.0, "sc": Vector3(1.20, 0.94, 1.20)},
+		]
+		for bp: Dictionary in boulder_placements:
+			TrackKitBuilder.instantiate_glb_prop(
+				self,
+				TrackKitBuilder.RIVER_BOULDERS[int(bp["model"])],
+				bp["pos"] as Vector3,
+				Vector3(0.0, float(bp["yaw"]), 0.0),
+				bp["sc"] as Vector3,
+				0.0,
+				false,
+				true,
+				340.0
+			)
 		if _hill.is_valid():
 			_build_rising_plunge_mist(fwd_dir, bottom_width_m, drop_h)
 			return # no shrubs and no ivy: there is no ledge that carries them
@@ -389,68 +388,43 @@ func build_cascade(
 
 
 func _build_rising_plunge_mist(fwd_dir: Vector3, bottom_width_m: float, drop_h: float) -> void:
-	var img: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
-	for y: int in range(64):
-		var dy: float = (float(y) / 63.0) * 2.0 - 1.0
-		for x: int in range(64):
-			var dx: float = (float(x) / 63.0) * 2.0 - 1.0
-			var r2: float = dx * dx + dy * dy
-			var a: float = pow(maxf(0.0, 1.0 - r2), 2.1)
-			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
-	var mist_tex: ImageTexture = ImageTexture.create_from_image(img)
+	var size: float = clampf(drop_h / 14.0, 0.5, 1.6)
+	var puff: QuadMesh = QuadMesh.new()
+	puff.size = Vector2(3.4, 2.5) * size
+	puff.material = PaintedLook.make("painted_mist.gdshader", {"dense": 0.30 + 0.19 * size})
+	puff.material.render_priority = 0
 
-	_mist_mat = StandardMaterial3D.new()
-	_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mist_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-	_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mist_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	_mist_mat.billboard_keep_scale = true
-	_mist_mat.vertex_color_use_as_albedo = true
-	_mist_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_mist_mat.proximity_fade_enabled = true
-	_mist_mat.proximity_fade_distance = 3.1
-	_mist_mat.albedo_texture = mist_tex
-	_mist_mat.albedo_color = Color(0.95, 0.99, 1.0, 0.16)
-
-	var qm: QuadMesh = QuadMesh.new()
-	qm.size = Vector2(2.65, 1.95)
-	qm.material = _mist_mat
-
-	_mist_particles = CPUParticles3D.new()
-	_mist_particles.name = "WaterfallPlungeMist"
-	_mist_particles.mesh = qm
-	_mist_particles.amount = 24
-	_mist_particles.lifetime = 2.6
-	_mist_particles.preprocess = 1.4
-	_mist_particles.position = fwd_dir * 0.95 + Vector3(0.0, 0.65, 0.0)
-	_mist_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_mist_particles.emission_box_extents = Vector3(bottom_width_m * 0.48, 0.75, bottom_width_m * 0.34)
-	_mist_particles.direction = Vector3(fwd_dir.x * 0.40, 1.0, fwd_dir.z * 0.40).normalized()
-	_mist_particles.spread = 38.0
-	_mist_particles.gravity = Vector3(0.0, 0.22, 0.0)
-	_mist_particles.initial_velocity_min = 0.65
-	_mist_particles.initial_velocity_max = minf(2.2, 0.95 + drop_h * 0.04)
-	_mist_particles.damping_min = 0.35
-	_mist_particles.damping_max = 0.65
-	_mist_particles.scale_amount_min = 0.85
-	_mist_particles.scale_amount_max = 1.75
-
-	var grad: Gradient = Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.24, 0.68, 1.0])
-	grad.colors = PackedColorArray([
-		Color(1.0, 1.0, 1.0, 0.0),
-		Color(1.0, 1.0, 1.0, 0.88),
-		Color(0.96, 0.99, 1.0, 0.46),
-		Color(0.94, 0.98, 1.0, 0.0),
-	])
-	_mist_particles.color_ramp = grad
-	_mist_particles.visibility_range_end = 260.0
-	_mist_particles.visibility_range_end_margin = 30.0
-	_mist_particles.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-	add_child(_mist_particles)
-
-
-func apply_atmosphere_tint(sky_horizon: Color, is_twilight: bool) -> void:
-	if _mist_mat != null:
-		var m_col: Color = sky_horizon.lerp(Color.WHITE, 0.74) if not is_twilight else sky_horizon.lerp(Color(0.76, 0.84, 1.0, 1.0), 0.45)
-		_mist_mat.albedo_color = Color(m_col.r, m_col.g, m_col.b, 0.16 if is_twilight else 0.24)
+	var mist: CPUParticles3D = CPUParticles3D.new()
+	mist.name = "WaterfallPlungeMist"
+	mist.mesh = puff
+	mist.amount = 22
+	mist.lifetime = 3.2
+	mist.preprocess = 3.2
+	mist.transform = Transform3D(Basis(Vector3.UP.cross(fwd_dir), Vector3.UP, fwd_dir), fwd_dir * 0.9 + Vector3.UP * 0.45 * size)
+	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	mist.emission_box_extents = Vector3(bottom_width_m * 0.46, 0.20 * size, 0.7 * size)
+	mist.direction = Vector3(0.0, 1.0, 0.8)
+	mist.spread = 32.0
+	mist.gravity = Vector3(0.0, 0.10, 0.0)
+	mist.initial_velocity_min = 0.35 * size
+	mist.initial_velocity_max = 1.10 * size
+	mist.damping_min = 0.15
+	mist.damping_max = 0.35
+	mist.angle_min = -180.0
+	mist.angle_max = 180.0
+	mist.angular_velocity_min = -14.0
+	mist.angular_velocity_max = 14.0
+	mist.anim_offset_min = 0.0 # the shader takes this as the number of a puff
+	mist.anim_offset_max = 1.0
+	mist.scale_amount_min = 0.7
+	mist.scale_amount_max = 1.3
+	var swell: Curve = Curve.new()
+	swell.add_point(Vector2(0.0, 0.45))
+	swell.add_point(Vector2(1.0, 1.0))
+	mist.scale_amount_curve = swell
+	var fading: Gradient = Gradient.new()
+	fading.offsets = PackedFloat32Array([0.0, 0.22, 0.60, 1.0])
+	fading.colors = PackedColorArray([Color(1.0, 1.0, 1.0, 0.0), Color.WHITE, Color(1.0, 1.0, 1.0, 0.6), Color(1.0, 1.0, 1.0, 0.0)])
+	mist.color_ramp = fading
+	mist.visibility_range_end = 260.0
+	add_child(mist)

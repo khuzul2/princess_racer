@@ -24,6 +24,10 @@ const TREE_TALL_M: Dictionary[String, float] = {
 	"tree_poplar": 13.95, "tree_willow": 8.60, "tree_fir": 11.94, "tree_apple": 5.53,
 }
 const GROUND_LAYER: int = 2 # solid bodies that are the ground itself, hills and cliff, lie on this physics layer, too
+const SKY_VALUES: Array[StringName] = [ # of shaders/painted_sky.gdshaderinc
+	&"painted_sky", &"use_vista_panorama", &"is_twilight_sky", &"vista_panorama_tex", &"vista_yaw_offset", &"vista_repeat_count", &"sky_zenith",
+	&"sky_mid", &"sky_horizon", &"cloud_lit", &"cloud_shadow", &"mood_grade_strength", &"sky_cloud_recede", &"sun_direction"
+]
 ## How the light moods colour paint in the sun and in the shade; the mood Meadowbrook shows it as it was painted.
 const MOOD_TINTS: Dictionary[String, Array] = {
 	"meadowbrook_pavilion": [Vector3(1.0, 1.0, 1.0), Vector3(1.0, 1.0, 1.0)],
@@ -50,7 +54,9 @@ var _tree_spots: Array[Node3D] = []
 var _hedge_spots: Array[Node3D] = []
 var _valley_crowns: Array[Vector3] = [] # x, z and radius
 var _hill_crowns: Array[Vector3] = []
-var _crown_rows: Image = Image.create(220, 220, false, Image.FORMAT_R8) # the palette row of every crown from above, a dot for 2 x 2 m
+var _crown_rows: Image = Image.create(220, 220, false, Image.FORMAT_RGBA8) # trees from above for the brook, a dot for 2 x 2 m
+var _trunk_tops: PackedVector3Array = PackedVector3Array() # where the lowest boughs of every tree begin
+var _valley_domes: Array[Array] = [] # the crowns of the valley: middle, half their height, radius and palette row
 var _forest_body: StaticBody3D = StaticBody3D.new()
 var _hill_body: StaticBody3D = StaticBody3D.new()
 var _trunk_shape: CylinderShape3D = CylinderShape3D.new()
@@ -73,6 +79,7 @@ func _init(owner_of_track: RoyalProvingGrounds) -> void:
 	_trunk_shape.radius = 0.5
 	_trunk_shape.height = 1.0
 	_crown_shape.radius = 1.0
+	_crown_rows.fill(Color(0.0, 0.0, 1.0, 0.0)) # no crown: it begins above its end
 	_forest_body.name = "ForestJoltCompoundBody"
 	_hill_body.name = "HillJoltCompoundBody"
 	_valley.name = "ValleyPlants"
@@ -204,7 +211,7 @@ func plant(loader: RoyalLoadingScreen = null) -> void:
 	await meadow.build(loader)
 	for list: Variant in [_small_kinds, _small_places, _small_looks, _bushes, _props, _tree_spots, _hedge_spots]:
 		list.clear()
-	PaintedLook.share(&"crown_rows", ImageTexture.create_from_image(_crown_rows)) # for the trees that the brook mirrors
+	_map_crowns()
 	_build_mountains()
 
 
@@ -317,22 +324,23 @@ func _plant_shrub(middle: Vector3, wide: float) -> void:
 ## tools/blender_mcp/painted_flora/build_eyrie_cliff.py.
 func _build_cliff() -> void:
 	var middle: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ
-	var rocks: Node3D = TrackKitBuilder.instantiate_glb_prop(
-		self, TrackKitBuilder.KIT_EYRIE_CLIFF_GLB, Vector3(middle.x, 0.0, middle.y), Vector3.ZERO, Vector3.ONE, 0.0, false, true, 0.0, false
-	)
-	if rocks == null:
-		return
-	rocks.name = "EyrieCliff"
-	for body: StaticBody3D in rocks.find_children("*", "StaticBody3D", true, false):
-		body.collision_layer |= GROUND_LAYER
-	for part: Node in rocks.find_children("*", "MeshInstance3D", true, false):
-		for plant_row: Array in (part.get_meta(&"extras", {}) as Dictionary).get("plants", []):
-			var kind: String = plant_row[0]
-			var foot: Vector3 = Vector3(plant_row[1], plant_row[2], plant_row[3])
-			_valley.add(kind, foot, plant_row[4], plant_row[5], plant_row[6])
-			if String(PaintedFlora.KINDS[kind]["sort"]) == "tree":
-				_note_crown(_valley_crowns, kind, foot, plant_row[4])
-				_make_solid(_forest_body, kind, foot, plant_row[4], plant_row[6])
+	for model: String in [TrackKitBuilder.KIT_EYRIE_CLIFF_GLB, TrackKitBuilder.KIT_EYRIE_TERRACE_GLB]:
+		var stone: Node3D = TrackKitBuilder.instantiate_glb_prop(
+			self, model, Vector3(middle.x, 0.0, middle.y), Vector3.ZERO, Vector3.ONE, 0.0, false, true, 0.0, false
+		)
+		if stone == null:
+			continue
+		stone.name = "EyrieCliff" if model == TrackKitBuilder.KIT_EYRIE_CLIFF_GLB else "EyrieTerrace"
+		for body: StaticBody3D in stone.find_children("*", "StaticBody3D", true, false):
+			body.collision_layer |= GROUND_LAYER
+		for part: Node in stone.find_children("*", "MeshInstance3D", true, false):
+			for plant_row: Array in (part.get_meta(&"extras", {}) as Dictionary).get("plants", []):
+				var kind: String = plant_row[0]
+				var foot: Vector3 = Vector3(plant_row[1], plant_row[2], plant_row[3])
+				_valley.add(kind, foot, plant_row[4], plant_row[5], plant_row[6])
+				if String(PaintedFlora.KINDS[kind]["sort"]) == "tree":
+					_note_crown(_valley_crowns, kind, foot, plant_row[4])
+					_make_solid(_forest_body, kind, foot, plant_row[4], plant_row[6])
 
 
 func _plant_hedges() -> void:
@@ -531,9 +539,54 @@ func _note_crown(crowns: Array[Vector3], kind: String, foot: Vector3, size: floa
 	if absf(foot.x) < VALLEY_HALF_M + 9.0 and absf(foot.z) < VALLEY_HALF_M + 9.0:
 		var radius: float = clampf(float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.15, 2.2, 8.6)
 		crowns.append(Vector3(foot.x, foot.z, radius))
-		var row: int = int(PaintedFlora.KINDS[kind].get("petal_row", PaintedFlora.KINDS[kind]["leaf_row"]))
+		var row: int = int(PaintedFlora.KINDS[kind]["petal_row" if kind.begins_with("tree_sakura") else "leaf_row"])
 		var wide: Vector2 = Vector2.ONE * float(PaintedFlora.KINDS[kind]["wide"]) * size * 1.25
-		_crown_rows.fill_rect(Rect2i(Rect2((Vector2(foot.x, foot.z) - wide) * 0.5 + Vector2.ONE * 110.0, wide)), Color((row + 0.5) / 255.0, 0.0, 0.0))
+		var crown: Array = PaintedFlora.KINDS[kind]["crown"]
+		var middle: float = foot.y + float(crown[0]) * size
+		_trunk_tops.append(Vector3(foot.x, middle - float(crown[1]) * size, foot.z))
+		_crown_rows.fill_rect(Rect2i(Rect2((Vector2(foot.x, foot.z) - wide) * 0.5 + Vector2.ONE * 110.0, wide)), Color((row + 0.5) / 255.0, 0.0, 1.0, 0.0))
+		if is_same(crowns, _valley_crowns):
+			_valley_domes.append([Vector3(foot.x, middle, foot.z), float(crown[1]) * size, wide.x * 0.85, row])
+
+
+## Writes what the brook has to know of the trees that it mirrors: how high each crown begins and ends, rounder than a box, and
+## how high each trunk is bare.
+func _map_crowns() -> void:
+	var nearest: PackedFloat32Array = PackedFloat32Array()
+	nearest.resize(220 * 220)
+	nearest.fill(INF)
+	for dome: Array in _valley_domes:
+		var middle: Vector3 = dome[0]
+		var half_high: float = dome[1]
+		var wide: float = dome[2]
+		var first: Vector2i = Vector2i(((Vector2(middle.x, middle.z) - Vector2.ONE * wide) * 0.5).floor()) + Vector2i.ONE * 110
+		var last: Vector2i = Vector2i(((Vector2(middle.x, middle.z) + Vector2.ONE * wide) * 0.5).floor()) + Vector2i.ONE * 110
+		for y: int in range(maxi(first.y, 0), mini(last.y, 219) + 1):
+			for x: int in range(maxi(first.x, 0), mini(last.x, 219) + 1):
+				var out_m: float = Vector2((x - 109.5) * 2.0, (y - 109.5) * 2.0).distance_to(Vector2(middle.x, middle.z))
+				if out_m < wide:
+					var round_part: float = sqrt(1.0 - out_m * out_m / (wide * wide))
+					var dot: Color = _crown_rows.get_pixel(x, y)
+					dot.r += 0.5 / 255.0 # writing a colour rounds down
+					if out_m < nearest[y * 220 + x]: # where two crowns meet, the nearer trunk decides
+						nearest[y * 220 + x] = out_m
+						dot.r = (float(dome[3]) + 0.5) / 255.0
+					dot.b = minf(dot.b, _height_as_color(middle.y - half_high * (0.30 + 0.55 * round_part)))
+					dot.a = maxf(dot.a, _height_as_color(middle.y + half_high * (0.25 + 0.85 * round_part)))
+					_crown_rows.set_pixel(x, y, dot)
+	for top: Vector3 in _trunk_tops:
+		var place: Vector2i = Vector2i(floori(top.x * 0.5) + 110, floori(top.z * 0.5) + 110).clampi(0, 219)
+		var dot: Color = _crown_rows.get_pixelv(place) + Color(0.5, 0.0, 0.5, 0.5) / 255.0
+		dot.g = _height_as_color(top.y)
+		_crown_rows.set_pixelv(place, dot)
+	_valley_domes.clear()
+	_trunk_tops.clear()
+	PaintedLook.share(&"crown_rows", ImageTexture.create_from_image(_crown_rows))
+
+
+## A height between -4 and 47 m as a part of a colour of _crown_rows.
+func _height_as_color(y: float) -> float:
+	return clampf((y + 4.0) / 51.0, 1.5 / 255.0, 1.0)
 
 
 ## x, z and radius of all crowns that stand in the valley now.
@@ -628,6 +681,8 @@ func apply_mood(mood: String, env: Environment, sky: ShaderMaterial, clouds: Sty
 	var dusk: Color = (sky.get_shader_parameter("sky_horizon") as Color).lerp(sky.get_shader_parameter("sky_zenith") as Color, 0.5).srgb_to_linear()
 	PaintedLook.share(&"air_color", Vector3(dusk.r, dusk.g, dusk.b).lerp(DAY_AIR * (tints[0] as Vector3), by_day))
 	PaintedLook.share(&"evening", 1.0 - by_day)
+	for key: StringName in SKY_VALUES: # for the water that mirrors it
+		PaintedLook.share(key, sky.get_shader_parameter(key))
 
 
 ## mode: 0 full models far out, 1 no trees on the outer hills, 2 everything. detail: 0 low to 3 ultra
