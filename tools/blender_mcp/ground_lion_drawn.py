@@ -108,6 +108,7 @@ COAT_INK = {  # the fine lines within the coat, traced on the sheet: width, stre
         (1.2, 0.75, (819.8, 418.5), (818.6, 424.0), (820.6, 430.5), (825.0, 437.5)),  # beside the root of the tail
     ),
 }
+CRISP = (3.0, 13.0)  # strokes of the coat, in steps of brightness
 INNER = ((400.0, 140.0), (486.0, 146.0), (530.0, 152.0), (590.0, 160.0), (624.0, 166.0))  # row and brightness of the legs' inner sides
 
 # What the channels must be for a brightness of the sheet: belly colour, dark brown, painted shade (1 is none) and light, first
@@ -136,9 +137,12 @@ def averaged(read, px, step, *more):
     return sum(many) / len(many)
 
 
-def tone_of(view, x, y, calm=0.0):
-    """Brightness of the drawing there and how pale it is. `calm` is how much of the strokes is left out where it is pale."""
+def tone_of(view, x, y, calm=0.0, crisp=None):
+    """Brightness of the drawing there and how pale it is. `calm` is how much of the strokes is left out where it is pale. With
+    `crisp` strokes fainter than its first value are left out and those beyond the second stay, so that their edges are clear."""
     broad, strokes = view.read(x, y)
+    if crisp:
+        strokes = strokes * smooth(*crisp, np.abs(strokes))
     pale = lambda tone: smooth(0.03, 0.22, broad[:, 3] / broad[:, 1] - np.interp(tone, *np.array(BLUE).T))
     tone = broad[:, 0] + strokes * (1.0 - calm * pale(broad[:, 0]))
     return np.stack([tone, pale(tone)])
@@ -236,7 +240,7 @@ class Coat:
         beside = sx - smooth(572.0, 582.0, sy) * np.maximum(sx - np.interp(sy, rows, back) + 4.5, 0.0) * (sx < 480.0)
         for k, (view, x) in enumerate(((self.near, beside), (self.front, MIDDLE["front"] - np.abs(w)), (self.back, MIDDLE["back"] - np.abs(w)))):
             on = share[k] > 0.0
-            out[:, on] += share[k][on] * tone_of(view, x[on], sy[on])
+            out[:, on] += share[k][on] * tone_of(view, x[on], sy[on], crisp=CRISP)
         wide = np.interp(sy, *np.array([(y, half) for _, y, _, half in gl.TAIL]).T)  # the back of the tail is plain, as in the back view
         plain = smooth(0.30, 0.80, -nrm[:, 1]) * tail
         return out + plain * (np.stack([186.0 - 30.0 * smooth(0.55, 1.0, np.abs(w) / wide), np.zeros(len(px))]) - out)
