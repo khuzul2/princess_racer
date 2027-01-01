@@ -192,9 +192,11 @@ def below_mane(t, px, pos, nrm, leg):
     rng = np.random.default_rng(11)
     hem = np.random.default_rng(13).uniform(((0.5, 496.0), (0.5, 503.0)) * 15, ((2.4, 501.0), (2.4, 506.0)) * 15)  # points and gaps of uneven width and length
     tips = np.interp(px[:, 2], np.cumsum(hem[:, 0]), hem[:, 1])
+    flank = np.random.default_rng(14).uniform(((1.0, 29.0), (1.0, 38.0)) * 12, ((4.0, 34.0), (4.0, 48.0)) * 12)  # and the same down both sides of the withers
+    wide = np.interp(px[:, 0], 458.0 + np.cumsum(flank[:, 0]), flank[:, 1])
     rim = t.pixel(np.array([skin.find_nearest(Vector(q))[0] for q in flat[24 * places :]]))
     soft = np.exp(-0.5 * (np.linalg.norm(beside(px, rim)[1], axis=1) / 5.0) ** 2)
-    out = np.maximum(fringe(24, 0, 6, rng, 1.0, 3.5), smooth(26.0, 16.0, px[:, 2]) * (px[:, 0] > 478.0) * (px[:, 1] < 420.0) * smooth(0.5, -0.5, px[:, 0] - tips))  # up to the saddle
+    out = np.maximum(fringe(24, 0, 6, rng, 1.0, 3.5), smooth(0.6, -0.6, px[:, 2] - wide) * (px[:, 0] > 458.0) * (px[:, 1] < 420.0) * smooth(0.5, -0.5, px[:, 0] - tips))  # up to the saddle
     out = np.maximum(out, fringe(19, 29, places, np.random.default_rng(12), 6.0, 14.0) * smooth(427.0, 420.0, px[:, 0])) * ~leg  # and on the breast
     lines = np.stack([curve(np.array(row, float), np.linspace(0.0, 1.0, 33)) for row in HOOD])  # strands follow the nearest lines of the hood
     place = np.zeros(len(px))
