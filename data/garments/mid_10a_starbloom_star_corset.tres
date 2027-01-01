@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_1sm6k"]
+
+[resource]
+script = ExtResource("1_1sm6k")
+id = &"mid_10a_starbloom_star_corset"
+display_name = "Starbloom Star Corset"
+slot = 1
+sort_order = 110
+scene_path = "res://assets/characters/garments/layer2_mid/mid_10a_starbloom_star_corset.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/mid_10a_starbloom_star_corset.png"
+active_cloth_chains = PackedStringArray()
+layer_tier = 4
+wind_flutter_strength = 0.05
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

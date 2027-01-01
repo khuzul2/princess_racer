@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_4fbmj"]
+
+[resource]
+script = ExtResource("1_4fbmj")
+id = &"bottom_13a_starbloom_petal_skirt"
+display_name = "Starbloom Petal Skirt"
+slot = 3
+sort_order = 170
+scene_path = "res://assets/characters/garments/layer4_bottoms/bottom_13a_starbloom_petal_skirt.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/bottom_13a_starbloom_petal_skirt.png"
+active_cloth_chains = PackedStringArray("Skirt_F_L", "Skirt_F_R", "Skirt_FL", "Skirt_FR", "Skirt_BL", "Skirt_BR", "Skirt_B_L", "Skirt_B_R")
+layer_tier = 3
+skirt_shell_radii = Vector4(0.3001, 0.3913, 0.4456, 0.4786)
+rear_bustle_pad = 0.12
+wind_flutter_strength = 0.75
+float_gravity_scale = 0.85
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

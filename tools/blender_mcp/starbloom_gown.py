@@ -6,6 +6,7 @@ at the back for riding, with a star-point collar, sheer hip drapes and a small s
 build_dresses.py takes it in with `DRESSES.update(starbloom_gown.dresses(module))`. The skirt is a function of its own, because
 the separate Starbloom skirt has the same petals.
 """
+import contextlib
 import math
 
 from mathutils import Vector
@@ -24,11 +25,12 @@ def rad(x: float) -> float:
     return math.radians(x)
 
 
-def waist_line(phi: float) -> float:
+def waist_line(phi: float, point: float = 0.966, side: float = 1.032, back: float = 1.024) -> float:
     """Height of the waist: a long point in front, a small one behind."""
     front = max(0.0, math.cos(phi))
     x = abs(math.sin(phi))
-    return lerp(1.030 - 0.006 * max(0.0, -math.cos(phi)), lerp(0.966, 1.032, min(1.0, x / 0.97) ** 0.92), smoothstep(0.0, 0.10, front))
+    behind = lerp(side - 0.002, back, max(0.0, -math.cos(phi)))
+    return lerp(behind, lerp(point, side, min(1.0, x / 0.97) ** 0.92), smoothstep(0.0, 0.10, front))
 
 
 class Skirt:
@@ -39,13 +41,13 @@ class Skirt:
               "petticoat": (-0.0020, -0.0620), "drape": (0.0110, 0.0250)}
 
     DROP = 0.0085                 # how far below the waistline the petals start, so that the piping of the waist stays free
+    FLARE = ((0.02, 0.318), (0.20, 0.314), (0.30, 0.304), (0.40, 0.291), (0.50, 0.268), (0.60, 0.233), (0.65, 0.211), (0.70, 0.187),
+             (0.78, 0.144), (0.85, 0.102))                                          # extra radius over the height
+    WAIST = ((0.90, 0.070), (0.94, 0.042), (0.97, 0.022), (1.00, 0.0095), (1.03, 0.0045))
 
     def __init__(self, cut, gb, form, top):
         self.cut, self.gb, self.form, self.top = cut, gb, form, top
-        self.shell = cut.SkirtShell(form, gb.base_offset, cut.Curve([
-            (0.02, 0.318), (0.20, 0.314), (0.30, 0.304), (0.40, 0.291), (0.50, 0.268), (0.60, 0.233), (0.65, 0.211), (0.70, 0.187),
-            (0.78, 0.144), (0.85, 0.102), (0.90, 0.070), (0.94, 0.042), (0.97, 0.022), (1.00, 0.0095), (1.03, 0.0045),
-        ]), bustle=0.016, hands=0.40)
+        self.shell = cut.SkirtShell(form, gb.base_offset, cut.Curve(list(self.FLARE + self.WAIST)), bustle=0.016, hands=0.40)
 
     def layer(self, name: str):
         """A surface function for one of the layers."""
@@ -73,10 +75,10 @@ class Skirt:
         """The hidden strip of the skirt under the lower edge of the bodice."""
         return self.form.point(z, phi, 0.0042)
 
-    def upper_tier(self, last: float = 152.0):
-        """Seven petals. Each one lies over the petal in front of it."""
+    def upper_tier(self, last: float = 152.0, front_rows=None):
+        """Seven petals. Each one lies over the petal in front of it. `front_rows` = own rows for the three in front."""
         surface, tag = self.layer("upper"), self.cut.TAG_OPEN
-        half = last / 7.0
+        half, rows = last / 7.0, (0.0, 0.16, 0.34, 0.52, 0.68, 0.82)
         for k in range(-3, 4):
             side = -1.0 if k < 0 else 1.0
             mid = 2.0 * half * k
@@ -102,7 +104,7 @@ class Skirt:
             borders = (False, False) if k == 0 else ((True, abs(k) == 3) if k > 0 else (abs(k) == 3, True))
             sk.petal(self.gb, surface, lambda z, a=rad(lo), b=rad(hi): (a, b), lambda phi: self.top(phi) - self.DROP,
                      0.664 - 0.006 * abs(k), shapes.PETAL_STAR, self.glow(0.26, 0.66), tag, relief,
-                     borders=borders, n_col=8, lining=self.inside(float(k)), lining_from=0.6, tuck=self.under_bodice)
+                     borders=borders, n_col=8, rows=rows if abs(k) > 1 else front_rows or rows, lining=self.inside(float(k)), lining_from=0.6, tuck=self.under_bodice)
         # A small star on every notch between two petals
         for k in range(-3, 3):
             phi = (2.0 * k + 1.0) * half
@@ -138,7 +140,7 @@ class Skirt:
             return sweep[0] * smoothstep(sweep[1], sweep[2], metres(x) - tip_at)
         sk.petal(self.gb, self.layer(name), None, lambda phi: z_top, z_tip, shapes.PETAL_SCROLL, colour, self.cut.TAG_OPEN, relief, tip=tip,
                  sweep=rise, borders=(side > 0.0, side < 0.0), rows=rows, edge=0.0100, depth=depth, lining=lining, lining_from=0.2,
-                 route=route, half=half, columns=columns, thick=0.0026)
+                 route=route, half=half, columns=columns, thick=0.0026, room=lambda x: 0.0070 * smoothstep(main - 0.02, main - 0.10, metres(x)))
 
     def middle_tier(self):
         """Two wide petals on each side under the upper tier. The front one falls in a deep fold that shows its lining."""
@@ -179,7 +181,7 @@ class Skirt:
                 return (outer, inner) if side > 0.0 else (-inner, -outer)
             sk.petal(self.gb, surface, back, lambda phi: self.top(phi) - self.DROP, 0.214, shapes.PETAL_SCROLL,
                      self.glow(0.46, 0.72), tag, relief, tip=side, depth=0.120, borders=(side < 0.0, side > 0.0), n_col=10,
-                     rows=(0.0, 0.34, 0.60, 0.82), high=(0.685, 0.585, 0.485, 0.385), edge=0.0110,
+                     rows=(0.0, 0.34, 0.60, 0.82), high=(0.785, 0.735, 0.685, 0.585, 0.485, 0.385), edge=0.0110,
                      lining=self.inside(3.0), lining_from=0.12, shift=0.020, tuck=self.under_bodice)
 
     def short_back(self):
@@ -190,13 +192,13 @@ class Skirt:
                  lambda x, z: 0.005 * smoothstep(0.95, 0.70, z) * math.cos(2.5 * math.pi * x), borders=(False, False), n_col=8,
                  tuck=self.under_bodice)
 
-    def petticoat(self, n: int = 22):
+    def petticoat(self, n: int = 22, top: float = 0.930):
         """A white underskirt with two rows of frills in `n` folds. It closes the skirt all around."""
         gb, tag = self.gb, self.cut.TAG_DRESS
         surface = self.layer("petticoat")
         outward = lambda p: Vector((p.x, p.y, 0.0))
         shade = light(1.45, 0.62)
-        rows = [[surface(z, 2.0 * math.pi * c / n) for c in range(n)] for z in (0.930, 0.840, 0.745)]
+        rows = [[surface(z, 2.0 * math.pi * c / n) for c in range(n)] for z in (top, 0.840, 0.745)]
         sk.grid(gb, rows, lambda r, c, cell: sk.plain_uv(0.5, 0.2 + 0.3 * r), lambda r, c, cell: shade, tag, closed=True, outward=outward)
         m = 6                                                     # columns in one fold
         for z0, z1, out, turn, depth in ((0.744, 0.604, 0.006, 0.0, 0.0150), (0.734, 0.640, 0.021, 0.5, 0.0120)):
@@ -206,10 +208,12 @@ class Skirt:
                 for c in range(m * n):
                     a = 2.0 * math.pi * (c / m + turn) / n
                     fold = math.cos(2.0 * math.pi * c / m)
-                    wide = 1.0 + 0.28 * math.sin(3.0 * a + 2.0 * turn) + 0.18 * math.sin(7.0 * a)
+                    # Flatter at the sides and behind, where the long petals lie over it
+                    free = lerp(0.34, 1.0, smoothstep(-0.25, 0.72, math.cos(a)))
+                    wide = (1.0 + 0.28 * math.sin(3.0 * a + 2.0 * turn) + 0.18 * math.sin(7.0 * a)) * free
                     # A fold swings out at the hem, and the hem dips where the cloth comes forward
                     row.append(surface(lerp(z0, z1, s) - 0.0050 * s * fold * wide, a + 0.020 * s * math.sin(4.0 * math.pi * c / m) / m * 3.0,
-                                       out + 0.010 * s * s + depth * (0.12 + 0.88 * s) * fold * wide))
+                                       (out + 0.010 * s * s) * free + depth * (0.12 + 0.88 * s) * fold * wide))
                     tones.append(light(1.45, lerp(0.58, 0.97, 0.5 + 0.5 * fold) - 0.10 * (1.0 - s)))
                 rows.append(row)
                 pale.append(tones)
@@ -241,9 +245,13 @@ class Skirt:
                     cut.TAG_OPEN, mat="mat_sheer", outward=lambda p: Vector((p.x, p.y, 0.0)))
             sk.small_star(self.gb, lambda z, phi, extra: surface(z, phi, 0.0115 + extra), 0.868, side * rad(47.0), 0.021, cut.TAG_OPEN)
 
-    def bow(self, size: float = 0.116, z: float = 1.064, ribbons: float = 1.0):
-        """A bow that sits high enough to stay clear of the saddle, and on each side a ribbon with a fold, `ribbons` = its length."""
+    def bow(self, size: float = 0.116, z: float = 1.064, short: float = 0.0):
+        """
+        A bow that sits high enough to stay clear of the saddle, and on each side a ribbon with a fold.
+        `short` = length of plain ribbons with a notch at their end, instead.
+        """
         cut, gb = self.cut, self.gb
+        start = z - 0.034
         for side in (-1.0, 1.0):
             def path(z0, z1, spread, lift, width, steps):
                 pts, facing, widths = [], [], []
@@ -260,14 +268,18 @@ class Skirt:
 
             def tail(x, t, side=side):
                 return light(1.0 + 0.85 * smoothstep(0.30, 0.95, t + 0.15 * x * side), 0.34 - 0.10 * t)
-            length = lambda z: lerp(1.030, z, ribbons)
+            if short:
+                sk.ribbon(gb, *path(start, start - short, lambda t: 5.0 + 15.0 * smoothstep(0.0, 0.85, t), lambda t: lerp(0.016, 0.030, smoothstep(0.0, 0.3, t)),
+                                    lambda t: lerp(0.015, 0.041, smoothstep(0.0, 0.9, t)), 7), shimmer, cut.TAG_OPEN, cup=0.007, point=-0.034,
+                          slant=0.045 * side, back=lambda x, t: light(1.55 + 0.3 * math.sin(5.0 * t), 0.45), v=(0.02, 0.60))
+                continue
             # x = 1 is the inner side on her left and the outer side on her right. The inner side is the longer one.
-            sk.ribbon(gb, *path(1.030, length(0.415), lambda t: 5.0 + 23.0 * smoothstep(0.0, 0.62, t) + 4.0 * t,
+            sk.ribbon(gb, *path(start, 0.415, lambda t: 5.0 + 23.0 * smoothstep(0.0, 0.62, t) + 4.0 * t,
                                 lambda t: lerp(0.016, 0.032, smoothstep(0.0, 0.25, t)) + 0.006 * math.sin(7.0 * t),
                                 lambda t: lerp(0.015, 0.062, smoothstep(0.0, 0.85, t)), 9), shimmer, cut.TAG_OPEN, cup=0.010, point=0.0,
-                      slant=0.125 * side * (0.4 + 0.6 * ribbons), back=lambda x, t: light(1.55 + 0.3 * math.sin(5.0 * t), 0.45))
-            sk.ribbon(gb, *path(length(0.500), length(0.270), lambda t: 28.5 - 3.0 * t, lambda t: 0.0250 + 0.010 * t,
-                                lambda t: lerp(0.050, 0.040, t), 4), tail, cut.TAG_OPEN, cup=0.006, point=0.0, slant=0.155 * side * (0.4 + 0.6 * ribbons),
+                      slant=0.125 * side, back=lambda x, t: light(1.55 + 0.3 * math.sin(5.0 * t), 0.45))
+            sk.ribbon(gb, *path(0.500, 0.270, lambda t: 31.0 - 5.5 * t, lambda t: 0.0250 + 0.010 * t,     # its narrow start is hidden
+                                lambda t: lerp(0.024, 0.044, smoothstep(0.0, 0.5, t)), 5), tail, cut.TAG_OPEN, cup=0.006, point=0.0, slant=0.155 * side,
                       back=lambda x, t: light(1.55, 0.45), v=(0.70, 0.98))
 
         def satin(x, y):
@@ -300,12 +312,12 @@ def bodice(cut, gb, form, low):
 
     def uv(r, c, cell):
         if cell[0] < 2:
-            return sk.plain_uv()
+            return sk.plain_uv(0.5 + 0.4 * math.cos(angle(c % n)), 0.2 + 0.2 * r)
         phi = angle(c % n)
         s = shares[r - 2] if r > 2 else 0.0
         p = form.point(lerp(z_top(phi) - 0.006, low(phi), s), phi, base)
-        if abs(phi) > rad(75.0):
-            return sk.plain_uv(0.3 + 0.4 * abs(math.sin(phi)), 0.1 + 0.8 * s)
+        if max(abs(angle(cell[1])), abs(angle((cell[1] + 1) % n))) > rad(75.0):
+            return sk.plain_uv(0.5 + 0.45 * math.cos(phi), 0.1 + 0.8 * s)
         return shapes.bodice_uv(p.x, p.z - 0.966)
 
     def zone(r, c, cell):
@@ -357,16 +369,20 @@ COLLAR_NODES = (
 )
 
 
-def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, under: float = 0.0, tag=None, width: float = 0.0068):
+def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, under: float = 0.0, tag=None, width: float = 0.0068,
+           rim=None, part: int = sk.PART_CLOTH, nodes=COLLAR_NODES, over=(), lining=contextlib.nullcontext, mate=None,
+           shares=(0.0, 0.09, 0.30, 0.52, 0.75, 1.0)):
     """
     The star-point collar: seven points around the shoulders, open at the neck. `colour(s)` = place in the band of light,
     s = 0 at the neck, 1 at the edge. `lift` = room for a sleeve or a blouse below it. With `form` it also stays outside of a
-    bodice that stands `under` metres off the dressmaker's form.
+    bodice that stands `under` metres off the dressmaker's form. `rim` = (colour, width) of a second, narrow edge inside the first.
+    `shares` = its rows from the neck to the edge. `over` = cloth that it has to cover: pairs of a BVH tree and the distance to it. The inside is made in the context `lining()`,
+    and `mate(point of the lining, point of the cloth)` may tie the two together.
     """
     tag = cut.TAG_FRILL if tag is None else tag
     body = cut.NearBVH(ref.bvh)
     columns = []                                                  # (inner point, outer point, petal position -1..1)
-    nodes = [(Vector(a), Vector(b), n) for a, b, n in COLLAR_NODES]
+    nodes = [(Vector(a), Vector(b), n) for a, b, n in nodes]
     place = {0: 0.0, 1: 0.0, 2: 1.0, 3: 0.0, 4: 1.0, 5: 0.0, 6: 1.0, 7: 0.0}
     for k in range(1, len(nodes)):
         (a0, b0, _n), (a1, b1, count) = nodes[k - 1], nodes[k]
@@ -383,7 +399,6 @@ def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, u
     left = [(Vector((-a.x, a.y, a.z)), Vector((-b.x, b.y, b.z)), x) for a, b, x in columns]
     ring = right + left[-2:0:-1]
     n = len(ring)
-    shares = (0.0, 0.09, 0.30, 0.52, 0.75, 1.0)
 
     def clear(p, room):
         if form is not None and p.z < 1.262 and abs(p.x) < 0.132:
@@ -412,43 +427,58 @@ def collar(cut, gb, ref, colour, edge_zone=TRIM, lift: float = 0.0, form=None, u
             p = p + (radial.normalized() * 0.55 + Vector((0.0, 0.0, 0.83))) * arch
             row.append(clear(p, 0.0045 + lift * smoothstep(0.0, 0.25, s) + 0.0050 * s))
         rows.append(row)
+    for tree, room in over:
+        sk.keep_outside(rows, tree, room, outward)
     # The edge: a band of even width inside the outline
     edge = rows[-1]
-    band = []
-    for c in range(n):
-        p, before, after = edge[c], edge[c - 1], edge[(c + 1) % n]
-        up = rows[-2][c] - p
-        t0, t1 = (p - before).normalized(), (after - p).normalized()
-        nrm = (after - before).cross(up).normalized()
-        m0, m1 = nrm.cross(t0), nrm.cross(t1)
-        m = m0 + m1
-        if m.dot(up) < 0.0:
-            m, m0 = -m, -m0
-        m.normalize()
-        band.append(p + m * (width / max(0.42, m.dot(m0 if m0.dot(up) > 0.0 else -m0))))
+
+    def band(wide):
+        line = []
+        for c in range(n):
+            p, before, after = edge[c], edge[c - 1], edge[(c + 1) % n]
+            up = rows[-2][c] - p
+            t0, t1 = (p - before).normalized(), (after - p).normalized()
+            nrm = (after - before).cross(up).normalized()
+            m0, m1 = nrm.cross(t0), nrm.cross(t1)
+            m = m0 + m1
+            if m.dot(up) < 0.0:
+                m, m0 = -m, -m0
+            m.normalize()
+            line.append(p + m * (wide / max(0.42, m.dot(m0 if m0.dot(up) > 0.0 else -m0))))
+        return line
     lifted = [p + outward(p) * 0.0014 for p in edge]
-    points = rows[:-1] + [band, lifted]
-    depth = list(shares[:-1]) + [0.90, 1.0]
+    points = rows[:-1] + ([band(width + rim[1])] if rim else []) + [band(width), lifted]
+    depth = list(shares[:-1]) + ([0.86] if rim else []) + [0.90, 1.0]
     last = len(points) - 1
 
+    plain = (0, last - 1, last - 2 if rim else last - 1)
+
     def uv(r, c, cell):
-        if cell[0] in (0, last - 1):
-            return sk.plain_uv()
+        if cell[0] in plain:
+            return sk.plain_uv(0.5 + 0.4 * math.cos(2.0 * math.pi * c / n), 0.2 + 0.1 * r)
         return shapes.collar_uv(ring[c % n][2], depth[r])
 
-    made = sk.grid(gb, points, uv, lambda r, c, cell: edge_zone if cell[0] in (0, last - 1) else colour(depth[r]), tag, closed=True,
-                   outward=outward)
-    under = [sk.new_vert(gb, v.co - outward(v.co) * 0.0046, tag, sk.PART_CLOTH) for v in made[last]]
-    inner = [sk.new_vert(gb, v.co - outward(v.co) * 0.0050, tag, sk.PART_CLOTH) for v in made[2]]
-    u = sk.plain_uv()
-    for c in range(n):
-        d = (c + 1) % n
-        for a, b, zone in ((made[last], under, edge_zone), (under, inner, light(0.25))):
-            quad = [a[c], b[c], b[d], a[d]]
-            out = outward(a[c].co)
-            nrm = (quad[2].co - quad[0].co).cross(quad[3].co - quad[1].co)
-            down = (a[c].co - made[2][c].co).normalized()
-            sk.face(gb, quad, [u] * 4, [zone] * 4, flip=nrm.dot(down if a is made[last] else -out) < 0.0)
+    def zone(r, c, cell):
+        if rim and cell[0] == last - 2:
+            return rim[0]
+        return edge_zone if cell[0] in plain else colour(depth[r])
+
+    made = sk.grid(gb, points, uv, zone, tag, part, closed=True, outward=outward, bulge=1.0)
+
+    def below(r, c, deep):
+        """A point of the inside, straight below the cloth. The body under it may slope in quite another direction."""
+        v, a, b = made[r][c], made[r - 1][c].co, made[min(r + 1, last)][c].co
+        nrm = (made[r][(c + 1) % n].co - made[r][c - 1].co).cross(b - a).normalized()
+        low = sk.new_vert(gb, v.co - nrm * (deep if nrm.dot(outward(v.co)) > 0.0 else -deep), tag, part)
+        if mate is not None:
+            mate(low, v)
+        return low
+    with lining():
+        under = [below(last, c, 0.0046) for c in range(n)]
+        deep = [[below(len(shares) - k, c, d) for c in range(n)] for k, d in ((2, 0.0064), (3, 0.0060))]
+    spot = lambda r, c, cell: sk.plain_uv(0.3 + 0.1 * ((c + cell[1]) % 2) + 0.01 * r, 0.2 + 0.5 * (r - cell[0]))
+    sk.grid(gb, [made[last], under], spot, lambda r, c, cell: edge_zone, tag, part, closed=True, outward=lambda p: p - Vector((p.x * 0.5, p.y * 0.5, 1.5)))
+    sk.grid(gb, [under] + deep, spot, lambda r, c, cell: light(0.25), tag, part, closed=True, outward=outward, inside=True, bulge=-1.0)
 
 
 def puff_sleeves(cut, gb, ref, colour, frill, band=TRIM, n: int = 16):

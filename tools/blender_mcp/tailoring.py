@@ -946,7 +946,9 @@ class Tailor(shoe_lasts.Kit):
         self._hold = None
         self.layer = self.bm.verts.layers.int.new(FOOT)
         self.foot, self.rigid, self.part, self.free = [], [], [], []
-        self.loose = False                    # new points hang over the next layer: no tuck
+        self.loose = 0.0                      # above 0: new points hang over the next layer, no tuck; see `hanging`
+        self.over_corset = OVER_A_CORSET      # how much further than the skin they move out with the body
+        self.mates = {}                       # point of a lining -> point of the cloth over it
         self.where = "whole"                  # part of the form that new points follow
         self.known, self.laid = {}, []
         self.sublayer = 0                     # 6: lies over the panels of an older recipe and is not compared with them
@@ -976,6 +978,10 @@ class Tailor(shoe_lasts.Kit):
         for loop, uv in zip(f.loops, uvs):
             loop[self.gb.uv0].uv = (float(uv[0]), float(uv[1]))
             loop[self.gb.uv1].uv = pal
+
+    def line_with(self, v, cloth):
+        """The point v of a lining moves exactly like the point `cloth` of the cloth over it."""
+        self.mates[v[self.layer] - 1] = cloth[self.layer] - 1
 
     def grid(self, p, pal=PRIMARY, mat="mat_cloth", closed=False, uv=None, **more):
         """Like the grid of the shoe kit. Without `uv` the part takes the plain spot of the atlas."""
@@ -1041,14 +1047,14 @@ class Tailor(shoe_lasts.Kit):
         self.where = before
 
     @contextlib.contextmanager
-    def hanging(self):
+    def hanging(self, flat=0.0030):
         """
         What is sewn in this block hangs over a corset instead of being tucked under it: Tuck_Torso_Waist lays
-        it flat, for a vest or a coat, and the other tucks leave it alone.
+        it flat, `flat` metres over the body, for a vest or a coat, and the other tucks leave it alone.
         """
-        self.loose = True
+        before, self.loose = self.loose, flat
         yield self
-        self.loose = False
+        self.loose = before
 
     # -- cloth pieces --------------------------------------------------------
 
@@ -1553,7 +1559,8 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     mine = np.nonzero(ids > 0)[0]
     k = ids[mine] - 1
     foot, rigid = np.array(tailor.foot)[k], np.array(tailor.rigid)[k]
-    part, tucked = np.array(tailor.part)[k], ~np.array(tailor.free, dtype=bool)[k]
+    part, flat = np.array(tailor.part)[k], np.array(tailor.free, dtype=float)[k]
+    tucked = flat == 0.0
     n = len(mine)
     q, nrm, corner, share = np.empty((n, 3)), np.empty((n, 3)), np.empty((n, 3), dtype=int), np.empty((n, 3))
     skins = {"whole": form.whole, "torso": form.torso, "chest": form.chest, "arm+": form.arm[1], "arm-": form.arm[-1],
@@ -1597,7 +1604,7 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
         return x
 
     over = np.where(tucked, 0.0, smooth(0.003, 0.010, height))[:, None]
-    grow_k, grow_b = (np.array(GROWTH[slot]) * (1.0 - over) + np.array(OVER_A_CORSET) * over).T
+    grow_k, grow_b = (np.array(GROWTH[slot]) * (1.0 - over) + np.array(tailor.over_corset) * over).T
     delta = {}
     for name in morphs:
         d = np.einsum("ij,ijk->ik", share, moves[name][corner])
@@ -1613,7 +1620,15 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     tris = tris[~rigid[tris].any(1)]
     groups = _groups(foot, rigid)
     keep = np.where(tucked, KEEP.get(slot, 0.0016), 0.0130)
+    before = base.copy()
     base = _wear(obj.name, form, stacks, base, delta, weights, q, tris, groups, (a, b, degree, alone), keep)
+    if tailor.mates:                                 # a lining keeps its place under its cloth in every shape
+        at = {x: i for i, x in enumerate(k)}
+        i, j = np.array([(at[low], at[high]) for low, high in tailor.mates.items() if low in at and high in at]).T
+        base[i] = base[j] + before[i] - before[j]
+        weights[i] = weights[j]
+        for name in morphs:
+            delta[name][i] = delta[name][j]
     height = ((base - q) * nrm).sum(1)
     _weights(obj, form, mine, weights)
 
@@ -1643,7 +1658,7 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
     for name in tucks:
         knee = obj.name.startswith("bottom_04b")     # breeches leave room for stockings; under long trousers in boots the game shows none
         d = _tuck(name, base, q, nrm, height, slot, 0.0052 if knee else 0.0036)
-        d[~tucked] = (q + nrm * np.minimum(height, 0.0030)[:, None] - base)[~tucked] * (name == "Tuck_Torso_Waist")
+        d[~tucked] = (q + nrm * np.minimum(height, flat)[:, None] - base)[~tucked] * (name == "Tuck_Torso_Waist")
         gap = {"BOTTOM": 0.0047 if knee else 0.0026}.get(slot, 0.0012)
         write(name, _keep_clear(base, d, tris, form, np.broadcast_to(gap, len(form.body))))
     me.shape_keys.use_relative = True

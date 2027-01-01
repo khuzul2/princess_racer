@@ -69,11 +69,12 @@ def new_vert(gb, p, tag: int, part: int):
 
 
 def grid(gb, rows, uv, zone, tag: int, part: int = PART_CLOTH, mat: str = "mat_cloth", closed: bool = False, outward=None,
-         inside: bool = False, skip=None, flat: bool = False):
+         inside: bool = False, skip=None, flat: bool = False, bulge: float = 0.0):
     """
     A cloth from rows of points (or of vertices that already exist). `uv(r, c)` and `zone(r, c)` give the texture place and the
     colour of a point. Either may take a third value, the face (row, column), where a colour must end at an edge.
-    `outward(p)` = direction in which the cloth faces. `inside` turns it over. `skip(r, c)` leaves out a face.
+    `outward(p)` = direction in which the cloth faces. `inside` turns it over. `skip(r, c)` leaves out a face. With `bulge` every
+    face is cut in two along the diagonal that lies farther out (1) or in (-1), so that a cloth and its lining never cross.
     """
     made = [[p if not isinstance(p, Vector) else new_vert(gb, p, tag, part) for p in row] for row in rows]
     n_r, n_c = len(made), len(made[0])
@@ -95,9 +96,59 @@ def grid(gb, rows, uv, zone, tag: int, part: int = PART_CLOTH, mat: str = "mat_c
             if skip is not None and skip(r, c):
                 continue
             cells = ring(r, c)
-            face(gb, [made[i][j % n_c] for i, j in cells], [uv(i, j, (r, c)) for i, j in cells],
-                 [zone(i, j, (r, c)) for i, j in cells], mat, flip, flat)
+            if bulge:
+                a, b, d, e = (made[i][j % n_c].co for i, j in cells)
+                first = ((a + d) - (b + e)).dot(outward((a + b + d + e) * 0.25)) * bulge > 0.0
+                parts = ((0, 1, 2), (0, 2, 3)) if first else ((0, 1, 3), (1, 2, 3))
+            else:
+                parts = ((0, 1, 2, 3),)
+            for part_of in parts:
+                at = [cells[k] for k in part_of]
+                face(gb, [made[i][j % n_c] for i, j in at], [uv(i, j, (r, c)) for i, j in at],
+                     [zone(i, j, (r, c)) for i, j in at], mat, flip, flat)
     return made
+
+
+def keep_outside(rows, tree, room: float, outward, reach: float = 0.045, rounds: int = 14):
+    """
+    Moves the points of a closed grid out until the flat faces between them, too, lie `room` outside of the cloth in `tree`, and
+    takes the points around them along, so that no dents remain. `outward(p)` = the direction away from the body. Cloth that lies
+    farther than `reach` above a point is not meant. The first row stays where it is.
+    """
+    steps = [i / 4.0 for i in range(5)]
+    weights = [((1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b) for a in steps for b in steps]
+    n_r, n_c = len(rows), len(rows[0])
+    way = [[outward(p).normalized() for p in row] for row in rows]
+    rise = [[0.0] * n_c for _ in range(n_r)]
+    at = lambda r, c: rows[r][c] + way[r][c] * rise[r][c]
+    ring = lambda r, c: ((r, c), (r + 1, c), (r + 1, (c + 1) % n_c), (r, (c + 1) % n_c))
+    busy = [(r, c) for r in range(n_r - 1) for c in range(n_c)]
+    for _ in range(rounds):
+        need = {}
+        for r, c in busy:
+            keys = ring(r, c)
+            corner = [at(i, j) for i, j in keys]
+            for w in weights:
+                p = corner[0] * w[0] + corner[1] * w[1] + corner[2] * w[2] + corner[3] * w[3]
+                out = outward(p).normalized()
+                loc, _n, _i, dist = tree.ray_cast(p + out * reach, -out, reach + room)
+                if loc is None or reach + room - dist < 2e-5:
+                    continue
+                total = sum(x * x for x in w)
+                for key, x in zip(keys, w):
+                    need[key] = max(need.get(key, 0.0), (reach + room - dist) * x / total)
+        if not need:
+            break
+        for (r, c), up in need.items():
+            rise[r][c] += 0.85 * up if r else 0.0
+        busy = [(r, c) for r, c in busy if any(k in need for k in ring(r, c))]
+    least = [row[:] for row in rise]
+    for _ in range(10):
+        rise = [rise[0]] + [[max(least[r][c], 0.25 * (rise[r][c - 1] + rise[r][(c + 1) % n_c] + rise[r - 1][c] + rise[min(r + 1, n_r - 1)][c]))
+                             for c in range(n_c)] for r in range(1, n_r)]
+    for r in range(n_r):
+        for c in range(n_c):
+            rows[r][c] = at(r, c)
 
 
 def plain_uv(share_u: float = 0.5, share_v: float = 0.5, still: bool = True):
@@ -190,7 +241,7 @@ def waterfall(side: float, back: float, main: float, middle: float, front: float
 def petal(gb, surface, span, z_top, z_tip: float, strip, colour, tag: int, relief=None, tip: float = 0.0, n_col: int = 8,
           rows=(0.0, 0.16, 0.34, 0.52, 0.68, 0.82), edge: float = 0.008, depth: float = shapes.PETAL_DEPTH, sweep=None, borders=(True, True),
           lining=None, lining_from: float = 0.0, outward=None, shift: float = 0.0, thick: float = 0.0042, route=None, half=None, columns=None,
-          high=(), tuck=None):
+          high=(), tuck=None, room=None):
     """
     One star petal of a skirt: a gore of cloth that ends in a point, with a raised white-gold edge.
     `surface(z, phi, extra)` = point on the skirt. `span(z)` = its angles at x = -1 and x = 1. `z_top(phi)` = its upper edge.
@@ -200,7 +251,8 @@ def petal(gb, surface, span, z_top, z_tip: float, strip, colour, tag: int, relie
     row `lining_from`. `shift` moves the embroidery away from the point, in metres.
     `route(x, z)` = (angle, height above the surface) replaces `span` for a cloth in folds, which is 2 * `half` metres wide.
     `columns` = own places of the columns. `high` = rows at these metres above the tip, for a petal longer than the texture.
-    `tuck(z, phi)` = point of a hidden strip at the top, which runs on under the bodice.
+    `tuck(z, phi)` = point of a hidden strip at the top, which runs on under the bodice. `room(x)` = how much deeper than at the
+    edges the lining lies, in metres.
     """
     relief = relief or (lambda x, z: 0.0)
     sweep = sweep or (lambda x: 0.0)
@@ -281,7 +333,8 @@ def petal(gb, surface, span, z_top, z_tip: float, strip, colour, tag: int, relie
         if high and h > high[-1]:
             q = (h - high[-1]) % 0.20
             h = high[-1] - (q if q < 0.10 else 0.20 - q)
-        return max(-1.5, 1.0 - h / shapes.PETAL_LENGTH)
+        most = 0.985 * shapes.PETAL_LENGTH
+        return 1.0 - (h if h < most else 2.0 * most - h) / shapes.PETAL_LENGTH
 
     def share(r, c) -> float:
         x, at = spots[r][c]
@@ -329,9 +382,15 @@ def petal(gb, surface, span, z_top, z_tip: float, strip, colour, tag: int, relie
              [TRIM, light(1.4, 0.8), light(1.4, 0.8), TRIM], flip=True)
 
     if lining is not None:
-        # Pale cloth on the inside. It has all columns, so that no fold of the outer cloth comes through.
+        # Pale cloth on the inside. It has all columns but only half of the rows. Away from the edges it lies deeper, so that it
+        # never comes through the outer cloth when that swings.
         use = [r for r in range(last) if share(r, n_x // 2) >= lining_from and (r % 2 == 0 or r == last - 1)]
-        inner_rows = [[points[r][c] - facing[r][c] * (thick + 0.0012) for c in range(n_x)] for r in use]
+
+        def deep(r, c) -> float:
+            x, at = spots[r][c]
+            aside = min((x + 1.0) * half if borders[0] else 1.0, (1.0 - x) * half if borders[1] else 1.0, hem(x) - at)
+            return thick + 0.0012 + (0.0070 if room is None else room(x)) * smoothstep(edge, 0.045, aside)
+        inner_rows = [[points[r][c] - facing[r][c] * deep(r, c) for c in range(n_x)] for r in use]
         grid(gb, inner_rows, lambda r, c, cell: ribbon_uv(0.5 + 0.5 * spots[use[r]][c][0], max(0.02, 0.62 - 0.9 * above(use[r], c))),
              lambda r, c, cell: lining(spots[use[r]][c][0], share(use[r], c)), tag, outward=outward, inside=True)
     return made
@@ -470,6 +529,38 @@ def star_crystal(gb, centre, forward, size: float, tag: int, up_hint=Vector((0.0
     return first
 
 
+def long_crystal(gb, centre, forward, above: float, below: float, half: float, thick: float, tag: int, part: int = PART_ORNAMENT, hue: float = 1.16,
+                 pale: float = 0.40, setting: float = 0.0020, mat: str = "mat_metal"):
+    """
+    A long cut crystal that hangs with its point down, in a narrow white-gold setting. `above` and `below` = its height over and
+    under `centre`, `half` = half of its width.
+    """
+    fwd = forward.normalized()
+    right = fwd.cross(Vector((0.0, 0.0, 1.0))).normalized()
+    up = right.cross(fwd).normalized()
+    at = lambda x, y, z: centre + right * x + up * y + fwd * z
+    u, v = plain_uv(0.5, 0.5)
+    spot = [(u, v), (u + 0.002, v), (u, v + 0.002)]
+
+    def outline(more: float, lift: float):
+        return [at(x, y, lift) for x, y in ((0.0, above + 1.7 * more), (half + more, 0.16 * above), (0.90 * (half + more), -0.14 * below),
+                                            (0.0, -below - 2.2 * more), (-0.90 * (half + more), -0.14 * below), (-half - more, 0.16 * above))]
+    rim, ridge = outline(0.0, 0.42 * thick), (at(0.0, 0.36 * above, thick), at(0.0, -0.30 * below, thick))
+    tones = ((0.02, 0.24), (-0.05, -0.02), (-0.05, -0.02), (0.10, 0.10), (0.16, -0.12), (0.06, 0.34), (0.06, 0.34), (0.20, 0.02))
+    cuts = ((0, 1, "a"), (1, 2, "a"), ("a", 2, "b"), (2, 3, "b"), (3, 4, "b"), (4, 5, "b"), ("b", 5, "a"), (5, 0, "a"))
+    place = lambda k: ridge[0] if k == "a" else ridge[1] if k == "b" else rim[k]
+    for corners, (turn, light_) in zip(cuts, tones):
+        tri = [place(k) for k in corners]
+        nrm = (tri[1] - tri[0]).cross(tri[2] - tri[0])
+        face(gb, [new_vert(gb, p, tag, part) for p in tri], spot, [light(hue + turn, pale + light_)] * 3, mat, flip=nrm.dot(fwd) < 0.0, flat=True)
+    if setting:
+        rim = outline(setting, 0.0)
+        for k in range(6):
+            tri = [rim[k], rim[(k + 1) % 6], at(0.0, 0.0, 0.5 * thick)]
+            nrm = (tri[1] - tri[0]).cross(tri[2] - tri[0])
+            face(gb, [new_vert(gb, p, tag, part) for p in tri], spot, [TRIM] * 3, mat, flip=nrm.dot(fwd) < 0.0, flat=True)
+
+
 def small_star(gb, surface, z: float, phi: float, size: float, tag: int, wide: float = 0.62, waist: float = 0.20, lift: float = 0.0045):
     """A flat white-gold star with four rays that is sewn onto a cloth. `surface(z, phi, extra)` = point on the cloth."""
     at = surface(z, phi, 0.0)
@@ -485,4 +576,4 @@ def small_star(gb, surface, z: float, phi: float, size: float, tag: int, wide: f
     for k in range(8):
         a, b = ring[k], ring[(k + 1) % 8]
         flip = (a.co - top.co).cross(b.co - top.co).dot(out) < 0.0
-        face(gb, [top, a, b], [(u, v)] * 3, [TRIM] * 3, flip=flip)
+        face(gb, [top, a, b], [(u, v), (u + 0.002, v), (u, v + 0.002)], [TRIM] * 3, flip=flip)

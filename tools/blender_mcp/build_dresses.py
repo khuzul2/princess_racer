@@ -32,6 +32,7 @@ import clean_and_decimate as cad  # noqa: E402
 import dress_coat_tucks  # noqa: E402
 import fit_garment_to_princess as kit  # noqa: E402
 import starbloom_gown  # noqa: E402
+import starbloom_skirt  # noqa: E402
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -2000,6 +2001,7 @@ DRESSES = {
 
 
 DRESSES.update(starbloom_gown.dresses(sys.modules[__name__]))
+DRESSES.update(starbloom_skirt.skirts(sys.modules[__name__]))
 
 
 def clear_body(obj, ref, wtags, slayers):
@@ -2143,6 +2145,11 @@ def long_coats():
             if item["slot"] == "OUTER_COAT" and any(name.startswith("Skirt_") for name in item["active_cloth_chains"])]
 
 
+def folder_of(dress_id: str) -> str:
+    """Folder of the finished file. A separate skirt that is made here (`one_piece` False) lies with the other skirts."""
+    return DRESSES[dress_id].get("subdir", DRESS_SUBDIR)
+
+
 def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
     spec = DRESSES[dress_id]
     arm_copy = kit.clone_armature(ref.arm_obj)
@@ -2163,7 +2170,8 @@ def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
         add_tuck_sleeves(obj, ref, wtags)
     if spec.get("tuck_cape"):
         dress_coat_tucks.add_cape_tuck(obj, ref, form, [tag == TAG_SLEEVE for tag in wtags], [tag == TAG_FRILL for tag in wtags])
-    dress_coat_tucks.add_coat_tucks(obj, ref, form, [tag not in (TAG_SLEEVE, TAG_FRILL) for tag in wtags], long_coats())
+    if spec.get("one_piece", True):
+        dress_coat_tucks.add_coat_tucks(obj, ref, form, [tag not in (TAG_SLEEVE, TAG_FRILL) for tag in wtags], long_coats())
     layer_tier, radii, bustle = kit.compute_shell_profile_metadata(
         obj, "BOTTOM", 0.96, min(v.co.z for v in obj.data.vertices), ALL_SKIRT_CHAINS, ref)
     # The bodice uses texture rows below 0, so the outline must not be thinned by UV.y
@@ -2177,15 +2185,15 @@ def build_dress(dress_id: str, ref, form, glb_abs: str) -> dict:
         "id": dress_id,
         "display_name": spec["display_name"],
         "slot": "BOTTOM",
-        "one_piece": True,
+        "one_piece": spec.get("one_piece", True),
         "quiver_skirt_radius": spec.get("quiver_skirt_radius", 0.0),
         "fabric_class": spec["fabric_class"],
         "layer_tier": layer_tier,
         "skirt_shell_radii": radii,
         "rear_bustle_pad": bustle,
         "sort_order": spec["sort_order"],
-        "glb_path": f"res://assets/characters/garments/{DRESS_SUBDIR}/{dress_id}.glb",
-        "scene_path": f"res://assets/characters/garments/{DRESS_SUBDIR}/{dress_id}.glb",
+        "glb_path": f"res://assets/characters/garments/{folder_of(dress_id)}/{dress_id}.glb",
+        "scene_path": f"res://assets/characters/garments/{folder_of(dress_id)}/{dress_id}.glb",
         "hidden_body_zones": spec["hidden_body_zones"],
         "tuck_torso_waist": False,
         "tuck_sleeves": spec["tuck_sleeves"],
@@ -2225,7 +2233,8 @@ def check_dress(record: dict, glb_abs: str, bones, body_bvhs: dict, cage_abs: st
     point inside the body. That holds for the neutral body, for three extreme body shapes and with lowered arms.
     """
     spec = DRESSES[record["id"]]
-    tucks = ["Tuck_Coat", "Tuck_Coat_Skirt"] + [name for name in ("Tuck_Sleeves", "Tuck_Cape") if spec.get(name.lower())]
+    tucks = ["Tuck_Coat", "Tuck_Coat_Skirt"] if spec.get("one_piece", True) else []
+    tucks += [name for name in ("Tuck_Sleeves", "Tuck_Cape") if spec.get(name.lower())]
     budget = spec.get("tri_budget", DRESS_TRI_BUDGET)
     record.update(kit.verify_exported_glb(glb_abs, bones, budget, tucks, **body_bvhs))
     inside = kit._verify_royal_idle_arm_clearance(cage_abs, glb_abs, record["id"])
@@ -2261,8 +2270,8 @@ def main():
     for name in ("extreme_bvh", "fat_bust_bvh", "tall_slender_bvh", "athletic_curvy_bvh"):
         setattr(ref, name, NearBVH(getattr(ref, name)))
     form = TailorForm(ref)
-    out_dir = os.path.join(os.path.abspath(args.out_root), DRESS_SUBDIR)
-    records = [build_dress(dress_id, ref, form, os.path.join(out_dir, f"{dress_id}.glb")) for dress_id in ids]
+    path_of = lambda dress_id: os.path.join(os.path.abspath(args.out_root), folder_of(dress_id), f"{dress_id}.glb")
+    records = [build_dress(dress_id, ref, form, path_of(dress_id)) for dress_id in ids]
 
     if not args.skip_checks:
         # The checks load new scenes, which removes everything that was built here. So they run at the end.
@@ -2270,7 +2279,7 @@ def main():
         bvhs = {"body_bvh": NearBVH(ref.bvh), "extreme_bvh": ref.extreme_bvh, "tall_slender_bvh": ref.tall_slender_bvh,
                 "athletic_curvy_bvh": ref.athletic_curvy_bvh}
         for record in records:
-            check_dress(record, os.path.join(out_dir, f"{record['id']}.glb"), bones, bvhs, cage_abs)
+            check_dress(record, path_of(record["id"]), bones, bvhs, cage_abs)
         assert file_sha256(base_glb) == kit.FROZEN_BASE_PRINCESS_SHA256, "base_princess.glb was changed"
     if args.skip_manifest:
         print(json.dumps(records, indent=1))

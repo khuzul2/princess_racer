@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GarmentData" format=3]
+
+[ext_resource type="Script" path="res://scripts/character/garment_data.gd" id="1_dqkok"]
+
+[resource]
+script = ExtResource("1_dqkok")
+id = &"inner_12a_starbloom_star_blouse"
+display_name = "Starbloom Star Blouse"
+sort_order = 160
+scene_path = "res://assets/characters/garments/layer1_inner/inner_12a_starbloom_star_blouse.glb"
+icon_path = "res://scenes/ui/art/cards/wardrobe/inner_12a_starbloom_star_blouse.png"
+active_cloth_chains = PackedStringArray()
+tuck_torso_waist = true
+tuck_sleeves = true
+wind_flutter_strength = 0.1
+default_palette = PackedColorArray(0.16470589, 0.16078432, 0.45490196, 1, 0.34509805, 0.8392157, 0.8, 1, 0.94509804, 0.92156863, 0.8666667, 1)

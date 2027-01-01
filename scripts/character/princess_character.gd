@@ -2710,6 +2710,8 @@ static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool) 
 	match mid_id:
 		&"mid_01a_royal_brocade_corset", &"mid_08b_gothic_lace_corset":
 			occ_prof = Vector4(0.900, 1.188, 1.161, 1.191)
+		&"mid_10a_starbloom_star_corset":
+			occ_prof = Vector4(0.905, 1.184, 1.163, 1.185)
 		&"mid_05a_arcane_starlight_bustier":
 			occ_prof = Vector4(0.905, 1.186, 1.163, 1.201)
 		&"mid_02a_courser_leather_vest":
@@ -2735,7 +2737,17 @@ func _shape_occlusion_profile(occ_prof: Vector4, profile: PrincessProfile) -> Ve
 
 
 static func _is_strapless_mid(mid_id: StringName) -> bool:
-	return mid_id in [&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset"]
+	return mid_id in [&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset", &"mid_10a_starbloom_star_corset"]
+
+
+## Blouses with a flounce or a collar that hangs over the edge of a strapless corset. There only the cloth below it is cut
+## away: up to these heights in front, at the sides and behind.
+const HANGING_COLLARS: Dictionary[StringName, Vector3] = {
+	&"inner_03a_pastoral_offshoulder": Vector3(1.160, 1.155, 1.155),
+	&"inner_12a_starbloom_star_blouse": Vector3(1.145, 1.140, 1.078),
+}
+## Those with a wide collar of points: it also lies flat under a cape without sleeves, and the edge of a corset casts no shadow on it.
+const STAR_COLLARS: Array[StringName] = [&"inner_12a_starbloom_star_blouse"]
 
 
 static func get_mid_top_cup_arch(mid_id: StringName) -> float:
@@ -2748,7 +2760,7 @@ static func get_mid_top_cup_arch(mid_id: StringName) -> float:
 	):
 		return 0.0
 	match mid_id:
-		&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset":
+		&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset", &"mid_10a_starbloom_star_corset":
 			return 0.055
 		&"mid_02a_courser_leather_vest", &"mid_04b_musketeer_epaulette_jerkin", &"mid_06b_highland_buckled_tartan":
 			return 0.038
@@ -2786,6 +2798,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		or inner_id == &"inner_09a_cropped_baby_tee"
 		or inner_id == &"inner_10a_cropped_sailor_top"
 		or inner_id == &"inner_11a_tiefront_puff_crop"
+		or inner_id == &"inner_12a_starbloom_star_blouse"
 	)
 	var has_mid_top: bool = _is_slot_equipped(profile, "MID_TOP")
 	var mid_id: StringName = profile.get_equipped_item("MID_TOP")
@@ -2912,13 +2925,16 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		obm.set_shader_parameter("under_top_style", eff_under_top)
 		obm.set_shader_parameter("under_bottom_style", eff_under_bot)
 
+	var flat_under_cape: bool = STAR_COLLARS.has(inner_id) and _is_slot_equipped(profile, "OUTER_COAT")
+
 	# Azimuth-aware bind-space covered-torso fragment discard + sweetheart breast-cup arch on INNER_TOP under sealed MID_TOP / opaque BOTTOM
 	if _wardrobe_slot_mats.has("INNER_TOP"):
 		var occ_prof: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom) if has_sealed_mid else Vector4.ZERO
 		var cup_arch: float = get_mid_top_cup_arch(mid_id) if has_sealed_mid else 0.0
-		if inner_id == &"inner_03a_pastoral_offshoulder" and _is_strapless_mid(mid_id):
+		if HANGING_COLLARS.has(inner_id) and _is_strapless_mid(mid_id) and not flat_under_cape:
 			# its flounce hangs over the edge of the corset: cut only the cloth below the flounce
-			occ_prof = Vector4(occ_prof.x, 1.160, 1.155, 1.155)
+			var below: Vector3 = HANGING_COLLARS[inner_id]
+			occ_prof = Vector4(occ_prof.x, below.x, below.y, below.z)
 			cup_arch = 0.0
 		if has_sealed_mid:
 			occ_prof = _shape_occlusion_profile(occ_prof, profile)
@@ -2937,9 +2953,9 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 
 	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
 	var tuck_torso: bool = has_mid_top
-	if inner_id == &"inner_03a_pastoral_offshoulder":
+	if HANGING_COLLARS.has(inner_id):
 		# its flounce hangs over corsets and belts, but lies flat below a vest or a coat
-		tuck_torso = has_sleeved_outer or (has_sealed_mid and not _is_strapless_mid(mid_id))
+		tuck_torso = has_sleeved_outer or flat_under_cape or (has_sealed_mid and not _is_strapless_mid(mid_id))
 	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if tuck_torso else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
 	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
@@ -3032,7 +3048,7 @@ func _sync_layer_contact_bands(
 
 	# 2. Mid-top corset/cuirass upper edge & open outer-coat lapel contact bands onto INNER_TOP
 	var bust_edge_y: float = -10.0
-	if has_mid_top:
+	if has_mid_top and not (STAR_COLLARS.has(profile.get_equipped_item("INNER_TOP")) and _is_strapless_mid(mid_id) and not has_outer):
 		var mid_occ: Vector4 = get_mid_top_occlusion_profile(mid_id, has_bottom)
 		bust_edge_y = _shape_occlusion_profile(mid_occ, profile).y if mid_occ.y > 0.1 else appearance.get_shaped_height(1.18)
 	var coat_open_x: float = -10.0

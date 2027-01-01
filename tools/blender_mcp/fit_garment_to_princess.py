@@ -46,6 +46,7 @@ if SCRIPT_DIR not in sys.path:
 import clean_and_decimate as cad
 import shoe_lasts
 import starbloom_limbs
+import starbloom_tops
 import tailored_bottoms
 import tailored_coats
 import tailored_limbs
@@ -2513,6 +2514,7 @@ def _torso_pred(z_min, z_max, x_max=0.168, open_v_neck=0.0, sweetheart=False,
 
 # The set "Starbloom" has its patterns in files of its own.
 tailored_limbs.PIECES.update(starbloom_limbs.LIMBS)
+tailored_tops.PIECES.update(starbloom_tops.TOPS)
 shoe_lasts.SHOES.update(starbloom_limbs.SHOES)
 
 
@@ -4533,6 +4535,7 @@ FABRIC_CLASS_MAP = {
     "inner_10b_spaghetti_cropped_cami": 0,
     "inner_11a_tiefront_puff_crop": 0,
     "inner_11b_sidecutout_bodysuit": 3,
+    "inner_12a_starbloom_star_blouse": 0,
     # MID_TOP (10)
     "mid_01a_royal_brocade_corset": 1,
     "mid_02a_courser_leather_vest": 3,
@@ -4544,6 +4547,7 @@ FABRIC_CLASS_MAP = {
     "mid_08b_gothic_lace_corset": 2,
     "mid_09a_underbust_leather_cincher": 3,
     "mid_09b_jeweled_waist_sash": 0,
+    "mid_10a_starbloom_star_corset": 0,
     # OUTER_COAT (10)
     "outer_01a_open_cavalier_longcoat": 2,
     "outer_02a_sovereign_ermine_mantle": 2,
@@ -4630,6 +4634,7 @@ CATALOG = [
     ("inner_10b_spaghetti_cropped_cami", "Spaghetti-Strap Cropped Cami", "INNER_TOP", 130, 0, True, False, False, False, True, 2, 0.22, 1.0, ["#FCE4EC", "#FFF9FB", "#E6C15A"]),
     ("inner_11a_tiefront_puff_crop", "Tie-Front Puff-Sleeve Crop", "INNER_TOP", 140, 0, True, True, False, False, False, 0, 0.35, 1.0, ["#FFF6FA", "#F4A6C1", "#E6C15A"]),
     ("inner_11b_sidecutout_bodysuit", "Side-Cutout Racing Bodysuit", "INNER_TOP", 150, 0, True, False, False, False, False, 0, 0.05, 1.0, ["#1E1B2E", "#D81E5B", "#F2C94C"]),
+    ("inner_12a_starbloom_star_blouse", "Starbloom Star Blouse", "INNER_TOP", 160, 0, True, True, False, False, False, 0, 0.10, 1.0, ["#2A2974", "#58D6CC", "#F1EBDD"]),
 
     # Layer 2: MID_TOP (10)
     ("mid_01a_royal_brocade_corset", "Royal Brocade Corset", "MID_TOP", 10, 2, False, False, False, False, False, 0, 0.10, 1.0, ["#6B122A", "#9E2A47", "#E6C15A"]),
@@ -4642,6 +4647,7 @@ CATALOG = [
     ("mid_08b_gothic_lace_corset", "Gothic Lace Victorian Corset", "MID_TOP", 80, 2, False, False, False, False, True, 2, 0.30, 1.0, ["#221926", "#4A2545", "#D4AF37"]),
     ("mid_09a_underbust_leather_cincher", "Underbust Leather Cincher", "MID_TOP", 90, 0, False, False, False, False, False, 0, 0.04, 1.0, ["#2B1D24", "#5C3442", "#E6C15A"]),
     ("mid_09b_jeweled_waist_sash", "Jeweled Royal Waist Sash", "MID_TOP", 100, 0, False, False, False, False, False, 0, 0.35, 1.0, ["#9E1B42", "#F7D6E0", "#F2C94C"]),
+    ("mid_10a_starbloom_star_corset", "Starbloom Star Corset", "MID_TOP", 110, 0, False, False, False, False, False, 0, 0.05, 1.0, ["#2A2974", "#58D6CC", "#F1EBDD"]),
 
     # Layer 3: OUTER_COAT (10)
     ("outer_01a_open_cavalier_longcoat", "Open Cavalier Longcoat", "OUTER_COAT", 10, 0, False, False, False, False, False, 0, 0.65, 1.0, ["#6E1423", "#2A121D", "#E6C15A"]),
