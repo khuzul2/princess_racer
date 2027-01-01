@@ -87,6 +87,7 @@ void fragment() {
 
 	// bare rock on steep slopes only at the eyrie, there down to the foot on the side of the river, and at the waterfall
 	float to_platform = distance(xz, eyrie_center_xz);
+	float new_rocks = 1.0 - smoothstep(40.0, 46.0, to_platform); // around them rock, grass and moss meet in painted lines, not at the brook and the mill
 	float river_side = (1.0 - smoothstep(48.0, 56.0, xz.x)) * (1.0 - smoothstep(-40.0, -32.0, xz.y));
 	float cliffs = max(
 		1.0 - smoothstep(mix(24.0, 26.0, river_side), mix(30.0, 38.0, river_side), to_platform),
@@ -94,29 +95,29 @@ void fragment() {
 	);
 	// at the edge of the platform the smoothed normal is still level where the triangle itself already falls down the cliff
 	vec3 side = cross(dx, dy);
-	side *= sign(side.y) / max(length(side), 1e-9);
+	side *= (side.y < 0.0 ? -1.0 : 1.0) / max(length(side), 1e-9);
 	float own_level = side.y;
 	float level = v_world_nrm.y - max(v_world_nrm.y - 0.12 - own_level, 0.0) * cliffs * smoothstep(11.0, 15.0, v_world_pos.y);
 	// The paving of the platform and its ramp ends below the balustrades, and sooner where the ground falls. Its corners
-	// lie too far apart for that line, so it is drawn here; only the courtyard takes its paving from them.
+	// lie too far apart for that line, so it is drawn here; only the courtyard takes its paving from its corners.
 	vec2 way = ramp.zw - ramp.xy;
 	float along = clamp(dot(xz - ramp.xy, way) / dot(way, way), 0.0, 1.0);
 	float ramp_y = mix(ramp_rise.x, ramp_rise.y, along * along * (3.0 - 2.0 * along));
 	float off_ramp = distance(xz, ramp.xy + way * along) + max(ramp_y - v_world_pos.y - 0.3, 0.0) * 4.0;
 	float off_platform = to_platform - 14.1 + max(ramp_rise.y - v_world_pos.y - 0.3, 0.0) * 4.0;
-	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0) * step(r, 27.5);
+	float w_stone = clamp(v_splat.r + n_edge * v_splat.r * (1.0 - v_splat.r), 0.0, 1.0);
 	w_stone = max(w_stone, 1.0 - smoothstep(5.0, 5.3, min(off_ramp, off_platform) + n_edge * 0.8));
-	// rock and grass meet in one painted line
 	float line_noise = (n_mid - 0.5) * 0.30 + n_edge * 0.6;
-	float rocky = smoothstep(0.46, 0.54, cliffs * (1.0 - smoothstep(0.56, 0.79, level)) + line_noise) * (1.0 - w_stone);
+	float rocky = cliffs * (1.0 - smoothstep(0.56, 0.79, level));
+	rocky = mix(rocky, smoothstep(0.46, 0.54, rocky + line_noise), new_rocks) * (1.0 - w_stone);
 	// the ground shows in the gap between the bridge and the road: stone there, no strip of grass
 	vec2 off_bridge = abs(vec2(dot(xz - bridge.xy, bridge.zw), dot(xz - bridge.xy, vec2(-bridge.w, bridge.z))));
 	w_stone = max(w_stone, step(6.0, off_bridge.x) * step(off_bridge.x, 12.0) * step(off_bridge.y, 3.9));
 	float w_dirt = clamp(v_splat.g + n_edge * v_splat.g * (1.0 - v_splat.g), 0.0, 1.0) * (1.0 - w_stone * 0.85);
 	// a steep bank below the cliff is bare rock, no mud
-	float bank = (1.0 - smoothstep(40.0, 46.0, to_platform)) * (1.0 - smoothstep(0.80, 0.93, own_level)) * smoothstep(0.15, 0.40, w_dirt);
+	float bank = new_rocks * (1.0 - smoothstep(0.80, 0.93, own_level)) * smoothstep(0.15, 0.40, w_dirt);
 	rocky = max(rocky, bank);
-	w_dirt *= 1.0 - rocky;
+	w_dirt *= 1.0 - rocky * new_rocks;
 	float bed = mix(v_splat.b, smoothstep(0.47, 0.53, v_splat.b + line_noise), 1.0 - smoothstep(26.0, 38.0, to_platform));
 	float w_cliff = clamp(max(bed, rocky) + n_edge * 0.35 * rocky, 0.0, 1.0);
 	float w_meadow = 1.0 - clamp(max(w_stone + w_cliff, w_dirt), 0.0, 1.0); // no grass between paving and bare rock
@@ -155,7 +156,8 @@ void fragment() {
 		cliff = mix(cliff, cliff_from_sides(0.0728 * 0.37, warp * 0.37 + vec2(0.41, 0.19), w, dx, dy), 0.35);
 		cliff *= mix(vec3(0.94, 0.93, 0.91), vec3(1.04, 1.02, 0.98), n_macro) * vec3(1.02, 0.97, 0.92);
 		float rain = min(level, own_level + 0.06) + (n_mid - 0.5) * 0.22 + n_edge * 0.4;
-		cliff = mix(cliff, meadow * 0.90, smoothstep(0.62, 0.66, rain) * 0.80); // moss only where rain stays
+		float moss = mix(smoothstep(0.32, 0.66, level + (n_mid - 0.5) * 0.28) * 0.58, smoothstep(0.62, 0.66, rain) * 0.80, new_rocks);
+		cliff = mix(cliff, meadow * 0.90, moss); // moss only where rain stays
 	}
 
 	// Light parts of a layer stand higher, so one ground runs out into the joints and hollows of the next.

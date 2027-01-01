@@ -93,6 +93,14 @@ def in_water(p, more=0.15):
     return p[0] <= 50 and -64.9 - 0.8 * t - more < p[1] < -52.6 + 1.3 * t + more
 
 
+def beside(line, i, reach):
+    """The numbers of the points around point i. Only a line that comes back to its start goes on from there."""
+    near = range(i - reach, i + reach + 1)
+    if np.linalg.norm(line[-1] - line[0]) < 2 * STEP:
+        return [j % len(line) for j in near]
+    return [j for j in near if 0 <= j < len(line)]
+
+
 def outline(f, start, smooth=5):
     """Points every STEP metres along the line where f is 0, each with the direction that leads down."""
 
@@ -113,8 +121,7 @@ def outline(f, start, smooth=5):
         p = p + np.array([-d[1], d[0]]) * STEP
         if len(line) > 12 and np.linalg.norm(p - line[0]) < 0.9 * STEP:
             break
-    k = len(line)
-    outs = unit(np.array([np.mean([outs[(i + j) % k] for j in range(-smooth, smooth + 1)], axis=0) for i in range(k)]))
+    outs = unit(np.array([np.mean([outs[j] for j in beside(line, i, smooth)], axis=0) for i in range(len(line))]))
     return np.array(line), outs
 
 
@@ -363,7 +370,7 @@ def terrace(cliff, level, tops, widths, step, chance, beyond, where, turn=7.0, d
             p = line[at]
             if not where(p) or u(0, 1) > (chance(p) if callable(chance) else chance):
                 continue
-            near = [(at + j) % k for j in range(-int(wide), int(wide) + 1)]
+            near = beside(line, at, int(wide))
             out = outs[near].mean(0)
             out = turned(out / np.linalg.norm(out), np.clip(rng.normal(0, turn), -2.2 * turn, 2.2 * turn))
             front = p + out * (0.7 * max((line[j] - p) @ out for j in near) + u(*beyond))
@@ -413,7 +420,7 @@ def without_teeth(cliff):
         if out.any():
             middle = place[out].mean(0)
             river = way[0] * (middle[1] - RAMP_A[1]) < way[1] * (middle[0] - RAMP_A[0])
-            if not (river and ramp_far(middle) < 10.0 and ramp_way(middle) < 0.60):
+            if not (river and ramp_far(middle) < 10.0 and ramp_way(middle) < 0.66):
                 keep.append(k)
     cliff.round_ones = {new for new, k in enumerate(keep) if k in cliff.round_ones}
     cliff.hulls, cliff.body = [cliff.hulls[k] for k in keep], [cliff.body[k] for k in keep]
@@ -421,16 +428,16 @@ def without_teeth(cliff):
 
 
 def without_hidden(cliff):
-    """Leaves out the triangles inside another rock or below the ground: nobody can see them."""
+    """Leaves out the triangles that lie in other rocks or below the ground all over: nobody can see them."""
     p, n, uv, f, color, flag, way = cliff.mesh.arrays()
-    hidden = p[:, 2] < cliff.ground.many(p[:, 0] + PLATFORM[0], PLATFORM[1] - p[:, 1]) - 0.35
-    centres = p[f].mean(1)
-    centre_hidden = centres[:, 2] < cliff.ground.many(centres[:, 0] + PLATFORM[0], PLATFORM[1] - centres[:, 1]) - 0.35
-    for planes in cliff.hulls:
-        hidden |= (p @ planes[:, :3].T - planes[:, 3]).max(1) < -0.04
-        centre_hidden |= (centres @ planes[:, :3].T - planes[:, 3]).max(1) < -0.04
-    f = f[~(hidden[f].all(1) & centre_hidden)]
-    used, f = np.unique(f, return_inverse=True)
+    own, steps = np.repeat(np.arange(len(cliff.hulls)), [len(faces) for faces in cliff.mesh.faces]), 9
+    spots = np.array([(a, b, steps - a - b) for a in range(steps + 1) for b in range(steps + 1 - a)]) / steps
+    q = np.einsum("sk,tkc->tsc", spots, p[f])  # places all over each triangle
+    hidden = q[..., 2] < cliff.ground.many(q[..., 0] + PLATFORM[0], PLATFORM[1] - q[..., 1]) - 0.35
+    for k, (planes, (corners, _)) in enumerate(zip(cliff.hulls, cliff.body)):
+        near = np.nonzero(((q > corners.min(0)) & (q < corners.max(0))).all(2).any(1) & (own != k))[0]
+        hidden[near] |= (q[near] @ planes[:, :3].T - planes[:, 3]).max(2) < -0.04
+    used, f = np.unique(f[~hidden.all(1)], return_inverse=True)
     out = Mesh()
     out.add(p[used], n[used], uv[used], f.reshape(-1, 3), color[used], flag[used])
     return out

@@ -1013,7 +1013,7 @@ func _build_valley_terrain_and_brook(loader: RoyalLoadingScreen = null) -> void:
 			var brook_prox: float = (1.0 - smoothstep(4.5, 12.2, brook_d)) * brook_gate_v
 			var w_wet: float = (1.0 - smoothstep(WATER_SURFACE_Y - 0.35, WATER_SURFACE_Y + 1.15, y)) * brook_prox
 			var w_dirt: float = maxf(w_shingle_beach * 0.88, w_hamlet_yard * (1.0 - w_cob) * 0.55)
-			row_c[gx] = Color(w_cob, w_dirt, w_rock, w_wet)
+			row_c[gx] = Color(w_pad_cob, w_dirt, w_rock, w_wet) # the shader draws the paving of the platform and its ramp by itself
 
 		verts_grid.append(row_v)
 		nrms_grid.append(row_n)
@@ -3715,6 +3715,23 @@ func _find_clear_summon_xz(desired_xz: Vector2, exclude_racer: RacerEntity) -> V
 	return desired_xz
 
 
+## The height of what one stands on at this place: the ground, or a ledge of the cliff or a bridge above it.
+## from_y: the height where one is now, or comes down from
+func _standing_height(xz: Vector2, from_y: float) -> float:
+	var ground_y: float = sample_terrain_height(xz.x, xz.y)
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		Vector3(xz.x, maxf(from_y, ground_y) + 2.0, xz.y), Vector3(xz.x, ground_y - 6.0, xz.y), 1
+	)
+	var bodies: Array[RID] = []
+	for r: RacerEntity in all_racers:
+		bodies.append(r.get_rid())
+	if explorer != null:
+		bodies.append(explorer.get_rid())
+	q.exclude = bodies
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+	return ground_y if hit.is_empty() else (hit["position"] as Vector3).y
+
+
 func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
 	var target_r: RacerEntity = null
 	for r: RacerEntity in all_racers:
@@ -3743,7 +3760,7 @@ func whistle_and_mount_by_id(target_mount_id: StringName) -> bool:
 		summon_yaw = explorer.global_rotation.y
 
 	var safe_xz: Vector2 = _find_clear_summon_xz(Vector2(summon_pos.x, summon_pos.z), target_r)
-	var ground_y: float = sample_terrain_height(safe_xz.x, safe_xz.y)
+	var ground_y: float = _standing_height(safe_xz, summon_pos.y)
 	var target_is_sky: bool = (target_r.mount_data != null and target_r.mount_data.domain == MountData.MountDomain.SKY)
 	var spawn_y: float = ground_y + 0.08
 	var midair_handoff: bool = false

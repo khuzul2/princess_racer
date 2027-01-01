@@ -13,7 +13,7 @@ uniform float grey : hint_range(0.0, 1.0) = 0.0;
 uniform float moss : hint_range(0.0, 1.0) = 0.85;
 uniform float moss_from : hint_range(0.0, 1.0) = 0.66; // from this slope on moss grows; 1 is level
 uniform float moss_soft : hint_range(0.01, 0.5) = 0.18; // how softly it begins
-uniform float side_edge = 4.0; // from all sides: how sharply the pictures of two sides meet on an edge
+uniform float side_edge : hint_range(1.0, 16.0) = 4.0; // from all sides: how sharply the pictures of two sides meet on an edge
 // The model brings its own shade (tools/blender_mcp/painted_flora/build_rocks.py): lighter worn edges in COLOR, in
 // UV2.y how much of the sky it sees, from 0 in a corner to 1, and in UV2.x how bare of moss it stays.
 uniform bool own_shade = false;

@@ -38,6 +38,7 @@ void fragment() {
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
+	float pixel_m = fwidth(v_across); // so many metres of water lie behind one pixel: finer strokes would only flicker
 	if (COLOR.g > 0.5) {
 		vec2 from_middle = UV * 2.0 - 1.0;
 		float r = length(from_middle);
@@ -58,25 +59,29 @@ void fragment() {
 		float fall = fall_s * pow(v, 0.76);
 		float broad = strokes(x, fall, 0.9, 1.3, 1.0);
 		float middle = strokes(x, fall, 2.7, 2.1, 2.0);
-		float thin = strokes(x, fall, 8.5, 1.5, 3.0);
+		float thin = mix(strokes(x, fall, 8.5, 1.5, 3.0), 0.5, smoothstep(0.06, 0.16, pixel_m));
+		float threads = mix(strokes(x, fall, 21.0, 1.2, 7.0), 0.5, smoothstep(0.012, 0.045, pixel_m)); // only from near
 		float clumps = strokes(x + broad * 0.5, fall, 1.7, 4.2, 4.0) * smoothstep(0.0, 0.25, v);
 
 		// how white the water is
-		float s = broad * 0.36 + middle * 0.32 + thin * 0.32 + (clumps - 0.5) * 0.24 + smoothstep(0.70, 1.0, v) * 0.07;
-		s += (1.0 - smoothstep(0.0, 0.10, v)) * 0.16; // white where it breaks over the edge
-		pic = mix(DEEP, PALE, smoothstep(0.34, 0.45, s));
-		pic = mix(pic, FOAM, smoothstep(0.47, 0.60, s));
+		float s = broad * 0.36 + middle * 0.32 + thin * 0.32 + (clumps - 0.5) * 0.24 + smoothstep(0.70, 1.0, v) * 0.05 - 0.01;
+		s += (1.0 - smoothstep(0.0, 0.10, v)) * 0.16 + (threads - 0.5) * 0.10; // white where it breaks over the edge
+		float soft = min(pixel_m, 0.07);
+		pic = mix(DEEP * (0.72 + 0.56 * threads), PALE, smoothstep(0.34 - soft, 0.45 + soft, s));
+		pic = mix(pic, FOAM, smoothstep(0.47 - soft, 0.60 + soft, s));
 
 		// where there is water: full in the middle, single strands at the sides, and gaps behind stones that part it
 		float side = abs(UV.x * 2.0 - 1.0) + (middle - 0.5) * 0.26 + (broad - 0.5) * 0.16;
 		float parted = smoothstep(0.24, 0.44, paint_noise(vec2(x * 0.62 + 2.7, v * 1.9 + 0.4)));
-		float body = (1.0 - smoothstep(0.55, 1.00, side)) * mix(0.35, 1.0, parted);
+		float spread = smoothstep(0.70, 0.95, v); // at the foot it closes again
+		float body = (1.0 - smoothstep(mix(0.55, 0.80, spread), 1.00, side)) * mix(0.35, 1.0, max(parted, spread));
 		float water = strokes(x, fall, 3.4, 1.1, 5.0) * 0.55 + strokes(x, fall, 9.5, 1.3, 6.0) * 0.45;
-		float here = smoothstep(0.50, 0.60, water + body * 0.42 - 0.06 * v) * (1.0 - smoothstep(0.90, 1.0, side));
+		water += body * 0.42 - 0.06 * v + clamp(pixel_m * 2.0 - 0.08, 0.0, 0.3); // seen along the curtain, one strand hides the gap behind it
+		float here = smoothstep(0.50 - soft, 0.60 + soft, water) * (1.0 - smoothstep(0.90, 1.0, side));
 
 		float foam = smoothstep(0.90, 0.99, v + (clumps - 0.5) * 0.16 + (middle - 0.5) * 0.10);
 		pic = mix(pic, FOAM, foam * 0.85);
-		here = max(here, foam * (1.0 - smoothstep(0.75, 1.0, side)));
+		here = max(here, foam * (1.0 - smoothstep(0.86, 1.0, side)));
 		here *= smoothstep(0.0, 0.012, v) * (1.0 - smoothstep(1.0 - foot_fade, 1.0, v));
 		ALPHA = here * 0.97;
 	}

@@ -471,6 +471,8 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 			min_pair_m = minf(min_pair_m, da)
 	_assert(min_pair_m >= 1.65, "Gate M1.j Zero overlapping mount capsules across all 10 steeds (min_pair=%.2fm >= 1.65m)" % min_pair_m)
 
+	_audit_mount_called_on_a_ledge(pg)
+
 	# 4. Bug 2D Regression: Pressing [E] high in mid-air engages auto-flare landing and NEVER drops player mid-air after 2.4 s!
 	pg.whistle_and_mount_by_id(&"mount_pegasus")
 	var peg_r: RacerEntity = pg.active_racer
@@ -492,6 +494,26 @@ func _audit_gate_m1_mount_dismount_and_phantom_pony(pg: RoyalProvingGrounds, ori
 	pg.recall_all_unmounted_steeds()
 	await physics_frame
 	_assert(_count_princess_instances(pg) == 1 and pg.explorer.princess.get_instance_id() == orig_princess_id, "Gate M1.n Single-PrincessCharacter invariant holds across entire torture sweep")
+
+
+## On a ledge of the cliff below the platform a called mount has to stand on the rock. Inside it she could not get out.
+func _audit_mount_called_on_a_ledge(pg: RoyalProvingGrounds) -> void:
+	var space: PhysicsDirectSpaceState3D = pg.get_world_3d().direct_space_state
+	var ledge: Vector3 = Vector3.INF
+	for step: int in range(2000):
+		var xz: Vector2 = RoyalProvingGrounds.EYRIE_CENTER_XZ + Vector2.from_angle(step * 2.4) * (19.0 + step * 0.01)
+		var ground_y: float = RoyalProvingGrounds.sample_terrain_height(xz.x, xz.y)
+		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(xz.x, 30.0, xz.y), Vector3(xz.x, ground_y, xz.y), 1))
+		if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.9 and String((hit["collider"] as Node).get_path()).contains("EyrieCliff") and hit["position"].y > ground_y + 2.0:
+			ledge = hit["position"]
+			break
+	if ledge == Vector3.INF:
+		_assert(false, "Gate M1.o There is a ledge on the cliff")
+		return
+	pg.active_racer.global_position = ledge + Vector3.UP * 0.1
+	pg.whistle_and_mount_by_id(&"mount_unicorn" if pg.active_racer.mount_id != &"mount_unicorn" else &"mount_horse")
+	var off_m: float = pg.active_racer.global_position.y - ledge.y
+	_assert(absf(off_m) < 0.5, "Gate M1.o A mount called on a ledge of the cliff stands on the rock (%.2f m off at %s)" % [off_m, ledge])
 
 
 func _audit_gate_f1_skyriding_controls_and_camera(pg: RoyalProvingGrounds) -> void:
