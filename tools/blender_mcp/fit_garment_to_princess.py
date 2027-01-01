@@ -4963,7 +4963,7 @@ def verify_inter_layer_overlaps(out_root: str, ref=None):
         ("bottom_04b_aristocrat_knee_breeches", [], "mid_02a_courser_leather_vest", 0.94, 1.00, "bot04b_vs_mid02a"),
         ("bottom_08a_swashbuckler_sash_trousers", [], "mid_02a_courser_leather_vest", 0.94, 1.00, "bot08a_vs_mid02a"),
         ("bottom_04b_aristocrat_knee_breeches", [], "mid_01a_royal_brocade_corset", 0.94, 1.00, "bot04b_vs_mid01a"),
-        ("inner_03a_pastoral_offshoulder", ["Tuck_Torso_Waist"], "mid_01a_royal_brocade_corset", 0.94, 1.17, "in03a_vs_mid01a"),
+        ("inner_03a_pastoral_offshoulder", [], "mid_01a_royal_brocade_corset", 0.94, 1.15, "in03a_vs_mid01a"),      # the game leaves it untucked; above, its flounce hangs over the edge
         ("inner_03a_pastoral_offshoulder", ["Tuck_Torso_Waist"], "mid_04b_musketeer_epaulette_jerkin", 0.94, 1.17, "in03a_vs_mid04b"),
         ("inner_04a_duelist_sleeveless_knit", ["Tuck_Torso_Waist"], "mid_02a_courser_leather_vest", 0.95, 1.20, "in04a_vs_mid02a"),
         ("inner_04a_duelist_sleeveless_knit", ["Tuck_Waistband"], "bottom_04b_aristocrat_knee_breeches", 0.90, 0.98, "in04a_vs_bot04b"),
@@ -7804,7 +7804,6 @@ def main():
             )
         for k in range(8 if item_id in tailored_bottoms.WAISTS else 1):  # these keep more triangles, a single pass leaves a few points
             enforce_intra_garment_sublayer_clearance(mesh_obj, gb.last_slayers, ref, margin=0.0045, front=0.57 if k == 0 else 0.44)
-        verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)
         if tailored is not None:
             stacks = [
                 ("extreme", {m: 1.0 for m in EXTREME_STACK_MORPHS}), ("tall_slender", {m: 1.0 for m in TALL_SLENDER_MORPHS}),
@@ -7813,6 +7812,7 @@ def main():
             tucks = (["Tuck_Torso_Waist", "Tuck_Waistband"] if tuck_torso else []) \
                 + (["Tuck_Sleeves"] if tuck_sleeves or slot == "GLOVES" else []) + (["Tuck_Lower_Cuff"] if tuck_cuff or slot == "LEGWEAR" else [])
             tailoring.rig(mesh_obj, ref, tailored, slot, BODY_HEIGHT_MORPHS, stacks, tucks)
+        verify_intra_garment_sublayers(mesh_obj, gb.last_slayers, ref, item_id)   # after the rig, which moves points and morphs
         layer_tier, skirt_shell_radii, rear_bustle_pad = compute_shell_profile_metadata(
             mesh_obj, slot, z_w, z_sb, active_chains, ref,
         )

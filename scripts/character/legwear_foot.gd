@@ -205,13 +205,16 @@ static func fitted(legwear: ArrayMesh, body: ArrayMesh, cut_y: float = CUT_Y, wa
 
 
 ## The part of a stocking or of a pair of trousers that can be seen above the closed boots `shoe_id`.
-## `narrower` is for trousers: how far the leg goes inwards where it goes into the boot.
-static func above_boots(cloth: ArrayMesh, shoe_id: StringName, narrower: float = 0.0) -> ArrayMesh:
+## `narrower` is for trousers only: how far the leg goes inwards where it goes into the boot. Boots of `glass` show the leg down
+## to the ankle.
+static func above_boots(cloth: ArrayMesh, shoe_id: StringName, narrower: float = -1.0, glass: bool = false) -> ArrayMesh:
 	var boot: Vector2 = CUT_IN_BOOTS.get(String(shoe_id).left(8), Vector2(CUT_Y, CUT_Y))
+	if glass:
+		boot.x = minf(boot.x, CUT_Y)
 	var key: String = "%s|%s|%.4f" % [_name_of(cloth), boot, narrower]
 	if not _meshes.has(key):
 		# of a sock that ends inside the boot nothing is left, or its frills and bows would come through the wall
-		var hidden: bool = narrower == 0.0 and cloth.get_aabb().end.y < boot.y
+		var hidden: bool = narrower < 0.0 and cloth.get_aabb().end.y < boot.y
 		_meshes[key] = ArrayMesh.new() if hidden else _build(cloth, null, boot.x, false, true, boot.y, narrower)
 	return _meshes[key] as ArrayMesh
 
@@ -225,15 +228,15 @@ static func _name_of(mesh: ArrayMesh) -> String:
 	return mesh.resource_path if not mesh.resource_path.is_empty() else str(mesh.get_instance_id())
 
 
-static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool, wall_y: float = 0.0, narrower: float = 0.0) -> ArrayMesh:
+static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool, wall_y: float = 0.0, narrower: float = -1.0) -> ArrayMesh:
 	var surfaces: Array[Array] = []
 	var shapes: Array[Array] = []
 	var hems: Array[Hem] = []
-	var loose: bool = narrower > 0.0 and wall_y > CUT_Y and wall_y < KNEE_Y # glass boots show the whole leg, tucked all the way
+	var loose: bool = narrower >= 0.0 and wall_y > CUT_Y + 0.001 and wall_y < KNEE_Y # CUT_Y stands for a boot without an entry
 	for s: int in range(legwear.get_surface_count()):
 		surfaces.append(legwear.surface_get_arrays(s))
 		shapes.append(legwear.surface_get_blend_shape_arrays(s))
-		var hangs: PackedByteArray = _hanging(legwear, surfaces[s], shapes[s]) if narrower > 0.0 else PackedByteArray()
+		var hangs: PackedByteArray = _hanging(legwear, surfaces[s], shapes[s]) if narrower >= 0.0 else PackedByteArray()
 		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y, hangs, wall_y, narrower):
 			hem.surface = s
 			hems.append(hem)
@@ -317,7 +320,7 @@ static func _loosen(cloth: ArrayMesh, arrays: Array, shapes: Array, wall_y: floa
 
 ## Cuts one surface at `cut_y` and keeps the part above. Triangles across the cut are divided, so the leg keeps its shape.
 ## The rest is for trousers: triangles with all corners marked in `hangs` stay whole, and the leg gets `narrower`.
-static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteArray = PackedByteArray(), wall_y: float = 0.0, narrower: float = 0.0) -> Array[Hem]:
+static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteArray = PackedByteArray(), wall_y: float = 0.0, narrower: float = -1.0) -> Array[Hem]:
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var corners: Corners = Corners.new()
@@ -352,10 +355,10 @@ static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteAr
 			edge.append(returns)
 		if part.is_empty() or leaves >= 0:
 			removed.append_array(idx.slice(i, i + 3))
-	if removed.is_empty():
-		return []
+	if removed.is_empty() and narrower <= 0.0:
+		return [] # trousers that end above the cut still narrow into the boot
 	var old: Array = arrays.duplicate()
-	var inwards: PackedVector3Array = PackedVector3Array() if hangs.is_empty() else _narrowing(pos, corners, hangs, cut_y, wall_y, narrower)
+	var inwards: PackedVector3Array = _narrowing(pos, corners, hangs, cut_y, wall_y, narrower) if narrower > 0.0 else PackedVector3Array()
 	for target: Array in [arrays] + shapes:
 		var fresh: Array = _between(target, corners)
 		if not inwards.is_empty():

@@ -930,6 +930,7 @@ func _check_layer_pair(
 
 	if overlap_count < 10:
 		return 0
+	_touching["%s>%s" % [inner_id.get_slice("_", 0), outer_id]] = true
 	var ratio: float = float(poke_count) / float(overlap_count)
 	if ratio > 0.05:
 		printerr("[headless_m2_verify] LAYER FAIL [%s] %s outside %s: %d/%d overlapping verts (%.2f%% > 5.00%%, max %.1f mm)" % [
@@ -939,26 +940,87 @@ func _check_layer_pair(
 	return 0
 
 
-## A blouse whose flounce falls over a strapless corset: below the flounce the blouse has to lie inside the corset
-## like every other top, and at the flounce the corset inside the blouse.
+## Which kinds of pieces really lay against an outer piece ("leg>shoe_01a_..."). A pair that does not touch measures nothing:
+## that can be right for one pair, but for every pair of a piece it means that the audit looks past it.
+var _touching: Dictionary = {}
+
+
+func _count_unmeasured(preset_name: String, inner_kind: String, outer_ids: Array) -> int:
+	var missed: int = 0
+	for oid: Variant in outer_ids:
+		if not _touching.has("%s>%s" % [inner_kind, String(oid)]):
+			printerr("[headless_m2_verify] LAYER FAIL [%s] the audit measured no %s piece against %s" % [preset_name, inner_kind, String(oid)])
+			missed += 1
+	return missed
+
+
+## Puts on these pieces alone. The pieces shape each other (boots cut stockings and trousers off, trousers lay stockings flat),
+## so two of them are measured as worn together. Returns the nodes of each slot.
+func _wear(pc: PrincessCharacter, mp: Dictionary, items: Dictionary) -> Dictionary:
+	var prof: PrincessProfile = _make_preset_profile(mp)
+	for slot_key: String in items.keys():
+		prof.set_equipped_item(slot_key, StringName(items[slot_key]))
+	pc.apply_profile(prof, false)
+	await process_frame
+	return pc.get("_wardrobe_skinned_nodes") as Dictionary
+
+
+func _seen_bundle(worn: Dictionary, slot_key: String, skel: Skeleton3D) -> Dictionary:
+	return _eval_garment_mesh_bundle((worn.get(slot_key, []) as Array).filter(func(n: MeshInstance3D) -> bool: return n.visible), skel)
+
+
+## A blouse whose flounce falls over a strapless corset: the blouse has to lie inside the corset like every other top,
+## and the corset inside the flounce.
 const FLOUNCE_BLOUSE: String = "inner_03a_pastoral_offshoulder"
 const STRAPLESS_MIDS: PackedStringArray = ["mid_01a_royal_brocade_corset", "mid_05a_arcane_starlight_bustier", "mid_08b_gothic_lace_corset"]
 const FLOUNCE_HEM_Y: float = 1.150
 
 
-## Up to where the flounce leaves the corset free, and from where on it covers it, in the shape the princess has now.
-func _flounce_heights(pc: PrincessCharacter) -> Vector2:
-	var side: float = pc.appearance.get_shaped_height(FLOUNCE_HEM_Y)
-	var front: float = FLOUNCE_HEM_Y + pc.appearance.get_shaped_height(1.285) - 1.285
-	return Vector2(minf(side, front), maxf(side, front) + 0.035)
+## Only the flounce and the frill on top of it end above this height, in the shape the princess has now.
+func _flounce_hem(pc: PrincessCharacter) -> float:
+	return minf(pc.appearance.get_shaped_height(FLOUNCE_HEM_Y), FLOUNCE_HEM_Y + pc.appearance.get_shaped_height(1.285) - 1.285)
 
 
-func _check_inner_mid_pair(preset_name: String, flounce: Vector2, inner_id: String, mid_id: String, inner_bundle: Dictionary, mid_bundle: Dictionary,
+func _root_of(part: PackedInt32Array, i: int) -> int:
+	while part[i] != i:
+		i = part[i]
+	return i
+
+
+## The points of the blouse without its flounce, and the triangles of the flounce. Points at the same place and the corners
+## of a triangle belong to one part.
+func _split_at_flounce(blouse: Dictionary, hem_y: float) -> Array[Dictionary]:
+	var verts: PackedVector3Array = blouse["verts"] as PackedVector3Array
+	var tris: PackedInt32Array = blouse["tris"] as PackedInt32Array
+	var part: PackedInt32Array = PackedInt32Array()
+	part.resize(verts.size())
+	var first_at: Dictionary = {}
+	for i: int in range(verts.size()):
+		part[i] = int(first_at.get_or_add(Vector3i((verts[i] * 20000.0).round()), i))
+	for i: int in range(tris.size()):
+		part[_root_of(part, tris[i])] = _root_of(part, tris[i - i % 3])
+	var lowest: Dictionary = {}
+	for i: int in range(verts.size()):
+		var root: int = _root_of(part, i)
+		lowest[root] = minf(float(lowest.get(root, INF)), verts[i].y)
+	var below: PackedVector3Array = PackedVector3Array()
+	for i: int in range(verts.size()):
+		if float(lowest[_root_of(part, i)]) < hem_y:
+			below.append(verts[i])
+	var flounce_tris: PackedInt32Array = PackedInt32Array()
+	for i: int in range(0, tris.size(), 3):
+		if float(lowest[_root_of(part, tris[i])]) >= hem_y:
+			flounce_tris.append_array(tris.slice(i, i + 3))
+	return [{"verts": below}, {"verts": verts, "tris": flounce_tris, "aabb": blouse["aabb"], "grid": _build_triangle_spatial_grid(verts, flounce_tris)}]
+
+
+func _check_inner_mid_pair(preset_name: String, flounce_hem: float, inner_id: String, mid_id: String, inner_bundle: Dictionary, mid_bundle: Dictionary,
 		b_verts: PackedVector3Array, b_tris: PackedInt32Array, b_grid: Dictionary) -> int:
 	if inner_id != FLOUNCE_BLOUSE or not STRAPLESS_MIDS.has(mid_id):
 		return _check_layer_pair(preset_name, inner_id, mid_id, inner_bundle, mid_bundle, b_verts, b_tris, b_grid)
-	return _check_layer_pair(preset_name, inner_id, mid_id, inner_bundle, mid_bundle, b_verts, b_tris, b_grid, -10.0, flounce.x) \
-		+ _check_layer_pair(preset_name, mid_id, inner_id, mid_bundle, inner_bundle, b_verts, b_tris, b_grid, flounce.y)
+	var parts: Array[Dictionary] = _split_at_flounce(inner_bundle, flounce_hem)
+	return _check_layer_pair(preset_name, inner_id, mid_id, parts[0], mid_bundle, b_verts, b_tris, b_grid) \
+		+ _check_layer_pair(preset_name, mid_id, inner_id, mid_bundle, parts[1], b_verts, b_tris, b_grid)
 
 
 func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictionary) -> int:
@@ -997,16 +1059,32 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 		&"shoe_02b_paladin_heeled_halfgreaves",
 		&"shoe_04a_swashbuckler_buckle_ankles",
 		&"shoe_04b_aviator_shearling_boots",
+		&"shoe_05b_overknee_thigh_boots",
+		&"shoe_06b_winged_racing_sneakers",
 	]
 	var trouser_ids: Array[StringName] = [
 		&"bottom_04b_aristocrat_knee_breeches",
 		&"bottom_08a_swashbuckler_sash_trousers",
+		&"bottom_12b_sleek_riding_leggings",
+	]
+	var fitted_ids: Array[StringName] = [
+		&"bottom_04b_aristocrat_knee_breeches",
+		&"bottom_05b_lace_pumpkin_bloomers",
+		&"bottom_08a_swashbuckler_sash_trousers",
+		&"bottom_10b_highwaist_minishorts",
+		&"bottom_11a_cuffed_satin_hotpants",
+		&"bottom_11b_dolphin_racing_shorts",
+		&"bottom_12b_sleek_riding_leggings",
 	]
 	var long_coat_ids: Array[StringName] = [
 		&"outer_01a_open_cavalier_longcoat",
 		&"outer_04a_courser_splittail_duster",
 		&"outer_07a_sky_captain_shearling_coat",
 	]
+	var sealed_mid_ids: Array[StringName] = []
+	for md: GarmentData in (items_by_slot["MID_TOP"] as Array[GarmentData]):
+		if md.id != &"mid_07b_sky_aviator_harness":
+			sealed_mid_ids.append(md.id)
 
 	var violations: int = 0
 	var pairs_checked: int = 0
@@ -1018,7 +1096,8 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 		await process_frame
 		var b_verts: PackedVector3Array = (_eval_cpu_morphed_skinned(body_mi, skel))["verts"] as PackedVector3Array
 		var b_grid: Dictionary = _build_triangle_spatial_grid(b_verts, body_tris)
-		var flounce: Vector2 = _flounce_heights(pc)
+		var flounce_hem: float = _flounce_hem(pc)
+		_touching.clear()
 
 		var cache: Dictionary = {} # key -> bundle Dictionary
 
@@ -1049,39 +1128,27 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 					continue
 				cache[gid] = _eval_garment_mesh_bundle(smap.get(sk_s, []) as Array, skel)
 
-		# 1. BOTTOM trousers (tucked) x boot SHOES. The boots decide where the trousers end inside them, so measure the two as worn together
+		# 1. BOTTOM trousers (tucked) x boot SHOES
 		for tid: StringName in trouser_ids:
 			for sid: StringName in boot_ids:
-				if cache.has(String(tid)) and cache.has(String(sid)):
-					var p1: PrincessProfile = _make_preset_profile(mp)
-					p1.set_equipped_item("BOTTOM", tid)
-					p1.set_equipped_item("SHOES", sid)
-					pc.apply_profile(p1, false)
-					await process_frame
-					var worn1: Dictionary = pc.get("_wardrobe_skinned_nodes") as Dictionary
-					violations += _check_layer_pair(pname, String(tid), String(sid), _eval_garment_mesh_bundle(worn1.get("BOTTOM", []) as Array, skel),
-						_eval_garment_mesh_bundle(worn1.get("SHOES", []) as Array, skel), b_verts, body_tris, b_grid)
-					pairs_checked += 1
+				var worn1: Dictionary = await _wear(pc, mp, {"BOTTOM": tid, "SHOES": sid})
+				violations += _check_layer_pair(pname, String(tid), String(sid), _seen_bundle(worn1, "BOTTOM", skel), cache[String(sid)] as Dictionary, b_verts, body_tris, b_grid)
+				pairs_checked += 1
 
-		# 2. All LEGWEAR x boot SHOES & x fitted BOTTOM trousers (bottom_04b, bottom_08a)
+		# 2. All LEGWEAR x boot SHOES & x tucked BOTTOM trousers. Under long trousers in boots the stockings are not drawn, so they
+		# are measured under them without shoes, and under the knee breeches in boots too
 		for lg: GarmentData in (items_by_slot["LEGWEAR"] as Array[GarmentData]):
 			for sid: StringName in boot_ids:
-				if cache.has(String(lg.id)) and cache.has(String(sid)):
-					violations += _check_layer_pair(pname, String(lg.id), String(sid), cache[String(lg.id)] as Dictionary, cache[String(sid)] as Dictionary, b_verts, body_tris, b_grid)
-					pairs_checked += 1
+				var worn2: Dictionary = await _wear(pc, mp, {"LEGWEAR": lg.id, "SHOES": sid})
+				violations += _check_layer_pair(pname, String(lg.id), String(sid), _seen_bundle(worn2, "LEGWEAR", skel), cache[String(sid)] as Dictionary, b_verts, body_tris, b_grid)
+				pairs_checked += 1
 			for tid: StringName in trouser_ids:
-				if cache.has(String(lg.id)) and cache.has(String(tid)):
-					# stockings lie flat only under trousers: measure the two as worn together, in boots, where the trousers sit closest
-					var p2: PrincessProfile = _make_preset_profile(mp)
-					p2.set_equipped_item("LEGWEAR", lg.id)
-					p2.set_equipped_item("BOTTOM", tid)
-					p2.set_equipped_item("SHOES", boot_ids[0])
-					pc.apply_profile(p2, false)
-					await process_frame
-					var worn2: Dictionary = pc.get("_wardrobe_skinned_nodes") as Dictionary
-					var seen: Array = (worn2.get("LEGWEAR", []) as Array).filter(func(n: MeshInstance3D) -> bool: return n.visible)   # none under long trousers in boots
-					violations += _check_layer_pair(pname, String(lg.id), String(tid), _eval_garment_mesh_bundle(seen, skel),
-						_eval_garment_mesh_bundle(worn2.get("BOTTOM", []) as Array, skel), b_verts, body_tris, b_grid)
+				var with_shoes: Array[StringName] = [&""]
+				if tid == &"bottom_04b_aristocrat_knee_breeches":
+					with_shoes.append(boot_ids[0])
+				for sid: StringName in with_shoes:
+					var worn3: Dictionary = await _wear(pc, mp, {"LEGWEAR": lg.id, "BOTTOM": tid, "SHOES": sid})
+					violations += _check_layer_pair(pname, String(lg.id), String(tid), _seen_bundle(worn3, "LEGWEAR", skel), _seen_bundle(worn3, "BOTTOM", skel), b_verts, body_tris, b_grid)
 					pairs_checked += 1
 
 		# 3. All BOTTOM x sealed MID_TOP (fitted trousers/bloomers full overlap; flared skirts waistband y >= 0.94)
@@ -1089,12 +1156,11 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 			if bt.one_piece:
 				continue # a dress is never worn with a corset
 			var b_str: String = String(bt.id)
-			var is_fitted_bot: bool = (b_str == "bottom_04b_aristocrat_knee_breeches" or b_str == "bottom_05b_lace_pumpkin_bloomers" or b_str == "bottom_08a_swashbuckler_sash_trousers")
-			var min_y_bot: float = -10.0 if is_fitted_bot else 0.94
-			for md: GarmentData in (items_by_slot["MID_TOP"] as Array[GarmentData]):
-				var m_str: String = String(md.id)
-				if m_str == "mid_07b_sky_aviator_harness":
-					continue
+			var min_y_bot: float = -10.0 if fitted_ids.has(bt.id) else 0.94
+			for mid_id: StringName in sealed_mid_ids:
+				var m_str: String = String(mid_id)
+				if bt.id == &"bottom_11b_dolphin_racing_shorts" and mid_id == &"mid_09a_underbust_leather_cincher":
+					continue # the bow of the shorts lies on the tip of the cincher
 				if cache.has(b_str) and cache.has(m_str):
 					violations += _check_layer_pair(pname, b_str, m_str, cache[b_str] as Dictionary, cache[m_str] as Dictionary, b_verts, body_tris, b_grid, min_y_bot)
 					pairs_checked += 1
@@ -1104,20 +1170,13 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 			var iid: String = String(inn.id)
 			if not cache.has(iid):
 				continue
-			for md: GarmentData in (items_by_slot["MID_TOP"] as Array[GarmentData]):
-				var m_str: String = String(md.id)
-				if m_str == "mid_07b_sky_aviator_harness":
-					continue
+			for mid_id: StringName in sealed_mid_ids:
+				var m_str: String = String(mid_id)
 				if cache.has(m_str):
 					var ib4: Dictionary = cache[iid] as Dictionary
 					if iid == FLOUNCE_BLOUSE and STRAPLESS_MIDS.has(m_str):   # hangs free only when worn with this very corset
-						var p4: PrincessProfile = _make_preset_profile(mp)
-						p4.set_equipped_item("INNER_TOP", inn.id)
-						p4.set_equipped_item("MID_TOP", md.id)
-						pc.apply_profile(p4, false)
-						await process_frame
-						ib4 = _eval_garment_mesh_bundle((pc.get("_wardrobe_skinned_nodes") as Dictionary).get("INNER_TOP", []) as Array, skel)
-					violations += _check_inner_mid_pair(pname, flounce, iid, m_str, ib4, cache[m_str] as Dictionary, b_verts, body_tris, b_grid)
+						ib4 = _seen_bundle(await _wear(pc, mp, {"INNER_TOP": inn.id, "MID_TOP": mid_id}), "INNER_TOP", skel)
+					violations += _check_inner_mid_pair(pname, flounce_hem, iid, m_str, ib4, cache[m_str] as Dictionary, b_verts, body_tris, b_grid)
 					pairs_checked += 1
 			for tid: StringName in trouser_ids:
 				if cache.has(String(tid)):
@@ -1127,6 +1186,9 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 				if cache.has(String(cid)):
 					violations += _check_layer_pair(pname, iid, String(cid), cache[iid] as Dictionary, cache[String(cid)] as Dictionary, b_verts, body_tris, b_grid)
 					pairs_checked += 1
+
+		violations += _count_unmeasured(pname, "bottom", sealed_mid_ids) + _count_unmeasured(pname, "leg", boot_ids) + _count_unmeasured(pname, "leg", trouser_ids) \
+			+ _count_unmeasured(pname, "inner", sealed_mid_ids) + _count_unmeasured(pname, "inner", trouser_ids) + _count_unmeasured(pname, "inner", long_coat_ids)
 
 	print("[headless_m2_verify] Audited %d inter-layer garment pairs across Neutral & Fat_Bust (violations: %d)." % [pairs_checked, violations])
 
@@ -1167,7 +1229,7 @@ func _run_cpu_layer_overlap_audit(pc: PrincessCharacter, items_by_slot: Dictiona
 				var sm: Dictionary = pc.get("_wardrobe_skinned_nodes") as Dictionary
 				var ib: Dictionary = _eval_garment_mesh_bundle(sm.get("INNER_TOP", []) as Array, skel)
 				var mb: Dictionary = _eval_garment_mesh_bundle(sm.get("MID_TOP", []) as Array, skel)
-				violations += _check_inner_mid_pair(epname + "/RoyalIdle", _flounce_heights(pc), String(inn_id), String(mid_id), ib, mb, bv, body_tris, bg)
+				violations += _check_inner_mid_pair(epname + "/RoyalIdle", _flounce_hem(pc), String(inn_id), String(mid_id), ib, mb, bv, body_tris, bg)
 				ext_pairs += 1
 		# Rear Cape-over-Skirt clearance check down to floor-length hem (min_y = 0.15 m!)
 		for cid: StringName in cape_ids_chk:

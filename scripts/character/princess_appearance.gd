@@ -269,6 +269,13 @@ func get_shaped_height(y: float) -> float:
 	return y + knot.y
 
 
+## How far apart the arms start with the current frame, as a share of the model's shoulders.
+func get_shoulder_share() -> float:
+	if _skeleton == null or _canonical_global_rest.is_empty() or _left_upper_arm_idx < 0:
+		return 1.0
+	return _skeleton.get_bone_global_rest(_left_upper_arm_idx).origin.x / _canonical_global_rest[_left_upper_arm_idx].origin.x
+
+
 func apply_profile(profile: PrincessProfile) -> void:
 	if profile == null:
 		return

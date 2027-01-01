@@ -35,6 +35,7 @@ uniform float material_flutter_scale : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform int garment_layer_tier : hint_range(0, 5, 1) = 0;
 uniform vec4 occluded_mid_top_profile = vec4(0.0, 0.0, 0.0, 0.0);
 uniform float occluded_mid_top_cup_arch = 0.0;
+uniform float occluded_mid_top_width = 1.0; // up to the armholes, narrower on a slender frame
 uniform float occluded_bottom_max_y = -1.0;
 uniform bool invert_flutter_v = false;
 uniform vec3 aero_wind_local = vec3(0.0, 0.0, 0.0);
@@ -238,10 +239,9 @@ void vertex() {
 			}
 		}
 		if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
-			float h_sc_occ = clamp(occluded_mid_top_profile.z / 1.116, 0.85, 1.16);
 			float y_span_occ = max(0.035, max(occluded_mid_top_profile.y, occluded_mid_top_profile.w) - occluded_mid_top_profile.z);
 			float above_arm = clamp((v_local_pos.y - occluded_mid_top_profile.z) / y_span_occ, 0.0, 1.0);
-			float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * h_sc_occ;
+			float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * occluded_mid_top_width;
 			if (abs(v_local_pos.x) < max_occ_x) {
 				float rad_xz = max(length(v_local_pos.xz), 0.001);
 				float cos_az = v_local_pos.x / rad_xz;
@@ -405,10 +405,9 @@ void fragment() {
 		discard;
 	}
 	if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
-		float h_sc_occ = clamp(occluded_mid_top_profile.z / 1.116, 0.85, 1.16);
 		float y_span_occ = max(0.035, max(occluded_mid_top_profile.y, occluded_mid_top_profile.w) - occluded_mid_top_profile.z);
 		float above_arm = clamp((v_local_pos.y - occluded_mid_top_profile.z) / y_span_occ, 0.0, 1.0);
-		float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * h_sc_occ;
+		float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * occluded_mid_top_width;
 		if (abs(v_local_pos.x) < max_occ_x) {
 			float rad_xz = max(length(v_local_pos.xz), 0.001);
 			float cos_az = v_local_pos.x / rad_xz;

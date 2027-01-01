@@ -2225,8 +2225,12 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 				else:
 					mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, StringName(shoe_s))
 			elif in_boots and mi.mesh is ArrayMesh and mi.find_blend_shape_by_name("Tuck_Lower_Cuff") >= 0:
-				var narrower: float = 0.0045 if String(gdata.id).begins_with("bottom_04b") else 0.0025 # these leave room for stockings
-				mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, &"" if see_through else StringName(shoe_s), narrower)
+				var narrower: float = 0.0025
+				if see_through and _is_slot_equipped(profile, "LEGWEAR"):
+					narrower = 0.0 # the stocking shows and needs its room
+				elif String(gdata.id).begins_with("bottom_04b"):
+					narrower = 0.0045 if LegwearFoot.reaches_breeches(StringName(shoe_s)) else 0.0030 # the first boots hide the stockings
+				mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, StringName(shoe_s), narrower, see_through)
 			_apply_garment_materials_to_mesh(mi, gdata, pal, mats, profile)
 			mounted.append(mi)
 	inst.queue_free()
@@ -2725,9 +2729,11 @@ static func get_mid_top_occlusion_profile(mid_id: StringName, has_bottom: bool) 
 ## cups down. The body height scales the whole rig and changes nothing here.
 func _shape_occlusion_profile(occ_prof: Vector4, profile: PrincessProfile) -> Vector4:
 	const BUST_BONE_Y: float = 1.285                     # the front of the chest follows the upper chest alone
-	var bust: float = appearance.get_shaped_height(BUST_BONE_Y) - BUST_BONE_Y
-	bust -= 0.0077 * profile.get_morph("Body_Bust_Size") + 0.0103 * profile.fat_mass
-	return Vector4(appearance.get_shaped_height(occ_prof.x), occ_prof.y + bust, appearance.get_shaped_height(occ_prof.z), appearance.get_shaped_height(occ_prof.w))
+	var chest: float = appearance.get_shaped_height(BUST_BONE_Y) - BUST_BONE_Y
+	var bust: float = chest - 0.0077 * profile.get_morph("Body_Bust_Size") - 0.0103 * profile.fat_mass
+	var side: float = appearance.get_shaped_height(occ_prof.z) - occ_prof.z
+	side = minf(side, 0.5 * (side + chest))              # below the arms the edge rises half as the upper chest, which rises less
+	return Vector4(appearance.get_shaped_height(occ_prof.x), occ_prof.y + bust, occ_prof.z + side, appearance.get_shaped_height(occ_prof.w))
 
 
 static func _is_strapless_mid(mid_id: StringName) -> bool:
@@ -2760,6 +2766,17 @@ func _wears_boots(profile: PrincessProfile) -> bool:
 		return false
 	var shoe_s: String = String(profile.get_equipped_item("SHOES"))
 	return not (shoe_s.begins_with("shoe_03") or shoe_s.begins_with("shoe_05a") or shoe_s.begins_with("shoe_06a"))
+
+
+## Nobody sees stockings under long trousers that end in boots, and there is no room for them in the shaft. Glass shows them.
+func _trousers_cover_legwear(profile: PrincessProfile, trousers: GarmentData) -> bool:
+	const GLASS: int = int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
+	if trousers == null or not trousers.tuck_lower_cuff or not _wears_boots(profile):
+		return false
+	var shoe_id: StringName = profile.get_equipped_item("SHOES")
+	if profile.resolve_effective_fabric(trousers.id, trousers) == GLASS or profile.resolve_effective_fabric(shoe_id, null) == GLASS:
+		return false
+	return trousers.id != &"bottom_04b_aristocrat_knee_breeches" or LegwearFoot.reaches_breeches(shoe_id)
 
 
 func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
@@ -2811,6 +2828,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 
 	_active_hat_compress = 0.0
 	_active_hat_brim_y = 0.065
+	var trousers: GarmentData = wdb.call("get_garment", profile.get_equipped_item("BOTTOM")) as GarmentData if wdb != null and has_bottom else null
+	_legwear_is_covered = _trousers_cover_legwear(profile, trousers)
 
 	if wdb != null:
 		for sk: String in GarmentData.SLOT_KEYS:
@@ -2836,6 +2855,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 				or item_id == &"mid_09b_jeweled_waist_sash"
 			):
 				item_zones &= ~1
+			if sk == "LEGWEAR" and _legwear_is_covered:
+				item_zones = 0 # it is not drawn, so the skin stays
 			combined_zones |= item_zones
 			if not gdata.active_cloth_chains.is_empty():
 				for ch: String in gdata.active_cloth_chains:
@@ -2916,6 +2937,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 			# its flounce hangs over the edge of the corset: cut only the cloth below the flounce
 			occ_prof = Vector4(occ_prof.x, 1.160, 1.155, 1.155)
 			cup_arch = 0.0
+		var occ_width: float = clampf(occ_prof.z / 1.116, 0.85, 1.16) * minf(1.0, appearance.get_shoulder_share())
 		if has_sealed_mid:
 			occ_prof = _shape_occlusion_profile(occ_prof, profile)
 		var bot_occ_y: float = appearance.get_shaped_height(0.892) if (bot_opaque and not peek_base_or_mannequin) else -1.0
@@ -2924,11 +2946,13 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 				var imat: ShaderMaterial = im_v as ShaderMaterial
 				imat.set_shader_parameter("occluded_mid_top_profile", occ_prof)
 				imat.set_shader_parameter("occluded_mid_top_cup_arch", cup_arch)
+				imat.set_shader_parameter("occluded_mid_top_width", occ_width)
 				imat.set_shader_parameter("occluded_bottom_max_y", bot_occ_y)
 				if imat.next_pass is ShaderMaterial:
 					var np_mat: ShaderMaterial = imat.next_pass as ShaderMaterial
 					np_mat.set_shader_parameter("occluded_mid_top_profile", occ_prof)
 					np_mat.set_shader_parameter("occluded_mid_top_cup_arch", cup_arch)
+					np_mat.set_shader_parameter("occluded_mid_top_width", occ_width)
 					np_mat.set_shader_parameter("occluded_bottom_max_y", bot_occ_y)
 
 	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
@@ -2946,12 +2970,7 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
-	var trousers: GarmentData = wdb.call("get_garment", profile.get_equipped_item("BOTTOM")) as GarmentData if wdb != null and has_bottom else null
 	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)
-	# Nobody sees stockings under long trousers that end in boots, and there is no room for them in the shaft. Glass boots show their feet.
-	var boots_hide: bool = has_boot_shoes and (int(_equipped_wardrobe_fabrics.get("SHOES", 0)) != int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
-	_legwear_is_covered = bot_opaque and boots_hide and trousers != null and trousers.tuck_lower_cuff \
-			and (trousers.id != &"bottom_04b_aristocrat_knee_breeches" or LegwearFoot.reaches_breeches(profile.get_equipped_item("SHOES")))
 	_sync_skinned_garment_visibility()
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)

@@ -64,7 +64,7 @@ SCOPES["all"] = ALL_CHECKS
 # Arguments a check needs after "--", and the least time it needs in seconds.
 # Without --v6-strict the mount audit silently skips gates G18 to G22.
 CHECK_USER_ARGS: dict[str, tuple[str, ...]] = {"headless_mount_audit": ("--v6-strict",)}
-CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0}
+CHECK_MIN_TIMEOUT: dict[str, float] = {"headless_mount_audit": 1800.0, "headless_m2_verify": 2400.0}
 
 # Godot arguments a check needs. A fixed frame rate makes the wind measurement of
 # m2 the same on every run; with real frame times it varies several-fold. The hit

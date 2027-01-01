@@ -242,6 +242,7 @@ uniform int garment_layer_tier : hint_range(0, 5, 1) = 0; // 0=body/hair, 1=leg/
 uniform float material_flutter_scale : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform vec4 occluded_mid_top_profile = vec4(0.0, 0.0, 0.0, 0.0); // x=y_bot, y=y_top_front, z=y_top_side, w=y_top_back
 uniform float occluded_mid_top_cup_arch = 0.0; // sweetheart breast-cup / V-neck arch lift off-center
+uniform float occluded_mid_top_width = 1.0; // up to the armholes, narrower on a slender frame
 uniform float occluded_bottom_max_y = -1.0; // bind-space lower-pelvis discard on INNER_TOP bodysuits/shirts under opaque BOTTOM
 uniform float cloth_lattice_blend : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform sampler2D cloth_lattice_tex : filter_nearest, repeat_disable;
@@ -277,6 +278,7 @@ varying vec3 v_world_normal;
 varying float v_uv2_trim;
 varying float v_uv2_x;
 varying vec4 v_hair_c0;
+varying float v_sequins; // from fragment() to light()
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -516,10 +518,9 @@ void vertex() {
 	}
 	// Azimuth-aware upper-rim inward tuck on INNER_TOP right behind sealed MID_TOP piping (with sweetheart breast-cup arch, armhole-safe)
 	if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
-		float h_sc_occ = clamp(occluded_mid_top_profile.z / 1.116, 0.85, 1.16);
 		float y_span_occ = max(0.035, max(occluded_mid_top_profile.y, occluded_mid_top_profile.w) - occluded_mid_top_profile.z);
 		float above_arm = clamp((v_local_pos.y - occluded_mid_top_profile.z) / y_span_occ, 0.0, 1.0);
-		float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * h_sc_occ;
+		float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * occluded_mid_top_width;
 		if (abs(v_local_pos.x) < max_occ_x) {
 			float rad_xz = max(length(v_local_pos.xz), 0.001);
 			float cos_az = v_local_pos.x / rad_xz;
@@ -680,6 +681,10 @@ void vertex() {
 }
 
 void fragment() {
+	v_sequins = 0.0;
+	if (use_couture_atlas && couture_glint_intensity > 0.001) {
+		v_sequins = couture_sequins(v_uv, v_local_pos, VIEW);
+	}
 	// Keep strict backface culling on base body/face meshes, while allowing hair, wings, and modular garments
 	// (open coat linings, flared skirts, fairy shawls) to render shaded undersides cleanly.
 	// The inside of her cheeks and the lips where they turn inwards (UV2 of her living face), seen in her open mouth
@@ -715,10 +720,9 @@ void fragment() {
 	}
 	// 0b. Azimuth-aware covered-torso fragment discard (INNER_TOP strictly inside sealed MID_TOP + sweetheart cup arch, armhole-safe)
 	if (occluded_mid_top_profile.y > occluded_mid_top_profile.x) {
-		float h_sc_occ = clamp(occluded_mid_top_profile.z / 1.116, 0.85, 1.16);
 		float y_span_occ = max(0.035, max(occluded_mid_top_profile.y, occluded_mid_top_profile.w) - occluded_mid_top_profile.z);
 		float above_arm = clamp((v_local_pos.y - occluded_mid_top_profile.z) / y_span_occ, 0.0, 1.0);
-		float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * h_sc_occ;
+		float max_occ_x = mix(0.102, 0.064, pow(above_arm, 0.60)) * occluded_mid_top_width;
 		if (abs(v_local_pos.x) < max_occ_x) {
 			float rad_xz = max(length(v_local_pos.xz), 0.001);
 			float cos_az = v_local_pos.x / rad_xz;
@@ -958,6 +962,10 @@ void fragment() {
 		col = pal * max(tex_albedo.rgb, vec3(0.001));
 	}
 
+	vec3 couture_n = vec3(0.5, 0.5, 1.0);
+	if (use_couture_normal) {
+		couture_n = texture(couture_normal_tex, UV * couture_uv_scale).rgb;
+	}
 	// 2b. Couture Overhaul Packed Atlases (Filigree, Rose-Damask Brocade, MSAA Lace Scissor, Calligraphic Ink, Normal & Crevice AO)
 	if (use_couture_atlas) {
 		vec2 cuv = UV * couture_uv_scale;
@@ -998,7 +1006,7 @@ void fragment() {
 		}
 		// Tangent-space brocade / cloth-drape normal map (+ subtle micro-thread relief in Option C)
 		if (use_couture_normal) {
-			vec3 n_sample = texture(couture_normal_tex, cuv).rgb;
+			vec3 n_sample = couture_n;
 			if (couture_style == 2) {
 				vec2 weave = sin(UV * vec2(180.0, 180.0)) * 0.045;
 				n_sample.rg = clamp(n_sample.rg + weave, vec2(0.0), vec2(1.0));
@@ -1014,8 +1022,7 @@ void fragment() {
 		if (abs(weave.x) + abs(weave.y) > 0.001) {
 			vec2 wn = weave.xy * 0.042;
 			if (use_couture_normal) {
-				vec3 cn = texture(couture_normal_tex, UV * couture_uv_scale).rgb;
-				NORMAL_MAP = vec3(clamp(cn.r + wn.x, 0.0, 1.0), clamp(cn.g + wn.y, 0.0, 1.0), cn.b);
+				NORMAL_MAP = vec3(clamp(couture_n.r + wn.x, 0.0, 1.0), clamp(couture_n.g + wn.y, 0.0, 1.0), couture_n.b);
 				NORMAL_MAP_DEPTH = max(couture_normal_depth, 0.92);
 			} else {
 				NORMAL_MAP = vec3(0.5 + wn.x, 0.5 + wn.y, 1.0);
@@ -2111,7 +2118,7 @@ void light() {
 				float glint_mask = max(c_ilm_l.a, smoothstep(0.45, 0.95, couture_glint_intensity) * 0.82);
 				if (couture_glint_intensity > 0.001 && glint_mask > 0.12) {
 					vec3 h_gl = normalize(LIGHT + VIEW);
-					float glint = couture_sequins(v_uv, v_local_pos, VIEW) * smoothstep(0.10, 0.80, dot(NORMAL, h_gl)) * glint_mask;
+					float glint = v_sequins * smoothstep(0.10, 0.80, dot(NORMAL, h_gl)) * glint_mask;
 					SPECULAR_LIGHT += vec3(1.0, 0.97, 0.88) * LIGHT_COLOR * (glint * couture_glint_intensity * 1.65 * back_spec_scale);
 				}
 			}

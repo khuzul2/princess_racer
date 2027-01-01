@@ -42,17 +42,18 @@ def _raise(q, m, off, skin, sag=0.0006):
 
 
 def _leg(t, s, low, high, extra=0.0004, rows=14, n=24, pal=PRIMARY, mat="mat_cloth", v=PLAIN_V, ribs=None, heights=None):
-    """Stocking from `low` to `high`. ribs: (number, depth). Returns its lower and its upper edge."""
+    """Stocking from `low` to `high`. pal: a colour, or a function (lower, upper height) of a row. ribs: (number, depth). Returns its lower and its upper edge."""
     if heights is None:
         heights = np.linspace(low, high, rows + 1)
-        if low < 0.44 and high > 0.60 and not callable(pal):
+        if low < 0.44 and high > 0.52:
             heights[:-1] = np.interp(knee_rows(heights[:-1]), np.arange(rows), heights[:-1])      # the band at the top needs its row
     q, m = _rings(t.form, s, heights, n)
     off = t.off + extra
     if ribs:
         off = off + ribs[1] * (0.5 + 0.5 * np.cos(ribs[0] * 2.0 * math.pi * np.arange(n) / n))[None]
+    shade = (lambda r, c: pal(heights[r], heights[r + 1])) if callable(pal) else pal
     with leg_part(t, s):
-        return t.tube(_raise(q, m, off, t.form.leg[s]), m, q, pal, mat, 1.0, v)
+        return t.tube(_raise(q, m, off, t.form.leg[s]), m, q, shade, mat, 1.0, v)
 
 
 def _leg_band(t, s, low, high, extra, thick=0.0016, pal=SECONDARY, mat="mat_cloth", cord=None, n=24, flare=0.0, rows=0):
@@ -165,7 +166,7 @@ def _ankle_warmers(t):
 
 def _sparkle_hose(t):
     for s in (1, -1):
-        _, top = _leg(t, s, SOCK_HEM, 0.676, rows=24, mat="mat_sheer", v=(-0.70, -0.30), pal=lambda r, c: (min(1.0, max(0.0, r / 23.0)), 0.0))
+        _, top = _leg(t, s, SOCK_HEM, 0.676, rows=24, mat="mat_sheer", v=(-0.70, -0.30), pal=lambda a, b: (min(1.0, max(0.0, (a - SOCK_HEM) / 0.533)), 0.0))
         _leg_band(t, s, 0.662, 0.680, 0.0006, 0.0012, pal=TRIM)
 
 
@@ -174,8 +175,8 @@ def _rebel_stripes(t):
     lines = [SOCK_HEM] + [k * wide for k in range(4, 19)]
     for s, top in ((-1, 0.730), (1, 0.240)):
         z = [x for x in lines if x < top]
-        rows = sorted(z + [0.5 * (a + b) for a, b in zip(z, z[1:])])
-        pal = lambda r, c: SECONDARY if int(0.5 * (rows[r] + rows[r + 1]) * 26.0) % 2 == 0 else PRIMARY
+        rows = sorted(z + [a + x * (b - a) for a, b in zip(z, z[1:]) for x in ((0.25, 0.5, 0.75) if 0.45 < b and a < 0.60 else (0.5,))])      # more over the knee
+        pal = lambda a, b: SECONDARY if int(0.5 * (a + b) * 26.0) % 2 == 0 else PRIMARY
         _, e = _leg(t, s, 0.0, 0.0, heights=rows, pal=pal)
         with leg_part(t, s):
             t.lip(e, pal=PRIMARY)
