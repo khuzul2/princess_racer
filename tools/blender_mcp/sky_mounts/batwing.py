@@ -12,6 +12,7 @@ from . import scales, webbing
 from .shapes import unit
 from .motion import about, basis, deform, slerp, Flap, Motion, Y, Z
 from .feathers import corner_part, Sheet
+from .parts import Part
 from .uvpaint import smoothstep, hash01, ramp, raster
 
 RINGS = np.array([0, .30, .62, .96, 1.0])                # rings along a finger; the knuckle lies at .62, the claw starts at .96
@@ -35,7 +36,7 @@ class BatWing:
         arm: rings as (place, front, rear, above, below); place runs 0..1 from shoulder to elbow and 1..2 to the wrist.
         edge: the free edge of the skin behind the arm, from the body outwards. hole: columns (ring of the arm, s, f) around the rider's leg; feet: columns (ring, x, y, z) to
         places on the flank behind the saddle, from the front to the rear, where the skin grows out of the body; arc: from there one hollow arc runs to the tip of the last finger: (degrees forward, metres) how it leaves
-        the flank, the same for the fingertip, and the rings of its columns; rise: how far off the flank its corners lie, more where the flank is round between them; hold: how the skin bends down to the flank (metres, power); bones: (s, f) of the four hidden bones that carry this skin, from the flank outwards. palm: width, length, half thickness.
+        the flank, the same for the fingertip, and the rings of its columns; rise: how far off the flank its corners lie, more where the flank is round between them; rim: the same for the outer line of the root below them (see rooted); hold: how the skin bends down to the flank (metres, power); bones: (s, f) of the four hidden bones that carry this skin, from the flank outwards. palm: width, length, half thickness.
         web: skin in front of the elbow, as parts of upper arm and forearm, and how deep its edge is cut, and how far it follows the elbow when the arm bends; there it takes the place of the front of the arm. bow: shape of the edge between
         two fingers, 2 = a round bow, more = steep at the fingers and flat in the middle. cuff: the arm begins with a round sleeve that is
         laid on the skin of the shoulder (lay_sleeve). thumb: where the claw at the wrist points, outwards, forward and up."""
@@ -68,6 +69,7 @@ class BatWing:
         # the skin behind the arm: columns from a ring of the arm to the free edge
         e, tip = edge, self.dg[-1]['C'][-1]
         self.feet, self.hold, self.rise = np.array([p[1:] for p in e['feet']], float), e.get('hold', (.70, 1.3)), e.get('rise', .009)
+        self.rim_lift = e.get('rim', .0056)                  # how far the rim of its root lies off the flank, so that the hip never comes through
         corner = np.column_stack([(self.feet - self.o) @ self.ex, (self.feet - self.o) @ self.ey])
         self.sole = corner                                   # where it stands on the flank
         (a0, l0), (a1, l1), rings = e['arc']
@@ -428,7 +430,8 @@ class BatWing:
             for m, a, b in between:
                 Q[m, 0] = .5 * (Q[a, 0] + Q[b, 0])
         W = self.hang(rig, dict(rear, P=P, W=W, F=F, upper=side == 0))
-        self.layout(Q)
+        base = self.rooted(P[rear['foot']], W[rear['foot']], Q[rear['foot']])
+        self.layout(np.vstack([Q, base[3]]))
         uv = np.stack([self.flat_uv(Q[F], 0), self.flat_uv(Q[F], 1)])[side, np.arange(len(F))]
         n = np.zeros_like(P)
         for i in range(3):
@@ -453,7 +456,39 @@ class BatWing:
             for q in P[8:24]:                                # the hollow curve above it has no edges
                 at = np.linalg.norm(p.V - q, axis=1) < 1e-6
                 p.N[at] = unit(p.N[at].sum(0))
-        return [p]
+        v, f, n, q, w = base
+        return [p, Part('wings', v, f, n, self.flat_uv(q, 0), w, ol=.06, tag='batroot')]
+
+    def rooted(self, P, W, Q, wide=.028):
+        """The root of the skin on the flank: from the line on which it stands a low mound of body skin runs out to all sides, so that no gap shows below it.
+        P, W, Q: places, weights and places in the wing of that line, front, middle and rear. Returns places, faces, normals, places in the wing and weights."""
+        e, e2 = unit(P[-1] - P[0]), unit(Q[-1] - Q[0])
+        p2 = np.array([-e2[1], e2[0]])
+        along = lambda A, t: np.array([np.interp(t, (0, .5, 1), A[:, k]) for k in range(A.shape[1])])
+        # around the line: along its outer side, where the flank is rounder, its rear end, back along its inner side, its front end; what hangs on which of the three places
+        ring = [(0, 1, 0, 0), (.25, 1, 0, 0), (.5, 1, 0, 1), (.75, 1, 0, 2), (1, 1, 0, 2), (1, 0, 1, 2), (1, -1, 0, 2), (.5, -1, 0, 1), (0, -1, 0, 0), (0, 0, -1, 0)]
+        m = len(ring)
+        V, N, U, w = np.zeros((2 * m, 3)), np.zeros((2 * m, 3)), np.zeros((2 * m, 2)), np.zeros((2 * m, W.shape[1]))
+        for j, (t, a, b, i) in enumerate(ring):
+            on, out, _, _ = self.coat.under(along(P, t))
+            way, far = unit(a * np.cross(e, out) + b * e), wide * (.86 if t in (0, 1) and a else 1.0)
+            _, n, x, _ = self.coat.under(self.coat.walk(on, way, far))
+            V[j], N[j], U[j], w[j] = self.coat.walk(on, way, far) + n * self.rim_lift, n, along(Q, t) + far * (a * p2 + b * e2), x / x.sum()
+            V[m + j], N[m + j], U[m + j], w[m + j] = P[i], unit(self.coat.under(P[i])[1] + .35 * way), Q[i], W[i]
+        F = []
+        for j in range(m):
+            k = (j + 1) % m
+            F += [(j, k, m + j)] + ([(k, m + k, m + j)] if ring[j][3] != ring[k][3] else [])
+        F = np.array(F)
+        turn = (np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]) * N[F].sum(1)).sum(1) < 0
+        F[turn] = F[turn][:, ::-1]
+        net = np.array([(a, b, 6 - a - b) for a in range(7) for b in range(7 - a)]) / 6
+        for _ in range(16):                                  # where the flank is round between its corners the rim lies a little higher
+            low = np.unique([v for f in F if min(self.coat.height(c @ V[f]) for c in net) < .0032 for v in f if v < m]).astype(int)
+            if not len(low):
+                break
+            V[low] += .0005 * N[low]
+        return V, F, N, U, w
 
     def off(self, P):
         """The rim of the sleeve as a closed line, and the distance of places to it."""
@@ -712,8 +747,8 @@ class BatWing:
             S.put((slice(0, r), slice(x0, x1)), np.ones(shape_(T), bool), C, np.clip(T, 0, 1), ink, glow * (1 - kk[..., 0]), look.get('ink', INK))
         return S.maps()
 
-    def scaly(self, fine, tone, reach=.42, size=.054):
-        """The scales that run from the flank onto the skin behind the arm, close by close there and single ones further out.
+    def scaly(self, fine, tone, reach=.42, size=.054, fade=.62):
+        """The scales that run from the flank onto the skin behind the arm, close by close there, single ones further out, and fainter and fainter (fade).
         fine: places of the texels (rows, columns, 2). Returns the texels that they reach, their grey and how far they cover the skin."""
         a, b = self.sole
         e, mid = b - a, .5 * (a + b)
@@ -738,7 +773,8 @@ class BatWing:
         thin = lambda Q: np.random.default_rng(5).random(len(Q)) < smoothstep(.74 * reach, .30 * reach, root(Q)[0])
         scales.lay(c, SimpleNamespace(worn=V, V=V.copy(), F=F), lambda Q: size * (1 - .35 * root(Q)[0] / reach), way, lambda Q, N: thin(Q), lambda Q: np.ones((len(Q), 4)),
                    bold=lambda Q: 1 - .5 * root(Q)[0] / reach, hint=0, sharp=(1.25, .25), turn=7, facet=.115, tone=tone + .005, firm=.74, dark=.24, shadow=.007, order=lambda Q: -root(Q)[0])
-        k = np.maximum(c.mask[:, 0], smoothstep(.36 * reach, .18 * reach, foot(q)[0]))
+        d = foot(q)[0]
+        k = np.maximum(c.mask[:, 0], smoothstep(.36 * reach, .18 * reach, d)) * (1 - fade * smoothstep(.20 * reach, .75 * reach, d))
         return i, np.clip(c.tone.mean(1), 0, 1), np.clip(k, 0, 1)[:, None]
 
     def along(self, P):
