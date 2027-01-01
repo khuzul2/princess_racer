@@ -25,8 +25,8 @@ const COL_TEXT_SHADOW: Color = Color(0.06, 0.02, 0.05, 0.82)
 const TOAST_DURATION_SEC: float = 3.6
 
 const CASTLE_OPTIONS: Array[Dictionary] = [
-	{"id": "palace", "title": "Royal Palace", "desc": "Wide wings, a dome and a formal garden.", "tex": CASTLE_TEX_PALACE},
-	{"id": "tower", "title": "Starlight Tower", "desc": "A tall stone tower on its own hill.", "tex": CASTLE_TEX_TOWER},
+	{"id": "palace", "title": "Royal Palace", "desc": "A formal garden with a great city behind.", "tex": CASTLE_TEX_PALACE},
+	{"id": "tower", "title": "Starlight Tower", "desc": "A tall stone tower on a floating island.", "tex": CASTLE_TEX_TOWER},
 	{"id": "cottage", "title": "Rose Cottage", "desc": "A cosy thatched home with a garden and a stable.", "tex": CASTLE_TEX_COTTAGE},
 ]
 
