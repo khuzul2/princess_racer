@@ -4,6 +4,7 @@ extends CharacterBody3D
 # Reusable 3rd-person Jolt Physics on-foot Princess controller for the Royal Proving Grounds
 # and Milestone 8 3D Royal Hub (Grand Courtyard, Boutique, Royal Stables & High Eyrie).
 
+const StepUp = preload("res://scripts/racing/step_up_helper.gd")
 const PRINCESS_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 
 ## A step after a target that walks on gets at most this much longer than planned.
@@ -64,6 +65,7 @@ var _dismount_grace_racer: CharacterBody3D = null
 var _dismount_grace_timer: float = 0.0
 var _water_level_y: float = -999.0
 var _splash_cooldown: float = 0.0
+var _stepped_up_last_frame: bool = false
 
 
 func _ready() -> void:
@@ -398,10 +400,12 @@ func _physics_process(delta: float) -> void:
 	velocity.x = horiz_vel.x
 	velocity.z = horiz_vel.z
 
-	if is_on_floor():
+	var grounded_before: bool = is_on_floor() or _stepped_up_last_frame
+	if grounded_before:
 		if jump_pressed and _roll_timer <= 0.0:
 			cancel_combat_step()
 			velocity.y = jump_velocity_mps
+			_stepped_up_last_frame = false
 			if anim_controller != null and is_instance_valid(anim_controller):
 				anim_controller.trigger_jump()
 			if princess != null and is_instance_valid(princess):
@@ -411,7 +415,14 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = maxf(velocity.y - gravity_mps2 * delta, -26.0)
 
+	var pre_xf: Transform3D = global_transform
+	var pre_planar: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
+
+	var stepped_up: bool = false
+	if grounded_before and velocity.y <= 0.1 and pre_planar.length() > 0.05:
+		stepped_up = StepUp.try_step_up(self, pre_xf, pre_planar, delta)
+	_stepped_up_last_frame = stepped_up
 
 	var planar_spd: float = Vector2(velocity.x, velocity.z).length()
 	var turn_lean: float = 0.0

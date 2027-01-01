@@ -16,6 +16,7 @@ const ARCH_SCENE_PATH: String = "res://scenes/tracks/kit/track_speed_arch.tscn"
 const RING_SCENE_PATH: String = "res://scenes/tracks/kit/wind_bell_ring.tscn"
 const THERMAL_SCENE_PATH: String = "res://scenes/tracks/kit/thermal_updraft_column.tscn"
 const DUMMY_SCENE_PATH: String = "res://scenes/tracks/kit/training_dummy_target.tscn"
+const ProvingGroundsStepCourse = preload("res://scripts/racing/proving_grounds_step_course.gd")
 
 const TEX_DIR: String = "res://assets/tracks/textures"
 
@@ -169,6 +170,7 @@ func _ready() -> void:
 		await _build_wooden_armory_and_archery_range(loader)
 	else:
 		_build_wooden_armory_and_archery_range()
+	ProvingGroundsStepCourse.build(_kit_container, Callable(RoyalProvingGrounds, "sample_terrain_height"))
 	if loader != null:
 		loader.set_stage("Raising alpine ridges & viaducts...", 0.66, 0.71)
 		if loader.should_yield():
@@ -579,7 +581,10 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	var brook_center_z: float = sample_brook_center_z(x)
 	var d_brook: float = absf(z - brook_center_z)
 	var bridge_guard: float = 1.0 - exp(-pow((x - (-62.0)) / 9.5, 2.0))
-	var bank_wobble: float = (sin(x * 0.21 + z * 0.09) * 1.15 + cos(x * 0.47 - 0.8) * 0.65) * bridge_guard
+	# West brook ford crossing (lap_s ~208-225, no bridge): calm bank wobble and grade the banks into a rideable splash ford.
+	var west_ford_center: Vector2 = Vector2(-143.2, sample_brook_center_z(-143.2))
+	var west_ford_t: float = 1.0 - smoothstep(12.0, 26.0, p.distance_to(west_ford_center))
+	var bank_wobble: float = (sin(x * 0.21 + z * 0.09) * 1.15 + cos(x * 0.47 - 0.8) * 0.65) * bridge_guard * (1.0 - west_ford_t)
 	var d_brook_eff: float = maxf(0.0, d_brook + bank_wobble)
 	var bridge_abut_pinch: float = exp(-pow((x - (-62.0)) / 5.8, 2.0)) * 2.1
 	var brook_west_gate: float = smoothstep(-292.0, -242.0, x)
@@ -587,8 +592,11 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	# Widen plunge-pool coves at both the High Eyrie Twin Cascade (x=36.8) AND the Bridge-Mill Option W1 Gorge Waterfall (x=-53.8) so concentric plunge rings gleam openly!
 	var plunge_pool_widen: float = (1.0 - smoothstep(0.0, 11.5, p.distance_to(Vector2(36.8, sample_brook_center_z(36.8))))) * 3.8 \
 		+ (1.0 - smoothstep(0.0, 9.5, p.distance_to(Vector2(-53.8, sample_brook_center_z(-53.8) + 1.4)))) * 3.6
-	var brook_carve: float = (1.0 - smoothstep(3.4 + plunge_pool_widen - bridge_abut_pinch * 0.35, 9.6 + plunge_pool_widen - bridge_abut_pinch, d_brook_eff)) * brook_gate
-	h = lerpf(h, -2.72, brook_carve)
+	var ford_inner_w: float = 3.4 - west_ford_t * 0.6
+	var ford_outer_w: float = 9.6 + west_ford_t * 10.5
+	var brook_carve: float = (1.0 - smoothstep(ford_inner_w + plunge_pool_widen - bridge_abut_pinch * 0.35, ford_outer_w + plunge_pool_widen - bridge_abut_pinch, d_brook_eff)) * brook_gate
+	var brook_bed_y: float = lerpf(-2.72, -1.86, west_ford_t)
+	h = lerpf(h, brook_bed_y, brook_carve)
 
 	# Between the bridge and the cascade the meadow lies lower than the water in places: a low bank holds the brook there.
 	var bank_y: float = WATER_SURFACE_Y + 0.30

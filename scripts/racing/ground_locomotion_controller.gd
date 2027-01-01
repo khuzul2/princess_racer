@@ -4,6 +4,7 @@ extends LocomotionController
 # Jolt Physics 4-ray slope-aligned Ground Division locomotion with 3-Tier Drift-Gallop
 # (Azure -> Rose-Magenta -> Sovereign Gold), species signature bursts, and Nimble Double-Vault.
 
+const StepUp = preload("res://scripts/racing/step_up_helper.gd")
 const DRIFT_TIER_1_SEC: float = 0.62
 const DRIFT_TIER_2_SEC: float = 1.40
 const DRIFT_TIER_3_SEC: float = 2.28
@@ -25,6 +26,11 @@ var _drift_tier: int = 0
 var _jumps_used: int = 0
 var _was_on_floor: bool = true
 var _landing_compress: float = 0.0
+var _stepped_up_last_frame: bool = false
+var _wall_glance_side: float = 1.0
+var _last_wall_tangent: Vector3 = Vector3.ZERO
+var _wall_contact_timer: float = 0.0
+var _wall_blocked_frames: int = 0
 
 var _is_road_surface: bool = true
 var _is_shallow_water: bool = false
@@ -60,6 +66,11 @@ func reset_state() -> void:
 	_drift_tier = 0
 	_jumps_used = 0
 	_landing_compress = 0.0
+	_stepped_up_last_frame = false
+	_wall_glance_side = 1.0
+	_last_wall_tangent = Vector3.ZERO
+	_wall_contact_timer = 0.0
+	_wall_blocked_frames = 0
 	_visual_pitch = 0.0
 	_visual_bank = 0.0
 	_visual_drift_yaw = 0.0
@@ -207,7 +218,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
 			signature_burst_triggered.emit(_profile.mount_id)
 
-	var grounded: bool = _racer.is_on_floor()
+	var grounded: bool = _racer.is_on_floor() or _stepped_up_last_frame
 	if grounded and not _was_on_floor:
 		_jumps_used = 0
 		_landing_compress = 1.0
@@ -341,13 +352,34 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	else:
 		_racer.velocity.y = maxf(_racer.velocity.y - GRAVITY_MPS2 * delta, -30.0)
 
+	var pre_xf: Transform3D = _racer.global_transform
+	var pre_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var pre_fwd_speed: float = _forward_speed
 	_racer.move_and_slide()
 
-	# Keep forward speed synchronized with wall slides so hitting barriers doesn't store phantom speed
-	var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
-	var proj_fwd: float = post_planar.dot(fwd_dir)
-	if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
-		_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
+	# Step-up over kerbs, stairs, and low obstacles up to StepUpHelper.MAX_STEP_HEIGHT_M (0.30 m) without losing speed.
+	var stepped_up: bool = false
+	if grounded and _racer.velocity.y <= 0.1 and pre_fwd_speed > 0.1:
+		stepped_up = StepUp.try_step_up(_racer, pre_xf, pre_planar, delta)
+	_stepped_up_last_frame = stepped_up
+
+	# Wall & solid-prop glancing deflection: never stop a rider dead; turn and keep speed along the obstacle surface.
+	_wall_contact_timer = maxf(0.0, _wall_contact_timer - delta)
+	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
+	if not stepped_up and pre_fwd_speed > 0.5:
+		var deflected: bool = _apply_wall_glance_deflection(fwd_dir, pre_fwd_speed, steer_in, actual_planar_disp, delta)
+		if not deflected:
+			_wall_blocked_frames = 0
+			var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+			var proj_fwd: float = post_planar.dot(fwd_dir)
+			if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
+				_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
+	elif not stepped_up:
+		_wall_blocked_frames = 0
+		var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+		var proj_fwd: float = post_planar.dot(fwd_dir)
+		if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
+			_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
 
 	# 4-Corner Jolt Slope Pitch & Dynamic Turn Bank (+yaw_delta_rate = turning left -> +Z roll leans INWARD into the corner!)
 	var target_pitch: float = _sample_ground_slope_pitch(fwd_dir) if _racer.is_on_floor() else clampf(_racer.velocity.y * 0.032, -0.32, 0.36)
@@ -357,6 +389,83 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	_visual_pitch = lerpf(_visual_pitch, target_pitch, minf(1.0, delta * 10.5))
 	_visual_bank = lerpf(_visual_bank, target_bank, minf(1.0, delta * 9.5))
 	_visual_drift_yaw = lerpf(_visual_drift_yaw, target_drift_yaw, minf(1.0, delta * 10.0))
+
+
+func _apply_wall_glance_deflection(
+	fwd_dir: Vector3,
+	pre_speed: float,
+	steer_in: float,
+	actual_planar_disp: Vector3,
+	delta: float
+) -> bool:
+	var best_dot: float = 0.0
+	var best_wall_n: Vector3 = Vector3.ZERO
+	var found: bool = false
+	for i: int in range(_racer.get_slide_collision_count()):
+		var col: KinematicCollision3D = _racer.get_slide_collision(i)
+		if col == null:
+			continue
+		var n: Vector3 = col.get_normal()
+		if n.y >= 0.70:
+			continue
+		var hn: Vector3 = Vector3(n.x, 0.0, n.z)
+		if hn.length_squared() < 1e-4:
+			continue
+		hn = hn.normalized()
+		var d: float = fwd_dir.dot(hn)
+		if d < best_dot:
+			best_dot = d
+			best_wall_n = hn
+			found = true
+
+	if not found or best_dot >= -0.04:
+		return false
+
+	var actual_spd: float = actual_planar_disp.length() / maxf(0.001, delta)
+	var outward_push: float = 0.14
+	if actual_spd < pre_speed * 0.28:
+		_wall_blocked_frames += 1
+		if _wall_blocked_frames >= 4:
+			# Wedged in a V-pocket between two props: flip glance side and step outward cleanly.
+			_wall_glance_side = -_wall_glance_side
+			_last_wall_tangent = Vector3.ZERO
+			_wall_blocked_frames = 0
+			outward_push = 0.42
+	else:
+		_wall_blocked_frames = 0
+
+	var cos_hit: float = clampf(-best_dot, 0.0, 1.0)
+	var t_right: Vector3 = Vector3(-best_wall_n.z, 0.0, best_wall_n.x)
+	var t_dot: float = fwd_dir.dot(t_right)
+	var tangent: Vector3
+	if _wall_contact_timer > 0.0 and _last_wall_tangent.length_squared() > 0.5 and absf(steer_in) < 0.25:
+		# Commit to the active slide direction around a wall/pillar so curved walls never cause back-and-forth oscillation.
+		tangent = t_right if _last_wall_tangent.dot(t_right) >= 0.0 else -t_right
+		_wall_glance_side = 1.0 if tangent.dot(t_right) >= 0.0 else -1.0
+	elif outward_push > 0.30:
+		tangent = t_right * _wall_glance_side
+	elif absf(t_dot) > 0.14:
+		tangent = t_right if t_dot > 0.0 else -t_right
+		_wall_glance_side = 1.0 if t_dot > 0.0 else -1.0
+	else:
+		# Near head-on hit: bias by player steering if any, otherwise keep consistent side so we never oscillate.
+		if absf(steer_in) > 0.15:
+			_wall_glance_side = -signf(steer_in)
+		tangent = t_right * _wall_glance_side
+
+	_last_wall_tangent = tangent
+	_wall_contact_timer = 0.45
+	var glance_dir: Vector3 = (tangent + best_wall_n * outward_push).normalized()
+	var keep: float = lerpf(0.95, 0.72, cos_hit)
+	var min_glance_spd: float = minf(pre_speed, maxf(6.5, pre_speed * keep))
+	_forward_speed = maxf(_forward_speed * keep, min_glance_spd)
+	var target_yaw: float = atan2(-glance_dir.x, -glance_dir.z)
+	var turn_blend: float = clampf(0.32 + 0.56 * cos_hit, 0.32, 0.88)
+	_heading_yaw = wrapf(lerp_angle(_heading_yaw, target_yaw, turn_blend), -PI, PI)
+	_racer.global_rotation.y = _heading_yaw
+	_racer.velocity.x = glance_dir.x * _forward_speed
+	_racer.velocity.z = glance_dir.z * _forward_speed
+	return true
 
 
 func _sample_ground_slope_pitch(fwd_dir: Vector3) -> float:

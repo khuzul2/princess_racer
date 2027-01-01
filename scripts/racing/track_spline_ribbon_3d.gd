@@ -201,6 +201,84 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 	var col_faces: PackedVector3Array = PackedVector3Array()
 	var has_hs: bool = height_sampler.is_valid()
 
+	# Precompute cross-section rings once per sample index so adjacent road segments share identical vertex heights (zero collision seam steps).
+	var ring_l: PackedVector3Array = PackedVector3Array()
+	var ring_ml: PackedVector3Array = PackedVector3Array()
+	var ring_c: PackedVector3Array = PackedVector3Array()
+	var ring_mr: PackedVector3Array = PackedVector3Array()
+	var ring_r: PackedVector3Array = PackedVector3Array()
+	var ring_hw: PackedFloat32Array = PackedFloat32Array()
+	var ring_d_br: PackedFloat32Array = PackedFloat32Array()
+	var ring_funnel: PackedFloat32Array = PackedFloat32Array()
+	ring_l.resize(seg_count + 1)
+	ring_ml.resize(seg_count + 1)
+	ring_c.resize(seg_count + 1)
+	ring_mr.resize(seg_count + 1)
+	ring_r.resize(seg_count + 1)
+	ring_hw.resize(seg_count + 1)
+	ring_d_br.resize(seg_count + 1)
+	ring_funnel.resize(seg_count + 1)
+
+	var clear_lift: float = y_lift_m + 0.022
+	var seg_long_bumps: PackedFloat32Array = PackedFloat32Array()
+	seg_long_bumps.resize(seg_count)
+	if has_hs:
+		for si: int in range(seg_count):
+			var pa: Vector3 = _sampled_points[si]
+			var pb: Vector3 = _sampled_points[si + 1]
+			var tha: float = float(height_sampler.call(pa.x, pa.z))
+			var thb: float = float(height_sampler.call(pb.x, pb.z))
+			var thm: float = float(height_sampler.call((pa.x + pb.x) * 0.5, (pa.z + pb.z) * 0.5))
+			seg_long_bumps[si] = maxf(0.0, thm - 0.5 * (tha + thb))
+
+	for si: int in range(seg_count + 1):
+		var ps: Vector3 = _sampled_points[si]
+		var rs: Vector3 = _sampled_rights[si]
+		var d_br_s: float = Vector2(ps.x, ps.z).distance_to(bridge_center_xz) if bridge_clear_radius_m > 0.1 else 999.0
+		var fn_s: float = smoothstep(7.8, 20.0, d_br_s)
+		var hws: float = lerpf(bridge_inner_half_width_m, half_w, fn_s)
+		ring_d_br[si] = d_br_s
+		ring_funnel[si] = fn_s
+		ring_hw[si] = hws
+
+		var vl_s: Vector3 = ps - rs * hws
+		var vml_s: Vector3 = ps - rs * (hws * 0.5) + Vector3(0.0, 0.026, 0.0)
+		var vc_s: Vector3 = ps + Vector3(0.0, 0.038, 0.0)
+		var vmr_s: Vector3 = ps + rs * (hws * 0.5) + Vector3(0.0, 0.026, 0.0)
+		var vr_s: Vector3 = ps + rs * hws
+
+		if has_hs and _sampled_bridge_lift[si] < 0.14:
+			var prev_seg: int = (si - 1 + seg_count) % seg_count if closed_loop else maxi(0, si - 1)
+			var next_seg: int = si % seg_count if closed_loop else mini(seg_count - 1, si)
+			var long_bump: float = maxf(seg_long_bumps[prev_seg], seg_long_bumps[next_seg])
+			var th_l: float = float(height_sampler.call(vl_s.x, vl_s.z))
+			var th_ql: float = float(height_sampler.call((vl_s.x + vml_s.x) * 0.5, (vl_s.z + vml_s.z) * 0.5))
+			var th_ml: float = float(height_sampler.call(vml_s.x, vml_s.z))
+			var th_cl: float = float(height_sampler.call((vml_s.x + vc_s.x) * 0.5, (vml_s.z + vc_s.z) * 0.5))
+			var th_c: float = float(height_sampler.call(vc_s.x, vc_s.z))
+			var th_cr: float = float(height_sampler.call((vc_s.x + vmr_s.x) * 0.5, (vc_s.z + vmr_s.z) * 0.5))
+			var th_mr: float = float(height_sampler.call(vmr_s.x, vmr_s.z))
+			var th_qr: float = float(height_sampler.call((vmr_s.x + vr_s.x) * 0.5, (vmr_s.z + vr_s.z) * 0.5))
+			var th_r: float = float(height_sampler.call(vr_s.x, vr_s.z))
+			vl_s.y = maxf(vl_s.y, maxf(th_l, th_ql) + clear_lift + long_bump)
+			vml_s.y = maxf(vml_s.y, maxf(th_ml, maxf(th_ql, th_cl)) + clear_lift + 0.018 + long_bump)
+			vc_s.y = maxf(vc_s.y, maxf(th_c, maxf(th_cl, th_cr)) + clear_lift + 0.032 + long_bump)
+			vmr_s.y = maxf(vmr_s.y, maxf(th_mr, maxf(th_cr, th_qr)) + clear_lift + 0.018 + long_bump)
+			vr_s.y = maxf(vr_s.y, maxf(th_r, th_qr) + clear_lift + long_bump)
+
+		ring_l[si] = vl_s
+		ring_ml[si] = vml_s
+		ring_c[si] = vc_s
+		ring_mr[si] = vmr_s
+		ring_r[si] = vr_s
+
+	if closed_loop:
+		ring_l[seg_count] = ring_l[0]
+		ring_ml[seg_count] = ring_ml[0]
+		ring_c[seg_count] = ring_c[0]
+		ring_mr[seg_count] = ring_mr[0]
+		ring_r[seg_count] = ring_r[0]
+
 	for i: int in range(seg_count):
 		var p0: Vector3 = _sampled_points[i]
 		var p1: Vector3 = _sampled_points[i + 1]
@@ -214,12 +292,12 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 			n1 = -n1
 
 		# Gentle symmetric architectural width flare over the straight 20m->7.8m bridge approach corridor into the stone bridge inner parapets!
-		var d_br0_all: float = Vector2(p0.x, p0.z).distance_to(bridge_center_xz) if bridge_clear_radius_m > 0.1 else 999.0
-		var d_br1_all: float = Vector2(p1.x, p1.z).distance_to(bridge_center_xz) if bridge_clear_radius_m > 0.1 else 999.0
-		var funnel0: float = smoothstep(7.8, 20.0, d_br0_all)
-		var funnel1: float = smoothstep(7.8, 20.0, d_br1_all)
-		var hw0: float = lerpf(bridge_inner_half_width_m, half_w, funnel0)
-		var hw1: float = lerpf(bridge_inner_half_width_m, half_w, funnel1)
+		var d_br0_all: float = ring_d_br[i]
+		var d_br1_all: float = ring_d_br[i + 1]
+		var funnel0: float = ring_funnel[i]
+		var funnel1: float = ring_funnel[i + 1]
+		var hw0: float = ring_hw[i]
+		var hw1: float = ring_hw[i + 1]
 
 		var d_pad0: float = Vector2(p0.x, p0.z).length()
 		var d_pad1: float = Vector2(p1.x, p1.z).length()
@@ -250,66 +328,31 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 		var c0_verge: Color = Color(0.0, 0.0, 0.0, 1.0)
 		var c1_verge: Color = Color(0.0, 0.0, 0.0, 1.0)
 
+		var v0_l: Vector3 = ring_l[i]
+		var v0_ml: Vector3 = ring_ml[i]
+		var v0_c: Vector3 = ring_c[i]
+		var v0_mr: Vector3 = ring_mr[i]
+		var v0_r: Vector3 = ring_r[i]
 		var v0_vl: Vector3 = p0 - r0 * (hw0 + vw0)
-		var v0_l: Vector3 = p0 - r0 * hw0
-		var v0_ml: Vector3 = p0 - r0 * (hw0 * 0.5) + Vector3(0.0, 0.026, 0.0)
-		var v0_c: Vector3 = p0 + Vector3(0.0, 0.038, 0.0)
-		var v0_mr: Vector3 = p0 + r0 * (hw0 * 0.5) + Vector3(0.0, 0.026, 0.0)
-		var v0_r: Vector3 = p0 + r0 * hw0
 		var v0_vr: Vector3 = p0 + r0 * (hw0 + vw0)
 
+		var v1_l: Vector3 = ring_l[i + 1]
+		var v1_ml: Vector3 = ring_ml[i + 1]
+		var v1_c: Vector3 = ring_c[i + 1]
+		var v1_mr: Vector3 = ring_mr[i + 1]
+		var v1_r: Vector3 = ring_r[i + 1]
 		var v1_vl: Vector3 = p1 - r1 * (hw1 + vw1)
-		var v1_l: Vector3 = p1 - r1 * hw1
-		var v1_ml: Vector3 = p1 - r1 * (hw1 * 0.5) + Vector3(0.0, 0.026, 0.0)
-		var v1_c: Vector3 = p1 + Vector3(0.0, 0.038, 0.0)
-		var v1_mr: Vector3 = p1 + r1 * (hw1 * 0.5) + Vector3(0.0, 0.026, 0.0)
-		var v1_r: Vector3 = p1 + r1 * hw1
 		var v1_vr: Vector3 = p1 + r1 * (hw1 + vw1)
 
-		# Gate R5 Convex-Hillside Clearance: conform 5-point cross-section + quarter-span midpoints so ZERO terrain grass ever pokes through road stones!
 		if has_hs:
-			var clear_lift: float = y_lift_m + 0.022
 			if bl0 < 0.14:
-				var th0_l: float = float(height_sampler.call(v0_l.x, v0_l.z))
-				var th0_ql: float = float(height_sampler.call((v0_l.x + v0_ml.x) * 0.5, (v0_l.z + v0_ml.z) * 0.5))
-				var th0_ml: float = float(height_sampler.call(v0_ml.x, v0_ml.z))
-				var th0_cl: float = float(height_sampler.call((v0_ml.x + v0_c.x) * 0.5, (v0_ml.z + v0_c.z) * 0.5))
-				var th0_c: float = float(height_sampler.call(v0_c.x, v0_c.z))
-				var th0_cr: float = float(height_sampler.call((v0_c.x + v0_mr.x) * 0.5, (v0_c.z + v0_mr.z) * 0.5))
-				var th0_mr: float = float(height_sampler.call(v0_mr.x, v0_mr.z))
-				var th0_qr: float = float(height_sampler.call((v0_mr.x + v0_r.x) * 0.5, (v0_mr.z + v0_r.z) * 0.5))
-				var th0_r: float = float(height_sampler.call(v0_r.x, v0_r.z))
-				# Also guard longitudinal segment midpoint against convex terrain crests between sample i and i+1
-				var thm_c: float = float(height_sampler.call((v0_c.x + v1_c.x) * 0.5, (v0_c.z + v1_c.z) * 0.5))
-				var long_bump0: float = maxf(0.0, thm_c - 0.5 * (th0_c + float(height_sampler.call(v1_c.x, v1_c.z))))
 				v0_vl.y = float(height_sampler.call(v0_vl.x, v0_vl.z)) + 0.020
-				v0_l.y = maxf(v0_l.y, maxf(th0_l, th0_ql) + clear_lift + long_bump0)
-				v0_ml.y = maxf(v0_ml.y, maxf(th0_ml, maxf(th0_ql, th0_cl)) + clear_lift + 0.018 + long_bump0)
-				v0_c.y = maxf(v0_c.y, maxf(th0_c, maxf(th0_cl, th0_cr)) + clear_lift + 0.032 + long_bump0)
-				v0_mr.y = maxf(v0_mr.y, maxf(th0_mr, maxf(th0_cr, th0_qr)) + clear_lift + 0.018 + long_bump0)
-				v0_r.y = maxf(v0_r.y, maxf(th0_r, th0_qr) + clear_lift + long_bump0)
 				v0_vr.y = float(height_sampler.call(v0_vr.x, v0_vr.z)) + 0.020
 			else:
 				v0_vl.y -= 0.025
 				v0_vr.y -= 0.025
 			if bl1 < 0.14:
-				var th1_l: float = float(height_sampler.call(v1_l.x, v1_l.z))
-				var th1_ql: float = float(height_sampler.call((v1_l.x + v1_ml.x) * 0.5, (v1_l.z + v1_ml.z) * 0.5))
-				var th1_ml: float = float(height_sampler.call(v1_ml.x, v1_ml.z))
-				var th1_cl: float = float(height_sampler.call((v1_ml.x + v1_c.x) * 0.5, (v1_ml.z + v1_c.z) * 0.5))
-				var th1_c: float = float(height_sampler.call(v1_c.x, v1_c.z))
-				var th1_cr: float = float(height_sampler.call((v1_c.x + v1_mr.x) * 0.5, (v1_c.z + v1_mr.z) * 0.5))
-				var th1_mr: float = float(height_sampler.call(v1_mr.x, v1_mr.z))
-				var th1_qr: float = float(height_sampler.call((v1_mr.x + v1_r.x) * 0.5, (v1_mr.z + v1_r.z) * 0.5))
-				var th1_r: float = float(height_sampler.call(v1_r.x, v1_r.z))
-				var thm_c1: float = float(height_sampler.call((v0_c.x + v1_c.x) * 0.5, (v0_c.z + v1_c.z) * 0.5))
-				var long_bump1: float = maxf(0.0, thm_c1 - 0.5 * (float(height_sampler.call(v0_c.x, v0_c.z)) + th1_c))
 				v1_vl.y = float(height_sampler.call(v1_vl.x, v1_vl.z)) + 0.020
-				v1_l.y = maxf(v1_l.y, maxf(th1_l, th1_ql) + clear_lift + long_bump1)
-				v1_ml.y = maxf(v1_ml.y, maxf(th1_ml, maxf(th1_ql, th1_cl)) + clear_lift + 0.018 + long_bump1)
-				v1_c.y = maxf(v1_c.y, maxf(th1_c, maxf(th1_cl, th1_cr)) + clear_lift + 0.032 + long_bump1)
-				v1_mr.y = maxf(v1_mr.y, maxf(th1_mr, maxf(th1_cr, th1_qr)) + clear_lift + 0.018 + long_bump1)
-				v1_r.y = maxf(v1_r.y, maxf(th1_r, th1_qr) + clear_lift + long_bump1)
 				v1_vr.y = float(height_sampler.call(v1_vr.x, v1_vr.z)) + 0.020
 			else:
 				v1_vl.y -= 0.025
@@ -348,6 +391,7 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 				_emit_quad_4c(st_road, v0_r, v0_vr, v1_vr, v1_r, n0, n1, c0_edge, c0_verge, c1_verge, c1_edge, Vector2(u0_r, uv_y0), Vector2(u0_vr, uv_y1), col_faces)
 
 		# Continuous dressed cream-limestone village edging kerbs (grounded -0.14m into terrain so ZERO air gaps & 0.000m cobble overflow!)
+		# Collision uses gentle beveled ramps (~18-21 deg) so mounts and princess cross kerbs smoothly from either side.
 		if has_stone_curb:
 			var stone_a: Color = Color(0.95, 0.91, 0.82, 1.0) if (i % 2 == 0) else Color(0.91, 0.87, 0.78, 1.0)
 			var kw: float = curb_width_m * 0.56
@@ -358,9 +402,15 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 			var kl1_i: Vector3 = v1_l + Vector3(0.0, kh, 0.0)
 			var kl1_o: Vector3 = v1_l - r1 * kw + Vector3(0.0, kh * 0.78, 0.0)
 			var kl1_b: Vector3 = v1_l - r1 * (kw + 0.08) - Vector3(0.0, 0.14, 0.0)
-			_emit_quad(st_curb, kl0_i, v0_l, v1_l, kl1_i, r0, r1, stone_a, stone_a, Vector2(0.0, uv_y0), Vector2(0.2, uv_y1), col_faces)
-			_emit_quad(st_curb, kl0_o, kl0_i, kl1_i, kl1_o, n0, n1, stone_a, stone_a, Vector2(0.2, uv_y0), Vector2(0.8, uv_y1), col_faces)
-			_emit_quad(st_curb, kl0_b, kl0_o, kl1_o, kl1_b, -r0, -r1, stone_a.darkened(0.08), stone_a.darkened(0.08), Vector2(0.8, uv_y0), Vector2(1.0, uv_y1), col_faces)
+			_emit_quad(st_curb, kl0_i, v0_l, v1_l, kl1_i, r0, r1, stone_a, stone_a, Vector2(0.0, uv_y0), Vector2(0.2, uv_y1), col_faces, false)
+			_emit_quad(st_curb, kl0_o, kl0_i, kl1_i, kl1_o, n0, n1, stone_a, stone_a, Vector2(0.2, uv_y0), Vector2(0.8, uv_y1), col_faces, true)
+			_emit_quad(st_curb, kl0_b, kl0_o, kl1_o, kl1_b, -r0, -r1, stone_a.darkened(0.08), stone_a.darkened(0.08), Vector2(0.8, uv_y0), Vector2(1.0, uv_y1), col_faces, false)
+			var kl0_in_bev: Vector3 = v0_l + r0 * 0.14
+			var kl1_in_bev: Vector3 = v1_l + r1 * 0.14
+			var kl0_out_bev: Vector3 = v0_l - r0 * (kw + 0.48) - Vector3(0.0, 0.14, 0.0)
+			var kl1_out_bev: Vector3 = v1_l - r1 * (kw + 0.48) - Vector3(0.0, 0.14, 0.0)
+			_append_col_quad(col_faces, kl0_i, kl0_in_bev, kl1_in_bev, kl1_i)
+			_append_col_quad(col_faces, kl0_out_bev, kl0_o, kl1_o, kl1_out_bev)
 
 			var kr0_i: Vector3 = v0_r + Vector3(0.0, kh, 0.0)
 			var kr0_o: Vector3 = v0_r + r0 * kw + Vector3(0.0, kh * 0.78, 0.0)
@@ -368,9 +418,15 @@ func _generate_ribbon_meshes_and_collision(seg_count: int, height_sampler: Calla
 			var kr1_i: Vector3 = v1_r + Vector3(0.0, kh, 0.0)
 			var kr1_o: Vector3 = v1_r + r1 * kw + Vector3(0.0, kh * 0.78, 0.0)
 			var kr1_b: Vector3 = v1_r + r1 * (kw + 0.08) - Vector3(0.0, 0.14, 0.0)
-			_emit_quad(st_curb, v0_r, kr0_i, kr1_i, v1_r, -r0, -r1, stone_a, stone_a, Vector2(0.0, uv_y0), Vector2(0.2, uv_y1), col_faces)
-			_emit_quad(st_curb, kr0_i, kr0_o, kr1_o, kr1_i, n0, n1, stone_a, stone_a, Vector2(0.2, uv_y0), Vector2(0.8, uv_y1), col_faces)
-			_emit_quad(st_curb, kr0_o, kr0_b, kr1_b, kr1_o, r0, r1, stone_a.darkened(0.08), stone_a.darkened(0.08), Vector2(0.8, uv_y0), Vector2(1.0, uv_y1), col_faces)
+			_emit_quad(st_curb, v0_r, kr0_i, kr1_i, v1_r, -r0, -r1, stone_a, stone_a, Vector2(0.0, uv_y0), Vector2(0.2, uv_y1), col_faces, false)
+			_emit_quad(st_curb, kr0_i, kr0_o, kr1_o, kr1_i, n0, n1, stone_a, stone_a, Vector2(0.2, uv_y0), Vector2(0.8, uv_y1), col_faces, true)
+			_emit_quad(st_curb, kr0_o, kr0_b, kr1_b, kr1_o, r0, r1, stone_a.darkened(0.08), stone_a.darkened(0.08), Vector2(0.8, uv_y0), Vector2(1.0, uv_y1), col_faces, false)
+			var kr0_in_bev: Vector3 = v0_r - r0 * 0.14
+			var kr1_in_bev: Vector3 = v1_r - r1 * 0.14
+			var kr0_out_bev: Vector3 = v0_r + r0 * (kw + 0.48) - Vector3(0.0, 0.14, 0.0)
+			var kr1_out_bev: Vector3 = v1_r + r1 * (kw + 0.48) - Vector3(0.0, 0.14, 0.0)
+			_append_col_quad(col_faces, kr0_in_bev, kr0_i, kr1_i, kr1_in_bev)
+			_append_col_quad(col_faces, kr0_o, kr0_out_bev, kr1_out_bev, kr1_o)
 
 	st_road.generate_tangents()
 	st_curb.generate_tangents()
@@ -432,6 +488,11 @@ static func _emit_quad_4c(
 	col_faces.append(a); col_faces.append(d); col_faces.append(c)
 
 
+static func _append_col_quad(col_faces: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	col_faces.append(a); col_faces.append(c); col_faces.append(b)
+	col_faces.append(a); col_faces.append(d); col_faces.append(c)
+
+
 static func _emit_quad(
 	st: SurfaceTool,
 	a: Vector3,
@@ -444,7 +505,8 @@ static func _emit_quad(
 	c1: Color,
 	uv_min: Vector2,
 	uv_max: Vector2,
-	col_faces: PackedVector3Array
+	col_faces: PackedVector3Array,
+	emit_col: bool = true
 ) -> void:
 	st.set_normal(n0); st.set_color(c0); st.set_uv(Vector2(uv_min.x, uv_min.y)); st.add_vertex(a)
 	st.set_normal(n1); st.set_color(c1); st.set_uv(Vector2(uv_max.x, uv_max.y)); st.add_vertex(c)
@@ -454,5 +516,6 @@ static func _emit_quad(
 	st.set_normal(n1); st.set_color(c1); st.set_uv(Vector2(uv_min.x, uv_max.y)); st.add_vertex(d)
 	st.set_normal(n1); st.set_color(c1); st.set_uv(Vector2(uv_max.x, uv_max.y)); st.add_vertex(c)
 
-	col_faces.append(a); col_faces.append(c); col_faces.append(b)
-	col_faces.append(a); col_faces.append(d); col_faces.append(c)
+	if emit_col:
+		col_faces.append(a); col_faces.append(c); col_faces.append(b)
+		col_faces.append(a); col_faces.append(d); col_faces.append(c)
