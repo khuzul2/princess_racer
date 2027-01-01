@@ -2333,7 +2333,7 @@ func _apply_mount_materials() -> void:
 			if orig_am_mane != null:
 				# Locks modelled one by one keep their shape: their spring bones carry the motion, the waves only add some life
 				var flutter: float = (0.15 if is_collar_mesh else 0.35) if is_sheet_coat else 1.0
-				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter)
+				mi.mesh = _ensure_mane_custom0_mesh(orig_am_mane, _skeleton, mi.skin, is_fetlock_mesh, flutter, id_l == "mount_lion")
 		for surf_i: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(surf_i)
 			var mat_name_l: String = orig_mat.resource_name.to_lower() if orig_mat != null else ""
@@ -3955,8 +3955,9 @@ static func _append_oriented_quad(
 
 
 ## `flutter` scales the waves that the shader adds to the hair on top of its spring bones. Short tufts need less of them.
-static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false, flutter: float = 1.0) -> ArrayMesh:
-	var cache_key: String = "%s::fet=%d:%.2f" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0, flutter]
+## With `as_one` the waves run through all its tiers alike, and each lock moves with its edges, also where those have no ink (alpha 0).
+static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin_res: Skin = null, is_fetlock_surf: bool = false, flutter: float = 1.0, as_one: bool = false) -> ArrayMesh:
+	var cache_key: String = "%s::fet=%d:%.2f:%d" % [orig_am.resource_path if not orig_am.resource_path.is_empty() else ("rid:%d" % orig_am.get_rid().get_id()), 1 if is_fetlock_surf else 0, flutter, 1 if as_one else 0]
 	if _fur_custom0_mesh_cache.has(cache_key):
 		var cached: Variant = _fur_custom0_mesh_cache[cache_key]
 		if cached is ArrayMesh and is_instance_valid(cached):
@@ -4117,7 +4118,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 			if ci_chk != max_comp_idx:
 				second_max_sz = maxi(second_max_sz, (comps_list[ci_chk] as PackedInt32Array).size())
 		var has_large_base_cushion: bool = (max_comp_sz > maxi(64, second_max_sz * 2))
-		if (not is_fetlock_surf) and comps_list.size() > 1:
+		if (not is_fetlock_surf) and (not as_one) and comps_list.size() > 1:
 			for ci_isl: int in range(comps_list.size()):
 				if has_large_base_cushion and ci_isl == max_comp_idx:
 					continue
@@ -4138,7 +4139,7 @@ static func _ensure_mane_custom0_mesh(orig_am: ArrayMesh, skel: Skeleton3D, skin
 		for vi: int in range(nv):
 			var wid2: int = v_to_weld[vi]
 			var p: Vector3 = verts[vi]
-			var col_a: float = colors[vi].a if vi < colors.size() else 1.0
+			var col_a: float = colors[vi].a if vi < colors.size() and not as_one else 1.0
 			var rim_ok: float = _smoothstep_f(0.08, 0.36, col_a) if w_is_clump[wid2] < 0.5 else 1.0
 			if is_fetlock_surf:
 				# Pinned at pastern skin seam (col_a < 0.08) -> lively tip recoil lag on all modular upward/downward fetlock plumes & cob feathers!

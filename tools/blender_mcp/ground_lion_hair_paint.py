@@ -1,8 +1,7 @@
-"""Picture of the lion's hair. Every lock of the mane has a column of its own there and neighbours lie side by side. What is
-painted on them is the mane of the approved sheet itself: each dot looks up where it lies on the finished lock and reads the
-drawing there, seen from the side, on breast and forehead from the front, and on the crest from behind. So the strands run on
-over all the locks as they were drawn. Only the shadow of the tier above and the ink of the free edges are added. Used by
-`ground_lion_hair.py`.
+"""Picture of the lion's hair. The right half of the hood that the mane forms is spread out in it, and what is painted there is
+the mane of the approved sheet itself: each dot looks up where it lies on the hood and reads the drawing there, seen from the
+side, on breast and forehead from the front, and on the crest from behind. So the strands run on over all the locks as they were
+drawn. Only the shadow below the free edges of a layer and a line along them are added. Used by `ground_lion_hair.py`.
 """
 import functools
 import math
@@ -112,14 +111,10 @@ def views():
 
 
 class Mane:
-    """Where things lie on the right half of the hood, what the sheet shows there, and the shadow of the tiers already painted."""
+    """What the sheet shows at each place of the right half of the hood, and the shadow of the layers that lie on it."""
 
     def __init__(self, template, hood, step=(1 / 60, 1 / 480)):
         self.template, self.hood, self.step = template, hood, step
-        a, s = np.linspace(0.0, hood.count - 1.0, 181), np.linspace(0.0, 1.1, 133)
-        self.key = np.array([(x, y) for x in a for y in s])
-        self.at = np.array([hood.point(x, y) for x, y in self.key])
-        self.cover = np.zeros((int(round((hood.count - 1) / step[0])) + 1, int(round(1.15 / step[1])) + 1))
         self.side, self.ear, self.front, self.back = views()
         self.shader = Shader()
         dots = np.concatenate([view.dots for view in (self.side, self.front, self.back)])
@@ -127,29 +122,6 @@ class Mane:
         near = np.exp(-0.5 * ((shine[:, None] - self.shines) / 6.0) ** 2)
         usual = (near.T @ dots) / near.sum(axis=0)[:, None]
         self.usual = usual / (usual @ ground_drawing.LUM)[:, None]  # the hue that the drawing mostly has at each brightness
-
-    def place(self, points):
-        """Place around the hood and share of the way to its rim for points near it."""
-        p = np.abs(np.asarray(points, float) * (1, 0, 0)) + np.asarray(points, float) * (0, 1, 1)
-        key = self.key[np.argmin(((p[:, None] - self.at[None]) ** 2).sum(axis=2), axis=1)]
-        a, s = (np.clip(key[:, None, i] + d.ravel(), 0.0, top) for i, d, top in zip((0, 1), np.meshgrid(np.linspace(-0.05, 0.05, 11), np.linspace(-0.008, 0.008, 9)), (self.hood.count - 1.0, 1.1)))
-        best = np.argmin(((p[:, None] - self.on(a, s)) ** 2).sum(axis=2), axis=1)  # between the points of that grid
-        return np.stack([np.take_along_axis(q, best[:, None], 1)[:, 0] for q in (a, s)], axis=1)
-
-    def on(self, a, s, high=None):
-        """Points of the hood at many places at once, or `high` metres above it."""
-        g = self.hood.grid if high is None else np.concatenate([self.hood.grid, self.hood.normals.reshape(self.hood.grid.shape)], axis=2)
-        x, y = np.clip(a / (self.hood.count - 1.0), 0, 1) * (g.shape[0] - 1), np.clip(s, 0, 1.15) * (g.shape[1] - 1)
-        i, j = np.minimum(x.astype(int), g.shape[0] - 2), np.minimum(y.astype(int), g.shape[1] - 2)
-        u, v = (x - i)[..., None], (y - j)[..., None]
-        out = (g[i, j] * (1 - u) + g[i + 1, j] * u) * (1 - v) + (g[i, j + 1] * (1 - u) + g[i + 1, j + 1] * u) * v
-        return out if high is None else out[..., :3] + out[..., 3:] * np.asarray(high)[..., None]
-
-    def height(self, points, places):
-        """How far points near these places stand off the hood."""
-        foot = self.on(*places.T)
-        p = np.abs(np.asarray(points, float) * (1, 0, 0)) + np.asarray(points, float) * (0, 1, 1)
-        return ((p - foot) * (self.on(*places.T, 1.0) - foot)).sum(axis=1)
 
     def colour(self, shine, broad=None):
         """A colour of the sheet for a brightness. Around a place with the `broad` brightness and hue it has that hue, and what
@@ -162,93 +134,63 @@ class Mane:
         """What the sheet shows `high` above place `a` and share `s`, from the view that the hood faces there: broad brightness
         with its hue, and the strokes. The first changes slowly from view to view, the strokes quickly, along a line that the
         hair follows."""
-        x, y, w = np.moveaxis(self.template.pixel(self.on(a, s, high).reshape(-1, 3)).reshape(*a.shape, 3), -1, 0)
+        x, y, w = np.moveaxis(self.template.pixel(self.hood.on(a, s, high).reshape(-1, 3)).reshape(*a.shape, 3), -1, 0)
         broad, fine = zip(self.side.read(x, y), self.front.read(201.5 - np.abs(w), y), self.back.read(837.6 - np.abs(w), y))
-        top = np.interp(s, (0.0, 0.1, 0.2, 0.3, 0.45, 0.55, 0.65, 0.8, 1.0), (1.8, 1.5, 0.8, 0.7, 0.8, 1.0, 1.2, 1.3, 1.4))
+        top = np.interp(s, (0.0, 0.1, 0.2, 0.3, 0.45, 0.55, 0.65, 0.8, 1.0), (1.9, 1.8, 1.5, 0.9, 0.8, 1.0, 1.2, 1.3, 1.4))
         out = []
         for views, da, ds in ((broad, 0.7, 0.12), (fine, 0.15, 0.04)):
-            crest, brow = 1.0 - smoothstep(top - da, top + da, a), 1.0 - smoothstep(0.24 - ds, 0.24 + ds, s)
+            crest, brow = 1.0 - smoothstep(top - da, top + da, a), 1.0 - smoothstep(0.29 - ds, 0.29 + ds, s)
             front, back = smoothstep(7.7 - da, 7.7 + da, a) + crest * brow, crest * (1.0 - brow)
             front, back = (q.reshape(q.shape + (1,) * (views[0].ndim - q.ndim)) for q in (front, back))
             out.append(views[0] * (1.0 - front - back) + views[1] * front + views[2] * back)
         return out
 
-    def lay(self, rows):
-        """Marks the ground that a lock covers, by the place and share of its edges and its middle."""
-        for left, right in ((rows[0], rows[1]), (rows[1], rows[2])):
-            for i in range(len(left) - 1):
-                for tri in ((left[i], right[i], right[i + 1]), (left[i], right[i + 1], left[i + 1])):
-                    q = np.array(tri) / self.step
-                    lo, hi = np.maximum(np.floor(q.min(0)).astype(int), 0), np.minimum(np.ceil(q.max(0)).astype(int) + 1, self.cover.shape)
-                    area = (q[1, 0] - q[0, 0]) * (q[2, 1] - q[0, 1]) - (q[1, 1] - q[0, 1]) * (q[2, 0] - q[0, 0])
-                    if abs(area) < 1e-9 or (hi <= lo).any():
-                        continue
-                    x, y = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1]), indexing="ij")
-                    b = ((x - q[0, 0]) * (q[2, 1] - q[0, 1]) - (y - q[0, 1]) * (q[2, 0] - q[0, 0])) / area
-                    c = ((q[1, 0] - q[0, 0]) * (y - q[0, 1]) - (q[1, 1] - q[0, 1]) * (x - q[0, 0])) / area
-                    self.cover[lo[0] : hi[0], lo[1] : hi[1]] = np.maximum(self.cover[lo[0] : hi[0], lo[1] : hi[1]], (b >= -0.02) & (c >= -0.02) & (b + c <= 1.02))
-
-    def shadow(self, soft=9.0, fall=7):
-        """Soft shadow below everything laid so far, as a picture over place and share."""
-        k = np.exp(-0.5 * (np.arange(-int(3 * soft), int(3 * soft) + 1) / soft) ** 2)
-        out = np.roll(self.cover, fall, axis=1)
-        out[:, :fall] = 1.0 if self.cover.any() else 0.0
-        for axis in (0, 1):
-            out = np.apply_along_axis(lambda row: np.convolve(np.pad(row, len(k) // 2, mode="edge"), k / k.sum(), "valid"), axis, out)
+    def cover(self, locks):
+        """Picture over place and share of the ground that the locks of a layer cover, from the points of their edges and middles."""
+        out = np.zeros((int(round((self.hood.count - 1) / self.step[0])) + 1, int(round(1.15 / self.step[1])) + 1))
+        for rows in locks:
+            rows = [self.hood.place(np.abs(np.array(line) * (1, 0, 0)) + np.array(line) * (0, 1, 1)) for line in rows]
+            for left, right in ((rows[0], rows[1]), (rows[1], rows[2])):
+                for i in range(len(left) - 1):
+                    for tri in ((left[i], right[i], right[i + 1]), (left[i], right[i + 1], left[i + 1])):
+                        q = np.array(tri) / self.step
+                        lo, hi = np.maximum(np.floor(q.min(0)).astype(int), 0), np.minimum(np.ceil(q.max(0)).astype(int) + 1, out.shape)
+                        area = (q[1, 0] - q[0, 0]) * (q[2, 1] - q[0, 1]) - (q[1, 1] - q[0, 1]) * (q[2, 0] - q[0, 0])
+                        if abs(area) < 1e-9 or (hi <= lo).any():
+                            continue
+                        x, y = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1]), indexing="ij")
+                        b = ((x - q[0, 0]) * (q[2, 1] - q[0, 1]) - (y - q[0, 1]) * (q[2, 0] - q[0, 0])) / area
+                        c = ((q[1, 0] - q[0, 0]) * (y - q[0, 1]) - (q[1, 1] - q[0, 1]) * (x - q[0, 0])) / area
+                        out[lo[0] : hi[0], lo[1] : hi[1]] = np.maximum(out[lo[0] : hi[0], lo[1] : hi[1]], (b >= -0.02) & (c >= -0.02) & (b + c <= 1.02))
         return out
 
-    def read(self, picture, a, s):
-        i, j = (np.clip(np.round(x / d).astype(int), 0, n - 1) for x, d, n in zip((a, s), self.step, picture.shape))
-        return picture[i, j]
+    def below(self, locks, soft=8.0, fall=6):
+        """Soft shadow that a layer throws on the ones below it, and the line along its free edges."""
+        over = np.maximum.accumulate(self.cover(locks)[:, ::-1], axis=1)[:, ::-1]  # its roots lie below the next layer
+        wide, near = (_soft(np.pad(over, ((0, 0), (drop, 0)), mode="edge")[:, : over.shape[1]], s) for s, drop in ((soft, fall), (1.3, 0)))
+        return wide * (1.0 - near), np.clip(1.0 - np.abs(near - 0.62) / 0.36, 0.0, 1.0)
+
+    def spread(self, width, height, low, hems):
+        """The hood from the parting to the throat and from the root to the share `low` of the way to its rim."""
+        out, marks = np.empty((height, width, 3)), [(shadow, line, self.hood.place(locks[0][1][:1])[0, 0], *self.below(locks)) for shadow, line, locks in hems]
+        a = ((np.arange(width) + 0.5) / width - 0.003) / 0.994 * (self.hood.count - 1.0)
+        s = ((np.arange(height) + 0.5) / height * 0.75 - 0.002) / 0.745 * low
+        for i in range(0, height, 128):
+            x, y = np.meshgrid(np.clip(a, 0.0, self.hood.count - 1.0), np.maximum(s[i : i + 128], 0.0))
+            broad, fine = self.drawn(x, y, np.zeros_like(x))
+            shine = broad[..., 0] + fine
+            for shadow, line, first, wide, near in marks:
+                wide, near = (_between(q[..., None], x / self.step[0], y / self.step[1])[..., 0] * smoothstep(first, first + 1.2, x) for q in (wide, near))  # its side sinks into the hair below
+                shine = shine - shadow * wide - line * near * np.maximum(shine - INK, 0.0)
+            out[i : i + 128] = self.shader.encode(self.colour(shine, broad))
+        return out
 
 
-class Column:
-    """One lock as its column in the picture shows it: how far across and along every dot lies, in shares and in metres."""
-
-    def __init__(self, mane, lock, w, h):
-        hi, mid, lo = (np.array(line) for line in lock["rows"])
-        v = ((np.arange(h) + 0.5) / h - 0.004) / 0.992
-        r = np.interp(v, lock["v"], np.arange(len(mid)))
-        along = lambda line: np.stack([np.interp(r, np.arange(len(line)), line[:, c]) for c in range(line.shape[1])], axis=1)
-        u = np.clip(((np.arange(w) + 0.5) / w - 0.02) / 0.96, -0.02, 1.02)
-        inset = np.interp(r, np.arange(len(mid)), lock["u"])
-        self.e = (0.5 - u[None, :]) / np.maximum(0.5 - inset, 0.02)[:, None]  # 1 on the edge toward the next lock, -1 on the other one
-        out = np.clip(self.e, -1.25, 1.25)
-        far = [np.interp(r, np.arange(len(mid)), np.linalg.norm(line - mid, axis=1)) for line in (hi, lo)]
-        self.half = np.where(self.e > 0, far[0][:, None], far[1][:, None]) + 1e-6  # half width in metres on that side
-        self.m = self.e * self.half
-        length = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=1))])
-        self.z = np.repeat(np.interp(r, np.arange(len(mid)), length)[:, None], w, axis=1)
-        self.long, self.part = length[-1], length[min(lock["split"], len(length) - 1)]
-        self.places = [mane.place(line) for line in (hi, mid, lo)]
-        high = sum(share * mane.height(line, place) for share, line, place in zip((0.25, 0.5, 0.25), (hi, mid, lo), self.places))
-        self.high = np.repeat(np.interp(r, np.arange(len(mid)), high)[:, None], w, axis=1)  # one height across the lock, or its slopes would bend the strokes
-        a, b, c = (along(q) for q in self.places)
-        self.a, self.s = (b[:, None, i] + np.maximum(out, 0) * (a - b)[:, None, i] - np.minimum(out, 0) * (c - b)[:, None, i] for i in (0, 1))
-
-
-def line(dist, half, soft=0.35):
-    return 1.0 - smoothstep(half * (1.0 - soft), half * (1.0 + soft), dist)
-
-
-def paint_tier(img, mane, tier, size):
-    """All locks of a tier. `under` is the strength of the shadow that the tier above throws on it, `ink` that of the line along
-    the free edges."""
-    w, h = size // tier["grid"][0], size // tier["grid"][1]
-    shadow = mane.shadow()
-    for lock in tier["locks"]:
-        c = Column(mane, lock, w, h)
-        broad, fine = mane.drawn(c.a, c.s, c.high)
-        shine = broad[..., 0] + fine + tier.get("lift", 0.0) - tier["under"] * mane.read(shadow, c.a, c.s)
-        grow = smoothstep(c.part - 0.01, c.part + 0.05, c.z)
-        half = (0.0004 + 0.0018 * grow) * (1.0 - 0.35 * smoothstep(0.85, 1.0, c.z / c.long))
-        dark = tier["ink"] * grow * line((1.0 - np.abs(c.e)) * c.half, half)
-        shine = shine + (INK + 0.15 * np.maximum(shine - INK, 0.0) - shine) * np.clip(dark, 0.0, 1.0)
-        row, col = divmod(lock["cell"], tier["grid"][0])
-        img[row * h : (row + 1) * h, col * w : (col + 1) * w] = mane.shader.encode(mane.colour(shine, broad))
-        lock["places"] = c.places
-    for lock in tier["locks"]:
-        mane.lay(lock["places"])
+def _soft(a, s):
+    k = np.exp(-0.5 * (np.arange(-int(3 * s) - 1, int(3 * s) + 2) / s) ** 2)
+    for axis in (0, 1):
+        a = np.apply_along_axis(lambda row: np.convolve(np.pad(row, len(k) // 2, mode="edge"), k / k.sum(), "valid"), axis, a)
+    return a
 
 
 def tuft(shape):
@@ -270,21 +212,14 @@ def tuft(shape):
     return draw
 
 
-def seen(view, window, like=None, top=196.0):
+def seen(view, window, top=196.0):
     """Painter for a cell that shows a part of one of the views as it is: from `x0`, `y0` to `x1`, `y1` in pixels of the sheet.
-    `view` names one of those of the mane or is the outline of another part of the sheet. Nothing gets lighter than `top`.
-    With `like` it takes on the broad colours that the hood has below at this place around it."""
+    `view` names one of those of the mane or is the outline of another part of the sheet. Nothing gets lighter than `top`."""
     def draw(w, h, _rng, mane):
         x0, y0, x1, y1 = window
         x, y = np.meshgrid(((np.arange(w) + 0.5) / w - 0.02) / 0.96, ((np.arange(h) + 0.5) / h - 0.004) / 0.992)
         x, y = x0 + (x1 - x0) * x, y0 + (y1 - y0) * y
         broad, fine = (getattr(mane, view) if isinstance(view, str) else ground_drawing.View(ground_drawing.colours(SHEET), view, **SMALL)).read(x, y)
-        if like is not None:
-            s = np.linspace(0.0, 1.0, 121)
-            a = np.full_like(s, like)
-            way = mane.template.pixel(mane.on(a, s))[:, :2]
-            near = np.argmin(np.hypot(x[..., None] - way[:, 0], y[..., None] - way[:, 1]), axis=-1)
-            broad = 0.25 * broad + 0.75 * mane.drawn(a, s, np.zeros_like(s))[0][near]
         return mane.shader.encode(mane.colour(np.minimum(broad[..., 0] + fine, top), broad))
     return draw
 
@@ -300,15 +235,26 @@ def under(w, h, rng, mane):
     return mane.shader.encode(mane.colour(shine - 14.0 * smoothstep(0.7, 1.0, v)))
 
 
-def paint(path, comb, cells, size=2048):
-    """Writes the picture. The upper tiers come first, since they throw their shadow on the lower ones. `cells` names the
-    cells of the tail tuft and of the undersides."""
-    w, h = size // comb.tiers[0]["grid"][0], size // comb.tiers[0]["grid"][1]
+def hollow(w, h, rng, mane):
+    """Fur in the hollow behind the rim, seen from behind: strands in the shade that hang down and end in points."""
+    v, u = np.meshgrid((np.arange(h) + 0.5) / h, (np.arange(w) + 0.5) / w, indexing="ij")
+    flow, shine = u + 0.05 * np.sin(2 * math.pi * (1.3 * v + rng.uniform())) + 0.02 * np.sin(2 * math.pi * (3.1 * v + rng.uniform())), np.full((h, w), 64.0)
+    for i in range(64):
+        at, top, long, half = rng.uniform(0.0, 1.0), rng.uniform(0.30, 0.86), rng.uniform(0.10, 0.24), rng.uniform(0.016, 0.045)
+        x = (v - top) / long + 0.5
+        wide = half * np.clip(1.0 - x, 0.0, 1.0) ** 0.6 * np.clip(6.0 * x, 0.0, 1.0)
+        lock = smoothstep(1.15, 0.75, np.abs(flow - at) / np.maximum(wide, 1e-4)) * (x > 0.0) * (x < 1.0)
+        shine += (rng.uniform(44.0, 104.0) - shine) * 0.8 * lock
+    return mane.shader.encode(mane.colour(shine))
+
+
+def paint(path, comb, cells, grid, low, size=2048):
+    """Writes the picture: the hood in the rows of cells above the last one, and below it the `cells` with their painters."""
+    w, h = size // grid[0], size // grid[1]
     mane = Mane(comb.t, comb.hoods[1])
     img = np.repeat(mane.shader.encode(mane.colour(np.array([60.0]))), size * size, axis=0).reshape(size, size, 3)
-    for tier in sorted(comb.tiers, key=lambda tier: tier["order"]):
-        paint_tier(img, mane, tier, size)
+    img[: size - h] = mane.spread(size, size - h, low, comb.hems)
     for cell, draw in cells:
-        row, col = divmod(cell, comb.tiers[0]["grid"][0])
+        row, col = divmod(cell, grid[0])
         img[row * h : (row + 1) * h, col * w : (col + 1) * w] = draw(w, h, np.random.default_rng(100 + cell), mane)
     _save(img, path)

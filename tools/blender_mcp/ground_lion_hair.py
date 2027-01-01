@@ -1,9 +1,11 @@
 """Mane, elbow tufts and tail tuft of the lion, after its approved sheet. Points are pixels of that sheet: side view, height
 and distance from the middle.
 
-The mane is one smooth hood around the neck, given by lines along which its hair flows, from the hairline around the face to
-the rim on withers, shoulders and chest. Three tiers of locks lie on it like shingles: a golden one with the crown and the
-ring around the face, a brown and a dark one. The locks of a tier hang together at first and end in tips of their own.
+The mane is one smooth hood around head and neck, given by lines along which its hair flows, from the hairline around the face
+to the rim on withers, shoulders and breast. It is laid out as one large mantle of locks that only part at the rim. Over it lie
+the golden ring around the face and a brown layer on the breast, and flames that stand off crown, crest and sides, where the
+drawn outline has its curled tips. All of them share one picture, in which the right half of the hood is spread out, so that
+the drawing runs on over every lock.
 """
 import math
 
@@ -15,28 +17,29 @@ from ground_lion import EAR as EAR_CUP
 from ground_hair import HairMesh, chain_weight, curve, smoothstep, unit
 
 LEFT, RIGHT = -1, 1
-GRID = (16, 4)  # columns and rows of the picture; each lock of the right side has a cell of its own, which its twin on the left shares
-CROWN, RING, AMBER, DARK, TUFT_CELL, EAR, UNDER, HOOK, FUR = 0, 7, 16, 32, 48, 49, (52, 53, 54), 55, 63  # the first cells of the tiers and what follows them
+GRID = (16, 4)  # columns and rows of cells in the picture; the hood takes up the first three rows
+TUFT_CELL, EAR, UNDER, FUR = 48, 49, (52, 53, 54), 63
+LOW = 1.12  # share of the way to the rim at which the picture of the hood ends
 
 HOOD = (  # from the parting on the crown (0) over the ear (3) and the cheek (6) down to the middle of the throat (10)
-    ((353, 319, 0), (356.5, 303, 0), (370, 289, 0), (395, 285, 0), (419, 291.5, 0), (439, 304, 0), (456, 323.5, 0), (470, 346, 0), (481.5, 368.5, 0)),
-    ((360, 316, 10), (366.5, 297.5, 18), (383.5, 286, 23), (408, 286, 26), (430, 296.5, 30), (448.5, 313.5, 33), (463.5, 338, 35), (475, 360.5, 36), (483, 382, 35)),
-    ((367, 313, 19), (379, 300, 30), (396, 297, 33.5), (415, 302, 35.5), (433, 314, 44), (448, 333, 52), (460, 357, 55), (468, 381, 54), (473, 401, 51)),
-    ((371, 315, 25), (384, 312, 35), (400, 315, 43), (416, 323, 52), (430, 338, 60), (440, 358, 66), (448, 380, 68), (455, 402, 65), (459, 420, 60)),
-    ((375, 323, 32), (388, 333, 43), (402, 344, 52.5), (414, 358, 61.5), (424, 376, 68.5), (431, 395, 70), (436, 414, 68), (439, 431, 63.5), (440, 445, 58)),
-    ((380, 336, 38), (392, 349, 47), (403, 366, 55.5), (411, 386, 61.5), (416, 406, 63.5), (420, 426, 62), (423, 446, 56), (427, 465, 49), (432, 484, 41)),
-    ((380.5, 353, 39.5), (391, 368, 47.5), (398, 388, 53), (402, 409, 54.5), (405.5, 429, 52), (410, 449, 46.5), (416, 468, 40), (424, 488, 33), (434, 508, 25)),
-    ((374, 371, 36.5), (383, 387, 43.5), (389, 406, 46), (392, 426, 44), (396.5, 446, 39.5), (403, 465, 33.5), (410.5, 483, 27), (418, 500, 20.5), (428, 516, 13)),
-    ((366, 383.5, 27.5), (374, 400, 33), (379.5, 418, 33.5), (383, 437, 30), (388, 456, 25.5), (394.5, 474, 20.5), (402, 490, 15.5), (410, 505, 11), (420, 519, 7)),
-    ((361, 392.5, 16), (364, 406, 19), (367.5, 421.5, 18.5), (371.5, 437, 15.5), (377, 453, 12.5), (384, 469, 10), (392.5, 484.5, 7.5), (402, 499, 5.5), (412.5, 514.5, 3.5)),
-    ((356.5, 399.5, 0), (359, 412, 0), (362, 426, 0), (366, 440, 0), (372, 455, 0), (379.5, 470, 0), (388, 485, 0), (398, 500, 0), (411, 518, 0)),
+    ((353.5, 318.5, 0), (353.2, 305, 0), (366.5, 288.5, 0), (394, 284, 0), (419, 287.5, 0), (440, 299, 0), (458, 317, 0), (473, 341, 0), (484, 367, 0)),
+    ((359, 316, 9.5), (362.5, 298.5, 15.5), (380, 284, 19), (406, 280.5, 22), (430, 289, 27), (450, 305.5, 31), (466, 329, 34), (477.5, 353, 35.5), (484.5, 378, 35)),
+    ((367, 313, 19), (377, 297.5, 31), (394, 288, 36.5), (415, 291.5, 41), (434, 305.5, 47.5), (450.5, 325, 53.5), (463.5, 349, 56), (471, 375, 55), (475.5, 399, 51)),
+    ((371, 315, 25), (383.5, 310, 35.5), (400, 313, 43.5), (416.5, 319.5, 52), (430.5, 334.5, 60.5), (441, 355, 67), (449, 378, 70), (455.5, 401, 67), (459.5, 420, 61)),
+    ((375, 323, 32), (388, 333, 43), (402, 344, 52.5), (414.5, 357.5, 62), (424.5, 375, 69.5), (432, 394.5, 71.5), (436.5, 414, 70), (439, 431, 65.5), (440, 445, 58.5)),
+    ((380, 336, 38), (392, 349, 47), (403, 366, 55.5), (411.5, 386, 62.5), (416.5, 406, 65), (420.5, 426, 63.5), (423.5, 446, 57), (427.5, 465, 49.5), (432, 485, 41)),
+    ((380.5, 353, 39.5), (391, 368, 47.5), (398, 388, 53), (402, 409, 54.5), (405.5, 429, 52), (410, 449, 46.5), (416, 468, 40), (424, 488, 33), (434, 509, 25.5)),
+    ((374, 371, 36.5), (383, 387, 43.5), (389, 406, 46), (392, 426, 44), (396.5, 446, 39.5), (403, 465, 33.5), (410.5, 483, 27), (418.5, 501, 20.5), (428, 518, 14)),
+    ((366, 383.5, 27.5), (374, 400, 33), (379.5, 418, 33.5), (383, 437, 30), (388, 456, 25.5), (394.5, 474, 20.5), (402, 490, 15.5), (410, 506, 11), (420, 522, 8)),
+    ((361, 392.5, 16), (364, 406, 19), (367.5, 421.5, 18.5), (371.5, 437, 15.5), (377, 453, 12.5), (384, 469, 10), (392.5, 484.5, 7.5), (402, 501, 5.5), (413, 520, 4)),
+    ((356.5, 399.5, 0), (359, 412, 0), (362, 426, 0), (366, 440, 0), (372, 455, 0), (379.5, 470, 0), (388, 485, 0), (398.5, 503, 0), (411, 524, 0)),
 )
 
 
 FACE = 0.7  # how much the ring around the face follows the head instead of the neck
 BLADE = 0.6  # how much of what the shoulder blades would move stays on the breast
 ROWS = (0.0, 0.16, 0.31, 0.45, 0.58, 0.69, 0.79, 0.88, 0.95, 1.0)
-HEM = (0.0, 0.20, 0.38, 0.53, 0.64, 0.73, 0.81, 0.88, 0.945, 1.0)  # most of them where the claws bend
+LONG = (0.0, 0.07, 0.15, 0.24, 0.34, 0.45, 0.56, 0.66, 0.745, 0.82, 0.885, 0.945, 1.0)  # for the mantle
 WIDE = 0.12  # one place around the hood measured in shares of the way to its rim
 
 
@@ -44,7 +47,7 @@ class Layer:
     """Smooth surface through paths from the root to the tip, on one side of the mount."""
 
     def __init__(self, t, paths, side, *, across=41, down=25):
-        self.t, self.count = t, len(paths)
+        self.t, self.count, self.key = t, len(paths), None
         way = [np.array([t.at(sx, sy, side * w) for sx, sy, w in path]) for path in paths]
         s = np.linspace(0.0, 1.0, down)
         way = np.array([curve(p, s) for p in way])  # (path, share, 3)
@@ -80,6 +83,30 @@ class Layer:
         u, v = x - i, y - j
         return (g[i, j] * (1 - u) + g[i + 1, j] * u) * (1 - v) + (g[i, j + 1] * (1 - u) + g[i + 1, j + 1] * u) * v
 
+    def on(self, a, s, high=None):
+        """The same for many places at once, `high` metres above the surface."""
+        g = self.grid if high is None else np.concatenate([self.grid, self.normals.reshape(self.grid.shape)], axis=2)
+        x, y = np.clip(a / (self.count - 1.0), 0, 1) * (g.shape[0] - 1), np.clip(s, 0, 1.15) * (g.shape[1] - 1)
+        i, j = np.minimum(x.astype(int), g.shape[0] - 2), np.minimum(y.astype(int), g.shape[1] - 2)
+        u, v = (x - i)[..., None], (y - j)[..., None]
+        out = (g[i, j] * (1 - u) + g[i + 1, j] * u) * (1 - v) + (g[i, j + 1] * (1 - u) + g[i + 1, j + 1] * u) * v
+        return out if high is None else out[..., :3] + out[..., 3:] * np.asarray(high)[..., None]
+
+    def place(self, points):
+        """Place and share of the surface nearest to each of these points."""
+        p = np.asarray(points, float)
+        if self.key is None:
+            a, s = np.meshgrid(np.linspace(0.0, self.count - 1.0, 181), np.linspace(0.0, LOW, 133), indexing="ij")
+            self.key = np.stack([a.ravel(), s.ravel()], axis=1), self.on(a, s).reshape(-1, 3)
+        out = np.empty((len(p), 2))
+        for i in range(0, len(p), 500):
+            q = p[i : i + 500]
+            key = self.key[0][np.argmin(((q[:, None] - self.key[1][None]) ** 2).sum(axis=2), axis=1)]
+            a, s = (np.clip(key[:, None, j] + d.ravel(), 0.0, top) for j, d, top in zip((0, 1), np.meshgrid(np.linspace(-0.05, 0.05, 11), np.linspace(-0.008, 0.008, 9)), (self.count - 1.0, LOW)))
+            best = np.argmin(((q[:, None] - self.on(a, s)) ** 2).sum(axis=2), axis=1)  # between the points of that grid
+            out[i : i + 500] = np.stack([np.take_along_axis(x, best[:, None], 1)[:, 0] for x in (a, s)], axis=1)
+        return out
+
     def normal(self, p):
         out = np.zeros(3)
         for _, i, d in self.tree.find_n(Vector(p), 6):
@@ -100,7 +127,7 @@ class LionComb:
         self.t, self.rig, self.k = t, rig, t.k
         self.surf = surf.earless()
         self.hoods = [Layer(t, HOOD, side) for side in (LEFT, RIGHT)]
-        self.tiers = []  # where the locks ended up, for the painter
+        self.faces, self.hems = [], []  # those of the tiers, and where the free edges of their locks ended up, for the painter
         self.ear = ear_frame(*(t.at(*EAR_CUP[q]) for q in ("base", "tip")))
 
     def free(self, line, side=1):
@@ -126,17 +153,28 @@ class LionComb:
                 out[bone] = out.get(bone, 0.0) * (1.0 - float(share))
         return out
 
-    def tier(self, mesh, locks, *, cell, chain, over=2.2, under=1.8, ridge=2.2, groove=0.9, edge=6.0, width=7.0, brim=None, sink=3.0, rise=3.0, gap=2.0, free=0.2, start=0.40, gain=0.55, power=1.15, blunt=1.35, v=(0.02, 0.98), ts=ROWS, split=3, breast=(0.06, -0.10), wave=0.0, look=None, **more):
+    def picture(self, points, level=False):
+        """Where points on or near the hood lie in its picture; the left half shares that of the right one. With `level` a point
+        that stands off the hood shows what lies behind it at the same height, so that the drawing runs on over its edges."""
+        hood, p = self.hoods[1], np.abs(np.asarray(points, float) * (1, 0, 0)) + np.asarray(points, float) * (0, 1, 1)
+        at = hood.place(p)
+        if level:
+            foot = hood.on(*at.T)
+            out = hood.on(*at.T, 1.0) - foot
+            wide = np.linalg.norm(out[:, :2], axis=1)
+            at = hood.place(p - out * (1, 1, 0) * (((p - foot) * out).sum(axis=1) / np.maximum(wide, 0.45) ** 2)[:, None])
+        return np.stack([0.003 + 0.994 * at[:, 0] / (hood.count - 1.0), 0.002 + 0.745 * at[:, 1] / LOW], axis=1)
+
+    def tier(self, mesh, locks, *, chain, over=2.2, under=1.8, ridge=2.2, groove=0.9, edge=6.0, width=7.0, brim=None, sink=3.0, rise=3.0, grow=0.6, gap=2.0, free=0.2, start=0.40, gain=0.55, power=1.15, blunt=1.35, ts=ROWS, split=3, breast=(0.06, -0.10), hem=None, **more):
         """Neighbouring locks, each given by the way of its middle line over the hood from the root to the tip (place and share),
-        where it begins to taper and how far its tip stands off. They begin `sink` below the hood and end `rise` above it. The
-        table holds the right side and the locks in the middle; the tier runs over the middle of throat or crest as one piece.
-        With `brim`, the half width of its first lock on the free side, it is a ring that ends under that lock. `cell` is the
-        picture of its last lock, the others follow, so that neighbours lie side by side there. `wave` is how far all locks
-        swing to both sides on their way, later and later around the hood; `look` goes to the painter."""
+        where it begins to taper and how far its tip stands off. They begin `sink` below the hood and lie `rise` above it from
+        the share `grow` of their way on. The table holds the right side and the locks in the middle; the tier runs over the
+        middle of throat or crest as one piece. `brim` is the half width of its first lock where it ends on a free side there,
+        under that lock. `hem` tells the painter how strong the shadow below its free edges is and the line along them."""
         k, out, last = self.k, [], self.hoods[0].count - 1
         starts = [lock[0][0][0] for lock in locks]
         right, left = [(1, n) for n in range(len(locks))], [(0, n) for n in reversed(range(len(locks))) if 0 < starts[n] < last]
-        closes = brim is not None and starts[0] == 0
+        closes = starts[0] == 0
         if closes:
             left.append((0, 0))
         row = right + left if starts[-1] == last else left + right
@@ -144,20 +182,65 @@ class LionComb:
             (way, belly, high), hood, path = locks[n], self.hoods[side], []
             deep = 2.5 if closes and i == len(row) - 1 else 0.0
             for x, (a, s) in zip(STEPS, curve([(WIDE * a, s) for a, s in way], STEPS)):
-                a, near = a / WIDE, min(1.0, abs(a / WIDE) / 1.2, abs(last - a / WIDE) / 1.5)
-                p = hood.point(a, s)
-                p = p + unit(hood.point(min(last, a + 0.1), s) - hood.point(max(0.0, a - 0.1), s)) * wave * k * near * float(smoothstep(0.05, 0.35, x)) * math.sin(2 * math.pi * (s / 0.40 - 0.10 * a))
-                up = -sink + (sink + rise) * float(smoothstep(0.0, 0.6, x)) + high * (max(0.0, x - 0.68) / 0.32) ** 1.7 - deep
+                p = hood.point(a / WIDE, s)
+                up = -sink + (sink + rise) * float(smoothstep(0.0, grow, x)) + high * (max(0.0, x - 0.68) / 0.32) ** 1.7 - deep
                 path.append((p + hood.normal(p) * up * k) * ((0, 1, 1) if starts[n] in (0, last) else (1, 1, 1)))
             a1 = way[-1][0]
             weight = self._flowing(path, chain(a1, "LR"[side]), start=start, full=1.0, gain=gain(a1) if callable(gain) else gain, reach=0.9, breast=breast)
-            out.append(dict(points=path, width=(brim if brim is not None and i in (0, len(row) - 1) else width) * k, weight=weight, stamp=cell + len(locks) - 1 - n, flip=side == 0, v0=v[0], v1=v[1], belly=belly, power=power, blunt=blunt))
+            out.append(dict(points=path, width=(brim if brim is not None and i in (0, len(row) - 1) else width) * k, weight=weight, stamp=0, v0=0.0, v1=1.0, belly=belly, power=power, blunt=blunt))
             if starts[n] in (0, last):
                 out[-1]["bare"] = 0.9  # it lies on both of its neighbours, and its flanks move more than its middle
         facing = lambda p: self.hoods[int(p[0] > 0)].normal(p) if abs(p[0]) > 1e-4 else unit(self.hoods[0].normal(p) + self.hoods[1].normal(p))  # or the locks in the middle lean to the left
-        laid = mesh.fleece(out, facing, ts=ts, split=split, ridge=ridge * k, groove=groove * k, over=over * k, under=under * k, edge=(brim or edge) * k, surf=self.surf, gap=gap * k, free=free, **{"comb": 0.6, "swell": 0.15, "tuck": 0.012, "rim": 0.0, "lining": UNDER, **more})
-        mine = [dict(laid[row.index((1, n))], cell=cell + len(locks) - 1 - n, split=split, middle="first" if starts[n] == 0 else "last" if starts[n] == last else None) for n in range(len(locks))]
-        self.tiers.append(dict(locks=mine, grid=GRID, **(look or {})))
+        first = len(mesh.faces)
+        laid = mesh.fleece(out, facing, ts=ts, split=split, ridge=ridge * k, groove=groove * k, over=over * k, under=under * k, edge=(brim or edge) * k, surf=self.surf, gap=gap * k, free=free, **{"swell": 0.15, "tuck": 0.012, "rim": 0.0, "lining": UNDER, **more})
+        self.faces.append(range(first, len(mesh.faces)))
+        if hem:
+            self.hems.append((*hem, [laid[row.index((1, n))]["rows"] for n in range(len(locks))]))
+
+    def spread(self, mesh):
+        """Gives all locks of the tiers their places in the picture of the hood."""
+        at = self.picture(mesh.verts)
+        for i in (i for faces in self.faces for i in faces):
+            _, soft, under = mesh.uvs[i]
+            if not under:
+                mesh.uvs[i] = (tuple(tuple(at[v]) for v in mesh.faces[i]), soft, under)
+
+    def flame(self, mesh, side, way, half, high, closed, near):
+        """A lock of its own on the hood: its root grows out of the hair below, with which it moves, and its tip curls away from
+        it. `way` is that of its middle line in points of the sheet, `half` its half width and `high` the height of its back. It
+        has an underside from the row `closed` on, where it stands off the hair."""
+        k, hood, base, last = self.k, self.hoods[int(side >= 0)], len(mesh.verts), len(FLAME) - 1
+        flat = (1, 1, 1) if side else (0, 1, 1)
+        line = curve(self.free(way, side or 1), [row[0] for row in FLAME])
+        ways = np.gradient(line, axis=0)
+        for i, (_, wide, low, back, under) in enumerate(FLAME):
+            p, flow, out = line[i], unit(ways[i]), hood.normal(line[i]) * flat
+            N = unit(out - flow * float(out @ flow))
+            B = np.cross(flow, N) * half * wide * k
+            above = max(0.0, float((p - hood.point(*hood.place([p * flat])[0])) @ N))
+            row = (p + B + N * low * k, p + N * back * high * k, p - B + N * low * k) + ((p - N * under * above,) if closed <= i < last else ())
+            for q in row if i < last else (p,):
+                mesh.verts.append(q)
+                mesh.proxy.append(out)
+                mesh.alpha.append((0.0, 0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.8)[i])
+                mesh.weights.append(dict(mesh.weights[near.find(Vector(line[min(i, last - 3)]))[1]]))
+        at, rows = base, []
+        for i in range(last):
+            rows.append(range(at, at + (4 if i >= closed else 3)))
+            at += len(rows[-1])
+        new = []
+        for a, b in zip(rows[:-1], rows[1:]):
+            new += [((a[0], a[1], b[1], b[0]), False), ((a[1], a[2], b[2], b[1]), False)]
+            if len(b) > 3:
+                new += [(f, True) for f in ([(a[2], a[3], b[3], b[2]), (a[3], a[0], b[0], b[3])] if len(a) > 3 else [(a[2], b[3], b[2]), (a[0], b[0], b[3]), (a[2], a[0], b[3])])]
+        a = rows[-1]
+        new += [((a[i], a[j], at), i > 1) for i, j in ((0, 1), (1, 2), (2, 3), (3, 0))]
+        for i in (q[3] for q in rows if len(q) > 3):
+            mesh.proxy[i] = np.array((0.0, -0.3, 0.95))  # undersides take the light from above, or they turn mustard
+        places = self.picture(mesh.verts[base:], level=True)
+        way = 1 if mesh._looks_out([(f, None, False) for f, below in new if not below]) else -1
+        mesh._add_sheet([(f[::way], tuple(tuple(places[v - base]) for v in f[::way]), False) for f, _ in new], 1.0, turn=False)
+        mesh.locks += 1
 
     def _flowing(self, path, chain, breast, **hang):
         """Weights of a lock by its middle line alone, evened out along it: all corners of a row move as one, or a lock
@@ -188,89 +271,77 @@ class LionComb:
             return rows[t]
         return fn
 
-    def clear_ears(self, mesh, first):
-        """Lays hair from the corner `first` on behind the ears where it would fill their cups."""
+    def clear_ears(self, mesh, first, last, down=False):
+        """Lays hair from the corner `first` to `last` behind the ears, or below them, where it would fill their cups."""
         a, axis, side, f, k = *self.ear, self.k
         long, wide, deep = np.linalg.norm(axis), EAR_CUP["width"] * k, EAR_CUP["depth"] * k
-        for i in range(first, len(mesh.verts)):
+        for i in range(first, last):
             p = np.asarray(mesh.verts[i]) * ((-1.0 if mesh.verts[i][0] < 0 else 1.0), 1.0, 1.0)
             t, u, v = (p - a) @ axis / long**2, (p - a) @ side / wide, (p - a) @ f / deep
             if -0.15 < t < 1.08 and abs(u) < 1.12 and -1.15 < v < 2.5:
-                p = p - f * (v + 1.15) * deep
+                p = p - (axis * (t + 0.15) if down else f * (v + 1.15) * deep)
                 mesh.verts[i] = p * ((-1.0 if mesh.verts[i][0] < 0 else 1.0), 1.0, 1.0)
 
-    def lining(self, mesh, hood, places, *, rim=0.80, foot=0.66, sink=5.0):
-        """Closes the hollow between the rim of the hood and the neck, as seen from behind."""
-        rows = [[], []]
+    def lining(self, mesh, hood, places, near):
+        """Closes the mane behind: dark fur under the tips of its rim and from there to the skin, as seen from the saddle."""
+        rows = [[], [], [], []]
         for a in places:
-            p, q = hood.point(a, rim), hood.point(a, foot)
-            p = p - hood.normal(p) * sink * self.k
-            q = np.array(self.surf.skin.find_nearest(Vector(0.6 * p + 0.4 * q))[0][:])
-            for row, r, held in zip(rows, (p, q), (self.coat, self.skin)):
-                mesh.verts.append(r)
-                mesh.proxy.append(unit(p - q))
+            p, r, flow = hood.point(a, 0.68), hood.point(a, 0.92), unit(hood.point(a, 0.95) - hood.point(a, 0.85))
+            deep = 1.5 + 3.0 * (1.0 - float(smoothstep(0.3, 1.2, a)))  # the lock along the parting lies lower than its neighbours
+            p, r = p - hood.normal(p) * deep * self.k, r - hood.normal(r) * (deep + 1.0) * self.k
+            q = np.array(self.surf.skin.find_nearest(Vector(0.8 * r + 0.2 * p))[0][:])
+            held = mesh.weights[near.find(Vector(p))[1]], mesh.weights[near.find(Vector(r))[1]], self.skin(q)
+            for row, c, out, x, y in zip(rows, (p, r, 0.5 * (r + q) + flow * 2.5 * self.k, q), (hood.normal(p), unit(hood.normal(r) + flow), flow, flow), (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.5, 1.0)):
+                mesh.verts.append(c)
+                mesh.proxy.append(out)
                 mesh.alpha.append(0.0)
-                mesh.weights.append(held(r))
+                mesh.weights.append({bone: sum(h.get(bone, 0.0) * w for h, w in zip(held, (x, 1.0 - x - y, y))) for bone in {*held[0], *held[1], *held[2]}})
                 row.append(len(mesh.verts) - 1)
-        faces = []
-        for i in range(len(places) - 1):
-            f = (rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i])
-            a, b, c = (mesh.verts[v] for v in f[:3])
-            flow = hood.point(places[i], 1.0) - hood.point(places[i], foot)
-            v0, v1 = (0.45 + 0.40 * abs((x / 4.0) % 2.0 - 1.0) for x in (i, i + 1))
-            uv = tuple(mesh.uv(UNDER[1], u, v) for u, v in ((0.1, v0), (0.1, v1), (0.9, v1), (0.9, v0)))
-            if float(np.cross(b - a, c - b) @ flow) < 0:
-                f, uv = f[::-1], uv[::-1]
-            faces.append((f, uv, False))
-        mesh._add_sheet(faces, 0.5, turn=False)
+        across = [0.1 + 0.8 * abs((0.9 * a) % 2.0 - 1.0) for a in places]
+        faces = [((m[i], m[i + 1], n[i + 1], n[i]), tuple(mesh.uv(UNDER[1], across[j], v) for j, v in ((i, v0), (i + 1, v0), (i + 1, v1), (i, v1))), False)
+                 for m, n, v0, v1 in zip(rows[:-1], rows[1:], (0.95, 0.75, 0.48), (0.75, 0.48, 0.22)) for i in range(len(places) - 1)]
+        mesh._add_sheet(faces, 0.8)
 
 
 STEPS = (0.0, 0.12, 0.25, 0.38, 0.50, 0.61, 0.71, 0.80, 0.88, 0.95, 1.0)
 # Every lock: its way over the hood (place, share), where it begins to taper, how far its tip stands off. The ways are those of
 # the hair drawn on the sheet, and the tips lie where it has some.
-GOLD_CROWN = (  # a fan from the hairline over the forehead, whose tips stand up and lean outward
-    (((0.05, 0.00), (0.10, 0.08), (0.18, 0.16), (0.28, 0.24)), 0.55, 2), (((0.32, 0.00), (0.44, 0.12), (0.60, 0.24), (0.80, 0.345)), 0.60, 2),
-    (((0.78, 0.00), (0.92, 0.14), (1.08, 0.28), (1.28, 0.415)), 0.62, 3), (((1.24, 0.00), (1.38, 0.15), (1.58, 0.30), (1.80, 0.445)), 0.64, 8),
-    (((1.70, 0.00), (1.84, 0.15), (2.02, 0.31), (2.35, 0.48)), 0.68, 4), (((2.20, 0.00), (2.18, 0.13), (2.30, 0.27), (2.75, 0.46)), 0.70, 2),
-    (((2.72, 0.00), (2.66, 0.08), (2.72, 0.17), (2.98, 0.28)), 0.72, 2),
-)
 GOLD_RING = (  # below the ears, around the cheeks and under the chin
     (((3.05, 0.00), (3.30, 0.12), (3.75, 0.24), (4.30, 0.34), (4.75, 0.42)), 0.72, 2),
     (((3.75, 0.00), (3.95, 0.12), (4.45, 0.24), (5.05, 0.34), (5.45, 0.42)), 0.72, 2), (((4.80, 0.00), (4.95, 0.12), (5.35, 0.24), (5.95, 0.34), (6.40, 0.43)), 0.72, 3),
     (((5.85, 0.00), (5.95, 0.11), (6.25, 0.22), (6.95, 0.33), (7.60, 0.43)), 0.72, 3), (((6.90, 0.00), (7.05, 0.12), (7.45, 0.24), (8.00, 0.35), (8.45, 0.45)), 0.72, 3),
     (((8.10, 0.00), (8.30, 0.14), (8.65, 0.28), (9.05, 0.40), (9.25, 0.50)), 0.72, 3), (((10, 0.00), (10, 0.20), (10, 0.38), (10, 0.55)), 0.74, 8),
 )
-BROWN = (  # the first four leave the parting on the crest one behind the other and sweep outward
-    (((0.05, 0.62), (0.15, 0.72), (0.45, 0.82), (0.90, 0.93)), 0.70, 2), (((0.05, 0.50), (0.20, 0.60), (0.60, 0.71), (1.30, 0.84)), 0.70, 2),
-    (((0.05, 0.38), (0.25, 0.50), (0.80, 0.62), (1.65, 0.75)), 0.70, 3), (((0.30, 0.26), (0.50, 0.38), (1.10, 0.52), (2.05, 0.66)), 0.70, 4),
-    (((2.60, 0.12), (2.35, 0.23), (2.40, 0.35), (2.95, 0.48)), 0.70, 6), (((3.10, 0.20), (2.75, 0.33), (2.75, 0.48), (3.20, 0.64)), 0.72, 8),
-    (((3.50, 0.22), (3.20, 0.36), (3.20, 0.52), (3.35, 0.67), (3.60, 0.82)), 0.74, 9), (((4.05, 0.24), (4.20, 0.36), (4.50, 0.49), (4.60, 0.62), (4.65, 0.75)), 0.74, 2),
+BROWN = (  # on the breast and below the shoulder
     (((4.75, 0.25), (4.95, 0.35), (5.45, 0.45), (5.80, 0.53), (6.05, 0.61)), 0.74, 2), (((5.50, 0.27), (5.90, 0.38), (6.45, 0.50), (6.80, 0.61), (6.95, 0.71)), 0.74, 2),
     (((6.50, 0.28), (7.05, 0.40), (7.60, 0.52), (7.85, 0.62), (7.95, 0.72)), 0.74, 3), (((7.80, 0.28), (8.25, 0.41), (8.65, 0.55), (8.95, 0.70)), 0.74, 4),
     (((10, 0.25), (10, 0.43), (10, 0.62), (10, 0.80)), 0.76, 9),
 )
-DARK_RIM = (  # the hem over withers, shoulders and breast; its tips bend back like claws
-    (((0, 0.10), (0, 0.40), (0, 0.70), (0, 0.97)), 0.80, 2), (((0.45, 0.48), (0.90, 0.64), (1.02, 0.79), (0.85, 0.92), (0.48, 1.03)), 0.66, 4),
-    (((1.25, 0.46), (1.72, 0.62), (1.88, 0.77), (1.66, 0.90), (1.20, 1.00)), 0.64, 4), (((2.05, 0.46), (2.40, 0.62), (2.46, 0.76), (2.32, 0.88), (1.98, 0.99)), 0.64, 4),
-    (((2.85, 0.46), (2.98, 0.62), (2.98, 0.78), (3.12, 0.91), (2.98, 1.035)), 0.66, 4), (((3.60, 0.46), (3.72, 0.62), (3.78, 0.78), (4.02, 0.91), (4.00, 1.03)), 0.66, 4),
-    (((4.35, 0.46), (4.55, 0.60), (4.88, 0.74), (5.10, 0.87), (4.98, 1.00)), 0.72, 4), (((5.20, 0.46), (5.52, 0.60), (5.90, 0.75), (6.15, 0.90), (6.05, 1.05)), 0.78, 4),
-    (((6.10, 0.46), (6.56, 0.60), (6.98, 0.75), (7.22, 0.91), (7.20, 1.05)), 0.82, 4), (((7.15, 0.46), (7.60, 0.62), (7.98, 0.79), (8.20, 0.92), (8.22, 1.03)), 0.85, 4),
-    (((8.50, 0.46), (8.75, 0.62), (9.00, 0.80), (9.12, 1.00)), 0.86, 4), (((10, 0.46), (10, 0.64), (10, 0.84), (10, 1.06)), 0.86, 5),
+MANTLE = (  # from the hairline on the forehead, and below the ring from under it, to the rim over withers, shoulders and breast, whose tips bend back like claws
+    (((0, 0.00), (0, 0.25), (0, 0.50), (0, 0.76), (0, 1.02)), 0.78, 3), (((0.55, 0.00), (0.72, 0.25), (0.90, 0.50), (1.04, 0.74), (0.90, 0.89), (0.50, 1.03)), 0.76, 5),
+    (((1.25, 0.00), (1.46, 0.25), (1.70, 0.50), (1.90, 0.74), (1.70, 0.88), (1.20, 1.01)), 0.76, 5), (((2.05, 0.00), (2.20, 0.25), (2.38, 0.50), (2.48, 0.74), (2.34, 0.87), (1.95, 1.00)), 0.76, 5),
+    (((2.85, 0.00), (2.95, 0.25), (2.98, 0.50), (2.98, 0.75), (3.12, 0.90), (2.95, 1.04)), 0.76, 5), (((3.60, 0.18), (3.68, 0.38), (3.74, 0.58), (3.82, 0.77), (4.02, 0.90), (3.98, 1.04)), 0.76, 5),
+    (((4.35, 0.18), (4.50, 0.38), (4.68, 0.57), (4.90, 0.74), (5.10, 0.87), (4.96, 1.01)), 0.72, 4), (((5.20, 0.18), (5.40, 0.38), (5.66, 0.58), (5.95, 0.76), (6.20, 0.90), (6.10, 1.05)), 0.76, 4),
+    (((6.10, 0.18), (6.42, 0.38), (6.74, 0.58), (7.05, 0.77), (7.35, 0.91), (7.45, 1.04)), 0.80, 4), (((7.15, 0.18), (7.45, 0.38), (7.80, 0.58), (8.18, 0.79), (8.55, 0.92), (8.80, 1.03)), 0.84, 3),
+    (((8.50, 0.18), (8.70, 0.40), (8.95, 0.64), (9.25, 0.84), (9.60, 1.04)), 0.86, 3), (((10, 0.18), (10, 0.40), (10, 0.64), (10, 0.86), (10, 1.11)), 0.88, 5),
 )
-
-
-CREST = (  # tips that stand up over the forehead and along the parting: upper edge and lower edge, which end in the same tip, and the place of the hood whose colour they take on
-    (((353.0, 314, 2.5), (350.6, 305.5, 3), (351.5, 297.5, 5), (353.0, 291.8, 7), (354.7, 287, 9.5)), ((355.5, 315, 4.5), (356.6, 306.5, 7.2), (356.6, 298.5, 8.5), (356, 293, 9.2)), 0.3),
-    (((361, 290, 3.5), (368, 284.3, 8), (372.8, 279.6, 14), (375.6, 275.6, 19), (377.8, 271.8, 23.5)), ((367, 293.5, 15), (374, 286.5, 17.5), (376.6, 282, 18.5), (377.6, 277.5, 20.8)), None),
-    (((378, 284, 3), (390, 279.2, 7), (401, 278.2, 13.5), (406.3, 276.2, 17.5), (410.5, 272.3, 21.5)), ((388, 289.5, 14.5), (400, 284.6, 16), (406, 281.6, 17.2), (408.8, 277.5, 19.2)), None),
-    (((405, 283.2, 16), (415, 282.8, 25), (421, 283.6, 32), (425, 283.8, 37), (429, 283, 41.5)), ((408, 291, 28), (417, 288.6, 32), (421.5, 286.7, 35.5), (425.3, 285.2, 38.5)), None),
-    (((424, 289.5, 4), (436, 293.5, 10), (446, 299.2, 17), (452.5, 299.8, 21.5), (457.5, 298, 25.5)), ((430, 301, 22), (441, 304.8, 23), (448.5, 305.2, 23.5), (453.2, 302.3, 24)), 0.7),
-    (((450, 308, 5), (460, 318, 11), (467.5, 326.5, 16), (472.5, 328.8, 20), (477, 328, 23.5)), ((450, 323, 23), (461, 331.3, 24), (468.5, 332.3, 23.5), (473, 331, 23.3)), 0.7),
-    (((466, 332.5, 5), (473, 337.5, 10), (477.5, 341.3, 14), (481.5, 343.2, 18)), ((466, 343.5, 22), (473, 344.8, 21), (477.5, 344.4, 19.5)), 0.7),
-    (((474, 344, 5), (480.5, 348.5, 9.5), (484.5, 351.6, 13), (488.5, 353.2, 17)), ((473.5, 355, 22), (480.5, 356.4, 21), (484.5, 355.2, 19)), 0.7),
+FLAME = (  # rows of a flame: how far along, half width, height of its edges in pixels and of its back over its middle line, and how far its underside goes down to the hair below
+    (0.0, 0.10, -1.2, -0.3, None), (0.17, 0.62, -1.3, 0.4, None), (0.36, 0.94, -1.2, 0.9, None), (0.54, 1.0, -1.0, 1.0, 1.1), (0.69, 0.80, -0.7, 0.9, 1.0),
+    (0.81, 0.50, -0.3, 0.6, 0.85), (0.91, 0.24, 0.0, 0.3, 0.35), (1.0, 0.0, 0.0, 0.0, None),
 )
-PARTING = (  # the one tip in the middle, between the second pair: both its edges; it leans to his left
-    ((362, 293.0, 7), (366, 287.2, 8), (369.5, 282.6, 6), (372, 279.0, 1.5), (374.5, 275.2, -5.5)), ((362, 293.0, -7), (366, 287.4, -8.5), (369.5, 283.2, -9.5), (372, 279.8, -8)),
+FLAMES = (  # which sides have it, the way of its middle line, half width, height of its back and the first row with an underside
+    ((0,), ((353.4, 309, 0.3), (356.2, 298.5, 1.0), (363.5, 289, 1.3), (370.8, 282.8, 0.6), (374.8, 277.8, -2.6), (377.4, 270.8, -8.6)), 7.5, 3.0, 4),  # crown: a fan from the middle of the hairline
+    ((1, -1), ((354.6, 315, 3.4), (353.4, 308, 4.4), (353.2, 301, 5.2), (354.0, 294.5, 5.6), (353.9, 287.8, 5.8)), 3.4, 2.0, 5),
+    ((1, -1), ((353.5, 306, 5), (361, 294, 8.5), (375, 284.2, 11), (390, 279.4, 13.5), (401.5, 277.4, 17.0), (410.5, 272.5, 24.2)), 8.5, 3.0, 3),
+    ((1, -1), ((359, 303, 11), (367.5, 294, 18.5), (382.5, 284, 24.5), (400, 281.8, 29.0), (414, 284.0, 36), (427.5, 285.6, 44.5)), 8.5, 3.0, 3),
+    ((1, -1), ((366.5, 303.5, 18), (377, 295.5, 28.5), (391, 289.5, 36), (402, 290.5, 42.5), (413.5, 296.6, 55.5)), 6.5, 3.0, 4),
+    ((1, -1), ((424, 285.0, 21.5), (434, 290.6, 22), (443.5, 296.3, 21.5), (450.5, 299.0, 21), (457.5, 298.6, 20)), 7.5, 1.8, 4),  # crest
+    ((1, -1), ((446, 300.5, 23.5), (454.5, 309, 23), (461.5, 318, 22), (468, 325.8, 21.5), (476.5, 328.0, 20.5)), 7.5, 1.8, 4),
+    ((1, -1), ((463.5, 321.5, 22), (470, 332.5, 21), (476.5, 342, 19.5), (482, 349.3, 18), (489.5, 352.8, 16)), 7.0, 1.8, 4),
+    ((1, -1), ((417, 308, 48), (423, 317, 53), (428.5, 325, 58), (432, 331.8, 63.0), (436, 337.2, 71.5)), 8.5, 4.6, 4),  # sides
+    ((1, -1), ((425, 339, 60.5), (430, 349, 65), (435, 358.5, 68.5), (439, 367, 72.2), (443, 373.2, 79.5)), 9.0, 4.8, 4),
+    ((1, -1), ((429.5, 373, 70), (433, 383.5, 72), (436, 393.5, 73.6), (439, 403.2, 75.6), (442, 412.0, 80.5)), 9.0, 4.4, 4),
+    ((1, -1), ((434, 404, 71.5), (436.5, 414, 71.5), (438, 424, 70.5), (438.5, 433.5, 69), (438, 443, 69)), 8.5, 2.6, 5),
 )
 EAR_FUR = (  # light strands from the front edge of the ear into its cup: where each begins, and the hem of hollows and tips by turns
     ((378.8, 307.0, 22.5), (381.0, 308.0, 31.5)), ((377.4, 308.8, 23.0), (386.5, 308.8, 40.5)), ((376.3, 310.6, 23.5), (381.6, 310.8, 34.0)),
@@ -390,7 +461,7 @@ def elbow_fur(c, mesh, side):
     sheet = [(a[i], b[i], b[i + 1], a[i + 1]) for a, b in zip(below[:-1], below[1:]) for i in (0, 1)]
     mesh._add_sheet([(f, tuple(at(v) for v in f), False) for f in sheet], 0.7)
     mesh.locks += len(ELBOW)
-    return paint.ELBOW, window, None, 96.0
+    return paint.ELBOW, window, 96.0
 
 
 def _window(c, points):
@@ -403,41 +474,6 @@ def _seen(c, mesh, cell, window):
     """Places in the picture of a cell that shows this part of the side view: everything there carries the drawing from the side."""
     x0, y0, x1, y1 = window
     return lambda i: (lambda q: mesh.uv(cell, (q[0] - x0) / (x1 - x0), (q[1] - y0) / (y1 - y0)))(c.t.pixel(mesh.verts[i][None])[0])
-
-
-def crest(c, mesh):
-    """Tips that stand up on both sides of the parting. Each is a flat lock that leans outward, with its root in the hair below,
-    which it moves with."""
-    k, near, windows = c.k, kdtree.KDTree(len(mesh.verts)), []
-    for i, p in enumerate(mesh.verts):
-        near.insert(Vector(p), i)
-    near.balance()
-    for n, (upper, lower, like) in enumerate(CREST):
-        windows.append(("side", _window(c, upper + lower), like))
-        at = _seen(c, mesh, HOOK + n, windows[-1][1])
-        for side in (LEFT, RIGHT, 0) if n == 1 else (LEFT, RIGHT):
-            high, low = (c.free(upper, side), np.vstack([c.free(lower, side), c.free(upper[-1:], side)])) if side else (c.free(PARTING[0]), c.free(PARTING[1] + PARTING[0][-1:]))
-            middle, base, last = 0.5 * (high + low), len(mesh.verts), len(high) - 1
-            out = unit((0.45 * side, 0.85, 0.25)) if n == 0 or not side else None
-            held = [dict(mesh.weights[near.find(Vector(p))[1]]) if n else {"Head": 1.0} for p in middle[: last - 1]]
-            for i in range(last + 1):
-                N = out if out is not None else c.hoods[int(side > 0)].normal(middle[i])
-                ridge = middle[i] + N * (3.0, 3.0, 2.6, 1.8, 0.0)[i + 4 - last] * k
-                for p in (high[i], ridge, low[i]) if i < last else (high[i],):
-                    mesh.verts.append(p)
-                    mesh.proxy.append(N)
-                    mesh.alpha.append((0.0, 0.4, 0.7)[min(i, 2)])
-                    mesh.weights.append(dict(held[min(i, last - 2)]))
-            new, under, like_it = [], [], base if side else base - 3 * last - 1  # the one in the middle has the drawing of its neighbour
-            for i in range(last):
-                for x, y in ((0, 1), (1, 2), (2, 0)):
-                    a, b = base + 3 * i + x, base + 3 * i + y
-                    f = (a, b, b + 3, a + 3) if i < last - 1 else (a, b, base + 3 * last)
-                    new.append((f, tuple(at(like_it + v - base) for v in f)))
-                    under.append(y == 0)
-            mesh._add_closed(new + [((base, base + 2, base + 1), tuple(at(like_it + v) for v in (0, 2, 1)))], 0.7, under + [True], [False] * len(new) + [True])
-    mesh.locks += 2 * len(CREST) + 1
-    return windows
 
 
 def ear_fur(c, mesh, side):
@@ -470,14 +506,6 @@ def ear_fur(c, mesh, side):
     return window
 
 
-LOOKS = {  # for the painter: which tier comes first, the shadow of the one above, the ink along free edges
-    "crown": dict(order=0, under=0.0, ink=0.4),
-    "ring": dict(order=1, under=4.0, ink=0.3),
-    "amber": dict(order=2, under=8.0, ink=0.15),
-    "dark": dict(order=3, under=10.0, ink=0.5),
-}
-
-
 def lion(c):
     mane, chains = HairMesh(*GRID), []
     mane.lit = 0.05
@@ -489,21 +517,32 @@ def lion(c):
         chains.append((f"ManeDynSideA_{tag}", "Neck_03", line(((420, 350, 60), (432, 380, 70), (434, 412, 70)), side)))
         chains.append((f"ManeDynSideB_{tag}", "Neck_01", line(((446, 366, 66), (454, 390, 66), (458, 414, 61)), side)))
         chains.append((f"ManeDynSideC_{tag}", "Neck_01", line(((446, 308, 20), (466, 336, 24), (480, 366, 25)), side)))
-    calm = lambda a: 0.30 if a < 3.2 else 0.55  # less wind in the locks before the saddle and her hands
-    places = np.linspace(0.0, 8.8, 15)
+    meet = lambda a, width: math.exp(-(((a - 5.4) / width) ** 2))  # locks beside each other that hang on different springs are pulled wide where these swing apart
+    calm = lambda a: 0.30 if a < 3.2 else 0.55 - 0.34 * meet(a, 1.6)  # less wind in the locks before the saddle and her hands
+    hem = lambda a: 0.30 + 0.25 * float(smoothstep(6.0, 8.0, a)) - 0.17 * meet(a, 1.2)  # and in the hem over the shoulders, which would stand off like cloth
+    beard = lambda a: 0.55 - 0.33 * float(smoothstep(6.0, 9.0, a))  # and below the chin, where it would press the golden tips into the breast
+    first = len(mane.verts)
+    c.tier(mane, MANTLE, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynBrisket", sink=2.0, rise=0.4, grow=0.10, ridge=1.2, groove=0.6, over=1.6, under=1.4, ts=LONG, split=8, gain=hem, bare=0.80)
+    near = kdtree.KDTree(len(mane.verts))
+    for i in range(first, len(mane.verts)):
+        near.insert(Vector(mane.verts[i]), i)
+    near.balance()
+    places = np.linspace(0.0, 8.8, 19)
     for hood in c.hoods:
-        for part in (places[:9], places[11:]):  # the breast strap passes between them
-            c.lining(mane, hood, part)
-    first = len(mane.alpha)
-    c.tier(mane, DARK_RIM, cell=DARK, chain=lambda a, tag: "ManeDynCrown" if a == 0 else f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideB_{tag}" if a < 5.0 else "ManeDynBrisket", brim=10.0, sink=5.5, rise=1.0, gap=3.0, ts=HEM, split=5, gain=calm, bare=0.66, look=LOOKS["dark"])
-    mane.alpha[first:] = [0.0] * (len(mane.alpha) - first)  # no ink line: it would cover these locks where the pounce shows them from inside
-    c.tier(mane, BROWN, cell=AMBER, chain=lambda a, tag: f"ManeDynSideC_{tag}" if a < 2.0 else f"ManeDynSideA_{tag}" if a < 6.0 else "ManeDynBrisket", brim=7.5, rise=4.0, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, look=LOOKS["amber"])
-    c.clear_ears(mane, first)
-    c.tier(mane, GOLD_RING, cell=RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynBrisket", rise=5.0, gap=0.5, free=0.25, breast=None, split=4, bare=0.66, look=LOOKS["ring"])
-    crown = len(mane.verts)
-    c.tier(mane, GOLD_CROWN, cell=CROWN, chain=lambda a, tag: "ManeDynCrown", sink=1.0, rise=4.0, gap=0.5, edge=3.0, width=5.0, gain=0.25, split=4, bare=0.6, lining=(CROWN + 2, CROWN + 3, CROWN + 4), look=LOOKS["crown"])
-    c.clear_ears(mane, crown)
-    c.windows = {HOOK + n: what for n, what in enumerate(crest(c, mane))}
+        for part in (places[:12], places[14:]):  # the breast strap passes between them
+            c.lining(mane, hood, part, near)
+    c.tier(mane, BROWN, chain=lambda a, tag: "ManeDynBrisket", brim=7.5, split=4, gain=calm, breast=(0.18, 0.0), bare=0.66, hem=(8.0, 0.2))
+    ring = len(mane.verts)
+    c.tier(mane, GOLD_RING, chain=lambda a, tag: f"ManeDynCheek_{tag}" if a < 10 else "ManeDynBrisket", rise=5.0, gap=0.5, free=0.25, gain=beard, breast=None, split=4, bare=0.66, hem=(8.0, 0.3))
+    flames = len(mane.verts)
+    for sides, *what in FLAMES:
+        for side in sides:
+            c.flame(mane, side, *what, near)
+    c.spread(mane)
+    c.clear_ears(mane, 0, ring)
+    c.clear_ears(mane, ring, flames, down=True)
+    c.clear_ears(mane, flames, len(mane.verts))
+    c.windows = {}
     for side in (LEFT, RIGHT):
         c.windows[EAR] = ("ear", ear_fur(c, mane, side))
         c.windows[FUR] = elbow_fur(c, mane, side)
@@ -513,4 +552,4 @@ def lion(c):
 
 def draw(path, c):
     """Picture of this hair, painted on the finished locks."""
-    paint.paint(path, c, [(TUFT_CELL, paint.tuft(TUFT))] + [(cell, paint.under) for cell in UNDER] + [(cell, paint.seen(*what)) for cell, what in c.windows.items()])
+    paint.paint(path, c, [(TUFT_CELL, paint.tuft(TUFT))] + [(cell, paint.hollow if cell == UNDER[1] else paint.under) for cell in UNDER] + [(cell, paint.seen(*what)) for cell, what in c.windows.items()], GRID, LOW)

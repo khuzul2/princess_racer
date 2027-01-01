@@ -26,7 +26,7 @@ from ground_tack_paint import write_png
 
 gc.DENSITY.update(haunch=1.0, tail=1.0, nose=1.0, teeth=1.0)
 OWN = ("nose", "mouth", "teeth")  # regions of the accents, with colours of their own
-SIDE, FRONT, BACK = (296, 285, 720, 630), (-4, 285, 82, 630), (-4, 372, 82, 630)
+SIDE, FRONT = (296, 285, 720, 630), (-4, 285, 82, 630)
 
 MUZZLE = {
     "side": ((312, 376), (322, 371.6), (329, 368.4), (337, 369.6), (345, 372.6), (350, 378), (352.4, 385), (350, 391), (348.6, 397), (346, 402), (338, 412), (318, 412), (310, 390)),
@@ -255,15 +255,17 @@ def paint(t, uv, part, body_path, ilm_path):
     hidden, below = np.zeros_like(sx), np.zeros_like(sx)
     front = is_trunk & (sx < 506.0) | (region == "leg_f") & (sy < 528.0)
     hidden[front], below[front] = below_mane(t, px[front], pos[front], nrm[front], leg[front])
-    tuft = Canvas(*SIDE)
-    tuft.area(1.0, 0.4, *ELBOW_FUR)
-    hidden = np.maximum(hidden, 0.75 * tuft.at(sx, sy) * (is_trunk | leg) * smooth(-0.55, -0.2, nrm[:, 0]) * (w > 28.0))
 
     # the body as drawn: brightness and how pale it is. The inner sides of the legs, the groin and the skin between the thighs
     # are one tone darker and greyer, and so is the belly seen from below
     tone, pale = np.full_like(sx, 180.0), np.zeros_like(sx)
     step = steps(uv[keep], corners)[tx.f]
     sight, cup = drawn.Face(), region == "ear_in"
+    fur = np.flatnonzero(hidden > 0.02)  # where the mane opens, the skin shows its drawn strands, in the shade
+    hidden[fur] *= 1.0 - 0.5 * smooth(95.0, 185.0, sight.throat(px[fur], step[fur], nrm[fur])[0])
+    tuft = Canvas(*SIDE)
+    tuft.area(1.0, 0.4, *ELBOW_FUR)
+    hidden = np.maximum(hidden, 0.75 * tuft.at(sx, sy) * (is_trunk | leg) * smooth(-0.55, -0.2, nrm[:, 0]) * (w > 28.0))
     tone[is_head], pale[is_head] = sight.outside(px[is_head], step[is_head], nrm[is_head])
     tone[cup], pale[cup] = sight.cup(px[cup], step[cup])
     foot, axis, across, _ = ear_frame(*(t.at(*gl.EAR[q]) for q in ("base", "tip")))  # the cup is dark in its depth and has a light rim
