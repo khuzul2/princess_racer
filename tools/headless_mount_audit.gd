@@ -168,6 +168,7 @@ func _run_audit() -> void:
 				skel.force_update_all_bone_transforms()
 				_check_skeleton_nans(skel, "%s gait %d" % [id_str, g], errors)
 		_audit_kinematic_probes(mc, md, errors)
+		_audit_leaps_and_overlay(mc, md, errors)
 		await _audit_v5_hard_gates(mc, md, wdb, errors)
 		if v6_strict:
 			_audit_v6_probes(mc, md, v6_findings)
@@ -320,6 +321,9 @@ func _run_audit() -> void:
 			dressed.set_equipped_item("SHOES", StringName(look[1]))
 			if (MountCharacter._seated_skin_zones(dressed, look[2]) & 64 != 0) != look[3]:
 				errors.append("Rider in %s and %s: lower legs %s." % [look[0], look[1], "poke through" if look[3] else "vanish"])
+			dressed.set_item_style_field(StringName(look[1]), "fabric", int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
+			if MountCharacter._seated_skin_zones(dressed, look[2]) & 64 != 0:
+				errors.append("Rider in %s and sheer %s: lower legs vanish." % [look[0], look[1]])
 
 	root_node.free()
 
@@ -354,6 +358,36 @@ func _run_audit() -> void:
 			push_error("[headless_mount_audit] FAIL: %s" % e)
 		print("[headless_mount_audit] FAILED with %d error(s)." % errors.size())
 		quit(1)
+
+
+# A jump that a low roof stops, or that ends on a ledge at once, lets the mount gallop on. The living movements that are laid
+# over a clip by hand, whenever she mounts, leave nothing behind in the bones.
+func _audit_leaps_and_overlay(mc: MountCharacter, md: MountData, errors: Array[String]) -> void:
+	for flight: Array in [[], [0.0], [5.0], [7.0, 4.0, 1.0, -2.0, -5.0, -7.0]]: # climb in m/s for every tenth of a second in the air
+		mc.leap()
+		for climb: float in flight:
+			for i: int in range(6):
+				mc.follow_leap(climb, true, 1.0 / 60.0)
+		for i: int in range(60):
+			mc.follow_leap(-0.45, false, 1.0 / 60.0)
+		mc._step_jump_kinematics(1.0 / 60.0)
+		if mc._leaping:
+			errors.append("%s stays in the pose of a jump after %d tenths of a second in the air." % [md.id, flight.size()])
+		mc.reset_jump_arc()
+	var skel: Skeleton3D = mc.get_skeleton()
+	var before: Array[Vector3] = []
+	for bi: int in range(skel.get_bone_count()):
+		before.append(skel.get_bone_pose_scale(bi))
+	mc.set_rider_visible(true, PrincessProfile.new())
+	for i: int in range(5):
+		mc._alive_modifier._time = 0.5 + 0.1 * i
+		mc.refresh_mounted_rider_and_reins()
+	mc.set_rider_visible(false)
+	mc._release_alive_overlay()
+	for bi: int in range(before.size()):
+		if not skel.get_bone_pose_scale(bi).is_equal_approx(before[bi]):
+			errors.append("%s: bone %s keeps the scale %s after she has got on." % [md.id, skel.get_bone_name(bi), skel.get_bone_pose_scale(bi)])
+			break
 
 
 # G23r (informational): the Blender rider-envelope bin must be newer than the mount .glb it was solved against.

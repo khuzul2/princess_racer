@@ -2206,6 +2206,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				if mc_full.has_method("step_fur_physics_deterministic"):
 					mc_full.call("step_fur_physics_deterministic", 1.0 / 60.0)
 				_step_seated_rider_aero(mc_full, 1.0 / 60.0)
+				await process_frame # saddle and hair of the rider only move on when a frame has passed
 
 			var hero_dir: String = abs_out_dir.path_join("video_frames").path_join("%s_%s_hero" % [mid, cname])
 			DirAccess.make_dir_recursive_absolute(hero_dir)
@@ -2305,6 +2306,7 @@ func _render_video_anims(abs_out_dir: String, mount_filter: String, clip_filter:
 				if mc_quad.has_method("step_fur_physics_deterministic"):
 					mc_quad.call("step_fur_physics_deterministic", 1.0 / 60.0)
 				_step_seated_rider_aero(mc_quad, 1.0 / 60.0)
+				await process_frame
 
 			for fi: int in range(total_frames):
 				var sample_t: float = fposmod(float(fi) / 60.0, anim_len)
@@ -2482,6 +2484,7 @@ func _render_video_fur_physics_showcase(abs_out_dir: String, mount_filter: Strin
 					sk.force_update_all_bone_transforms()
 				mc.call("step_fur_physics_deterministic", 1.0 / 60.0)
 				_step_seated_rider_aero(mc, 1.0 / 60.0)
+				await process_frame
 
 			var out_frames_dir: String = abs_out_dir.path_join("video_frames").path_join("%s_%s_quad" % [mid, tag])
 			DirAccess.make_dir_recursive_absolute(out_frames_dir)

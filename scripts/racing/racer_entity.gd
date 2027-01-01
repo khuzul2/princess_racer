@@ -120,6 +120,7 @@ func return_to_home_station() -> void:
 		wake_ribbon.clear_trail()
 	_stop_motion_vfx()
 	if mount_character != null:
+		mount_character.reset_jump_arc()
 		mount_character.set_gait_mode(MountCharacter.GaitMode.IDLE)
 		mount_character.set_wind_vector(0.0, 0.0, 0.0)
 

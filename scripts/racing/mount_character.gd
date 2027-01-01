@@ -755,8 +755,7 @@ var _gait_slipstream_enabled: bool = true
 var _rein_mesh_inst: MeshInstance3D = null
 var _rein_array_mesh: ArrayMesh = null
 var _resting_reins: MountRestingReins = null
-var _rein_turn: int = get_instance_id() % 6 # so that not all mounts lay them in the same frame
-var _rein_frame: int = 0 # when they were laid last
+var _rein_laid: PackedVector3Array = [Vector3.ZERO, Vector3.ZERO] # where the bit rings were when they were laid last
 var _rein_wait: float = 0.0 # seconds since then
 var _rein_calm: float = 0.0 # seconds since the mount stands and nobody rides
 var _resting_stirrups: MountRestingStirrupsModifier3D = null
@@ -800,6 +799,7 @@ var _rein_bit_r: Node3D = null
 var _rider_visible: bool = false
 var _owns_rider_instance: bool = true
 var _rider_profile: PrincessProfile = null
+var _rider_own_zones: int = -1 # what her clothes alone hide, while the seat hides more
 var _rider_mount_root: Node3D = null
 var _rider_char: PrincessCharacter = null
 var _rider_seated_mod: RiderSeatedModifier3D = null
@@ -829,6 +829,7 @@ var _jump_active: bool = false
 var _leaping: bool = false # the race itself lifts the mount, see follow_leap()
 var _leap_mps: float = 0.0
 var _leap_frame: int = 0 # physics frame in which the race last told how the flight goes on
+var _leap_rest: float = 0.0 # seconds on the ground since the leap began
 var _jump_time: float = 0.0
 var _jump_vel_y: float = 0.0
 var _jump_acc_y: float = 0.0
@@ -1210,6 +1211,7 @@ func leap() -> void:
 	_jump_active = true
 	_leaping = true
 	_leap_mps = 0.0
+	_leap_rest = 0.0
 	_leap_frame = Engine.get_physics_frames()
 
 
@@ -1220,11 +1222,14 @@ func follow_leap(climb_mps: float, airborne: bool, delta: float) -> void:
 		return
 	_leap_frame = Engine.get_physics_frames()
 	_leap_mps = maxf(_leap_mps, climb_mps)
+	_leap_rest = 0.0 if airborne else _leap_rest + delta
 	var u: float = _jump_time / MOUNT_JUMP_DURATION
-	if airborne or _leap_mps <= 0.0:
+	if airborne:
 		u = move_toward(u, remap(clampf(climb_mps / maxf(_leap_mps, 0.1), -1.0, 1.0), 1.0, -1.0, 0.18, 0.78), 3.2 * delta)
-	elif u < 0.17: # a hop over an edge
-		u = 1.0
+	elif u < (0.17 if _leap_mps > 0.0 else 0.30): # a hop over an edge, or a low roof stopped the jump: back the way it came
+		u = move_toward(u, 0.0, 3.2 * delta)
+		if u <= 0.0 and (_leap_mps > 0.0 or _leap_rest > 0.1):
+			u = 1.0
 	else:
 		u = move_toward(u, 1.0, 1.6 * delta)
 	_jump_time = u * MOUNT_JUMP_DURATION
@@ -1535,6 +1540,7 @@ func set_rider_visible(show_rider: bool, rider_profile: PrincessProfile = null) 
 		_spawn_rider(prof)
 	else:
 		_rider_char.apply_profile(prof)
+		_draw_in_seated_skin(prof)
 		_update_rider_seat_offset()
 		_rider_char.apply_atmosphere_params(
 			_atmo_rim_intensity,
@@ -1585,14 +1591,18 @@ func refresh_mounted_rider_and_reins() -> void:
 ## Runs the alive layer once outside the skeleton's own update and remembers what it changed.
 func _apply_alive_overlay() -> void:
 	_release_alive_overlay()
-	var before: Array[Quaternion] = []
+	var before: Array[Array] = []
 	for bi: int in range(_skeleton.get_bone_count()):
-		before.append(_skeleton.get_bone_pose_rotation(bi))
+		before.append(_bone_pose(bi))
 	_alive_modifier._process_modification_with_delta(0.0)
 	for bi: int in range(before.size()):
-		var after: Quaternion = _skeleton.get_bone_pose_rotation(bi)
+		var after: Array = _bone_pose(bi)
 		if after != before[bi]:
 			_alive_overlay[bi] = [before[bi], after]
+
+
+func _bone_pose(bi: int) -> Array:
+	return [_skeleton.get_bone_pose_rotation(bi), _skeleton.get_bone_pose_position(bi), _skeleton.get_bone_pose_scale(bi)]
 
 
 ## Takes the overlay off again, except where a clip has moved the bone since. Otherwise bones without a track, such as the
@@ -1606,8 +1616,14 @@ func _release_alive_overlay() -> void:
 func _lift_alive_overlay() -> void:
 	if _skeleton != null and is_instance_valid(_skeleton):
 		for bi: int in _alive_overlay:
-			if _skeleton.get_bone_pose_rotation(bi) == _alive_overlay[bi][1]:
-				_skeleton.set_bone_pose_rotation(bi, _alive_overlay[bi][0])
+			var before: Array = _alive_overlay[bi][0]
+			var after: Array = _alive_overlay[bi][1]
+			if _skeleton.get_bone_pose_rotation(bi) == after[0]:
+				_skeleton.set_bone_pose_rotation(bi, before[0])
+			if _skeleton.get_bone_pose_position(bi) == after[1]:
+				_skeleton.set_bone_pose_position(bi, before[1])
+			if _skeleton.get_bone_pose_scale(bi) == after[2]:
+				_skeleton.set_bone_pose_scale(bi, before[2])
 
 
 func is_rider_visible() -> bool:
@@ -1832,6 +1848,7 @@ func attach_live_rider(external_princess: PrincessCharacter) -> bool:
 		_atmo_hemi_ground
 	)
 	_rider_char.set_sun_direction(_last_light_forward_ws)
+	_draw_in_seated_skin(_rider_profile)
 	_update_rider_seat_offset()
 	_attach_rider_ik()
 	refresh_mounted_rider_and_reins()
@@ -1845,6 +1862,9 @@ func detach_live_rider(reparent_target: Node3D = null, preserve_gpu_for_caller_r
 		return null
 
 	var detached: PrincessCharacter = _rider_char
+	if _rider_own_zones >= 0:
+		detached.set_hidden_body_zones(_rider_own_zones)
+		_rider_own_zones = -1
 	if detached.aero != null and is_instance_valid(detached.aero):
 		detached.aero.suppress_rig_jump_y = false
 	var d_ac: PrincessAnimationController = detached.get_animation_controller()
@@ -2149,6 +2169,7 @@ func _clear_current_mount() -> void:
 	_jump_bascule_modifier = null
 	_active_spring_bones = 0
 	_jump_active = false
+	_leaping = false
 	_jump_time = 0.0
 	_jump_vel_y = 0.0
 	_jump_acc_y = 0.0
@@ -4323,9 +4344,20 @@ const BOOT_TOPS: Dictionary = {"shoe_01a": 0.458, "shoe_01b": 0.461, "shoe_02a":
 static func _seated_skin_zones(prof: PrincessProfile, own: int) -> int:
 	var zones: int = own | 30
 	var hem: float = float(TROUSER_HEMS.get(String(prof.get_equipped_item("BOTTOM")).left(10), INF))
-	if own & 32 != 0 and hem < float(BOOT_TOPS.get(String(prof.get_equipped_item("SHOES")).left(8), 0.0)):
+	var boots: StringName = prof.get_equipped_item("SHOES")
+	var sheer: bool = prof.resolve_effective_fabric(boots, null) == int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE)
+	if own & 32 != 0 and not sheer and hem < float(BOOT_TOPS.get(String(boots).left(8), 0.0)):
 		zones |= 64
 	return zones
+
+
+func _draw_in_seated_skin(prof: PrincessProfile) -> void:
+	_rider_own_zones = -1
+	if prof == null or prof.get_equipped_item("BOTTOM").is_empty() or prof.get_equipped_item("SHOES").is_empty() or _rider_char._body_mats.is_empty():
+		return
+	var worn: ShaderMaterial = _rider_char._body_mats[0]
+	_rider_own_zones = int(worn.get_shader_parameter("hidden_body_zones")) | int(worn.get_shader_parameter("body_shrink_zones"))
+	_rider_char.set_hidden_body_zones(_seated_skin_zones(prof, _rider_own_zones))
 
 
 func _spawn_rider(prof: PrincessProfile) -> void:
@@ -4357,10 +4389,7 @@ func _spawn_rider(prof: PrincessProfile) -> void:
 	_rider_mount_root.add_child(_rider_char)
 	_rider_char.ensure_initialized()
 	_rider_char.apply_profile(prof)
-	if prof != null and not prof.get_equipped_item("BOTTOM").is_empty() and not prof.get_equipped_item("SHOES").is_empty():
-		var worn: ShaderMaterial = _rider_char._body_mats[0] if not _rider_char._body_mats.is_empty() else null
-		var own_zones: int = int(worn.get_shader_parameter("hidden_body_zones")) | int(worn.get_shader_parameter("body_shrink_zones")) if worn != null else 0
-		_rider_char.set_hidden_body_zones(_seated_skin_zones(prof, own_zones))
+	_draw_in_seated_skin(prof)
 	_rider_char.apply_atmosphere_params(
 		_atmo_rim_intensity,
 		_atmo_rim_color,
@@ -4960,7 +4989,8 @@ func _reins_rest() -> bool:
 	return _mount_data != null and MountRestingReins.fits(String(_mount_data.id))
 
 
-## While the mount stands, its free reins move by millimetres: farther away they are laid anew less often.
+## While the mount stands, its free reins move by millimetres: farther away they are laid anew only when the bit has moved
+## so far that it can be seen, about one pixel, or after a quarter of a second.
 func _on_mount_skeleton_updated() -> void:
 	if not _reins_rest() or _resting_reins == null or _gait_mode != GaitMode.IDLE or _jump_active or _frozen_for_turntable:
 		_rein_calm = 0.0
@@ -4969,14 +4999,13 @@ func _on_mount_skeleton_updated() -> void:
 	var sec: float = get_process_delta_time()
 	_rein_calm += sec
 	_rein_wait += sec
-	if _rein_calm > 0.6:
+	if _rein_bit_l != null and _rein_bit_r != null:
+		var bits: PackedVector3Array = [to_local(_rein_bit_l.global_position), to_local(_rein_bit_r.global_position)]
 		var cam: Camera3D = get_viewport().get_camera_3d()
 		var away: float = global_position.distance_to(cam.global_position) if cam != null else 0.0
-		var every: int = 1 if away < 6.0 else (3 if away < 15.0 else 6)
-		var frame: int = Engine.get_process_frames()
-		if (frame + _rein_turn) % every != 0 and frame - _rein_frame < every:
+		if _rein_calm > 0.6 and away > 6.0 and _rein_wait < 0.25 and maxf(bits[0].distance_to(_rein_laid[0]), bits[1].distance_to(_rein_laid[1])) < 0.001 * away:
 			return
-		_rein_frame = frame
+		_rein_laid = bits
 	_update_catenary_reins(_rein_wait)
 	_rein_wait = 0.0
 
