@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_front, unshaded, depth_draw_opaque;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/cloth_arm_guard.gdshaderinc"
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.14, 1.0);
 uniform float outline_width : hint_range(0.0, 0.02, 0.0002) = 0.0022;
@@ -302,6 +303,13 @@ void vertex() {
 					VERTEX.xz = outer_skirt_env_bounds.xy + r_dir * r_target;
 				}
 			}
+		}
+		if (arm_guard_elbow_l.w > 0.0) {
+			vec3 arm_pos = VERTEX;
+			vec3 arm_nrm = NORMAL;
+			lay_over_arms(arm_pos, arm_nrm, 1.0 - lat_gate);
+			VERTEX = arm_pos;
+			smooth_n = normalize(smooth_n + arm_nrm - NORMAL);
 		}
 		if (mounted_envelope_active) {
 			vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
