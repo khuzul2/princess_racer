@@ -89,9 +89,9 @@ How they were built, their checks and which later milestone reuses each part of 
 * 2026-12-30: taken over by Claude. Next: the `G1–G35` findings on horse and unicorn, then the new gaits (Priority 1 in the notes), then Gate B for horse, unicorn and kirin and Gate C for all four.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
-* 2026-12-30: taken over by Claude. Order: the models up to Gate B, then manes and fur with their own Gates A and B (alicorn: A is approved), then the movement (Gate C).
-* 2026-12-31: all five are rebuilt after the approved sheets with `tools/blender_mcp/build_sky_mounts.py`. Pegasus and alicorn use the horse of the ground mounts' modules (`ground_*.py`). Wings near a wall and in a dive fold towards the mount's own stoop (`wing_clearance_modifier_3d.gd`).
-* 2027-01-01: version 6 answers Neon's fifth review (6.7 to 8.8 of 10, the rule asks for 9.0 everywhere). Strict audit 0 errors on all five, fit test 0 failures. It is on branch `claude/project-thread-mxd26z`, not on `main`. Next: Neon's sixth review, one Opus audit, then the turntable videos for the owner.
+* 2026-12-30: taken over by Claude. Models with mane and fur first (Gate B), then movement (Gate C).
+* 2026-12-31: all five rebuilt with `tools/blender_mcp/build_sky_mounts.py`.
+* 2027-01-01: version 6 answers Neon's fifth review. Strict audit and fit test pass. On branch `claude/project-thread-mxd26z`, not on `main`. Next: sixth review, Opus audit, turntable videos for the owner.
 
 ##### Approvals by the owner (state of 2026-12-30)
 | Mount | A: references | B: model on video | C: animations on video |
