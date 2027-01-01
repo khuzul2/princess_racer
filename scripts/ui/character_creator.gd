@@ -417,6 +417,7 @@ var _fps_label: Label = null
 var _show_fps_badge: bool = false
 var _nameplate_panel: PanelContainer = null
 var _name_edit: LineEdit = null
+var _last_valid_princess_name: String = "Princess Aurelia"
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
@@ -609,6 +610,8 @@ func _ready() -> void:
 		profile = sm.call("load_profile") as PrincessProfile
 	else:
 		profile = PrincessProfile.new()
+	if profile != null and not profile.princess_name.strip_edges().is_empty():
+		_last_valid_princess_name = profile.princess_name.strip_edges().left(CharacterRoster.MAX_NAME_LENGTH)
 
 	if loader != null:
 		loader.set_stage("Summoning Royal Princess...", 0.35, 0.55)
@@ -1551,6 +1554,7 @@ func _build_shell_ui() -> void:
 	_name_edit = LineEdit.new()
 	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_edit.max_length = CharacterRoster.MAX_NAME_LENGTH
 	_name_edit.placeholder_text = "Enter Princess Name..."
 	_name_edit.tooltip_text = "Click to rename your Princess"
 	if _font_serif != null:
@@ -5731,11 +5735,22 @@ func _on_reset_pressed_internal() -> void:
 
 
 func _on_save_pressed() -> void:
+	if profile != null:
+		var clean_name: String = profile.princess_name.strip_edges().left(CharacterRoster.MAX_NAME_LENGTH)
+		if clean_name.is_empty():
+			clean_name = _last_valid_princess_name if not _last_valid_princess_name.is_empty() else "Princess Aurelia"
+		profile.princess_name = clean_name
+		if _name_edit != null and _name_edit.text != clean_name:
+			_suppress_callbacks = true
+			_name_edit.text = clean_name
+			_suppress_callbacks = false
 	var sm: Node = get_node_or_null("/root/SaveManager")
 	var err: Error = sm.call("save_profile", profile) if (sm != null and sm.has_method("save_profile")) else ERR_UNAVAILABLE
 	if err == OK:
+		if profile != null and not profile.princess_name.strip_edges().is_empty():
+			_last_valid_princess_name = profile.princess_name.strip_edges()
 		_mark_dirty(false)
-		_set_toast("Saved Royal Persona to user://princess_profile.json!")
+		_set_toast("Saved %s!" % profile.princess_name)
 	else:
 		_set_toast("Save failed (error %d)." % err)
 
