@@ -1119,6 +1119,7 @@ func _spawn_princess() -> void:
 	_stage_anchor.add_child(princess)
 	_stage_anchor.rotation_degrees = Vector3(0.0, _turntable_yaw_deg, 0.0)
 	princess.ensure_initialized()
+	princess.living_face.head_follows = false # so that her face holds still while it is shaped
 	princess.set_pose_mode(PrincessCharacter.PoseMode.POSE_ROYAL_IDLE)
 
 

@@ -42,7 +42,7 @@ Keep this file under 12 KB: agents load it in every conversation, and Antigravit
 
 1. **Engine:** Godot 4.7 stable, `Forward+`, built-in Jolt Physics 3D, AgX tonemapping. Never fall back to GodotPhysics3D or the Compatibility renderer. Blender 5.3.
 2. **Frame budget:** 60 FPS (16.6 ms) with 8 active racers. Triangle, bone, draw-call and physics budgets are in `architecture.md`.
-3. **One shader, colors by uniform:** characters, garments and mounts use `shaders/anime_toon_uber.gdshader`. World props of the track kit use `shaders/stylized_pbr_environment.gdshader`, without outlines. Recolor through its 3-channel palette uniforms and packed masks. Never duplicate or recolor textures.
+3. **One shader, colors by uniform:** characters, garments and mounts use `shaders/anime_toon_uber.gdshader`. In the landscape, plants, ground, roads, stone, castles and the aqueduct get their painted materials from `scripts/racing/painted_look.gd`, and other props of the track kit use `shaders/stylized_pbr_environment.gdshader`, all without outlines. Recolor through its 3-channel palette uniforms and packed masks. Never duplicate or recolor textures.
 4. **Frozen princess skeleton:** the 99 bones of `base_princess.glb`, their rest axes and `UV0` never change. No garment, hair or animation task may rename, reparent or re-pose them.
 5. **Duplicate skins:** call `mesh_instance.skin = mesh_instance.skin.duplicate()` before changing bind poses for height, or all racers change together.
 6. **Hair and skull seam:** hair hangs on the `Head` bone (`HairRoot`) and gets its height from there. Never put `Height_*` BlendShapes on hair. All `Face_*` BlendShapes are zero above the hairline.

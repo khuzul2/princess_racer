@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_front, unshaded, depth_draw_opaque;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
+#include "res://shaders/cloth_arm_guard.gdshaderinc"
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.14, 1.0);
 uniform float outline_width : hint_range(0.0, 0.02, 0.0002) = 0.0022;
@@ -304,16 +305,24 @@ void vertex() {
 				}
 			}
 		}
+		if (arm_guard_elbow_l.w > 0.0) {
+			vec3 arm_pos = VERTEX;
+			vec3 arm_nrm = NORMAL;
+			lay_over_arms(arm_pos, arm_nrm, 1.0 - lat_gate);
+			VERTEX = arm_pos;
+			smooth_n = normalize(smooth_n + arm_nrm - NORMAL);
+		}
 		if (mounted_envelope_active) {
+			float hangs = clamp(abs(CUSTOM0.z), 0.0, 1.0); // see anime_toon_uber.gdshader
 			vec3 wp_m = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			float toff = mounted_tier_offset;
 			for (int iter_m = 0; iter_m < 2; iter_m++) {
 				wp_m = _push_out_capsule(wp_m, mount_env_a0, mount_env_b0, mount_env_r0 + toff);
 				wp_m = _push_out_capsule(wp_m, mount_env_a1, mount_env_b1, mount_env_r1 + toff);
 				wp_m = _push_out_capsule(wp_m, mount_env_a2, mount_env_b2, mount_env_r2 + toff);
-				wp_m = mix(_push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), wp_m, lat_gate);
+				wp_m = mix(wp_m, _push_out_capsule(wp_m, mount_env_a3, mount_env_b3, mount_env_r3 + toff), hangs);
 			}
-			VERTEX = mix((inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, VERTEX, (garment_layer_tier <= 3) ? lat_gate : 0.0);
+			VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, hangs);
 		}
 		if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 			float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);

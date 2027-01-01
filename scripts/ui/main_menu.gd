@@ -464,6 +464,7 @@ func _spawn_princess(loader: RoyalLoadingScreen = null) -> void:
 		if loader.should_yield():
 			await loader.yield_frame()
 	princess.set_pose_mode(PrincessCharacter.PoseMode.POSE_ROYAL_IDLE)
+	princess.living_face.smiles_at_camera = true
 	princess.apply_profile(profile, true)
 	_sync_sun_to_princess()
 

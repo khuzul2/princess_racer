@@ -17,6 +17,9 @@ extends SkeletonModifier3D
 @export var max_look_pitch_deg: float = 9.0
 @export var look_smooth_speed: float = 4.2
 
+var lift_overlay: Callable # takes off what MountCharacter has put on ahead of the skeleton's update, so that nothing turns twice
+var ears_in_clips: bool = false # the clips move the ears themselves
+var steady_forelegs: bool = false # they stand still while the chest between them widens
 var has_wings: bool = false
 var has_seated_rider: bool = false
 var wind_gust_energy: float = 0.0
@@ -39,6 +42,8 @@ var _current_pitch: float = 0.0
 var _cached_skel_id: int = 0
 var _spine_indices: PackedInt32Array = PackedInt32Array()
 var _idx_chest: int = -1
+var _foreleg_indices: PackedInt32Array = PackedInt32Array()
+var _foreleg_lean: PackedFloat32Array = PackedFloat32Array() # how far each foot stands beside its shoulder blade's own x axis
 var _neck_indices: PackedInt32Array = PackedInt32Array()
 var _idx_head: int = -1
 var _idx_jaw: int = -1
@@ -96,6 +101,8 @@ func _process_modification_with_delta(delta: float) -> void:
 	var skel: Skeleton3D = get_skeleton()
 	if skel == null:
 		return
+	if lift_overlay.is_valid():
+		lift_overlay.call()
 	var dt: float = clampf(delta, 0.0, 0.05)
 	_time += dt
 	wind_gust_energy = maxf(0.0, wind_gust_energy - dt * 1.8)
@@ -131,12 +138,21 @@ func _cache_bone_indices(skel: Skeleton3D) -> void:
 	_spine_indices.clear()
 	_neck_indices.clear()
 	_tail_indices.clear()
+	_foreleg_indices.clear()
+	_foreleg_lean.clear()
 	_whisker_l_indices.clear()
 	_whisker_r_indices.clear()
 	_wing_l_flutter_indices.clear()
 	_wing_r_flutter_indices.clear()
 
 	_idx_chest = skel.find_bone("Chest")
+	for side: String in ["L", "R"]:
+		var leg: int = skel.find_bone("Scapula_" + side)
+		var foot: int = skel.find_bone("FrontFoot_" + side)
+		if leg >= 0 and foot >= 0 and skel.get_bone_parent(leg) == _idx_chest:
+			_foreleg_indices.append(leg)
+			var reach: Vector3 = skel.get_bone_global_rest(leg).affine_inverse() * skel.get_bone_global_rest(foot).origin
+			_foreleg_lean.append((skel.get_bone_rest(leg).basis * (reach * Vector3(0.0, 1.0, 1.0))).x)
 	_idx_head = skel.find_bone("Head")
 	_idx_jaw = skel.find_bone("Jaw")
 	_idx_ear_l = skel.find_bone("Ear_L")
@@ -206,6 +222,11 @@ func _apply_breathing(skel: Skeleton3D) -> void:
 		var rest_sc: Vector3 = skel.get_bone_rest(_idx_chest).basis.get_scale()
 		var expand_x: float = 1.0 + wave * 0.012
 		skel.set_bone_pose_scale(_idx_chest, Vector3(rest_sc.x * expand_x, rest_sc.y, rest_sc.z))
+		if steady_forelegs:
+			for i: int in range(_foreleg_indices.size()):
+				var leg: int = _foreleg_indices[i]
+				skel.set_bone_pose_position(leg, (skel.get_bone_pose_position(leg) - Vector3(_foreleg_lean[i] * (expand_x - 1.0), 0.0, 0.0)) / Vector3(expand_x, 1.0, 1.0))
+				skel.set_bone_pose_scale(leg, skel.get_bone_pose_scale(leg) / Vector3(expand_x, 1.0, 1.0))
 
 	if not _neck_indices.is_empty():
 		var n0: int = _neck_indices[0]
@@ -271,11 +292,18 @@ func _apply_ear_flicks(skel: Skeleton3D, dt: float) -> void:
 	var idle_l: float = sin(_time * 1.35) * 0.035 + (flick_w * 0.22 if (_ear_side == 0 or _ear_side == 2) else 0.0)
 	var idle_r: float = sin(_time * 1.35 + 0.9) * 0.035 + (flick_w * 0.22 if (_ear_side == 1 or _ear_side == 2) else 0.0)
 	if _idx_ear_l >= 0:
-		var rest_el: Quaternion = skel.get_bone_rest(_idx_ear_l).basis.get_rotation_quaternion()
-		skel.set_bone_pose_rotation(_idx_ear_l, (rest_el * Quaternion(Vector3.FORWARD, idle_l)).normalized())
+		skel.set_bone_pose_rotation(_idx_ear_l, _ear_pose(skel, _idx_ear_l, idle_l))
 	if _idx_ear_r >= 0:
-		var rest_er: Quaternion = skel.get_bone_rest(_idx_ear_r).basis.get_rotation_quaternion()
-		skel.set_bone_pose_rotation(_idx_ear_r, (rest_er * Quaternion(Vector3.FORWARD, -idle_r)).normalized())
+		skel.set_bone_pose_rotation(_idx_ear_r, _ear_pose(skel, _idx_ear_r, -idle_r))
+
+
+func _ear_pose(skel: Skeleton3D, bone: int, flick: float) -> Quaternion:
+	var rest: Quaternion = skel.get_bone_rest(bone).basis.get_rotation_quaternion()
+	if not ears_in_clips:
+		return (rest * Quaternion(Vector3.FORWARD, flick)).normalized()
+	# the clip has set the ear anew this frame; it flicks outward, away from the bridle, and only while the clip leaves it alone
+	var posed: Quaternion = skel.get_bone_pose_rotation(bone)
+	return (posed * Quaternion(Vector3.FORWARD, -flick * (1.0 - smoothstep(0.05, 0.20, posed.angle_to(rest))))).normalized()
 
 
 func _apply_jaw_breathing(skel: Skeleton3D) -> void:

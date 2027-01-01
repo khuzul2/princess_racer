@@ -74,6 +74,9 @@ const MOUNTED_FASTEST_RATE: float = 2.2
 ## From this turn on a body that breaks off a spin finishes it forwards.
 const BODY_SPIN_MIN_RAD: float = 1.9
 
+## From this weight of the sprint on, run and sprint are mixed, below it idle, walk and run.
+const SPRINT_MIX_MIN: float = 0.05
+
 enum BaseState {
 	LOCOMOTION = 0,
 	JUMP_ANTICIPATION = 1,
@@ -665,6 +668,10 @@ func is_melee_charging() -> bool:
 	return _melee_charge_active
 
 
+func get_melee_charge_ratio() -> float:
+	return _melee_charge_ratio if _melee_charge_active else 0.0
+
+
 func begin_melee_charge(weapon_id: StringName, is_secondary: bool, flank_right: bool = true) -> bool:
 	cancel_bow_aim()
 	if not is_mounted_mode and _base_state == BaseState.DODGE_ROLL:
@@ -1084,7 +1091,8 @@ func _process_modification_with_delta(delta: float) -> void:
 
 	var cur_band: int = 0
 	if _smoothed_speed_mps >= 0.20:
-		if _smoothed_sprint_w > 0.35 or _smoothed_speed_mps > run_ref_speed_mps * 1.15:
+		# The same limits as in _evaluate_locomotion_4way_blend, or her legs jump when it changes from walk to run and sprint
+		if (_smoothed_sprint_w >= SPRINT_MIX_MIN and _smoothed_speed_mps > walk_ref_speed_mps) or _smoothed_speed_mps > run_ref_speed_mps * 1.15:
 			cur_band = 3
 		elif _smoothed_speed_mps > walk_ref_speed_mps * 1.35:
 			cur_band = 2
@@ -1295,7 +1303,7 @@ func _evaluate_locomotion_4way_blend(skel: Skeleton3D, out_rot: Dictionary) -> V
 		w = clampf(spd / maxf(0.1, walk_ref_speed_mps), 0.0, 1.0)
 		_sample_clip_pose(skel, "anim_idle_poise", _idle_time_sec, rot_a, hp_a)
 		_sample_clip_pose(skel, "anim_walk", _loco_cycle_u * get_clip_length(&"anim_walk"), rot_b, hp_b)
-	elif spd <= run_ref_speed_mps and _smoothed_sprint_w < 0.05:
+	elif spd <= run_ref_speed_mps and _smoothed_sprint_w < SPRINT_MIX_MIN:
 		w = clampf((spd - walk_ref_speed_mps) / maxf(0.1, run_ref_speed_mps - walk_ref_speed_mps), 0.0, 1.0)
 		_sample_clip_pose(skel, "anim_walk", _loco_cycle_u * get_clip_length(&"anim_walk"), rot_a, hp_a)
 		_sample_clip_pose(skel, "anim_run", _loco_cycle_u * get_clip_length(&"anim_run"), rot_b, hp_b)

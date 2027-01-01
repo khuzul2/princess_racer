@@ -52,16 +52,6 @@ class Shape:
         k = self.index(name)
         return [i for i, m in enumerate(self.mat) if m == k]
 
-    def weld(self, face_ids, eps=1e-4):
-        """Give the faces shared corners wherever they touch."""
-        first, move = {}, {}
-        for i in face_ids:
-            for v in self.faces[i]:
-                key = tuple(np.round(self.co[v] / eps).astype(int))
-                move[v] = first.setdefault(key, v)
-        for i in face_ids:
-            self.faces[i] = tuple(move[v] for v in self.faces[i])
-
     def add(self, faces, mat, base, uv2=None):
         for f in faces:
             self.faces.append(tuple(base + i for i in f))

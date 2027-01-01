@@ -27,6 +27,8 @@ uniform vec3 clean_light = vec3(-0.32, -0.34, 0.27);
 uniform float clean_shade : hint_range(0.0, 1.0, 0.01) = 0.0;
 // The small lights at the lower and the rear rim (1 = as on the princess)
 uniform float small_lights : hint_range(0.0, 1.0, 0.01) = 1.0;
+uniform vec3 white_color = vec3(0.93, 0.92, 0.95); // around the iris, linear; horses have it dark
+uniform vec3 white_shade = vec3(0.70, 0.66, 0.78); // the same under the upper lid
 
 float star4_shape(vec2 p, float size) {
 	vec2 q = abs(p) / max(size, 0.001);
@@ -65,7 +67,7 @@ void fragment() {
 	if (r_cornea > 1.02 && clean_iris < 0.5) {
 		// Outside scaled-down iris (e.g. Sanpaku): reveal clean ivory sclera with upper-lid cast shadow
 		float sc_lid = smoothstep(-0.08, -0.58, (UV.y - center.y) / radius.y);
-		ALBEDO = mix(vec3(0.93, 0.92, 0.95), vec3(0.70, 0.66, 0.78), sc_lid * 0.85);
+		ALBEDO = mix(white_color, white_shade, sc_lid * 0.85);
 		ALPHA = base_tex.a;
 		ALPHA_SCISSOR_THRESHOLD = 0.38;
 	} else {

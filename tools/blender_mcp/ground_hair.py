@@ -162,7 +162,6 @@ class RestSurface:
         self.smooth_skin = BVHTree.FromPolygons(verts + more, [t for t in skin if not self._covered(verts, t)] + caps)
         self.whole = BVHTree.FromPolygons(verts, [t for t in everything if t not in set(accents)])
         self.everything = BVHTree.FromPolygons(verts, everything)
-        self.accents = BVHTree.FromPolygons(verts, accents) if accents else None
         self.bone = {b.name: np.array(b.head_local[:]) for b in arm.data.bones}
         self.tail = {b.name: np.array(b.tail_local[:]) for b in arm.data.bones}
 
@@ -231,9 +230,6 @@ class RestSurface:
         bare = copy.copy(self)
         bare.whole = bare.skin = self.smooth_skin
         return bare
-
-    def accent_gap(self, p):
-        return 9.0 if self.accents is None else float(self.accents.find_nearest(Vector(p))[3])
 
 
 class HairMesh:
@@ -933,41 +929,6 @@ def paint_silk(path, *, tones, light, shade, line, seed, glow=0.0, size=1024, sc
         lit = lit * (1.0 - 0.6 * dark)
         t = np.clip(t + np.maximum(0.62 - t, 0.0) * glow * lit, 0.12, 0.90)
         img[r * h : (r + 1) * h, c * w : (c + 1) * w] = np.stack([t, t + (1.0 - t) * np.clip(light * lit, 0, 1), t * (1.0 - np.clip(dark, 0, 0.96))], axis=2)
-    _save(img, path)
-
-
-def paint_fur(path, *, seed, size=1024, tone=0.66, line=0.50, shaded=(3, 4, 5, 6)):
-    """Draw seven tufts of short fur and a plain cell, 4 columns by 2 rows: inked edges and notches that open toward the tip,
-    so that one lock reads as several points of fur. The cells in `shaded` lie under other fur and have a dark root."""
-    rng = np.random.default_rng(seed)
-    w, h = size // 4, size // 2
-    img = np.zeros((size, size))
-    v = (np.arange(h)[:, None] + 0.5) / h
-    u = np.clip(((np.arange(w)[None, :] + 0.5) / w - 0.02) / 0.96, 0.0, 1.0)
-    for cell in range(8):
-        t = np.full((h, w), tone)
-        if cell == 7:
-            t = t - 0.30
-        else:
-            t = t - (0.34 if cell in shaded else 0.12) * (1.0 - smoothstep(0.10, 0.62 if cell in shaded else 0.34, v + 0.10 * np.cos(9.0 * math.pi * u + cell)))
-            t = t - 0.12 * (2.0 * np.abs(u - 0.5)) ** 3 * smoothstep(0.1, 0.5, v)
-            for _ in range(5):  # strands that lie deeper
-                x0, wid = rng.uniform(0.12, 0.88), rng.uniform(0.035, 0.09)
-                t = t - rng.uniform(0.04, 0.13) * np.exp(-(((u - x0 - 0.03 * np.sin(5.0 * v + 9.0 * x0)) / wid) ** 2)) * smoothstep(0.0, 0.4, v)
-            ink = np.zeros_like(t)
-            for sgn in (-1.0, 1.0):  # notches: thin where they begin, wide where they reach the edge
-                for x0, x1, va, vb in ((0.13, 0.50, 0.24, 0.62), (0.04, 0.34, 0.44, 0.86)):
-                    va, vb = va + rng.uniform(-0.08, 0.08), vb + rng.uniform(-0.05, 0.05)
-                    s = np.clip((v - va) / (vb - va), 0.0, 1.0)
-                    at = 0.5 + sgn * (x0 + rng.uniform(0.0, 0.05) + (x1 - x0) * s**1.7)
-                    wide = 0.007 + 0.045 * s**1.3
-                    on = smoothstep(va - 0.01, va + 0.14, v) * (1.0 - smoothstep(vb - 0.02, vb + 0.03, v))
-                    ink = np.maximum(ink, on * (1.0 - smoothstep(wide * 0.6, wide * 1.3, np.abs(u - at))))
-            rim = 0.030 + 0.050 * smoothstep(0.3, 0.9, v)
-            ink = np.maximum(ink, (1.0 - smoothstep(rim * 0.55, rim, np.minimum(u, 1.0 - u))) * smoothstep(0.10, 0.34, v))
-            t = t - line * ink
-        r, c = cell // 4, cell % 4
-        img[r * h : (r + 1) * h, c * w : (c + 1) * w] = t
     _save(img, path)
 
 

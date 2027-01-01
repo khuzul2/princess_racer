@@ -75,7 +75,8 @@ func get_mount_config(id: StringName, defaults: Dictionary = {}) -> Dictionary:
 			result[String(k)] = norm_defaults[k]
 	var key_str: String = String(id)
 	var stored: Variant = per_mount_configs.get(key_str, per_mount_configs.get(id, null))
-	if stored is Dictionary:
+	# "palette" rises when a mount gets a new model: colours saved for the old one don't suit its paint.
+	if stored is Dictionary and int((stored as Dictionary).get("palette", 1)) >= int(result.get("palette", 1)):
 		var norm_stored: Dictionary = _normalize_config(stored as Dictionary)
 		for k: Variant in norm_stored.keys():
 			result[String(k)] = norm_stored[k]

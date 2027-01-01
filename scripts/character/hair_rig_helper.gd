@@ -103,6 +103,7 @@ static func configure_hair_module_instance(
 				smat.set_shader_parameter("is_hair", false)
 				smat.set_shader_parameter("is_bare_cranium", is_bare)
 				smat.set_shader_parameter("is_shaved_stubble", is_stubble)
+				smat.set_shader_parameter("painted_hair", is_stubble)
 				smat.set_shader_parameter("hair_sheen_intensity", 0.0)
 				smat.set_shader_parameter("stubble_skin_color", skin_color)
 				smat.set_shader_parameter("hair_root_color", root_color)
@@ -117,6 +118,7 @@ static func configure_hair_module_instance(
 				if hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
 				smat.set_shader_parameter("use_head_space_angel_ring", true)
+				smat.set_shader_parameter("painted_hair", true)
 				smat.set_shader_parameter("hair_root_color", root_color)
 				smat.set_shader_parameter("hair_tip_color", tip_color)
 				smat.set_shader_parameter("hair_trim_color", trim_color)
@@ -132,6 +134,8 @@ static func configure_hair_module_instance(
 				if hair_flow_tex != null:
 					smat.set_shader_parameter("hair_flow_tex", hair_flow_tex)
 				smat.set_shader_parameter("use_head_space_angel_ring", true)
+				smat.set_shader_parameter("painted_hair", true)
+				smat.set_shader_parameter("painted_shine", 0.3 if slot == HAIR_SLOT_SCALP else 1.0)
 				smat.set_shader_parameter("shadow_color", Color(0.76, 0.64, 0.72, 1.0))
 				smat.set_shader_parameter("hair_root_color", root_color)
 				smat.set_shader_parameter("hair_tip_color", tip_color)

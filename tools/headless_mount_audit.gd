@@ -104,10 +104,18 @@ func _run_audit() -> void:
 
 	var summary_lines: Array[String] = []
 	var species_signatures: Dictionary = {}
-	var filter_ids: PackedStringArray = mount_filter.split(",", false) if not mount_filter.is_empty() else PackedStringArray()
+	var filter_ids: PackedStringArray = PackedStringArray()
+	for want: String in mount_filter.split(",", false):
+		var full_id: String = want.strip_edges() if want.strip_edges().begins_with("mount_") else "mount_" + want.strip_edges()
+		if all_ids.has(full_id):
+			filter_ids.append(full_id)
+		else:
+			errors.append("--mount names no mount: '%s'." % want)
+	var audited_count: int = 0
 	for id_str: String in all_ids:
-		if not filter_ids.is_empty() and not filter_ids.has(id_str):
+		if not mount_filter.is_empty() and not filter_ids.has(id_str):
 			continue
+		audited_count += 1
 		var tres_path: String = "res://data/mounts/%s.tres" % id_str
 		var md: MountData = ResourceLoader.load(tres_path) as MountData
 		if md == null or not md.is_valid():
@@ -160,6 +168,7 @@ func _run_audit() -> void:
 				skel.force_update_all_bone_transforms()
 				_check_skeleton_nans(skel, "%s gait %d" % [id_str, g], errors)
 		_audit_kinematic_probes(mc, md, errors)
+		_audit_leaps_and_overlay(mc, md, errors)
 		await _audit_v5_hard_gates(mc, md, wdb, errors)
 		if v6_strict:
 			_audit_v6_probes(mc, md, v6_findings)
@@ -181,6 +190,8 @@ func _run_audit() -> void:
 	_audit_species_distinctness(species_signatures, errors)
 
 	# 4. 8-Mount Concurrent Instantiation + Multi-Height Princess Riders (1.48m & 1.78m) Skin Isolation Check
+	if mount_scene != null and not errors.is_empty():
+		print("[headless_mount_audit] SKIPPED: 8-mount test, because of the errors above.")
 	if mount_scene != null and errors.is_empty():
 		var concurrent_mounts: Array[MountCharacter] = []
 		var mount_skin_ids: Dictionary = {}
@@ -291,37 +302,92 @@ func _run_audit() -> void:
 		if FileAccess.file_exists(abs_test):
 			DirAccess.remove_absolute(abs_test)
 
+		# Colours saved before a mount got its new model stay away from it, colours saved since then stay on it.
+		for md_p: MountData in (wdb.call("get_mounts_by_domain", 0) as Array) + (wdb.call("get_mounts_by_domain", 1) as Array):
+			var palette: int = int(md_p.default_config.get("palette", 1))
+			var worn: MountsProfile = MountsProfile.new()
+			worn.set_mount_config(md_p.id, {"body_primary": Color(0.15, 0.45, 0.85, 1.0), "palette": palette})
+			var reloaded: MountsProfile = MountsProfile.from_dict(JSON.parse_string(JSON.stringify(worn.to_dict())) as Dictionary)
+			if absf((reloaded.get_mount_config(md_p.id, md_p.default_config)["body_primary"] as Color).b - 0.85) > 0.02:
+				errors.append("%s loses its saved colours (palette %d)." % [md_p.id, palette])
+			worn.set_mount_config(md_p.id, {"body_primary": Color(0.15, 0.45, 0.85, 1.0)})
+			if palette > 1 and worn.get_mount_config(md_p.id, md_p.default_config)["body_primary"] != md_p.default_config["body_primary"]:
+				errors.append("%s wears colours that were saved for its old model." % md_p.id)
+
+		# Below the knee the seated rider's skin is left out only where trousers and boots close over it.
+		for look: Array in [["bottom_04b_aristocrat_knee_breeches", "shoe_01a_courser_buckled_boots", 36, true], ["bottom_12b_sleek_riding_leggings", "shoe_06b_winged_racing_sneakers", 36, true], ["bottom_04b_aristocrat_knee_breeches", "shoe_03a_court_ribbon_heels", 36, false], ["bottom_03a_centersplit_riding_skirt", "shoe_01a_courser_buckled_boots", 0, false]]:
+			var dressed: PrincessProfile = PrincessProfile.new()
+			dressed.set_equipped_item("BOTTOM", StringName(look[0]))
+			dressed.set_equipped_item("SHOES", StringName(look[1]))
+			if (MountCharacter._seated_skin_zones(dressed, look[2]) & 64 != 0) != look[3]:
+				errors.append("Rider in %s and %s: lower legs %s." % [look[0], look[1], "poke through" if look[3] else "vanish"])
+			dressed.set_item_style_field(StringName(look[1]), "fabric", int(GarmentData.FabricMaterialClass.GLASS_ORGANZA_LACE))
+			if MountCharacter._seated_skin_zones(dressed, look[2]) & 64 != 0:
+				errors.append("Rider in %s and sheer %s: lower legs vanish." % [look[0], look[1]])
+
 	root_node.free()
 
 	if g23_g26_findings.is_empty():
-		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G28): ALL PASSED (0 findings).")
+		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G38): ALL PASSED (0 findings).")
 	else:
-		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G28): %d finding(s):" % g23_g26_findings.size())
-		for g_msg: String in g23_g26_findings:
-			print("  [G23-G28] %s" % g_msg)
-		if not v6_report_only:
+		print("[headless_mount_audit] ZERO-TOLERANCE GATES (G23-G38): %d finding(s):" % g23_g26_findings.size())
+		if v6_report_only:
 			for g_msg: String in g23_g26_findings:
-				errors.append(g_msg)
+				print("  [G23-G38] %s" % g_msg)
+		else:
+			errors.append_array(g23_g26_findings)
 
 	if v6_strict:
 		if v6_findings.is_empty():
 			print("[headless_mount_audit] V6 STRICT PROBES (G18-G22): ALL PASSED (0 findings).")
 		else:
 			print("[headless_mount_audit] V6 STRICT PROBES (G18-G22): %d finding(s):" % v6_findings.size())
-			for f_msg: String in v6_findings:
-				print("  [V6] %s" % f_msg)
-			if not v6_report_only:
+			if v6_report_only:
 				for f_msg: String in v6_findings:
-					errors.append(f_msg)
+					print("  [V6] %s" % f_msg)
+			else:
+				errors.append_array(v6_findings)
+	else:
+		print("[headless_mount_audit] SKIPPED: G18-G22 (they run only with --v6-strict).")
 
 	if errors.is_empty():
-		print("[headless_mount_audit] ALL CHECKS PASSED (10/10 mounts, 0 errors).")
+		print("[headless_mount_audit] ALL CHECKS PASSED (%d/%d mounts, 0 errors)." % [audited_count, all_ids.size()])
 		quit(0)
 	else:
 		for e: String in errors:
 			push_error("[headless_mount_audit] FAIL: %s" % e)
 		print("[headless_mount_audit] FAILED with %d error(s)." % errors.size())
 		quit(1)
+
+
+# A jump that a low roof stops, or that ends on a ledge at once, lets the mount gallop on. The living movements that are laid
+# over a clip by hand, whenever she mounts, leave nothing behind in the bones.
+func _audit_leaps_and_overlay(mc: MountCharacter, md: MountData, errors: Array[String]) -> void:
+	for flight: Array in [[], [0.0], [5.0], [7.0, 4.0, 1.0, -2.0, -5.0, -7.0]]: # climb in m/s for every tenth of a second in the air
+		mc.leap()
+		for climb: float in flight:
+			for i: int in range(6):
+				mc.follow_leap(climb, true, 1.0 / 60.0)
+		for i: int in range(60):
+			mc.follow_leap(-0.45, false, 1.0 / 60.0)
+		mc._step_jump_kinematics(1.0 / 60.0)
+		if mc._leaping:
+			errors.append("%s stays in the pose of a jump after %d tenths of a second in the air." % [md.id, flight.size()])
+		mc.reset_jump_arc()
+	var skel: Skeleton3D = mc.get_skeleton()
+	var before: Array[Vector3] = []
+	for bi: int in range(skel.get_bone_count()):
+		before.append(skel.get_bone_pose_scale(bi))
+	mc.set_rider_visible(true, PrincessProfile.new())
+	for i: int in range(5):
+		mc._alive_modifier._time = 0.5 + 0.1 * i
+		mc.refresh_mounted_rider_and_reins()
+	mc.set_rider_visible(false)
+	mc._release_alive_overlay()
+	for bi: int in range(before.size()):
+		if not skel.get_bone_pose_scale(bi).is_equal_approx(before[bi]):
+			errors.append("%s: bone %s keeps the scale %s after she has got on." % [md.id, skel.get_bone_name(bi), skel.get_bone_pose_scale(bi)])
+			break
 
 
 # G23r (informational): the Blender rider-envelope bin must be newer than the mount .glb it was solved against.
@@ -369,7 +435,7 @@ func _audit_mount_instance(mc: MountCharacter, md: MountData, errors: Array[Stri
 	for mi: MeshInstance3D in meshes:
 		if mi.name.to_lower().contains("mount_tack") or mi.name.to_lower() == "tack":
 			found_tack = true
-		if mi.mesh == null:
+		if mi.mesh == null or mi.name == "MountCatenaryReins": # drawn by the script and never part of this count; G16 checks them
 			continue
 		for s: int in range(mi.mesh.get_surface_count()):
 			var orig_mat: Material = mi.mesh.surface_get_material(s)
@@ -945,8 +1011,26 @@ func _audit_v5_hard_gates(mc: MountCharacter, md: MountData, wdb: Node, errors: 
 	mc.apply_mount_config(cfg_no_tack)
 	mc.set_rider_visible(false)
 	await process_frame
-	if reins_off != null and reins_off.visible:
-		errors.append("G16 FAIL: %s MountCatenaryReins still visible when rider hidden." % id_str)
+	if not MountRestingReins.fits(id_str):
+		if reins_off != null and reins_off.visible:
+			errors.append("G16 FAIL: %s MountCatenaryReins still visible when rider hidden." % id_str)
+	elif reins_off == null or not reins_off.visible or reins_off.mesh == null or reins_off.mesh.get_surface_count() <= 0:
+		errors.append("G16 FAIL: %s reins do not rest on the saddle when rider hidden (the approved sheets show them)." % id_str)
+	else:
+		var rest_faces: PackedVector3Array = reins_off.mesh.get_faces()
+		if rest_faces.size() / 3 > 360:
+			errors.append("G16 FAIL: %s resting reins have %d triangles, more than the two in the rider's hands (360)." % [id_str, rest_faces.size() / 3])
+		for rv: Vector3 in rest_faces:
+			if not rv.is_finite():
+				errors.append("G16 FAIL: %s resting reins contain NaN/Inf." % id_str)
+				break
+		cfg_no_tack["show_tack"] = false
+		mc.apply_mount_config(cfg_no_tack)
+		await process_frame
+		if reins_off.visible:
+			errors.append("G16 FAIL: %s resting reins still visible when show_tack=false." % id_str)
+		cfg_no_tack["show_tack"] = true
+		mc.apply_mount_config(cfg_no_tack)
 
 
 func _find_cloth_modifier(node: Node) -> LayeredClothPhysicsModifier3D:
@@ -1478,6 +1562,58 @@ func _skin_surface_to_local(sc: Dictionary, skel: Skeleton3D, inv_mc: Transform3
 
 static func _pack_grid_key(cx: int, cy: int, cz: int) -> int:
 	return (cx + 512) | ((cy + 512) << 10) | ((cz + 512) << 20)
+
+
+## G32e for the reins that rest on the saddle. In the rest pose and while the mount stands they touch nothing but the bit
+## rings. In the gaits they may graze the cheek beside the ring, the pommel or a raised foreleg (at most 40 pairs of triangles),
+## and in trot and gallop locks fly over them.
+func _audit_resting_reins(mc: MountCharacter, skel: Skeleton3D, ap: AnimationPlayer, inv_mc: Transform3D, parts: Dictionary, id_str: String, findings: Array[String]) -> void:
+	var clips: Dictionary[StringName, MountCharacter.GaitMode] = {&"": MountCharacter.GaitMode.IDLE, &"anim_idle": MountCharacter.GaitMode.IDLE, &"anim_move_slow": MountCharacter.GaitMode.MOVE_SLOW, &"anim_move_fast": MountCharacter.GaitMode.MOVE_FAST, &"anim_signature": MountCharacter.GaitMode.SIGNATURE}
+	var gait: MountCharacter.GaitMode = mc.get("_gait_mode")
+	for clip: StringName in clips:
+		if not clip.is_empty() and (ap == null or not ap.has_animation(clip)):
+			findings.append("G32e FAIL: %s has no %s to check the resting reins in." % [id_str, clip])
+			continue
+		mc.set("_gait_mode", clips[clip])
+		var allowed: int = 0 if clip in [&"", &"anim_idle"] else 40
+		for u: float in [0.0] if clip.is_empty() else [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]:
+			if not clip.is_empty():
+				ap.play(clip)
+				ap.seek(u * ap.get_animation(clip).length, true)
+				skel.force_update_all_bone_transforms()
+			for socket: Node in skel.find_children("*", "BoneAttachment3D", false, false):
+				(socket as BoneAttachment3D).on_skeleton_update() # else the bit still hangs where the head was before
+			mc.call("_update_catenary_reins")
+			var reins: MeshInstance3D = mc.find_child("MountCatenaryReins", true, false) as MeshInstance3D
+			if reins == null or not reins.visible or reins.mesh == null:
+				findings.append("G32e FAIL: %s shows no resting reins without a rider (%s %.3f)." % [id_str, clip, u])
+				return
+			var bits: PackedVector3Array = PackedVector3Array()
+			for bit_name: String in ["ReinBit_L", "ReinBit_R"]:
+				bits.append(inv_mc * (mc.find_child(bit_name, true, false) as Node3D).global_position)
+			var tris: PackedVector3Array = PackedVector3Array()
+			for v: Vector3 in reins.mesh.get_faces():
+				tris.append(inv_mc * reins.global_transform * v)
+			var grid: Dictionary = _build_tri_grid(tris, 0.06)
+			for part: String in parts:
+				if part == "hair" and clip in [&"anim_move_slow", &"anim_move_fast"]:
+					continue
+				var surfs: Array[Dictionary] = []
+				surfs.assign(parts[part] as Array)
+				var hit: PackedVector3Array = PackedVector3Array([Vector3.ZERO])
+				var count: int = _count_tri_grid_intersections(_collect_skinned_tris(surfs, skel, inv_mc, bits, 0.055), grid, allowed + 1, hit)
+				if count > allowed:
+					findings.append("G32e FAIL: %s resting reins cut the %s in %s at %.3f (more than %d pairs of triangles) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, part, clip if not clip.is_empty() else &"the rest pose", u, allowed, hit[0].x, -hit[0].z, hit[0].y])
+	mc.set("_gait_mode", gait)
+	if ap != null:
+		ap.stop()
+
+
+## How fast the mount plays its clip once it runs at `mps`. The rate rises only little by little, so it has to come from above.
+static func _settled_rate(mc: MountCharacter, ap: AnimationPlayer, mps: float, top_mps: float) -> float:
+	ap.speed_scale = 100.0
+	mc.update_motion_visuals(mps, top_mps, false, false)
+	return ap.speed_scale
 
 
 static func _build_tri_grid(
@@ -3070,7 +3206,9 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			var worst_gp: Vector3 = Vector3.ZERO
 			var seat_top_y: float = -999.0
 			for p: Vector3 in tack_rest_tris:
-				if p.y < g28_belly_y + 0.10:
+				# On the approved sheets the breastplate's strap runs between the forelegs to the girth. The girth itself is measured at its sides.
+				var is_chest_strap: bool = absf(p.x) <= 0.05 and (p.z - sad_p.z) * signf(pc_dz) > 0.24
+				if p.y < g28_belly_y + 0.10 and not is_chest_strap:
 					var g_dz: float = absf(p.z - sad_p.z)
 					if g_dz > 0.24 and g_dz > worst_g_dz:
 						worst_g_dz = g_dz
@@ -3499,7 +3637,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 				var b_tris_c: PackedVector3Array = _collect_skinned_tris(body_surfs, skel, inv_mc)
 				var belly_y_c: float = 999.0
 				for bp_c: Vector3 in b_tris_c:
-					if absf(bp_c.x) < 0.14 and absf(bp_c.z - (p_pv_c0.z + p_hd_c0.z) * 0.35) < 0.32 and bp_c.y > 0.42 and bp_c.y < p_pv_c0.y:
+					# The belly line runs along the middle; farther out the forelegs would be taken for it.
+					if absf(bp_c.x) < 0.05 and absf(bp_c.z - (p_pv_c0.z + p_hd_c0.z) * 0.35) < 0.32 and bp_c.y > 0.42 and bp_c.y < p_pv_c0.y:
 						belly_y_c = minf(belly_y_c, bp_c.y)
 				if belly_y_c < 900.0:
 					for gc_fast: String in ["anim_move_slow", "anim_move_fast"]:
@@ -3612,6 +3751,10 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 									findings.append("G32e FAIL: %s posed anim_idle Mount_Mane pierces live MountCatenaryReins (%d hits; 0 allowed) @bl=(%+.3f,%+.3f,%+.3f)." % [id_str, mrn_cnt_i, mrnp_i.x, -mrnp_i.z, mrnp_i.y])
 						ap.stop()
 				mc.set_rider_visible(false)
+				skel.reset_bone_poses()
+				skel.force_update_all_bone_transforms()
+			if MountRestingReins.fits(id_str):
+				_audit_resting_reins(mc, skel, ap, inv_mc, {"skin": body_surfs, "hair": mane_surfs, "tack": tack_surfs}, id_str, findings)
 				skel.reset_bone_poses()
 				skel.force_update_all_bone_transforms()
 
@@ -4477,10 +4620,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 			if g_clip == "anim_move_slow":
 				var spd_trot_hi: float = top_spd36 * 0.35
 				var spd_trot_lo: float = top_spd36 * 0.22
-				mc.update_motion_visuals(spd_trot_hi, top_spd36, false, false)
-				var ps_hi: float = ap.speed_scale
-				mc.update_motion_visuals(spd_trot_lo, top_spd36, false, false)
-				var ps_lo: float = ap.speed_scale
+				var ps_hi: float = _settled_rate(mc, ap, spd_trot_hi, top_spd36)
+				var ps_lo: float = _settled_rate(mc, ap, spd_trot_lo, top_spd36)
 				var v_rt_slow: float = avg_v1x37 * ps_hi
 				var slide_slow: float = absf(spd_trot_hi - v_rt_slow) / maxf(0.1, spd_trot_hi)
 				if slide_slow > 0.10:
@@ -4495,10 +4636,8 @@ func _audit_g23_to_g26_gates(mc: MountCharacter, md: MountData, findings: Array[
 					])
 			else:
 				var spd_gal_mid: float = top_spd36 * 0.65
-				mc.update_motion_visuals(top_spd36, top_spd36, false, false)
-				var ps_top: float = ap.speed_scale
-				mc.update_motion_visuals(spd_gal_mid, top_spd36, false, false)
-				var ps_mid: float = ap.speed_scale
+				var ps_top: float = _settled_rate(mc, ap, top_spd36, top_spd36)
+				var ps_mid: float = _settled_rate(mc, ap, spd_gal_mid, top_spd36)
 				var v_rt_top: float = avg_v1x37 * ps_top
 				var slide_top: float = absf(top_spd36 - v_rt_top) / maxf(0.1, top_spd36)
 				if slide_top > fast_slide_lim36:
