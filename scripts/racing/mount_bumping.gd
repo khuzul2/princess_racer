@@ -11,6 +11,7 @@ const MAX_HEIGHT_DIFF_M: float = 1.8
 const SPEED_LOSS_BASE: float = 0.35
 const MAX_SPEED_LOSS_FRACTION: float = 0.35
 const LATERAL_PUSH_BASE_MPS: float = 7.0
+const MIN_LATERAL_FRACTION: float = 0.25
 const PUSH_DECAY_SEC: float = 0.4
 const PAIR_COOLDOWN_SEC: float = 2.0
 const LION_MOUNT_ID: StringName = &"mount_lion"
@@ -90,12 +91,24 @@ static func compute_bump_response(
 	var push_a_mps: float = LATERAL_PUSH_BASE_MPS * share_a
 	var push_b_mps: float = LATERAL_PUSH_BASE_MPS * share_b
 
+	var fb: Vector3 = Vector3(fallback_right_ws.x, 0.0, fallback_right_ws.z)
+	var right_ws: Vector3 = fb.normalized() if fb.length_squared() > 1e-6 else Vector3.RIGHT
 	var away_a: Vector3 = Vector3(pos_a.x - pos_b.x, 0.0, pos_a.z - pos_b.z)
 	if away_a.length_squared() > 1e-6:
 		away_a = away_a.normalized()
 	else:
-		var fb: Vector3 = Vector3(fallback_right_ws.x, 0.0, fallback_right_ws.z)
-		away_a = fb.normalized() if fb.length_squared() > 1e-6 else Vector3.RIGHT
+		away_a = right_ws
+	var lat_a: float = away_a.dot(right_ws)
+	if absf(lat_a) < MIN_LATERAL_FRACTION:
+		var side_sign: float = signf(lat_a) if absf(lat_a) > 1e-4 else 1.0
+		var target_lat: float = side_sign * MIN_LATERAL_FRACTION
+		var along_fwd: Vector3 = away_a - right_ws * lat_a
+		var fwd_len: float = along_fwd.length()
+		var rem_fwd: float = sqrt(maxf(0.0, 1.0 - target_lat * target_lat))
+		if fwd_len > 1e-6:
+			away_a = along_fwd * (rem_fwd / fwd_len) + right_ws * target_lat
+		else:
+			away_a = right_ws * side_sign
 	var away_b: Vector3 = -away_a
 
 	return {

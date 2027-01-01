@@ -154,7 +154,18 @@ func _test_pure_math_and_rules() -> void:
 	_assert(obs_600 > obs_500 and obs_600 < 0.95, "heavier horse keeps more speed on obstacle (got %.4f)" % obs_600)
 	_assert(is_equal_approx(obs_cap, 0.40), "extreme light obstacle slowdown caps at 0.60 loss -> 0.40 keep (got %.4f)" % obs_cap)
 
-	# 5. Rear-end bump on GroundLocomotionController: purely lateral push, never reverses/boosts or exceeds loss
+	# 5. Nose-to-tail bump: MountBumping decides opposite sideways kicks once per pair;
+	#    GroundLocomotionController stays purely lateral, never reverses/boosts or exceeds loss.
+	var nt_resp: Dictionary = MountBumping.compute_bump_response(
+		500.0, 500.0, Vector3(0.0, 0.0, 0.4), Vector3(0.0, 0.0, 0.0), Vector3.RIGHT
+	)
+	var nt_push_a: Vector3 = nt_resp["push_vel_a"] as Vector3
+	var nt_push_b: Vector3 = nt_resp["push_vel_b"] as Vector3
+	var nt_spd_a: float = float(nt_resp["push_speed_a"])
+	var nt_spd_b: float = float(nt_resp["push_speed_b"])
+	_assert(nt_push_a.x * nt_push_b.x < 0.0, "nose-to-tail bump pushes pair to opposite sides (a=%s b=%s)" % [str(nt_push_a), str(nt_push_b)])
+	_assert(absf(nt_push_a.x) >= MountBumping.MIN_LATERAL_FRACTION * nt_spd_a - 1e-3 and absf(nt_push_b.x) >= MountBumping.MIN_LATERAL_FRACTION * nt_spd_b - 1e-3, "nose-to-tail bump gives both riders >= 25%% sideways kick")
+
 	var rear_body: CharacterBody3D = CharacterBody3D.new()
 	root.add_child(rear_body)
 	var rear_prof: MountHandlingProfile = MountHandlingProfile.new()
@@ -164,16 +175,24 @@ func _test_pure_math_and_rules() -> void:
 	var rear_ctrl: GroundLocomotionController = GroundLocomotionController.new()
 	rear_body.add_child(rear_ctrl)
 	rear_ctrl.setup_controller(rear_body, rear_prof)
+	var front_body: CharacterBody3D = CharacterBody3D.new()
+	root.add_child(front_body)
+	var front_ctrl: GroundLocomotionController = GroundLocomotionController.new()
+	front_body.add_child(front_ctrl)
+	front_ctrl.setup_controller(front_body, rear_prof)
 	var dt_r: float = 1.0 / 60.0
 	for _rf: int in range(90):
 		rear_ctrl.physics_step(dt_r, {"move": Vector2(0.0, -1.0)})
+		front_ctrl.physics_step(dt_r, {"move": Vector2(0.0, -1.0)})
 	var spd_pre_rear: float = rear_ctrl.get_forward_speed_mps()
 	_assert(spd_pre_rear > 15.0, "rear-end test reached speed (%.2f)" % spd_pre_rear)
-	# Push straight backwards (+Z when facing -Z)
-	rear_ctrl.apply_bump(0.18, Vector3(0.0, 0.0, 5.0), 0.4)
+	rear_ctrl.apply_bump(0.18, nt_push_a, 0.4)
+	front_ctrl.apply_bump(0.18, nt_push_b, 0.4)
 	var expected_after_rear: float = spd_pre_rear * (1.0 - 0.18)
 	var bump_v_rear: Vector3 = rear_ctrl.get("_bump_push_vel") as Vector3
-	_assert(absf(bump_v_rear.z) < 1e-4 and absf(bump_v_rear.x) >= 0.25 * 5.0 - 1e-3, "rear-end bump push is purely lateral with minimum sideways kick (got %s)" % str(bump_v_rear))
+	var bump_v_front: Vector3 = front_ctrl.get("_bump_push_vel") as Vector3
+	_assert(absf(bump_v_rear.z) < 1e-4 and absf(bump_v_rear.x) >= MountBumping.MIN_LATERAL_FRACTION * nt_spd_a - 1e-3, "rear-end bump push is purely lateral with minimum sideways kick (got %s)" % str(bump_v_rear))
+	_assert(bump_v_rear.x * bump_v_front.x < 0.0, "nose-to-tail pair pushed to opposite sides after apply_bump (rear=%s front=%s)" % [str(bump_v_rear), str(bump_v_front)])
 	rear_ctrl.physics_step(dt_r, {"move": Vector2(0.0, -1.0)})
 	var spd_post_rear: float = rear_ctrl.get_forward_speed_mps()
 	_assert(spd_post_rear >= expected_after_rear - 0.05 and spd_post_rear <= spd_pre_rear, "rear-end bump never pushes backwards, boosts, or loses more than intended (pre=%.2f exp=%.2f post=%.2f)" % [spd_pre_rear, expected_after_rear, spd_post_rear])
@@ -182,6 +201,7 @@ func _test_pure_math_and_rules() -> void:
 	var spd_post_fwd_push: float = rear_ctrl.get_forward_speed_mps()
 	_assert(spd_post_fwd_push <= spd_post_rear * (1.0 - 0.15) + 0.05, "front-directed bump never boosts forward speed (%.2f vs %.2f)" % [spd_post_fwd_push, spd_post_rear])
 	rear_body.queue_free()
+	front_body.queue_free()
 
 
 func _test_live_tailor_race_overlap() -> void:
@@ -312,6 +332,49 @@ func _test_live_tailor_race_overlap() -> void:
 	var rd_coords: Dictionary = RaceObstacles.compute_road_coords(st_trk, a0_s, tlen, rv.global_position, road_lap_s)
 	var max_rd_lat: float = st_trk.road_width_m * 0.5 - 0.7
 	_assert(absf(float(rd_coords["lateral_m"])) <= max_rd_lat + 0.06, "rival lateral offset on road clamped <= %.2fm (got %.2fm)" % [max_rd_lat, absf(float(rd_coords["lateral_m"]))])
+
+	# 7. Bumped rival obstacle hit & jump avoidance use effective (drawn) lane, not raw _current_lane_m
+	if sr.obstacles != null:
+		var blk_idx: int = -1
+		var low_idx: int = -1
+		for oi: int in range(sr.obstacles.entries.size()):
+			var k: String = String(sr.obstacles.entries[oi]["kind"])
+			if blk_idx < 0 and k == RaceObstacles.KIND_BLOCKER:
+				blk_idx = oi
+			elif low_idx < 0 and k == RaceObstacles.KIND_LOW:
+				low_idx = oi
+		var saved_lane_off: float = rv.lane_offset_m
+		if blk_idx >= 0:
+			var blk: Dictionary = sr.obstacles.entries[blk_idx]
+			var blk_s: float = float(blk["lap_s"])
+			var blk_lat: float = float(blk["lateral_m"])
+			var clear_lane: float = -2.2 if blk_lat >= 0.0 else 2.2
+			sr.obstacles.reset_hit_state()
+			rv.reset_to_start(blk_s - 0.4, st_trk, a0_s, tlen)
+			rv.lane_offset_m = clear_lane
+			rv.set("_current_lane_m", clear_lane)
+			rv.set("_bump_lateral_offset_m", blk_lat - clear_lane)
+			rv.call("_place_on_spline", blk_s - 0.4, st_trk, a0_s, tlen, 0.0)
+			for _bs: int in range(6):
+				rv.step_rival(1.0 / 60.0, true, false, 10.0, 19.6, st_trk, a0_s, tlen, [], sr.obstacles)
+			_assert(sr.obstacles.has_triggered("rival_%d" % rv.rival_index, blk_idx) and rv.is_stumbling(), "rival bumped into blocker lane triggers obstacle hit via effective lane")
+		if low_idx >= 0:
+			var low_o: Dictionary = sr.obstacles.entries[low_idx]
+			var low_s: float = float(low_o["lap_s"])
+			var low_lat: float = float(low_o["lateral_m"])
+			var clear_low: float = -2.4 if low_lat >= 0.0 else 2.4
+			var saved_fail_low: float = sr.obstacles.rival_fail_chance_low
+			sr.obstacles.rival_fail_chance_low = 0.0
+			sr.obstacles.reset_hit_state()
+			rv.reset_to_start(low_s - 3.5, st_trk, a0_s, tlen)
+			rv.lane_offset_m = clear_low
+			rv.set("_current_lane_m", clear_low)
+			rv.set("_bump_lateral_offset_m", low_lat - clear_low)
+			rv.call("_place_on_spline", low_s - 3.5, st_trk, a0_s, tlen, 0.0)
+			rv.step_rival(1.0 / 60.0, true, false, 10.0, 19.6, st_trk, a0_s, tlen, [], sr.obstacles)
+			_assert(rv.is_airborne(), "rival bumped into low fence lane jumps via effective lane avoidance")
+			sr.obstacles.rival_fail_chance_low = saved_fail_low
+		rv.lane_offset_m = saved_lane_off
 
 	# Restart clears bump state
 	sr.restart_race(false)

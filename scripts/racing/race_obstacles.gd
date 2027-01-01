@@ -424,10 +424,12 @@ func compute_rival_plan(
 	base_lane_m: float,
 	current_lane_m: float,
 	is_airborne: bool,
-	rival_speed_mps: float = -1.0
+	rival_speed_mps: float = -1.0,
+	jump_impulse_mps: float = -1.0
 ) -> Dictionary:
 	var target_lane_m: float = base_lane_m
 	var should_jump: bool = false
+	var eff_jump_mps: float = jump_impulse_mps if jump_impulse_mps > 0.0 else rival_jump_impulse_mps
 
 	var best_idx: int = -1
 	var best_ahead: float = INF
@@ -444,7 +446,7 @@ func compute_rival_plan(
 		return {
 			"target_lane_m": target_lane_m,
 			"should_jump": false,
-			"jump_impulse_mps": rival_jump_impulse_mps,
+			"jump_impulse_mps": eff_jump_mps,
 			"lane_change_rate_mps": rival_lane_change_rate_mps,
 		}
 
@@ -461,14 +463,14 @@ func compute_rival_plan(
 	elif kind == KIND_LOW:
 		var overlaps_cur: bool = absf(current_lane_m - obs_lat) <= (obs_hw + RACER_HALF_WIDTH_M)
 		if overlaps_cur and not fail_this and not is_airborne:
-			var trigger_lead: float = clampf(rival_speed_mps * (rival_jump_impulse_mps / 22.0), 2.5, 11.5) if rival_speed_mps > 0.0 else rival_jump_trigger_lead_m
+			var trigger_lead: float = clampf(rival_speed_mps * (eff_jump_mps / GroundLocomotionController.GRAVITY_MPS2), 2.5, 11.5) if rival_speed_mps > 0.0 else rival_jump_trigger_lead_m
 			if best_ahead >= 0.5 and best_ahead <= trigger_lead:
 				should_jump = true
 
 	return {
 		"target_lane_m": target_lane_m,
 		"should_jump": should_jump,
-		"jump_impulse_mps": rival_jump_impulse_mps,
+		"jump_impulse_mps": eff_jump_mps,
 		"lane_change_rate_mps": rival_lane_change_rate_mps,
 	}
 

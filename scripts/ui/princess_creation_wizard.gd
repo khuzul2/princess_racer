@@ -80,6 +80,7 @@ var _body_host: VBoxContainer = null
 var _name_edit: LineEdit = null
 var _error_lbl: Label = null
 var _option_btns: Array[Button] = []
+var _selected_option_idx: int = 0
 
 var _cancel_modal: ColorRect = null
 var _cancel_keep_btn: Button = null
@@ -452,6 +453,7 @@ func _render_current_step() -> void:
 		_body_host.remove_child(ch)
 		ch.queue_free()
 	_option_btns.clear()
+	_selected_option_idx = 0
 	_name_edit = null
 	_error_lbl = null
 
@@ -633,6 +635,8 @@ func _build_step_4_castle() -> void:
 				_selected_castle = cid
 				_render_current_step()
 		)
+		if selected:
+			_selected_option_idx = _option_btns.size()
 		hb.add_child(card)
 		_option_btns.append(card)
 
@@ -673,6 +677,8 @@ func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on
 					func() -> void: on_select.call(mid),
 					true
 				)
+				if selected:
+					_selected_option_idx = _option_btns.size()
 				row_hb.add_child(card)
 				_option_btns.append(card)
 		return
@@ -696,6 +702,8 @@ func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on
 			func() -> void: on_select.call(mid),
 			false
 		)
+		if selected:
+			_selected_option_idx = _option_btns.size()
 		hb.add_child(card)
 		_option_btns.append(card)
 
@@ -808,16 +816,16 @@ func _wire_step_focus() -> void:
 			_name_edit.focus_neighbor_bottom = _name_edit.get_path_to(_next_btn)
 		_cancel_btn.focus_neighbor_bottom = _cancel_btn.get_path_to(_name_edit)
 	elif opt_count > 0:
-		_cancel_btn.focus_neighbor_bottom = _cancel_btn.get_path_to(_option_btns[opt_count - 1])
+		_cancel_btn.focus_neighbor_bottom = _cancel_btn.get_path_to(_option_btns[2 if opt_count == 5 else opt_count - 1])
 
 	if opt_count > 0:
-		_back_btn.focus_neighbor_top = _back_btn.get_path_to(_option_btns[0])
+		_back_btn.focus_neighbor_top = _back_btn.get_path_to(_option_btns[3 if opt_count == 5 else 0])
 		_next_btn.focus_neighbor_top = _next_btn.get_path_to(_option_btns[opt_count - 1])
 
 	if _name_edit != null:
 		_name_edit.grab_focus()
 	elif opt_count > 0:
-		_option_btns[0].grab_focus()
+		_option_btns[clampi(_selected_option_idx, 0, opt_count - 1)].grab_focus()
 	else:
 		_next_btn.grab_focus()
 

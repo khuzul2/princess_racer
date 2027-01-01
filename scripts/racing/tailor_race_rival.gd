@@ -40,6 +40,7 @@ var _bump_lateral_offset_m: float = 0.0
 var _bump_lateral_vel_mps: float = 0.0
 var _bump_lateral_decay_mps2: float = 0.0
 var _current_lane_m: float = 0.0
+var _effective_lane_m: float = 0.0
 var _stumble_timer: float = 0.0
 var _stumble_duration: float = 1.0
 var _stumble_speed_factor: float = 1.0
@@ -128,6 +129,7 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	_has_vertical_y = false
 	reset_bump_state()
 	_current_lane_m = lane_offset_m
+	_effective_lane_m = lane_offset_m
 	_stumble_timer = 0.0
 	_stumble_duration = 1.0
 	_stumble_speed_factor = 1.0
@@ -178,15 +180,11 @@ func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_
 	_bump_speed_recover_rate = maxf(0.05, (1.0 - _bump_speed_mult) / 1.0)
 
 	var flat_push: Vector3 = Vector3(push_vel_ws.x, 0.0, push_vel_ws.z)
-	var push_mag: float = flat_push.length()
-	if push_mag > 1e-4:
+	if flat_push.length_squared() > 1e-8:
 		var right_ws: Vector3 = global_transform.basis.x
 		right_ws.y = 0.0
 		right_ws = right_ws.normalized() if right_ws.length_squared() > 1e-5 else Vector3.RIGHT
 		var lat_push: float = flat_push.dot(right_ws)
-		if absf(lat_push) < 0.25 * push_mag:
-			var side_sign: float = signf(lat_push) if absf(lat_push) > 1e-4 else (1.0 if lane_offset_m >= 0.0 else -1.0)
-			lat_push = side_sign * 0.25 * push_mag
 		_bump_lateral_vel_mps += lat_push
 		_bump_lateral_decay_mps2 = maxf(_bump_lateral_decay_mps2, absf(_bump_lateral_vel_mps) / maxf(0.05, push_duration_sec))
 
@@ -276,15 +274,16 @@ func step_rival(
 		_stumble_timer = maxf(0.0, _stumble_timer - delta)
 	var stumbling: bool = _stumble_timer > 0.0
 
-	var prev_lane_m: float = _current_lane_m
+	var prev_lane_m: float = _effective_lane_m
 	var prev_world_y: float = global_position.y
 	if obstacles != null:
-		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _current_lane_m, _is_airborne, current_speed_mps)
+		var own_jump_mps: float = _handling_profile.jump_impulse_mps if _handling_profile != null else obstacles.rival_jump_impulse_mps
+		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _effective_lane_m, _is_airborne, current_speed_mps, own_jump_mps)
 		var target_lane: float = float(plan.get("target_lane_m", lane_offset_m))
 		var lane_rate: float = float(plan.get("lane_change_rate_mps", 4.4))
 		_current_lane_m = move_toward(_current_lane_m, target_lane, lane_rate * delta)
 		if bool(plan.get("should_jump", false)) and not _is_airborne and not stumbling:
-			_vertical_vel = float(plan.get("jump_impulse_mps", 8.2))
+			_vertical_vel = float(plan.get("jump_impulse_mps", own_jump_mps))
 			_is_airborne = true
 			if mount_character != null and is_instance_valid(mount_character):
 				mount_character.leap()
@@ -339,7 +338,7 @@ func step_rival(
 	_place_on_spline(lap_s, spline_track, arch0_spline_s, total_len, delta)
 
 	if obstacles != null and not just_finished:
-		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _current_lane_m, global_position.y, prev_lane_m, prev_world_y)
+		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _effective_lane_m, global_position.y, prev_lane_m, prev_world_y)
 		if bool(hit_res.get("hit", false)):
 			var keep_f: float = RaceObstacles.scaled_keep_factor(float(hit_res.get("speed_keep_factor", 0.60)), mount_id)
 			apply_obstacle_stumble(keep_f, float(hit_res.get("duration_sec", 1.0)))
@@ -395,6 +394,7 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 		var bridge_max_lat: float = maxf(0.5, spline_track.bridge_inner_half_width_m - 0.75)
 		max_lat = lerpf(bridge_max_lat, road_max_lat, funnel)
 	var eff_lane: float = clampf((_current_lane_m + _bump_lateral_offset_m) * lane_scale, -max_lat, max_lat)
+	_effective_lane_m = eff_lane
 	var pos_ws: Vector3 = center_ws + right_ws * eff_lane
 
 	var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(pos_ws.x, pos_ws.z) + 0.06
@@ -431,7 +431,7 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 		_has_vertical_y = true
 	else:
 		if _is_airborne:
-			_vertical_vel -= 22.0 * delta
+			_vertical_vel -= GroundLocomotionController.GRAVITY_MPS2 * delta
 			_vertical_y += _vertical_vel * delta
 			if _vertical_y <= surface_y:
 				_vertical_y = surface_y

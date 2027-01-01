@@ -91,13 +91,9 @@ func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_
 	var loss: float = clampf(speed_loss_fraction, 0.0, 0.35)
 	_forward_speed *= (1.0 - loss)
 	var flat_push: Vector3 = Vector3(push_vel_ws.x, 0.0, push_vel_ws.z)
-	var push_mag: float = flat_push.length()
-	if push_mag > 1e-4:
+	if flat_push.length_squared() > 1e-8:
 		var right_dir: Vector3 = Vector3(cos(_heading_yaw), 0.0, -sin(_heading_yaw))
 		var lat_push: float = flat_push.dot(right_dir)
-		if absf(lat_push) < 0.25 * push_mag:
-			var side_sign: float = signf(lat_push) if absf(lat_push) > 1e-4 else 1.0
-			lat_push = side_sign * 0.25 * push_mag
 		_bump_push_vel += right_dir * lat_push
 		var mag: float = _bump_push_vel.length()
 		if mag > 1e-4:
@@ -371,6 +367,28 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		_racer.velocity.y = maxf(_racer.velocity.y - GRAVITY_MPS2 * delta, -30.0)
 
 	_racer.move_and_slide()
+
+	if _applied_bump_vel.length_squared() > 1e-6 or _bump_push_vel.length_squared() > 1e-6:
+		for ci: int in range(_racer.get_slide_collision_count()):
+			var col: KinematicCollision3D = _racer.get_slide_collision(ci)
+			if col == null:
+				continue
+			var n: Vector3 = col.get_normal()
+			if n.y >= 0.65:
+				continue
+			var n_flat: Vector3 = Vector3(n.x, 0.0, n.z)
+			if n_flat.length_squared() <= 1e-6:
+				continue
+			n_flat = n_flat.normalized()
+			var app_into: float = _applied_bump_vel.dot(n_flat)
+			if app_into < 0.0:
+				_applied_bump_vel -= n_flat * app_into
+			var push_into: float = _bump_push_vel.dot(n_flat)
+			if push_into < 0.0:
+				_bump_push_vel -= n_flat * push_into
+		if _bump_push_vel.length_squared() <= 1e-6:
+			_bump_push_vel = Vector3.ZERO
+			_bump_push_decay_mps2 = 0.0
 
 	# Keep forward speed synchronized with wall slides so hitting barriers doesn't store phantom speed
 	var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
