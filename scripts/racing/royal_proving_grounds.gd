@@ -3737,7 +3737,7 @@ func _is_shut_in(feet: Vector3, walled: Array[Vector3]) -> bool:
 	const CLIMB_M: float = 1.3
 	const HALF_GAP_M: float = 0.35
 	for known: Vector3 in walled:
-		if known.distance_squared_to(feet) < 0.8:
+		if known.distance_squared_to(feet) < 0.8 and _first_solid(known + Vector3.UP * BELLY_M, feet + Vector3.UP * BELLY_M, 1).is_empty():
 			return true
 	var floors: Dictionary[Vector2i, float] = {Vector2i.ZERO: feet.y} # how high one stands so many metres from there
 	var open: Array[Vector2i] = [Vector2i.ZERO]
@@ -3749,7 +3749,7 @@ func _is_shut_in(feet: Vector3, walled: Array[Vector3]) -> bool:
 			var to: Vector2i = from + way
 			if floors.has(to):
 				continue
-			var y: float = _standing_height(Vector2(feet.x + to.x, feet.z + to.y), floors[from], false)
+			var y: float = _standing_height(Vector2(feet.x + to.x, feet.z + to.y), floors[from] + CLIMB_M - BELLY_M, false)
 			if y - floors[from] > CLIMB_M:
 				continue
 			var belly: Vector3 = Vector3(feet.x + from.x, maxf(y, floors[from]) + BELLY_M, feet.z + from.y)

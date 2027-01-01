@@ -103,6 +103,45 @@ def hydrangea_ball(m, p, _look, r, chance, wind, light):
     m.add(p0, n, uv, f, color, flag, way)
 
 
+def hanging(number, name, light):
+    """Flowers that well over the rim of a basket and hang down from it in strands. The rim lies at z = 0, 0.22 from the
+    middle."""
+    parts.seed(number)
+    rng = parts.rng
+    clumps = [Clump((0, 0, 0.08), (0.22, 0.22, 0.16))]
+    for i in range(7):
+        a = i * TURN / 7 + rng.normal(0, 0.15)
+        clumps.append(Clump(around(a, 0.20, rng.uniform(-0.03, 0.04)), (0.115, 0.115, 0.105)))
+    m = Mesh()
+    parts.crown(m, clumps, [OVAL], 0.20 if light else 0.14, 0.9 if light else 1.1, 0.80, None, (0.10, 0.45), 0.8, 0)
+    balls = []
+    for i, u in enumerate(even_directions(26)):
+        if u[2] > 0.0:
+            p = clumps[0].c + u * (0.31, 0.31, 0.185)
+            balls.append((p, 0.054 * rng.uniform(0.85, 1.15), 0.4))
+    strands = 9 if light else 15
+    for i in range(strands):
+        a = i * TURN * (3 if light else 4) / strands + rng.normal(0, 0.10)  # neighbours have different lengths
+        out = around(a, 1)
+        long = (0.24 + 0.42 * ((i * 0.618) % 1)) * rng.uniform(0.9, 1.1)
+        reach = rng.uniform(0.09, 0.15)
+        count = max(3, round(long / (0.105 if light else 0.068)))
+        sway = rng.normal(0, 0.05)
+        for k in range(count):
+            u = (k + 0.4) / count
+            bow = math.sin(min(u * 1.5, 1.0) * math.pi / 2)
+            p = out * (0.235 + reach * bow) + around(a + math.pi / 2, sway * u) + UP * (0.05 - long * u**1.15)
+            wind = 0.45 + 0.55 * u
+            size = (0.118 if light else 0.092) * (1.0 - 0.45 * u)
+            at = p - out * 0.02 + rng.normal(0, 0.012, 3)
+            parts.leaf_dab(m, at, unit(out + UP * 0.3), size * 1.25, OVAL, clumps[0], None, wind, 0.0)
+            balls.append((p + out * 0.012, (0.056 if light else 0.046) * (1.0 - 0.50 * u) * rng.uniform(0.88, 1.12), wind))
+    chances = rng.uniform(0.25, 0.75, len(balls))
+    for (p, r, wind), chance in zip(balls, chances):
+        hydrangea_ball(m, p, None, r, chance, wind, True)
+    write(name, parts.bake_sky_light(m, clumps, 0.86, None, 1.25, 0.03))
+
+
 # --- small plants -----------------------------------------------------------
 
 
@@ -580,6 +619,9 @@ SMALL = dict(
 
 def build(name):
     kind, light = name.removesuffix("_far"), name.endswith("_far")
+    if kind == "hanging":
+        hanging(31, name, light)
+        return
     if kind in TREES or kind in LATER:
         (TREES | LATER)[kind](name, light)
     elif kind in BUSHES:
@@ -597,6 +639,6 @@ def build(name):
 if __name__ == "__main__":
     names = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    both = [n + end for n in (*TREES, *BUSHES) for end in ("", "_far")]
+    both = [n + end for n in (*TREES, *BUSHES, "hanging") for end in ("", "_far")]
     for plant in names or [*both, *SMALL]:
         build(plant)

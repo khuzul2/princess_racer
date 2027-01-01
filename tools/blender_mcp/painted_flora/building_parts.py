@@ -3,7 +3,8 @@
 A building is one mesh with one surface. shaders/painted_building.gdshader reads:
   COLOR  r g b the paint of the finished picture (linear)
   UV     metres along the wall and up
-  UV2.x  0 smooth paint, 1 courses of stone, 2 rows of slates, 3 a window that is lit in the evening
+  UV2.x  0 smooth paint, 1 courses of stone, 2 rows of slates, 3 a window that is lit in the evening, 7 cloth that waves;
+         4 to 6 are in house_parts.py
   UV2.y  open sky, 0 in the darkest corner to 1
 Z is up and the front looks along -Y, which is +Z in Godot.
 """
@@ -18,6 +19,7 @@ from plant_mesh import Mesh, unit
 
 TURN = 2 * math.pi
 SMOOTH, STONE, SLATE, WINDOW = 0.0, 1.0, 2.0, 3.0
+CLOTH = 7.0  # waves in the wind, the more the farther it is from where it is tied: UV.x counts the metres
 CELL = 2.2  # walls are cut into pieces of this size, so that the shade in their corners can be painted on them
 
 IVORY = (0.800, 0.690, 0.520)
@@ -126,6 +128,35 @@ def lathe(m, middle, rings, edges, arc=(0.0, TURN), cell=CELL):
                 faces += [(q, q + 1, q + edges + 2), (q, q + edges + 2, q + edges + 1)]
         m.add(p, n, np.stack([u, v], -1), faces, color, (kind, 1.0))
     return whole
+
+
+def tube(m, line, radius, color, sides=6, bows=0, kind=SMOOTH):
+    """A round bar along a line. radius: one number, or one for every point of the line; 0 ends it in a point. bows: so many
+    pieces from one point to the next, on a curve through all of them."""
+    p = np.asarray(line, float)
+    r = np.array(np.broadcast_to(radius, len(p)), float)
+    if bows:
+        q = np.concatenate([[2 * p[0] - p[1]], p, [2 * p[-1] - p[-2]]])
+        u = np.arange(bows)[:, None] / bows
+        part = [0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u**2 + (3 * b - a - 3 * c + d) * u**3) for a, b, c, d in zip(q, q[1:], q[2:], q[3:])]
+        p = np.concatenate([*part, p[-1:]])
+        r = np.interp(np.arange(len(p)) / bows, np.arange(len(r)), r)
+    way = np.gradient(p, axis=0)
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    side = np.cross(way[0], [1.0, 0, 0] if abs(way[0][0]) < 0.8 else [0, 1.0, 0])
+    across = []
+    for w in way:
+        side = unit(side - w * (side @ w))
+        across.append(side)
+    across = np.array(across)
+    other = np.cross(way, across)
+    a = TURN * np.arange(sides + 1) / sides
+    n = across[:, None] * np.cos(a)[None, :, None] + other[:, None] * np.sin(a)[None, :, None]
+    along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    uv = np.stack(np.broadcast_arrays(a[None] * r.max(), along[:, None]), -1)
+    k = sides + 1
+    faces = [t for j in range(len(p) - 1) for i in range(sides) for q in [j * k + i] for t in ((q, q + 1, q + k + 1), (q, q + k + 1, q + k))]
+    m.add((p[:, None] + n * r[:, None, None]).reshape(-1, 3), n.reshape(-1, 3), uv.reshape(-1, 2), faces, color, (kind, 1.0))
 
 
 def around(middle, radius, angle, z):

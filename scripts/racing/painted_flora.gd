@@ -33,6 +33,7 @@ const KINDS: Dictionary = {
 	"rose_bush": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 8, "petal_rows": 4, "tone_shift": -0.09, "wide": 0.80},
 	"rose_wide": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 8, "petal_rows": 4, "tone_shift": -0.09, "wide": 1.12},
 	"hydrangea": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 12, "petal_rows": 2, "tone_shift": -0.08, "wide": 0.92},
+	"hanging": {"sort": "flowers", "leaf_row": 1, "leaf_row_b": 0, "petal_row": 8, "petal_rows": 6, "tone_shift": -0.05, "wide": 0.40},
 	"daisy": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 15, "wide": 0.16, "casts": false},
 	"cosmos": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 9, "petal_rows": 3, "wide": 0.16, "casts": false},
 	"lupine": {"sort": "small", "leaf_row": 18, "leaf_row_b": 18, "petal_row": 12, "petal_rows": 2, "wide": 0.16},

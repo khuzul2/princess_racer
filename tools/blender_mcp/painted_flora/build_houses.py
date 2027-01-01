@@ -45,10 +45,10 @@ class House:
         x, y, z = middle
         self.solid.append([round(float(v), 3) for v in (x, z, -y, size[0], size[2], size[1], lean)])
 
-    def save(self, name):
+    def save(self, name, **more):
         light = b.open_sky(self.m, 40, 5.0, 0.0, 0.02)
         path = OUT / f"kit_house_{name}.glb"
-        count = save_glb(path, f"kit_house_{name}", [light], "PaintedBuilding", extras=dict(plants=self.plants, solid=self.solid))
+        count = save_glb(path, f"kit_house_{name}", [light], "PaintedBuilding", extras=dict(plants=self.plants, solid=self.solid, **more))
         print(f"{path.name}: {count} triangles, {path.stat().st_size // 1024} KB, {len(self.plants)} plants", flush=True)
 
 

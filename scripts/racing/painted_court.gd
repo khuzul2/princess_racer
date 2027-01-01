@@ -20,6 +20,7 @@ var grounds: RoyalProvingGrounds
 var _parapets: Array[Node3D] = []
 var _planters: Array[Node3D] = []
 var _houses: Dictionary[Node3D, String] = {} # with the kind of their roof
+var _lamps: Array[Node3D] = []
 var _meshes: Dictionary[String, Mesh] = {}
 var _extras: Dictionary[String, Dictionary] = {} # what a model says about itself
 var _flowers: int = 0
@@ -29,7 +30,7 @@ func _init(owner_of_track: RoyalProvingGrounds) -> void:
 	grounds = owner_of_track
 
 
-## An empty node in place of a balustrade, an urn or a cottage of the kit; null for everything else.
+## An empty node in place of a balustrade, an urn, a cottage or a lamp of the kit; null for everything else.
 func stand_in_for(glb_path: String) -> Node3D:
 	var spot: Node3D = Node3D.new()
 	match glb_path:
@@ -45,6 +46,9 @@ func stand_in_for(glb_path: String) -> Node3D:
 		TrackKitBuilder.KIT_COTTAGE_B_GLB:
 			spot.name = "HouseSpot"
 			_houses[spot] = "tile"
+		TrackKitBuilder.KIT_STREETLAMP_GLB:
+			spot.name = "LampSpot"
+			_lamps.append(spot)
 		_:
 			spot.free()
 			return null
@@ -68,9 +72,12 @@ func build(flora: PaintedFlora, height_at: Callable) -> void:
 		_place("court_planter", spot, spot.global_transform)
 		_make_solid(spot, Vector3(0.86, 1.44, 0.86) * size, spot.global_transform.orthonormalized().translated_local(Vector3(0.0, 0.72 * size, 0.0)))
 		_plant(flora, spot.global_transform * Vector3(0.0, 1.40, 0.0), size)
+	for i: int in range(_lamps.size()):
+		_build_model("court_lamp", _lamps[i], _lamps[i].global_transform, flora, height_at, 0.17 * i)
 	_parapets.clear()
 	_planters.clear()
 	_houses.clear()
+	_lamps.clear()
 
 
 ## Places that follow one another along their own direction, in order.
@@ -175,21 +182,29 @@ func _build_house(spot: Node3D, roof: String, number: int, at_court: bool, flora
 	ahead = Vector3(ahead.x, 0.0, ahead.z).normalized()
 	here.y = height_at.call(here.x + ahead.x * 3.3 * size, here.z + ahead.z * 3.3 * size) # level with the ground before the door
 	var place: Transform3D = Transform3D(Basis.looking_at(-ahead).scaled(Vector3.ONE * size), here)
-	_place(piece, spot, place, HOUSE_SEEN_M)
-	for row: Array in _extras[piece]["solid"]:
-		var box: Transform3D = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(row[6])), Vector3(row[0], row[1], row[2]) * size)
-		_make_solid(spot, Vector3(row[3], row[4], row[5]) * size, place.orthonormalized() * box)
-	for row: Array in _extras[piece]["plants"]:
-		var foot: Vector3 = place * Vector3(row[1], row[2], row[3])
-		if float(row[2]) < 0.1: # at the foot of a wall
-			foot.y = height_at.call(foot.x, foot.z) - 0.05
-		flora.add(row[0], foot, float(row[4]) * size, row[5])
+	_build_model(piece, spot, place, flora, height_at, 0.0, HOUSE_SEEN_M)
 	# a planter that would stand in its walls moves out in front of it, towards the court
 	var hull: AABB = _meshes[piece].get_aabb().grow(0.35)
 	for other: Node3D in _planters:
 		var way: Vector3 = Vector3(here.x, 0.0, here.z).normalized() * -0.25
 		while absf(other.global_position.y - here.y) < 2.0 and hull.has_point(place.affine_inverse() * (other.global_position + Vector3.UP)):
 			other.global_position += way
+
+
+## A model with the plants and the solid boxes that it brings. petal: shifts the colours of its flowers.
+func _build_model(
+	piece: String, spot: Node3D, place: Transform3D, flora: PaintedFlora, height_at: Callable, petal: float = 0.0, seen_m: float = SEEN_M
+) -> void:
+	_place(piece, spot, place, seen_m)
+	var size: float = place.basis.y.length()
+	for row: Array in _extras[piece].get("solid", []):
+		var box: Transform3D = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(row[6])), Vector3(row[0], row[1], row[2]) * size)
+		_make_solid(spot, Vector3(row[3], row[4], row[5]) * size, place.orthonormalized() * box)
+	for row: Array in _extras[piece].get("plants", []):
+		var foot: Vector3 = place * Vector3(row[1], row[2], row[3])
+		if float(row[2]) < 0.1: # at the foot of a wall
+			foot.y = height_at.call(foot.x, foot.z) - 0.05
+		flora.add(row[0], foot, float(row[4]) * size, fposmod(float(row[5]) + petal, 1.0))
 
 
 func _place(piece: String, home: Node3D, place: Transform3D, seen_m: float = SEEN_M) -> void:

@@ -121,21 +121,31 @@ def plaster(m, corner, a, c, out, color=LIME, cell=0.55, kind=PLASTER):
     b.sheet(m, corner, a, c, color, kind, cell, out)
 
 
-def gable_plaster(m, left, right, top, out, color=LIME, rows=5):
-    """The plastered triangle of a gable."""
+def gable_plaster(m, left, right, top, out, color=LIME, rows=5, cell=0.7):
+    """The plastered triangle of a gable, cut at the same places in every row, so that the shade on it runs on without a step."""
     left, right, top = (np.asarray(p, float) for p in (left, right, top))
+    side = unit(right - left)
+    wide, high, middle = np.linalg.norm(right - left), top[2] - left[2], (top - left) @ side
+    inside = (lambda x, z: x - middle * z / high, lambda x, z: wide - (wide - middle) * z / high - x)
     for i in range(rows):
-        t0, t1 = i / rows, (i + 1) / rows
-        low = [left + (top - left) * t0, right + (top - right) * t0]
-        high = [left + (top - left) * t1, right + (top - right) * t1]
-        side = unit(right - left)
-        n = max(1, round(np.linalg.norm(low[1] - low[0]) / 0.7))
-        for k in range(n):
-            s0, s1 = k / n, (k + 1) / n
-            q = [low[0] + (low[1] - low[0]) * s0, low[0] + (low[1] - low[0]) * s1, high[0] + (high[1] - high[0]) * s1, high[0] + (high[1] - high[0]) * s0]
-            if i == rows - 1:
-                q = q[:3]
-            face(m, q, color, PLASTER, [(p @ side, p[2]) for p in q], out)
+        z0, z1 = high * i / rows, high * (i + 1) / rows
+        for k in range(math.ceil(wide / cell)):
+            q = [(k * cell, z0), (k * cell + cell, z0), (k * cell + cell, z1), (k * cell, z1)]
+            for side_of in inside:  # what sticks out over the slope is cut off
+                kept = []
+                for p0, p1 in zip(q, q[1:] + q[:1]):
+                    d0, d1 = side_of(*p0), side_of(*p1)
+                    if d0 >= 0:
+                        kept.append(p0)
+                    if (d0 > 1e-6 and d1 < -1e-6) or (d0 < -1e-6 and d1 > 1e-6):
+                        t = d0 / (d0 - d1)
+                        kept.append((p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t))
+                q = kept
+                if len(q) < 3:
+                    break
+            if len(q) >= 3:
+                points = [left + side * x + UP * z for x, z in q]
+                face(m, points, color, PLASTER, [(p @ side, p[2]) for p in points], out)
 
 
 def stones(m, hand, start, end, z0, z1, out, color=FIELD, tall=0.27, long=0.46, deep=0.075, behind=0.0, skip=None, past=(1, 1)):
