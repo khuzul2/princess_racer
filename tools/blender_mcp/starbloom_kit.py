@@ -455,14 +455,15 @@ def bow(gb, centre, forward, size: float, colour, tag: int, droop: float = 0.10,
             for i in range(n_len + 1):
                 t = i / n_len
                 half = size * (0.15 + 0.43 * smoothstep(-0.05, 0.72, t) - 0.03 * smoothstep(0.80, 1.0, t))
-                depth = size * (0.05 + 0.19 * math.sin(math.pi * min(1.0, 0.12 + 0.80 * t)) ** 0.9)
+                depth = size * (0.05 + 0.18 * math.sin(math.pi * min(1.0, 0.12 + 0.80 * t)) ** 0.9) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t))
                 row = []
                 for j in range(n_up + 1):
                     y = 2.0 * j / n_up - 1.0
                     rim = j in (0, n_up) or i == n_len
                     bulge = math.sqrt(max(0.0, 1.0 - abs(y) ** 2.6))
                     crease = 0.55 * math.cos(y * math.pi * 2.0) * (1.0 - t) ** 1.5 if face_side > 0.0 else 0.0
-                    lift = 0.0 if rim else depth * (bulge * (1.0 if face_side > 0.0 else -0.45) - crease)
+                    # Front and back do not share the points of the rim: lit as one round edge, it would end in a dark stripe
+                    lift = min(0.0, 0.0006 * face_side) if rim else depth * (bulge * (1.0 if face_side > 0.0 else -0.45) - crease)
                     row.append(centre + right * (side * size * (0.05 + 0.95 * t * (1.0 + 0.07 * t * (abs(y) - 0.5))))
                                + up * (y * half - droop * size * t * t + angle * size * t + 0.05 * size * math.sin(t * math.pi))
                                + fwd * (lift + size * 0.06))
