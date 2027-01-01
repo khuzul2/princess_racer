@@ -21,7 +21,7 @@ All checks: `python tools/run_checks.py --scope all`. On 2026-12-30, 7 of 9 pass
 | **Milestone 0** — Base Princess Rig & 12 Canonical UV Masks | `[x]` | `headless_uv_mask_audit.gd` **`EXIT 0`** (`12/12` masks). `headless_fit_test.gd` passes base rig (`99/99` bones, `42/42` morphs, `6/6` sockets, frozen SHA-256 `C310044C...`, `0` cranium violations), shoes, twin-braid symmetry, wooden armory, and equestrian suspension — *the script exits `1` on `Gate P6d` (wing `7 mm` too close) and `Gate P6f` (lance crosses a wing), both on `mount_pegasus.glb` and part of Milestone 3*. |
 | **Milestone 1** — Engine Scaffold, Shaders, Hair & Character Creator | `[x]` | `verify_shaders.gd` **`EXIT 0`** (`24/24` shaders), `headless_settings_shader_verify.gd` **`EXIT 0`**, `headless_m1_verify.gd` **`EXIT 0`** (`42` hair modules / `3,150` combos, `9` orthogonal 3D body handles, `Skin.duplicate()`, JSON persistence). |
 | **Milestone 2** — Garment Fitting Pipeline & 14-Slot Royal Wardrobe | `[x]` | `145/145` items across `14` slots (`84` garments + `61` accessories), `5x` 2K couture atlases, `0` CPU-skinned body/inter-layer penetrations, `Option C` restyling & JSON round-trip verified; wardrobe with wind confirmed fine by owner on `2026-12-30`; `headless_m2_verify.gd` **`EXIT 0`**. |
-| **Milestone 3** — 10-Mount Roster, Rigs, Configurator & Rework | `[~]` | Roster, configurator, rider and checks are built. The five ground mounts are new and approved. Open: visual faults on griffin, wyvern and dragon, `7 mm` wing clearance on Pegasus, manes and fur of the flying mounts, and their approvals. `headless_mount_audit.gd --v6-strict` exits `0`, `headless_fit_test.gd` exits `1` with `P6d` and `P6f` on Pegasus. Status and approvals: Milestone 3 below. |
+| **Milestone 3** — 10-Mount Roster, Rigs, Configurator & Rework | `[~]` | Roster, configurator, rider and checks are built. All ten mounts are new and their models approved. Open: the movements of the five flying mounts (Gate C) and small points of their look. `headless_mount_audit.gd --v6-strict` and `headless_fit_test.gd` exit `0`. Status and approvals: Milestone 3 below. |
 | **Royal Proving Grounds** (Cross-Milestone Playable Sandbox) | `[x]` | Wired to Main Menu Blade #2 (`Royal Proving Grounds`). `headless_proving_grounds_verify.gd` **`EXIT 0`** (`T1–T8`, `R11–R12`, `M1`, `F1`, `W1`, `A1`, `L1`, `H1`, `F2`, `C1`) & `headless_road_and_path_audit.gd` **`EXIT 0`** (`R1–R10`, `R13`). Contributes verified foundations to **Milestones 4, 5, 8, and 9** (mapped in `docs/milestones_archive.md`). |
 | **Milestones 4, 5, 8, 9** — Racing, Combat, Hub & Flight | `[~]` | Core locomotion, Countryside `.glb` track kit, wooden practice combat, on-foot explorer, and 120 Hz flight systems verified inside **Royal Proving Grounds**; dedicated Track G1 race scene, `RaceDirector` race flow/HUD, Dual-HP & 5 final weapons, full 3D Royal Hub, economy/progression, and 8-flyer `headless_flight_test.gd` remain `[ ]`. |
 | **Milestones 6, 7, 10, 11** — Rivals, Real Mobs/Snatch, Cups, Release | `[ ]` | Not started (`scenes/hub/` and `assets/rivals_and_princes/` empty; no Tracks G1–G3 or S1–S3 race scenes yet). |
@@ -107,16 +107,15 @@ How they were built, their checks and which later milestone reuses each part of 
 * Done: all five are built new after their approved sheets and are on `main`. The owner approved models and animations (Gates B and C), the first four on 2027-01-01, the lion on 2027-01-01. How they are built, and what to do when a mount gets new paint: `docs/milestones_archive.md`, Sprint 3.5.
 
 ##### Status: flying mounts (Pegasus, alicorn, griffin, wyvern, dragon)
-* All five rebuilt with `build_sky_mounts.py`, mane and fur too (Gate B); movement (Gate C) is next.
-* 2027-01-01, on `claude/project-thread-mxd26z`: all five are built. Pegasus, alicorn and griffin are repaired after their Opus audit. Next: dragon and wyvern (Neon, Opus audit), films.
+* Done: all five are built new after their approved sheets, with tack, mane and fur. The owner approved the models (Gate B) on 2027-01-01. They are built with `tools/blender_mcp/build_sky_mounts.py`.
+* `[ ]` Next, their movements (Gate C): strikes and the rider's hands, the Pegasus' wing beat clear of her thigh, the jump, the dive with folded leather wings, a run on the ground.
+* `[ ]` Later, small points of the look: tongue, teeth, knees and fetlocks of Pegasus and alicorn, scales at the wing roots of dragon and wyvern, the dragon's breast strap.
 
 ##### Approvals by the owner (state of 2027-01-01)
 | Mount | A: references | B: model on video | C: animations on video |
 | :--- | :--- | :--- | :--- |
 | Pony, horse, unicorn, kirin, lion | approved | approved | approved |
-| Pegasus | body approved, mane not started | open | open |
-| Alicorn | body and mane approved | open | open |
-| Griffin, wyvern, dragon | body approved, fur and crest not started | open, rejected by the audit | open |
+| Pegasus, alicorn, griffin, wyvern, dragon | approved | approved | open |
 
 ##### Notes for this work
 * `docs/handover/MOUNT_NOTES_2026-12-30.md`: faults found and how to fix them, next steps in order ("Priority 1" and "Priority 2"), commands.
