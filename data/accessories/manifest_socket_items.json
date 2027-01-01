@@ -2196,7 +2196,7 @@
       "is_sheer": true,
       "pattern_id": 0,
       "wind_flutter_strength": 0.55,
-      "float_gravity_scale": 0.15,
+      "float_gravity_scale": 2.0,
       "default_palette": [
         "#2A2974",
         "#58D6CC",

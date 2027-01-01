@@ -670,7 +670,7 @@ def specs() -> list:
     return [dict(common, **spec) for spec in (
         {"id": "hat_10a_starbloom_veil_cap", "display_name": "Starbloom Aurora Veil", "slot": "HAT", "sort_order": 130,
          "rel_dir": "assets/characters/garments/layer6_hats", "socket_id": "headpiece", "builder": build_hat, "max_tris": 1800,
-         "hat_crown_compress": 0.55, "hat_brim_y": 0.116, "wind_flutter_strength": 0.55, "float_gravity_scale": 0.15,
+         "hat_crown_compress": 0.55, "hat_brim_y": 0.116, "wind_flutter_strength": 0.55, "float_gravity_scale": 2.0,
          "default_palette": ["#2A2974", "#58D6CC", "#F1EBDD"]},
         {"id": "crown_05a_starbloom_crystal_halo", "display_name": "Starbloom Moon Crown & Halo", "slot": "CROWN", "sort_order": 90,
          "rel_dir": jewels + "crowns", "socket_id": "headpiece", "builder": build_crown, "max_tris": 2400,

@@ -2554,6 +2554,11 @@ func _resolve_socket_attachments(slot: GarmentData.GarmentSlot, profile: Princes
 	return specs
 
 
+## Plumes and pendants swing freely. A veil keeps to the back of her head, or the wind of a slow turn sweeps it to the side.
+static func _socket_chain_firmness(skel: Skeleton3D, root: int) -> float:
+	return 1.20 if skel.get_bone_name(root).contains("VeilDyn_") else 0.30
+
+
 func _wire_socket_item_spring_bones(skel: Skeleton3D, float_grav_scale: float, slot_key: String = "") -> void:
 	if skel == null or skel.get_bone_count() <= 1:
 		return
@@ -2590,7 +2595,7 @@ func _wire_socket_item_spring_bones(skel: Skeleton3D, float_grav_scale: float, s
 		sim.set_end_bone(sidx, end_idx)
 		sim.set_extend_end_bone(sidx, true)
 		sim.set_end_bone_length(sidx, 0.05)
-		sim.set_stiffness(sidx, 0.30)
+		sim.set_stiffness(sidx, _socket_chain_firmness(skel, r_idx))
 		sim.set_drag(sidx, 0.16)
 		sim.set_gravity(sidx, 0.14 * float_grav_scale)
 		sim.set_gravity_direction(sidx, Vector3(0.0, -1.0, 0.0))
@@ -3200,7 +3205,7 @@ func _apply_chain_trim(sim: SpringBoneSimulator3D, max_links_per_chain: int, max
 		if is_socket:
 			sim.set_extend_end_bone(ci, true)
 			sim.set_end_bone_length(ci, 0.05)
-			sim.set_stiffness(ci, 0.30)
+			sim.set_stiffness(ci, _socket_chain_firmness(skel, r_idx))
 			sim.set_drag(ci, 0.16)
 			sim.set_gravity(ci, 0.14 * float_grav)
 			sim.set_gravity_direction(ci, Vector3(0.0, -1.0, 0.0))
