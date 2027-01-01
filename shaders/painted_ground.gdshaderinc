@@ -137,13 +137,14 @@ vec3 paint_meadow(vec3 p, vec3 n, float cam_dist, vec2 strokes, vec2 dx, vec2 dy
 	// on hills the patches do not stretch downwards
 	big += mix(paint_noise(p.xz * 0.058 - vec2(1.4, 3.7)), paint_noise(vec2(dot(p.xz, vec2(0.71)), p.y * 1.5) * 0.058), hill) * 0.38;
 	float far = smoothstep(9.0, 30.0, cam_dist);
+	float drawn = max(far, hill); // the picture of the near meadow lies flat, so a hillside gets the strokes from near, too
 	float near_tone = 1.0;
-	if (far < 1.0) {
+	if (drawn < 1.0) {
 		near_tone = dot(textureGrad(painted_meadow, p.xz / 6.5, dx / 6.5, dy / 6.5).rgb, vec3(0.25, 0.65, 0.10)) / 0.265;
 	}
 	vec2 tufts = textureLod(tuft_map, clamp((p.xz + 220.0) / 440.0, vec2(0.002), vec2(0.998)), 0.0).rg;
 	float t = 0.44 + (big - 0.5) * 2.10 + (smoothstep(25.0, 110.0, cam_dist) - 0.35) * 0.20; // the foreground is painted deeper
-	t += mix((near_tone - 1.0) * 0.45, (strokes.x - 0.5) * 0.34 + (strokes.y - 0.5) * 0.62, far);
+	t += mix((near_tone - 1.0) * 0.45, (strokes.x - 0.5) * 0.34 + (strokes.y - 0.5) * 0.62, drawn);
 	t += (tufts.g * 0.30 - tufts.r * 0.34) * far;
 	vec3 c = mix(MEADOW_DARK, MEADOW_MID, smoothstep(0.08, 0.44, t));
 	c = mix(c, MEADOW_LIGHT, smoothstep(0.42, 0.76, t));
@@ -202,6 +203,20 @@ float sun_dots(vec2 p) {
 		}
 	}
 	return sum;
+}
+
+// The shade of the trees around the courtyard: it reaches in from the rim, and a little way out where a road leaves. ray:
+// sun_ray_xz(p), close: 1 near the camera, above: how far the camera is above p
+float court_shade(vec3 p, vec2 ray, float close, float above) {
+	float r = length(p.xz);
+	if (r > 32.0) {
+		return 0.0;
+	}
+	float big = paint_noise(ray * 0.17 + 3.0) * 0.62 + paint_noise(ray * 0.39 + 8.0) * 0.38;
+	float leaf = paint_noise(ray * 1.9) * 0.6 + paint_noise(ray * 4.4) * 0.4;
+	float reach = smoothstep(-6.0, 25.0, r + (big - 0.5) * 9.0) - 1.5 * smoothstep(25.0, 31.5, r + (big - 0.5) * 7.0 + (leaf - 0.5) * 3.0);
+	float shade = smoothstep(0.50, 0.57, big * 0.55 + reach * 0.50 + (leaf - 0.5) * mix(0.05, 0.26, close) - 0.06);
+	return shade * (1.0 - smoothstep(9.0, 22.0, above));
 }
 
 void light() {
