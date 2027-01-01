@@ -32,6 +32,10 @@ BACK = (
     (842, 285), (837.6, 283.5), (820.5, 275.5), (822, 279.8), (798, 286.5), (803, 291.6), (800, 302), (795.3, 316), (787, 327.5), (769.5, 336.4), (776, 338.4), (769, 356), (761, 372.6), (769, 371.4), (763.9, 389.3), (760.5, 410),
     (766.5, 410), (765.2, 425), (769.8, 439), (772.5, 430), (783, 397), (795.5, 379), (801, 371), (818.5, 360), (829.4, 355.5), (830, 346), (837.6, 341.5), (842, 341.5),
 )
+ELBOW = (  # the dark fur behind the elbow within its ink line, from the side, without the pale gaps between its first strands
+    (479.6, 488.0), (481.0, 493.0), (484.6, 499.4), (488.4, 503.4), (488.2, 507.4), (488.8, 511.6), (489.4, 516.8), (489.8, 520.8), (486.8, 521.2), (484.4, 522.4), (482.4, 526.0), (479.4, 527.2),
+    (477.0, 529.6), (476.4, 525.6), (476.4, 516.0), (477.4, 510.0), (479.0, 505.0), (480.0, 500.0), (479.4, 494.0),
+)
 TUFT_SIDE = (  # the tuft of the tail within its ink line, from the side and from behind
     (708, 543), (712, 543.8), (716, 540.5), (719, 535.8), (722, 533.4), (727, 531.4), (733, 530.8), (740, 531.3), (745, 534), (752, 533.5), (757, 531), (761, 526.5), (763, 524.5), (762.3, 531),
     (759.6, 537), (756.6, 541.5), (753, 546), (748.6, 550.5), (742.6, 555.3), (737.6, 558.8), (732, 560.6), (726, 559.6), (720.5, 556.6), (716, 552), (712, 549), (708, 548),
@@ -43,6 +47,7 @@ TUFT_BACK = (
 TUFT_BEHIND = (  # from behind: its light middle and its edge, from the root to the tip
     (892.8, 541.2, 891.6, 538.0), (896.6, 535.4, 892.2, 530.0), (902.0, 528.0, 896.8, 520.6), (907.6, 521.4, 905.0, 513.6), (913.4, 516.0, 913.0, 512.0), (918.0, 509.0, 917.6, 507.0), (919.8, 501.0, 919.4, 500.6),
 )
+SMALL = dict(margin=8, rim=1, broad=5.0, hue=2.5, paper=215.0)  # how the small tufts are read
 GAME = np.array((  # colours that flat samples of the strand picture have in the game: tone 0 to 1, light above it 0, 0.3 and 0.7, shade below it 0 to 1
     (((32, 16, 10), (57, 25, 17), (82, 36, 26), (108, 48, 36), (133, 60, 47)), ((41, 24, 17), (75, 44, 35), (110, 65, 55), (141, 88, 75), (165, 109, 95)), ((54, 37, 30), (101, 71, 60), (142, 105, 92), (171, 135, 121), (192, 158, 145))),
     (((45, 23, 10), (84, 41, 17), (121, 61, 27), (154, 83, 41), (179, 105, 58)), ((53, 32, 18), (99, 60, 36), (141, 89, 58), (171, 118, 82), (193, 142, 106)), ((64, 44, 30), (118, 85, 62), (161, 124, 96), (188, 154, 127), (206, 176, 151))),
@@ -252,12 +257,12 @@ def tuft(shape):
     def draw(w, h, _rng, mane):
         share = np.clip(((np.arange(h) + 0.5) / h - 0.02) / 0.96, 0.0, 1.0)[:, None]
         turn = math.pi * np.clip(((np.arange(w)[None, :] + 0.5) / w - 0.02) / 0.96, 0.0, 1.0)
-        sheet, how = ground_drawing.colours(SHEET), dict(margin=8, rim=1, broad=5.0, hue=2.5, paper=215.0)
+        sheet = ground_drawing.colours(SHEET)
         seen = []
         for outline, rows, across in ((TUFT_SIDE, [(0.5 * (ox + ix), 0.5 * (oy + iy), ox, oy) for ox, oy, ix, iy, _ in shape], np.cos(turn)), (TUFT_BACK, TUFT_BEHIND, np.sin(turn))):
             fine = curve(np.array(rows, float), np.linspace(0.0, 1.0, 101))
             x, y, far_x, far_y = (np.interp(share, np.linspace(0.0, 1.0, 101), fine[:, i]) for i in range(4))
-            seen.append(ground_drawing.View(sheet, outline, **how).read(x + 0.9 * across * (far_x - x), y + 0.9 * across * (far_y - y)))
+            seen.append(ground_drawing.View(sheet, outline, **SMALL).read(x + 0.9 * across * (far_x - x), y + 0.9 * across * (far_y - y)))
         slow, quick = (np.maximum(smoothstep(50.0 + d, 50.0 - d, np.degrees(turn)), smoothstep(125.0 - d, 125.0 + d, np.degrees(turn))) for d in (28.0, 9.0))
         broad = seen[0][0] + (seen[1][0] - seen[0][0]) * slow[..., None]
         shine = broad[..., 0] + seen[0][1] + (seen[1][1] - seen[0][1]) * quick
@@ -265,21 +270,22 @@ def tuft(shape):
     return draw
 
 
-def seen(view, window, like=None):
+def seen(view, window, like=None, top=196.0):
     """Painter for a cell that shows a part of one of the views as it is: from `x0`, `y0` to `x1`, `y1` in pixels of the sheet.
+    `view` names one of those of the mane or is the outline of another part of the sheet. Nothing gets lighter than `top`.
     With `like` it takes on the broad colours that the hood has below at this place around it."""
     def draw(w, h, _rng, mane):
         x0, y0, x1, y1 = window
         x, y = np.meshgrid(((np.arange(w) + 0.5) / w - 0.02) / 0.96, ((np.arange(h) + 0.5) / h - 0.004) / 0.992)
         x, y = x0 + (x1 - x0) * x, y0 + (y1 - y0) * y
-        broad, fine = getattr(mane, view).read(x, y)
+        broad, fine = (getattr(mane, view) if isinstance(view, str) else ground_drawing.View(ground_drawing.colours(SHEET), view, **SMALL)).read(x, y)
         if like is not None:
             s = np.linspace(0.0, 1.0, 121)
             a = np.full_like(s, like)
             way = mane.template.pixel(mane.on(a, s))[:, :2]
             near = np.argmin(np.hypot(x[..., None] - way[:, 0], y[..., None] - way[:, 1]), axis=-1)
             broad = 0.25 * broad + 0.75 * mane.drawn(a, s, np.zeros_like(s))[0][near]
-        return mane.shader.encode(mane.colour(np.minimum(broad[..., 0] + fine, 196.0), broad))
+        return mane.shader.encode(mane.colour(np.minimum(broad[..., 0] + fine, top), broad))
     return draw
 
 

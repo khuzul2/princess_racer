@@ -16,7 +16,7 @@ from ground_hair import HairMesh, chain_weight, curve, smoothstep, unit
 
 LEFT, RIGHT = -1, 1
 GRID = (16, 4)  # columns and rows of the picture; each lock of the right side has a cell of its own, which its twin on the left shares
-CROWN, RING, AMBER, DARK, TUFT_CELL, EAR, UNDER, HOOK = 0, 7, 16, 32, 48, 49, (52, 53, 54), 55  # the first cells of the tiers and what follows them
+CROWN, RING, AMBER, DARK, TUFT_CELL, EAR, UNDER, HOOK, FUR = 0, 7, 16, 32, 48, 49, (52, 53, 54), 55, 63  # the first cells of the tiers and what follows them
 
 HOOD = (  # from the parting on the crown (0) over the ear (3) and the cheek (6) down to the middle of the throat (10)
     ((353, 319, 0), (356.5, 303, 0), (370, 289, 0), (395, 285, 0), (419, 291.5, 0), (439, 304, 0), (456, 323.5, 0), (470, 346, 0), (481.5, 368.5, 0)),
@@ -278,15 +278,9 @@ EAR_FUR = (  # light strands from the front edge of the ear into its cup: where 
     ((375.1, 319.4, 26.3), (383.4, 318.8, 38.0)), ((375.8, 321.4, 27.0), (392.2, 321.8, 48.8)), ((377.1, 323.6, 27.8), (385.2, 322.6, 40.0)),
     ((378.4, 325.6, 28.5), (393.0, 326.6, 49.2)), ((379.8, 327.6, 29.3), (388.0, 327.0, 43.0)),
 )
-ELBOW = (  # tuft behind the elbow: where its strands leave the leg, and its jagged hem of hollows and tips by turns
-    ((478.5, 486.5, 55.0), (480.0, 488.0, 55.0)), ((479.0, 491.0, 51.5), (493.0, 504.8, 50.5)),
-    ((478.5, 494.0, 50.0), (487.0, 504.0, 51.0)), ((478.0, 497.0, 48.5), (491.0, 509.0, 48.5)),
-    ((477.5, 500.0, 47.5), (487.4, 510.8, 49.0)), ((477.0, 503.0, 46.5), (490.4, 514.0, 47.0)),
-    ((476.3, 506.0, 46.0), (485.8, 513.6, 48.0)), ((475.8, 509.0, 45.0), (492.4, 524.0, 46.0)),
-    ((475.2, 512.0, 45.0), (484.4, 519.6, 47.0)), ((475.0, 515.0, 44.0), (486.0, 526.2, 44.5)),
-    ((474.8, 518.0, 43.0), (481.6, 523.6, 45.5)), ((474.6, 521.0, 42.5), (483.6, 532.6, 43.5)),
-    ((474.6, 524.0, 41.5), (478.6, 527.2, 43.5)), ((474.6, 527.5, 40.5), (477.6, 537.0, 41.5)),
-    ((474.4, 531.0, 40.0), (475.0, 533.0, 41.5)),
+ELBOW = (  # locks behind the elbow, each over the next one: root, tip, half width, how far the tip bends out
+    ((477.5, 486.0, 58.0), (490.6, 504.0, 59.5), 3.6, 2.8), ((473.2, 494.5, 54.5), (490.6, 510.0, 60.5), 4.6, 2.0), ((472.2, 501.0, 52.5), (490.6, 516.0, 61.5), 5.0, 1.6),
+    ((472.0, 506.5, 52.0), (491.8, 522.8, 61.5), 5.4, 2.0), ((472.4, 511.5, 51.0), (486.8, 526.0, 57.5), 4.8, 1.4), ((473.0, 517.0, 48.5), (483.0, 531.0, 53.0), 4.2, 1.0),
 )
 TUFT = (  # end of the tail: upper edge, lower edge, half width across
     (707.5, 543.4, 707.5, 550.4, 3.4), (715.0, 536.8, 715.0, 556.5, 9.8), (722.5, 533.5, 723.0, 560.5, 13.2), (732.0, 530.0, 733.0, 562.6, 15.0),
@@ -361,34 +355,42 @@ def tail_tuft(c, mesh, chains, *, rings=12, sides=14):
     mesh.locks += 1
 
 
-def elbow_tuft(c, mesh, side):
-    """Fur that stands off behind the elbow as one mass with a jagged hem."""
-    root, hem = (c.free([row[j] for row in ELBOW], side) for j in (0, 1))
-    far = c.free([(x - 1.0, y + 3.0, w - 12.0) for (x, y, w), _ in ELBOW], side)  # where its inner side meets the leg
-    held = [c.rig.skin(p)[0] for p in root]
-    rows = []
-    for points, out, alpha in ((root, (0.90, -0.30, 0.30), 0.0), (0.5 * (root + hem) + np.array([side * 2.6, 0.0, 0.0]) * c.k, (0.95, -0.25, 0.20), 0.0), (hem, (0.60, -0.75, -0.20), 0.82), (far, (-0.50, -0.80, -0.10), 0.0)):
-        rows.append([])
-        for i, p in enumerate(points):
-            mesh.verts.append(p)
-            mesh.proxy.append(unit((side * out[0], *out[1:])))
-            mesh.alpha.append(alpha)
-            near, mixed = held[max(0, i - 2) : i + 3], {}  # neighbouring strands move alike
-            for one in near:
-                for bone, w in one.items():
-                    mixed[bone] = mixed.get(bone, 0.0) + w / len(near)
-            mesh.weights.append(mixed)
-            rows[-1].append(len(mesh.verts) - 1)
-    faces = []
-    for i in range(len(ELBOW) - 1):
-        u0, u1, cell = 0.06 + 0.88 * (i % 7) / 7.0, 0.06 + 0.88 * (i % 7 + 1) / 7.0, UNDER[i // 7]
-        v = lambda row, j: (0.30, 0.62, 0.98 if j % 2 else 0.84, 0.50)[row]
-        for a, b, under in ((0, 1, False), (1, 2, False), (2, 3, True)):
-            f = (rows[a][i], rows[a][i + 1], rows[b][i + 1], rows[b][i])
-            uv = tuple(mesh.uv(cell, u, v(row, j)) for u, row, j in ((u0, a, i), (u1, a, i + 1), (u1, b, i + 1), (u0, b, i)))
-            faces.append((f, uv, False) if not under else (f, uv, True))
-    mesh._add_sheet(faces, 0.7)
-    mesh.locks += 1
+def elbow_fur(c, mesh, side):
+    """Dark locks that grow from the back of the elbow and hang over each other. A sheet below them closes the gaps that open
+    between them when the leg reaches out. From the side they show the drawing."""
+    k, first, new, below = c.k, len(mesh.verts), [], []
+
+    def put(p, out, alpha, weights):
+        mesh.verts.append(p)
+        mesh.proxy.append(out)
+        mesh.alpha.append(alpha)
+        mesh.weights.append(dict(weights))
+        return len(mesh.verts) - 1
+
+    for root, tip, half, bend in ELBOW:
+        foot, end = c.free((root, tip), side)
+        foot, N = (np.array(q) for q in c.surf.skin.find_nearest(Vector(foot))[:2])
+        weights, bow = c.rig.skin(foot)[0], 0.55 * foot + 0.45 * end + np.array((0.3 * side, 0.6, -0.8)) * bend * k
+        base, last, line = len(mesh.verts), len(mesh.verts) + 10, []
+        for t, wide, high in zip((0.0, 0.32, 0.60, 0.84, 1.0), (0.0, 0.85, 0.95, 0.42, 0.0), (-0.3, 1.2, 1.6, 0.9, 0.0)):
+            p, flow = foot * (1 - t) ** 2 + bow * 2 * t * (1 - t) + end * t * t, (bow - foot) * (1 - t) + (end - bow) * t
+            out = unit(N * (1 - t) + unit((0.90 * side, -0.35, 0.25)) * t)
+            across = unit(np.cross(out, flow)) * half * wide * k * side
+            for q in (p + across, p + out * high * k, p - across) if wide else (p + out * high * k,):
+                put(q, out, 0.7 * min(1.0, 2.0 * t), weights)
+            line.append((p - out * 0.3 * k, out, weights))
+        new.append([((base, base + 1 + y, base + 1 + x), x == 2) for x, y in ((0, 1), (1, 2), (2, 0))])
+        new[-1] += [((a + x, a + y, a + y + 3, a + x + 3) if a + 3 < last else (a + x, a + y, last), x == 2) for a in range(base + 1, last, 3) for x, y in ((0, 1), (1, 2), (2, 0))]
+        below.append(line[:3])
+    below = [[put(p, out, 0.0, weights) for p, out, weights in line] for line in below]
+    window = _window(c, c.t.pixel(np.array(mesh.verts[first:])))
+    at = _seen(c, mesh, FUR, window)
+    for faces in new:
+        mesh._add_closed([(f, tuple(at(v) for v in f)) for f, _ in faces], 0.7, [under for _, under in faces])
+    sheet = [(a[i], b[i], b[i + 1], a[i + 1]) for a, b in zip(below[:-1], below[1:]) for i in (0, 1)]
+    mesh._add_sheet([(f, tuple(at(v) for v in f), False) for f in sheet], 0.7)
+    mesh.locks += len(ELBOW)
+    return paint.ELBOW, window, None, 96.0
 
 
 def _window(c, points):
@@ -504,7 +506,7 @@ def lion(c):
     c.windows = {HOOK + n: what for n, what in enumerate(crest(c, mane))}
     for side in (LEFT, RIGHT):
         c.windows[EAR] = ("ear", ear_fur(c, mane, side))
-        elbow_tuft(c, mane, side)
+        c.windows[FUR] = elbow_fur(c, mane, side)
     tail_tuft(c, mane, chains)
     return chains, {"Mount_Mane": mane}
 

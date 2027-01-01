@@ -1,8 +1,8 @@
 """Coat of the lion: texture layout, colour zones and drawing, traced from the approved Gate A sheet 3 in its pixels.
 
 Every texel knows its place on the sheet. The side view is painted onto everything that faces the side, the front and back
-views onto what faces forward and backward: `ground_lion_drawn.py` reads the body from the drawing itself, the face is drawn
-here; lips are drawn along the model's own edges. The right half fills u 0-0.5, the left half is its mirror image. Brushes,
+views onto what faces forward and backward: `ground_lion_drawn.py` reads them from the drawing itself. What has to sit on the
+model's own edges is drawn here: lids, lips, nostrils, whisker dots, toes and pads. The right half fills u 0-0.5, the left half is its mirror image. Brushes,
 layout and pictures work as in `ground_coat.py`.
 
 Writes `mount_lion_body_mask.png` (R cream, G muzzle, B toes, A dark brown), `mount_lion_ilm_rgba.png` (R painted shade,
@@ -107,19 +107,12 @@ def layout(t):
 # --------------------------------------------------------------------------------------------------
 
 
-def draw(table, line=False):
-    out = {}
-    for view, box in (("side", SIDE), ("front", FRONT), ("back", BACK)):
-        c = Canvas(*box)
-        for item in table.get(view, ()):
-            (c.line if line else c.area)(item[0], item[1], *item[2:])
-        out[view] = c
-    return out
-
-
 def field(table, blur):
-    """Views of filled outlines without a strength of their own."""
-    return draw({view: ((1.0, blur, *shape),) for view, shape in table.items()})
+    """Filled outlines with soft edges, one for each view in the table."""
+    out = {view: Canvas(*{"side": SIDE, "front": FRONT}[view]) for view in table}
+    for view, shape in table.items():
+        out[view].area(1.0, blur, *shape)
+    return out
 
 
 def pads(px):
@@ -202,7 +195,7 @@ def below_mane(t, px, pos, nrm, leg):
     rim = t.pixel(np.array([skin.find_nearest(Vector(q))[0] for q in flat[24 * places :]]))
     soft = np.exp(-0.5 * (np.linalg.norm(beside(px, rim)[1], axis=1) / 5.0) ** 2)
     out = np.maximum(fringe(24, 0, 6, rng, 1.0, 3.5), smooth(26.0, 16.0, px[:, 2]) * (px[:, 0] > 478.0) * (px[:, 1] < 420.0) * smooth(0.5, -0.5, px[:, 0] - tips))  # up to the saddle
-    out = np.maximum(out, fringe(19, 29, places, np.random.default_rng(12), 6.0, 14.0) * (px[:, 0] < 430.0)) * ~leg  # and on the breast
+    out = np.maximum(out, fringe(19, 29, places, np.random.default_rng(12), 6.0, 14.0) * smooth(427.0, 420.0, px[:, 0])) * ~leg  # and on the breast
     lines = np.stack([curve(np.array(row, float), np.linspace(0.0, 1.0, 33)) for row in HOOD])  # strands follow the nearest lines of the hood
     place = np.zeros(len(px))
     for i in range(0, len(px), 20000):
