@@ -1667,7 +1667,8 @@ void light() {
 		if (LIGHT_IS_DIRECTIONAL) {
 			lit_factor = hair_lit(ndotl, ATTENUATION, cel_threshold);
 			vec3 in_shade = mix(vec3(1.0), is_shaved_stubble ? STUBBLE_SHADE : HAIR_SHADE, clamp(shadow_depth, 0.0, 1.1));
-			hair_c = hair_paint(ALBEDO, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.0), LIGHT_COLOR);
+			float depth = is_shaved_stubble ? 1.0 : hair_depth(ALBEDO, hair_root_color.rgb, hair_tip_color.rgb, v_hair_c0.x);
+			hair_c = hair_paint(ALBEDO, depth, in_shade, lit_factor, ndotl, dot(NORMAL, VIEW), w_norm.y, backlight_rim_intensity * (theatrical_twilight_mode ? 2.4 : 1.5), LIGHT_COLOR);
 			DIFFUSE_LIGHT += hair_light(hair_c, ALBEDO);
 		} else {
 			DIFFUSE_LIGHT += hair_lamp(LIGHT_COLOR, ATTENUATION, ndotl);

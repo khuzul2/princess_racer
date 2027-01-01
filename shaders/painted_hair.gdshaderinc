@@ -7,7 +7,7 @@ uniform float painted_shine = 1.0; // shine on the locks; less on the scalp belo
 
 const float CLEAR_DAY = 2.795; // how bright the sun of a clear day in the Proving Grounds is (LIGHT_COLOR)
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-const vec3 HAIR_SHADE = vec3(0.31, 0.22, 0.29);
+const vec3 HAIR_SHADE = vec3(0.33, 0.215, 0.27);
 const vec3 STUBBLE_SHADE = vec3(0.42, 0.29, 0.28); // closer to the shade of her skin
 
 // Every light between that warm sun and white counts as white, so the picked colours also arrive in the menus.
@@ -19,22 +19,29 @@ vec3 hair_mood(vec3 light) {
 	return min(tint * bright / CLEAR_DAY, vec3(1.5));
 }
 
+// Roots darker, tips and ridges lighter, each lock in a tone of its own. The picked colour lies in the middle.
+float hair_depth(vec3 c, vec3 root, vec3 tip, float lock_phase) {
+	float light = clamp(dot(c, LUMA) / max(dot(mix(root, tip, 0.5), LUMA), 0.001), 0.3, 1.5);
+	return pow(light, light < 1.0 ? 0.3 : 1.0) * (1.0 + 0.10 * sin(lock_phase * 5.3));
+}
+
 float hair_lit(float ndotl, float attenuation, float threshold) {
 	return smoothstep(threshold - 0.10, threshold + 0.10, ndotl) * smoothstep(0.20, 0.74, attenuation);
 }
 
-vec3 hair_paint(vec3 picked, vec3 in_shade, float lit, float ndotl, float ndotv, float up, float edge, vec3 light) {
+vec3 hair_paint(vec3 picked, float depth, vec3 in_shade, float lit, float ndotl, float ndotv, float up, float edge, vec3 light) {
 	vec3 mood = hair_mood(light);
 	// in the shade the sky gives most of the light: it has less of the sun's tint and comes from above
 	vec3 dim = mix(vec3(dot(mood, LUMA)), mood, 0.4) * mix(0.80, 1.16, smoothstep(-0.5, 0.8, up));
-	vec3 shade = picked * in_shade * dim;
-	vec3 sunny = picked * mix(0.84, 1.12, smoothstep(0.1, 0.9, ndotl)) * mood;
+	vec3 shade = picked * depth * in_shade * dim;
+	shade = max(mix(vec3(dot(shade, LUMA)), shade, 1.08), vec3(0.0)); // green meadows around it make a brown look grey
+	vec3 sunny = picked * mix(1.0, min(depth, 1.05), 0.6) * mix(0.84, 1.12, smoothstep(0.1, 0.9, ndotl)) * mood;
 	float behind = smoothstep(0.66, 0.84, 1.0 - clamp(ndotv, 0.0, 1.0)) * smoothstep(-0.2, 0.5, -ndotl) * edge;
 	return mix(shade, sunny, lit) + (picked * 0.9 + vec3(0.03, 0.025, 0.02)) * mood * behind;
 }
 
 vec3 hair_shine(vec3 c, vec3 picked, vec3 light, float amount) {
-	vec3 tone = mix(vec3(1.0), picked / max(max(picked.r, max(picked.g, picked.b)), 0.001), 0.5);
+	vec3 tone = mix(vec3(1.0), picked / max(max(picked.r, max(picked.g, picked.b)), 0.001), 0.7);
 	return mix(c, c * 1.3 + tone * 0.14 * hair_mood(light), smoothstep(0.22, 0.52, amount) * 0.85 * painted_shine);
 }
 
