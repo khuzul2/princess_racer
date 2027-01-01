@@ -1557,10 +1557,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 1982,
+      "tris": 7386,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -1678,10 +1679,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1656,
+      "tris": 7160,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -1743,7 +1745,7 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 2086,
+      "tris": 6778,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1806,7 +1808,7 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 772,
+      "tris": 4836,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -1869,10 +1871,9 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 1500,
+      "tris": 2798,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
         "mat_metal",
         "mat_sheer"
       ],
@@ -1936,10 +1937,11 @@
       ],
       "uses_skirt_cage": true,
       "uses_cape_cage": false,
-      "tris": 2246,
+      "tris": 7434,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -1998,7 +2000,7 @@
       ],
       "uses_skirt_cage": false,
       "uses_cape_cage": true,
-      "tris": 1640,
+      "tris": 5826,
       "bone_count": 99,
       "materials": [
         "mat_cloth",
@@ -2057,10 +2059,11 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 1726,
+      "tris": 6450,
       "bone_count": 99,
       "materials": [
-        "mat_cloth"
+        "mat_cloth",
+        "mat_metal"
       ],
       "shape_keys": [
         "Body_Bust_Size",
@@ -2115,11 +2118,10 @@
       "active_cloth_chains": [],
       "uses_skirt_cage": false,
       "uses_cape_cage": false,
-      "tris": 952,
+      "tris": 6136,
       "bone_count": 99,
       "materials": [
-        "mat_cloth",
-        "mat_metal"
+        "mat_cloth"
       ],
       "shape_keys": [
         "Body_Bust_Size",

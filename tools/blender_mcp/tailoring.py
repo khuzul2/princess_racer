@@ -1604,7 +1604,7 @@ def _tuck(name, base, q, n, height):
     elif name == "Tuck_Waistband":           # under a skirt or trousers
         to, w = np.full(len(z), 0.0019), smooth(0.990, 0.960, z) * smooth(0.66, 0.70, z) * smooth(0.28, 0.24, x)
     elif name == "Tuck_Sleeves":             # under a coat sleeve or a glove
-        to, w = np.where(x < 0.36, 0.0052, 0.0042), smooth(0.18, 0.30, x) * (z > 0.85)
+        to, w = np.where(x < 0.36, 0.0052, 0.0042), smooth(0.145, 0.245, x) * (z > 0.85)
     else:                                    # Tuck_Lower_Cuff: trousers in boots
         to, w = np.full(len(z), 0.0048), smooth(0.62, 0.58, z)
     if name == "Tuck_Sleeves":

@@ -46,6 +46,7 @@ if SCRIPT_DIR not in sys.path:
 import clean_and_decimate as cad
 import shoe_lasts
 import tailored_bottoms
+import tailored_coats
 import tailored_tops
 import tailoring
 
@@ -2505,7 +2506,7 @@ def _torso_pred(z_min, z_max, x_max=0.168, open_v_neck=0.0, sweetheart=False,
 
 def tailored_pattern(item_id: str):
     """The function that cuts this piece on the dress form, or None for a piece of the older recipes."""
-    return tailored_tops.PIECES.get(item_id) or tailored_bottoms.PIECES.get(item_id)
+    return tailored_tops.PIECES.get(item_id) or tailored_coats.PIECES.get(item_id) or tailored_bottoms.PIECES.get(item_id)
 
 
 def tri_budget(item_id: str, slot: str) -> int:

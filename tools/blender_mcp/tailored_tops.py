@@ -837,8 +837,8 @@ def _harness(t):
                 t.badge(at, n, (0.0, 0.0, 1.0), np.array(RECT) * (0.0075, 0.0265), 0.0036, pal=SECONDARY, mat="mat_cloth")
         t.base = t.last = Rest(form.chest, rest.off + 0.0024)
         at, n = t.base.project(form.back(0.0, 1.178))                 # plate where the straps cross
-        t.badge(at + n * 0.0016, n, (0.0, 0.0, 1.0), np.array([(math.cos(a), 1.15 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)]) * 0.0185, 0.0044)
-        t.star(at + n * 0.0068, n, (0.0, 0.0, 1.0), 0.0100, 0.0135, 0.0030, pal=SECONDARY)
+        t.badge(at, n, (0.0, 0.0, 1.0), np.array([(math.cos(a), 1.15 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)]) * 0.0185, 0.0030)
+        t.star(at + n * 0.0031, n, (0.0, 0.0, 1.0), 0.0100, 0.0135, 0.0016, pal=SECONDARY)
 
 
 def _gothic_corset(t):
