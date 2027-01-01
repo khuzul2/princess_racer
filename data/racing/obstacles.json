@@ -21,12 +21,12 @@
       "prop": "res://assets/tracks/kit/kit_split_rail_fence.glb",
       "lap_s": 48.0,
       "lateral_m": -1.65,
-      "half_width_m": 2.05,
-      "half_length_m": 0.58,
+      "half_width_m": 2.06,
+      "half_length_m": 0.63,
       "clearance_height_m": 0.80,
       "scale": [0.85, 0.78, 0.80],
       "yaw_offset_deg": 90.0,
-      "y_sink_m": 0.04
+      "y_sink_m": 0.03
     },
     {
       "id": "obs_02_meadow_boulder",
@@ -34,12 +34,12 @@
       "prop": "res://assets/tracks/kit/kit_ph_moss_limestone_boulder_b.glb",
       "lap_s": 155.0,
       "lateral_m": 1.7,
-      "half_width_m": 1.30,
-      "half_length_m": 1.20,
+      "half_width_m": 1.34,
+      "half_length_m": 1.24,
       "clearance_height_m": 2.5,
       "scale": [1.24, 1.22, 1.24],
       "yaw_offset_deg": 18.0,
-      "y_sink_m": 0.06
+      "y_sink_m": 0.05
     },
     {
       "id": "obs_03_west_arc_fence",
@@ -47,12 +47,12 @@
       "prop": "res://assets/tracks/kit/kit_split_rail_fence.glb",
       "lap_s": 215.0,
       "lateral_m": 1.65,
-      "half_width_m": 2.05,
-      "half_length_m": 0.58,
+      "half_width_m": 2.06,
+      "half_length_m": 0.63,
       "clearance_height_m": 0.80,
       "scale": [0.85, 0.78, 0.80],
       "yaw_offset_deg": 90.0,
-      "y_sink_m": 0.04
+      "y_sink_m": 0.03
     },
     {
       "id": "obs_04_hamlet_entry_boulder",
@@ -60,12 +60,12 @@
       "prop": "res://assets/tracks/kit/kit_ph_moss_limestone_boulder_a.glb",
       "lap_s": 410.0,
       "lateral_m": -1.5,
-      "half_width_m": 1.30,
-      "half_length_m": 1.25,
+      "half_width_m": 1.45,
+      "half_length_m": 1.43,
       "clearance_height_m": 2.5,
       "scale": [1.26, 1.58, 1.26],
       "yaw_offset_deg": -24.0,
-      "y_sink_m": 0.06
+      "y_sink_m": 0.05
     },
     {
       "id": "obs_05_hamlet_fence",
@@ -73,12 +73,12 @@
       "prop": "res://assets/tracks/kit/kit_split_rail_fence.glb",
       "lap_s": 465.0,
       "lateral_m": -1.65,
-      "half_width_m": 2.05,
-      "half_length_m": 0.58,
+      "half_width_m": 2.06,
+      "half_length_m": 0.63,
       "clearance_height_m": 0.80,
       "scale": [0.85, 0.78, 0.80],
       "yaw_offset_deg": 90.0,
-      "y_sink_m": 0.04
+      "y_sink_m": 0.03
     },
     {
       "id": "obs_06_jousting_boulder",
@@ -87,11 +87,11 @@
       "lap_s": 520.0,
       "lateral_m": 1.5,
       "half_width_m": 1.30,
-      "half_length_m": 1.20,
+      "half_length_m": 1.39,
       "clearance_height_m": 2.5,
       "scale": [1.24, 1.22, 1.24],
       "yaw_offset_deg": 42.0,
-      "y_sink_m": 0.06
+      "y_sink_m": 0.05
     },
     {
       "id": "obs_07_east_approach_fence",
@@ -99,12 +99,12 @@
       "prop": "res://assets/tracks/kit/kit_split_rail_fence.glb",
       "lap_s": 575.0,
       "lateral_m": 1.65,
-      "half_width_m": 2.05,
-      "half_length_m": 0.58,
+      "half_width_m": 2.06,
+      "half_length_m": 0.63,
       "clearance_height_m": 0.80,
       "scale": [0.85, 0.78, 0.80],
       "yaw_offset_deg": 90.0,
-      "y_sink_m": 0.04
+      "y_sink_m": 0.03
     },
     {
       "id": "obs_08_orchard_boulder",
@@ -112,12 +112,12 @@
       "prop": "res://assets/tracks/kit/kit_ph_moss_limestone_boulder_a.glb",
       "lap_s": 735.0,
       "lateral_m": -1.5,
-      "half_width_m": 1.30,
-      "half_length_m": 1.25,
+      "half_width_m": 1.43,
+      "half_length_m": 1.44,
       "clearance_height_m": 2.5,
       "scale": [1.26, 1.58, 1.26],
       "yaw_offset_deg": 15.0,
-      "y_sink_m": 0.06
+      "y_sink_m": 0.05
     },
     {
       "id": "obs_09_return_fence",
@@ -125,12 +125,12 @@
       "prop": "res://assets/tracks/kit/kit_split_rail_fence.glb",
       "lap_s": 795.0,
       "lateral_m": -1.65,
-      "half_width_m": 2.05,
-      "half_length_m": 0.58,
+      "half_width_m": 2.06,
+      "half_length_m": 0.63,
       "clearance_height_m": 0.80,
       "scale": [0.85, 0.78, 0.80],
       "yaw_offset_deg": 90.0,
-      "y_sink_m": 0.04
+      "y_sink_m": 0.03
     },
     {
       "id": "obs_10_final_stretch_boulder",
@@ -138,12 +138,12 @@
       "prop": "res://assets/tracks/kit/kit_ph_moss_limestone_boulder_b.glb",
       "lap_s": 855.0,
       "lateral_m": 1.6,
-      "half_width_m": 1.30,
-      "half_length_m": 1.20,
+      "half_width_m": 1.42,
+      "half_length_m": 1.30,
       "clearance_height_m": 2.5,
       "scale": [1.24, 1.22, 1.24],
       "yaw_offset_deg": -32.0,
-      "y_sink_m": 0.06
+      "y_sink_m": 0.05
     }
   ]
 }

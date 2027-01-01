@@ -88,7 +88,8 @@ func _test_data_valid_and_deterministic_ai() -> void:
 
 	_assert(low_count >= 3 and blocker_count >= 3, "mix of low (%d) and blocker (%d) obstacles" % [low_count, blocker_count])
 
-	# Deterministic per seed
+	# Deterministic per fixed seed, and fresh seed per race run
+	obs_node.prepare_race_run(obs_node.rival_seed)
 	var seq_a: Array[bool] = []
 	var seq_b: Array[bool] = []
 	for rv_i: int in range(3):
@@ -97,6 +98,45 @@ func _test_data_valid_and_deterministic_ai() -> void:
 			seq_a.append(obs_node.should_rival_fail(rv_i, oi, k))
 			seq_b.append(obs_node.should_rival_fail(rv_i, oi, k))
 	_assert(seq_a == seq_b, "rival obstacle failure decisions are deterministic per seed")
+	obs_node.prepare_race_run()
+	var run_seed_1: int = obs_node.get_run_seed()
+	obs_node.prepare_race_run()
+	var run_seed_2: int = obs_node.get_run_seed()
+	_assert(run_seed_1 != run_seed_2, "prepare_race_run() chooses a different run seed per race (%d vs %d)" % [run_seed_1, run_seed_2])
+
+	# Blockers are never cleared by height (even at +5.0 m)
+	var blocker_idx: int = -1
+	var low_idx: int = -1
+	for i: int in range(count):
+		var k: String = String(obs_node.entries[i]["kind"])
+		if blocker_idx < 0 and k == RaceObstacles.KIND_BLOCKER:
+			blocker_idx = i
+		elif low_idx < 0 and k == RaceObstacles.KIND_LOW:
+			low_idx = i
+	if blocker_idx >= 0:
+		obs_node.reset_hit_state()
+		var b_obs: Dictionary = obs_node.entries[blocker_idx]
+		var b_s: float = float(b_obs["lap_s"])
+		var b_lat: float = float(b_obs["lateral_m"])
+		var b_gnd: float = float(b_obs["ground_y"])
+		var b_hit: Dictionary = obs_node.check_racer_hit("high_flyer", b_s - 0.5, b_s + 0.5, b_lat, b_gnd + 5.0, b_lat, b_gnd + 5.0)
+		_assert(bool(b_hit.get("hit", false)), "blocker obstacle is never cleared by height (+5.0 m still hits)")
+
+	# No retroactive hit after landing: cleared throughout overlapping sub-segment, landed after trailing edge
+	if low_idx >= 0:
+		obs_node.reset_hit_state()
+		var l_obs: Dictionary = obs_node.entries[low_idx]
+		var l_s: float = float(l_obs["lap_s"])
+		var l_lat: float = float(l_obs["lateral_m"])
+		var l_gnd: float = float(l_obs["ground_y"])
+		var l_hl: float = float(l_obs["half_length_m"]) + RaceObstacles.RACER_HALF_LENGTH_M
+		var retro_hit: Dictionary = obs_node.check_racer_hit("retro_land", l_s + l_hl - 0.10, l_s + l_hl + 0.50, l_lat, l_gnd, l_lat, l_gnd + 1.25)
+		_assert(not bool(retro_hit.get("hit", false)), "no retroactive hit when landing after trailing edge of low obstacle")
+
+		# Rival does not jump beside a fence they would miss (no extra 0.25m margin)
+		var miss_lat: float = l_lat + float(l_obs["half_width_m"]) + RaceObstacles.RACER_HALF_WIDTH_M + 0.10
+		var miss_plan: Dictionary = obs_node.compute_rival_plan(0, l_s - 4.0, miss_lat, miss_lat, false, 18.0)
+		_assert(not bool(miss_plan.get("should_jump", false)), "rival does not jump beside a fence outside lateral hitbox")
 	obs_node.free()
 
 
@@ -191,21 +231,25 @@ func _test_ground_controller_stumble_and_recovery() -> void:
 	_assert(absf(spd_after / spd_before - 0.60) < 0.03, "stumble dropped speed by ~40%% (before=%.2f after=%.2f)" % [spd_before, spd_after])
 	_assert(ctrl.is_stumbling(), "controller reports is_stumbling() == true")
 
-	# During 1.0 s stumble: no sprint, no upward acceleration, no SIGNATURE gait
+	# During 1.0 s stumble: no sprint, no upward acceleration, no SIGNATURE gait, no drift entry/boost
 	var max_spd_during: float = spd_after
 	var any_sprint_during: bool = false
 	var any_sig_during: bool = false
+	var any_drift_during: bool = false
 	for _j: int in range(54): # 0.9 s
-		ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0), "signature_held": true})
+		ctrl.physics_step(dt, {"move": Vector2(-0.6, -1.0), "signature_held": true, "jump_held": true})
 		var tele: Dictionary = ctrl.get_telemetry()
 		max_spd_during = maxf(max_spd_during, float(tele["speed_mps"]))
 		if bool(tele["is_race_sprinting"]):
 			any_sprint_during = true
 		if bool(tele["is_signature_active"]):
 			any_sig_during = true
+		if bool(tele["is_drifting"]):
+			any_drift_during = true
 	_assert(max_spd_during <= spd_after + 0.05, "no acceleration during stumble (max=%.2f vs initial=%.2f)" % [max_spd_during, spd_after])
 	_assert(not any_sprint_during, "no sprinting during stumble")
 	_assert(not any_sig_during, "no signature rearing animation during stumble")
+	_assert(not any_drift_during, "no drift entry while stumbling")
 
 	# After 1.0 s stumble expires: recovers and accelerates + sprints normally
 	for _k: int in range(75): # +1.25 s
@@ -213,6 +257,19 @@ func _test_ground_controller_stumble_and_recovery() -> void:
 	var spd_recovered: float = ctrl.get_forward_speed_mps()
 	_assert(not ctrl.is_stumbling(), "stumble ended after ~1.0 s")
 	_assert(spd_recovered > spd_after + 6.0, "mount recovered and accelerated normally after stumble (%.2f m/s)" % spd_recovered)
+
+	# From very low speed, player can still accelerate up to the stumbled speed cap
+	ctrl.reset_state()
+	for _m: int in range(8):
+		ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0)})
+	ctrl.apply_obstacle_stumble(0.60, 1.0)
+	var low_spd_start: float = ctrl.get_forward_speed_mps()
+	var stumble_cap: float = prof.top_speed_mps * 0.60
+	for _n: int in range(45): # 0.75 s still stumbling
+		ctrl.physics_step(dt, {"move": Vector2(0.0, -1.0)})
+	var low_spd_after: float = ctrl.get_forward_speed_mps()
+	_assert(ctrl.is_stumbling(), "still stumbling during low-speed recovery check")
+	_assert(low_spd_after > low_spd_start + 3.0 and low_spd_after <= stumble_cap + 0.05, "low-speed stumble still accelerates up to stumbled cap (start=%.2f after=%.2f cap=%.2f)" % [low_spd_start, low_spd_after, stumble_cap])
 
 	body.queue_free()
 
@@ -239,6 +296,98 @@ func _test_scene_obstacles_rules_free_roam_and_rivals() -> void:
 	_assert(pg_free.solo_race == null, "free riding has solo_race == null")
 	_assert(not _tree_has_race_obstacles(pg_free), "free riding has zero RaceObstacles nodes")
 	pg_free.queue_free()
+	await process_frame
+	await process_frame
+
+	# 1b. Solo Race mode spawns obstacles, freezes during countdown/pause, and real player driving
+	#     through a fence triggers stumble without a jump and clears it with a jump.
+	SoloRace.request_next_proving_grounds_as_solo_race()
+	var pg_solo: RoyalProvingGrounds = pg_packed.instantiate() as RoyalProvingGrounds
+	root.add_child(pg_solo)
+	for _fs: int in range(6):
+		await physics_frame
+		await process_frame
+	var sr_solo: SoloRace = pg_solo.solo_race
+	_assert(sr_solo != null and sr_solo.obstacles != null and not sr_solo.is_tailor_race(), "Solo Race mode spawns RaceObstacles")
+	if sr_solo != null and sr_solo.obstacles != null and pg_solo.active_racer != null and pg_solo.spline_track != null:
+		_assert(sr_solo.rivals.is_empty(), "Solo Race mode has no rivals")
+		_assert(sr_solo.obstacles.spawned_nodes.size() == sr_solo.obstacles.entries.size(), "Solo Race spawned all obstacle props")
+		# Countdown freeze check
+		_assert(sr_solo.rules.state == SoloRace.SoloRaceRules.State.COUNTDOWN, "Solo Race starts in COUNTDOWN")
+		_assert(sr_solo.should_freeze_racer() and pg_solo.active_racer.physics_frozen, "player frozen during countdown")
+		for _cd_s: int in range(195):
+			await physics_frame
+			await process_frame
+			if sr_solo.rules.is_racing():
+				break
+		_assert(sr_solo.rules.is_racing(), "Solo Race reached RACING")
+
+		var low_idx_solo: int = -1
+		for oi_s: int in range(sr_solo.obstacles.entries.size()):
+			if String(sr_solo.obstacles.entries[oi_s]["kind"]) == RaceObstacles.KIND_LOW:
+				low_idx_solo = oi_s
+				break
+		if low_idx_solo >= 0:
+			var low_e: Dictionary = sr_solo.obstacles.entries[low_idx_solo]
+			var st_s: TrackSplineRibbon3D = pg_solo.spline_track
+			var tlen_s: float = st_s.get_total_length_m()
+			var a0_s: float = float(sr_solo.get("_arch0_spline_s"))
+			var r_solo: RacerEntity = pg_solo.active_racer
+			var gloco_solo: GroundLocomotionController = r_solo.locomotion as GroundLocomotionController
+
+			# Drive real player through fence WITHOUT jumping
+			_place_player_before_obstacle(r_solo, sr_solo, st_s, a0_s, tlen_s, low_e, 14.0)
+			r_solo.use_external_input = true
+			r_solo.external_input_state = {"move": Vector2(0.0, -1.0)}
+			var hit_detected: bool = false
+			for _df: int in range(120):
+				await physics_frame
+				if sr_solo.obstacles.has_triggered("player", low_idx_solo):
+					hit_detected = true
+					break
+			_assert(hit_detected and gloco_solo != null and gloco_solo.is_stumbling(), "driving real player through fence without jump triggers stumble via SoloRace")
+
+			# Pause freeze check: stumble timer must not tick while paused
+			if gloco_solo != null and gloco_solo.is_stumbling():
+				pg_solo.hud.set_game_menu_open(true)
+				await physics_frame
+				var st_at_pause: float = float(gloco_solo.get("_stumble_timer"))
+				for _pf: int in range(20):
+					await physics_frame
+					await process_frame
+				_assert(is_equal_approx(float(gloco_solo.get("_stumble_timer")), st_at_pause), "player stumble timer frozen while paused (%.3f vs %.3f)" % [float(gloco_solo.get("_stumble_timer")), st_at_pause])
+				pg_solo.hud.set_game_menu_open(false)
+				await physics_frame
+
+			# Drive real player through fence WITH a jump (real SoloRace path)
+			var seed_before_restart: int = sr_solo.obstacles.get_run_seed()
+			sr_solo.restart_race(false)
+			_assert(sr_solo.obstacles.get_run_seed() != seed_before_restart, "restart_race chooses a new rival run seed")
+			for _cd_s2: int in range(195):
+				await physics_frame
+				await process_frame
+				if sr_solo.rules.is_racing():
+					break
+			_place_player_before_obstacle(r_solo, sr_solo, st_s, a0_s, tlen_s, low_e, 22.0)
+			r_solo.use_external_input = true
+			var jumped_once: bool = false
+			var passed_fence: bool = false
+			for _dj: int in range(180):
+				var cur_c: Dictionary = RaceObstacles.compute_road_coords(st_s, a0_s, tlen_s, r_solo.global_position, float(low_e["lap_s"]) - 10.0)
+				var ahead_m: float = float(low_e["lap_s"]) - float(cur_c["lap_s"])
+				var do_jump: bool = (not jumped_once) and ahead_m <= 5.5 and ahead_m >= 2.0
+				if do_jump:
+					jumped_once = true
+				r_solo.external_input_state = {"move": Vector2(0.0, -1.0), "jump_just_pressed": do_jump, "jump_held": false}
+				await physics_frame
+				if ahead_m < -6.0 and r_solo.is_on_floor():
+					passed_fence = true
+					break
+			r_solo.use_external_input = false
+			r_solo.external_input_state = {}
+			_assert(jumped_once and passed_fence, "real player jumped and landed past fence (jumped=%s passed=%s)" % [str(jumped_once), str(passed_fence)])
+			_assert(not sr_solo.obstacles.has_triggered("player", low_idx_solo) and (gloco_solo == null or not gloco_solo.is_stumbling()), "jumping over fence clears it without stumble or retroactive landing hit")
+	pg_solo.queue_free()
 	await process_frame
 	await process_frame
 
@@ -329,13 +478,17 @@ func _test_scene_obstacles_rules_free_roam_and_rivals() -> void:
 	_assert(sr.rules.is_racing(), "Tailor Race reached RACING")
 
 	# Simulate rivals across a full lap to verify smooth lane avoidance, jumping over low obstacles,
-	# and deterministic failure + stumble on at least one obstacle
+	# leap animation activation, smooth speed recovery, and deterministic failure + stumble
+	obs.prepare_race_run(obs.rival_seed)
 	var dt: float = 1.0 / 60.0
 	var max_lane_delta_step: float = 0.0
 	var rival_jumped_low: bool = false
+	var rival_leap_anim_active: bool = false
 	var rival_dodged_blocker: bool = false
 	var rival_stumbled_count: int = 0
+	var max_recovery_speed_jump: float = 0.0
 	var prev_stumbling: Array[bool] = [false, false, false]
+	var prev_speeds: Array[float] = [0.0, 0.0, 0.0]
 	var prev_lanes: Array[float] = []
 	for rv: TailorRaceRival in sr.rivals:
 		prev_lanes.append(float(rv.get("_current_lane_m")))
@@ -362,10 +515,15 @@ func _test_scene_obstacles_rules_free_roam_and_rivals() -> void:
 				for oe: Dictionary in obs.entries:
 					if String(oe["kind"]) == RaceObstacles.KIND_LOW and absf(rv.lap_s - float(oe["lap_s"])) < 10.0:
 						rival_jumped_low = true
+						if rv.mount_character != null and bool(rv.mount_character.get("_leaping")):
+							rival_leap_anim_active = true
 			var is_st: bool = rv.is_stumbling()
 			if is_st and not prev_stumbling[idx]:
 				rival_stumbled_count += 1
+			if prev_stumbling[idx] and not is_st:
+				max_recovery_speed_jump = maxf(max_recovery_speed_jump, rv.current_speed_mps - prev_speeds[idx])
 			prev_stumbling[idx] = is_st
+			prev_speeds[idx] = rv.current_speed_mps
 		if all_fin:
 			break
 
@@ -373,7 +531,9 @@ func _test_scene_obstacles_rules_free_roam_and_rivals() -> void:
 	_assert(max_lane_delta_step <= max_allowed_step, "rival lane changes are smooth (max_step=%.4fm <= %.4fm)" % [max_lane_delta_step, max_allowed_step])
 	_assert(rival_dodged_blocker, "rivals steer smoothly around blockers")
 	_assert(rival_jumped_low, "rivals jump over low obstacles with leap physics/visuals")
+	_assert(rival_leap_anim_active, "rivals trigger mount_character.leap() animation when jumping fences")
 	_assert(rival_stumbled_count >= 1, "rivals deterministically fail and stumble on some obstacles (stumbles=%d)" % rival_stumbled_count)
+	_assert(max_recovery_speed_jump < 2.0, "rival speed ramps back smoothly after stumble (max_step_jump=%.2f m/s)" % max_recovery_speed_jump)
 
 	# Leaving race cleans up obstacles
 	sr.queue_free()
@@ -383,6 +543,34 @@ func _test_scene_obstacles_rules_free_roam_and_rivals() -> void:
 
 	pg.queue_free()
 	await process_frame
+
+
+func _place_player_before_obstacle(
+	r: RacerEntity,
+	sr: SoloRace,
+	st: TrackSplineRibbon3D,
+	arch0_s: float,
+	total_len: float,
+	obs: Dictionary,
+	back_m: float
+) -> void:
+	var start_s: float = float(obs["lap_s"]) - back_m
+	var d_sp: float = fposmod(arch0_s + start_s, total_len)
+	var sample: Dictionary = TailorRaceRival.sample_road_frame(st, d_sp, total_len)
+	var center_ws: Vector3 = sample["center_ws"] as Vector3
+	var tang_ws: Vector3 = sample["tangent_ws"] as Vector3
+	var right_ws: Vector3 = sample["right_ws"] as Vector3
+	var tang_flat: Vector3 = Vector3(tang_ws.x, 0.0, tang_ws.z).normalized()
+	var pos_ws: Vector3 = center_ws + right_ws * float(obs["lateral_m"])
+	pos_ws.y = maxf(RoyalProvingGrounds.sample_terrain_height(pos_ws.x, pos_ws.z) + 0.08, pos_ws.y + 0.08)
+	r.global_position = pos_ws
+	r.global_rotation = Vector3(0.0, atan2(-tang_flat.x, -tang_flat.z), 0.0)
+	r.velocity = Vector3.ZERO
+	if r.locomotion != null:
+		r.locomotion.reset_state()
+		if r.locomotion is GroundLocomotionController:
+			(r.locomotion as GroundLocomotionController).sync_heading_from_racer()
+	sr.set("_has_prev_player_obstacle_s", false)
 
 
 func _tree_has_race_obstacles(node: Node) -> bool:

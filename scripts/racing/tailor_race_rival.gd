@@ -39,6 +39,7 @@ var _current_lane_m: float = 0.0
 var _stumble_timer: float = 0.0
 var _stumble_duration: float = 1.0
 var _stumble_speed_factor: float = 1.0
+var _stumble_speed_mult: float = 1.0
 var _base_orient_yaw: float = 0.0
 
 
@@ -127,6 +128,7 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	_stumble_timer = 0.0
 	_stumble_duration = 1.0
 	_stumble_speed_factor = 1.0
+	_stumble_speed_mult = 1.0
 	if _orientation_holder != null and is_instance_valid(_orientation_holder):
 		_orientation_holder.rotation = Vector3(0.0, _base_orient_yaw, 0.0)
 	if race_stamina != null:
@@ -145,6 +147,7 @@ func stop_at_finish() -> void:
 	_was_on_ramp = false
 	_stumble_timer = 0.0
 	_stumble_speed_factor = 1.0
+	_stumble_speed_mult = 1.0
 	if _orientation_holder != null and is_instance_valid(_orientation_holder):
 		_orientation_holder.rotation = Vector3(0.0, _base_orient_yaw, 0.0)
 	if race_stamina != null:
@@ -188,6 +191,7 @@ func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, spr
 
 func apply_obstacle_stumble(speed_keep_factor: float = 0.60, duration_sec: float = 1.0) -> void:
 	_stumble_speed_factor = clampf(speed_keep_factor, 0.1, 0.95)
+	_stumble_speed_mult = _stumble_speed_factor
 	_stumble_duration = maxf(0.1, duration_sec)
 	_stumble_timer = _stumble_duration
 	_sprint_bonus_mps = 0.0
@@ -229,14 +233,18 @@ func step_rival(
 		_stumble_timer = maxf(0.0, _stumble_timer - delta)
 	var stumbling: bool = _stumble_timer > 0.0
 
+	var prev_lane_m: float = _current_lane_m
+	var prev_world_y: float = global_position.y
 	if obstacles != null:
-		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _current_lane_m, _is_airborne)
+		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _current_lane_m, _is_airborne, current_speed_mps)
 		var target_lane: float = float(plan.get("target_lane_m", lane_offset_m))
 		var lane_rate: float = float(plan.get("lane_change_rate_mps", 4.4))
 		_current_lane_m = move_toward(_current_lane_m, target_lane, lane_rate * delta)
 		if bool(plan.get("should_jump", false)) and not _is_airborne and not stumbling:
 			_vertical_vel = float(plan.get("jump_impulse_mps", 8.2))
 			_is_airborne = true
+			if mount_character != null and is_instance_valid(mount_character):
+				mount_character.leap()
 	else:
 		_current_lane_m = move_toward(_current_lane_m, lane_offset_m, 4.0 * delta)
 
@@ -263,9 +271,11 @@ func step_rival(
 
 	var target_sprint_bonus: float = _get_max_sprint_bonus_mps(base_top_speed_mps) if is_sprinting else 0.0
 	_sprint_bonus_mps = move_toward(_sprint_bonus_mps, target_sprint_bonus, SPRINT_BONUS_RAMP_MPS2 * delta)
-	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps)
 	if stumbling:
-		current_speed_mps *= _stumble_speed_factor
+		_stumble_speed_mult = _stumble_speed_factor
+	else:
+		_stumble_speed_mult = move_toward(_stumble_speed_mult, 1.0, 0.85 * delta)
+	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps) * _stumble_speed_mult
 	var prev_lap_s: float = lap_s
 	lap_s += current_speed_mps * delta
 	var just_finished: bool = false
@@ -279,7 +289,7 @@ func step_rival(
 	_place_on_spline(lap_s, spline_track, arch0_spline_s, total_len, delta)
 
 	if obstacles != null and not just_finished:
-		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _current_lane_m, global_position.y)
+		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _current_lane_m, global_position.y, prev_lane_m, prev_world_y)
 		if bool(hit_res.get("hit", false)):
 			apply_obstacle_stumble(float(hit_res.get("speed_keep_factor", 0.60)), float(hit_res.get("duration_sec", 1.0)))
 
@@ -376,6 +386,8 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 				_vertical_vel = maxf(_vertical_vel, 6.2)
 				_is_airborne = true
 				_vertical_y += _vertical_vel * delta
+				if mount_character != null and is_instance_valid(mount_character):
+					mount_character.leap()
 			else:
 				var dy_dt: float = (surface_y - _vertical_y) / maxf(0.001, delta)
 				_vertical_vel = clampf(dy_dt, 0.0, 9.0) if hit_ramp else 0.0

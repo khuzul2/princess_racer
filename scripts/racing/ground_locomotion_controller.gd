@@ -38,6 +38,7 @@ var race_stamina: RaceStamina = null
 var _was_race_sprinting: bool = false
 var _stumble_timer: float = 0.0
 var _stumble_duration: float = 1.0
+var _stumble_speed_keep_factor: float = 0.60
 
 
 func setup_controller(racer: CharacterBody3D, profile: MountHandlingProfile) -> void:
@@ -65,6 +66,7 @@ func reset_state() -> void:
 	_was_race_sprinting = false
 	_stumble_timer = 0.0
 	_stumble_duration = 1.0
+	_stumble_speed_keep_factor = 0.60
 	if race_stamina != null:
 		race_stamina.sprinting = false
 		race_stamina.drafting = false
@@ -89,6 +91,7 @@ func apply_jump_ramp_impulse(up_mps: float, forward_bonus_mps: float) -> void:
 
 func apply_obstacle_stumble(speed_keep_factor: float = 0.60, duration_sec: float = 1.0) -> void:
 	var keep: float = clampf(speed_keep_factor, 0.1, 0.95)
+	_stumble_speed_keep_factor = keep
 	_forward_speed *= keep
 	if _racer != null:
 		_racer.velocity.x *= keep
@@ -229,8 +232,12 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	elif throttle_in > 0.05:
 		var target_spd: float = eff_top_speed * throttle_in
 		if stumbling:
-			if _forward_speed > target_spd:
-				_forward_speed = move_toward(_forward_speed, target_spd, _profile.coast_decel_mps2 * 0.45 * delta)
+			var stumble_cap: float = _profile.top_speed_mps * surf_mult * _stumble_speed_keep_factor
+			var stumbled_target: float = minf(target_spd, stumble_cap)
+			if _forward_speed > stumbled_target:
+				_forward_speed = move_toward(_forward_speed, stumbled_target, _profile.coast_decel_mps2 * 0.45 * delta)
+			else:
+				_forward_speed = move_toward(_forward_speed, stumbled_target, eff_accel * 0.65 * delta)
 		elif _forward_speed > target_spd and _boost_timer > 0.0:
 			_forward_speed = move_toward(_forward_speed, target_spd, _profile.coast_decel_mps2 * 0.45 * delta)
 		else:
@@ -256,7 +263,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			jump_or_wingbeat_triggered.emit(true)
 
 	# 3-Tier Drift-Gallop state machine (hold Jump/Drift while turning at >= 7.0 m/s on ground)
-	var can_sustain_drift: bool = grounded and jump_held and _forward_speed >= 6.8
+	var can_sustain_drift: bool = grounded and jump_held and _forward_speed >= 6.8 and not stumbling
 	if not _is_drifting:
 		if can_sustain_drift and absf(steer_in) > 0.28 and _forward_speed >= 7.8:
 			_is_drifting = true
@@ -264,7 +271,12 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			_drift_charge_sec = 0.0
 			_drift_tier = 0
 	else:
-		if not jump_held or _forward_speed < 5.5:
+		if stumbling:
+			_is_drifting = false
+			_drift_dir = 0.0
+			_drift_charge_sec = 0.0
+			_drift_tier = 0
+		elif not jump_held or _forward_speed < 5.5:
 			# Release accumulated drift boost!
 			if _drift_tier > 0:
 				var tier_bonuses: PackedFloat32Array = PackedFloat32Array([0.0, 4.4, 7.0, 9.8])
