@@ -23,24 +23,24 @@ const SPECIES_CONFIG: Dictionary = {
 			{
 				"name": "cream",
 				"tints": {
-					"mat_coat_primary": Color(0.95, 0.91, 0.82, 1.0),
-					"mat_coat_secondary": Color(0.84, 0.78, 0.68, 1.0),
+					"mat_coat_primary": Color(0.97, 0.93, 0.85, 1.0),
+					"mat_coat_secondary": Color(0.88, 0.78, 0.66, 1.0),
 					"mat_horn_hoof": Color(0.86, 0.80, 0.72, 1.0),
 				},
 			},
 			{
 				"name": "chestnut",
 				"tints": {
-					"mat_coat_primary": Color(0.76, 0.56, 0.40, 1.0),
-					"mat_coat_secondary": Color(0.36, 0.27, 0.21, 1.0),
+					"mat_coat_primary": Color(0.86, 0.62, 0.42, 1.0),
+					"mat_coat_secondary": Color(0.38, 0.27, 0.20, 1.0),
 					"mat_horn_hoof": Color(0.64, 0.58, 0.52, 1.0),
 				},
 			},
 			{
 				"name": "silver",
 				"tints": {
-					"mat_coat_primary": Color(0.76, 0.77, 0.80, 1.0),
-					"mat_coat_secondary": Color(0.95, 0.93, 0.88, 1.0),
+					"mat_coat_primary": Color(0.84, 0.86, 0.90, 1.0),
+					"mat_coat_secondary": Color(0.95, 0.94, 0.90, 1.0),
 					"mat_horn_hoof": Color(0.56, 0.54, 0.52, 1.0),
 				},
 			},
@@ -90,24 +90,30 @@ const SPECIES_CONFIG: Dictionary = {
 		"extra_anim": "flap",
 		"variants": [
 			{
-				"name": "russet",
+				"name": "brown",
 				"tints": {
-					"mat_plumage_main": Color(0.75, 0.44, 0.27, 1.0),
-					"mat_plumage_accent": Color(0.42, 0.24, 0.16, 1.0),
+					"mat_plumage_main": Color(0.76, 0.44, 0.25, 1.0),
+					"mat_plumage_ruff": Color(0.86, 0.56, 0.29, 1.0),
+					"mat_plumage_accent": Color(0.36, 0.21, 0.14, 1.0),
+					"mat_plumage_speckle": Color(0.68, 0.38, 0.21, 1.0),
 				},
 			},
 			{
-				"name": "buff",
+				"name": "speckled_white",
 				"tints": {
-					"mat_plumage_main": Color(0.91, 0.75, 0.46, 1.0),
-					"mat_plumage_accent": Color(0.97, 0.90, 0.72, 1.0),
+					"mat_plumage_main": Color(0.97, 0.95, 0.90, 1.0),
+					"mat_plumage_ruff": Color(0.94, 0.91, 0.85, 1.0),
+					"mat_plumage_accent": Color(0.32, 0.33, 0.38, 1.0),
+					"mat_plumage_speckle": Color(0.36, 0.35, 0.40, 1.0),
 				},
 			},
 			{
-				"name": "porcelain",
+				"name": "black",
 				"tints": {
-					"mat_plumage_main": Color(0.95, 0.93, 0.88, 1.0),
-					"mat_plumage_accent": Color(0.44, 0.48, 0.54, 1.0),
+					"mat_plumage_main": Color(0.28, 0.30, 0.36, 1.0),
+					"mat_plumage_ruff": Color(0.38, 0.42, 0.50, 1.0),
+					"mat_plumage_accent": Color(0.24, 0.34, 0.42, 1.0),
+					"mat_plumage_speckle": Color(0.44, 0.43, 0.48, 1.0),
 				},
 			},
 		],
