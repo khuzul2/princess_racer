@@ -800,6 +800,8 @@ func _update_motion_vfx(tele: Dictionary, spd_mps: float, is_fly: bool) -> void:
 		_hoof_dust_vfx.emitting = grounded and not in_water and spd_mps > 6.2
 	if _water_splash_vfx != null:
 		_water_splash_vfx.emitting = not is_fly and in_water and spd_mps > 2.2
+		if in_water: # from the surface, or the water would hide it
+			_water_splash_vfx.position.y = maxf(0.20, water_surface_y_for_dismount + 0.04 - global_position.y)
 	if _petal_wake_vfx != null:
 		_petal_wake_vfx.position = Vector3(0.0, 0.72 if is_fly else 0.42, 0.82)
 		_petal_wake_vfx.emitting = (not in_water) and (spd_mps > 7.2 or is_race_sprinting)

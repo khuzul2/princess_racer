@@ -11,6 +11,7 @@ uniform float far_air : hint_range(0.0, 1.0) = 0.4; // how pale and blue it stan
 uniform vec3 tint : source_color = vec3(1.0); // for the walls
 uniform float evening = 0.0; // 0 by day to 1 at night, when the windows are lit
 uniform float ivy : hint_range(0.0, 1.0) = 0.6; // how much of the walls it has climbed, 0 for none
+uniform float moss : hint_range(0.0, 1.0) = 0.45; // on all that is level
 
 const float STONE_M = 0.62; // height of a course of stone
 const float SLATE_M = 0.36; // and of a row of slates
@@ -83,7 +84,7 @@ void fragment() {
 
 	// moss lies where rain stays, ivy climbs up from the ground
 	float leaf = paint_noise(UV * 2.6 + 5.0) * 0.6 + paint_noise(UV * 6.3) * 0.4;
-	float mossy = smoothstep(0.66, 0.84, n.y + (leaf - 0.5) * 0.40) * 0.45 * (1.0 - slate) * (1.0 - glass);
+	float mossy = smoothstep(0.66, 0.84, n.y + (leaf - 0.5) * 0.40) * moss * (1.0 - slate) * (1.0 - glass);
 	vec4 green = vec4(mix(MEADOW_DARK * 0.80, MEADOW_LIGHT, smoothstep(0.35, 0.75, leaf)) * vec3(0.95, 0.94, 1.15), mossy);
 	if (stone > 0.5 && ivy > 0.0) {
 		float high = (paint_noise(vec2(UV.x * 0.16 + v_world_pos.z * 0.05, 1.5)) - 0.62 + 0.30 * ivy) * 26.0;
