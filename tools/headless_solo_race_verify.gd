@@ -555,6 +555,18 @@ func _drive_road_holding_shift_real_input(pg: RoyalProvingGrounds, r: RacerEntit
 			var look_d: float = fposmod(cur_d + 10.0, total_len)
 			var sample: Dictionary = TailorRaceRival.sample_road_frame(pg.spline_track, look_d, total_len)
 			var target_ws: Vector3 = sample["center_ws"] as Vector3
+			if pg.solo_race.obstacles != null:
+				var cur_lap_s: float = fposmod(cur_d - arch0_s, total_len)
+				var obs_list: Array[Dictionary] = pg.solo_race.obstacles.entries
+				for oe: Dictionary in obs_list:
+					var ahead_m: float = float(oe["lap_s"]) - cur_lap_s
+					if ahead_m >= -2.0 and ahead_m <= 26.0:
+						var safe_lat: float = pg.solo_race.obstacles.compute_safe_lane_around(oe)
+						var right_ws_s: Vector3 = sample["right_ws"] as Vector3
+						var r_flat_s: Vector3 = Vector3(right_ws_s.x, 0.0, right_ws_s.z)
+						if r_flat_s.length_squared() > 1e-5:
+							target_ws += r_flat_s.normalized() * safe_lat
+						break
 			var to_target: Vector2 = Vector2(target_ws.x - r.global_position.x, target_ws.z - r.global_position.z)
 			if to_target.length_squared() > 0.25:
 				to_target = to_target.normalized()
