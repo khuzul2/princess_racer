@@ -4,6 +4,7 @@ extends LocomotionController
 # Jolt Physics 4-ray slope-aligned Ground Division locomotion with 3-Tier Drift-Gallop
 # (Azure -> Rose-Magenta -> Sovereign Gold), species signature bursts, and Nimble Double-Vault.
 
+const StepUp = preload("res://scripts/racing/step_up_helper.gd")
 const DRIFT_TIER_1_SEC: float = 0.62
 const DRIFT_TIER_2_SEC: float = 1.40
 const DRIFT_TIER_3_SEC: float = 2.28
@@ -25,6 +26,8 @@ var _drift_tier: int = 0
 var _jumps_used: int = 0
 var _was_on_floor: bool = true
 var _landing_compress: float = 0.0
+var _stepped_up_last_frame: bool = false
+var _last_floor_y: float = NAN
 
 var _is_road_surface: bool = true
 var _is_shallow_water: bool = false
@@ -63,6 +66,9 @@ func reset_state() -> void:
 	_drift_tier = 0
 	_jumps_used = 0
 	_landing_compress = 0.0
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
+	_reset_wall_glance_state()
 	_visual_pitch = 0.0
 	_visual_bank = 0.0
 	_visual_drift_yaw = 0.0
@@ -125,6 +131,7 @@ func apply_obstacle_stumble(speed_keep_factor: float = 0.60, duration_sec: float
 	_stumble_duration = maxf(0.1, duration_sec)
 	_stumble_timer = _stumble_duration
 	_landing_compress = maxf(_landing_compress, 0.85)
+	_reset_wall_glance_state()
 
 
 func is_stumbling() -> bool:
@@ -138,6 +145,9 @@ func set_surface_type(is_road_surface: bool, is_shallow_water: bool) -> void:
 
 
 func sync_heading_from_racer() -> void:
+	_reset_wall_glance_state()
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 
@@ -145,6 +155,8 @@ func sync_heading_from_racer() -> void:
 func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float, _ceiling_strength: float, delta: float) -> void:
 	if _racer == null or radial_strength <= 0.001:
 		return
+	if radial_strength > 0.25:
+		_reset_wall_glance_state()
 	var desired_yaw: float = atan2(-inward_dir_ws.x, -inward_dir_ws.z)
 	var turn_k: float = clampf(delta * (1.8 + radial_strength * 4.2), 0.0, 1.0)
 	_heading_yaw = lerp_angle(_heading_yaw, desired_yaw, turn_k)
@@ -158,7 +170,7 @@ func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float
 
 
 func can_dismount_now() -> bool:
-	return _racer != null and _racer.is_on_floor() and absf(_forward_speed) < 5.5
+	return _racer != null and (_racer.is_on_floor() or _stepped_up_last_frame) and absf(_forward_speed) < 5.5
 
 
 func get_forward_speed_mps() -> float:
@@ -226,7 +238,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			apply_external_boost(_profile.signature_burst_bonus_mps * _profile.tune_accel_surge, 1.25)
 			signature_burst_triggered.emit(_profile.mount_id)
 
-	var grounded: bool = _racer.is_on_floor()
+	var grounded: bool = _racer.is_on_floor() or _stepped_up_last_frame
 	if grounded and not _was_on_floor:
 		_jumps_used = 0
 		_landing_compress = 1.0
@@ -351,6 +363,8 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
 	var grip_k: float = clampf(_profile.drift_grip * _profile.tune_drift_grip, 0.35, 0.98) if _is_drifting else 0.94
 	var lateral_lerp: float = minf(1.0, delta * lerpf(5.5, 22.0, grip_k))
+	if _wall_deflected_last_frame and throttle_in > 0.05 and not brake_held and absf(steer_in) <= 0.15 and _forward_speed > 0.5:
+		lateral_lerp = minf(lateral_lerp, delta * 6.0)
 	var next_planar: Vector3 = cur_planar.lerp(desired_planar, lateral_lerp)
 	_applied_bump_vel = _bump_push_vel
 	_racer.velocity.x = next_planar.x + _applied_bump_vel.x
@@ -366,7 +380,14 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	else:
 		_racer.velocity.y = maxf(_racer.velocity.y - GRAVITY_MPS2 * delta, -30.0)
 
+	var pre_xf: Transform3D = _racer.global_transform
+	if _racer.is_on_floor():
+		_last_floor_y = pre_xf.origin.y
+	var pre_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var pre_fwd_speed: float = _forward_speed
 	_racer.move_and_slide()
+	if _racer.is_on_floor():
+		_last_floor_y = _racer.global_position.y
 
 	if _applied_bump_vel.length_squared() > 1e-6 or _bump_push_vel.length_squared() > 1e-6:
 		for ci: int in range(_racer.get_slide_collision_count()):
@@ -390,14 +411,49 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			_bump_push_vel = Vector3.ZERO
 			_bump_push_decay_mps2 = 0.0
 
+	# Step-up over kerbs, stairs, and low obstacles up to StepUpHelper.MAX_STEP_HEIGHT_M (0.30 m) without losing speed.
+	# Supports both forward and reverse movement; caps cumulative ungrounded rise above _last_floor_y to prevent chain-climbing.
+	var stepped_up: bool = false
+	if grounded and _racer.velocity.y <= 0.1 and absf(pre_fwd_speed) > 0.1:
+		stepped_up = StepUp.try_step_up(_racer, pre_xf, pre_planar, delta, StepUp.MAX_STEP_HEIGHT_M, _last_floor_y)
+	_stepped_up_last_frame = stepped_up
+	var grounded_now: bool = _racer.is_on_floor() or stepped_up
+
+	# Wall & solid-prop glancing deflection: never stop a rider dead; turn smoothly and keep speed along the obstacle surface.
+	_tick_wall_glance_timers(delta)
+	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
+	var deflected: bool = false
+	if not stepped_up and pre_fwd_speed > 0.5:
+		var glance: Dictionary = _apply_shared_wall_glance(
+			fwd_dir, pre_planar, pre_fwd_speed, _forward_speed, _heading_yaw,
+			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta
+		)
+		if bool(glance["deflected"]):
+			deflected = true
+			_forward_speed = float(glance["speed"])
+			_heading_yaw = float(glance["heading_yaw"])
+			_applied_bump_vel = Vector3.ZERO
+			_bump_push_vel = Vector3.ZERO
+			_bump_push_decay_mps2 = 0.0
+			if bool(glance["heavy_hit"]) and _is_drifting:
+				_is_drifting = false
+				_drift_dir = 0.0
+				_drift_charge_sec = 0.0
+				_drift_tier = 0
+	elif not stepped_up:
+		_wall_blocked_frames = 0
+	_wall_deflected_last_frame = deflected
+
 	# Keep forward speed synchronized with wall slides so hitting barriers doesn't store phantom speed
-	var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
-	var proj_fwd: float = post_planar.dot(fwd_dir)
-	if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
-		_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
+	if not stepped_up and not deflected:
+		var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
+		var proj_fwd: float = post_planar.dot(fwd_dir)
+		var eff_post_spd: float = maxf(proj_fwd, post_planar.length()) if (throttle_in > 0.05 and not brake_held and _forward_speed > 0.0) else proj_fwd
+		if absf(_forward_speed) > 1.0 and absf(eff_post_spd) < absf(_forward_speed) * 0.65:
+			_forward_speed = lerpf(_forward_speed, eff_post_spd, minf(1.0, delta * 12.0))
 
 	# 4-Corner Jolt Slope Pitch & Dynamic Turn Bank (+yaw_delta_rate = turning left -> +Z roll leans INWARD into the corner!)
-	var target_pitch: float = _sample_ground_slope_pitch(fwd_dir) if _racer.is_on_floor() else clampf(_racer.velocity.y * 0.032, -0.32, 0.36)
+	var target_pitch: float = _sample_ground_slope_pitch(fwd_dir) if grounded_now else clampf(_racer.velocity.y * 0.032, -0.32, 0.36)
 	var target_bank: float = clampf(yaw_delta_rate * 0.11 * clampf(spd_norm, 0.15, 1.15), -0.30, 0.30)
 	var target_drift_yaw: float = (_drift_dir * deg_to_rad(16.0)) if _is_drifting else 0.0
 
@@ -430,12 +486,13 @@ func _sample_ground_slope_pitch(fwd_dir: Vector3) -> float:
 func get_telemetry() -> Dictionary:
 	var spd: float = absf(_forward_speed)
 	var sig_active: bool = _signature_timer > 0.05
+	var is_grounded: bool = _racer != null and (_racer.is_on_floor() or _stepped_up_last_frame)
 	var gait_lbl: String = "IDLE"
 	if sig_active:
 		gait_lbl = "SIGNATURE SURGE"
 	elif _was_race_sprinting:
 		gait_lbl = "SPRINT"
-	elif not (_racer != null and _racer.is_on_floor()):
+	elif not is_grounded:
 		gait_lbl = "VAULT"
 	elif _is_drifting:
 		gait_lbl = "DRIFT TIER %d" % _drift_tier if _drift_tier > 0 else "DRIFTING"
@@ -455,7 +512,7 @@ func get_telemetry() -> Dictionary:
 		"drift_tier": _drift_tier,
 		"drift_charge": clampf(_drift_charge_sec / DRIFT_TIER_3_SEC, 0.0, 1.0),
 		"is_drifting": _is_drifting,
-		"is_airborne": _racer != null and not _racer.is_on_floor(),
+		"is_airborne": _racer != null and not is_grounded,
 		"is_flying": false,
 		"is_skim_rush": false,
 		"is_signature_active": sig_active,

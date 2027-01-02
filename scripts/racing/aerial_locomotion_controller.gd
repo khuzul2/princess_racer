@@ -5,6 +5,7 @@ extends LocomotionController
 # Supports seamless Ground-Taxi <-> Ceremonial Cliff Leap / Double-Tap Takeoff <-> 120 Hz Energy Flight
 # (pitch-for-speed dive/climb, Air-Brake Sky-Drifts, Low-Altitude Skim Rush, Wind-Road Assist, and flare landing anywhere).
 
+const StepUp = preload("res://scripts/racing/step_up_helper.gd")
 const DRIFT_TIER_1_SEC: float = 0.58
 const DRIFT_TIER_2_SEC: float = 1.32
 const DRIFT_TIER_3_SEC: float = 2.15
@@ -38,6 +39,8 @@ var _agl_m: float = 0.0
 var _is_hovering: bool = false
 var _vertical_assist_vel: float = 0.0
 var _boundary_turnback_active: bool = false
+var _stepped_up_last_frame: bool = false
+var _last_floor_y: float = NAN
 
 var _wind_road_active: bool = false
 var _wind_road_tangent: Vector3 = Vector3.FORWARD
@@ -68,12 +71,18 @@ func reset_state() -> void:
 	_is_hovering = false
 	_vertical_assist_vel = 0.0
 	_boundary_turnback_active = false
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
+	_reset_wall_glance_state()
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 		_racer.velocity = Vector3.ZERO
 
 
 func sync_heading_from_racer() -> void:
+	_reset_wall_glance_state()
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 
@@ -93,6 +102,8 @@ func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float
 	if _racer == null:
 		return
 	_boundary_turnback_active = (radial_strength > 0.05 or ceiling_strength > 0.05)
+	if radial_strength > 0.25:
+		_reset_wall_glance_state()
 	if radial_strength > 0.001:
 		var desired_yaw: float = atan2(-inward_dir_ws.x, -inward_dir_ws.z)
 		var turn_k: float = clampf(delta * (2.2 + radial_strength * 5.2), 0.0, 1.0)
@@ -145,7 +156,7 @@ func can_dismount_now() -> bool:
 	if _racer == null:
 		return false
 	if not _is_flying:
-		return _racer.is_on_floor() and absf(_ground_speed_mps) < 6.0
+		return (_racer.is_on_floor() or _stepped_up_last_frame) and absf(_ground_speed_mps) < 6.0
 	return _agl_m <= 2.6
 
 
@@ -262,7 +273,7 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	var jump_just: bool = bool(input_state.get("jump_just_pressed", false))
 	var brake_held: bool = bool(input_state.get("brake_held", false))
 
-	var grounded: bool = _racer.is_on_floor()
+	var grounded: bool = _racer.is_on_floor() or _stepped_up_last_frame
 	if not grounded:
 		_cliff_air_grace_sec += delta
 		# Running off the High Eyrie cliff ledge automatically launches Ceremonial Flight!
@@ -279,6 +290,8 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 			return
 		else:
 			_racer.velocity.y = 6.8
+			grounded = false
+			_stepped_up_last_frame = false
 			jump_or_wingbeat_triggered.emit(false)
 
 	var eff_top: float = _profile.top_speed_mps + _boost_bonus_mps
@@ -296,14 +309,54 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	_racer.global_rotation.y = _heading_yaw
 
 	var fwd: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
-	_racer.velocity.x = fwd.x * _ground_speed_mps
-	_racer.velocity.z = fwd.z * _ground_speed_mps
+	var desired_planar: Vector3 = fwd * _ground_speed_mps
+	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var next_planar: Vector3 = cur_planar.lerp(desired_planar, minf(1.0, delta * 20.0))
+	_racer.velocity.x = next_planar.x
+	_racer.velocity.z = next_planar.z
 	if grounded and _racer.velocity.y <= 0.0:
 		_racer.velocity.y = -0.4
 	else:
 		_racer.velocity.y = maxf(_racer.velocity.y - GROUND_GRAVITY_MPS2 * delta, -24.0)
 
+	var pre_xf: Transform3D = _racer.global_transform
+	if _racer.is_on_floor():
+		_last_floor_y = pre_xf.origin.y
+	var pre_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var pre_ground_spd: float = _ground_speed_mps
 	_racer.move_and_slide()
+	if _racer.is_on_floor():
+		_last_floor_y = _racer.global_position.y
+
+	# Shared step-up over kerbs, stairs, and low obstacles up to 0.30 m (forward & reverse).
+	var stepped_up: bool = false
+	if grounded and _racer.velocity.y <= 0.1 and absf(pre_ground_spd) > 0.1:
+		stepped_up = StepUp.try_step_up(_racer, pre_xf, pre_planar, delta, StepUp.MAX_STEP_HEIGHT_M, _last_floor_y)
+	_stepped_up_last_frame = stepped_up
+	var grounded_now: bool = _racer.is_on_floor() or stepped_up
+
+	# Shared wall & solid-prop glancing deflection while taxiing on the ground.
+	_tick_wall_glance_timers(delta)
+	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
+	var deflected: bool = false
+	if not stepped_up and pre_ground_spd > 0.5:
+		var glance: Dictionary = _apply_shared_wall_glance(
+			fwd, pre_planar, pre_ground_spd, _ground_speed_mps, _heading_yaw,
+			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta
+		)
+		if bool(glance["deflected"]):
+			deflected = true
+			_ground_speed_mps = float(glance["speed"])
+			_heading_yaw = float(glance["heading_yaw"])
+	elif not stepped_up:
+		_wall_blocked_frames = 0
+
+	if not stepped_up and not deflected:
+		var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+		var proj_fwd: float = post_planar.dot(fwd)
+		if absf(_ground_speed_mps) > 1.0 and absf(proj_fwd) < absf(_ground_speed_mps) * 0.65:
+			_ground_speed_mps = lerpf(_ground_speed_mps, proj_fwd, minf(1.0, delta * 12.0))
+
 	_pitch_rad = lerpf(_pitch_rad, 0.0, minf(1.0, delta * 9.0))
 	_bank_rad = lerpf(_bank_rad, clampf(yaw_rate * 0.08, -0.22, 0.22), minf(1.0, delta * 9.0))
 
@@ -520,6 +573,9 @@ func _step_flight_substep(sub_dt: float, input_state: Dictionary, is_first_subst
 
 func _engage_liftoff(up_vel: float, forward_bonus: float) -> void:
 	_landing_requested = false
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
+	_reset_wall_glance_state()
 	_set_flying_mode(true)
 	var base_spd: float = maxf(_ground_speed_mps, _profile.cruise_speed_mps * 0.78) + forward_bonus
 	_airspeed_mps = clampf(base_spd, _profile.min_flight_speed_mps, _profile.max_dive_speed_mps)
@@ -530,6 +586,9 @@ func _engage_liftoff(up_vel: float, forward_bonus: float) -> void:
 
 func _touchdown_to_ground() -> void:
 	_landing_requested = false
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
+	_reset_wall_glance_state()
 	_is_sky_drifting = false
 	_drift_charge_sec = 0.0
 	_drift_tier = 0
@@ -593,7 +652,7 @@ func get_telemetry() -> Dictionary:
 		"drift_tier": _drift_tier,
 		"drift_charge": clampf(_drift_charge_sec / DRIFT_TIER_3_SEC, 0.0, 1.0),
 		"is_drifting": _is_sky_drifting,
-		"is_airborne": _is_flying or (_racer != null and not _racer.is_on_floor()),
+		"is_airborne": _is_flying or (_racer != null and not (_racer.is_on_floor() or _stepped_up_last_frame)),
 		"is_flying": _is_flying,
 		"is_hovering": _is_hovering,
 		"is_skim_rush": _is_skim_rush,

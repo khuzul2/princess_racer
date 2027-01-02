@@ -16,6 +16,7 @@ const ARCH_SCENE_PATH: String = "res://scenes/tracks/kit/track_speed_arch.tscn"
 const RING_SCENE_PATH: String = "res://scenes/tracks/kit/wind_bell_ring.tscn"
 const THERMAL_SCENE_PATH: String = "res://scenes/tracks/kit/thermal_updraft_column.tscn"
 const DUMMY_SCENE_PATH: String = "res://scenes/tracks/kit/training_dummy_target.tscn"
+const ProvingGroundsStepCourse = preload("res://scripts/racing/proving_grounds_step_course.gd")
 
 const TEX_DIR: String = "res://assets/tracks/textures"
 
@@ -169,6 +170,7 @@ func _ready() -> void:
 		await _build_wooden_armory_and_archery_range(loader)
 	else:
 		_build_wooden_armory_and_archery_range()
+	ProvingGroundsStepCourse.build(_kit_container, Callable(RoyalProvingGrounds, "sample_terrain_height"))
 	if loader != null:
 		loader.set_stage("Raising alpine ridges & viaducts...", 0.66, 0.71)
 		if loader.should_yield():
@@ -579,7 +581,10 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	var brook_center_z: float = sample_brook_center_z(x)
 	var d_brook: float = absf(z - brook_center_z)
 	var bridge_guard: float = 1.0 - exp(-pow((x - (-62.0)) / 9.5, 2.0))
-	var bank_wobble: float = (sin(x * 0.21 + z * 0.09) * 1.15 + cos(x * 0.47 - 0.8) * 0.65) * bridge_guard
+	# West brook ford crossing (lap_s ~208-225, no bridge): calm bank wobble and grade the banks into a rideable splash ford.
+	const WEST_FORD_CENTER_XZ: Vector2 = Vector2(-145.6, -91.47)
+	var west_ford_t: float = 1.0 - smoothstep(12.0, 26.0, p.distance_to(WEST_FORD_CENTER_XZ))
+	var bank_wobble: float = (sin(x * 0.21 + z * 0.09) * 1.15 + cos(x * 0.47 - 0.8) * 0.65) * bridge_guard * (1.0 - west_ford_t)
 	var d_brook_eff: float = maxf(0.0, d_brook + bank_wobble)
 	var bridge_abut_pinch: float = exp(-pow((x - (-62.0)) / 5.8, 2.0)) * 2.1
 	var brook_west_gate: float = smoothstep(-292.0, -242.0, x)
@@ -587,8 +592,11 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	# Widen plunge-pool coves at both the High Eyrie Twin Cascade (x=36.8) AND the Bridge-Mill Option W1 Gorge Waterfall (x=-53.8) so concentric plunge rings gleam openly!
 	var plunge_pool_widen: float = (1.0 - smoothstep(0.0, 11.5, p.distance_to(Vector2(36.8, sample_brook_center_z(36.8))))) * 3.8 \
 		+ (1.0 - smoothstep(0.0, 9.5, p.distance_to(Vector2(-53.8, sample_brook_center_z(-53.8) + 1.4)))) * 3.6
-	var brook_carve: float = (1.0 - smoothstep(3.4 + plunge_pool_widen - bridge_abut_pinch * 0.35, 9.6 + plunge_pool_widen - bridge_abut_pinch, d_brook_eff)) * brook_gate
-	h = lerpf(h, -2.72, brook_carve)
+	var ford_inner_w: float = 3.4 - west_ford_t * 0.6
+	var ford_outer_w: float = 9.6 + west_ford_t * 10.5
+	var brook_carve: float = (1.0 - smoothstep(ford_inner_w + plunge_pool_widen - bridge_abut_pinch * 0.35, ford_outer_w + plunge_pool_widen - bridge_abut_pinch, d_brook_eff)) * brook_gate
+	var brook_bed_y: float = lerpf(-2.72, -1.86, west_ford_t)
+	h = lerpf(h, brook_bed_y, brook_carve)
 
 	# Between the bridge and the cascade the meadow lies lower than the water in places: a low bank holds the brook there.
 	var bank_y: float = WATER_SURFACE_Y + 0.30
@@ -1352,17 +1360,19 @@ func _build_paddock_and_eyrie_stations(loader: RoyalLoadingScreen = null) -> voi
 # =============================================================================
 func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen = null) -> void:
 	# 5A. Zone 1 — Continuous Curved Cream-Limestone Balustrade & Rose Hedgerow Terrace Perimeter (matching bg_meadowbrook_pavilion.jpg!)
-	# Leaves clean grand portals ONLY for the Climbing-Rose Start Arch (-102..-78 deg), Eyrie Causeway (-48..-28 deg), and Tudor Hamlet Road (+18..+42 deg)!
-	var terrace_arcs: Array[Vector2] = [
-		Vector2(-77.0, -49.0),
-		Vector2(-27.0, 17.0),
-		Vector2(43.0, 257.0),
+	# Leaves clean grand portals ONLY for the Climbing-Rose Start Arch (-111..-78 deg, matching the westbound road curve), Eyrie Causeway (-48..-28 deg), and Tudor Hamlet Road (+18..+42 deg)!
+	var terrace_arcs: Array[Array] = [
+		[-77.0, -49.0, 5],
+		[-27.0, 17.0, 8],
+		[43.0, 249.0, 40],
 	]
 	var bal_rad: float = 24.4
-	for arc: Vector2 in terrace_arcs:
-		var steps: int = maxi(2, int(roundf((arc.y - arc.x) / 5.4)))
+	for arc_spec: Array in terrace_arcs:
+		var arc_start: float = float(arc_spec[0])
+		var arc_end: float = float(arc_spec[1])
+		var steps: int = int(arc_spec[2])
 		for si: int in range(steps):
-			var deg_a: float = lerpf(arc.x, arc.y, float(si) / float(maxi(1, steps - 1)))
+			var deg_a: float = lerpf(arc_start, arc_end, float(si) / float(maxi(1, steps - 1)))
 			var rad_a: float = deg_to_rad(deg_a)
 			var bx: float = cos(rad_a) * bal_rad
 			var bz_t: float = sin(rad_a) * bal_rad
@@ -1414,7 +1424,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			await loader.yield_frame()
 
 	# Wrought-Iron Double-Lantern Floral Streetlamps with Hanging Petunia Baskets + Live Warm Sunset/Twilight Glow!
-	for lamp_deg: float in [-105.0, -75.0, -49.0, 16.0, 44.0, 162.0, 198.0]:
+	for lamp_deg: float in [-111.0, -75.0, -49.0, 16.0, 44.0, 162.0, 198.0]:
 		var la: float = deg_to_rad(lamp_deg)
 		var lx_c: float = cos(la) * (bal_rad - 1.05)
 		var lz_c: float = sin(la) * (bal_rad - 1.05)
@@ -1971,9 +1981,9 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 				loader.set_stage_fraction(0.95)
 				await loader.yield_frame()
 
-	# Countryside Split-Rail Pasture Fences framing outer verges (strictly clear of ramps, roads & riverbanks!)
+	# Countryside Split-Rail Pasture Fences framing outer verges (strictly clear of ramps, roads, ford & riverbanks!)
 	var fence_runs: Array[Array] = [
-		[Vector2(-98.0, -112.0), Vector2(-128.0, -92.0), 4],
+		[Vector2(-98.0, -112.0), Vector2(-122.0, -96.0), 4],
 		[Vector2(78.0, 38.0), Vector2(114.0, 62.0), 6],
 		[Vector2(88.0, -10.0), Vector2(54.0, -2.0), 5],
 	]

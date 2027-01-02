@@ -2239,16 +2239,17 @@ func _draw_combat_reticles_and_charge() -> void:
 			var sc_p: Vector2 = cam.unproject_position(sp_ws)
 			var bob_px: float = sin(_lock_spin_rad * 2.4) * 3.0
 			sc_p.y += bob_px
-			var soft_pts: PackedVector2Array = PackedVector2Array([
-				sc_p + Vector2(0.0, -9.0),
-				sc_p + Vector2(7.5, 0.0),
-				sc_p + Vector2(0.0, 9.0),
-				sc_p + Vector2(-7.5, 0.0),
-			])
-			_combat_overlay_draw.draw_colored_polygon(soft_pts, Color(1.0, 0.88, 0.44, 0.82))
-			var soft_ol: PackedVector2Array = soft_pts.duplicate()
-			soft_ol.append(soft_pts[0])
-			_combat_overlay_draw.draw_polyline(soft_ol, Color(0.18, 0.10, 0.22, 0.90), 1.5, true)
+			if sc_p.is_finite() and Rect2(Vector2(-64.0, -64.0), vp_sz + Vector2(128.0, 128.0)).has_point(sc_p):
+				var soft_pts: PackedVector2Array = PackedVector2Array([
+					sc_p + Vector2(0.0, -9.0),
+					sc_p + Vector2(7.5, 0.0),
+					sc_p + Vector2(0.0, 9.0),
+					sc_p + Vector2(-7.5, 0.0),
+				])
+				_combat_overlay_draw.draw_colored_polygon(soft_pts, Color(1.0, 0.88, 0.44, 0.82))
+				var soft_ol: PackedVector2Array = soft_pts.duplicate()
+				soft_ol.append(soft_pts[0])
+				_combat_overlay_draw.draw_polyline(soft_ol, Color(0.18, 0.10, 0.22, 0.90), 1.5, true)
 
 	# 3. Minimalist Hairline Radial Hold-to-Charge Gauge (bow-centered when aiming bow; clean lower-center anchor during melee!)
 	if _charge_active and _charge_ratio > 0.01:

@@ -4,6 +4,7 @@ extends CharacterBody3D
 # Reusable 3rd-person Jolt Physics on-foot Princess controller for the Royal Proving Grounds
 # and Milestone 8 3D Royal Hub (Grand Courtyard, Boutique, Royal Stables & High Eyrie).
 
+const StepUp = preload("res://scripts/racing/step_up_helper.gd")
 const PRINCESS_SCENE_PATH: String = "res://scenes/entities/princess_character.tscn"
 
 ## A step after a target that walks on gets at most this much longer than planned.
@@ -64,6 +65,8 @@ var _dismount_grace_racer: CharacterBody3D = null
 var _dismount_grace_timer: float = 0.0
 var _water_level_y: float = -999.0
 var _splash_cooldown: float = 0.0
+var _stepped_up_last_frame: bool = false
+var _last_floor_y: float = NAN
 
 
 func _ready() -> void:
@@ -213,6 +216,8 @@ func handoff_princess_for_mounting() -> PrincessCharacter:
 		foot_modifier.influence = 0.0
 	_roll_timer = 0.0
 	_is_fast_step = false
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
 	cancel_combat_step()
 	is_active_explorer = false
 	visible = false
@@ -238,6 +243,8 @@ func receive_dismounted_princess(
 	global_rotation = Vector3(0.0, facing_yaw_rad, 0.0)
 	_prev_yaw = facing_yaw_rad
 	velocity = Vector3.ZERO
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
 	visible = true
 	if _collider != null:
 		_collider.disabled = false
@@ -340,8 +347,10 @@ func _physics_process(delta: float) -> void:
 	if wish_dir.length_squared() > 0.0001:
 		wish_dir = wish_dir.normalized()
 
+	var grounded_before: bool = is_on_floor() or _stepped_up_last_frame
+
 	# 8-Way Grounded Combat Dodge-Roll (ALT / Gamepad B)
-	if roll_pressed and is_on_floor() and _roll_timer <= 0.0 and _roll_cooldown <= 0.0:
+	if roll_pressed and grounded_before and _roll_timer <= 0.0 and _roll_cooldown <= 0.0:
 		_roll_dir_ws = wish_dir if wish_mag > 0.08 else (-global_transform.basis.z.normalized())
 		if anim_controller == null or anim_controller.trigger_dodge_roll():
 			_roll_timer = 0.58
@@ -351,17 +360,17 @@ func _physics_process(delta: float) -> void:
 			_prev_yaw = r_yaw
 
 	# While her blow is frozen she stays where she is, also in the air. Afterwards she goes on as if no time had passed.
-	if anim_controller != null and anim_controller.is_swing_frozen() and not (jump_pressed and is_on_floor()):
+	if anim_controller != null and anim_controller.is_swing_frozen() and not (jump_pressed and grounded_before):
 		return
 
-	if is_on_floor() and _roll_timer <= 0.0 and wish_mag > 0.30 and anim_controller != null:
+	if grounded_before and _roll_timer <= 0.0 and wish_mag > 0.30 and anim_controller != null:
 		anim_controller.cancel_melee_recovery()
 
 	var is_bow_aiming: bool = anim_controller != null and anim_controller.is_bow_aiming_or_drawing()
 	var is_melee_committed: bool = anim_controller != null and anim_controller.is_melee_committed()
-	var is_melee_swing_air: bool = (not is_on_floor()) and anim_controller != null and anim_controller.is_melee_attacking() and not anim_controller.is_melee_charging()
+	var is_melee_swing_air: bool = (not grounded_before) and anim_controller != null and anim_controller.is_melee_attacking() and not anim_controller.is_melee_charging()
 	var horiz_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-	var ctrl_k: float = 1.0 if is_on_floor() else air_control_factor
+	var ctrl_k: float = 1.0 if grounded_before else air_control_factor
 
 	_is_fast_step = _roll_timer > 0.0 or _lunge_timer > 0.0
 	if _roll_timer > 0.0:
@@ -377,7 +386,7 @@ func _physics_process(delta: float) -> void:
 		if _lunge_distance_m > 0.0:
 			l_spd = _lunge_distance_m * (_get_step_progress(_lunge_timer) - _get_step_progress(remaining_before)) / maxf(0.001, delta)
 		horiz_vel = _lunge_dir_ws * l_spd
-	elif is_melee_committed and is_on_floor():
+	elif is_melee_committed and grounded_before:
 		horiz_vel = horiz_vel.move_toward(Vector3.ZERO, deceleration_mps2 * delta)
 	elif is_melee_swing_air:
 		pass
@@ -398,10 +407,13 @@ func _physics_process(delta: float) -> void:
 	velocity.x = horiz_vel.x
 	velocity.z = horiz_vel.z
 
-	if is_on_floor():
+	if grounded_before:
 		if jump_pressed and _roll_timer <= 0.0:
 			cancel_combat_step()
 			velocity.y = jump_velocity_mps
+			grounded_before = false
+			_stepped_up_last_frame = false
+			_last_floor_y = NAN
 			if anim_controller != null and is_instance_valid(anim_controller):
 				anim_controller.trigger_jump()
 			if princess != null and is_instance_valid(princess):
@@ -411,7 +423,19 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = maxf(velocity.y - gravity_mps2 * delta, -26.0)
 
+	var pre_xf: Transform3D = global_transform
+	if is_on_floor():
+		_last_floor_y = pre_xf.origin.y
+	var pre_planar: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
+	if is_on_floor():
+		_last_floor_y = global_position.y
+
+	var stepped_up: bool = false
+	if grounded_before and velocity.y <= 0.1 and pre_planar.length() > 0.05:
+		stepped_up = StepUp.try_step_up(self, pre_xf, pre_planar, delta, StepUp.MAX_STEP_HEIGHT_M, _last_floor_y)
+	_stepped_up_last_frame = stepped_up
+	var grounded_now: bool = is_on_floor() or stepped_up
 
 	var planar_spd: float = Vector2(velocity.x, velocity.z).length()
 	var turn_lean: float = 0.0
@@ -424,7 +448,7 @@ func _physics_process(delta: float) -> void:
 				var lock_yaw: float = atan2(-to_lock.x, -to_lock.z)
 				global_rotation.y = lerp_angle(global_rotation.y, lock_yaw, minf(1.0, 16.0 * delta))
 				_prev_yaw = global_rotation.y
-		elif not (is_melee_committed and is_on_floor()) and wish_mag > 0.06 and wish_dir.length_squared() > 0.001:
+		elif not (is_melee_committed and grounded_now) and wish_mag > 0.06 and wish_dir.length_squared() > 0.001:
 			# Canonical Princess forward is -Z, so atan2(-x, -z) aligns -global_basis.z with wish_dir
 			var target_yaw: float = atan2(-wish_dir.x, -wish_dir.z)
 			var new_yaw: float = lerp_angle(global_rotation.y, target_yaw, minf(1.0, turn_speed_rad_s * delta))
@@ -442,7 +466,7 @@ func _physics_process(delta: float) -> void:
 		anim_controller.sprint_ref_speed_mps = sprint_speed_mps
 		anim_controller.is_sprinting = sprinting and not is_bow_aiming
 		anim_controller.vertical_velocity_mps = velocity.y
-		anim_controller.is_grounded = is_on_floor()
+		anim_controller.is_grounded = grounded_now
 		anim_controller.turn_lean_rad = turn_lean
 		if princess != null and is_instance_valid(princess):
 			anim_controller.wide_gown_equipped = princess._has_wide_ballgown_equipped()
@@ -458,7 +482,7 @@ func _physics_process(delta: float) -> void:
 
 	if _splash_cooldown > 0.0:
 		_splash_cooldown -= delta
-	if is_on_floor() and global_position.y <= _water_level_y + 0.16 and planar_spd > 0.8 and _splash_cooldown <= 0.0:
+	if grounded_now and global_position.y <= _water_level_y + 0.16 and planar_spd > 0.8 and _splash_cooldown <= 0.0:
 		_splash_cooldown = 0.28
 		splash_ford_stepped.emit(global_position, planar_spd)
 

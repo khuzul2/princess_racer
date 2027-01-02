@@ -52,6 +52,8 @@ var _smoothed_roll_rad: float = 0.0
 var _smoothed_lateral_lead: float = 0.0
 var _smoothed_aim_right_m: float = 0.0
 var _smoothed_aim_up_m: float = 0.0
+var _fp_eye_smoothed_y: float = 0.0
+var _fp_eye_initialized: bool = false
 var _shake_trauma: float = 0.0
 var _shake_time: float = 0.0
 var _hit_kick_rot: Vector3 = Vector3.ZERO
@@ -559,8 +561,16 @@ func _physics_process(delta: float) -> void:
 			var hi_fp: int = sk_fp.find_bone("Head")
 			if hi_fp >= 0 and sk_fp.is_inside_tree():
 				fp_eye = sk_fp.global_transform * (sk_fp.get_bone_global_pose(hi_fp).origin + Vector3(0.0, 0.09, 0.0)) + rot_basis.x * 0.06 - rot_basis.z * 0.08
+		if not _fp_eye_initialized:
+			_fp_eye_smoothed_y = fp_eye.y
+			_fp_eye_initialized = true
+		else:
+			_fp_eye_smoothed_y = lerpf(_fp_eye_smoothed_y, fp_eye.y, 1.0 - exp(-16.0 * delta))
+		fp_eye.y = _fp_eye_smoothed_y
 		ideal_cam_pos = fp_eye
 		look_focus = fp_eye - rot_basis.z * 18.0
+	else:
+		_fp_eye_initialized = false
 
 	var safe_cam_pos: Vector3 = ideal_cam_pos if use_fp_bow else _resolve_spring_arm_occlusion(look_focus, ideal_cam_pos)
 

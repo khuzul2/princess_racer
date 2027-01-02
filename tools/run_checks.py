@@ -42,6 +42,8 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_tailor_race_verify",
         "headless_race_stamina_verify",
         "headless_race_obstacles_verify",
+        "headless_race_snag_probe",
+        "headless_step_and_slope_verify",
         "headless_road_and_path_audit",
     ),
     "shaders": (
@@ -95,6 +97,8 @@ CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
     "headless_mount_bumping_verify": ("--fixed-fps", "60"),
     "headless_mount_rules_verify": ("--fixed-fps", "60"),
     "headless_race_obstacles_verify": ("--fixed-fps", "60"),
+    "headless_race_snag_probe": ("--fixed-fps", "60"),
+    "headless_step_and_slope_verify": ("--fixed-fps", "60"),
 }
 
 SCRIPT_ERROR_MARKERS = ("SCRIPT ERROR", "Parse Error", "SHADER ERROR")
