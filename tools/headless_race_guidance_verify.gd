@@ -32,6 +32,16 @@ func _run() -> void:
 	var saved_auto: bool = bool(sm.get("auto_gallop_assist")) if sm != null else false
 	var saved_mouse: bool = bool(sm.get("mouse_steers_mount")) if sm != null else false
 
+	# Isolate SaveManager roster & progression so tests never touch the player's real save
+	if sm != null:
+		var roster_dir: String = _tmp_dir.path_join("roster")
+		DirAccess.make_dir_recursive_absolute(roster_dir)
+		sm.call("set_roster_base_dir", roster_dir)
+		var c_res: Dictionary = sm.call("create_character", "Princess GuideVerify", CharacterRoster.MODE_STANDARD) as Dictionary
+		_assert(bool(c_res.get("ok", false)), "created isolated Standard princess for guidance verify")
+		var cid: String = String(sm.call("get_active_character_id"))
+		_assert(sm.call("finish_character_creation", cid, "palace", "mount_horse", "mount_pegasus") == OK, "finished isolated princess creation")
+
 	_test_config_and_settings_persistence(sm)
 	await _test_free_riding_unaffected(sm)
 	await _test_solo_race_guide_and_rail_assist(sm)
@@ -205,21 +215,47 @@ func _test_solo_race_guide_and_rail_assist(sm: Node) -> void:
 	_assert(sr.race_guide.is_minimap_visible(), "Minimap visible when ON")
 	_assert(sr.race_guide.minimap.get_road_point_count() > 20, "Minimap road outline populated")
 
-	# 3. Off-screen gate edge marker & accurate distance in metres
+	# 3. Off-screen gate edge marker: distance, behind-left, behind-right, straight-behind, and HUD avoidance
 	var arch1: TrackSpeedArch3D = sr._arches_by_cp.get(1, null) as TrackSpeedArch3D
 	var cam: Camera3D = pg.camera_rig.camera if pg.camera_rig != null else null
 	if arch1 != null and cam != null:
 		var expected_dist: float = pg.active_racer.global_position.distance_to(arch1.global_position)
-		# Point camera directly AWAY from Gate 1
+		var vp_sz: Vector2 = cam.get_viewport().get_visible_rect().size if cam.get_viewport() != null else Vector2(1920.0, 1080.0)
 		var away_dir: Vector3 = (pg.active_racer.global_position - arch1.global_position)
 		away_dir.y = 0.0
 		away_dir = away_dir.normalized() if away_dir.length_squared() > 0.01 else Vector3.BACK
 		cam.global_position = pg.active_racer.global_position + Vector3(0.0, 2.5, 0.0)
-		cam.look_at(cam.global_position + away_dir * 20.0, Vector3.UP)
+
+		# 3a. Gate directly behind camera -> bottom of screen, never pointing UP, clear of top-center race clock
+		cam.look_at(cam.global_position + away_dir * 20.0 + Vector3(0.0, -3.5, 0.0), Vector3.UP)
 		sr._update_race_guide(1.0 / 60.0, false)
 		_assert(sr.race_guide.is_edge_marker_visible(), "Edge marker appears when next gate is behind camera")
 		var got_dist: float = sr.race_guide.get_edge_marker_distance_m()
 		_assert(absf(got_dist - expected_dist) < 2.0, "Edge marker distance matches gate distance (got=%.1fm expected=%.1fm)" % [got_dist, expected_dist])
+		var pos_behind: Vector2 = sr.race_guide.get_edge_marker_screen_pos()
+		var dir_behind: Vector2 = sr.race_guide.get_edge_marker_dir()
+		_assert(dir_behind.y > 0.5 and pos_behind.y > vp_sz.y * 0.5, "Behind-camera edge marker points down to bottom half (pos=%s dir=%s)" % [str(pos_behind), str(dir_behind)])
+
+		# 3b. Gate behind-left (camera turned +135 deg right of gate) -> marker on LEFT side, not pointing UP
+		var to_gate_flat: Vector3 = -away_dir
+		var look_right_of_gate: Vector3 = to_gate_flat.rotated(Vector3.UP, deg_to_rad(-135.0))
+		cam.look_at(cam.global_position + look_right_of_gate * 20.0 + Vector3(0.0, -3.5, 0.0), Vector3.UP)
+		sr._update_race_guide(1.0 / 60.0, false)
+		var pos_bl: Vector2 = sr.race_guide.get_edge_marker_screen_pos()
+		var dir_bl: Vector2 = sr.race_guide.get_edge_marker_dir()
+		_assert(sr.race_guide.is_edge_marker_visible() and pos_bl.x < vp_sz.x * 0.5 and dir_bl.x < 0.0 and dir_bl.y >= 0.0, "Behind-left gate places marker on left side without pointing UP (pos=%s dir=%s)" % [str(pos_bl), str(dir_bl)])
+
+		# 3c. Gate behind-right (camera turned +135 deg left of gate) -> marker on RIGHT side, not pointing UP, clear of minimap
+		var look_left_of_gate: Vector3 = to_gate_flat.rotated(Vector3.UP, deg_to_rad(135.0))
+		cam.look_at(cam.global_position + look_left_of_gate * 20.0 + Vector3(0.0, -3.5, 0.0), Vector3.UP)
+		sr._update_race_guide(1.0 / 60.0, false)
+		var pos_br: Vector2 = sr.race_guide.get_edge_marker_screen_pos()
+		var dir_br: Vector2 = sr.race_guide.get_edge_marker_dir()
+		_assert(sr.race_guide.is_edge_marker_visible() and pos_br.x > vp_sz.x * 0.5 and dir_br.x > 0.0 and dir_br.y >= 0.0, "Behind-right gate places marker on right side without pointing UP (pos=%s dir=%s)" % [str(pos_br), str(dir_br)])
+		if sr.race_guide.minimap != null:
+			var mm_rect: Rect2 = sr.race_guide.minimap.get_rect()
+			var badge_rect_br: Rect2 = Rect2(pos_br - Vector2(63.0, 21.0), Vector2(126.0, 42.0))
+			_assert(not badge_rect_br.intersects(mm_rect), "Edge marker never overlaps minimap (badge=%s minimap=%s)" % [str(badge_rect_br), str(mm_rect)])
 
 		# Point camera directly AT Gate 1 -> edge marker hides
 		cam.look_at(arch1.global_position + Vector3(0.0, 4.5, 0.0), Vector3.UP)
@@ -283,12 +319,61 @@ func _test_solo_race_guide_and_rail_assist(sm: Node) -> void:
 	var res_stop: Dictionary = sr.rail_assist.step_assist(1.0 / 60.0, true, true, false, r, st, sr._arch0_spline_s, total_len, {"move": Vector2.ZERO})
 	_assert(not bool(res_stop["active"]) and String(res_stop["reason"]) == "stopped", "Rail assist does not act when stopped")
 
-	# 5e. Airborne high -> does nothing
+	# 5e. Airborne (normal ground jump < 2.2 m AGL) -> does nothing
+	sr.rail_assist.reset()
+	r.global_position = edge_p + Vector3(0.0, 0.25, 0.0)
+	r.global_rotation = Vector3(0.0, fwd_yaw, 0.0)
+	if r.locomotion != null:
+		r.locomotion.reset_state()
+		(r.locomotion as GroundLocomotionController)._forward_speed = 14.0
+	r.velocity = Vector3(-sin(fwd_yaw), 0.0, -cos(fwd_yaw)) * 14.0
+	r.external_input_state = {"move": Vector2(0.0, -1.0)}
+	for _settle: int in range(6):
+		await physics_frame
+	r.external_input_state = {"move": Vector2(0.0, -1.0), "jump_just_pressed": true, "jump_held": true}
+	await physics_frame
+	await process_frame
+	r.external_input_state = {"move": Vector2(0.0, -1.0), "jump_just_pressed": false, "jump_held": false}
+	var saw_airborne_jump: bool = false
+	var assist_during_jump: bool = false
+	for _jf: int in range(20):
+		await physics_frame
+		var j_tele: Dictionary = r.locomotion.get_telemetry()
+		if bool(j_tele.get("is_airborne", false)):
+			saw_airborne_jump = true
+			var res_jmp: Dictionary = sr.rail_assist.step_assist(1.0 / 60.0, true, true, false, r, st, sr._arch0_spline_s, total_len, {"move": Vector2(0.0, -1.0)})
+			if bool(res_jmp["active"]) or String(res_jmp["reason"]) != "airborne":
+				assist_during_jump = true
+	_assert(saw_airborne_jump, "Ground mount became airborne during real jump test (vel_y=%.2f on_floor=%s)" % [r.velocity.y, str(r.is_on_floor())])
+	_assert(not assist_during_jump, "Rail assist does nothing while airborne on a normal ground jump")
+
+	# 5e2. High airborne fallback -> does nothing
 	sr.rail_assist.reset()
 	(r.locomotion as GroundLocomotionController)._forward_speed = 14.0
 	r.global_position = edge_p + Vector3(0.0, 4.5, 0.0)
 	var res_air: Dictionary = sr.rail_assist.step_assist(1.0 / 60.0, true, true, false, r, st, sr._arch0_spline_s, total_len, {"move": Vector2(0.0, -1.0)})
-	_assert(not bool(res_air["active"]) and String(res_air["reason"]) == "airborne_high", "Rail assist does not act when airborne high")
+	_assert(not bool(res_air["active"]) and String(res_air["reason"]) == "airborne", "Rail assist does not act when airborne high (reason=%s)" % String(res_air["reason"]))
+
+	# 5e3. Drifting -> does nothing even when steer_in == 0
+	sr.rail_assist.reset()
+	r.global_position = edge_p
+	r.global_rotation = Vector3(0.0, fwd_yaw, 0.0)
+	(r.locomotion as GroundLocomotionController)._forward_speed = 14.0
+	(r.locomotion as GroundLocomotionController).set("_is_drifting", true)
+	var res_drift: Dictionary = sr.rail_assist.step_assist(1.0 / 60.0, true, true, false, r, st, sr._arch0_spline_s, total_len, {"move": Vector2(0.0, -1.0)})
+	(r.locomotion as GroundLocomotionController).set("_is_drifting", false)
+	_assert(not bool(res_drift["active"]) and String(res_drift["reason"]) == "drifting", "Rail assist does nothing during a drift (reason=%s)" % String(res_drift["reason"]))
+
+	# 5e4. Mouse Steers Mount -> yields whenever camera heading differs from mount heading (even with move.x == 0)
+	sr.rail_assist.reset()
+	r.global_position = edge_p
+	r.global_rotation = Vector3(0.0, fwd_yaw, 0.0)
+	(r.locomotion as GroundLocomotionController)._forward_speed = 14.0
+	var res_mouse: Dictionary = sr.rail_assist.step_assist(
+		1.0 / 60.0, true, true, false, r, st, sr._arch0_spline_s, total_len,
+		{"move": Vector2(0.0, -1.0), "mouse_steers_mount": true, "camera_yaw_rad": wrapf(fwd_yaw + 0.35, -PI, PI)}
+	)
+	_assert(not bool(res_mouse["active"]) and String(res_mouse["reason"]) == "mouse_steer_override", "Rail assist yields to Mouse Steers Mount when camera heading differs (reason=%s)" % String(res_mouse["reason"]))
 
 	# 5f. Held turn actually steers the mount off the road (for future shortcuts)
 	sr.restart_race(false)
@@ -328,6 +413,8 @@ func _test_solo_race_guide_and_rail_assist(sm: Node) -> void:
 	r.external_input_state = {"move": Vector2(0.0, -1.0)} # Pure forward throttle, zero steering
 
 	var max_lat_hands_off: float = 0.0
+	var max_lat_grounded: float = 0.0
+	var post_air_frames: int = 0
 	var finished_lap: bool = false
 	var prev_s_lap: float = -6.0
 	for step_i: int in range(4200): # up to 70 s at 60 Hz
@@ -338,11 +425,19 @@ func _test_solo_race_guide_and_rail_assist(sm: Node) -> void:
 		prev_s_lap = float(c_lo["lap_s"])
 		var lat_now: float = absf(float(c_lo["lateral_m"]))
 		max_lat_hands_off = maxf(max_lat_hands_off, lat_now)
+		var tele_lo: Dictionary = r.locomotion.get_telemetry() if r.locomotion != null else {}
+		if bool(tele_lo.get("is_airborne", false)):
+			post_air_frames = 75 # ~1.25 s recovery window after launching off a track jump ramp
+		elif post_air_frames > 0:
+			post_air_frames -= 1
+		else:
+			max_lat_grounded = maxf(max_lat_grounded, lat_now)
 		if sr.rules.is_finished():
 			finished_lap = true
 			break
 	_assert(finished_lap, "Hands-off mount with rail assist completed a full lap (gate_step=%d, lap_s=%.1f/%.1f)" % [sr.rules.gate_step, prev_s_lap, total_len])
-	_assert(max_lat_hands_off <= 4.8, "Hands-off mount stayed on the road for the entire lap (max_lat=%.2fm)" % max_lat_hands_off)
+	_assert(max_lat_grounded <= 4.8, "Hands-off mount stayed on the road while grounded for the entire lap (grounded_max=%.2fm, overall_max=%.2fm)" % [max_lat_grounded, max_lat_hands_off])
+	_assert(max_lat_hands_off <= 7.0, "Hands-off mount stayed within ramp-landing corridor (overall_max=%.2fm)" % max_lat_hands_off)
 
 	pg.queue_free()
 	for _k: int in range(4):

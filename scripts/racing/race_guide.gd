@@ -12,12 +12,12 @@ extends Node3D
 const CONFIG_PATH: String = "res://data/racing/race_guidance.json"
 
 var chevron_count: int = 7
-var chevron_first_ahead_m: float = 8.5
+var chevron_first_ahead_m: float = 15.0
 var chevron_spacing_m: float = 8.5
-var chevron_width_m: float = 2.9
-var chevron_length_m: float = 1.65
-var chevron_height_offset_m: float = 0.24
-var chevron_pulse_speed_hz: float = 1.5
+var chevron_width_m: float = 2.5
+var chevron_length_m: float = 2.8
+var chevron_height_offset_m: float = 0.28
+var chevron_pulse_speed_hz: float = 1.4
 
 var beam_height_m: float = 56.0
 var beam_radius_bottom_m: float = 3.8
@@ -38,6 +38,7 @@ var chevron_nodes: Array[MeshInstance3D] = []
 
 var _beam_ring_node: MeshInstance3D = null
 var _hud_overlay: Control = null
+var _race_hud_panel: Control = null
 var _font_serif: Font = null
 var _font_sans: Font = null
 var _edge_pill_style: StyleBoxFlat = null
@@ -99,11 +100,13 @@ func setup(
 	hud_root: Control,
 	font_serif: Font,
 	font_sans: Font,
-	config_path: String = CONFIG_PATH
+	config_path: String = CONFIG_PATH,
+	race_hud_panel: Control = null
 ) -> void:
 	apply_config(load_config(config_path))
 	_font_serif = font_serif
 	_font_sans = font_sans
+	_race_hud_panel = race_hud_panel
 
 	_build_chevron_pool()
 	_build_gate_beam()
@@ -169,6 +172,10 @@ func get_edge_marker_screen_pos() -> Vector2:
 	return _edge_marker_pos
 
 
+func get_edge_marker_dir() -> Vector2:
+	return _edge_marker_dir
+
+
 func is_wrong_way_active() -> bool:
 	return _guide_active and _wrong_way_active
 
@@ -191,7 +198,8 @@ func update_guide(
 	player_lap_s: float,
 	next_arch: TrackSpeedArch3D,
 	next_gate_label: String,
-	rivals: Array[TailorRaceRival]
+	rivals: Array[TailorRaceRival],
+	is_final_segment: bool = false
 ) -> void:
 	var should_show: bool = enabled and show_in_race and racer != null and is_instance_valid(racer) and spline_track != null
 	if not should_show:
@@ -209,8 +217,8 @@ func update_guide(
 	if not paused:
 		_anim_time += delta
 
-	# 1. Road chevron arrows ahead following the road curve
-	_update_chevrons(spline_track, arch0_spline_s, total_len, player_lap_s)
+	# 1. Road chevron arrows ahead following the road curve & slope
+	_update_chevrons(spline_track, arch0_spline_s, total_len, player_lap_s, is_final_segment)
 
 	# 2. Soft light beam over the next gate
 	var has_gate: bool = next_arch != null and is_instance_valid(next_arch)
@@ -280,7 +288,8 @@ func _update_chevrons(
 	spline_track: TrackSplineRibbon3D,
 	arch0_spline_s: float,
 	total_len: float,
-	player_lap_s: float
+	player_lap_s: float,
+	is_final_segment: bool = false
 ) -> void:
 	if spline_track == null or total_len <= 0.01:
 		return
@@ -289,14 +298,30 @@ func _update_chevrons(
 		if ch == null or not is_instance_valid(ch):
 			continue
 		var ahead_s: float = player_lap_s + chevron_first_ahead_m + float(i) * chevron_spacing_m
+		if is_final_segment and ahead_s > total_len - 2.0:
+			ch.visible = false
+			continue
 		var d_spline: float = fposmod(arch0_spline_s + ahead_s, total_len)
 		var sample: Dictionary = TailorRaceRival.sample_road_frame(spline_track, d_spline, total_len)
 		var center_ws: Vector3 = sample["center_ws"] as Vector3
 		var tangent_ws: Vector3 = sample["tangent_ws"] as Vector3
 		var right_ws: Vector3 = sample["right_ws"] as Vector3
 
-		var tang_n: Vector3 = tangent_ws.normalized() if tangent_ws.length_squared() > 1e-5 else Vector3.FORWARD
-		var right_n: Vector3 = right_ws.normalized() if right_ws.length_squared() > 1e-5 else tang_n.cross(Vector3.UP).normalized()
+		# Compute sloped 3D road tangent from road surface heights at d_spline +/- 1.1 m so chevrons hug hills and the arched bridge
+		var sample_b: Dictionary = TailorRaceRival.sample_road_frame(spline_track, fposmod(d_spline - 1.1, total_len), total_len)
+		var sample_f: Dictionary = TailorRaceRival.sample_road_frame(spline_track, fposmod(d_spline + 1.1, total_len), total_len)
+		var cb: Vector3 = sample_b["center_ws"] as Vector3
+		var cf: Vector3 = sample_f["center_ws"] as Vector3
+		var yb: float = maxf(cb.y, RoyalProvingGrounds.sample_terrain_height(cb.x, cb.z))
+		var yf: float = maxf(cf.y, RoyalProvingGrounds.sample_terrain_height(cf.x, cf.z))
+		var sloped_tang: Vector3 = Vector3(cf.x - cb.x, yf - yb, cf.z - cb.z)
+
+		var tang_n: Vector3 = sloped_tang.normalized() if sloped_tang.length_squared() > 1e-5 else (tangent_ws.normalized() if tangent_ws.length_squared() > 1e-5 else Vector3.FORWARD)
+		var right_n: Vector3 = tang_n.cross(Vector3.UP)
+		if right_n.length_squared() > 1e-5:
+			right_n = right_n.normalized()
+		else:
+			right_n = right_ws.normalized() if right_ws.length_squared() > 1e-5 else Vector3.RIGHT
 		var up_n: Vector3 = right_n.cross(tang_n)
 		if up_n.length_squared() > 1e-5:
 			up_n = up_n.normalized()
@@ -310,9 +335,9 @@ func _update_chevrons(
 		var pos_y: float = maxf(center_ws.y, terrain_y) + chevron_height_offset_m
 		var pos_ws: Vector3 = Vector3(center_ws.x, pos_y, center_ws.z)
 
-		# Traveling forward wave scale so motion clearly flows forward along the road
+		# Gentle traveling forward wave so motion clearly flows forward along the road
 		var wave_phase: float = _anim_time * chevron_pulse_speed_hz * TAU - float(i) * 0.72
-		var pulse_s: float = 1.0 + 0.12 * sin(wave_phase)
+		var pulse_s: float = 1.0 + 0.08 * sin(wave_phase)
 		var b: Basis = Basis(right_n, up_n, -tang_n).orthonormalized().scaled_local(Vector3(pulse_s, 1.0, pulse_s))
 		ch.global_transform = Transform3D(b, pos_ws)
 		ch.visible = true
@@ -350,11 +375,8 @@ func _update_edge_marker(
 	var dir_v: Vector2 = Vector2.RIGHT
 	if behind:
 		var cam_local: Vector3 = camera.global_transform.affine_inverse() * target_ws
-		dir_v = Vector2(cam_local.x, -cam_local.y)
-		if dir_v.length_squared() < 1e-4:
-			dir_v = Vector2(1.0, 0.0)
-		else:
-			dir_v = dir_v.normalized()
+		# Camera looks down -Z, +X is right, +Z is behind. Never point UP when the gate is behind.
+		dir_v = Vector2(cam_local.x, maxf(0.25, cam_local.z)).normalized()
 	else:
 		dir_v = screen_p - center
 		dir_v = dir_v.normalized() if dir_v.length_squared() > 1e-4 else Vector2.RIGHT
@@ -365,8 +387,38 @@ func _update_edge_marker(
 	var ty: float = half_y / maxf(0.001, absf(dir_v.y))
 	var t_edge: float = minf(tx, ty)
 
+	var badge_w: float = 126.0
+	var badge_h: float = 42.0
+	var raw_pos: Vector2 = center + dir_v * t_edge
+	var bx: float = clampf(raw_pos.x - badge_w * 0.5, 28.0, maxf(28.0, vp_sz.x - badge_w - 28.0))
+	var by: float = clampf(raw_pos.y - badge_h * 0.5, 68.0, maxf(68.0, vp_sz.y - badge_h - 68.0))
+	var badge_rect: Rect2 = Rect2(Vector2(bx, by), Vector2(badge_w, badge_h))
+
+	# Keep the edge marker clear of the top-center race clock capsule
+	var clock_rect: Rect2 = Rect2(vp_sz.x * 0.5 - 224.0, 0.0, 448.0, 148.0)
+	if _race_hud_panel != null and is_instance_valid(_race_hud_panel) and _race_hud_panel.visible:
+		var cr: Rect2 = _race_hud_panel.get_rect()
+		if cr.size.x > 40.0 and cr.size.y > 20.0:
+			clock_rect = cr.grow(16.0)
+	if badge_rect.intersects(clock_rect):
+		by = minf(maxf(68.0, vp_sz.y - badge_h - 68.0), clock_rect.end.y + 4.0)
+		badge_rect.position = Vector2(bx, by)
+
+	# Keep the edge marker clear of the top-right minimap
+	if minimap != null and is_instance_valid(minimap) and minimap.visible:
+		var mm_rect: Rect2 = minimap.get_rect()
+		if mm_rect.size.x <= 1.0:
+			mm_rect = Rect2(vp_sz.x - minimap_size_px - 22.0, 66.0, minimap_size_px, minimap_size_px)
+		var mm_pad: Rect2 = mm_rect.grow(18.0)
+		if badge_rect.intersects(mm_pad):
+			if absf(dir_v.x) >= absf(dir_v.y):
+				by = minf(maxf(68.0, vp_sz.y - badge_h - 68.0), mm_pad.end.y + 4.0)
+			else:
+				bx = maxf(28.0, mm_pad.position.x - badge_w - 4.0)
+			badge_rect.position = Vector2(bx, by)
+
 	_edge_marker_dir = dir_v
-	_edge_marker_pos = center + dir_v * t_edge
+	_edge_marker_pos = badge_rect.get_center()
 	_edge_marker_visible = true
 
 
@@ -379,8 +431,9 @@ func _build_chevron_pool() -> void:
 	var mesh: ArrayMesh = _create_chevron_mesh(chevron_width_m, chevron_length_m)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.no_depth_test = false
 
@@ -396,40 +449,41 @@ func _build_chevron_pool() -> void:
 
 
 func _create_chevron_mesh(w: float, l: float) -> ArrayMesh:
-	# Pointed anime directional chevron facing -Z (forward in Godot) with high-contrast dark-plum rim + vivid gold core
+	# Bold royal anime directional arrow facing -Z (forward in Godot):
+	# crisp deep obsidian-plum outline + rich saturated royal amber-gold fill so it reads clearly on sunlit cobbles under AgX.
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var hw: float = w * 0.5
 	var hl: float = l * 0.5
-	var arm: float = l * 0.44
+	var arm: float = l * 0.50
 
-	# 1. Dark obsidian-plum backing rim (slightly wider & lower y=0.0 so chevrons pop on bright sunlit cobblestone)
-	var b_pad_w: float = 0.24
-	var b_pad_l: float = 0.16
+	# 1. Deep royal obsidian-plum outline plate (y = 0.0)
+	var b_pad_w: float = 0.34
+	var b_pad_l: float = 0.28
 	var b_tip: Vector3 = Vector3(0.0, 0.0, -hl - b_pad_l)
-	var b_lo: Vector3 = Vector3(-hw - b_pad_w, 0.0, hl + b_pad_l * 0.6)
-	var b_ro: Vector3 = Vector3(hw + b_pad_w, 0.0, hl + b_pad_l * 0.6)
-	var b_notch: Vector3 = Vector3(0.0, 0.0, -hl + arm * 1.24 + b_pad_l * 0.5)
-	var b_li: Vector3 = Vector3(-(hw - b_pad_w * 0.65) * 0.58, 0.0, hl + b_pad_l * 0.6)
-	var b_ri: Vector3 = Vector3((hw - b_pad_w * 0.65) * 0.58, 0.0, hl + b_pad_l * 0.6)
-	var c_rim: Color = Color(0.11, 0.05, 0.15, 0.88)
+	var b_lo: Vector3 = Vector3(-hw - b_pad_w, 0.0, hl + b_pad_l * 0.72)
+	var b_ro: Vector3 = Vector3(hw + b_pad_w, 0.0, hl + b_pad_l * 0.72)
+	var b_notch: Vector3 = Vector3(0.0, 0.0, -hl + arm * 1.18 + b_pad_l * 0.65)
+	var b_li: Vector3 = Vector3(-(hw - b_pad_w * 0.55) * 0.50, 0.0, hl + b_pad_l * 0.72)
+	var b_ri: Vector3 = Vector3((hw - b_pad_w * 0.55) * 0.50, 0.0, hl + b_pad_l * 0.72)
+	var c_rim: Color = Color(0.11, 0.04, 0.16, 1.0)
 	_add_tri(st, b_tip, b_lo, b_li, c_rim, c_rim, c_rim)
 	_add_tri(st, b_tip, b_li, b_notch, c_rim, c_rim, c_rim)
 	_add_tri(st, b_tip, b_ri, b_ro, c_rim, c_rim, c_rim)
 	_add_tri(st, b_tip, b_notch, b_ri, c_rim, c_rim, c_rim)
 
-	# 2. Vivid luminous gold inner chevron (y=0.03 above backing rim)
-	var tip: Vector3 = Vector3(0.0, 0.03, -hl)
-	var left_out: Vector3 = Vector3(-hw, 0.03, hl)
-	var right_out: Vector3 = Vector3(hw, 0.03, hl)
-	var inner_notch: Vector3 = Vector3(0.0, 0.03, -hl + arm * 1.16)
-	var left_in: Vector3 = Vector3(-hw * 0.58, 0.03, hl)
-	var right_in: Vector3 = Vector3(hw * 0.58, 0.03, hl)
+	# 2. Saturated royal amber-gold arrow body (y = 0.04 above outline)
+	var tip: Vector3 = Vector3(0.0, 0.04, -hl)
+	var left_out: Vector3 = Vector3(-hw, 0.04, hl)
+	var right_out: Vector3 = Vector3(hw, 0.04, hl)
+	var inner_notch: Vector3 = Vector3(0.0, 0.04, -hl + arm * 1.14)
+	var left_in: Vector3 = Vector3(-hw * 0.50, 0.04, hl)
+	var right_in: Vector3 = Vector3(hw * 0.50, 0.04, hl)
 
-	var c_tip: Color = Color(1.0, 0.96, 0.56, 0.98)
-	var c_wing: Color = Color(1.0, 0.78, 0.18, 0.94)
-	var c_inner: Color = Color(1.0, 0.88, 0.34, 0.96)
+	var c_tip: Color = Color(1.0, 0.84, 0.16, 1.0)
+	var c_wing: Color = Color(0.92, 0.44, 0.03, 1.0)
+	var c_inner: Color = Color(0.98, 0.66, 0.07, 1.0)
 
 	_add_tri(st, tip, left_out, left_in, c_tip, c_wing, c_inner)
 	_add_tri(st, tip, left_in, inner_notch, c_tip, c_inner, c_inner)
@@ -546,14 +600,6 @@ func _build_hud_elements(hud_root: Control, spline_track: TrackSplineRibbon3D, a
 		14
 	)
 
-	_hud_overlay = Control.new()
-	_hud_overlay.name = "RaceGuideHudOverlay"
-	_hud_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hud_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_overlay.visible = false
-	_hud_overlay.draw.connect(_draw_hud_overlay)
-	hud_root.add_child(_hud_overlay)
-
 	minimap = RaceMinimap.new()
 	minimap.name = "RaceMinimap"
 	minimap.setup(minimap_size_px, minimap_padding_px, _font_sans)
@@ -568,6 +614,14 @@ func _build_hud_elements(hud_root: Control, spline_track: TrackSplineRibbon3D, a
 	minimap.visible = false
 	minimap.configure_track(spline_track, arch0_pos_ws)
 	hud_root.add_child(minimap)
+
+	_hud_overlay = Control.new()
+	_hud_overlay.name = "RaceGuideHudOverlay"
+	_hud_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_overlay.visible = false
+	_hud_overlay.draw.connect(_draw_hud_overlay)
+	hud_root.add_child(_hud_overlay)
 
 
 func _draw_hud_overlay() -> void:

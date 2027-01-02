@@ -598,7 +598,7 @@ func _setup_race_guide() -> void:
 	add_child(race_guide)
 	var arch0: TrackSpeedArch3D = _arches_by_cp.get(0, null) as TrackSpeedArch3D
 	var arch0_pos: Vector3 = arch0.global_position if (arch0 != null and is_instance_valid(arch0)) else Vector3.ZERO
-	race_guide.setup(_grounds.spline_track, arch0_pos, _hud_root, _font_serif, _font_sans)
+	race_guide.setup(_grounds.spline_track, arch0_pos, _hud_root, _font_serif, _font_sans, RaceGuide.CONFIG_PATH, _race_hud_panel)
 
 
 func _clear_race_guide() -> void:
@@ -1173,7 +1173,8 @@ func _update_race_guide(delta: float, paused: bool) -> void:
 		lap_s,
 		next_arch,
 		gate_short,
-		rivals
+		rivals,
+		expected_cp == 0
 	)
 
 

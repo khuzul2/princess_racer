@@ -24,6 +24,7 @@ var max_airborne_agl_m: float = 2.2
 var override_steer_threshold: float = 0.25
 var override_release_cooldown_sec: float = 0.45
 var min_forward_dot: float = 0.15
+var mouse_steer_yaw_threshold_rad: float = 0.04
 
 var _override_cooldown: float = 0.0
 var _hint_lap_s: float = NAN
@@ -93,7 +94,14 @@ func step_assist(
 		last_result = res
 		return res
 
-	# 1. Respect player steering override immediately (held turn always wins & gets out for shortcuts)
+	# 1. Respect player steering override immediately (held turn, drift, or mouse steering always wins)
+	var tele: Dictionary = racer.locomotion.get_telemetry()
+	if bool(tele.get("is_drifting", false)):
+		_override_cooldown = override_release_cooldown_sec
+		res["reason"] = "drifting"
+		last_result = res
+		return res
+
 	var move_vec: Vector2 = input_state.get("move", Vector2.ZERO) as Vector2
 	var steer_in: float = clampf(-move_vec.x, -1.0, 1.0)
 	var throttle_in: float = clampf(-move_vec.y, -1.0, 1.0)
@@ -104,13 +112,30 @@ func step_assist(
 		res["reason"] = "player_steer_override"
 		last_result = res
 		return res
+
+	if bool(input_state.get("mouse_steers_mount", false)):
+		var fwd_ms: Vector3 = -racer.global_transform.basis.z
+		var cur_yaw_ms: float = atan2(-fwd_ms.x, -fwd_ms.z)
+		var cam_yaw_ms: float = float(input_state.get("camera_yaw_rad", racer.camera_reference_yaw_rad))
+		if absf(angle_difference(cur_yaw_ms, cam_yaw_ms)) >= mouse_steer_yaw_threshold_rad:
+			_override_cooldown = override_release_cooldown_sec
+			res["reason"] = "mouse_steer_override"
+			last_result = res
+			return res
+
 	if _override_cooldown > 0.0:
 		_override_cooldown = maxf(0.0, _override_cooldown - delta)
 		res["reason"] = "override_cooldown"
 		last_result = res
 		return res
 
-	# 2. Never act when braking, reversing, or stopped
+	# 2. Never act when airborne or flying
+	if bool(tele.get("is_airborne", false)) or bool(tele.get("is_flying", false)):
+		res["reason"] = "airborne"
+		last_result = res
+		return res
+
+	# 3. Never act when braking, reversing, or stopped
 	if brake_held or throttle_in < -0.10:
 		res["reason"] = "braking"
 		last_result = res
@@ -122,7 +147,7 @@ func step_assist(
 		last_result = res
 		return res
 
-	# 3. Project onto road using RaceObstacles.compute_road_coords
+	# 4. Project onto road using RaceObstacles.compute_road_coords
 	var coords: Dictionary = RaceObstacles.compute_road_coords(
 		spline_track, arch0_spline_s, total_len, racer.global_position, _hint_lap_s
 	)
@@ -132,16 +157,10 @@ func step_assist(
 	_hint_lap_s = lap_s
 	res["lateral_m"] = lat_m
 
-	# 4. Never act when airborne high (ground double-vault high or sky flight altitude)
-	var tele: Dictionary = racer.locomotion.get_telemetry()
-	var agl: float = 0.0
-	if bool(tele.get("is_flying", false)):
-		agl = float(tele.get("agl_m", 0.0))
-	else:
-		var gnd_y: float = maxf(RoyalProvingGrounds.sample_terrain_height(racer.global_position.x, racer.global_position.z), road_ground_y)
-		agl = maxf(0.0, racer.global_position.y - gnd_y)
+	# Secondary AGL guard (e.g. if ground telemetry wasn't yet stepped on a teleported test body)
+	var agl: float = float(tele.get("altitude_agl_m", 0.0)) if tele.has("altitude_agl_m") else maxf(0.0, racer.global_position.y - maxf(RoyalProvingGrounds.sample_terrain_height(racer.global_position.x, racer.global_position.z), road_ground_y))
 	if agl > max_airborne_agl_m:
-		res["reason"] = "airborne_high"
+		res["reason"] = "airborne"
 		last_result = res
 		return res
 
@@ -180,7 +199,15 @@ func step_assist(
 		last_result = res
 		return res
 
-	# 6. Compute safe half-width (tighter on bridge or when brook water lies beside the road)
+	# 6. Predictive lookahead lateral check (steers smoothly before leaving road on curves)
+	var pred_dist: float = clampf(fwd_spd * 0.55, 4.5, 13.0)
+	var pred_ws: Vector3 = racer.global_position + Vector3(fwd_xz.x, 0.0, fwd_xz.y) * pred_dist
+	var pred_coords: Dictionary = RaceObstacles.compute_road_coords(
+		spline_track, arch0_spline_s, total_len, pred_ws, lap_s + pred_dist, 28.0
+	)
+	var pred_lat: float = float(pred_coords["lateral_m"])
+
+	# 7. Compute safe half-width (tighter on bridge or when brook water lies beside the road)
 	var half_road: float = (spline_track.road_width_m * 0.5) if spline_track.road_width_m > 1.0 else road_half_width_fallback_m
 	var safe_half: float = maxf(1.5, half_road - edge_margin_m)
 
@@ -189,26 +216,39 @@ func step_assist(
 		if d_bridge < spline_track.bridge_clear_radius_m + 16.0:
 			safe_half = minf(safe_half, bridge_safe_half_width_m)
 
-	# Brook crossings ON the road are part of the road; only guard against water BESIDE the road
+	# Brook crossings ON the road are part of the road; only guard against water BESIDE the road.
+	# Use elevated road surface height so bridge abutments over the riverbed are not treated as a ford.
 	var center_gnd_y: float = RoyalProvingGrounds.sample_terrain_height(center_ws.x, center_ws.z)
-	var center_on_water: bool = RoyalProvingGrounds.is_in_brook(Vector3(center_ws.x, center_gnd_y, center_ws.z))
+	var center_surf_y: float = maxf(center_ws.y, center_gnd_y)
+	var center_on_water: bool = RoyalProvingGrounds.is_in_brook(Vector3(center_ws.x, center_surf_y, center_ws.z))
 	var water_near: bool = false
 	if not center_on_water:
-		var side_sign: float = 1.0 if lat_m >= 0.0 else -1.0
-		var probe_xz: Vector2 = Vector2(center_ws.x, center_ws.z) + right_xz * (side_sign * (half_road + water_probe_offset_m))
-		var probe_y: float = RoyalProvingGrounds.sample_terrain_height(probe_xz.x, probe_xz.y)
-		if RoyalProvingGrounds.is_in_brook(Vector3(probe_xz.x, probe_y, probe_xz.y)):
+		var pred_side: float = 1.0 if pred_lat >= 0.0 else -1.0
+		var probe_dist: float = half_road + water_probe_offset_m
+		var probe_c_xz: Vector2 = Vector2(center_ws.x, center_ws.z) + right_xz * (pred_side * probe_dist)
+		var probe_c_y: float = RoyalProvingGrounds.sample_terrain_height(probe_c_xz.x, probe_c_xz.y)
+		if RoyalProvingGrounds.is_in_brook(Vector3(probe_c_xz.x, probe_c_y, probe_c_xz.y)):
 			water_near = true
+		else:
+			var pred_d_spline: float = fposmod(arch0_spline_s + float(pred_coords["lap_s"]), total_len)
+			var pred_frame: Dictionary = TailorRaceRival.sample_road_frame(spline_track, pred_d_spline, total_len)
+			var p_center: Vector3 = pred_frame["center_ws"] as Vector3
+			var p_right: Vector3 = pred_frame["right_ws"] as Vector3
+			var p_right_xz: Vector2 = Vector2(p_right.x, p_right.z)
+			p_right_xz = p_right_xz.normalized() if p_right_xz.length_squared() > 1e-5 else right_xz
+			var p_center_y: float = maxf(p_center.y, RoyalProvingGrounds.sample_terrain_height(p_center.x, p_center.z))
+			if not RoyalProvingGrounds.is_in_brook(Vector3(p_center.x, p_center_y, p_center.z)):
+				var probe_p_xz: Vector2 = Vector2(p_center.x, p_center.z) + p_right_xz * (pred_side * probe_dist)
+				var probe_p_y: float = RoyalProvingGrounds.sample_terrain_height(probe_p_xz.x, probe_p_xz.y)
+				if RoyalProvingGrounds.is_in_brook(Vector3(probe_p_xz.x, probe_p_y, probe_p_xz.y)):
+					water_near = true
+		if not water_near and absf(pred_lat) > half_road - 0.5:
+			var pred_y: float = RoyalProvingGrounds.sample_terrain_height(pred_ws.x, pred_ws.z)
+			if RoyalProvingGrounds.is_in_brook(Vector3(pred_ws.x, pred_y, pred_ws.z)):
+				water_near = true
+		if water_near:
 			safe_half = maxf(1.4, safe_half - water_side_extra_margin_m)
 	res["water_near"] = water_near
-
-	# 7. Predictive lookahead lateral check (steers smoothly before leaving road on curves)
-	var pred_dist: float = clampf(fwd_spd * 0.55, 4.5, 13.0)
-	var pred_ws: Vector3 = racer.global_position + Vector3(fwd_xz.x, 0.0, fwd_xz.y) * pred_dist
-	var pred_coords: Dictionary = RaceObstacles.compute_road_coords(
-		spline_track, arch0_spline_s, total_len, pred_ws, lap_s + pred_dist, 28.0
-	)
-	var pred_lat: float = float(pred_coords["lateral_m"])
 
 	var deadzone: float = safe_half * inner_deadzone_ratio
 	var eff_abs_lat: float = maxf(absf(lat_m), absf(pred_lat))

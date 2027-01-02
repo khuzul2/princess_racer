@@ -185,7 +185,7 @@ func is_flying_active() -> bool:
 
 
 func get_forward_speed_mps() -> float:
-	return _airspeed_mps if _is_flying else absf(_ground_speed_mps)
+	return _airspeed_mps if _is_flying else _ground_speed_mps
 
 
 func get_max_reference_speed_mps() -> float:

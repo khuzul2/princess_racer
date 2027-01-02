@@ -32,6 +32,7 @@ var _font_sans: Font = null
 func setup(size_px: float, padding_px: float, font_sans: Font) -> void:
 	_padding_px = maxf(8.0, padding_px)
 	_font_sans = font_sans
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size = Vector2(size_px, size_px)
 	size = Vector2(size_px, size_px)
@@ -111,6 +112,14 @@ func _world_to_map(xz: Vector2) -> Vector2:
 	return _offset_px + (xz - _min_xz) * _scale_px_per_m
 
 
+func _clamp_to_inner(p: Vector2) -> Vector2:
+	var pad: float = 9.0
+	return Vector2(
+		clampf(p.x, pad, maxf(pad, size.x - pad)),
+		clampf(p.y, _header_h_px + pad, maxf(_header_h_px + pad, size.y - pad))
+	)
+
+
 func update_markers(
 	player_pos_ws: Vector3,
 	player_fwd_xz: Vector2,
@@ -121,19 +130,19 @@ func update_markers(
 ) -> void:
 	_anim_time = anim_time
 	_has_player = true
-	_player_pos_2d = _world_to_map(Vector2(player_pos_ws.x, player_pos_ws.z))
+	_player_pos_2d = _clamp_to_inner(_world_to_map(Vector2(player_pos_ws.x, player_pos_ws.z)))
 	if player_fwd_xz.length_squared() > 1e-5:
 		_player_angle_rad = atan2(player_fwd_xz.y, player_fwd_xz.x)
 	_has_next_gate = has_next_gate
 	if has_next_gate:
-		_next_gate_2d = _world_to_map(Vector2(next_gate_pos_ws.x, next_gate_pos_ws.z))
+		_next_gate_2d = _clamp_to_inner(_world_to_map(Vector2(next_gate_pos_ws.x, next_gate_pos_ws.z)))
 
 	var n_riv: int = rival_positions_ws.size()
 	if _rival_pts_2d.size() != n_riv:
 		_rival_pts_2d.resize(n_riv)
 	for i: int in range(n_riv):
 		var rp: Vector3 = rival_positions_ws[i]
-		_rival_pts_2d[i] = _world_to_map(Vector2(rp.x, rp.z))
+		_rival_pts_2d[i] = _clamp_to_inner(_world_to_map(Vector2(rp.x, rp.z)))
 
 	if visible:
 		queue_redraw()
