@@ -790,7 +790,7 @@ func _stop_motion_vfx() -> void:
 func _update_motion_vfx(tele: Dictionary, spd_mps: float, is_fly: bool) -> void:
 	if _hoof_dust_vfx == null:
 		return
-	var grounded: bool = is_on_floor() and not is_fly
+	var grounded: bool = (not bool(tele.get("is_airborne", false))) and not is_fly
 	var in_water: bool = (locomotion != null and locomotion.is_in_water_ford)
 	var is_drifting: bool = bool(tele.get("is_drifting", false))
 	var is_race_sprinting: bool = bool(tele.get("is_race_sprinting", false))

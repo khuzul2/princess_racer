@@ -582,8 +582,8 @@ static func sample_terrain_height(x: float, z: float) -> float:
 	var d_brook: float = absf(z - brook_center_z)
 	var bridge_guard: float = 1.0 - exp(-pow((x - (-62.0)) / 9.5, 2.0))
 	# West brook ford crossing (lap_s ~208-225, no bridge): calm bank wobble and grade the banks into a rideable splash ford.
-	var west_ford_center: Vector2 = Vector2(-143.2, sample_brook_center_z(-143.2))
-	var west_ford_t: float = 1.0 - smoothstep(12.0, 26.0, p.distance_to(west_ford_center))
+	const WEST_FORD_CENTER_XZ: Vector2 = Vector2(-145.6, -91.47)
+	var west_ford_t: float = 1.0 - smoothstep(12.0, 26.0, p.distance_to(WEST_FORD_CENTER_XZ))
 	var bank_wobble: float = (sin(x * 0.21 + z * 0.09) * 1.15 + cos(x * 0.47 - 0.8) * 0.65) * bridge_guard * (1.0 - west_ford_t)
 	var d_brook_eff: float = maxf(0.0, d_brook + bank_wobble)
 	var bridge_abut_pinch: float = exp(-pow((x - (-62.0)) / 5.8, 2.0)) * 2.1
@@ -1979,9 +1979,9 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 				loader.set_stage_fraction(0.95)
 				await loader.yield_frame()
 
-	# Countryside Split-Rail Pasture Fences framing outer verges (strictly clear of ramps, roads & riverbanks!)
+	# Countryside Split-Rail Pasture Fences framing outer verges (strictly clear of ramps, roads, ford & riverbanks!)
 	var fence_runs: Array[Array] = [
-		[Vector2(-98.0, -112.0), Vector2(-128.0, -92.0), 4],
+		[Vector2(-98.0, -112.0), Vector2(-122.0, -96.0), 4],
 		[Vector2(78.0, 38.0), Vector2(114.0, 62.0), 6],
 		[Vector2(88.0, -10.0), Vector2(54.0, -2.0), 5],
 	]

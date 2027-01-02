@@ -1,17 +1,37 @@
 class_name StepUpHelper
 extends RefCounted
 
-## Shared step-up helper for GroundLocomotionController (mounts) and OnFootExplorerController (princess).
+## Shared step-up helper for GroundLocomotionController, AerialLocomotionController (ground taxi),
+## and OnFootExplorerController (princess).
 ## Walks smoothly over steps, kerbs, road edges, and low obstacles up to MAX_STEP_HEIGHT_M (0.30 m)
-## without losing horizontal speed, while rejecting anything taller.
+## without losing horizontal speed, while rejecting anything taller or lacking a genuine walkable tread.
 
 const MAX_STEP_HEIGHT_M: float = 0.30
-const STEP_HEIGHT_EPS_M: float = 0.015
+const STEP_HEIGHT_EPS_M: float = 0.005
 const STEP_CLEARANCE_M: float = 0.02
-const MIN_FLOOR_NORMAL_Y: float = 0.70
-const WALL_NORMAL_Y_THRESHOLD: float = 0.68
 const MIN_FORWARD_PROBE_M: float = 0.08
 const MIN_STEP_ADVANCE_M: float = 0.035
+const TREAD_LIP_OFFSET_M: float = 0.04
+const TREAD_DEEP_OFFSET_M: float = 0.22
+const TREAD_MAX_DELTA_Y_M: float = 0.08
+const RAY_START_ABOVE_FEET_M: float = 1.25
+
+static var _up_params: PhysicsTestMotionParameters3D = null
+static var _up_res: PhysicsTestMotionResult3D = null
+static var _fwd_params: PhysicsTestMotionParameters3D = null
+static var _fwd_res: PhysicsTestMotionResult3D = null
+static var _down_params: PhysicsTestMotionParameters3D = null
+static var _down_res: PhysicsTestMotionResult3D = null
+
+
+static func _ensure_cached_params() -> void:
+	if _up_params == null:
+		_up_params = PhysicsTestMotionParameters3D.new()
+		_up_res = PhysicsTestMotionResult3D.new()
+		_fwd_params = PhysicsTestMotionParameters3D.new()
+		_fwd_res = PhysicsTestMotionResult3D.new()
+		_down_params = PhysicsTestMotionParameters3D.new()
+		_down_res = PhysicsTestMotionResult3D.new()
 
 
 static func try_step_up(
@@ -19,7 +39,8 @@ static func try_step_up(
 	start_xf: Transform3D,
 	planar_vel: Vector3,
 	delta: float,
-	max_step_height: float = MAX_STEP_HEIGHT_M
+	max_step_height: float = MAX_STEP_HEIGHT_M,
+	floor_base_y: float = NAN
 ) -> bool:
 	if body == null or not body.is_inside_tree() or body.get_world_3d() == null:
 		return false
@@ -29,92 +50,148 @@ static func try_step_up(
 	if speed < 0.05:
 		return false
 
+	# Derive floor/wall normal cutoffs from body.floor_max_angle with zero dead zone against move_and_slide().
+	var min_floor_ny: float = cos(body.floor_max_angle)
+	var wall_ny_thresh: float = min_floor_ny
+	var max_low_hit_y: float = start_xf.origin.y + max_step_height + 0.05
+
 	var has_blocking_hit: bool = false
 	for i: int in range(body.get_slide_collision_count()):
 		var col: KinematicCollision3D = body.get_slide_collision(i)
-		if col != null and col.get_normal().y < WALL_NORMAL_Y_THRESHOLD:
-			has_blocking_hit = true
-			break
+		if col == null:
+			continue
+		if col.get_collider() is CharacterBody3D:
+			continue
+		if col.get_normal().y >= wall_ny_thresh:
+			continue
+		# Tall vertical walls contact the capsule cylinder well above max_step_height; skip casts early.
+		if col.get_position().y > max_low_hit_y:
+			continue
+		has_blocking_hit = true
+		break
 	if not has_blocking_hit:
 		return false
 
+	_ensure_cached_params()
 	var horz_dir: Vector3 = horz_vel / speed
 	var horz_dist: float = speed * delta
 	var rid: RID = body.get_rid()
 
 	# 1. Test moving straight up by max_step_height + clearance.
 	var lift_h: float = max_step_height + STEP_CLEARANCE_M
-	var up_params: PhysicsTestMotionParameters3D = PhysicsTestMotionParameters3D.new()
-	up_params.from = start_xf
-	up_params.motion = Vector3(0.0, lift_h, 0.0)
-	var up_res: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
-	var up_hit: bool = PhysicsServer3D.body_test_motion(rid, up_params, up_res)
-	var actual_up: float = up_res.get_travel().y if up_hit else lift_h
+	_up_params.from = start_xf
+	_up_params.motion = Vector3(0.0, lift_h, 0.0)
+	_up_params.recovery_as_collision = false
+	var up_hit: bool = PhysicsServer3D.body_test_motion(rid, _up_params, _up_res)
+	var actual_up: float = clampf(_up_res.get_travel().y, 0.0, lift_h) if up_hit else lift_h
 	if actual_up < 0.02:
 		return false
 
 	var lifted_xf: Transform3D = start_xf
 	lifted_xf.origin.y += actual_up
 
-	# 2. Test moving forward from the lifted position.
+	# 2. Test moving forward from the lifted position using projected forward progress (never raw travel length).
 	var probe_dist: float = maxf(horz_dist, MIN_FORWARD_PROBE_M)
-	var fwd_params: PhysicsTestMotionParameters3D = PhysicsTestMotionParameters3D.new()
-	fwd_params.from = lifted_xf
-	fwd_params.motion = horz_dir * probe_dist
-	var fwd_res: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
-	var fwd_hit: bool = PhysicsServer3D.body_test_motion(rid, fwd_params, fwd_res)
-	var avail_fwd: float = fwd_res.get_travel().length() if fwd_hit else probe_dist
+	_fwd_params.from = lifted_xf
+	_fwd_params.motion = horz_dir * probe_dist
+	_fwd_params.recovery_as_collision = true
+	var fwd_hit: bool = PhysicsServer3D.body_test_motion(rid, _fwd_params, _fwd_res)
+	var avail_fwd: float = probe_dist
+	if fwd_hit:
+		var fwd_dot: float = _fwd_res.get_travel().dot(horz_dir)
+		if fwd_dot < 0.005:
+			return false
+		avail_fwd = clampf(fwd_dot, 0.0, probe_dist)
 	if avail_fwd < 0.005:
 		return false
 
 	var slide_fwd: float = (body.global_position - start_xf.origin).dot(horz_dir)
-	var move_fwd: float = minf(avail_fwd, maxf(horz_dist, MIN_STEP_ADVANCE_M))
+	var min_adv: float = minf(MIN_STEP_ADVANCE_M, horz_dist * 2.5)
+	var move_fwd: float = minf(avail_fwd, maxf(horz_dist, min_adv))
+	# Must strictly beat move_and_slide()'s forward progress (prevents false step-up on uphill wall scrapes).
+	if move_fwd <= slide_fwd + 0.005:
+		return false
+
 	var fwd_xf: Transform3D = lifted_xf
 	fwd_xf.origin += horz_dir * move_fwd
 
 	# 3. Snap straight down onto the top of the step.
-	var down_params: PhysicsTestMotionParameters3D = PhysicsTestMotionParameters3D.new()
-	down_params.from = fwd_xf
-	down_params.motion = Vector3(0.0, -(actual_up + 0.05), 0.0)
-	var down_res: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
-	if not PhysicsServer3D.body_test_motion(rid, down_params, down_res):
+	_down_params.from = fwd_xf
+	_down_params.motion = Vector3(0.0, -(actual_up + 0.05), 0.0)
+	_down_params.recovery_as_collision = true
+	if not PhysicsServer3D.body_test_motion(rid, _down_params, _down_res):
 		return false
 
+	if _down_res.get_collider() is CharacterBody3D:
+		return false
 	# Capsule bottom hemisphere hitting a sharp 90-deg step edge has a tilted contact normal even on a flat tread;
-	# require upward contact here and verify the true tread slope & height via downward raycast just inside the lip.
-	if down_res.get_collision_normal().y < 0.20:
+	# require upward contact here and verify the true tread slope & depth via 2-point downward raycasts.
+	if _down_res.get_collision_normal().y < 0.20:
 		return false
 
-	var landing_pos: Vector3 = fwd_xf.origin + down_res.get_travel()
+	var down_travel: Vector3 = _down_res.get_travel()
+	# Guard against Jolt depenetration ejecting the body sideways or upward through thin walls.
+	if down_travel.y > 0.01 or Vector2(down_travel.x, down_travel.z).length() > 0.03:
+		return false
+
+	var ref_base_y: float = start_xf.origin.y if is_nan(floor_base_y) else minf(start_xf.origin.y, floor_base_y)
+	var max_allowed_y: float = ref_base_y + max_step_height + STEP_HEIGHT_EPS_M
+
+	var landing_pos: Vector3 = fwd_xf.origin + down_travel
 	var body_rise: float = landing_pos.y - start_xf.origin.y
-	var contact_rise: float = down_res.get_collision_point().y - start_xf.origin.y
-	if body_rise <= 0.005 or body_rise > max_step_height + STEP_HEIGHT_EPS_M:
+	var contact_rise: float = _down_res.get_collision_point().y - start_xf.origin.y
+	if body_rise <= 0.005 or landing_pos.y > max_allowed_y:
 		return false
-	if contact_rise > max_step_height + STEP_HEIGHT_EPS_M:
+	if _down_res.get_collision_point().y > max_allowed_y or contact_rise > max_step_height + STEP_HEIGHT_EPS_M:
+		return false
+	if landing_pos.y <= body.global_position.y + 0.005:
 		return false
 
-	# Verify the surface just inside the step lip is a walkable floor <= max_step_height (guards wide capsules against 0.45 m blocks).
+	# 4. Verify a genuine walkable tread at both lip (+0.04 m) and deep (+0.22 m) points from body height,
+	#    respecting body.collision_mask. Rejects narrow mouldings, stacked ledges, and convex dome shoulders.
 	var space: PhysicsDirectSpaceState3D = body.get_world_3d().direct_space_state
-	if space != null:
-		var cp: Vector3 = down_res.get_collision_point()
-		var probe_xz: Vector3 = cp + horz_dir * 0.04
-		var ray_from: Vector3 = Vector3(probe_xz.x, start_xf.origin.y + max_step_height + 0.30, probe_xz.z)
-		var ray_to: Vector3 = Vector3(probe_xz.x, start_xf.origin.y - 0.05, probe_xz.z)
-		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(ray_from, ray_to)
-		q.exclude = [rid]
-		q.collide_with_areas = false
-		var rhit: Dictionary = space.intersect_ray(q)
-		if rhit.is_empty():
-			return false
-		var top_y: float = (rhit["position"] as Vector3).y
-		var top_n: Vector3 = rhit["normal"] as Vector3
-		if top_y - start_xf.origin.y > max_step_height + STEP_HEIGHT_EPS_M:
-			return false
-		if top_n.y < MIN_FLOOR_NORMAL_Y:
-			return false
+	if space == null:
+		return false
+	var cp: Vector3 = _down_res.get_collision_point()
+	var ray_top_y: float = start_xf.origin.y + RAY_START_ABOVE_FEET_M
+	var ray_bot_y: float = ref_base_y - 0.05
 
-	# Ensure stepping up makes real forward progress compared to the blocked slide.
-	if move_fwd <= slide_fwd + 0.001 and body_rise < 0.02:
+	var lip_xz: Vector3 = cp + horz_dir * TREAD_LIP_OFFSET_M
+	var q1: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		Vector3(lip_xz.x, ray_top_y, lip_xz.z),
+		Vector3(lip_xz.x, ray_bot_y, lip_xz.z)
+	)
+	q1.exclude = [rid]
+	q1.collision_mask = body.collision_mask
+	q1.collide_with_areas = false
+	var rhit1: Dictionary = space.intersect_ray(q1)
+	if rhit1.is_empty() or (rhit1.get("collider") is CharacterBody3D):
+		return false
+	var top_y1: float = (rhit1["position"] as Vector3).y
+	var top_n1: Vector3 = rhit1["normal"] as Vector3
+	if top_y1 < start_xf.origin.y + 0.005 or top_y1 > max_allowed_y:
+		return false
+	if top_n1.y < min_floor_ny:
+		return false
+
+	var deep_xz: Vector3 = cp + horz_dir * TREAD_DEEP_OFFSET_M
+	var q2: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		Vector3(deep_xz.x, ray_top_y, deep_xz.z),
+		Vector3(deep_xz.x, ray_bot_y, deep_xz.z)
+	)
+	q2.exclude = [rid]
+	q2.collision_mask = body.collision_mask
+	q2.collide_with_areas = false
+	var rhit2: Dictionary = space.intersect_ray(q2)
+	if rhit2.is_empty() or (rhit2.get("collider") is CharacterBody3D):
+		return false
+	var top_y2: float = (rhit2["position"] as Vector3).y
+	var top_n2: Vector3 = rhit2["normal"] as Vector3
+	if top_y2 > max_allowed_y:
+		return false
+	if top_n2.y < min_floor_ny:
+		return false
+	if absf(top_y2 - top_y1) > TREAD_MAX_DELTA_Y_M:
 		return false
 
 	body.global_position = landing_pos
