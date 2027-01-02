@@ -20,11 +20,13 @@ const FALLING_VY_THRESHOLD_MPS: float = -2.0
 
 var _pair_cooldowns: Dictionary = {}
 var total_bumps: int = 0
+var last_step_bumps: Array[Dictionary] = []
 
 
 func reset() -> void:
 	_pair_cooldowns.clear()
 	total_bumps = 0
+	last_step_bumps.clear()
 
 
 static func get_mount_weight_kg(mount_id: StringName) -> float:
@@ -73,12 +75,27 @@ static func is_overlapping(
 	return (dx * dx + dz * dz) < (min_dist * min_dist)
 
 
+static func compute_closing_speed_mps(
+	pos_a: Vector3,
+	vel_a: Vector3,
+	pos_b: Vector3,
+	vel_b: Vector3
+) -> float:
+	var sep: Vector3 = pos_a - pos_b
+	var rel_v: Vector3 = vel_b - vel_a
+	if sep.length_squared() > 1e-6:
+		return maxf(0.0, rel_v.dot(sep.normalized()))
+	return rel_v.length()
+
+
 static func compute_bump_response(
 	weight_a_kg: float,
 	weight_b_kg: float,
 	pos_a: Vector3,
 	pos_b: Vector3,
-	fallback_right_ws: Vector3 = Vector3.RIGHT
+	fallback_right_ws: Vector3 = Vector3.RIGHT,
+	vel_a: Vector3 = Vector3.ZERO,
+	vel_b: Vector3 = Vector3.ZERO
 ) -> Dictionary:
 	var wa: float = maxf(1.0, weight_a_kg)
 	var wb: float = maxf(1.0, weight_b_kg)
@@ -86,10 +103,13 @@ static func compute_bump_response(
 	var share_a: float = wb / w_sum
 	var share_b: float = wa / w_sum
 
-	var loss_a: float = clampf(SPEED_LOSS_BASE * share_a, 0.0, MAX_SPEED_LOSS_FRACTION)
-	var loss_b: float = clampf(SPEED_LOSS_BASE * share_b, 0.0, MAX_SPEED_LOSS_FRACTION)
-	var push_a_mps: float = LATERAL_PUSH_BASE_MPS * share_a
-	var push_b_mps: float = LATERAL_PUSH_BASE_MPS * share_b
+	var closing_speed_mps: float = compute_closing_speed_mps(pos_a, vel_a, pos_b, vel_b)
+	var out_a: Dictionary = MountRules.bump_outcome(wa, wb, closing_speed_mps)
+	var out_b: Dictionary = MountRules.bump_outcome(wb, wa, closing_speed_mps)
+	var loss_a: float = float(out_a["speed_loss"])
+	var loss_b: float = float(out_b["speed_loss"])
+	var push_a_mps: float = float(out_a["push_mps"])
+	var push_b_mps: float = float(out_b["push_mps"])
 
 	var fb: Vector3 = Vector3(fallback_right_ws.x, 0.0, fallback_right_ws.z)
 	var right_ws: Vector3 = fb.normalized() if fb.length_squared() > 1e-6 else Vector3.RIGHT
@@ -121,6 +141,9 @@ static func compute_bump_response(
 		"push_vel_a": away_a * push_a_mps,
 		"push_vel_b": away_b * push_b_mps,
 		"push_decay_sec": PUSH_DECAY_SEC,
+		"closing_speed_mps": closing_speed_mps,
+		"level_a": String(out_a["level"]),
+		"level_b": String(out_b["level"]),
 	}
 
 
@@ -133,13 +156,15 @@ static func compute_mount_bump(
 	pos_b: Vector3,
 	airborne_b: bool,
 	vy_b: float,
-	fallback_right_ws: Vector3 = Vector3.RIGHT
+	fallback_right_ws: Vector3 = Vector3.RIGHT,
+	vel_a: Vector3 = Vector3.ZERO,
+	vel_b: Vector3 = Vector3.ZERO
 ) -> Dictionary:
 	var pounce_a: bool = is_lion_pounce(mount_a, airborne_a, vy_a)
 	var pounce_b: bool = is_lion_pounce(mount_b, airborne_b, vy_b)
 	var wa: float = effective_weight_kg(mount_a, airborne_a, vy_a)
 	var wb: float = effective_weight_kg(mount_b, airborne_b, vy_b)
-	var res: Dictionary = compute_bump_response(wa, wb, pos_a, pos_b, fallback_right_ws)
+	var res: Dictionary = compute_bump_response(wa, wb, pos_a, pos_b, fallback_right_ws, vel_a, vel_b)
 	res["weight_a_kg"] = wa
 	res["weight_b_kg"] = wb
 	res["pounce_a"] = pounce_a
@@ -181,12 +206,20 @@ func mark_pair_hit(id_a: String, id_b: String, cooldown_sec: float = PAIR_COOLDO
 	_pair_cooldowns[key] = maxf(0.0, cooldown_sec)
 
 
+static func _rival_velocity(rv: TailorRaceRival) -> Vector3:
+	var fwd: Vector3 = -rv.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3.FORWARD
+	return fwd * rv.current_speed_mps + Vector3(0.0, rv.get_vertical_velocity_mps(), 0.0)
+
+
 func step_race(
 	delta: float,
 	is_racing: bool,
 	player: RacerEntity,
 	rivals: Array[TailorRaceRival]
 ) -> int:
+	last_step_bumps.clear()
 	if not is_racing or delta <= 0.0:
 		return 0
 
@@ -201,6 +234,7 @@ func step_race(
 			var p_width: float = get_mount_width_m(player.mount_id)
 			var p_air: bool = not player.is_on_floor()
 			var p_vy: float = player.velocity.y
+			var p_vel: Vector3 = player.velocity
 			for rv: TailorRaceRival in rivals:
 				if rv == null or not is_instance_valid(rv) or rv.finished:
 					continue
@@ -214,8 +248,12 @@ func step_race(
 				var resp: Dictionary = compute_mount_bump(
 					player.mount_id, p_pos, p_air, p_vy,
 					rv.mount_id, r_pos, rv.is_airborne(), rv.get_vertical_velocity_mps(),
-					rv.global_transform.basis.x
+					rv.global_transform.basis.x,
+					p_vel, _rival_velocity(rv)
 				)
+				resp["id_a"] = "player"
+				resp["id_b"] = r_id
+				last_step_bumps.append(resp)
 				p_gloco.apply_bump(
 					float(resp["speed_loss_a"]),
 					resp["push_vel_a"] as Vector3,
@@ -241,6 +279,7 @@ func step_race(
 		var width_a: float = get_mount_width_m(ra.mount_id)
 		var air_a: bool = ra.is_airborne()
 		var vy_a: float = ra.get_vertical_velocity_mps()
+		var vel_a: Vector3 = _rival_velocity(ra)
 		for j: int in range(i + 1, n):
 			var rb: TailorRaceRival = rivals[j]
 			if rb == null or not is_instance_valid(rb) or rb.finished:
@@ -255,8 +294,12 @@ func step_race(
 			var resp_rr: Dictionary = compute_mount_bump(
 				ra.mount_id, pos_a, air_a, vy_a,
 				rb.mount_id, pos_b, rb.is_airborne(), rb.get_vertical_velocity_mps(),
-				ra.global_transform.basis.x
+				ra.global_transform.basis.x,
+				vel_a, _rival_velocity(rb)
 			)
+			resp_rr["id_a"] = id_a
+			resp_rr["id_b"] = id_b
+			last_step_bumps.append(resp_rr)
 			ra.apply_bump(
 				float(resp_rr["speed_loss_a"]),
 				resp_rr["push_vel_a"] as Vector3,

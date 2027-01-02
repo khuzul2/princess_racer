@@ -6,6 +6,7 @@
     "sprint_mps": 23.8,
     "accel_mps2": 23.0,
     "jump_m": 1.3,
+    "double_jump_m": 2.4,
     "turn_rad_s": 3.10,
     "highspeed_turn_scale": 0.78,
     "sprint_s": 3.6,
@@ -123,5 +124,14 @@
     "sprint_s": 4.6,
     "refill_s": 16.0,
     "wingspan_m": 5.4
+  },
+  "bump_rules": {
+    "speed_loss_base": 0.35,
+    "max_speed_loss_fraction": 0.35,
+    "lateral_push_base_mps": 7.0,
+    "stumble_weight_ratio": 1.3,
+    "stumble_closing_mps": 4.0,
+    "fall_weight_ratio": 2.0,
+    "fall_closing_mps": 9.0
   }
 }
