@@ -23,6 +23,7 @@ const USER_OVERRIDES_PATH: String = "user://mount_handling_overrides.json"
 @export var drift_grip: float = 0.78
 @export var drift_charge_rate: float = 1.0
 @export var jump_impulse_mps: float = 7.4
+@export var double_jump_impulse_mps: float = 0.0
 @export var max_jumps: int = 1
 @export var width_m: float = 1.05
 @export var offroad_speed_mult: float = 0.89
@@ -195,6 +196,18 @@ static func _apply_species_preset(p: MountHandlingProfile, id: StringName) -> vo
 			p.high_speed_turn_scale = float(stats["highspeed_turn_scale"])
 		if stats.has("jump_m"):
 			p.jump_impulse_mps = MountStats.jump_impulse_for_height(float(stats["jump_m"]))
+		if stats.has("double_jump_m"):
+			var jump_m: float = float(stats.get("jump_m", 0.0))
+			var double_jump_m: float = float(stats["double_jump_m"])
+			if double_jump_m > jump_m:
+				p.double_jump_impulse_mps = MountStats.jump_impulse_for_height(double_jump_m - jump_m)
+				p.max_jumps = 2
+			else:
+				p.double_jump_impulse_mps = 0.0
+				p.max_jumps = 1
+		elif stats.has("jump_m"):
+			p.double_jump_impulse_mps = 0.0
+			p.max_jumps = 1
 		if stats.has("width_m"):
 			p.width_m = float(stats["width_m"])
 		if stats.has("cruise_mps"):

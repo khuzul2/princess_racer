@@ -34,6 +34,8 @@ func _run() -> void:
 
 	_test_rules_api_and_course_design()
 	_test_bump_outcomes_and_bumping_response()
+	await _test_rival_sideways_velocity_bumping()
+	await _test_double_jump_profile_and_physics()
 	await _test_real_wall_clearances()
 
 	if _failures > 0:
@@ -132,6 +134,159 @@ func _test_bump_outcomes_and_bumping_response() -> void:
 	_assert(String(pounce_lp["level_b"]) == MountRules.LEVEL_FALL, "pony hit by pouncing lion at 10 m/s -> fall (got %s)" % String(pounce_lp["level_b"]))
 
 
+func _test_rival_sideways_velocity_bumping() -> void:
+	# 1. Rival bump sideways velocity is included in MountBumping._rival_velocity and step_race closing_speed_mps
+	var ra: TailorRaceRival = TailorRaceRival.new()
+	ra.rival_index = 0
+	ra.mount_id = &"mount_horse"
+	root.add_child(ra)
+	var rb: TailorRaceRival = TailorRaceRival.new()
+	rb.rival_index = 1
+	rb.mount_id = &"mount_pony"
+	root.add_child(rb)
+	await physics_frame
+
+	ra.global_position = Vector3(0.0, 0.0, 0.0)
+	ra.global_rotation = Vector3.ZERO
+	ra.current_speed_mps = 18.0
+	rb.global_position = Vector3(0.4, 0.0, 0.0)
+	rb.global_rotation = Vector3.ZERO
+	rb.current_speed_mps = 18.0
+	ra.apply_bump(0.0, Vector3(5.0, 0.0, 0.0), 0.4)
+	rb.apply_bump(0.0, Vector3(-4.5, 0.0, 0.0), 0.4)
+
+	var vel_a: Vector3 = MountBumping._rival_velocity(ra)
+	var vel_b: Vector3 = MountBumping._rival_velocity(rb)
+	_assert(absf(vel_a.x - 5.0) < 1e-3 and absf(vel_a.z + 18.0) < 1e-3, "rival A velocity includes +5.0 m/s bump sideways speed (got %s)" % str(vel_a))
+	_assert(absf(vel_b.x + 4.5) < 1e-3 and absf(vel_b.z + 18.0) < 1e-3, "rival B velocity includes -4.5 m/s bump sideways speed (got %s)" % str(vel_b))
+
+	var mb: MountBumping = MountBumping.new()
+	var hits_fall: int = mb.step_race(1.0 / 60.0, true, null, [ra, rb])
+	_assert(hits_fall == 1 and mb.last_step_bumps.size() == 1, "rival-vs-rival bump triggered with sideways bump velocities")
+	if not mb.last_step_bumps.is_empty():
+		var b_fall: Dictionary = mb.last_step_bumps[0]
+		_assert(absf(float(b_fall["closing_speed_mps"]) - 9.5) < 1e-2, "rival bump closing_speed_mps includes sideways bump speed (expected 9.5, got %.3f)" % float(b_fall["closing_speed_mps"]))
+		_assert(String(b_fall["level_b"]) == MountRules.LEVEL_FALL, "pony bumped by horse at 9.5 m/s sideways closing -> fall (got %s)" % String(b_fall["level_b"]))
+
+	# 2. Rival lane-change sideways velocity is included in MountBumping._rival_velocity and step_race
+	var trk: TrackSplineRibbon3D = TrackSplineRibbon3D.new()
+	var curve: Curve3D = Curve3D.new()
+	curve.add_point(Vector3(0.0, 0.0, 0.0))
+	curve.add_point(Vector3(0.0, 0.0, -200.0))
+	trk.curve = curve
+	trk.road_width_m = 12.0
+	trk.bridge_clear_radius_m = 0.0
+	root.add_child(trk)
+	await physics_frame
+
+	ra.reset_to_start(10.0, trk, 0.0, 200.0)
+	ra.lane_offset_m = 2.0
+	ra.set("_current_lane_m", 0.0)
+	ra.set("_effective_lane_m", 0.0)
+	rb.reset_to_start(10.0, trk, 0.0, 200.0)
+	rb.lane_offset_m = -2.0
+	rb.set("_current_lane_m", 0.5)
+	rb.set("_effective_lane_m", 0.5)
+
+	var dt: float = 1.0 / 60.0
+	ra.step_rival(dt, true, false, 5.0, 19.6, trk, 0.0, 200.0)
+	rb.step_rival(dt, true, false, 5.0, 18.4, trk, 0.0, 200.0)
+	var lat_a: float = ra.get_lateral_velocity_mps()
+	var lat_b: float = rb.get_lateral_velocity_mps()
+	_assert(lat_a >= 3.9, "rival A lane-change lateral speed >= 3.9 m/s (got %.3f)" % lat_a)
+	_assert(lat_b <= -3.9, "rival B lane-change lateral speed <= -3.9 m/s (got %.3f)" % lat_b)
+	var lc_vel_a: Vector3 = MountBumping._rival_velocity(ra)
+	var lc_vel_b: Vector3 = MountBumping._rival_velocity(rb)
+	_assert(lc_vel_a.x >= 3.9 and lc_vel_b.x <= -3.9, "MountBumping._rival_velocity includes lane-change sideways speed (a=%s b=%s)" % [str(lc_vel_a), str(lc_vel_b)])
+
+	rb.global_position = ra.global_position + Vector3(0.4, 0.0, 0.0)
+	rb.current_speed_mps = ra.current_speed_mps
+	mb.reset()
+	var hits_lc: int = mb.step_race(dt, true, null, [ra, rb])
+	_assert(hits_lc == 1 and mb.last_step_bumps.size() == 1, "rival-vs-rival lane-change overlap triggered bump")
+	if not mb.last_step_bumps.is_empty():
+		var b_lc: Dictionary = mb.last_step_bumps[0]
+		_assert(float(b_lc["closing_speed_mps"]) >= 7.8, "lane-change closing_speed_mps includes sideways speeds (got %.3f)" % float(b_lc["closing_speed_mps"]))
+		_assert(String(b_lc["level_b"]) == MountRules.LEVEL_STUMBLE, "pony hit by lane-changing horse at ~8 m/s closing -> stumble (got %s)" % String(b_lc["level_b"]))
+
+	ra.queue_free()
+	rb.queue_free()
+	trk.queue_free()
+	await physics_frame
+
+
+func _test_double_jump_profile_and_physics() -> void:
+	var pony_md: MountData = ResourceLoader.load("res://data/mounts/mount_pony.tres") as MountData
+	var pony_prof: MountHandlingProfile = MountHandlingProfile.create_for_mount(pony_md)
+	var expected_dbl_imp: float = MountStats.jump_impulse_for_height(2.4 - 1.3)
+	_assert(pony_prof.max_jumps == 2, "mount_pony profile max_jumps == 2 (got %d)" % pony_prof.max_jumps)
+	_assert(absf(pony_prof.double_jump_impulse_mps - expected_dbl_imp) < 1e-4, "mount_pony double_jump_impulse_mps derived from double_jump_m - jump_m (expected %.4f, got %.4f)" % [expected_dbl_imp, pony_prof.double_jump_impulse_mps])
+
+	var horse_md: MountData = ResourceLoader.load("res://data/mounts/mount_horse.tres") as MountData
+	var horse_prof: MountHandlingProfile = MountHandlingProfile.create_for_mount(horse_md)
+	_assert(horse_prof.max_jumps == 1, "mount_horse profile max_jumps == 1 (got %d)" % horse_prof.max_jumps)
+	_assert(is_equal_approx(horse_prof.double_jump_impulse_mps, 0.0), "mount_horse double_jump_impulse_mps == 0.0 (got %.4f)" % horse_prof.double_jump_impulse_mps)
+
+	# Verify changing double_jump_m in JSON directly drives physics apex (not hardcoded jump_impulse_mps * 0.92)
+	var floor_body: StaticBody3D = StaticBody3D.new()
+	var floor_shape: CollisionShape3D = CollisionShape3D.new()
+	var floor_box: BoxShape3D = BoxShape3D.new()
+	floor_box.size = Vector3(20.0, 2.0, 60.0)
+	floor_shape.shape = floor_box
+	floor_shape.position = Vector3(0.0, -1.0, 0.0)
+	floor_body.add_child(floor_shape)
+	root.add_child(floor_body)
+	await physics_frame
+
+	var pony_default_apex: float = await _measure_free_jump_apex(&"mount_pony", true)
+	print("INFO: mount_pony default double_jump apex = %.3fm (target 2.400m)" % pony_default_apex)
+	_assert(absf(pony_default_apex - 2.4) < 0.06, "mount_pony default double jump apex ~= 2.4 m (got %.3f)" % pony_default_apex)
+
+	var saved_dbl: Variant = (MountStats._cache["mount_pony"] as Dictionary).get("double_jump_m", 2.4)
+	(MountStats._cache["mount_pony"] as Dictionary)["double_jump_m"] = 3.1
+	var mod_prof: MountHandlingProfile = MountHandlingProfile.create_for_mount(pony_md)
+	var expected_mod_imp: float = MountStats.jump_impulse_for_height(3.1 - 1.3)
+	_assert(absf(mod_prof.double_jump_impulse_mps - expected_mod_imp) < 1e-4, "modified double_jump_m=3.1 updates double_jump_impulse_mps (expected %.4f, got %.4f)" % [expected_mod_imp, mod_prof.double_jump_impulse_mps])
+	var pony_mod_apex: float = await _measure_free_jump_apex(&"mount_pony", true)
+	print("INFO: mount_pony double_jump_m=3.1 apex = %.3fm (target 3.100m)" % pony_mod_apex)
+	_assert(absf(pony_mod_apex - 3.1) < 0.08, "mount_pony double_jump_m=3.1 physics apex ~= 3.1 m (got %.3f)" % pony_mod_apex)
+
+	(MountStats._cache["mount_pony"] as Dictionary)["double_jump_m"] = saved_dbl
+	floor_body.queue_free()
+	await physics_frame
+
+
+func _measure_free_jump_apex(mid: StringName, use_double: bool) -> float:
+	var r: RacerEntity = _make_racer(mid)
+	r.global_rotation = Vector3.ZERO
+	r.global_position = Vector3(0.0, 0.05, 0.0)
+	var gloco: GroundLocomotionController = r.locomotion as GroundLocomotionController
+	gloco.reset_state()
+	for _s: int in range(6):
+		r.external_input_state = {"move": Vector2.ZERO}
+		await physics_frame
+	var base_y: float = r.global_position.y
+	var peak_y: float = base_y
+	var jumped1: bool = false
+	var jumped2: bool = false
+	for _f: int in range(180):
+		var do_j: bool = false
+		if not jumped1:
+			do_j = true
+			jumped1 = true
+		elif use_double and jumped1 and not jumped2 and r.velocity.y <= 0.15:
+			do_j = true
+			jumped2 = true
+		r.external_input_state = {"move": Vector2.ZERO, "jump_just_pressed": do_j}
+		await physics_frame
+		peak_y = maxf(peak_y, r.global_position.y)
+		if jumped1 and (not use_double or jumped2) and r.is_on_floor():
+			break
+	r.queue_free()
+	await physics_frame
+	return peak_y - base_y
+
+
 func _test_real_wall_clearances() -> void:
 	var floor_body: StaticBody3D = StaticBody3D.new()
 	var floor_shape: CollisionShape3D = CollisionShape3D.new()
@@ -208,10 +363,12 @@ func _try_clear_wall(mid: StringName, wall_body: StaticBody3D, wall_box: BoxShap
 	var run_spd: float = prof.top_speed_mps
 	var t_apex: float = v0 / GroundLocomotionController.GRAVITY_MPS2
 	if use_double:
-		t_apex += (v0 * 0.92) / GroundLocomotionController.GRAVITY_MPS2
+		var v2: float = prof.double_jump_impulse_mps if prof.double_jump_impulse_mps > 0.0 else v0 * 0.92
+		t_apex += v2 / GroundLocomotionController.GRAVITY_MPS2
 	var ideal_lead: float = run_spd * t_apex
 
 	var offsets: Array[float] = [-0.6, -0.2, 0.0, 0.2, 0.6]
+	var best_max_y: float = 0.0
 	for off: float in offsets:
 		var lead_m: float = ideal_lead + off
 		var r: RacerEntity = _make_racer(mid)
@@ -235,13 +392,17 @@ func _try_clear_wall(mid: StringName, wall_body: StaticBody3D, wall_box: BoxShap
 				jumped2 = true
 			r.external_input_state = {"move": Vector2(0.0, -1.0), "jump_just_pressed": do_j}
 			await physics_frame
-			if r.global_position.z < WALL_Z - 1.5:
-				cleared = true
-				break
-			if jumped1 and r.is_on_floor() and r.global_position.z > WALL_Z:
-				break
+			best_max_y = maxf(best_max_y, r.global_position.y)
+			if jumped1 and r.is_on_floor() and r.global_position.y < 0.15:
+				if r.global_position.z < WALL_Z - 1.5:
+					cleared = true
+					break
+				if r.global_position.z > WALL_Z:
+					break
 		r.queue_free()
 		await physics_frame
 		if cleared:
+			print("INFO: %s (%s) cleared %.2fm wall (measured max_y=%.3fm)" % [String(mid), "double" if use_double else "single", wall_h, best_max_y])
 			return true
+	print("INFO: %s (%s) blocked by %.2fm wall (measured max_y=%.3fm)" % [String(mid), "double" if use_double else "single", wall_h, best_max_y])
 	return false

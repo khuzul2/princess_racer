@@ -277,7 +277,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 			grounded = false
 			jump_or_wingbeat_triggered.emit(false)
 		elif _jumps_used < _profile.max_jumps:
-			_racer.velocity.y = _profile.jump_impulse_mps * 0.92
+			_racer.velocity.y = _profile.double_jump_impulse_mps if _profile.double_jump_impulse_mps > 0.0 else _profile.jump_impulse_mps * 0.92
 			_jumps_used += 1
 			jump_or_wingbeat_triggered.emit(true)
 

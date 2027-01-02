@@ -39,6 +39,7 @@ var _bump_speed_recover_rate: float = 0.0
 var _bump_lateral_offset_m: float = 0.0
 var _bump_lateral_vel_mps: float = 0.0
 var _bump_lateral_decay_mps2: float = 0.0
+var _lateral_vel_mps: float = 0.0
 var _current_lane_m: float = 0.0
 var _effective_lane_m: float = 0.0
 var _stumble_timer: float = 0.0
@@ -128,6 +129,7 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	_was_on_ramp = false
 	_has_vertical_y = false
 	reset_bump_state()
+	_lateral_vel_mps = 0.0
 	_current_lane_m = lane_offset_m
 	_effective_lane_m = lane_offset_m
 	_stumble_timer = 0.0
@@ -151,6 +153,7 @@ func stop_at_finish() -> void:
 	_is_airborne = false
 	_was_on_ramp = false
 	reset_bump_state()
+	_lateral_vel_mps = 0.0
 	_stumble_timer = 0.0
 	_stumble_speed_factor = 1.0
 	_stumble_speed_mult = 1.0
@@ -165,6 +168,7 @@ func stop_at_finish() -> void:
 
 
 func reset_bump_state() -> void:
+	_lateral_vel_mps -= _bump_lateral_vel_mps
 	_bump_speed_mult = 1.0
 	_bump_speed_recover_rate = 0.0
 	_bump_lateral_offset_m = 0.0
@@ -186,6 +190,7 @@ func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_
 		right_ws = right_ws.normalized() if right_ws.length_squared() > 1e-5 else Vector3.RIGHT
 		var lat_push: float = flat_push.dot(right_ws)
 		_bump_lateral_vel_mps += lat_push
+		_lateral_vel_mps += lat_push
 		_bump_lateral_decay_mps2 = maxf(_bump_lateral_decay_mps2, absf(_bump_lateral_vel_mps) / maxf(0.05, push_duration_sec))
 
 
@@ -195,6 +200,10 @@ func is_airborne() -> bool:
 
 func get_vertical_velocity_mps() -> float:
 	return _vertical_vel
+
+
+func get_lateral_velocity_mps() -> float:
+	return _lateral_vel_mps
 
 
 func set_paused_animation(paused: bool) -> void:
@@ -336,6 +345,7 @@ func step_rival(
 		just_finished = true
 
 	_place_on_spline(lap_s, spline_track, arch0_spline_s, total_len, delta)
+	_lateral_vel_mps = (_effective_lane_m - prev_lane_m) / delta
 
 	if obstacles != null and not just_finished:
 		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _effective_lane_m, global_position.y, prev_lane_m, prev_world_y)

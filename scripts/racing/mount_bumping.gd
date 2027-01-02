@@ -210,7 +210,10 @@ static func _rival_velocity(rv: TailorRaceRival) -> Vector3:
 	var fwd: Vector3 = -rv.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3.FORWARD
-	return fwd * rv.current_speed_mps + Vector3(0.0, rv.get_vertical_velocity_mps(), 0.0)
+	var right: Vector3 = rv.global_transform.basis.x
+	right.y = 0.0
+	right = right.normalized() if right.length_squared() > 1e-6 else Vector3.RIGHT
+	return fwd * rv.current_speed_mps + right * rv.get_lateral_velocity_mps() + Vector3(0.0, rv.get_vertical_velocity_mps(), 0.0)
 
 
 func step_race(
