@@ -74,6 +74,8 @@ var _cb_wind_assist: Button = null
 var _cb_steady_cam: Button = null
 var _cb_invert_pitch: Button = null
 var _cb_auto_gallop: Button = null
+var _cb_race_guide: Button = null
+var _cb_rail_assist: Button = null
 var _cb_cam_shake: Button = null
 var _race_mode_restricted: bool = false
 
@@ -775,6 +777,18 @@ func _populate_gameplay_controls_tab(col: VBoxContainer) -> void:
 		"Maintains cruising gallop throttle automatically so younger players can focus on steering and combat.",
 		func(on: bool) -> void: _set_gameplay_flag("auto_gallop_assist", on, "Auto-Gallop Assist")
 	)
+	_cb_race_guide = _make_toggle_card(
+		col,
+		"Race Guide (Arrows, Gate Beam & Minimap)",
+		"Shows road chevrons, a light beam over the next gate, off-screen distance marker, course minimap, and wrong-way warning during races.",
+		func(on: bool) -> void: _set_gameplay_flag("race_guide_enabled", on, "Race Guide")
+	)
+	_cb_rail_assist = _make_toggle_card(
+		col,
+		"Race Track Rail Assist",
+		"Gently steers your mount back before leaving the road or riding into water beside it. Yields immediately to any held turn.",
+		func(on: bool) -> void: _set_gameplay_flag("race_rail_assist_enabled", on, "Race Track Rail Assist")
+	)
 	_cb_cam_shake = _make_toggle_card(
 		col,
 		"Combat & Boost Camera Impulse",
@@ -1253,6 +1267,8 @@ func sync_from_managers() -> void:
 		_sync_toggle_btn(_cb_steady_cam, bool(sm.get("flight_steady_camera")))
 		_sync_toggle_btn(_cb_invert_pitch, bool(sm.get("flight_invert_pitch")))
 		_sync_toggle_btn(_cb_auto_gallop, bool(sm.get("auto_gallop_assist")))
+		_sync_toggle_btn(_cb_race_guide, bool(sm.get("race_guide_enabled")))
+		_sync_toggle_btn(_cb_rail_assist, bool(sm.get("race_rail_assist_enabled")))
 		_sync_toggle_btn(_cb_cam_shake, bool(sm.get("camera_shake_enabled")))
 
 	_suppress_sync = false

@@ -105,6 +105,8 @@ var _unhide_btn: Button = null
 var _esc_menu_backdrop: ColorRect = null
 var _esc_menu_resume_btn: Button = null
 var _esc_mouse_steer_btn: Button = null
+var _esc_race_guide_btn: Button = null
+var _esc_rail_assist_btn: Button = null
 var _esc_reset_btn: Button = null
 var _esc_menu_open: bool = false
 var _settings_panel: RoyalSettingsPanel = null
@@ -173,6 +175,9 @@ func _ready() -> void:
 	var gm_c: Node = get_node_or_null("/root/GraphicsManager")
 	if gm_c != null and gm_c.has_signal("graphics_settings_changed") and not gm_c.is_connected("graphics_settings_changed", _sync_assists_and_graphics_buttons):
 		gm_c.connect("graphics_settings_changed", _sync_assists_and_graphics_buttons)
+	var sm_c: Node = get_node_or_null("/root/SaveManager")
+	if sm_c != null and sm_c.has_signal("gameplay_settings_changed") and not sm_c.is_connected("gameplay_settings_changed", _sync_assists_and_graphics_buttons):
+		sm_c.connect("gameplay_settings_changed", _sync_assists_and_graphics_buttons)
 	_sync_assists_and_graphics_buttons()
 
 
@@ -591,7 +596,7 @@ func set_solo_race_mode(active: bool, race_label: String = "Solo Race") -> void:
 	if _settings_panel != null:
 		_settings_panel.set_race_mode_restrictions(active)
 	var esc_chain: Array[Control] = []
-	for b: Button in [_esc_menu_resume_btn, _esc_mouse_steer_btn, _esc_gfx_btn, _esc_feel_btn, _esc_reset_btn, _esc_quit_btn]:
+	for b: Button in [_esc_menu_resume_btn, _esc_mouse_steer_btn, _esc_race_guide_btn, _esc_rail_assist_btn, _esc_gfx_btn, _esc_feel_btn, _esc_reset_btn, _esc_quit_btn]:
 		if b != null and b.visible:
 			esc_chain.append(b)
 	if not esc_chain.is_empty():
@@ -1310,6 +1315,20 @@ func _build_esc_game_menu_and_settings() -> void:
 	_esc_mouse_steer_btn.pressed.connect(func() -> void: _on_toggle_assist("mouse_steers_mount"))
 	mvb.add_child(_esc_mouse_steer_btn)
 
+	_esc_race_guide_btn = Button.new()
+	_esc_race_guide_btn.text = "Race Guide: OFF"
+	_esc_race_guide_btn.custom_minimum_size = Vector2(0, 36)
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_esc_race_guide_btn, false, _font_sans, 12)
+	_esc_race_guide_btn.pressed.connect(func() -> void: _on_toggle_assist("race_guide_enabled"))
+	mvb.add_child(_esc_race_guide_btn)
+
+	_esc_rail_assist_btn = Button.new()
+	_esc_rail_assist_btn.text = "Race Rail Assist: OFF"
+	_esc_rail_assist_btn.custom_minimum_size = Vector2(0, 36)
+	RoyalAtelierThemeBuilder.apply_glass_pill_button(_esc_rail_assist_btn, false, _font_sans, 12)
+	_esc_rail_assist_btn.pressed.connect(func() -> void: _on_toggle_assist("race_rail_assist_enabled"))
+	mvb.add_child(_esc_rail_assist_btn)
+
 	var gfx_btn: Button = Button.new()
 	_esc_gfx_btn = gfx_btn
 	gfx_btn.text = "Graphics & Settings"
@@ -1356,7 +1375,7 @@ func _build_esc_game_menu_and_settings() -> void:
 	)
 	mvb.add_child(quit_menu_btn)
 
-	_wire_vertical_focus_chain([_esc_menu_resume_btn, _esc_mouse_steer_btn, gfx_btn, feel_m_btn, reset_court_btn, quit_menu_btn])
+	_wire_vertical_focus_chain([_esc_menu_resume_btn, _esc_mouse_steer_btn, _esc_race_guide_btn, _esc_rail_assist_btn, gfx_btn, feel_m_btn, reset_court_btn, quit_menu_btn])
 
 	# 2. Full Shared Option-A RoyalSettingsPanel (Left 38.5% Glass Column / Right 61.5% Live 3D Proving Grounds!)
 	_settings_panel = RoyalSettingsPanel.new()
@@ -1998,6 +2017,14 @@ func _sync_assists_and_graphics_buttons() -> void:
 			var m_on: bool = bool(sm.get("mouse_steers_mount"))
 			_esc_mouse_steer_btn.text = "Mouse Steers Mount: ON" if m_on else "Mouse Steers Mount: OFF"
 			RoyalAtelierThemeBuilder.apply_glass_pill_button(_esc_mouse_steer_btn, m_on, _font_sans, 12)
+		if _esc_race_guide_btn != null:
+			var rg_on: bool = bool(sm.get("race_guide_enabled"))
+			_esc_race_guide_btn.text = "Race Guide: ON" if rg_on else "Race Guide: OFF"
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_esc_race_guide_btn, rg_on, _font_sans, 12)
+		if _esc_rail_assist_btn != null:
+			var ra_on: bool = bool(sm.get("race_rail_assist_enabled"))
+			_esc_rail_assist_btn.text = "Race Rail Assist: ON" if ra_on else "Race Rail Assist: OFF"
+			RoyalAtelierThemeBuilder.apply_glass_pill_button(_esc_rail_assist_btn, ra_on, _font_sans, 12)
 
 	var gm: Node = get_node_or_null("/root/GraphicsManager")
 	if gm != null:

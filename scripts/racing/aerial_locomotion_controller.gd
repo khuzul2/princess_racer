@@ -121,6 +121,20 @@ func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float
 		_vertical_assist_vel = minf(_vertical_assist_vel, -lerpf(1.5, 5.5, ceiling_strength))
 
 
+func apply_rail_assist_yaw(yaw_delta_rad: float) -> void:
+	if _racer == null or absf(yaw_delta_rad) < 1e-6:
+		return
+	_heading_yaw = wrapf(_heading_yaw + yaw_delta_rad, -PI, PI)
+	_racer.global_rotation.y = _heading_yaw
+	var fwd_dir: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
+	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var spd: float = cur_planar.length()
+	if spd > 0.1:
+		var blended: Vector3 = cur_planar.lerp(fwd_dir * spd, 0.65)
+		_racer.velocity.x = blended.x
+		_racer.velocity.z = blended.z
+
+
 func apply_external_boost(bonus_mps: float, duration_sec: float) -> void:
 	_boost_bonus_mps = maxf(_boost_bonus_mps, bonus_mps)
 	_boost_timer = maxf(_boost_timer, duration_sec)
@@ -171,7 +185,7 @@ func is_flying_active() -> bool:
 
 
 func get_forward_speed_mps() -> float:
-	return _airspeed_mps if _is_flying else absf(_ground_speed_mps)
+	return _airspeed_mps if _is_flying else _ground_speed_mps
 
 
 func get_max_reference_speed_mps() -> float:

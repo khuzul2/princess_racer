@@ -328,6 +328,10 @@ func apply_boundary_wind_turnback(_inward_dir_ws: Vector3, _radial_strength: flo
 	pass
 
 
+func apply_rail_assist_yaw(_yaw_delta_rad: float) -> void:
+	pass
+
+
 func sync_heading_from_racer() -> void:
 	pass
 
