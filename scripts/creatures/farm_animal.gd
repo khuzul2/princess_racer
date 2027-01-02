@@ -147,11 +147,21 @@ var _target_xz: Vector2 = Vector2.ZERO
 var _yaw: float = 0.0
 var _smooth_pitch: float = 0.0
 var _smooth_roll: float = 0.0
+var _target_pitch: float = 0.0
+var _target_roll: float = 0.0
 var _current_speed: float = 0.0
 var _walk_stuck_time: float = 0.0
 var _last_pos_xz: Vector2 = Vector2.ZERO
+var _base_ground_y: float = 0.0
+var _pending_tree_sync: bool = false
+var _configured_start_xz: Vector2 = Vector2.ZERO
+var _last_ground_xz: Vector2 = Vector2(INF, INF)
+var _last_ground_yaw: float = INF
+var _ground_snapped: bool = false
 
 var _peers: Array[FarmAnimal] = []
+var _cached_group_peers: Array[FarmAnimal] = []
+var _peer_cache_timer: float = 0.0
 var _ground_height_fn: Callable = Callable()
 var _ground_normal_fn: Callable = Callable()
 var _obstacle_blocked_fn: Callable = Callable()
@@ -194,12 +204,32 @@ func _ready() -> void:
 		_model_holder = Node3D.new()
 		_model_holder.name = "ModelHolder"
 		add_child(_model_holder)
-	if not _is_configured and auto_start:
-		_rng.seed = behavior_seed
-		_load_species_model()
-		_yaw = rotation.y
-		_snap_to_ground(1.0)
-		_enter_state(BehaviorState.IDLE, _rng.randf_range(0.8, 2.0))
+	if _is_configured:
+		if _pending_tree_sync:
+			_pending_tree_sync = false
+			_apply_configured_world_pose(_configured_start_xz)
+	elif auto_start:
+		call_deferred("_auto_start_if_unconfigured")
+
+
+func _auto_start_if_unconfigured() -> void:
+	if _is_configured or not auto_start or not is_inside_tree():
+		return
+	_rng.seed = behavior_seed
+	var start_pos: Vector3 = global_position
+	_base_ground_y = start_pos.y
+	var start_xz: Vector2 = Vector2(start_pos.x, start_pos.z)
+	if not wander_rect.has_point(start_xz):
+		wander_rect = Rect2(wander_rect.position + start_xz, wander_rect.size)
+	var fwd_w: Vector3 = -global_basis.z
+	if Vector2(fwd_w.x, fwd_w.z).length_squared() > 0.0001:
+		_yaw = atan2(-fwd_w.x, -fwd_w.z)
+	else:
+		_yaw = global_rotation.y
+	_load_species_model()
+	_last_pos_xz = start_xz
+	_snap_to_ground(1.0, true)
+	_enter_state(BehaviorState.IDLE, _rng.randf_range(0.8, 2.0))
 
 
 func configure(
@@ -237,13 +267,20 @@ func configure(
 
 	_load_species_model()
 
-	# Clamp initial position cleanly inside the safe inset rectangle
-	var safe_p: Vector2 = _clamp_to_safe_rect(start_xz)
-	global_position = Vector3(safe_p.x, _sample_ground_y(safe_p.x, safe_p.y), safe_p.y)
+	# Clamp & validate initial position cleanly inside the safe inset rectangle
+	var safe_p: Vector2 = _find_clear_spawn_xz(start_xz)
+	_configured_start_xz = safe_p
 	_last_pos_xz = safe_p
 	_yaw = start_yaw
-	rotation = Vector3(0.0, _yaw, 0.0)
-	_snap_to_ground(1.0)
+	if is_inside_tree():
+		_base_ground_y = global_position.y
+		_pending_tree_sync = false
+		_apply_configured_world_pose(safe_p)
+	else:
+		_base_ground_y = position.y
+		position = Vector3(safe_p.x, _sample_ground_y(safe_p.x, safe_p.y), safe_p.y)
+		rotation = Vector3(0.0, _yaw, 0.0)
+		_pending_tree_sync = true
 
 	# Stagger initial behavior so the flock looks immediately alive!
 	var init_st: BehaviorState
@@ -379,11 +416,14 @@ func apply_castle_lighting(
 
 
 func _process(delta: float) -> void:
-	if _model_root == null:
+	if _model_root == null or not is_inside_tree():
 		return
 	var dt: float = minf(delta, 0.08)
 	if dt <= 0.0:
 		return
+
+	if _peers.is_empty() and _peer_cache_timer > 0.0:
+		_peer_cache_timer -= dt
 
 	_state_timer -= dt
 	match _state:
@@ -492,12 +532,9 @@ func _step_walk(dt: float) -> void:
 
 	# Smooth social avoidance from all peer FarmAnimals
 	var sep_vec: Vector2 = Vector2.ZERO
-	var peer_list: Array = _peers if not _peers.is_empty() else get_tree().get_nodes_in_group("farm_animals")
-	for p_v: Variant in peer_list:
-		if not (p_v is FarmAnimal):
-			continue
-		var peer: FarmAnimal = p_v as FarmAnimal
-		if peer == self or not is_instance_valid(peer):
+	var peer_list: Array[FarmAnimal] = _get_peer_list()
+	for peer: FarmAnimal in peer_list:
+		if peer == self or not is_instance_valid(peer) or not peer.is_inside_tree():
 			continue
 		var delta_p: Vector2 = pos_xz - Vector2(peer.global_position.x, peer.global_position.z)
 		var d_p: float = delta_p.length()
@@ -522,52 +559,72 @@ func _step_walk(dt: float) -> void:
 	if steer_dir.length_squared() < 0.01:
 		steer_dir = desired_dir
 
+	# Short lookahead obstacle steering so animals curve smoothly around static obstacles
+	var probe_dist: float = maxf(0.30, body_r * 0.85)
+	if _is_point_blocked(_clamp_to_safe_rect(pos_xz + steer_dir * probe_dist), body_r):
+		for ang_deg: float in [35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 150.0, -150.0, 180.0]:
+			var cand_dir: Vector2 = steer_dir.rotated(deg_to_rad(ang_deg))
+			var probe_pt: Vector2 = pos_xz + cand_dir * probe_dist
+			if safe_r.has_point(probe_pt) and not _is_point_blocked(probe_pt, body_r):
+				steer_dir = cand_dir
+				break
+
 	# Local -Z is Godot forward -> heading (-sin(yaw), -cos(yaw)) -> yaw = atan2(-dir.x, -dir.y)
 	var desired_yaw: float = atan2(-steer_dir.x, -steer_dir.y)
 	var yaw_diff: float = wrapf(desired_yaw - _yaw, -PI, PI)
 	var max_turn: float = turn_rate * dt
-	_yaw = wrapf(_yaw + clampf(yaw_diff, -max_turn, max_turn), -PI, PI)
+	var turn_step: float = clampf(yaw_diff, -max_turn, max_turn)
+	_yaw = wrapf(_yaw + turn_step, -PI, PI)
+	var rem_yaw_diff: float = wrapf(desired_yaw - _yaw, -PI, PI)
 
 	var fwd_xz: Vector2 = Vector2(-sin(_yaw), -cos(_yaw))
-	# Scale travel speed smoothly during sharp turns & lock AnimationPlayer speed_scale 1:1 -> ZERO foot slide!
-	var align_factor: float = clampf(cos(yaw_diff * 0.85), 0.35, 1.0)
+	# Drop forward speed to 0 during sharp turns so animals pivot cleanly without stepping into obstacles/peers
+	var align_factor: float = clampf((cos(rem_yaw_diff) - 0.15) / 0.85, 0.0, 1.0)
 	var step_speed: float = walk_spd * align_factor
-	var candidate_xz: Vector2 = pos_xz + fwd_xz * (step_speed * dt)
-	candidate_xz = _clamp_to_safe_rect(candidate_xz)
+	var candidate_xz: Vector2 = _clamp_to_safe_rect(pos_xz + fwd_xz * (step_speed * dt))
 
-	var blocked: bool = _is_point_blocked(candidate_xz, body_r)
-	if blocked:
-		# Pick a fresh clear waypoint and pause briefly rather than pushing into any obstacle
-		_pick_next_target()
-		_enter_state(BehaviorState.IDLE, _rng.randf_range(0.6, 1.3))
-		return
+	var step_blocked: bool = false
+	if step_speed > 0.001:
+		if _is_point_blocked(candidate_xz, body_r):
+			step_blocked = true
+		else:
+			for peer2: FarmAnimal in peer_list:
+				if peer2 == self or not is_instance_valid(peer2) or not peer2.is_inside_tree():
+					continue
+				var p2_xz: Vector2 = Vector2(peer2.global_position.x, peer2.global_position.z)
+				var hard_min: float = body_r + peer2.get_body_radius() + 0.14
+				var cur_d: float = pos_xz.distance_to(p2_xz)
+				var next_d: float = candidate_xz.distance_to(p2_xz)
+				if next_d < hard_min and next_d < cur_d:
+					step_blocked = true
+					break
 
-	# Check peer hard-contact safeguard so two animals never overlap bodies
-	for p_v2: Variant in peer_list:
-		if not (p_v2 is FarmAnimal):
-			continue
-		var peer2: FarmAnimal = p_v2 as FarmAnimal
-		if peer2 == self or not is_instance_valid(peer2):
-			continue
-		var p2_xz: Vector2 = Vector2(peer2.global_position.x, peer2.global_position.z)
-		var hard_min: float = body_r + peer2.get_body_radius() + 0.14
-		var cur_d: float = pos_xz.distance_to(p2_xz)
-		var next_d: float = candidate_xz.distance_to(p2_xz)
-		if next_d < hard_min and next_d < cur_d:
+	if step_blocked:
+		candidate_xz = pos_xz
+		_current_speed = 0.0
+		if absf(rem_yaw_diff) < 0.7:
 			_pick_next_target()
-			_enter_state(BehaviorState.IDLE, _rng.randf_range(0.7, 1.4))
-			return
+		_walk_stuck_time += dt
+		if _anim_player != null and _current_anim == "walk":
+			_anim_player.speed_scale = 0.45
+		if _walk_stuck_time > 1.2:
+			_pick_next_target()
+			_enter_state(BehaviorState.IDLE, _rng.randf_range(0.6, 1.2))
+		return
 
 	var moved_m: float = candidate_xz.distance_to(pos_xz)
 	_current_speed = moved_m / maxf(dt, 0.0001)
 	global_position.x = candidate_xz.x
 	global_position.z = candidate_xz.y
 
-	# Lock walk animation speed_scale 1:1 with actual ground velocity so hooves/feet NEVER slide!
+	# Lock walk animation speed_scale 1:1 with actual ground velocity (or gentle pivot speed when turning in place)
 	if _anim_player != null and _current_anim == "walk":
-		_anim_player.speed_scale = clampf(_current_speed / maxf(walk_spd, 0.05), 0.35, 1.15)
+		var turn_ratio: float = absf(turn_step) / maxf(max_turn, 0.0001)
+		var anim_ratio: float = maxf(_current_speed / maxf(walk_spd, 0.05), turn_ratio * 0.45)
+		_anim_player.speed_scale = clampf(anim_ratio, 0.35, 1.15)
 
-	if moved_m < walk_spd * dt * 0.15:
+	var is_pivoting: bool = align_factor < 0.15 and absf(rem_yaw_diff) > 0.2
+	if moved_m < walk_spd * dt * 0.15 and not is_pivoting:
 		_walk_stuck_time += dt
 		if _walk_stuck_time > 0.65:
 			_pick_next_target()
@@ -582,9 +639,10 @@ func _pick_next_target() -> void:
 	var body_r: float = float(cfg["body_radius"])
 	var min_step: float = float(cfg["min_step_m"])
 	var safe_r: Rect2 = _get_safe_rect()
-	var cur_xz: Vector2 = Vector2(global_position.x, global_position.z)
+	var cur_xz: Vector2 = _get_current_xz()
+	var peer_list: Array[FarmAnimal] = _get_peer_list()
 
-	var best_pt: Vector2 = safe_r.get_center()
+	var best_pt: Vector2 = cur_xz
 	var best_score: float = -1e9
 	for _attempt: int in range(18):
 		var cand: Vector2 = Vector2(
@@ -593,17 +651,93 @@ func _pick_next_target() -> void:
 		)
 		if _is_point_blocked(cand, body_r + 0.08):
 			continue
+		var mid_pt: Vector2 = (cur_xz + cand) * 0.5
+		if _is_point_blocked(mid_pt, body_r):
+			continue
 		var d_cur: float = cand.distance_to(cur_xz)
 		var min_peer_d: float = 99.0
-		for p_v: Variant in _peers:
-			if p_v is FarmAnimal and p_v != self and is_instance_valid(p_v):
-				var p_a: FarmAnimal = p_v as FarmAnimal
-				min_peer_d = minf(min_peer_d, cand.distance_to(Vector2(p_a.global_position.x, p_a.global_position.z)))
-		var score: float = minf(min_peer_d, 2.5) * 2.0 + (1.2 if d_cur >= min_step else d_cur * 0.5)
+		var path_peer_penalty: float = 0.0
+		for p_a: FarmAnimal in peer_list:
+			if p_a == self or not is_instance_valid(p_a) or not p_a.is_inside_tree():
+				continue
+			var p_xz: Vector2 = Vector2(p_a.global_position.x, p_a.global_position.z)
+			min_peer_d = minf(min_peer_d, cand.distance_to(p_xz))
+			var seg_d: float = p_xz.distance_to(Geometry2D.get_closest_point_to_segment(p_xz, cur_xz, cand))
+			var hard_min: float = body_r + p_a.get_body_radius() + 0.14
+			if seg_d < hard_min:
+				path_peer_penalty += 3.0
+		var score: float = minf(min_peer_d, 2.5) * 2.0 + (1.2 if d_cur >= min_step else d_cur * 0.5) - path_peer_penalty
 		if score > best_score:
 			best_score = score
 			best_pt = cand
+	if best_score <= -1e8:
+		var ctr: Vector2 = safe_r.get_center()
+		if not _is_point_blocked(ctr, body_r):
+			best_pt = ctr
+		elif not _is_point_blocked(cur_xz, body_r):
+			best_pt = cur_xz
 	_target_xz = best_pt
+
+
+func _get_current_xz() -> Vector2:
+	if is_inside_tree():
+		return Vector2(global_position.x, global_position.z)
+	return _configured_start_xz
+
+
+func _get_peer_list() -> Array[FarmAnimal]:
+	if not _peers.is_empty():
+		return _peers
+	if not is_inside_tree():
+		return _cached_group_peers
+	if _peer_cache_timer <= 0.0:
+		_peer_cache_timer = 0.5
+		_cached_group_peers.clear()
+		for n: Node in get_tree().get_nodes_in_group("farm_animals"):
+			if n is FarmAnimal:
+				_cached_group_peers.append(n as FarmAnimal)
+	return _cached_group_peers
+
+
+func _find_clear_spawn_xz(start_xz: Vector2) -> Vector2:
+	var body_r: float = get_body_radius()
+	var safe_r: Rect2 = _get_safe_rect()
+	var base_p: Vector2 = _clamp_to_safe_rect(start_xz)
+	if _is_spawn_clear(base_p, body_r):
+		return base_p
+	for ring: int in range(1, 5):
+		var rad: float = float(ring) * 0.35
+		for k: int in range(8):
+			var ang: float = float(k) * (TAU / 8.0)
+			var cand: Vector2 = _clamp_to_safe_rect(base_p + Vector2(cos(ang), sin(ang)) * rad)
+			if _is_spawn_clear(cand, body_r):
+				return cand
+	for _i: int in range(16):
+		var cand2: Vector2 = Vector2(
+			_rng.randf_range(safe_r.position.x, safe_r.end.x),
+			_rng.randf_range(safe_r.position.y, safe_r.end.y)
+		)
+		if _is_spawn_clear(cand2, body_r):
+			return cand2
+	return base_p
+
+
+func _is_spawn_clear(p: Vector2, body_r: float) -> bool:
+	if _is_point_blocked(p, body_r):
+		return false
+	for peer: FarmAnimal in _get_peer_list():
+		if peer == self or not is_instance_valid(peer) or not peer.is_inside_tree():
+			continue
+		var hard_min: float = body_r + peer.get_body_radius() + 0.14
+		if p.distance_to(Vector2(peer.global_position.x, peer.global_position.z)) < hard_min:
+			return false
+	return true
+
+
+func _apply_configured_world_pose(p_xz: Vector2) -> void:
+	global_position = Vector3(p_xz.x, _sample_ground_y(p_xz.x, p_xz.y), p_xz.y)
+	global_rotation = Vector3(0.0, _yaw, 0.0)
+	_snap_to_ground(1.0, true)
 
 
 func _get_safe_rect() -> Rect2:
@@ -629,7 +763,7 @@ func _is_point_blocked(p: Vector2, rad: float) -> bool:
 func _sample_ground_y(x: float, z: float) -> float:
 	if _ground_height_fn.is_valid():
 		return float(_ground_height_fn.call(x, z))
-	return 0.0
+	return _base_ground_y
 
 
 func _sample_ground_normal(x: float, z: float) -> Vector3:
@@ -638,20 +772,34 @@ func _sample_ground_normal(x: float, z: float) -> Vector3:
 	return Vector3.UP
 
 
-func _snap_to_ground(slope_blend: float) -> void:
+func _snap_to_ground(slope_blend: float, force: bool = false) -> void:
+	if not is_inside_tree():
+		return
 	var x: float = global_position.x
 	var z: float = global_position.z
-	global_position.y = _sample_ground_y(x, z)
+	var pos_xz: Vector2 = Vector2(x, z)
+	var moved_xz: bool = pos_xz.distance_squared_to(_last_ground_xz) > 1e-6
+	var turned_yaw: bool = absf(_yaw - _last_ground_yaw) > 1e-4
 
-	var nrm: Vector3 = _sample_ground_normal(x, z)
-	# Project terrain normal into animal's local forward (-Z) and right (+X) axes
-	var fwd: Vector3 = Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-	var rt: Vector3 = Vector3(cos(_yaw), 0.0, -sin(_yaw))
-	var target_pitch: float = clampf(asin(clampf(-nrm.dot(fwd), -0.45, 0.45)), -0.24, 0.24)
-	var target_roll: float = clampf(asin(clampf(nrm.dot(rt), -0.45, 0.45)), -0.22, 0.22)
-	_smooth_pitch = lerpf(_smooth_pitch, target_pitch, slope_blend)
-	_smooth_roll = lerpf(_smooth_roll, target_roll, slope_blend)
-	rotation = Vector3(_smooth_pitch, _yaw, _smooth_roll)
+	if force or not _ground_snapped or moved_xz or turned_yaw:
+		if force or not _ground_snapped or moved_xz:
+			global_position.y = _sample_ground_y(x, z)
+		var nrm: Vector3 = _sample_ground_normal(x, z)
+		# Project terrain normal into animal's world forward (-Z) and right (+X) axes
+		# R_y(yaw)*R_x(pitch)*R_z(roll)*UP has fwd dot = -sin(pitch) and rt dot = -sin(roll)
+		var fwd: Vector3 = Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+		var rt: Vector3 = Vector3(cos(_yaw), 0.0, -sin(_yaw))
+		_target_pitch = clampf(asin(clampf(-nrm.dot(fwd), -0.45, 0.45)), -0.24, 0.24)
+		_target_roll = clampf(asin(clampf(-nrm.dot(rt), -0.45, 0.45)), -0.22, 0.22)
+		_last_ground_xz = pos_xz
+		_last_ground_yaw = _yaw
+		_ground_snapped = true
+	elif absf(_smooth_pitch - _target_pitch) < 0.0005 and absf(_smooth_roll - _target_roll) < 0.0005:
+		return
+
+	_smooth_pitch = lerpf(_smooth_pitch, _target_pitch, slope_blend)
+	_smooth_roll = lerpf(_smooth_roll, _target_roll, slope_blend)
+	global_rotation = Vector3(_smooth_pitch, _yaw, _smooth_roll)
 
 
 func _load_species_model() -> void:
