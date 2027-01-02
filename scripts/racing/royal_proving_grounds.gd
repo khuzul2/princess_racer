@@ -1360,17 +1360,19 @@ func _build_paddock_and_eyrie_stations(loader: RoyalLoadingScreen = null) -> voi
 # =============================================================================
 func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen = null) -> void:
 	# 5A. Zone 1 — Continuous Curved Cream-Limestone Balustrade & Rose Hedgerow Terrace Perimeter (matching bg_meadowbrook_pavilion.jpg!)
-	# Leaves clean grand portals ONLY for the Climbing-Rose Start Arch (-102..-78 deg), Eyrie Causeway (-48..-28 deg), and Tudor Hamlet Road (+18..+42 deg)!
-	var terrace_arcs: Array[Vector2] = [
-		Vector2(-77.0, -49.0),
-		Vector2(-27.0, 17.0),
-		Vector2(43.0, 257.0),
+	# Leaves clean grand portals ONLY for the Climbing-Rose Start Arch (-111..-78 deg, matching the westbound road curve), Eyrie Causeway (-48..-28 deg), and Tudor Hamlet Road (+18..+42 deg)!
+	var terrace_arcs: Array[Array] = [
+		[-77.0, -49.0, 5],
+		[-27.0, 17.0, 8],
+		[43.0, 249.0, 40],
 	]
 	var bal_rad: float = 24.4
-	for arc: Vector2 in terrace_arcs:
-		var steps: int = maxi(2, int(roundf((arc.y - arc.x) / 5.4)))
+	for arc_spec: Array in terrace_arcs:
+		var arc_start: float = float(arc_spec[0])
+		var arc_end: float = float(arc_spec[1])
+		var steps: int = int(arc_spec[2])
 		for si: int in range(steps):
-			var deg_a: float = lerpf(arc.x, arc.y, float(si) / float(maxi(1, steps - 1)))
+			var deg_a: float = lerpf(arc_start, arc_end, float(si) / float(maxi(1, steps - 1)))
 			var rad_a: float = deg_to_rad(deg_a)
 			var bx: float = cos(rad_a) * bal_rad
 			var bz_t: float = sin(rad_a) * bal_rad
@@ -1422,7 +1424,7 @@ func _build_option_c_world_architecture_and_village(loader: RoyalLoadingScreen =
 			await loader.yield_frame()
 
 	# Wrought-Iron Double-Lantern Floral Streetlamps with Hanging Petunia Baskets + Live Warm Sunset/Twilight Glow!
-	for lamp_deg: float in [-105.0, -75.0, -49.0, 16.0, 44.0, 162.0, 198.0]:
+	for lamp_deg: float in [-111.0, -75.0, -49.0, 16.0, 44.0, 162.0, 198.0]:
 		var la: float = deg_to_rad(lamp_deg)
 		var lx_c: float = cos(la) * (bal_rad - 1.05)
 		var lz_c: float = sin(la) * (bal_rad - 1.05)
