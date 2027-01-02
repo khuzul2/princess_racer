@@ -33,6 +33,8 @@ var melee_lock_mode: int = 0 # 0 = Option L1 Dual Hard-Lock + Auto Soft-Lock (De
 var auto_gallop_assist: bool = false
 var camera_shake_enabled: bool = true
 var mouse_steers_mount: bool = false
+var race_guide_enabled: bool = false
+var race_rail_assist_enabled: bool = false
 var castle_lighting_preset: String = ""
 
 
@@ -470,6 +472,8 @@ func save_gameplay_settings(path: String = GAMEPLAY_SETTINGS_PATH) -> Error:
 		"auto_gallop_assist": auto_gallop_assist,
 		"camera_shake_enabled": camera_shake_enabled,
 		"mouse_steers_mount": mouse_steers_mount,
+		"race_guide_enabled": race_guide_enabled,
+		"race_rail_assist_enabled": race_rail_assist_enabled,
 		"castle_lighting_preset": castle_lighting_preset,
 	}
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -500,6 +504,8 @@ func load_gameplay_settings(path: String = GAMEPLAY_SETTINGS_PATH) -> Error:
 		auto_gallop_assist = bool(d.get("auto_gallop_assist", false))
 		camera_shake_enabled = bool(d.get("camera_shake_enabled", true))
 		mouse_steers_mount = bool(d.get("mouse_steers_mount", false))
+		race_guide_enabled = bool(d.get("race_guide_enabled", false))
+		race_rail_assist_enabled = bool(d.get("race_rail_assist_enabled", false))
 		castle_lighting_preset = str(d.get("castle_lighting_preset", "")).strip_edges()
 		gameplay_settings_changed.emit()
 		return OK
@@ -516,6 +522,8 @@ func reset_gameplay_settings(save_now: bool = true, path: String = GAMEPLAY_SETT
 	auto_gallop_assist = false
 	camera_shake_enabled = true
 	mouse_steers_mount = false
+	race_guide_enabled = false
+	race_rail_assist_enabled = false
 	castle_lighting_preset = ""
 	if save_now:
 		save_gameplay_settings(path)

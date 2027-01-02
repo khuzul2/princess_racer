@@ -1,0 +1,41 @@
+{
+  "_comment": "Race guidance visuals and optional track rail assist tuning for Solo Race and Tailor Race.",
+  "guide": {
+    "chevron_count": 7,
+    "chevron_first_ahead_m": 6.5,
+    "chevron_spacing_m": 7.0,
+    "chevron_width_m": 3.2,
+    "chevron_length_m": 1.9,
+    "chevron_height_offset_m": 0.28,
+    "chevron_pulse_speed_hz": 1.5,
+    "beam_height_m": 56.0,
+    "beam_radius_bottom_m": 3.8,
+    "beam_radius_top_m": 1.8,
+    "beam_ring_radius_m": 5.0,
+    "beam_ring_height_m": 9.5,
+    "edge_marker_margin_px": 56.0,
+    "wrong_way_dot_threshold": -0.35,
+    "wrong_way_delay_sec": 1.5,
+    "wrong_way_vel_min_mps": 1.5,
+    "minimap_size_px": 182.0,
+    "minimap_padding_px": 14.0
+  },
+  "rail_assist": {
+    "road_half_width_fallback_m": 4.4,
+    "bridge_safe_half_width_m": 2.9,
+    "inner_deadzone_ratio": 0.42,
+    "edge_margin_m": 0.75,
+    "water_side_extra_margin_m": 1.25,
+    "water_probe_offset_m": 1.8,
+    "max_assist_corridor_m": 18.0,
+    "lookahead_m": 15.0,
+    "heading_align_gain": 2.35,
+    "lateral_restore_gain": 0.55,
+    "max_yaw_rate_rad_s": 1.80,
+    "min_speed_mps": 1.2,
+    "max_airborne_agl_m": 2.2,
+    "override_steer_threshold": 0.25,
+    "override_release_cooldown_sec": 0.45,
+    "min_forward_dot": 0.15
+  }
+}

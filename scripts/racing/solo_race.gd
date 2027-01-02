@@ -382,6 +382,8 @@ var player_stamina: RaceStamina = null
 var stamina_bar: RaceStaminaBar = null
 var mount_bumping: MountBumping = MountBumping.new()
 var obstacles: RaceObstacles = null
+var race_guide: RaceGuide = null
+var rail_assist: RaceRailAssist = RaceRailAssist.new()
 
 var _grounds: RoyalProvingGrounds = null
 var _arches_by_cp: Dictionary = {}
@@ -411,6 +413,7 @@ var _font_serif: Font = null
 var _font_sans: Font = null
 
 var _canvas_layer: CanvasLayer = null
+var _hud_root: Control = null
 var _race_hud_panel: PanelContainer = null
 var _place_lbl: Label = null
 var _clock_lbl: Label = null
@@ -478,6 +481,7 @@ func setup(grounds: RoyalProvingGrounds) -> void:
 	if is_tailor_race():
 		_setup_tailor_race_elements()
 	_build_overlay_ui()
+	_setup_race_guide()
 
 	if _grounds.hud != null:
 		_grounds.hud.set_solo_race_mode(true, "Tailor Race" if is_tailor_race() else "Solo Race")
@@ -585,11 +589,31 @@ func _clear_race_obstacles() -> void:
 	obstacles = null
 
 
+func _setup_race_guide() -> void:
+	_clear_race_guide()
+	if _grounds == null or _grounds.spline_track == null or _hud_root == null:
+		return
+	race_guide = RaceGuide.new()
+	race_guide.name = "RaceGuide"
+	add_child(race_guide)
+	var arch0: TrackSpeedArch3D = _arches_by_cp.get(0, null) as TrackSpeedArch3D
+	var arch0_pos: Vector3 = arch0.global_position if (arch0 != null and is_instance_valid(arch0)) else Vector3.ZERO
+	race_guide.setup(_grounds.spline_track, arch0_pos, _hud_root, _font_serif, _font_sans)
+
+
+func _clear_race_guide() -> void:
+	if race_guide != null and is_instance_valid(race_guide):
+		race_guide.set_all_visible(false)
+		race_guide.queue_free()
+	race_guide = null
+
+
 func _exit_tree() -> void:
 	_clear_player_stamina()
 	if mount_bumping != null:
 		mount_bumping.reset()
 	_clear_race_obstacles()
+	_clear_race_guide()
 
 
 func _abort_to_main_menu() -> void:
@@ -597,6 +621,7 @@ func _abort_to_main_menu() -> void:
 	if mount_bumping != null:
 		mount_bumping.reset()
 	_clear_race_obstacles()
+	_clear_race_guide()
 	if _grounds != null and is_instance_valid(_grounds):
 		_grounds._on_return_to_menu()
 
@@ -829,6 +854,10 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 	if obstacles != null:
 		obstacles.reset_hit_state()
 		obstacles.prepare_race_run()
+	if rail_assist != null:
+		rail_assist.reset()
+	if race_guide != null:
+		race_guide.reset_state()
 	_prev_player_obstacle_s = -START_BEHIND_ARCH_M
 	_prev_player_obstacle_lat = 0.0
 	_prev_player_obstacle_y = 0.0
@@ -843,6 +872,8 @@ func restart_race(wait_for_scene_ready: bool = false) -> void:
 	current_place = -1 if is_tailor_race() else 1
 	if _return_beacon != null:
 		_return_beacon.visible = false
+	if race_guide != null:
+		race_guide.set_all_visible(false)
 
 	if is_tailor_race():
 		for i: int in range(rivals.size()):
@@ -935,6 +966,8 @@ func _finish_race() -> void:
 		mount_bumping.reset()
 	if _return_beacon != null:
 		_return_beacon.visible = false
+	if race_guide != null:
+		race_guide.set_all_visible(false)
 	if _grounds.combat_controller != null and is_instance_valid(_grounds.combat_controller):
 		_grounds.combat_controller.clear_target_lock()
 	if _grounds.active_racer != null:
@@ -1025,6 +1058,22 @@ func _physics_process(delta: float) -> void:
 			player_stamina.drafting = false
 	if is_tailor_race() and mount_bumping != null:
 		mount_bumping.step_race(delta, rules.is_racing(), _grounds.active_racer, rivals)
+	if rail_assist != null and _grounds.spline_track != null:
+		var sm_ra: Node = get_node_or_null("/root/SaveManager")
+		var ra_on: bool = bool(sm_ra.get("race_rail_assist_enabled")) if sm_ra != null else false
+		var r_ent: RacerEntity = _grounds.active_racer
+		var ra_in: Dictionary = r_ent.external_input_state if r_ent.use_external_input else r_ent._gather_live_input_state()
+		rail_assist.step_assist(
+			delta,
+			ra_on,
+			rules.is_racing(),
+			is_paused(),
+			r_ent,
+			_grounds.spline_track,
+			_arch0_spline_s,
+			_spline_total_len,
+			ra_in
+		)
 
 
 func _process(delta: float) -> void:
@@ -1079,6 +1128,53 @@ func _process(delta: float) -> void:
 
 	_refresh_countdown_banner()
 	_refresh_race_hud()
+	_update_race_guide(delta, paused)
+
+
+func _update_race_guide(delta: float, paused: bool) -> void:
+	if race_guide == null or not is_instance_valid(race_guide):
+		return
+	var sm: Node = get_node_or_null("/root/SaveManager")
+	var guide_on: bool = bool(sm.get("race_guide_enabled")) if sm != null else false
+	var show_now: bool = (
+		(not is_result_open())
+		and (not aborted_no_mount)
+		and (not _waiting_for_ready)
+		and (not paused)
+		and (rules.state == SoloRaceRules.State.COUNTDOWN or rules.state == SoloRaceRules.State.RACING)
+	)
+	var expected_cp: int = rules.get_expected_arch_index()
+	var next_arch: TrackSpeedArch3D = _arches_by_cp.get(expected_cp, null) as TrackSpeedArch3D
+	var gate_short: String = "FINISH"
+	if expected_cp == 1:
+		gate_short = "GATE 1"
+	elif expected_cp == 2:
+		gate_short = "GATE 2"
+	var cam: Camera3D = null
+	if _grounds != null and _grounds.camera_rig != null:
+		cam = _grounds.camera_rig.camera
+	var lap_s: float = _player_progress_m
+	if _grounds != null and _grounds.active_racer != null and _grounds.spline_track != null:
+		var coords: Dictionary = RaceObstacles.compute_road_coords(
+			_grounds.spline_track, _arch0_spline_s, _spline_total_len, _grounds.active_racer.global_position, _prev_player_obstacle_s if _has_prev_player_obstacle_s else NAN
+		)
+		lap_s = float(coords["lap_s"])
+	race_guide.update_guide(
+		delta,
+		guide_on,
+		show_now,
+		rules.is_racing(),
+		paused,
+		_grounds.active_racer if _grounds != null else null,
+		cam,
+		_grounds.spline_track if _grounds != null else null,
+		_arch0_spline_s,
+		_spline_total_len,
+		lap_s,
+		next_arch,
+		gate_short,
+		rivals
+	)
 
 
 func _input(event: InputEvent) -> void:
@@ -1607,6 +1703,7 @@ func _build_overlay_ui() -> void:
 	root_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas_layer.add_child(root_ctrl)
+	_hud_root = root_ctrl
 
 	# 1. Top-Center Solo Race HUD Capsule
 	_race_hud_panel = PanelContainer.new()
