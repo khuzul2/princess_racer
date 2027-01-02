@@ -132,7 +132,8 @@ func _apply_shared_wall_glance(
 	brake_held: bool,
 	actual_planar_disp: Vector3,
 	grounded: bool,
-	delta: float
+	delta: float,
+	extra_wall_normal: Vector3 = Vector3.ZERO
 ) -> Dictionary:
 	var result: Dictionary = {
 		"deflected": false,
@@ -176,6 +177,17 @@ func _apply_shared_wall_glance(
 			best_dot = d
 			best_wall_n = hn
 			found = true
+
+	if extra_wall_normal.length_squared() > 1e-4:
+		var ehn: Vector3 = Vector3(extra_wall_normal.x, 0.0, extra_wall_normal.z)
+		if ehn.length_squared() > 1e-4:
+			ehn = ehn.normalized()
+			all_wall_ns.append(ehn)
+			var ed: float = minf(fwd_dir.dot(ehn), impact_dir.dot(ehn))
+			if ed < best_dot:
+				best_dot = ed
+				best_wall_n = ehn
+				found = true
 
 	if not found or best_dot >= -0.04:
 		_wall_blocked_frames = 0
