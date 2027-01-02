@@ -55,25 +55,36 @@ static func try_step_up(
 	var wall_ny_thresh: float = min_floor_ny
 	var max_low_hit_y: float = start_xf.origin.y + max_step_height + 0.05
 
+	var horz_dir: Vector3 = horz_vel / speed
 	var has_blocking_hit: bool = false
+	var has_inward: bool = false
+	var inward_dir: Vector3 = Vector3.ZERO
+	var best_block_dot: float = 1.0
 	for i: int in range(body.get_slide_collision_count()):
 		var col: KinematicCollision3D = body.get_slide_collision(i)
 		if col == null:
 			continue
 		if col.get_collider() is CharacterBody3D:
 			continue
-		if col.get_normal().y >= wall_ny_thresh:
+		var n: Vector3 = col.get_normal()
+		if n.y >= wall_ny_thresh:
 			continue
 		# Tall vertical walls contact the capsule cylinder well above max_step_height; skip casts early.
 		if col.get_position().y > max_low_hit_y:
 			continue
 		has_blocking_hit = true
-		break
+		var hn: Vector3 = Vector3(n.x, 0.0, n.z)
+		if hn.length_squared() > 1e-4:
+			hn = hn.normalized()
+			var d: float = horz_dir.dot(hn)
+			if d < best_block_dot:
+				best_block_dot = d
+				inward_dir = -hn
+				has_inward = true
 	if not has_blocking_hit:
 		return false
 
 	_ensure_cached_params()
-	var horz_dir: Vector3 = horz_vel / speed
 	var horz_dist: float = speed * delta
 	var rid: RID = body.get_rid()
 
@@ -156,31 +167,57 @@ static func try_step_up(
 	var ray_top_y: float = start_xf.origin.y + RAY_START_ABOVE_FEET_M
 	var ray_bot_y: float = ref_base_y - 0.05
 
-	var lip_xz: Vector3 = cp + horz_dir * TREAD_LIP_OFFSET_M
+	if not _verify_tread_along_dir(space, rid, body.collision_mask, cp, horz_dir, ray_top_y, ray_bot_y, start_xf.origin.y, max_allowed_y, min_floor_ny):
+		return false
+	# Also verify perpendicular into the blocking obstacle so angled approaches cannot chain-climb stacked narrow ledges.
+	if has_inward and inward_dir.dot(horz_dir) < 0.98:
+		if not _verify_tread_along_dir(space, rid, body.collision_mask, cp, inward_dir, ray_top_y, ray_bot_y, start_xf.origin.y, max_allowed_y, min_floor_ny):
+			return false
+
+	body.global_position = landing_pos
+	body.velocity.x = horz_vel.x
+	body.velocity.z = horz_vel.z
+	body.velocity.y = -0.20
+	return true
+
+
+static func _verify_tread_along_dir(
+	space: PhysicsDirectSpaceState3D,
+	rid: RID,
+	mask: int,
+	cp: Vector3,
+	dir: Vector3,
+	ray_top_y: float,
+	ray_bot_y: float,
+	start_y: float,
+	max_allowed_y: float,
+	min_floor_ny: float
+) -> bool:
+	var lip_xz: Vector3 = cp + dir * TREAD_LIP_OFFSET_M
 	var q1: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		Vector3(lip_xz.x, ray_top_y, lip_xz.z),
 		Vector3(lip_xz.x, ray_bot_y, lip_xz.z)
 	)
 	q1.exclude = [rid]
-	q1.collision_mask = body.collision_mask
+	q1.collision_mask = mask
 	q1.collide_with_areas = false
 	var rhit1: Dictionary = space.intersect_ray(q1)
 	if rhit1.is_empty() or (rhit1.get("collider") is CharacterBody3D):
 		return false
 	var top_y1: float = (rhit1["position"] as Vector3).y
 	var top_n1: Vector3 = rhit1["normal"] as Vector3
-	if top_y1 < start_xf.origin.y + 0.005 or top_y1 > max_allowed_y:
+	if top_y1 < start_y + 0.005 or top_y1 > max_allowed_y:
 		return false
 	if top_n1.y < min_floor_ny:
 		return false
 
-	var deep_xz: Vector3 = cp + horz_dir * TREAD_DEEP_OFFSET_M
+	var deep_xz: Vector3 = cp + dir * TREAD_DEEP_OFFSET_M
 	var q2: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		Vector3(deep_xz.x, ray_top_y, deep_xz.z),
 		Vector3(deep_xz.x, ray_bot_y, deep_xz.z)
 	)
 	q2.exclude = [rid]
-	q2.collision_mask = body.collision_mask
+	q2.collision_mask = mask
 	q2.collide_with_areas = false
 	var rhit2: Dictionary = space.intersect_ray(q2)
 	if rhit2.is_empty() or (rhit2.get("collider") is CharacterBody3D):
@@ -193,9 +230,4 @@ static func try_step_up(
 		return false
 	if absf(top_y2 - top_y1) > TREAD_MAX_DELTA_Y_M:
 		return false
-
-	body.global_position = landing_pos
-	body.velocity.x = horz_vel.x
-	body.velocity.z = horz_vel.z
-	body.velocity.y = -0.20
 	return true

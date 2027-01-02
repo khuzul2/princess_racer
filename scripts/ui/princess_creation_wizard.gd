@@ -14,9 +14,13 @@ const CASTLE_TEX_COTTAGE: Texture2D = preload("res://scenes/ui/art/castles/castl
 const MOUNT_TEX_PONY: Texture2D = preload("res://scenes/ui/art/cards/mount_pony.png")
 const MOUNT_TEX_HORSE: Texture2D = preload("res://scenes/ui/art/cards/mount_horse.png")
 const MOUNT_TEX_UNICORN: Texture2D = preload("res://scenes/ui/art/cards/mount_unicorn.png")
+const MOUNT_TEX_KIRIN: Texture2D = preload("res://scenes/ui/art/cards/mount_kirin.png")
+const MOUNT_TEX_LION: Texture2D = preload("res://scenes/ui/art/cards/mount_lion.png")
 const MOUNT_TEX_PEGASUS: Texture2D = preload("res://scenes/ui/art/cards/mount_pegasus.png")
 const MOUNT_TEX_GRIFFIN: Texture2D = preload("res://scenes/ui/art/cards/mount_griffin.png")
 const MOUNT_TEX_WYVERN: Texture2D = preload("res://scenes/ui/art/cards/mount_wyvern.png")
+const MOUNT_TEX_ALICORN: Texture2D = preload("res://scenes/ui/art/cards/mount_alicorn.png")
+const MOUNT_TEX_DRAGON: Texture2D = preload("res://scenes/ui/art/cards/mount_dragon.png")
 
 const COL_GOLD_TEXT: Color = RoyalAtelierThemeBuilder.GLASS_TEXT_GOLD
 const COL_IVORY_TEXT: Color = RoyalAtelierThemeBuilder.GLASS_TEXT_MAIN
@@ -32,14 +36,18 @@ const CASTLE_OPTIONS: Array[Dictionary] = [
 
 const GROUND_MOUNT_OPTIONS: Array[Dictionary] = [
 	{"id": "mount_pony", "fallback": "Royal Pony", "desc": "Agile, quick-turning companion.", "tex": MOUNT_TEX_PONY},
-	{"id": "mount_horse", "fallback": "Royal Courser", "desc": "Balanced, swift all-around steed.", "tex": MOUNT_TEX_HORSE},
-	{"id": "mount_unicorn", "fallback": "Starlight Unicorn", "desc": "Graceful stride with arcane poise.", "tex": MOUNT_TEX_UNICORN},
+	{"id": "mount_kirin", "fallback": "Celestial Kirin", "desc": "High-leaping, nimble dragon-stag.", "tex": MOUNT_TEX_KIRIN},
+	{"id": "mount_unicorn", "fallback": "Starhorn Unicorn", "desc": "Balanced stride with arcane poise.", "tex": MOUNT_TEX_UNICORN},
+	{"id": "mount_lion", "fallback": "Sun-Mane Royal Lion", "desc": "Powerful, steady feline runner.", "tex": MOUNT_TEX_LION},
+	{"id": "mount_horse", "fallback": "Royal Courser", "desc": "Fastest top speed and longest sprint.", "tex": MOUNT_TEX_HORSE},
 ]
 
 const FLYING_MOUNT_OPTIONS: Array[Dictionary] = [
-	{"id": "mount_pegasus", "fallback": "Celestial Pegasus", "desc": "Feathered wings with smooth aerial glide.", "tex": MOUNT_TEX_PEGASUS},
-	{"id": "mount_griffin", "fallback": "Golden Griffin", "desc": "Fierce diver with crisp sky-drift control.", "tex": MOUNT_TEX_GRIFFIN},
-	{"id": "mount_wyvern", "fallback": "Emerald Wyvern", "desc": "Bold winged drake built for high speed.", "tex": MOUNT_TEX_WYVERN},
+	{"id": "mount_pegasus", "fallback": "Celestial Pegasus", "desc": "Fastest climb and tightest bank turns.", "tex": MOUNT_TEX_PEGASUS},
+	{"id": "mount_griffin", "fallback": "Suncrest Griffin", "desc": "Agile diver with crisp sky-drift control.", "tex": MOUNT_TEX_GRIFFIN},
+	{"id": "mount_alicorn", "fallback": "Astral Alicorn", "desc": "Balanced winged steed for any sky course.", "tex": MOUNT_TEX_ALICORN},
+	{"id": "mount_wyvern", "fallback": "Stormscale Wyvern", "desc": "Heavy drake built for sustained speed.", "tex": MOUNT_TEX_WYVERN},
+	{"id": "mount_dragon", "fallback": "Sovereign Dragon", "desc": "Top cruise speed and longest sprint.", "tex": MOUNT_TEX_DRAGON},
 ]
 
 @onready var _world_env: WorldEnvironment = %WorldEnvironment
@@ -72,6 +80,7 @@ var _body_host: VBoxContainer = null
 var _name_edit: LineEdit = null
 var _error_lbl: Label = null
 var _option_btns: Array[Button] = []
+var _selected_option_idx: int = 0
 
 var _cancel_modal: ColorRect = null
 var _cancel_keep_btn: Button = null
@@ -444,6 +453,7 @@ func _render_current_step() -> void:
 		_body_host.remove_child(ch)
 		ch.queue_free()
 	_option_btns.clear()
+	_selected_option_idx = 0
 	_name_edit = null
 	_error_lbl = null
 
@@ -625,11 +635,54 @@ func _build_step_4_castle() -> void:
 				_selected_castle = cid
 				_render_current_step()
 		)
+		if selected:
+			_selected_option_idx = _option_btns.size()
 		hb.add_child(card)
 		_option_btns.append(card)
 
 
 func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on_select: Callable) -> void:
+	if options.size() > 3:
+		var grid_vb: VBoxContainer = VBoxContainer.new()
+		grid_vb.add_theme_constant_override("separation", 14)
+		grid_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		grid_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		_body_host.add_child(grid_vb)
+
+		var row_counts: Array[int] = [3, options.size() - 3]
+		var idx: int = 0
+		for row_n: int in row_counts:
+			if row_n <= 0:
+				continue
+			var row_hb: HBoxContainer = HBoxContainer.new()
+			row_hb.add_theme_constant_override("separation", 16)
+			row_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+			grid_vb.add_child(row_hb)
+			for _k: int in range(row_n):
+				if idx >= options.size():
+					break
+				var opt: Dictionary = options[idx]
+				idx += 1
+				var mid: String = String(opt["id"])
+				var disp_name: String = _resolve_mount_name(mid, String(opt["fallback"]))
+				var selected: bool = (selected_id == mid)
+				var card: Button = _make_picture_card(
+					disp_name,
+					String(opt["desc"]),
+					opt["tex"] as Texture2D,
+					selected,
+					func() -> void: on_select.call(mid),
+					true
+				)
+				if selected:
+					_selected_option_idx = _option_btns.size()
+				row_hb.add_child(card)
+				_option_btns.append(card)
+		return
+
 	var hb: HBoxContainer = HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 18)
 	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -646,17 +699,25 @@ func _build_step_mount_cards(options: Array[Dictionary], selected_id: String, on
 			String(opt["desc"]),
 			opt["tex"] as Texture2D,
 			selected,
-			func() -> void: on_select.call(mid)
+			func() -> void: on_select.call(mid),
+			false
 		)
+		if selected:
+			_selected_option_idx = _option_btns.size()
 		hb.add_child(card)
 		_option_btns.append(card)
 
 
-func _make_picture_card(title_str: String, desc_str: String, tex: Texture2D, selected: bool, on_click: Callable) -> Button:
+func _make_picture_card(title_str: String, desc_str: String, tex: Texture2D, selected: bool, on_click: Callable, compact: bool = false) -> Button:
 	var btn: Button = Button.new()
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(220, 290)
+	if compact:
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(336, 336)
+	else:
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(220, 290)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_style_choice_card_button(btn, selected)
 	btn.pressed.connect(on_click)
@@ -666,12 +727,12 @@ func _make_picture_card(title_str: String, desc_str: String, tex: Texture2D, sel
 	mc.add_theme_constant_override("margin_left", 10)
 	mc.add_theme_constant_override("margin_right", 10)
 	mc.add_theme_constant_override("margin_top", 10)
-	mc.add_theme_constant_override("margin_bottom", 12)
+	mc.add_theme_constant_override("margin_bottom", 10 if compact else 12)
 	mc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(mc)
 
 	var vb: VBoxContainer = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 6 if compact else 8)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mc.add_child(vb)
 
@@ -691,22 +752,24 @@ func _make_picture_card(title_str: String, desc_str: String, tex: Texture2D, sel
 	var ttl: Label = Label.new()
 	ttl.text = title_str
 	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ttl.clip_text = true
+	ttl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ttl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_apply_serif(ttl, 16, COL_GOLD_TEXT if selected else COL_IVORY_TEXT)
+	_apply_serif(ttl, 15 if compact else 16, COL_GOLD_TEXT if selected else COL_IVORY_TEXT)
 	ttl_hb.add_child(ttl)
 
 	if selected:
 		var sel_lbl: Label = Label.new()
 		sel_lbl.text = "✦"
 		sel_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_apply_sans(sel_lbl, 14, COL_GOLD_TEXT)
+		_apply_sans(sel_lbl, 13 if compact else 14, COL_GOLD_TEXT)
 		ttl_hb.add_child(sel_lbl)
 
 	var desc: Label = Label.new()
 	desc.text = desc_str
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_apply_sans(desc, 12, COL_IVORY_TEXT if selected else COL_MUTED_TEXT)
+	_apply_sans(desc, 11 if compact else 12, COL_IVORY_TEXT if selected else COL_MUTED_TEXT)
 	vb.add_child(desc)
 
 	return btn
@@ -731,11 +794,19 @@ func _wire_step_focus() -> void:
 		var b: Button = _option_btns[i]
 		b.focus_neighbor_left = b.get_path_to(_option_btns[(i + opt_count - 1) % opt_count])
 		b.focus_neighbor_right = b.get_path_to(_option_btns[(i + 1) % opt_count])
-		b.focus_neighbor_bottom = b.get_path_to(_next_btn if i == opt_count - 1 else _back_btn)
-		if _name_edit != null:
-			b.focus_neighbor_top = b.get_path_to(_name_edit)
+		if opt_count == 5:
+			if i < 3:
+				b.focus_neighbor_top = b.get_path_to(_cancel_btn)
+				b.focus_neighbor_bottom = b.get_path_to(_option_btns[3 if i <= 1 else 4])
+			else:
+				b.focus_neighbor_top = b.get_path_to(_option_btns[0 if i == 3 else 2])
+				b.focus_neighbor_bottom = b.get_path_to(_back_btn if i == 3 else _next_btn)
 		else:
-			b.focus_neighbor_top = b.get_path_to(_cancel_btn)
+			b.focus_neighbor_bottom = b.get_path_to(_next_btn if i == opt_count - 1 else _back_btn)
+			if _name_edit != null:
+				b.focus_neighbor_top = b.get_path_to(_name_edit)
+			else:
+				b.focus_neighbor_top = b.get_path_to(_cancel_btn)
 
 	if _name_edit != null:
 		_name_edit.focus_neighbor_top = _name_edit.get_path_to(_cancel_btn)
@@ -745,16 +816,16 @@ func _wire_step_focus() -> void:
 			_name_edit.focus_neighbor_bottom = _name_edit.get_path_to(_next_btn)
 		_cancel_btn.focus_neighbor_bottom = _cancel_btn.get_path_to(_name_edit)
 	elif opt_count > 0:
-		_cancel_btn.focus_neighbor_bottom = _cancel_btn.get_path_to(_option_btns[opt_count - 1])
+		_cancel_btn.focus_neighbor_bottom = _cancel_btn.get_path_to(_option_btns[2 if opt_count == 5 else opt_count - 1])
 
 	if opt_count > 0:
-		_back_btn.focus_neighbor_top = _back_btn.get_path_to(_option_btns[0])
+		_back_btn.focus_neighbor_top = _back_btn.get_path_to(_option_btns[3 if opt_count == 5 else 0])
 		_next_btn.focus_neighbor_top = _next_btn.get_path_to(_option_btns[opt_count - 1])
 
 	if _name_edit != null:
 		_name_edit.grab_focus()
 	elif opt_count > 0:
-		_option_btns[0].grab_focus()
+		_option_btns[clampi(_selected_option_idx, 0, opt_count - 1)].grab_focus()
 	else:
 		_next_btn.grab_focus()
 

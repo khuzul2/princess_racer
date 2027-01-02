@@ -584,6 +584,21 @@ func _test_block_and_ledge_rejections(pg: RoyalProvingGrounds, r: RacerEntity, e
 		await physics_frame
 		max_m_stack = maxf(max_m_stack, r.global_position.y)
 	_assert(max_m_stack < base_y + 0.30, "Mount does NOT chain-climb stacked 0.25 m ledges (max_rise=%.2fm)" % (max_m_stack - base_y))
+
+	# 5c-angled: 14-degree oblique approach to stacked narrow ledges must NOT climb either.
+	loco.reset_state()
+	var ang_dir: Vector3 = Vector3(cos(deg_to_rad(14.0)), 0.0, sin(deg_to_rad(14.0)))
+	var ang_yaw: float = atan2(-ang_dir.x, -ang_dir.z)
+	_place_body_on_ground(r, Vector2(-12.2, -5.65), ang_yaw)
+	loco._heading_yaw = ang_yaw
+	loco._forward_speed = 10.0
+	var max_m_stack_ang: float = base_y
+	for _f6: int in range(80):
+		loco._heading_yaw = ang_yaw
+		loco.physics_step(dt, {"move": Vector2(0.0, -0.85)})
+		await physics_frame
+		max_m_stack_ang = maxf(max_m_stack_ang, r.global_position.y)
+	_assert(max_m_stack_ang < base_y + 0.30, "Mount angled (14 deg) approach does NOT climb stacked narrow ledges (max_rise=%.2fm)" % (max_m_stack_ang - base_y))
 	stack_body.queue_free()
 	await physics_frame
 
@@ -679,6 +694,30 @@ func _test_head_on_wall_glance_a_d(pg: RoyalProvingGrounds, r: RacerEntity) -> v
 	var dx_d: float = r.global_position.x - start_x_d
 	_assert(hit_d and min_spd_d >= 6.0 and dx_d <= -1.8, "Head-on glance with D (right) turns RIGHT (-X when facing +Z) and keeps moving (dx=%.2fm min_spd=%.1f)" % [dx_d, min_spd_d])
 
+	# Test oblique wall contact while steering INTO the wall never reverses heading.
+	loco.reset_state()
+	var obl_dir: Vector3 = Vector3(cos(deg_to_rad(18.0)), 0.0, sin(deg_to_rad(18.0)))
+	var obl_yaw: float = atan2(-obl_dir.x, -obl_dir.z)
+	_place_body_on_ground(r, Vector2(-1.5, -5.55), obl_yaw)
+	loco._heading_yaw = obl_yaw
+	loco._forward_speed = 16.0
+	var start_x_obl: float = r.global_position.x
+	var min_fwd_dot: float = 1.0
+	var hit_obl: bool = false
+	for _fo: int in range(50):
+		# Facing +X with wall on +Z (rider's right): move_vec.x = +0.6 steers RIGHT into the wall.
+		loco.physics_step(dt, {"move": Vector2(0.6, -1.0)})
+		await physics_frame
+		for ci: int in range(r.get_slide_collision_count()):
+			if r.get_slide_collision(ci).get_collider() == wall_body:
+				hit_obl = true
+		var fwd_now: Vector3 = Vector3(-sin(loco._heading_yaw), 0.0, -cos(loco._heading_yaw))
+		min_fwd_dot = minf(min_fwd_dot, fwd_now.dot(Vector3(1.0, 0.0, 0.0)))
+	var dx_obl: float = r.global_position.x - start_x_obl
+	_assert(hit_obl and min_fwd_dot > 0.3 and dx_obl > 4.0, "Oblique wall contact while steering into wall never reverses heading (hit=%s min_dot=%.2f dx=%.1fm)" % [
+		str(hit_obl), min_fwd_dot, dx_obl
+	])
+
 	# Test braking next to wall lets the mount stop cleanly (can_dismount_now() == true).
 	loco.reset_state()
 	_place_body_on_ground(r, Vector2(4.0, -5.6), PI)
@@ -688,6 +727,21 @@ func _test_head_on_wall_glance_a_d(pg: RoyalProvingGrounds, r: RacerEntity) -> v
 		loco.physics_step(dt, {"move": Vector2.ZERO, "brake_held": true})
 		await physics_frame
 	_assert(loco.get_forward_speed_mps() < 0.5 and loco.can_dismount_now(), "Braking near wall stops cleanly for dismount (spd=%.2f can_dismount=%s)" % [
+		loco.get_forward_speed_mps(), str(loco.can_dismount_now())
+	])
+
+	# Test releasing throttle right after wall contact stops beside the wall and allows dismount.
+	loco.reset_state()
+	_place_body_on_ground(r, Vector2(4.0, -5.8), PI)
+	loco._heading_yaw = PI
+	loco._forward_speed = 12.0
+	for _fg: int in range(10):
+		loco.physics_step(dt, {"move": Vector2(0.0, -1.0)})
+		await physics_frame
+	for _fc: int in range(40):
+		loco.physics_step(dt, {"move": Vector2.ZERO, "brake_held": false})
+		await physics_frame
+	_assert(loco.get_forward_speed_mps() < 1.5 and loco.can_dismount_now(), "Releasing throttle after wall contact stops beside wall for dismount (spd=%.2f can_dismount=%s)" % [
 		loco.get_forward_speed_mps(), str(loco.can_dismount_now())
 	])
 

@@ -1,8 +1,16 @@
 class_name WingClearanceModifier3D
 extends SkeletonModifier3D
 
-# Architecture §4.1: Asymmetric inside-wing wall-guard tuck (2 lightweight lateral Jolt probes)
-# plus high-speed dive wing-sweep fold on the 5 Sky-Wing Flying Mounts.
+# Architecture §4.1: the wings of the flying mounts make room. Two light probes fold the wing on the side of a wall, a dive folds both.
+# Both ways lead to one pose: the one in which the mount's own stoop (`anim_signature`) holds its wings closest to the body. It is read from the
+# clip, so it fits every build of wing, feathered or bat, and lies as clear of rider, tack and body as the clip itself. On the way there the wing
+# rises a little, over the knee of the rider.
+
+const STOOP_CLIP: StringName = &"anim_signature"
+const STOOP_SAMPLES: int = 48
+const MAX_WALL_TUCK: float = 0.88
+const DIVE_SHARE: float = 0.72
+const ARCH_DEG: float = 10.0  # how far the shoulder rises half way
 
 var host_body: CollisionObject3D = null
 var wingspan_m: float = 4.4
@@ -14,12 +22,17 @@ var _right_tuck: float = 0.0
 var _dive_fold: float = 0.0
 
 var _cached_skel_id: int = 0
-var _l_sh: int = -1
-var _r_sh: int = -1
-var _l_el: int = -1
-var _r_el: int = -1
-var _l_wr: int = -1
-var _r_wr: int = -1
+var _left: Wing = Wing.new()
+var _right: Wing = Wing.new()
+
+
+## One wing in the stoop: how its bones are turned there, and where and how long the ones lie that carry its skin (only they are moved and stretched).
+class Wing:
+	var turns: Dictionary[int, Quaternion] = {}
+	var places: Dictionary[int, Vector3] = {}
+	var sizes: Dictionary[int, Vector3] = {}
+	var shoulder: int = -1
+	var ahead: Vector3 = Vector3.FORWARD  # the way the mount looks, seen from the bone that holds the shoulder; its sign says to which side the wing rises
 
 
 func update_wall_probes(delta: float) -> void:
@@ -39,10 +52,10 @@ func update_wall_probes(delta: float) -> void:
 			var hr: Dictionary = space.intersect_ray(qr)
 			if not hl.is_empty():
 				var dl: float = center_ws.distance_to(hl["position"] as Vector3)
-				target_l = clampf(1.0 - (dl / half_span), 0.0, 0.88)
+				target_l = clampf(1.0 - (dl / half_span), 0.0, MAX_WALL_TUCK)
 			if not hr.is_empty():
 				var dr: float = center_ws.distance_to(hr["position"] as Vector3)
-				target_r = clampf(1.0 - (dr / half_span), 0.0, 0.88)
+				target_r = clampf(1.0 - (dr / half_span), 0.0, MAX_WALL_TUCK)
 
 	var l_rate: float = 11.8 if target_l > _left_tuck else 3.2
 	var r_rate: float = 11.8 if target_r > _right_tuck else 3.2
@@ -72,36 +85,109 @@ func _process_modification_with_delta(_delta: float) -> void:
 	if skel == null:
 		return
 	if skel.get_instance_id() != _cached_skel_id:
-		_cached_skel_id = skel.get_instance_id()
-		_l_sh = skel.find_bone("WingShoulder_L")
-		_r_sh = skel.find_bone("WingShoulder_R")
-		_l_el = skel.find_bone("WingElbow_L")
-		_r_el = skel.find_bone("WingElbow_R")
-		_l_wr = skel.find_bone("WingWrist_L")
-		_r_wr = skel.find_bone("WingWrist_R")
+		_learn_stoop(skel)
+	_fold(skel, _left, maxf(_left_tuck, _dive_fold * DIVE_SHARE))
+	_fold(skel, _right, maxf(_right_tuck, _dive_fold * DIVE_SHARE))
 
-	var eff_l: float = clampf(maxf(_left_tuck, _dive_fold * 0.72), 0.0, 1.0)
-	var eff_r: float = clampf(maxf(_right_tuck, _dive_fold * 0.72), 0.0, 1.0)
-	if eff_l <= 0.004 and eff_r <= 0.004:
+
+## Brings every bone of one wing by the share `weight` of the way to its place in the stoop.
+func _fold(skel: Skeleton3D, wing: Wing, weight: float) -> void:
+	if weight <= 0.004:
 		return
+	var share: float = minf(weight, 1.0)
+	for bone: int in wing.turns:
+		skel.set_bone_pose_rotation(bone, skel.get_bone_pose_rotation(bone).slerp(wing.turns[bone], share).normalized())
+	for bone: int in wing.places:
+		skel.set_bone_pose_position(bone, skel.get_bone_pose_position(bone).lerp(wing.places[bone], share))
+	for bone: int in wing.sizes:
+		skel.set_bone_pose_scale(bone, skel.get_bone_pose_scale(bone).lerp(wing.sizes[bone], share))
+	if wing.shoulder >= 0:
+		var rise: float = deg_to_rad(ARCH_DEG) * 4.0 * share * (1.0 - share)
+		skel.set_bone_pose_rotation(wing.shoulder, (Quaternion(wing.ahead, rise) * skel.get_bone_pose_rotation(wing.shoulder)).normalized())
 
-	# Cambered exterior fold (strictly keeps wings outside barrel & rider!)
-	if eff_l > 0.004:
-		_apply_wing_joint_fold(skel, _l_sh, _l_el, _l_wr, eff_l, -1.0)
-	if eff_r > 0.004:
-		_apply_wing_joint_fold(skel, _r_sh, _r_el, _r_wr, eff_r, 1.0)
+
+## Reads turns, places and stretches of all wing bones at the moment of the stoop at which the wing tips are closest to the middle of the body.
+func _learn_stoop(skel: Skeleton3D) -> void:
+	_cached_skel_id = skel.get_instance_id()
+	_left = Wing.new()
+	_right = Wing.new()
+	var clip: Animation = _find_stoop_clip(skel)
+	if clip == null:
+		return
+	var tracks: Dictionary[int, int] = {}
+	var other: PackedInt32Array = PackedInt32Array()
+	for t: int in range(clip.get_track_count()):
+		if clip.track_get_type(t) == Animation.TYPE_ROTATION_3D:
+			var bone: int = _wing_bone(skel, clip, t)
+			if bone >= 0:
+				tracks[bone] = t
+		elif clip.track_get_type(t) == Animation.TYPE_POSITION_3D or clip.track_get_type(t) == Animation.TYPE_SCALE_3D:
+			if _wing_bone(skel, clip, t) >= 0:
+				other.append(t)
+	var closest: float = INF
+	var moment: float = 0.0
+	for k: int in range(STOOP_SAMPLES):
+		var time: float = clip.length * float(k) / float(STOOP_SAMPLES)
+		var reach: float = maxf(_tip_reach(skel, clip, tracks, "L", time), _tip_reach(skel, clip, tracks, "R", time))
+		if reach < closest:
+			closest = reach
+			moment = time
+	for bone: int in range(skel.get_bone_count()):
+		var bone_name: String = skel.get_bone_name(bone)
+		if not bone_name.begins_with("Wing"):
+			continue
+		var wing: Wing = _wing_of(bone_name)
+		if wing == null:
+			continue
+		# a bone that never turns in the clip has no track
+		wing.turns[bone] = clip.rotation_track_interpolate(tracks[bone], moment) if tracks.has(bone) else skel.get_bone_rest(bone).basis.get_rotation_quaternion()
+		if bone_name.begins_with("WingShoulder") and skel.get_bone_parent(bone) >= 0:
+			wing.shoulder = bone
+			wing.ahead = (skel.get_bone_global_rest(skel.get_bone_parent(bone)).basis.orthonormalized().inverse() * Vector3.FORWARD).normalized() * (1.0 if wing == _left else -1.0)
+	for t: int in other:
+		var bone: int = _wing_bone(skel, clip, t)
+		var wing: Wing = _wing_of(skel.get_bone_name(bone))
+		if wing == null:
+			continue
+		if clip.track_get_type(t) == Animation.TYPE_POSITION_3D:
+			wing.places[bone] = clip.position_track_interpolate(t, moment)
+		else:
+			wing.sizes[bone] = clip.scale_track_interpolate(t, moment)
 
 
-func _apply_wing_joint_fold(skel: Skeleton3D, sh_i: int, el_i: int, wr_i: int, w: float, side_sign: float) -> void:
-	if sh_i >= 0:
-		var q_cur: Quaternion = skel.get_bone_pose_rotation(sh_i)
-		var q_tuck: Quaternion = Quaternion(Vector3.UP, side_sign * deg_to_rad(28.0 * w)) * Quaternion(Vector3.FORWARD, -side_sign * deg_to_rad(18.0 * w))
-		skel.set_bone_pose_rotation(sh_i, (q_cur * q_tuck).normalized())
-	if el_i >= 0:
-		var q_el: Quaternion = skel.get_bone_pose_rotation(el_i)
-		var q_fold: Quaternion = Quaternion(Vector3.UP, -side_sign * deg_to_rad(36.0 * w))
-		skel.set_bone_pose_rotation(el_i, (q_el * q_fold).normalized())
-	if wr_i >= 0:
-		var q_wr: Quaternion = skel.get_bone_pose_rotation(wr_i)
-		var q_wfold: Quaternion = Quaternion(Vector3.UP, side_sign * deg_to_rad(24.0 * w))
-		skel.set_bone_pose_rotation(wr_i, (q_wr * q_wfold).normalized())
+func _wing_of(bone_name: String) -> Wing:
+	return _left if bone_name.ends_with("_L") else (_right if bone_name.ends_with("_R") else null)
+
+
+## The wing bone that a track of the clip moves, or -1.
+func _wing_bone(skel: Skeleton3D, clip: Animation, track: int) -> int:
+	var bone_name: String = String(clip.track_get_path(track).get_concatenated_subnames())
+	return skel.find_bone(bone_name) if bone_name.begins_with("Wing") else -1
+
+
+## Distance of the wing tip from the middle of the body at one moment of the clip, with all other bones at rest.
+func _tip_reach(skel: Skeleton3D, clip: Animation, tracks: Dictionary[int, int], side: String, time: float) -> float:
+	var chain: PackedInt32Array = PackedInt32Array()
+	var bone: int = skel.find_bone("WingTip_" + side)
+	if bone < 0:
+		bone = skel.find_bone("WingWrist_" + side)
+	while bone >= 0 and skel.get_bone_name(bone).begins_with("Wing"):
+		chain.append(bone)
+		bone = skel.get_bone_parent(bone)
+	var place: Transform3D = skel.get_bone_global_rest(bone) if bone >= 0 else Transform3D.IDENTITY
+	for i: int in range(chain.size() - 1, -1, -1):
+		var local: Transform3D = skel.get_bone_rest(chain[i])
+		if tracks.has(chain[i]):
+			local.basis = Basis(clip.rotation_track_interpolate(tracks[chain[i]], time))
+		place = place * local
+	return absf(place.origin.x)
+
+
+func _find_stoop_clip(skel: Skeleton3D) -> Animation:
+	var node: Node = skel
+	while node != null and node != host_body:
+		for player: Node in node.find_children("*", "AnimationPlayer", true, false):
+			if (player as AnimationPlayer).has_animation(STOOP_CLIP):
+				return (player as AnimationPlayer).get_animation(STOOP_CLIP)
+		node = node.get_parent()
+	return null

@@ -416,7 +416,8 @@ func apply_lighting_preset(
 	world_env: WorldEnvironment,
 	key_light: DirectionalLight3D,
 	mounts: Array[Node3D],
-	host_node: Node3D
+	host_node: Node3D,
+	farm_animals: Array[FarmAnimal] = []
 ) -> Dictionary:
 	var idx: int = RoyalStageBackdrop.find_preset_index(preset_id)
 	var p: Dictionary = RoyalStageBackdrop.get_preset_by_index(idx)
@@ -789,6 +790,21 @@ func apply_lighting_preset(
 			)
 		if m.has_method("set_sun_direction"):
 			m.call("set_sun_direction", light_fwd)
+
+	# 8b. Sync Farm Animals with Exact Preset Atmosphere & Night Readability
+	var animal_rim: float = float(p["rim"]) * (0.65 if is_moonlit else (0.72 if active_is_twilight else 0.78))
+	for fa: FarmAnimal in farm_animals:
+		if fa != null and is_instance_valid(fa):
+			fa.apply_castle_lighting(
+				active_preset_id,
+				pastel_shd,
+				base_sh_depth,
+				rim_col,
+				animal_rim,
+				hemi_sky,
+				hemi_gnd,
+				active_is_twilight
+			)
 
 	# 9. Sync Floating Storybook Particles (Blossom Petals / Golden Pollen Motes)
 	if _particles != null and _particle_mat != null:

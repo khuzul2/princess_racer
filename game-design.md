@@ -1,7 +1,7 @@
 # Game Design Document: Royal Dash (Working Title)
 
 ## 1. High-Concept Pitch
-A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whiplash* × *Road Rash*, with *Above the Forgotten Kingdom*-inspired aerial racing) where customizable Princesses ride fantasy mounts across two distinct championship divisions—charging across **Ground Races** on nimble Ponies, armored Warhorses, Unicorns, and mythic Alicorns, then unlocking **Sky Races** to soar through cloud kingdoms and valley gorges atop Pegasi, Griffins, armored Wyverns, and higher-tier Sovereign Dragons—to out-race, out-fight, and out-smart Rival Princesses and snatch a captive Prince at the finish line.
+A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whiplash* × *Road Rash*, with *Above the Forgotten Kingdom*-inspired aerial racing) where customizable Princesses ride fantasy mounts across two distinct championship divisions—charging across **Ground Races** on nimble Ponies, armored Warhorses, Unicorns, Kirins, and Royal Lions, then unlocking **Sky Races** to soar through cloud kingdoms and valley gorges atop Pegasi, Griffins, Alicorns, armored Wyverns, and Dragons—to out-race, out-fight, and out-smart Rival Princesses and snatch a captive Prince at the finish line.
 
 ## 2. Core Design Pillars
 1. **Immediate Kinetic Joy:** Every second on the track offers tactile feedback—drifting, jumping, swinging weapons, bashing rivals, and smashing through monsters—amplified by flowing anime hair/dresses and crisp combat hit-stop.
@@ -22,17 +22,16 @@ A vibrant, high-energy **cute anime arcade combat-racer** (*Mario Kart* × *Whip
    * **Any Finish (1st–8th):** Earn **Royal Ribbons** and **Star Oats** so even a tough loss visibly strengthens the player for a rematch.
 
 ### Strict Ground vs. Sky Division Separation & Unlock Progression
-* **Separate Race Divisions (10-Mount Roster):** **Ground Races** and **Sky Races** are strictly separate competitive modes. Terrestrial Mounts (`Pony`, `Horse`, `Unicorn` + Elite `Celestial Kirin`, `Sun-Mane Royal Lion`) compete exclusively in Ground Races; Flying Mounts (`Pegasus`, `Griffin`, `Wyvern` + Elite `Alicorn`, `Sovereign Dragon`) compete exclusively in Sky Races.
+* **Separate Race Divisions (10-Mount Roster):** **Ground Races** and **Sky Races** are strictly separate competitive modes. Terrestrial Mounts (`Pony`, `Kirin`, `Unicorn`, `Lion`, `Horse`) compete exclusively in Ground Races; Flying Mounts (`Pegasus`, `Griffin`, `Alicorn`, `Wyvern`, `Dragon`) compete exclusively in Sky Races.
 * **Unlocking Sky Races (The Royal Wing License):**
   * All Sky Races begin locked behind the **Sky-Wing Division Gate** (*"Requires an Unlocked Flying Mount"*).
-  * Earning the **Royal Wing License**—either by winning Track G2 (*Ironcrest Citadel*) **or** reaching the High Eyrie **Star Oats** milestone (guaranteeing zero progression dead-ends)—invites the player to the **High Eyrie Sky-Dock** to freely **choose 1 starter Flying Mount** from the core trio: **Pegasus**, **Griffin**, or **Wyvern**.
-  * Unlocking that first Flying Mount immediately unlocks the **Sky-Wing Regatta Cup**; the remaining two core flyers are unlocked via **Star Oats** and Prince rescues.
-* **Higher-Tier Sovereign Prestige Mounts:** Each division culminates in two iconic Elite Sovereign mounts: **Celestial Kirin** & **Sun-Mane Royal Lion** for Ground Races and **Alicorn** & **Sovereign Dragon** (*The Reedcrown Sovereign*) for Sky Races.
+  * Earning the **Royal Wing License**—either by winning Track G2 (*Ironcrest Citadel*) **or** reaching the High Eyrie **Star Oats** milestone (guaranteeing zero progression dead-ends)—invites the player to the **High Eyrie Sky-Dock** to freely **choose 1 starter Flying Mount** from the five flyers (**Pegasus**, **Griffin**, **Alicorn**, **Wyvern**, or **Dragon**).
+  * Unlocking that first Flying Mount immediately unlocks the **Sky-Wing Regatta Cup**; the remaining mounts are unlocked via **Star Oats** and Prince rescues.
 
 ### Currencies
 * **Royal Ribbons:** Earned from race finishes, rival knockdowns, Wind-Bell chains, and stunts. Spent on Princess outfits, hairstyles, weapons, armors, and cosmetic mount flair.
 * **Star Oats:** Earned from racing and slaying track mobs. Spent in the Stables and High Eyrie to unlock mounts and level them up (Rank 1 → 5), increasing Max HP, Attack Damage, and visual evolutions.
-* **Collected Princes (Meta-Progression):** Unlock higher Championship Cups, equippable passive perks, and Master-Tier Sovereign mounts (**Alicorn** & **Dragon**).
+* **Collected Princes (Meta-Progression):** Unlock higher Championship Cups and equippable passive perks.
 
 ### Outfit & Accessory Tiers
 Every outfit and accessory slot offers **40 options** in five tiers: **4 base, 8 bronze, 16 silver, 8 gold and 4 platinum**. This holds for every such slot, including new ones and the mount tack slots. The one exception is lingerie: all of it is base.
@@ -83,26 +82,27 @@ With proper weapons equipped, item crates only grant tactical tools: **Rose Bria
 
 Mounts are active combat partners with their own **HP Pool**, **Primary Attack** (short cooldown), and **Signature Class Attack** (charged meter), organized into two strictly separate racing divisions:
 
-### 5.1 Ground Division — Terrestrial Mounts (`5 Mounts`: 3 Base + 2 Elite)
+### 5.1 Ground Division — Terrestrial Mounts (`5 Mounts`)
+*Per-mount handling stats live in `data/mounts/mount_stats.json` (lightest & most agile to heaviest & fastest top speed):*
 
-| Mount Class | Tier | Mount HP | Handling Profile | Primary Attack | Signature Attack | Track Synergy |
+| Mount Class | Stats (Run / Sprint / Accel / Jump / Turn / Weight) | Mount HP | Handling Profile | Primary Attack | Signature Attack | Track Synergy |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Pony** *(Royal Palfrey)* | Base Core | Low | Tiny hitbox, tightest drift, instant acceleration | **Double Back-Kick:** Blasts tailgaters backward | **Nimble Vault:** Double-jump with landing shockwave | Tight village lanes, hedge slaloms |
-| **Horse** *(Royal Courser)* | Base Core | High | Balanced heavy weight, strong top speed, reliable drift; ignores Heavy Armor | **Iron Shoulder-Slam:** Heavy lateral shove | **Trample Charge:** Unstoppable bulldozer through barriers & mobs | Siege viaducts, destructible shortcuts |
-| **Unicorn** *(Starhorn Courser)* | Base Core | Medium | Balanced speed/handling, fast meter charge | **Horn Gore:** Shield-piercing forward thrust | **Prismatic Blink:** 30m phase-dash damaging enemies | Gothic spires, arcane beam hazards |
-| **Celestial Kirin** *(Jade Dragon-Stag)* | **Elite Sovereign** | Med-High | Supreme agile drift + radiant cloud-step grip over hazards | **Antler Tempest:** Sweeping jade lightning arc | **Cloud-Flame Stampede:** High-speed radiant barrier + tracking spirit sparks | Master Ground Cups & mystical shortcuts |
-| **Sun-Mane Royal Lion** *(Solar Sovereign)* | **Elite Sovereign** | Very High | Explosive burst acceleration, fierce poise; ignores Heavy Armor | **Rending Pounce:** Crushing feline claw swipe | **Solar Roar Blitz:** Shockwave roar staggering rivals + blazing sprint | Siege viaducts & combat brawls |
+| **Pony** *(Royal Palfrey)* | 18.4 / 23.8 m/s · 23.0 m/s² · 1.3 m (2×) · 3.10 rad/s · 250 kg | Low | Tiny hitbox, tightest drift, instant acceleration, double-jump | **Double Back-Kick:** Blasts tailgaters backward | **Nimble Vault:** Double-jump with landing shockwave | Tight village lanes, hedge slaloms |
+| **Celestial Kirin** *(Jade Dragon-Stag)* | 19.0 / 23.4 m/s · 21.0 m/s² · 2.1 m · 2.85 rad/s · 340 kg | Med-High | Agile drift, highest single jump, cloud-step grip over grass | **Antler Tempest:** Sweeping jade lightning arc | **Cloud-Flame Stampede:** High-speed radiant barrier + tracking spirit sparks | Technical courses & mystical shortcuts |
+| **Unicorn** *(Starhorn Courser)* | 19.4 / 23.3 m/s · 19.5 m/s² · 1.7 m · 2.65 rad/s · 420 kg | Medium | Balanced speed/handling, fast meter charge | **Horn Gore:** Shield-piercing forward thrust | **Prismatic Blink:** 30m phase-dash damaging enemies | Gothic spires, arcane beam hazards |
+| **Sun-Mane Royal Lion** *(Sun-Mane Lion)* | 19.8 / 23.2 m/s · 18.5 m/s² · 1.7 m · 2.45 rad/s · 500 kg | Very High | Strong top speed, fierce poise; ignores Heavy Armor | **Rending Pounce:** Crushing feline claw swipe | **Solar Roar Blitz:** Shockwave roar staggering rivals + blazing sprint | Siege viaducts & combat brawls |
+| **Horse** *(Royal Courser)* | 20.2 / 23.4 m/s · 16.5 m/s² · 1.2 m · 2.25 rad/s · 600 kg | High | Highest ground top speed & longest sprint; ignores Heavy Armor | **Iron Shoulder-Slam:** Heavy lateral shove | **Trample Charge:** Unstoppable bulldozer through barriers & mobs | Siege viaducts, destructible shortcuts |
 
-### 5.2 Sky-Wing Division — Flying Mounts (`5 Mounts`: 3 Base + 2 Elite — Unlocked via Royal Wing License)
-*Players choose **Pegasus**, **Griffin**, or **Wyvern** as their first Flying Mount upon unlocking the Sky-Wing Division; **Alicorn** and **Sovereign Dragon** are the Elite Sovereign unlocks.*
+### 5.2 Sky-Wing Division — Flying Mounts (`5 Mounts` — Unlocked via Royal Wing License)
+*Players may choose any of the five Flying Mounts; per-mount flight stats live in `data/mounts/mount_stats.json`:*
 
-| Flying Mount | Tier | Mount HP | Flight & Energy Profile | Primary Attack | Signature Attack | Sky Track Synergy |
+| Flying Mount | Stats (Cruise / Sprint / Accel / Climb / Turn / Weight) | Mount HP | Flight & Energy Profile | Primary Attack | Signature Attack | Sky Track Synergy |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Pegasus** *(Celestial Skydancer)* | Base Core | Low-Med | Highest climb rate, rapid wingbeat cadence, tightest air-brake turn, narrowest wing-tuck | **Gale Wing-Buffet:** Wide lateral gust shoving flankers off Wind Roads & deflecting shots | **Valkyrie Sky-Dive:** Folds feathered wings into an arrow dive with velocity-scaled shockwave | Floating marble arches, vertical thermals |
-| **Griffin** *(Suncrest Raptor)* | Base Core | Medium | Crisp roll-snap reversals, high mid-air clash poise, **Thermal Pounce** surge out of Sky-Drifts | **Talon Raking Swoop:** Diagonal claw slash draining *Winded* stamina & tilting rival bank | **Raptor Screech & Pounce:** Forward sonic slow cone + homing aerial lunge onto leader | Forest canopy gorges, tight canyon slaloms |
-| **Wyvern** *(Stormscale Bruiser)* | Base Core | High | Heavy 2-legged draconic flyer; high dive momentum, ignores **Heavy Armor** penalty, wide wake | **Barbed Tail-Lash:** Sweeping venomous tail-vane smash clearing flankers & tailgaters | **Stormscale Blitz:** Armored corkscrew barrel-roll smashing sky-barriers & scattering rivals | Tempest viaducts, heavy mob blockades |
-| **Alicorn** *(Astral Winged Sovereign)* | **Elite Sovereign** | Med-High | Supreme radiant sky-hybrid; effortless climb + prismatic wingbeat acceleration | **Starlight Horn-Lance:** Piercing forward astral beam | **Celestial Ascension:** Radiant starlight vortex shielding rider & boosting ring chains | Master Sky Cups & high-altitude speedways |
-| **Sovereign Dragon** *(Reedcrown Sovereign)* | **Elite Sovereign** | Very High | Four-legged royal dragon; supreme terminal dive speed, undulating spine lead/trail, ignores **Heavy Armor** | **Cinder Breath / Tail-Vane Sweep:** Forward flame-cone burst or heavy tail-fin slam | **Sovereign Ember Jet:** 3.5s draconic afterburner jet-stream leaving a scorching slipstream wake | Master Sky Cups, Sea of Clouds & Storm Eyries |
+| **Pegasus** *(Celestial Skydancer)* | 20.4 / 25.9 m/s · 21.0 m/s² · 16.0 m/s² · 2.45 rad/s · 360 kg | Low-Med | Highest climb rate, rapid wingbeat cadence, tightest air-brake turn, 4.2 m wingspan | **Gale Wing-Buffet:** Wide lateral gust shoving flankers off Wind Roads & deflecting shots | **Valkyrie Sky-Dive:** Folds feathered wings into an arrow dive with velocity-scaled shockwave | Floating marble arches, vertical thermals |
+| **Griffin** *(Suncrest Raptor)* | 20.8 / 25.8 m/s · 20.0 m/s² · 15.0 m/s² · 2.38 rad/s · 420 kg | Medium | Crisp roll-snap reversals, high mid-air clash poise, **Thermal Pounce** surge out of Sky-Drifts | **Talon Raking Swoop:** Diagonal claw slash draining *Winded* stamina & tilting rival bank | **Raptor Screech & Pounce:** Forward sonic slow cone + homing aerial lunge onto leader | Forest canopy gorges, tight canyon slaloms |
+| **Alicorn** *(Winged Astral Steed)* | 21.4 / 25.7 m/s · 18.5 m/s² · 14.5 m/s² · 2.20 rad/s · 500 kg | Med-High | Balanced sky-hybrid; strong climb + steady cruise across 4.8 m wingspan | **Starlight Horn-Lance:** Piercing forward astral beam | **Celestial Ascension:** Radiant starlight vortex shielding rider & boosting ring chains | High-altitude speedways & ring chains |
+| **Wyvern** *(Stormscale Bruiser)* | 22.0 / 25.8 m/s · 17.0 m/s² · 13.5 m/s² · 2.00 rad/s · 620 kg | High | Heavy 2-legged draconic flyer; high dive momentum, ignores **Heavy Armor** penalty, 5.0 m wingspan | **Barbed Tail-Lash:** Sweeping venomous tail-vane smash clearing flankers & tailgaters | **Stormscale Blitz:** Armored corkscrew barrel-roll smashing sky-barriers & scattering rivals | Tempest viaducts, heavy mob blockades |
+| **Dragon** *(Reedcrown Dragon)* | 22.6 / 25.8 m/s · 16.0 m/s² · 12.5 m/s² · 1.85 rad/s · 720 kg | Very High | Four-legged royal dragon; highest cruise & dive speed, longest sprint, ignores **Heavy Armor**, 5.4 m wingspan | **Cinder Breath / Tail-Vane Sweep:** Forward flame-cone burst or heavy tail-fin slam | **Sovereign Ember Jet:** 3.5s draconic afterburner jet-stream leaving a scorching slipstream wake | Sea of Clouds & Storm Eyries |
 
 ### Mount Tack Slots (All Transmog-Enabled Across Both Divisions)
 1. **Horseshoes (Ground) / Pinion & Wing-Claw Bands (Sky):** Terrain grip or wingbeat climb efficiency + Kick/Talon/Tail damage modifiers.

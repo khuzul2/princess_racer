@@ -39,6 +39,9 @@ var _last_turn_rate: float = 0.0
 
 var race_stamina: RaceStamina = null
 var _was_race_sprinting: bool = false
+var _bump_push_vel: Vector3 = Vector3.ZERO
+var _bump_push_decay_mps2: float = 0.0
+var _applied_bump_vel: Vector3 = Vector3.ZERO
 var _stumble_timer: float = 0.0
 var _stumble_duration: float = 1.0
 var _stumble_speed_keep_factor: float = 0.60
@@ -70,6 +73,9 @@ func reset_state() -> void:
 	_visual_bank = 0.0
 	_visual_drift_yaw = 0.0
 	_was_race_sprinting = false
+	_bump_push_vel = Vector3.ZERO
+	_bump_push_decay_mps2 = 0.0
+	_applied_bump_vel = Vector3.ZERO
 	_stumble_timer = 0.0
 	_stumble_duration = 1.0
 	_stumble_speed_keep_factor = 0.60
@@ -85,6 +91,19 @@ func apply_external_boost(bonus_mps: float, duration_sec: float) -> void:
 	_boost_bonus_mps = maxf(_boost_bonus_mps, bonus_mps)
 	_boost_timer = maxf(_boost_timer, duration_sec)
 	_forward_speed = maxf(_forward_speed, (_profile.top_speed_mps if _profile != null else 18.0) * 0.88 + bonus_mps * 0.6)
+
+
+func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_sec: float = 0.4) -> void:
+	var loss: float = clampf(speed_loss_fraction, 0.0, 0.35)
+	_forward_speed *= (1.0 - loss)
+	var flat_push: Vector3 = Vector3(push_vel_ws.x, 0.0, push_vel_ws.z)
+	if flat_push.length_squared() > 1e-8:
+		var right_dir: Vector3 = Vector3(cos(_heading_yaw), 0.0, -sin(_heading_yaw))
+		var lat_push: float = flat_push.dot(right_dir)
+		_bump_push_vel += right_dir * lat_push
+		var mag: float = _bump_push_vel.length()
+		if mag > 1e-4:
+			_bump_push_decay_mps2 = maxf(_bump_push_decay_mps2, mag / maxf(0.05, push_duration_sec))
 
 
 func apply_jump_ramp_impulse(up_mps: float, forward_bonus_mps: float) -> void:
@@ -112,6 +131,7 @@ func apply_obstacle_stumble(speed_keep_factor: float = 0.60, duration_sec: float
 	_stumble_duration = maxf(0.1, duration_sec)
 	_stumble_timer = _stumble_duration
 	_landing_compress = maxf(_landing_compress, 0.85)
+	_reset_wall_glance_state()
 
 
 func is_stumbling() -> bool:
@@ -125,6 +145,9 @@ func set_surface_type(is_road_surface: bool, is_shallow_water: bool) -> void:
 
 
 func sync_heading_from_racer() -> void:
+	_reset_wall_glance_state()
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 
@@ -132,6 +155,8 @@ func sync_heading_from_racer() -> void:
 func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float, _ceiling_strength: float, delta: float) -> void:
 	if _racer == null or radial_strength <= 0.001:
 		return
+	if radial_strength > 0.25:
+		_reset_wall_glance_state()
 	var desired_yaw: float = atan2(-inward_dir_ws.x, -inward_dir_ws.z)
 	var turn_k: float = clampf(delta * (1.8 + radial_strength * 4.2), 0.0, 1.0)
 	_heading_yaw = lerp_angle(_heading_yaw, desired_yaw, turn_k)
@@ -335,14 +360,20 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	# Velocity integration with lateral drift slip vs grip
 	var fwd_dir: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
 	var desired_planar: Vector3 = fwd_dir * _forward_speed
-	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
 	var grip_k: float = clampf(_profile.drift_grip * _profile.tune_drift_grip, 0.35, 0.98) if _is_drifting else 0.94
 	var lateral_lerp: float = minf(1.0, delta * lerpf(5.5, 22.0, grip_k))
-	if _wall_escape_timer > 0.0:
-		lateral_lerp = minf(lateral_lerp, delta * (1.2 if _wall_escape_level >= 2 else 2.5))
+	if _wall_deflected_last_frame and throttle_in > 0.05 and not brake_held and absf(steer_in) <= 0.15 and _forward_speed > 0.5:
+		lateral_lerp = minf(lateral_lerp, delta * 6.0)
 	var next_planar: Vector3 = cur_planar.lerp(desired_planar, lateral_lerp)
-	_racer.velocity.x = next_planar.x
-	_racer.velocity.z = next_planar.z
+	_applied_bump_vel = _bump_push_vel
+	_racer.velocity.x = next_planar.x + _applied_bump_vel.x
+	_racer.velocity.z = next_planar.z + _applied_bump_vel.z
+	if _bump_push_vel.length_squared() > 1e-6:
+		_bump_push_vel = _bump_push_vel.move_toward(Vector3.ZERO, _bump_push_decay_mps2 * delta)
+		if _bump_push_vel.length_squared() <= 1e-6:
+			_bump_push_vel = Vector3.ZERO
+			_bump_push_decay_mps2 = 0.0
 
 	if grounded and _racer.velocity.y <= 0.0:
 		_racer.velocity.y = -0.45
@@ -358,6 +389,28 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	if _racer.is_on_floor():
 		_last_floor_y = _racer.global_position.y
 
+	if _applied_bump_vel.length_squared() > 1e-6 or _bump_push_vel.length_squared() > 1e-6:
+		for ci: int in range(_racer.get_slide_collision_count()):
+			var col: KinematicCollision3D = _racer.get_slide_collision(ci)
+			if col == null:
+				continue
+			var n: Vector3 = col.get_normal()
+			if n.y >= 0.65:
+				continue
+			var n_flat: Vector3 = Vector3(n.x, 0.0, n.z)
+			if n_flat.length_squared() <= 1e-6:
+				continue
+			n_flat = n_flat.normalized()
+			var app_into: float = _applied_bump_vel.dot(n_flat)
+			if app_into < 0.0:
+				_applied_bump_vel -= n_flat * app_into
+			var push_into: float = _bump_push_vel.dot(n_flat)
+			if push_into < 0.0:
+				_bump_push_vel -= n_flat * push_into
+		if _bump_push_vel.length_squared() <= 1e-6:
+			_bump_push_vel = Vector3.ZERO
+			_bump_push_decay_mps2 = 0.0
+
 	# Step-up over kerbs, stairs, and low obstacles up to StepUpHelper.MAX_STEP_HEIGHT_M (0.30 m) without losing speed.
 	# Supports both forward and reverse movement; caps cumulative ungrounded rise above _last_floor_y to prevent chain-climbing.
 	var stepped_up: bool = false
@@ -369,31 +422,35 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	# Wall & solid-prop glancing deflection: never stop a rider dead; turn smoothly and keep speed along the obstacle surface.
 	_tick_wall_glance_timers(delta)
 	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
+	var deflected: bool = false
 	if not stepped_up and pre_fwd_speed > 0.5:
 		var glance: Dictionary = _apply_shared_wall_glance(
 			fwd_dir, pre_planar, pre_fwd_speed, _forward_speed, _heading_yaw,
-			steer_in, throttle_in, brake_held, actual_planar_disp, delta
+			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta
 		)
 		if bool(glance["deflected"]):
+			deflected = true
 			_forward_speed = float(glance["speed"])
 			_heading_yaw = float(glance["heading_yaw"])
+			_applied_bump_vel = Vector3.ZERO
+			_bump_push_vel = Vector3.ZERO
+			_bump_push_decay_mps2 = 0.0
 			if bool(glance["heavy_hit"]) and _is_drifting:
 				_is_drifting = false
 				_drift_dir = 0.0
 				_drift_charge_sec = 0.0
 				_drift_tier = 0
-		elif _wall_contact_timer <= 0.0:
-			var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
-			var proj_fwd: float = post_planar.dot(fwd_dir)
-			if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
-				_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
 	elif not stepped_up:
 		_wall_blocked_frames = 0
-		if _wall_contact_timer <= 0.0:
-			var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
-			var proj_fwd: float = post_planar.dot(fwd_dir)
-			if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
-				_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
+	_wall_deflected_last_frame = deflected
+
+	# Keep forward speed synchronized with wall slides so hitting barriers doesn't store phantom speed
+	if not stepped_up and not deflected:
+		var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z) - _applied_bump_vel
+		var proj_fwd: float = post_planar.dot(fwd_dir)
+		var eff_post_spd: float = maxf(proj_fwd, post_planar.length()) if (throttle_in > 0.05 and not brake_held and _forward_speed > 0.0) else proj_fwd
+		if absf(_forward_speed) > 1.0 and absf(eff_post_spd) < absf(_forward_speed) * 0.65:
+			_forward_speed = lerpf(_forward_speed, eff_post_spd, minf(1.0, delta * 12.0))
 
 	# 4-Corner Jolt Slope Pitch & Dynamic Turn Bank (+yaw_delta_rate = turning left -> +Z roll leans INWARD into the corner!)
 	var target_pitch: float = _sample_ground_slope_pitch(fwd_dir) if grounded_now else clampf(_racer.velocity.y * 0.032, -0.32, 0.36)

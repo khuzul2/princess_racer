@@ -24,11 +24,11 @@ from ground_rig import strongest
 OVER, UNDER, TAIL, DEEP, SCROLL, PLAIN = (0, 1, 2, 3, 4), (5, 6, 7), (8, 9, 10), (11, 12, 13), 14, 15
 
 
-def cell_uv(cell, u, v, cols=8):
+def cell_uv(cell, u, v, cols=8, rows=2):
     """Texture position of (u across, v from root to tip) inside a cell, V counted from the top."""
     col, row = cell % cols, cell // cols
     pad = 0.02
-    return ((col + pad + (1.0 - 2.0 * pad) * u) / cols, (row + 0.004 + 0.992 * v) / 2.0)
+    return ((col + pad + (1.0 - 2.0 * pad) * u) / cols, (row + 0.004 + 0.992 * v) / rows)
 
 
 def smoothstep(a, b, x):
@@ -233,17 +233,18 @@ class RestSurface:
 
 
 class HairMesh:
-    """Collects locks and turns them into one skinned Blender mesh. `cols` is the number of columns of its picture; the
-    last cell of the picture is plain."""
+    """Collects locks and turns them into one skinned Blender mesh. Its picture has `cols` times `rows` cells; the last one
+    is plain."""
 
-    def __init__(self, cols=8):
-        self.cols, self.plain = cols, 2 * cols - 1
+    def __init__(self, cols=8, rows=2):
+        self.cols, self.rows, self.plain = cols, rows, rows * cols - 1
         self.verts, self.faces, self.uvs = [], [], []  # uvs: (corners, share of the volume normal, underside?)
         self.proxy, self.alpha, self.weights = [], [], []
+        self.lit = None  # how far hair may face down before it is turned up for the light
         self.locks = 0
 
     def uv(self, cell, u, v):
-        return cell_uv(cell, u, v, self.cols)
+        return cell_uv(cell, u, v, self.cols, self.rows)
 
     def tris(self):
         return sum(len(f) - 2 for f in self.faces)
@@ -398,23 +399,29 @@ class HairMesh:
         self.locks += ridges
         return lambda t, angle, lift=0.0: on(t, angle + wind(t), lift)[0]
 
-    def fleece(self, locks, normal, *, ts, split, ridge, groove, over, under, edge, laps=(0.30, 0.45), spread=0.18, surf=None, gap=0.006, free=0.12, fold=None, soft=0.8, bare=0.5):
+    def fleece(self, locks, normal, *, ts, split, ridge, groove, over, under, edge, laps=(0.30, 0.45), spread=0.18, surf=None, gap=0.006, free=0.12, fold=None, soft=0.8, bare=0.5, lining=DEEP, comb=0.0, swell=1.0, tuck=None, rim=0.82):
         """Neighbouring locks as one surface: a closed sheet from the roots to the row `split`, from there on every lock lies
         over the next one and ends in its own tip. Its lines run on from the crest to the tips without a seam, and no gap
         opens between two locks before they taper.
 
         locks   one after the other as dict(points, width, weight, stamp, v0, v1, belly, power, blunt), meant as in `lock`;
                 `width` holds on the free side of the first and the last one. With `half`, callable(p) -> half width, the
-                tips follow a drawn outline instead of `width`, `belly`, `power` and `blunt`
+                tips follow a drawn outline instead of `width`, `belly`, `power` and `blunt`. `flip` mirrors its picture,
+                `bare` holds for this lock instead of the one below
         ts      places of the rows, the same for all locks           split   the last row in which they hang together
         ridge   height of the middle of a lock, `groove` depth of the line between two of them in the sheet, `over` height of
                 the edge that lies on the next lock and `under` depth of the other one, in metres
         laps    how far these two edges reach beyond the line between the locks, as shares of the way to it
         edge    half width of the first and the last lock on their free side as long as they belong to the sheet
         spread  share of the length after `split` over which the edges come apart
-        fold    how far the first row turns in under the sheet and back      bare   as in `lock`
+        fold    how far the first row turns in under the sheet and back      bare   as in `lock`      lining   cells of the undersides
+        comb    0 lets the painted strands run together in the tips, 1 lets them run on side by side until the edge cuts them off
+        swell   share of `ridge` and `groove` at the roots      tuck    leaves undersides out that lie less than this below their lock
+        rim     strength of the ink line along the free edges
+        Returns for every lock where its rows ended up: both edges and the middle, and their places in the picture.
         """
         ts, count, n = np.asarray(ts, float), len(locks), len(ts)
+        grown = swell + (1.0 - swell) * np.asarray(smoothstep(0.0, 0.7 * ts[split], ts))
         taper = [(1.0 - np.clip((ts - o["belly"]) / (1.0 - o["belly"]), 0, 1) ** o["power"]) ** o["blunt"] for o in locks]
         apart = np.asarray(smoothstep(ts[split], min(0.98, ts[split] + spread), ts))
         lines = [curve(o["points"], ts) for o in locks]
@@ -427,7 +434,7 @@ class HairMesh:
             """Point between lock `a` and the next one in row `i`, or on the free side of the first and the last lock."""
             if 0 <= a < count - 1:
                 p = 0.5 * (lines[a][i] + lines[a + 1][i])
-                return p - unit(normal(p)) * groove
+                return p - unit(normal(p)) * groove * grown[i]
             b = max(a, 0)
             N, B, _ = frames[b][i]
             wide = edge * (0.3 + 0.7 * float(smoothstep(0.05, ts[split], ts[i])))
@@ -476,7 +483,7 @@ class HairMesh:
                     c[1:-1] = np.where((ts[1:-1] >= free)[:, None], inner, c[1:-1])
 
         edges = [[rims(a, i) for i in range(n)] for a in range(count)]
-        crown = [[lines[a][i] + frames[a][i][0] * ridge * (0.35 + 0.65 * (taper[a][i] if i > split else 1.0)) for i in range(n)] for a in range(count)]
+        crown = [[lines[a][i] + frames[a][i][0] * ridge * grown[i] * (0.35 + 0.65 * (taper[a][i] if i > split else 1.0)) for i in range(n)] for a in range(count)]
         for a in range(count - 2, -1, -1):  # every lock lies on the next one, also where that one stands out further
             below = BVHTree.FromPolygons([Vector(p) for i in range(n) for p in (edges[a + 1][i][0], crown[a + 1][i], edges[a + 1][i][1])],
                                          [(3 * i + x, 3 * i + x + 1, 3 * i + x + 4, 3 * i + x + 3) for i in range(split, n - 1) for x in (0, 1)])
@@ -513,32 +520,56 @@ class HairMesh:
             self.weights.append(w)
             return len(self.verts) - 1
 
+        def hidden(a, i, lo, hi, lid):
+            """Whether the underside of lock `a` stays below its upper faces `lid` between the rows `i` and `i + 1`, by more than
+            `tuck` in the middle, however this four-cornered face is split into triangles."""
+            p, q, r, s = (np.asarray(self.verts[v]) for v in (lo[i], lo[i + 1], hi[i], hi[i + 1]))
+            N = unit(normal(lines[a][i]))
+            for x in (0.15, 0.3, 0.5, 0.7, 0.85):
+                for y in (0.0, 0.3, 0.7, 1.0):
+                    for at in (p + (q - p) * y + (r - p) * x if x + y <= 1.0 else s + (r - s) * (1.0 - y) + (q - s) * (1.0 - x),
+                               p + (q - p) * (y - x) + (s - p) * x if y >= x else p + (r - p) * (x - y) + (s - p) * y):
+                        hit = lid.ray_cast(Vector(at - N * 0.002), Vector(N), 0.10)
+                        if hit[0] is None or hit[3] - 0.002 < tuck * (1.0 - abs(2.0 * x - 1.0)):
+                            return False
+            return True
+
         ink = lambda i: 0.0 if fold and i == 0 else 0.82
         seams = [[put(seam(a, i), i, [b for b in (a, a + 1) if 0 <= b < count], ink(i) if 0 <= a < count - 1 else 0.0) for i in range(split + 1)] for a in range(-1, count)]
-        top, plain = [], self.uv(self.plain, 0.5, 0.0)
+        top, laid, plain = [], [], self.uv(self.plain, 0.5, 0.0)
         for a, (o, c) in enumerate(zip(locks, lines)):
             mid = [put(crown[a][i], i, [a], ink(i)) for i in range(n - 1)]
             tip = put(c[-1], n - 1, [a], 0.82)
             hi, lo = list(seams[a + 1]), list(seams[a])
             for i in range(split + 1, n - 1):
-                for rim, place in zip((hi, lo), edges[a][i]):
-                    rim.append(put(place, i, [a], 0.82))
+                for line, place in zip((hi, lo), edges[a][i]):
+                    line.append(put(place, i, [a], rim))
             top.append((hi, mid, lo))
             v = [o["v0"] + (o["v1"] - o["v0"]) * float(t) for t in ts]
             faces = []
+            wide = [float(np.linalg.norm(np.subtract(self.verts[p], self.verts[q]))) for p, q in zip(hi, lo)]
+            u = [0.5 * comb * (1.0 - min(1.0, x / wide[split])) if i > split else 0.0 for i, x in enumerate(wide)] + [0.5]
+            lid = [] if tuck is None else [q for left, right in ((hi, mid), (mid, lo)) for i in range(n - 2) for q in ((left[i], right[i], right[i + 1]), (left[i], right[i + 1], left[i + 1]), (left[i], right[i], left[i + 1]), (right[i], right[i + 1], left[i + 1]))]
+            lid = lid and BVHTree.FromPolygons([Vector(p) for p in self.verts], lid + [(line[n - 2], other[n - 2], tip) for line, other in ((hi, mid), (mid, lo))])
+            laid.append(dict(rows=[[np.array(self.verts[q]) for q in line + [tip]] for line in (hi, mid, lo)], u=u, v=v))
             for i in range(n - 1):
-                for (left, u0), (right, u1) in (((hi, 0.0), (mid, 0.5)), ((mid, 0.5), (lo, 1.0))):
+                for left, right, k in ((hi, mid, 0), (mid, lo, 1)):
+                    (u0, u1), (u2, u3) = (((u[j], 0.5), (0.5, 1.0 - u[j]))[k] for j in (i, i + 1))
+                    if o.get("flip"):
+                        u0, u1, u2, u3 = 1.0 - u0, 1.0 - u1, 1.0 - u2, 1.0 - u3
                     a0, a1 = self.uv(o["stamp"], u0, v[i]), self.uv(o["stamp"], u1, v[i])
                     if i < n - 2:
-                        faces.append(((left[i], right[i], right[i + 1], left[i + 1]), (a0, a1, self.uv(o["stamp"], u1, v[i + 1]), self.uv(o["stamp"], u0, v[i + 1])), False))
+                        faces.append(((left[i], right[i], right[i + 1], left[i + 1]), (a0, a1, self.uv(o["stamp"], u3, v[i + 1]), self.uv(o["stamp"], u2, v[i + 1])), False))
                     else:
                         faces.append(((left[i], right[i], tip), (a0, a1, self.uv(o["stamp"], 0.5, v[-1])), False))
-                if ts[i + 1] > bare and i >= split:  # the wind turns the tips over
-                    b0, b1 = self.uv(DEEP[a % 3], 0.0, v[i]), self.uv(DEEP[a % 3], 1.0, v[i])
+                if ts[i + 1] > o.get("bare", bare) and i >= split and (tuck is None or i == n - 2 or hidden(a, i, lo, hi, lid)):  # the wind turns the tips over
+                    if i == split and rim == 0.0:  # the ink of the seam would come through the lock
+                        lo[i], hi[i] = (put(self.verts[q], i, [x for x in (b, b + 1) if 0 <= x < count], 0.0) for q, b in ((lo[i], a - 1), (hi[i], a)))
+                    b0, b1 = self.uv(lining[a % 3], 0.0, v[i]), self.uv(lining[a % 3], 1.0, v[i])
                     if i == n - 2:
-                        faces.append(((lo[i], hi[i], tip), (b0, b1, self.uv(DEEP[a % 3], 0.5, v[-1])), True))
+                        faces.append(((lo[i], hi[i], tip), (b0, b1, self.uv(lining[a % 3], 0.5, v[-1])), True))
                     else:
-                        faces.append(((lo[i], hi[i], hi[i + 1], lo[i + 1]), (b0, b1, self.uv(DEEP[a % 3], 1.0, v[i + 1]), self.uv(DEEP[a % 3], 0.0, v[i + 1])), True))
+                        faces.append(((lo[i], hi[i], hi[i + 1], lo[i + 1]), (b0, b1, self.uv(lining[a % 3], 1.0, v[i + 1]), self.uv(lining[a % 3], 0.0, v[i + 1])), True))
             self._add_sheet(faces, soft)
         if fold:
             hem = []
@@ -553,6 +584,7 @@ class HairMesh:
             faces = [((hem[x][0], hem[x + 1][0], tucked[x + 1], tucked[x]), (plain,) * 4, True) for x in range(len(hem) - 1)]
             self._add_sheet([(f[::-1], uv, under) for f, uv, under in faces] if self._looks_out(faces) else faces, soft, turn=False)
         self.locks += count
+        return laid
 
     def ribbon(self, line, half, normal, *, height, stamp, side=1, rim=0, sink=0.004, slope=0.25, v0=0.05, v1=0.90, lap=0.002, soft=0.8):
         """Lock that lies on the hair built so far and moves with it, such as a rolled-up curl. It needs no underside.
@@ -661,12 +693,16 @@ class HairMesh:
         blended = []
         for v in me.vertices:
             s = soft[v.index]
-            blended.append(Vector(unit(np.asarray(v.normal[:]) * (1.0 - s) + self.proxy[v.index] * s)))
+            n = unit(np.asarray(v.normal[:]) * (1.0 - s) + self.proxy[v.index] * s)
+            if self.lit is not None and n[2] < self.lit:  # the picture holds the shadows already, so the light from above must not add its own
+                n = unit((n[0], n[1], self.lit + 0.15 * (n[2] - self.lit)))
+            blended.append(Vector(n))
         normals = [blended[l.vertex_index] for l in me.loops]
         for poly, (_, _, under) in zip(me.polygons, self.uvs):
             if under:  # an underside with the outer normals would catch the rim light
                 for li in poly.loop_indices:
-                    normals[li] = Vector(unit(np.asarray(poly.normal[:]) - 0.35 * np.asarray(normals[li][:])))
+                    n = np.asarray(poly.normal[:]) - 0.35 * np.asarray(normals[li][:])
+                    normals[li] = Vector(unit(n if self.lit is None else (n[0], n[1], max(n[2], 0.0))))
         me.normals_split_custom_set(normals)
         me.update()
         cad.bake_outline_vertex_colors(obj)
@@ -847,11 +883,13 @@ def paint_strands(path, *, tones, light, shade, line, seed, soft=0.6, size=1024,
     _save(img, path)
 
 
-def paint_silk(path, *, tones, light, shade, line, seed, glow=0.0, size=1024, scroll=None):
+def paint_silk(path, *, tones, light, shade, line, seed, glow=0.0, size=1024, scroll=None, lines=1, wave=2.4, shine=(1.0, 1.0, 1.0, 1.0)):
     """Draw the same cells as `paint_strands` for hair that lies as one closed mass: soft shade under the neighbour, a band of
     light streaks on the bulge and fine lines that follow the lock. Same meaning of the three channels and of the settings.
     The side u = 0 of the upper locks lies on top and carries the drawn line; ridges of a plume meet in a line on both sides.
-    glow    how far the light also turns the hair to the colour of its tips, which keeps it warm on dark hair"""
+    glow    how far the light also turns the hair to the colour of its tips, which keeps it warm on dark hair
+    lines   strong lines along every lock, `wave` how much they sway
+    shine   share of the light for the upper, the lower, the tail and the deep cells"""
     rng = np.random.default_rng(seed)
     w, h = size // 8, size // 2
     img = np.zeros((size, size, 3))
@@ -904,9 +942,9 @@ def paint_silk(path, *, tones, light, shade, line, seed, glow=0.0, size=1024, sc
                 one = smoothstep(top - 0.03, top + 0.03, v) * (1.0 - smoothstep(end - 0.022, end + 0.022, v)) * reach * (0.50 + 0.50 * much_here)
                 lit = np.maximum(lit, much * one)
             # lines along the lock: strong ones that swell in the middle, and one that opens the tip
-            for i in range(1):
-                at = 0.50 + rng.uniform(-0.14, 0.14)
-                y = flow(2.4, *rng.uniform(0, 1, 2))
+            for i in range(lines):
+                at = (i + 1.0) / (lines + 1.0) + rng.uniform(-0.14, 0.14)
+                y = flow(wave, *rng.uniform(0, 1, 2))
                 top = rng.uniform(0.10, 0.40)
                 dark = np.maximum(dark, 0.62 * line * stroke(y, at, top, top + rng.uniform(0.35, 0.50), 0.019 if kind < 2 else 0.030, 0.45, 1.1))
             dark = np.maximum(dark, 0.55 * line * stroke(x, rng.uniform(0.35, 0.65), rng.uniform(0.55, 0.66), 1.04, 0.015, 0.45))
@@ -926,7 +964,7 @@ def paint_silk(path, *, tones, light, shade, line, seed, glow=0.0, size=1024, sc
                 part = 0.15 + 0.85 * smoothstep(-0.3, 0.6, np.sin(2 * math.pi * (1.4 * v + rng.uniform())))
                 dark = np.maximum(dark, 0.65 * line * part * (1.0 - smoothstep(0.010, 0.038, np.minimum(u, 1.0 - u))))
         r, c = cell // 8, cell % 8
-        lit = lit * (1.0 - 0.6 * dark)
+        lit = lit * (1.0 - 0.6 * dark) * shine[kind]
         t = np.clip(t + np.maximum(0.62 - t, 0.0) * glow * lit, 0.12, 0.90)
         img[r * h : (r + 1) * h, c * w : (c + 1) * w] = np.stack([t, t + (1.0 - t) * np.clip(light * lit, 0, 1), t * (1.0 - np.clip(dark, 0, 0.96))], axis=2)
     _save(img, path)

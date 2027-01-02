@@ -11,6 +11,7 @@ uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest
 uniform float from_m = 24.0; // the dabs begin at this distance
 uniform float over_m = 165.0; // and are largest so much farther on
 uniform float dab = 8.0; // radius of the largest dabs, in pixels of a picture that is 900 pixels high
+uniform float bold = 0.0; // 0 as designed, 1 as bold as the slider goes
 
 const float HARDNESS = 8000.0;
 const float DETAIL = 0.20; // share of the fine detail that stays in the largest dabs
@@ -44,6 +45,7 @@ void fragment() {
 	vec2 px = 1.0 / VIEWPORT_SIZE;
 	float dist = 1.0 / max(lens.x * raw + lens.y, 1e-6); // metres
 	float amount = smoothstep(from_m, from_m + over_m, dist);
+	amount = pow(amount, 1.0 - 0.65 * bold); // bold dabs are large nearer by
 	float beyond = smoothstep(from_m + over_m, 2.4 * (from_m + over_m), dist); // mountains a little bolder
 	float radius = dab * amount * (1.0 + 0.35 * beyond) * VIEWPORT_SIZE.y / 900.0;
 	if (radius < 0.75) {
@@ -120,6 +122,6 @@ void fragment() {
 		mixed += vec4(mean * w, w);
 	}
 	vec3 paint = mixed.w > 1e-24 ? mixed.rgb / mixed.w : own;
-	ALBEDO = from_paint(mix(paint, own, mix(0.45, DETAIL, amount)));
+	ALBEDO = from_paint(mix(paint, own, mix(0.45, DETAIL, amount) * (1.0 - 0.8 * bold)));
 	ALPHA = clamp((radius - 0.75) / 0.75, 0.0, 1.0);
 }

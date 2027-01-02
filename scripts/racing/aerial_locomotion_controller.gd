@@ -80,6 +80,9 @@ func reset_state() -> void:
 
 
 func sync_heading_from_racer() -> void:
+	_reset_wall_glance_state()
+	_stepped_up_last_frame = false
+	_last_floor_y = NAN
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 
@@ -99,6 +102,8 @@ func apply_boundary_wind_turnback(inward_dir_ws: Vector3, radial_strength: float
 	if _racer == null:
 		return
 	_boundary_turnback_active = (radial_strength > 0.05 or ceiling_strength > 0.05)
+	if radial_strength > 0.25:
+		_reset_wall_glance_state()
 	if radial_strength > 0.001:
 		var desired_yaw: float = atan2(-inward_dir_ws.x, -inward_dir_ws.z)
 		var turn_k: float = clampf(delta * (2.2 + radial_strength * 5.2), 0.0, 1.0)
@@ -293,7 +298,7 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	if brake_held:
 		_ground_speed_mps = move_toward(_ground_speed_mps, 0.0, 24.0 * delta)
 	elif throttle_in > 0.05:
-		_ground_speed_mps = move_toward(_ground_speed_mps, eff_top * throttle_in, 17.0 * _profile.tune_accel_surge * delta)
+		_ground_speed_mps = move_toward(_ground_speed_mps, eff_top * throttle_in, _profile.accel_mps2 * _profile.tune_accel_surge * delta)
 	elif throttle_in < -0.10:
 		_ground_speed_mps = move_toward(_ground_speed_mps, -4.2 * absf(throttle_in), 14.0 * delta)
 	else:
@@ -304,8 +309,11 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	_racer.global_rotation.y = _heading_yaw
 
 	var fwd: Vector3 = Vector3(-sin(_heading_yaw), 0.0, -cos(_heading_yaw))
-	_racer.velocity.x = fwd.x * _ground_speed_mps
-	_racer.velocity.z = fwd.z * _ground_speed_mps
+	var desired_planar: Vector3 = fwd * _ground_speed_mps
+	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+	var next_planar: Vector3 = cur_planar.lerp(desired_planar, minf(1.0, delta * 20.0))
+	_racer.velocity.x = next_planar.x
+	_racer.velocity.z = next_planar.z
 	if grounded and _racer.velocity.y <= 0.0:
 		_racer.velocity.y = -0.4
 	else:
@@ -325,20 +333,29 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	if grounded and _racer.velocity.y <= 0.1 and absf(pre_ground_spd) > 0.1:
 		stepped_up = StepUp.try_step_up(_racer, pre_xf, pre_planar, delta, StepUp.MAX_STEP_HEIGHT_M, _last_floor_y)
 	_stepped_up_last_frame = stepped_up
+	var grounded_now: bool = _racer.is_on_floor() or stepped_up
 
 	# Shared wall & solid-prop glancing deflection while taxiing on the ground.
 	_tick_wall_glance_timers(delta)
 	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
+	var deflected: bool = false
 	if not stepped_up and pre_ground_spd > 0.5:
 		var glance: Dictionary = _apply_shared_wall_glance(
 			fwd, pre_planar, pre_ground_spd, _ground_speed_mps, _heading_yaw,
-			steer_in, throttle_in, brake_held, actual_planar_disp, delta
+			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta
 		)
 		if bool(glance["deflected"]):
+			deflected = true
 			_ground_speed_mps = float(glance["speed"])
 			_heading_yaw = float(glance["heading_yaw"])
 	elif not stepped_up:
 		_wall_blocked_frames = 0
+
+	if not stepped_up and not deflected:
+		var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+		var proj_fwd: float = post_planar.dot(fwd)
+		if absf(_ground_speed_mps) > 1.0 and absf(proj_fwd) < absf(_ground_speed_mps) * 0.65:
+			_ground_speed_mps = lerpf(_ground_speed_mps, proj_fwd, minf(1.0, delta * 12.0))
 
 	_pitch_rad = lerpf(_pitch_rad, 0.0, minf(1.0, delta * 9.0))
 	_bank_rad = lerpf(_bank_rad, clampf(yaw_rate * 0.08, -0.22, 0.22), minf(1.0, delta * 9.0))
@@ -522,7 +539,7 @@ func _step_flight_substep(sub_dt: float, input_state: Dictionary, is_first_subst
 	if bow_aim_active and _airspeed_mps > 7.5:
 		target_spd = minf(target_spd, 7.5)
 
-	var accel_rate: float = (18.5 if target_spd < _airspeed_mps else 14.0) * _profile.tune_accel_surge
+	var accel_rate: float = (18.5 if target_spd < _airspeed_mps else _profile.accel_mps2) * _profile.tune_accel_surge
 	_airspeed_mps = move_toward(_airspeed_mps, target_spd, accel_rate * sub_dt)
 
 	# Dive kinetic surge bonus in Skyriding / Hybrid Cruise when aiming nose down!
@@ -532,14 +549,17 @@ func _step_flight_substep(sub_dt: float, input_state: Dictionary, is_first_subst
 		_airspeed_mps = minf(_profile.max_dive_speed_mps + _boost_bonus_mps, _airspeed_mps + dive_gain * sub_dt)
 
 	# Dedicated Space (Climb +Y) & Ctrl/C (Descend -Y) vertical authority across ALL 3 modes!
+	var climb_scale: float = maxf(0.2, _profile.climb_lift_mps2 / 14.5)
 	var target_vert_v: float = 0.0
+	var vert_rate: float = 9.5
 	if _landing_requested:
 		target_vert_v = -7.6
 	elif brake_held:
 		target_vert_v = -7.2 if flight_mode == 1 else -6.4
 	elif jump_held and not _is_sky_drifting:
-		target_vert_v = 7.8 if flight_mode == 1 else 6.4
-	_vertical_assist_vel = lerpf(_vertical_assist_vel, target_vert_v, minf(1.0, sub_dt * 9.5))
+		target_vert_v = (7.8 if flight_mode == 1 else 6.4) * climb_scale
+		vert_rate = 9.5 * climb_scale
+	_vertical_assist_vel = lerpf(_vertical_assist_vel, target_vert_v, minf(1.0, sub_dt * vert_rate))
 
 	var cos_p: float = cos(_pitch_rad)
 	var fwd_3d: Vector3 = Vector3(-sin(_heading_yaw) * cos_p, sin_p, -cos(_heading_yaw) * cos_p).normalized()

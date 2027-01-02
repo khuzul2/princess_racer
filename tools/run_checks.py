@@ -33,6 +33,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
     "mounts": (
         "headless_mount_audit",
         "headless_fit_test",  # holds the P6 gates for the rider and lance on horse and Pegasus
+        "headless_mount_bumping_verify",
     ),
     "world": (
         "headless_proving_grounds_verify",
@@ -59,6 +60,7 @@ SCOPES: dict[str, tuple[str, ...]] = {
         "headless_uv_mask_audit",
         "headless_character_roster_verify",
         "headless_progression_verify",
+        "headless_mount_bumping_verify",
     ),
 }
 
@@ -90,6 +92,7 @@ CHECK_ENGINE_ARGS: dict[str, tuple[str, ...]] = {
     "headless_cloth_run_verify": ("--fixed-fps", "60"),
     "headless_solo_race_verify": ("--fixed-fps", "60"),
     "headless_tailor_race_verify": ("--fixed-fps", "60"),
+    "headless_mount_bumping_verify": ("--fixed-fps", "60"),
     "headless_race_obstacles_verify": ("--fixed-fps", "60"),
     "headless_race_snag_probe": ("--fixed-fps", "60"),
     "headless_step_and_slope_verify": ("--fixed-fps", "60"),

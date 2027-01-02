@@ -2,7 +2,7 @@
 
 ## 1. Tone, Visual "Juice" & Camera Direction
 * **High-Craft Anime Spectacle:** Crisp cel-shaded silhouettes, AgX punchy saturation, speed-line edge vignettes during drift boosts, 3-frame anime hit-stop on Heavy Lance impacts, backlit wing membranes/pinions with dual helical wingtip vortex wakes in Sky Races, and dynamic ribbon/hair trails powered by velocity- and downdraft-injected `SpringBoneSimulator3D`.
-* **3D Royal Hub Flow:** Between races, the player's custom Princess strolls seamlessly between the **Grand Courtyard**, **Dressmaker's Atelier** (live mirror turntable for body/hair/outfit edits), **Royal Stables** (Ground Mount bonding & tack), **High Eyrie Sky-Dock** (perched above the Stables—unlocks upon earning the **Royal Wing License** to claim a starter **Pegasus, Griffin, or Wyvern** and eventually the higher-tier **Sovereign Dragon**), and **Suitors' Balcony** (equipping rescued Prince Boons).
+* **3D Royal Hub Flow:** Between races, the player's custom Princess strolls seamlessly between the **Grand Courtyard**, **Dressmaker's Atelier** (live mirror turntable for body/hair/outfit edits), **Royal Stables** (Ground Mount bonding & tack), **High Eyrie Sky-Dock** (perched above the Stables—unlocks upon earning the **Royal Wing License** to ride the flying mounts: **Pegasus, Griffin, Alicorn, Wyvern, and Dragon**), and **Suitors' Balcony** (equipping rescued Prince Boons).
 * **Unified *Royal Tournament Heraldry* UI/UX (`docs/UI_STYLE_GUIDE.md`):** From the Title Screen and Royal Atelier through the Stables, High Eyrie, Cup Board, and 1P/2P Race HUD, every interface shares the same deep velvet-plum cards, painted crimson-and-gold filigree 9-slice frames, jewel-bezel medallions, `Cinzel-Bold` / `Nunito-SemiBold` typography, and live `Forward+` 3D stage framing.
 
 ---
@@ -25,7 +25,7 @@
 * **Target Prince & Boon:** **Prince Alaric of Ironcrest** (*The Clockwork Artificer*) — **Boon: *Tempered Poise*** (`+20%` *Tumble* posture resistance and metallic spark shockwave on shield/fan parry).
 
 #### Track G3: Warlock's Descent — *"Thornspire Gauntlet"* (Milestone 10 — *Ground Cup Finale*)
-* **3-Act Blueprint:** Storm-lit gothic spire spiral, animated bramble gates, cursed gargoyle crossfire, and collapsing obsidian causeway around the Dark Belfry. *(Completing the Ground Royal Cup + Star Oats unlocks the Master Ground **Alicorn**.)*
+* **3-Act Blueprint:** Storm-lit gothic spire spiral, animated bramble gates, cursed gargoyle crossfire, and collapsing obsidian causeway around the Dark Belfry.
 * **Target Prince & Boon:** **Prince Dorian of Ravenshollow** (*The Hex-Bound Poet*) — **Boon: *Velvet Thorns*** (Weapon hits leech `10%` of target's *Winded* stamina gauge and briefly slow rival mount top speed).
 
 ---
@@ -44,8 +44,8 @@
 * **3-Act Blueprint:** Floating marble aqueducts, cloud-whale updraft bounce thermals, stained-glass wind tunnels, breaking aurora bridges, and Act 3 runaway **Royal Sky-Galleon** Snatch.
 * **Target Prince & Boon:** **Prince Lucian of Nimbus** (*The Starlight Astrologer*) — **Boon: *Zephyr Stride*** (`+18%` Sky-Drift vortex boost charge speed and bonus climb lift out of dives).
 
-#### Track S3: Stormspire Eyrie — *"Sovereign's Roost"* (Milestone 10 — *Sky Cup Finale & Sovereign Dragon Gate*)
-* **3-Act Blueprint:** Shattered astral spires rising above thunderhead anvils, lightning-conductor ring gates, ancient colossal ribcage tunnels, and Act 3 **Floating Observatory Belfry** Snatch. *(Conquering the Sky-Wing Regatta Cup + Star Oats unlocks the **Higher-Tier Sovereign Dragon**.)*
+#### Track S3: Stormspire Eyrie — *"Sovereign's Roost"* (Milestone 10 — *Sky Cup Finale*)
+* **3-Act Blueprint:** Shattered astral spires rising above thunderhead anvils, lightning-conductor ring gates, ancient colossal ribcage tunnels, and Act 3 **Floating Observatory Belfry** Snatch.
 * **Target Prince & Boon:** **Prince Cassian of Stormspire** (*The Tempest Cartographer*) — **Boon: *Gale Sovereign*** (`+12%` dive terminal velocity and `+20%` Wing-Buffet / Tail-Lash / Cinder-Breath shockwave radius).
 
 #### Bonus Aerial Courses: High-Sky Kingdom Regattas (Milestone 10)
@@ -54,15 +54,15 @@
 ---
 
 ## 3. Complete 7-Rival Princess Roster (+ Player = 8 Racers on Grid)
-All 7 Rival Princesses are instantiated directly from `base_princess.glb` using distinct BlendShape presets, canonical UV makeup masks, modular 3-slot hair, and 3-channel shader palettes (`docs/reference_art/03_rivals_and_princes/`). Each Rival maintains a signature **Ground Mount** and **Sky Mount** (upgrading to Sovereign **Dragon** in Master Sky Cup heats where noted):
+All 7 Rival Princesses are instantiated directly from `base_princess.glb` using distinct BlendShape presets, canonical UV makeup masks, modular 3-slot hair, and 3-channel shader palettes (`docs/reference_art/03_rivals_and_princes/`). Each Rival maintains a signature **Ground Mount** and **Sky Mount**:
 
-1. **Princess Aurelia** (*The Sunlance Paragon*) — Tall (`1.75 m`), athletic build, golden ringlets; **Heavy** Jousting Plate Ballgown, **Jousting Lance**. *Mounts:* **Warhorse** (Ground) / **Wyvern → Sovereign Dragon** (Sky). *AI Style:* Aggressive apex blocker and high-velocity dive/charge bruiser.
+1. **Princess Aurelia** (*The Sunlance Paragon*) — Tall (`1.75 m`), athletic build, golden ringlets; **Heavy** Jousting Plate Ballgown, **Jousting Lance**. *Mounts:* **Warhorse** (Ground) / **Dragon** (Sky). *AI Style:* Aggressive apex blocker and high-velocity dive/charge bruiser.
 2. **Princess Rosalind** (*The Briar Rose Duelist*) — Medium (`1.64 m`), heart face, crimson twin-tails; **Medium** Courser Dress, **Steel War-Fan**. *Mounts:* **Unicorn** (Ground) / **Griffin** (Sky). *AI Style:* Counter-parry dogfighter who punishes close-range overtakes.
 3. **Princess Celeste** (*The Gossamer Sylph*) — Petite (`1.51 m`), oval face, silver wavy hair; **Light** Silk Riding Habit, **Royal Recurve Bow**. *Mounts:* **Unicorn** (Ground) / **Pegasus** (Sky). *AI Style:* High-road thermal shortcut sniper who avoids melee scrums.
 4. **Princess Morgana** (*The Velvet Tempest*) — Statuesque (`1.73 m`), sharp upturned eyes, raven straight hime-cut; **Medium** Gothic Riding Gown, **Ribbon Whip**. *Mounts:* **Warhorse** (Ground) / **Griffin** (Sky). *AI Style:* Mid-pack disruptor specializing in pulling leaders off racing lines and Wind Roads.
 5. **Princess Brighid** (*The Highland Ironclad*) — Sturdy (`1.70 m`), round warm face, copper royal braids + freckles (`tex_face_makeup_rgba.a`); **Heavy** Tartan Plate Skirt, **Scepter Mace**. *Mounts:* **Warhorse** (Ground) / **Wyvern** (Sky). *AI Style:* Crowd-clearing bulldozer who smashes through barriers and sky-mobs for bonus boost orbs.
 6. **Princess Yasmin** (*The Mirage Acrobat*) — Lithe (`1.61 m`), bronze skin tone, voluminous afro puffs + gold tiara; **Light** Zephyr Split-Silk Tunic, **Ribbon Whip**. *Mounts:* **Pony** (Ground) / **Griffin** (Sky). *AI Style:* Drift- and Sky-Drift-chain virtuoso with maximum cornering snap and low-altitude Skim Rush mastery.
-7. **Princess Odette** (*The Frostswan Tactician*) — Slender (`1.68 m`), pale lavender eyeshadow mask, ice-blue braided updo; **Medium** Swan-Plume Habit, **Jousting Lance**. *Mounts:* **Unicorn → Alicorn** (Ground) / **Pegasus → Sovereign Dragon** (Sky). *AI Style:* Patient slipstream stalker who saves full boost reserves for the Act 3 **Prince Snatch Climax**.
+7. **Princess Odette** (*The Frostswan Tactician*) — Slender (`1.68 m`), pale lavender eyeshadow mask, ice-blue braided updo; **Medium** Swan-Plume Habit, **Jousting Lance**. *Mounts:* **Unicorn** (Ground) / **Alicorn** (Sky). *AI Style:* Patient slipstream stalker who saves full boost reserves for the Act 3 **Prince Snatch Climax**.
 
 ---
 
