@@ -276,6 +276,28 @@ func get_shoulder_share() -> float:
 	return _skeleton.get_bone_global_rest(_left_upper_arm_idx).origin.x / _canonical_global_rest[_left_upper_arm_idx].origin.x
 
 
+func apply_morphs_only(profile: PrincessProfile) -> void:
+	if profile == null:
+		return
+	reset_all_morphs()
+	for morph_name: String in PrincessProfile.CANONICAL_MORPH_NAMES:
+		var w: float = profile.get_morph(morph_name)
+		if absf(w) > 0.0001:
+			set_morph(morph_name, w)
+	if not profile.jaw_shape.is_empty() and profile.jaw_shape != &"pointy":
+		apply_jaw_shape(profile.jaw_shape, 1.0)
+	var h: float = clampf(profile.height_meters, MIN_HEIGHT_M, MAX_HEIGHT_M)
+	var s: float = clampf(profile.stocky_slender, -1.0, 1.0)
+	var m: float = clampf(profile.muscle_mass, 0.0, 1.0)
+	var f: float = clampf(profile.fat_mass, 0.0, 1.0)
+	set_morph("Body_Muscle_Mass", m)
+	set_morph("Body_Fat_Mass", f)
+	set_morph("Body_Frame_Stocky", maxf(0.0, s))
+	set_morph("Body_Frame_Slender", maxf(0.0, -s))
+	set_morph("Height_Short", clampf((CANONICAL_HEIGHT_M - h) / 0.15, 0.0, 1.0))
+	set_morph("Height_Tall", clampf((h - CANONICAL_HEIGHT_M) / 0.15, 0.0, 1.0))
+
+
 func apply_profile(profile: PrincessProfile) -> void:
 	if profile == null:
 		return

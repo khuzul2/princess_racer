@@ -10,6 +10,8 @@ extends RefCounted
 ## In closed boots, legwear and trouser legs end a little below the rim, where nobody sees the edge. Three layers do not fit
 ## into the shaft, and the inner ones would show through the calf.
 
+const GarmentBodyFit = preload("res://scripts/character/garment_body_fit.gd")
+
 ## Height of the cut in the rest pose: above the straps and ribbons of the low shoes.
 const CUT_Y: float = 0.165
 ## Height of the cut inside a closed boot, 1.5 to 5 cm below the lowest point of the rim, and the height up to which its wall
@@ -74,16 +76,38 @@ class Corners extends RefCounted:
 	var a: PackedInt32Array = PackedInt32Array()
 	var b: PackedInt32Array = PackedInt32Array()
 	var share: PackedFloat32Array = PackedFloat32Array()
+	var split_idx: PackedInt32Array = PackedInt32Array()
+	var _kept: PackedInt32Array = PackedInt32Array()
 	var _number: Dictionary = {}
 
+	func init_kept(n_verts: int) -> void:
+		_kept.resize(n_verts)
+		_kept.fill(-1)
+
+	func add_kept(v: int) -> int:
+		var idx: int = _kept[v]
+		if idx < 0:
+			idx = a.size()
+			_kept[v] = idx
+			a.append(v)
+			b.append(v)
+			share.append(0.0)
+		return idx
+
 	func add(from: int, to: int, at: float) -> int:
-		var key: Vector2i = Vector2i(from, to)
-		if not _number.has(key):
-			_number[key] = a.size()
+		if from == to and at == 0.0:
+			return add_kept(from)
+		var key: int = (from << 24) | to
+		var idx: int = int(_number.get(key, -1))
+		if idx < 0:
+			idx = a.size()
+			_number[key] = idx
 			a.append(from)
 			b.append(to)
 			share.append(at)
-		return int(_number[key])
+			if at != 0.0:
+				split_idx.append(idx)
+		return idx
 
 
 ## The edge that the cut leaves on one tube.
@@ -238,11 +262,12 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: b
 	var hems: Array[Hem] = []
 	var loose: bool = narrower >= 0.0 and wall_y > CUT_Y + 0.001 and wall_y < KNEE_Y # CUT_Y stands for a boot without an entry
 	var ny: float = narrow_y if narrow_y > 0.0 else wall_y
+	var need_hems: bool = body != null
 	for s: int in range(legwear.get_surface_count()):
 		surfaces.append(legwear.surface_get_arrays(s))
 		shapes.append(legwear.surface_get_blend_shape_arrays(s))
 		var hangs: PackedByteArray = _hanging(legwear, surfaces[s], shapes[s]) if narrower >= 0.0 else PackedByteArray()
-		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y, hangs, ny, narrower):
+		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y, hangs, ny, narrower, need_hems):
 			hem.surface = s
 			hems.append(hem)
 		if loose:
@@ -284,12 +309,17 @@ static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: b
 	var kept: int = Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 	for shift: int in [Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT]:
 		kept |= Mesh.ARRAY_FORMAT_CUSTOM_MASK << shift
+	var out_arr: Array = []
+	var out_bs: Array = []
 	for s: int in range(surfaces.size()):
 		if (surfaces[s][Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
 			continue
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces[s], shapes[s], {}, int(legwear.surface_get_format(s)) & kept)
 		out.surface_set_material(out.get_surface_count() - 1, legwear.surface_get_material(s))
 		out.surface_set_name(out.get_surface_count() - 1, legwear.surface_get_name(s))
+		out_arr.append(surfaces[s])
+		out_bs.append(shapes[s])
+	GarmentBodyFit.cache_mesh_surfaces(out, out_arr, out_bs)
 	return out
 
 
@@ -325,24 +355,27 @@ static func _loosen(cloth: ArrayMesh, arrays: Array, shapes: Array, wall_y: floa
 
 ## Cuts one surface at `cut_y` and keeps the part above. Triangles across the cut are divided, so the leg keeps its shape.
 ## The rest is for trousers: triangles with all corners marked in `hangs` stay whole, and the leg gets `narrower`.
-static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteArray = PackedByteArray(), wall_y: float = 0.0, narrower: float = -1.0) -> Array[Hem]:
+static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteArray = PackedByteArray(), wall_y: float = 0.0, narrower: float = -1.0, need_hems: bool = true) -> Array[Hem]:
 	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var corners: Corners = Corners.new()
+	corners.init_kept(pos.size())
 	var kept: PackedInt32Array = PackedInt32Array()
 	var edge: PackedInt32Array = PackedInt32Array()
 	var removed: PackedInt32Array = PackedInt32Array()
+	var any_removed: bool = false
+	var has_hangs: bool = not hangs.is_empty()
 	for i: int in range(0, idx.size(), 3):
 		var part: PackedInt32Array = PackedInt32Array() # what is left of the triangle, corner by corner
 		var leaves: int = -1
 		var returns: int = -1
-		var whole: bool = not hangs.is_empty() and hangs[idx[i]] + hangs[idx[i + 1]] + hangs[idx[i + 2]] == 3
+		var whole: bool = has_hangs and hangs[idx[i]] + hangs[idx[i + 1]] + hangs[idx[i + 2]] == 3
 		for k: int in range(3):
 			var v: int = idx[i + k]
 			var w: int = idx[i + (k + 1) % 3]
 			var here: bool = whole or pos[v].y >= cut_y
 			if here:
-				part.append(corners.add(v, v, 0.0))
+				part.append(corners.add_kept(v))
 			if whole or here == (pos[w].y >= cut_y):
 				continue
 			if here:
@@ -355,25 +388,64 @@ static func _cut(arrays: Array, shapes: Array, cut_y: float, hangs: PackedByteAr
 			kept.append(part[0])
 			kept.append(part[k])
 			kept.append(part[k + 1])
-		if leaves >= 0:
+		if leaves >= 0 and need_hems:
 			edge.append(leaves)
 			edge.append(returns)
 		if part.is_empty() or leaves >= 0:
-			removed.append_array(idx.slice(i, i + 3))
-	if removed.is_empty() and narrower <= 0.0:
+			any_removed = true
+			if need_hems:
+				removed.append(idx[i])
+				removed.append(idx[i + 1])
+				removed.append(idx[i + 2])
+	if not any_removed and narrower <= 0.0:
 		return [] # trousers that end above the cut still narrow into the boot
 	var old: Array = arrays.duplicate()
 	var inwards: PackedVector3Array = _narrowing(pos, corners, hangs, cut_y, wall_y, narrower) if narrower > 0.0 else PackedVector3Array()
-	for target: Array in [arrays] + shapes:
-		var fresh: Array = _between(target, corners)
-		if not inwards.is_empty():
-			var moved: PackedVector3Array = fresh[Mesh.ARRAY_VERTEX]
-			for i: int in range(moved.size()):
-				moved[i] += inwards[i]
-			fresh[Mesh.ARRAY_VERTEX] = moved
-		for k: int in range(Mesh.ARRAY_INDEX):
-			target[k] = fresh[k]
+	var inward_idx: PackedInt32Array = PackedInt32Array()
+	for i: int in range(inwards.size()):
+		if inwards[i] != Vector3.ZERO:
+			inward_idx.append(i)
+	var base_raw: Array = _between(old, corners)
+	var base_fresh: Array = base_raw.duplicate()
+	if not inward_idx.is_empty():
+		var moved0: PackedVector3Array = (base_fresh[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+		for i: int in inward_idx:
+			moved0[i] += inwards[i]
+		base_fresh[Mesh.ARRAY_VERTEX] = moved0
+	for k: int in range(Mesh.ARRAY_INDEX):
+		arrays[k] = base_fresh[k]
+	var n_shapes: int = shapes.size()
+	if n_shapes > 1 and OS.get_processor_count() > 1:
+		var fresh_shapes: Array = []
+		fresh_shapes.resize(n_shapes)
+		var tid: int = WorkerThreadPool.add_group_task(func(bi: int) -> void:
+			var fresh: Array = _between(shapes[bi] as Array, corners, old, base_raw)
+			if not inward_idx.is_empty():
+				var moved: PackedVector3Array = fresh[Mesh.ARRAY_VERTEX] as PackedVector3Array
+				for ii: int in inward_idx:
+					moved[ii] += inwards[ii]
+				fresh[Mesh.ARRAY_VERTEX] = moved
+			fresh_shapes[bi] = fresh
+		, n_shapes, -1, true)
+		WorkerThreadPool.wait_for_group_task_completion(tid)
+		for bi: int in range(n_shapes):
+			var target: Array = shapes[bi] as Array
+			var fresh: Array = fresh_shapes[bi] as Array
+			for k: int in range(Mesh.ARRAY_INDEX):
+				target[k] = fresh[k]
+	else:
+		for target: Array in shapes:
+			var fresh: Array = _between(target, corners, old, base_raw)
+			if not inward_idx.is_empty():
+				var moved: PackedVector3Array = fresh[Mesh.ARRAY_VERTEX] as PackedVector3Array
+				for ii: int in inward_idx:
+					moved[ii] += inwards[ii]
+				fresh[Mesh.ARRAY_VERTEX] = moved
+			for k: int in range(Mesh.ARRAY_INDEX):
+				target[k] = fresh[k]
 	arrays[Mesh.ARRAY_INDEX] = kept
+	if not need_hems:
+		return [Hem.new()]
 	return _hems(old, removed, arrays, edge, corners)
 
 
@@ -512,56 +584,129 @@ static func _once_around(hem: Hem, arrays: Array) -> PackedInt32Array:
 
 
 ## The vertex arrays of the new vertices in `corners`.
-static func _between(from: Array, corners: Corners) -> Array:
+static func _between(from: Array, corners: Corners, base_from: Array = [], base_out: Array = []) -> Array:
 	var a: PackedInt32Array = corners.a
 	var b: PackedInt32Array = corners.b
 	var share: PackedFloat32Array = corners.share
+	var split_idx: PackedInt32Array = corners.split_idx
+	var n_new: int = a.size()
 	var old: int = (from[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var has_base: bool = not base_from.is_empty()
 	var out: Array = []
 	out.resize(Mesh.ARRAY_MAX)
 	for kind: int in range(Mesh.ARRAY_INDEX):
 		if from[kind] == null or kind == Mesh.ARRAY_BONES:
 			continue
+		if has_base and base_from[kind] != null and base_out[kind] != null and from[kind] == base_from[kind]:
+			out[kind] = base_out[kind].duplicate()
+			continue
 		if from[kind] is PackedVector3Array:
-			var src: PackedVector3Array = from[kind]
+			var src: PackedVector3Array = from[kind] as PackedVector3Array
 			var dst: PackedVector3Array = PackedVector3Array()
-			dst.resize(a.size())
-			for i: int in range(a.size()):
-				dst[i] = src[a[i]] if share[i] == 0.0 else src[a[i]].lerp(src[b[i]], share[i])
-				if kind == Mesh.ARRAY_NORMAL:
-					dst[i] = dst[i].normalized()
+			dst.resize(n_new)
+			for i: int in range(n_new):
+				dst[i] = src[a[i]]
+			if kind == Mesh.ARRAY_NORMAL:
+				for i: int in split_idx:
+					dst[i] = src[a[i]].lerp(src[b[i]], share[i]).normalized()
+			else:
+				for i: int in split_idx:
+					dst[i] = src[a[i]].lerp(src[b[i]], share[i])
 			out[kind] = dst
 		elif from[kind] is PackedVector2Array:
-			var src: PackedVector2Array = from[kind]
-			var dst: PackedVector2Array = PackedVector2Array()
-			dst.resize(a.size())
-			for i: int in range(a.size()):
-				dst[i] = src[a[i]].lerp(src[b[i]], share[i])
-			out[kind] = dst
+			var src2: PackedVector2Array = from[kind] as PackedVector2Array
+			var dst2: PackedVector2Array = PackedVector2Array()
+			dst2.resize(n_new)
+			for i: int in range(n_new):
+				dst2[i] = src2[a[i]]
+			for i: int in split_idx:
+				dst2[i] = src2[a[i]].lerp(src2[b[i]], share[i])
+			out[kind] = dst2
 		elif from[kind] is PackedColorArray:
-			var src: PackedColorArray = from[kind]
-			var dst: PackedColorArray = PackedColorArray()
-			dst.resize(a.size())
-			for i: int in range(a.size()):
-				dst[i] = src[a[i]].lerp(src[b[i]], share[i])
-			out[kind] = dst
+			var srcc: PackedColorArray = from[kind] as PackedColorArray
+			var dstc: PackedColorArray = PackedColorArray()
+			dstc.resize(n_new)
+			for i: int in range(n_new):
+				dstc[i] = srcc[a[i]]
+			for i: int in split_idx:
+				dstc[i] = srcc[a[i]].lerp(srcc[b[i]], share[i])
+			out[kind] = dstc
 		elif kind == Mesh.ARRAY_WEIGHTS:
-			var width: int = (from[kind] as PackedFloat32Array).size() / old
+			var from_weights: PackedFloat32Array = from[kind] as PackedFloat32Array
+			var from_bones: PackedInt32Array = from[Mesh.ARRAY_BONES] as PackedInt32Array
+			var width: int = from_weights.size() / old
 			var bones: PackedInt32Array = PackedInt32Array()
 			var weights: PackedFloat32Array = PackedFloat32Array()
-			for i: int in range(a.size()):
-				_mix_bones(from[Mesh.ARRAY_BONES], from[kind], width, PackedInt32Array([a[i], b[i]]), PackedFloat32Array([1.0 - share[i], share[i]]), bones, weights)
+			bones.resize(n_new * width)
+			weights.resize(n_new * width)
+			for i: int in range(n_new):
+				var s0: int = a[i] * width
+				var d0: int = i * width
+				for k: int in range(width):
+					bones[d0 + k] = from_bones[s0 + k]
+					weights[d0 + k] = from_weights[s0 + k]
+			for i: int in split_idx:
+				_mix_bones_at(from_bones, from_weights, width, a[i], b[i], share[i], bones, weights, i * width)
 			out[Mesh.ARRAY_BONES] = bones
 			out[kind] = weights
+		elif from[kind] is PackedFloat32Array:
+			var srcf: PackedFloat32Array = from[kind] as PackedFloat32Array
+			var width2: int = srcf.size() / old
+			var dstf: PackedFloat32Array = PackedFloat32Array()
+			dstf.resize(n_new * width2)
+			if width2 == 4:
+				for i: int in range(n_new):
+					var s0: int = a[i] * 4
+					var d0: int = i * 4
+					dstf[d0] = srcf[s0]
+					dstf[d0 + 1] = srcf[s0 + 1]
+					dstf[d0 + 2] = srcf[s0 + 2]
+					dstf[d0 + 3] = srcf[s0 + 3]
+			else:
+				for i: int in range(n_new):
+					var s0: int = a[i] * width2
+					var d0: int = i * width2
+					for k: int in range(width2):
+						dstf[d0 + k] = srcf[s0 + k]
+			out[kind] = dstf
 		else: # tangents, and custom data that does not blend
-			var width: int = int(from[kind].size()) / old
-			var dst: Variant = from[kind].slice(0, 0)
-			dst.resize(a.size() * width)
-			for i: int in range(a.size()):
-				for k: int in range(width):
-					dst[i * width + k] = from[kind][a[i] * width + k]
-			out[kind] = dst
+			var width3: int = int(from[kind].size()) / old
+			var dst_any: Variant = from[kind].slice(0, 0)
+			dst_any.resize(n_new * width3)
+			for i: int in range(n_new):
+				var s0: int = a[i] * width3
+				var d0: int = i * width3
+				for k: int in range(width3):
+					dst_any[d0 + k] = from[kind][s0 + k]
+			out[kind] = dst_any
 	return out
+
+
+static func _mix_bones_at(from_bones: PackedInt32Array, from_weights: PackedFloat32Array, width: int, va: int, vb: int, t: float, bones: PackedInt32Array, weights: PackedFloat32Array, dst0: int) -> void:
+	var mix: Dictionary = {}
+	var wa0: float = 1.0 - t
+	var sa: int = va * width
+	for k: int in range(width):
+		var w: float = from_weights[sa + k] * wa0
+		if w > 0.0:
+			var bone: int = from_bones[sa + k]
+			mix[bone] = float(mix.get(bone, 0.0)) + w
+	var sb: int = vb * width
+	for k: int in range(width):
+		var w: float = from_weights[sb + k] * t
+		if w > 0.0:
+			var bone: int = from_bones[sb + k]
+			mix[bone] = float(mix.get(bone, 0.0)) + w
+	var strongest: Array = mix.keys()
+	if strongest.size() > 1:
+		strongest.sort_custom(func(x: int, y: int) -> bool: return float(mix[x]) > float(mix[y]))
+	var total: float = 0.0
+	var take: int = mini(strongest.size(), width)
+	for k: int in range(take):
+		total += float(mix[strongest[k]])
+	for k: int in range(width):
+		bones[dst0 + k] = int(strongest[k]) if k < take else 0
+		weights[dst0 + k] = float(mix[strongest[k]]) / total if (k < take and total > 0.0) else 0.0
 
 
 ## Appends the mixed bone weights of the vertices `of`, which count as much as `parts` says.
@@ -591,8 +736,9 @@ static func _mix_bones(from_bones: PackedInt32Array, from_weights: PackedFloat32
 static func _feet_of(body: ArrayMesh) -> Dictionary:
 	var key: String = _name_of(body)
 	if not _feet.has(key):
-		var arrays: Array = body.surface_get_arrays(0)
-		var shapes: Array = body.surface_get_blend_shape_arrays(0)
+		var b_surfs: Array = GarmentBodyFit.get_body_surfaces(body)
+		var arrays: Array = (b_surfs[0] as Array)[0] as Array
+		var shapes: Array = (b_surfs[1] as Array)[0] as Array
 		var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		var left: PackedInt32Array = PackedInt32Array()

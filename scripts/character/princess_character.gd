@@ -551,6 +551,12 @@ func apply_profile(profile: PrincessProfile, reload_hair: bool = true) -> void:
 		return
 	current_profile = profile
 
+	# Pause cloth modifier while bone rests & wardrobe rebuild; _apply_wardrobe_tucks_and_zones reconfigures it.
+	var prev_cloth_active: bool = false
+	if _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
+		prev_cloth_active = _layered_cloth_mod.active
+		_layered_cloth_mod.active = false
+
 	# 1. Body proportions, 35 morphs, and jaw shape
 	appearance.apply_profile(profile)
 
@@ -648,7 +654,9 @@ func apply_profile(profile: PrincessProfile, reload_hair: bool = true) -> void:
 	update_hair_lengths(profile.hair_back_length, profile.hair_bangs_length)
 
 	# 4. Milestone 2: 13-Slot Modular Wardrobe & Accessories
-	equip_wardrobe_from_profile(profile, reload_hair)
+	if get_node_or_null("/root/WardrobeDB") == null and _layered_cloth_mod != null and is_instance_valid(_layered_cloth_mod):
+		_layered_cloth_mod.active = prev_cloth_active
+	equip_wardrobe_from_profile(profile, reload_hair, true)
 	_sync_hat_crown_clamp_to_hair()
 	_sync_atmosphere_to_materials()
 	_sync_aero_targets()
@@ -1209,8 +1217,8 @@ func _setup_hair_root_and_colliders() -> void:
 
 
 func _apply_canonical_materials() -> void:
-	var uber_shader: Shader = ResourceLoader.load(UBER_SHADER_PATH) as Shader
-	var outline_shader: Shader = ResourceLoader.load(OUTLINE_SHADER_PATH) as Shader
+	var uber_shader: Shader = _get_cached_shader(UBER_SHADER_PATH)
+	var outline_shader: Shader = _get_cached_shader(OUTLINE_SHADER_PATH)
 	var iris_shader: Shader = ResourceLoader.load(IRIS_SHADER_PATH) as Shader
 	var sclera_shader: Shader = ResourceLoader.load(SCLERA_SHADER_PATH) as Shader
 	var eyelash_shader: Shader = ResourceLoader.load(EYELASH_SHADER_PATH) as Shader
@@ -1654,7 +1662,7 @@ func _get_socket_transform(socket_key: String) -> Transform3D:
 	return Transform3D(Basis.from_euler(Vector3(deg_to_rad(r.x), deg_to_rad(r.y), deg_to_rad(r.z))), p)
 
 
-func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = false) -> void:
+func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = false, proportions_already_applied: bool = false) -> void:
 	if profile == null or _skeleton == null:
 		return
 	var wdb: Node = get_node_or_null("/root/WardrobeDB")
@@ -1693,7 +1701,10 @@ func equip_wardrobe_from_profile(profile: PrincessProfile, force_reload: bool = 
 			else:
 				_mount_skinned_garment(sk, gdata, pal, profile)
 		# Re-apply body proportions & morphs so newly mounted skinned garments match height/morphs immediately
-		appearance.apply_profile(profile)
+		if proportions_already_applied:
+			appearance.apply_morphs_only(profile)
+		else:
+			appearance.apply_profile(profile)
 	else:
 		# Live-update palettes, patterns/sparkle, and socket placement transforms without reloading .glbs
 		for sk: String in GarmentData.SLOT_KEYS:
@@ -1878,6 +1889,15 @@ static func _get_cached_couture_tex(filename: String) -> Texture2D:
 	return tex
 
 
+static func _get_cached_shader(res_path: String) -> Shader:
+	if _shared_couture_cache.has(res_path):
+		return _shared_couture_cache[res_path] as Shader
+	var sh: Shader = ResourceLoader.load(res_path) as Shader
+	if sh != null:
+		_shared_couture_cache[res_path] = sh
+	return sh
+
+
 ## Neutral stand-in for tex_couture_ilm_ao_rgba.png, whose pleats and seams read as ribs on a shoe.
 static func _get_flat_couture_ilm() -> Texture2D:
 	if not _shared_couture_cache.has("flat_ilm"):
@@ -1923,9 +1943,6 @@ static func build_couture_garment_material(
 
 	var filigree_tex: Texture2D = _get_cached_couture_tex("tex_couture_filigree_lace_rgba.png")
 	var ilm_tex: Texture2D = _get_flat_couture_ilm() if is_shoe else _get_cached_couture_tex("tex_couture_ilm_ao_rgba.png")
-	var brocade_norm: Texture2D = _get_cached_couture_tex("tex_couture_brocade_normal.png")
-	var drape_norm: Texture2D = _get_cached_couture_tex("tex_couture_drape_normal.png")
-	var drape_ao: Texture2D = _get_cached_couture_tex("tex_couture_drape_ao.png")
 
 	# Class 5: GLASS_ORGANZA_LACE -> noise-free translucent organza & Chantilly lace shader.
 	# On mixed-surface garments (e.g. mat_cloth bloomers/socks + mat_sheer lace cuffs), keep mat_cloth/mat_metal opaque unless player explicitly selected Fairy Sheer!
@@ -1935,7 +1952,7 @@ static func build_couture_garment_material(
 		and (not is_metal_hint)
 	)
 	if use_translucent_pass:
-		var trans_shader: Shader = ResourceLoader.load(CLOTH_TRANSLUCENT_SHADER_PATH) as Shader
+		var trans_shader: Shader = _get_cached_shader(CLOTH_TRANSLUCENT_SHADER_PATH)
 		if trans_shader != null:
 			var tmat: ShaderMaterial = ShaderMaterial.new()
 			tmat.shader = trans_shader
@@ -1980,8 +1997,8 @@ static func build_couture_garment_material(
 			tmat.set_shader_parameter("shadow_color", sh_color)
 			return tmat
 
-	var uber_shader: Shader = ResourceLoader.load(UBER_SHADER_PATH) as Shader
-	var outline_shader: Shader = ResourceLoader.load(OUTLINE_SHADER_PATH) as Shader
+	var uber_shader: Shader = _get_cached_shader(UBER_SHADER_PATH)
+	var outline_shader: Shader = _get_cached_shader(OUTLINE_SHADER_PATH)
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = uber_shader
 	mat.set_shader_parameter("use_uv2_palette", true)
@@ -2034,6 +2051,7 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("couture_velvet_fuzz", 0.14)
 		mat.set_shader_parameter("couture_ink_intensity", 0.0 if is_shoe else 0.24)
 		mat.set_shader_parameter("couture_glint_intensity", 0.12)
+		var brocade_norm: Texture2D = _get_cached_couture_tex("tex_couture_brocade_normal.png")
 		if brocade_norm != null:
 			mat.set_shader_parameter("use_couture_normal", true)
 			mat.set_shader_parameter("couture_normal_tex", brocade_norm)
@@ -2052,13 +2070,16 @@ static func build_couture_garment_material(
 		mat.set_shader_parameter("couture_silk_sheen", 0.40)
 		mat.set_shader_parameter("couture_ink_intensity", 0.0 if is_leg_or_shoe else 0.22)
 		mat.set_shader_parameter("couture_glint_intensity", 0.95 if is_arcane else 0.15)
-		if drape_norm != null and not is_leg_or_shoe:
-			mat.set_shader_parameter("use_couture_normal", true)
-			mat.set_shader_parameter("couture_normal_tex", drape_norm)
-			mat.set_shader_parameter("couture_normal_depth", 0.95)
-		if drape_ao != null and not is_leg_or_shoe:
-			mat.set_shader_parameter("use_couture_baked_ao", true)
-			mat.set_shader_parameter("couture_baked_ao_tex", drape_ao)
+		if not is_leg_or_shoe:
+			var drape_norm: Texture2D = _get_cached_couture_tex("tex_couture_drape_normal.png")
+			if drape_norm != null:
+				mat.set_shader_parameter("use_couture_normal", true)
+				mat.set_shader_parameter("couture_normal_tex", drape_norm)
+				mat.set_shader_parameter("couture_normal_depth", 0.95)
+			var drape_ao: Texture2D = _get_cached_couture_tex("tex_couture_drape_ao.png")
+			if drape_ao != null:
+				mat.set_shader_parameter("use_couture_baked_ao", true)
+				mat.set_shader_parameter("couture_baked_ao_tex", drape_ao)
 	elif fclass == int(GarmentData.FabricMaterialClass.SUPPLE_LEATHER):
 		# Class 3: SUPPLE_LEATHER — clean satin leather grain, subtle seam ink, Gold/Brass MatCap strictly on UV2 buckles
 		mat.set_shader_parameter("couture_style", 1)
