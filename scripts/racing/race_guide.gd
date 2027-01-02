@@ -10,14 +10,15 @@ extends Node3D
 ## Colour is never the only signal: directional shapes, icons, and text carry every cue.
 
 const CONFIG_PATH: String = "res://data/racing/race_guidance.json"
+const ARROW_SHADER_PATH: String = "res://shaders/race_guide_arrow.gdshader"
 
 var chevron_count: int = 7
-var chevron_first_ahead_m: float = 15.0
-var chevron_spacing_m: float = 8.5
-var chevron_width_m: float = 2.5
-var chevron_length_m: float = 2.8
-var chevron_height_offset_m: float = 0.28
-var chevron_pulse_speed_hz: float = 1.4
+var chevron_first_ahead_m: float = 22.0
+var chevron_spacing_m: float = 7.6
+var chevron_width_m: float = 3.05
+var chevron_length_m: float = 2.65
+var chevron_height_offset_m: float = 0.20
+var chevron_pulse_speed_hz: float = 1.35
 
 var beam_height_m: float = 56.0
 var beam_radius_bottom_m: float = 3.8
@@ -37,6 +38,7 @@ var gate_beam_root: Node3D = null
 var chevron_nodes: Array[MeshInstance3D] = []
 
 var _beam_ring_node: MeshInstance3D = null
+var _chevron_mat: ShaderMaterial = null
 var _hud_overlay: Control = null
 var _race_hud_panel: Control = null
 var _font_serif: Font = null
@@ -75,12 +77,12 @@ func apply_config(cfg: Dictionary) -> void:
 		return
 	var g: Dictionary = g_raw as Dictionary
 	chevron_count = clampi(int(g.get("chevron_count", 7)), 1, 16)
-	chevron_first_ahead_m = maxf(2.0, float(g.get("chevron_first_ahead_m", 8.5)))
-	chevron_spacing_m = maxf(3.0, float(g.get("chevron_spacing_m", 8.5)))
-	chevron_width_m = maxf(1.0, float(g.get("chevron_width_m", 2.9)))
-	chevron_length_m = maxf(0.6, float(g.get("chevron_length_m", 1.65)))
-	chevron_height_offset_m = maxf(0.05, float(g.get("chevron_height_offset_m", 0.24)))
-	chevron_pulse_speed_hz = maxf(0.2, float(g.get("chevron_pulse_speed_hz", 1.5)))
+	chevron_first_ahead_m = maxf(2.0, float(g.get("chevron_first_ahead_m", 22.0)))
+	chevron_spacing_m = maxf(3.0, float(g.get("chevron_spacing_m", 7.6)))
+	chevron_width_m = maxf(1.0, float(g.get("chevron_width_m", 3.05)))
+	chevron_length_m = maxf(0.6, float(g.get("chevron_length_m", 2.65)))
+	chevron_height_offset_m = maxf(0.05, float(g.get("chevron_height_offset_m", 0.20)))
+	chevron_pulse_speed_hz = maxf(0.2, float(g.get("chevron_pulse_speed_hz", 1.35)))
 	beam_height_m = maxf(12.0, float(g.get("beam_height_m", 56.0)))
 	beam_radius_bottom_m = maxf(1.0, float(g.get("beam_radius_bottom_m", 3.8)))
 	beam_radius_top_m = maxf(0.5, float(g.get("beam_radius_top_m", 1.8)))
@@ -284,6 +286,32 @@ func update_guide(
 		_hud_overlay.queue_redraw()
 
 
+func sample_arrow_surface_y(center_ws: Vector3) -> float:
+	var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(center_ws.x, center_ws.z)
+	var base_y: float = maxf(center_ws.y, terrain_y)
+	var surf_y: float = base_y + 0.038
+
+	var w3d: World3D = get_world_3d()
+	if w3d != null and w3d.direct_space_state != null:
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+			Vector3(center_ws.x, base_y + 4.0, center_ws.z),
+			Vector3(center_ws.x, base_y - 4.0, center_ws.z),
+			PaintedLandscape.GROUND_LAYER
+		)
+		var hit: Dictionary = w3d.direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			var hy: float = (hit["position"] as Vector3).y
+			if hy >= base_y - 0.6 and hy <= base_y + 3.0:
+				surf_y = hy
+
+	# At brook crossings (no bridge deck above water), float cleanly above the water surface.
+	if center_ws.x < RoyalProvingGrounds.BROOK_EAST_X and absf(center_ws.z - RoyalProvingGrounds.sample_brook_center_z(center_ws.x)) < RoyalProvingGrounds.BROOK_HALF_M:
+		if surf_y < RoyalProvingGrounds.WATER_SURFACE_Y:
+			surf_y = RoyalProvingGrounds.WATER_SURFACE_Y
+
+	return surf_y
+
+
 func _update_chevrons(
 	spline_track: TrackSplineRibbon3D,
 	arch0_spline_s: float,
@@ -293,6 +321,9 @@ func _update_chevrons(
 ) -> void:
 	if spline_track == null or total_len <= 0.01:
 		return
+	if _chevron_mat != null:
+		_chevron_mat.set_shader_parameter("anim_time", _anim_time)
+
 	for i: int in range(chevron_nodes.size()):
 		var ch: MeshInstance3D = chevron_nodes[i]
 		if ch == null or not is_instance_valid(ch):
@@ -307,13 +338,14 @@ func _update_chevrons(
 		var tangent_ws: Vector3 = sample["tangent_ws"] as Vector3
 		var right_ws: Vector3 = sample["right_ws"] as Vector3
 
-		# Compute sloped 3D road tangent from road surface heights at d_spline +/- 1.1 m so chevrons hug hills and the arched bridge
+		# Sample exact road/bridge/water surface heights at d_spline and +/- 1.1 m so chevrons hug slopes, bridge & brook water at 0.20 m
 		var sample_b: Dictionary = TailorRaceRival.sample_road_frame(spline_track, fposmod(d_spline - 1.1, total_len), total_len)
 		var sample_f: Dictionary = TailorRaceRival.sample_road_frame(spline_track, fposmod(d_spline + 1.1, total_len), total_len)
 		var cb: Vector3 = sample_b["center_ws"] as Vector3
 		var cf: Vector3 = sample_f["center_ws"] as Vector3
-		var yb: float = maxf(cb.y, RoyalProvingGrounds.sample_terrain_height(cb.x, cb.z))
-		var yf: float = maxf(cf.y, RoyalProvingGrounds.sample_terrain_height(cf.x, cf.z))
+		var yc: float = sample_arrow_surface_y(center_ws)
+		var yb: float = sample_arrow_surface_y(cb)
+		var yf: float = sample_arrow_surface_y(cf)
 		var sloped_tang: Vector3 = Vector3(cf.x - cb.x, yf - yb, cf.z - cb.z)
 
 		var tang_n: Vector3 = sloped_tang.normalized() if sloped_tang.length_squared() > 1e-5 else (tangent_ws.normalized() if tangent_ws.length_squared() > 1e-5 else Vector3.FORWARD)
@@ -331,13 +363,13 @@ func _update_chevrons(
 			up_n = Vector3.UP
 		right_n = tang_n.cross(up_n).normalized()
 
-		var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(center_ws.x, center_ws.z)
-		var pos_y: float = maxf(center_ws.y, terrain_y) + chevron_height_offset_m
+		# Keep center at exact chevron_height_offset_m above road/water (tiny cap in sharp concave dips so tips never clip)
+		var concave_lift: float = clampf(0.5 * (yb + yf) - yc, 0.0, 0.05)
+		var pos_y: float = yc + concave_lift + chevron_height_offset_m
 		var pos_ws: Vector3 = Vector3(center_ws.x, pos_y, center_ws.z)
 
-		# Gentle traveling forward wave so motion clearly flows forward along the road
-		var wave_phase: float = _anim_time * chevron_pulse_speed_hz * TAU - float(i) * 0.72
-		var pulse_s: float = 1.0 + 0.08 * sin(wave_phase)
+		var wave_phase: float = _anim_time * chevron_pulse_speed_hz * TAU - float(i) * 0.78
+		var pulse_s: float = 1.0 + 0.035 * sin(wave_phase)
 		var b: Basis = Basis(right_n, up_n, -tang_n).orthonormalized().scaled_local(Vector3(pulse_s, 1.0, pulse_s))
 		ch.global_transform = Transform3D(b, pos_ws)
 		ch.visible = true
@@ -428,67 +460,57 @@ func _build_chevron_pool() -> void:
 			ch.queue_free()
 	chevron_nodes.clear()
 
-	var mesh: ArrayMesh = _create_chevron_mesh(chevron_width_m, chevron_length_m)
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.no_depth_test = false
+	var halo_pad_m: float = 0.88
+	var quad_half_w: float = chevron_width_m * 0.5 + halo_pad_m
+	var quad_half_l: float = chevron_length_m * 0.5 + halo_pad_m
+	var mesh: ArrayMesh = _create_chevron_quad_mesh(quad_half_w, quad_half_l)
+
+	var sh: Shader = ResourceLoader.load(ARROW_SHADER_PATH) as Shader
+	_chevron_mat = ShaderMaterial.new()
+	_chevron_mat.shader = sh
+	_chevron_mat.set_shader_parameter("quad_half_size_m", Vector2(quad_half_w, quad_half_l))
+	_chevron_mat.set_shader_parameter("chevron_half_width_m", chevron_width_m * 0.5)
+	_chevron_mat.set_shader_parameter("chevron_half_length_m", chevron_length_m * 0.5)
+	_chevron_mat.set_shader_parameter("chevron_arm_length_m", chevron_length_m * 0.42)
+	_chevron_mat.set_shader_parameter("pulse_speed_hz", chevron_pulse_speed_hz)
+	_chevron_mat.set_shader_parameter("anim_time", 0.0)
 
 	for i: int in range(chevron_count):
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.name = "GuideChevron_%d" % i
 		mi.mesh = mesh
-		mi.material_override = mat
+		mi.material_override = _chevron_mat
+		mi.set_instance_shader_parameter("arrow_index", float(i))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.sorting_offset = 0.5
 		mi.visible = false
 		add_child(mi)
 		chevron_nodes.append(mi)
 
 
-func _create_chevron_mesh(w: float, l: float) -> ArrayMesh:
-	# Bold royal anime directional arrow facing -Z (forward in Godot):
-	# crisp deep obsidian-plum outline + rich saturated royal amber-gold fill so it reads clearly on sunlit cobbles under AgX.
+func _create_chevron_quad_mesh(quad_half_w: float, quad_half_l: float) -> ArrayMesh:
+	# Pooled 2-triangle quad in the XZ plane (y = 0) with UV (0,0) at (-X,-Z) and (1,1) at (+X,+Z).
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var hw: float = w * 0.5
-	var hl: float = l * 0.5
-	var arm: float = l * 0.50
+	var tl: Vector3 = Vector3(-quad_half_w, 0.0, -quad_half_l)
+	var tr: Vector3 = Vector3(quad_half_w, 0.0, -quad_half_l)
+	var bl: Vector3 = Vector3(-quad_half_w, 0.0, quad_half_l)
+	var br: Vector3 = Vector3(quad_half_w, 0.0, quad_half_l)
 
-	# 1. Deep royal obsidian-plum outline plate (y = 0.0)
-	var b_pad_w: float = 0.34
-	var b_pad_l: float = 0.28
-	var b_tip: Vector3 = Vector3(0.0, 0.0, -hl - b_pad_l)
-	var b_lo: Vector3 = Vector3(-hw - b_pad_w, 0.0, hl + b_pad_l * 0.72)
-	var b_ro: Vector3 = Vector3(hw + b_pad_w, 0.0, hl + b_pad_l * 0.72)
-	var b_notch: Vector3 = Vector3(0.0, 0.0, -hl + arm * 1.18 + b_pad_l * 0.65)
-	var b_li: Vector3 = Vector3(-(hw - b_pad_w * 0.55) * 0.50, 0.0, hl + b_pad_l * 0.72)
-	var b_ri: Vector3 = Vector3((hw - b_pad_w * 0.55) * 0.50, 0.0, hl + b_pad_l * 0.72)
-	var c_rim: Color = Color(0.11, 0.04, 0.16, 1.0)
-	_add_tri(st, b_tip, b_lo, b_li, c_rim, c_rim, c_rim)
-	_add_tri(st, b_tip, b_li, b_notch, c_rim, c_rim, c_rim)
-	_add_tri(st, b_tip, b_ri, b_ro, c_rim, c_rim, c_rim)
-	_add_tri(st, b_tip, b_notch, b_ri, c_rim, c_rim, c_rim)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(tl)
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(tr)
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(br)
 
-	# 2. Saturated royal amber-gold arrow body (y = 0.04 above outline)
-	var tip: Vector3 = Vector3(0.0, 0.04, -hl)
-	var left_out: Vector3 = Vector3(-hw, 0.04, hl)
-	var right_out: Vector3 = Vector3(hw, 0.04, hl)
-	var inner_notch: Vector3 = Vector3(0.0, 0.04, -hl + arm * 1.14)
-	var left_in: Vector3 = Vector3(-hw * 0.50, 0.04, hl)
-	var right_in: Vector3 = Vector3(hw * 0.50, 0.04, hl)
-
-	var c_tip: Color = Color(1.0, 0.84, 0.16, 1.0)
-	var c_wing: Color = Color(0.92, 0.44, 0.03, 1.0)
-	var c_inner: Color = Color(0.98, 0.66, 0.07, 1.0)
-
-	_add_tri(st, tip, left_out, left_in, c_tip, c_wing, c_inner)
-	_add_tri(st, tip, left_in, inner_notch, c_tip, c_inner, c_inner)
-	_add_tri(st, tip, right_in, right_out, c_tip, c_inner, c_wing)
-	_add_tri(st, tip, inner_notch, right_in, c_tip, c_inner, c_inner)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(tl)
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(br)
+	st.set_uv(Vector2(0.0, 1.0))
+	st.add_vertex(bl)
 
 	return st.commit()
 
