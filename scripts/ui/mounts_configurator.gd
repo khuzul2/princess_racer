@@ -374,10 +374,30 @@ func _ready() -> void:
 		if loader.should_yield():
 			await loader.yield_frame()
 
-	var initial_id: StringName = &"mount_horse"
-	if _mounts_profile != null and _mounts_profile.get("equipped_ground_mount_id") != null:
-		initial_id = _mounts_profile.get("equipped_ground_mount_id") as StringName
-	_active_domain = 0
+	var req_domain: int = CastleNav.consume_mounts_domain()
+	var initial_domain: int = req_domain if req_domain >= 0 else 0
+	var fallback_id: StringName = &"mount_pegasus" if initial_domain == 1 else &"mount_horse"
+	var initial_id: StringName = fallback_id
+	if _mounts_profile != null:
+		var eq_key: String = "equipped_flying_mount_id" if initial_domain == 1 else "equipped_ground_mount_id"
+		var raw_eq: Variant = _mounts_profile.get(eq_key)
+		if raw_eq != null:
+			var eq_sn: StringName = StringName(str(raw_eq).strip_edges())
+			if not eq_sn.is_empty():
+				initial_id = eq_sn
+	var sm_init: Node = get_node_or_null("/root/SaveManager")
+	if sm_init != null and sm_init.has_method("is_standard_mode") and bool(sm_init.call("is_standard_mode")):
+		var is_owned: bool = sm_init.has_method("is_mount_owned") and bool(sm_init.call("is_mount_owned", initial_id))
+		if not is_owned:
+			var owned_raw: Variant = sm_init.call("get_owned_mounts") if sm_init.has_method("get_owned_mounts") else []
+			var domain_pool: PackedStringArray = SaveManager.FLYING_MOUNT_IDS_ALL if initial_domain == 1 else SaveManager.GROUND_MOUNT_IDS_ALL
+			if owned_raw is Array:
+				for item: Variant in owned_raw as Array:
+					var sid: String = String(item)
+					if domain_pool.has(sid):
+						initial_id = StringName(sid)
+						break
+	_active_domain = initial_domain
 	select_mount_by_id(initial_id)
 	if loader != null:
 		loader.set_stage("Framing stables camera...", 0.88, 0.96)
@@ -1054,7 +1074,7 @@ func _get_gait_labels() -> PackedStringArray:
 	return (
 		PackedStringArray(["Idle", "Hover", "Soar", "Dive"])
 		if _active_domain == 1
-		else PackedStringArray(["Idle", "Trot", "Gallop", "Rear"])
+		else PackedStringArray(["Idle", "Trot", "Gallop", "Pounce" if _active_mount_id == &"mount_lion" else "Rear"])
 	)
 
 
@@ -1090,12 +1110,11 @@ func _update_nameplate() -> void:
 	if _active_mount_data == null:
 		return
 	var dname: String = String(_active_mount_data.get("display_name"))
-	var dom_str: String = "Terrestrial" if int(_active_mount_data.get("domain")) == 0 else "Flying"
-	var tier_str: String = "Elite Sovereign" if int(_active_mount_data.get("tier")) == 1 else "Core Mount"
+	var dom_str: String = "Terrestrial Mount" if int(_active_mount_data.get("domain")) == 0 else "Flying Mount"
 	if _nameplate_title != null:
 		_nameplate_title.text = dname
 	if _nameplate_sub != null:
-		_nameplate_sub.text = "%s  •  %s" % [dom_str, tier_str]
+		_nameplate_sub.text = dom_str
 
 
 # =============================================================================
@@ -1263,7 +1282,7 @@ func _build_shell_ui() -> void:
 	np_vb.add_child(_nameplate_title)
 
 	_nameplate_sub = Label.new()
-	_nameplate_sub.text = "Terrestrial  •  Core Mount"
+	_nameplate_sub.text = "Terrestrial Mount"
 	_nameplate_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_sans(_nameplate_sub, 11, COL_MUTED_TEXT)
 	np_vb.add_child(_nameplate_sub)
@@ -1327,6 +1346,9 @@ func _build_shell_ui() -> void:
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	var on_confirm_discard: Callable = func() -> void:
 		_is_dirty = false
+		var sm_disc: Node = get_node_or_null("/root/SaveManager")
+		if sm_disc != null and sm_disc.has_method("load_mounts_profile"):
+			_mounts_profile = sm_disc.call("load_mounts_profile") as Resource
 		if not _pending_leave_scene.is_empty():
 			RoyalLoadingScreen.change_to(get_tree(), _pending_leave_scene)
 	_unsaved_modal = RoyalAtelierThemeBuilder.build_unsaved_confirm_modal(
@@ -1617,33 +1639,15 @@ func _build_mount_roster_and_stats() -> void:
 		div_hb.add_child(db)
 
 	var mounts: Array[Resource] = _get_mounts_for_domain(_active_domain)
-	var base_list: Array[Resource] = []
-	var elite_list: Array[Resource] = []
+	var section_title: String = "Terrestrial Mounts" if _active_domain == 0 else "Flying Mounts"
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header(section_title, _font_sans))
+	var mount_grid: GridContainer = _make_card_grid(3)
+	_content_vb.add_child(mount_grid)
 	for m: Resource in mounts:
-		if int(m.get("tier")) == 1:
-			elite_list.append(m)
-		else:
-			base_list.append(m)
-
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Core Mounts", _font_sans))
-	var base_grid: GridContainer = _make_card_grid(3)
-	_content_vb.add_child(base_grid)
-	for m: Resource in base_list:
 		var mid: StringName = m.get("id") as StringName
 		var mname: String = String(m.get("display_name"))
 		var cap_id: StringName = mid
-		base_grid.add_child(_make_mount_portrait_card(mname, "%s.png" % String(mid), "mount", mid, false, func() -> void:
-			select_mount_by_id(cap_id)
-		))
-
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Elite Sovereign Mounts", _font_sans))
-	var elite_grid: GridContainer = _make_card_grid(2)
-	_content_vb.add_child(elite_grid)
-	for m: Resource in elite_list:
-		var mid: StringName = m.get("id") as StringName
-		var mname: String = String(m.get("display_name"))
-		var cap_id: StringName = mid
-		elite_grid.add_child(_make_mount_portrait_card(mname, "%s.png" % String(mid), "mount", mid, true, func() -> void:
+		mount_grid.add_child(_make_mount_portrait_card(mname, "%s.png" % String(mid), "mount", mid, func() -> void:
 			select_mount_by_id(cap_id)
 		))
 
@@ -1662,16 +1666,25 @@ func _build_mount_roster_and_stats() -> void:
 	stat_card.add_child(stat_vb)
 
 	var md: Resource = _active_mount_data
-	var s_spd: float = float(md.get("stat_speed")) if md != null else 0.70
-	var s_drf: float = float(md.get("stat_drift")) if md != null else 0.70
-	var s_hp: float = float(md.get("stat_hp")) if md != null else 0.70
-	var s_arm: float = float(md.get("stat_armor_cap")) if md != null else 0.70
-	var drift_lbl: String = "Sky-Drift" if _active_domain == 1 else "Drift"
+	var s: Dictionary = MountStats.get_stats(_active_mount_id)
+	var is_flyer: bool = (_active_domain == 1) or MountStats.is_flying(_active_mount_id)
+	var run_val: float = float(s.get("cruise_mps", 20.8)) if is_flyer else float(s.get("run_mps", 19.4))
+	var sprint_val: float = float(s.get("sprint_mps", 25.8 if is_flyer else 23.4))
+	var accel_val: float = float(s.get("accel_mps2", 18.5))
+	var agility_val: float = float(s.get("bank_turn_rad_s", 2.20)) if is_flyer else float(s.get("turn_rad_s", 2.65))
+	var weight_val: float = float(s.get("weight_kg", 450.0))
 
-	_add_stat_bar(stat_vb, "Speed", s_spd)
-	_add_stat_bar(stat_vb, drift_lbl, s_drf)
-	_add_stat_bar(stat_vb, "Vitality / HP", s_hp)
-	_add_stat_bar(stat_vb, "Armor Capacity", s_arm)
+	_add_stat_row(stat_vb, "Cruise speed" if is_flyer else "Run speed", "%.1f m/s" % run_val)
+	_add_stat_row(stat_vb, "Sprint speed", "%.1f m/s" % sprint_val)
+	_add_stat_row(stat_vb, "Acceleration", "%.1f m/s²" % accel_val)
+	if is_flyer:
+		var climb_val: float = float(s.get("climb_mps2", 14.5))
+		_add_stat_row(stat_vb, "Climb", "%.1f m/s²" % climb_val)
+	else:
+		var jump_val: float = float(s.get("jump_m", 1.7))
+		_add_stat_row(stat_vb, "Jump height", "%.1f m" % jump_val)
+	_add_stat_row(stat_vb, "Agility", "%.2f rad/s" % agility_val)
+	_add_stat_row(stat_vb, "Weight", "%d kg" % int(roundf(weight_val)))
 
 	if md != null and bool(md.get("ignores_heavy_armor_penalty")):
 		var perk_lbl: Label = Label.new()
@@ -1707,6 +1720,9 @@ func _build_mount_coat_and_wings() -> void:
 			_push_undo_snapshot()
 			_active_config["surface_texture"] = sidx
 			_refresh_surface_texture_buttons()
+			if sidx > 0 and float(_active_config.get("texture_relief", 0.68)) < 0.02: # as on dragon, wyvern and lion, where nothing would show
+				_active_config["texture_relief"] = 0.3
+				_sync_ui_from_config()
 			_commit_config_change()
 		)
 		st_grid.add_child(sb)
@@ -1975,6 +1991,8 @@ func _build_mount_coat_and_wings() -> void:
 			)
 			wst_grid.add_child(wb)
 			_wing_surface_tex_btns[widx] = wb
+		for part: Control in [wt_lbl, match_coat_btn, wst_grid]: # painted wings show no other texture
+			part.visible = not ResourceLoader.exists("res://assets/mounts/masks/%s_wing_detail.png" % _active_mount_id)
 
 		var wflow: HFlowContainer = _make_dot_flow()
 		_content_vb.add_child(wflow)
@@ -2069,9 +2087,11 @@ func _build_mount_mane_and_eyes() -> void:
 	)
 
 	_content_vb.add_child(RoyalAtelierThemeBuilder.make_hairline_divider())
-	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Anime Jewel Eyes", _font_sans))
+	var jewel_eyes: bool = not MountCharacter.CLEAN_EYES.has(String(_active_mount_id)) # the others have one plain kind of eye
+	_content_vb.add_child(RoyalAtelierThemeBuilder.make_section_header("Anime Jewel Eyes" if jewel_eyes else "Eyes", _font_sans))
 
 	var iris_grid: GridContainer = GridContainer.new()
+	iris_grid.visible = jewel_eyes
 	iris_grid.columns = 3
 	iris_grid.add_theme_constant_override("h_separation", 5)
 	iris_grid.add_theme_constant_override("v_separation", 5)
@@ -2145,11 +2165,11 @@ func _build_mount_mane_and_eyes() -> void:
 	var apick: HBoxContainer = HBoxContainer.new()
 	apick.add_theme_constant_override("separation", 12)
 	_content_vb.add_child(apick)
-	_add_inline_custom_dot(apick, "accent_primary", "Hooves/Claws", cur_ap, func(c: Color) -> void:
+	_add_inline_custom_dot(apick, "accent_primary", lbl_acc.get_slice(" & ", 0), cur_ap, func(c: Color) -> void:
 		_active_config["accent_primary"] = c
 		_commit_config_change()
 	)
-	_add_inline_custom_dot(apick, "accent_secondary", "Horn/Beak", cur_as, func(c: Color) -> void:
+	_add_inline_custom_dot(apick, "accent_secondary", lbl_acc.get_slice(" & ", lbl_acc.get_slice_count(" & ") - 1), cur_as, func(c: Color) -> void:
 		_active_config["accent_secondary"] = c
 		_commit_config_change()
 	)
@@ -3314,44 +3334,25 @@ func _make_dot_flow() -> HFlowContainer:
 	return f
 
 
-func _add_stat_bar(parent: VBoxContainer, label_text: String, norm_val: float) -> void:
+func _add_stat_row(parent: VBoxContainer, label_text: String, value_text: String) -> void:
 	var hb: HBoxContainer = HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	parent.add_child(hb)
 
 	var lbl: Label = Label.new()
 	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(108, 0)
-	_apply_sans(lbl, 11, COL_IVORY_TEXT)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_sans(lbl, 12, COL_IVORY_TEXT)
 	hb.add_child(lbl)
 
-	var pb: ProgressBar = ProgressBar.new()
-	pb.min_value = 0.0
-	pb.max_value = 100.0
-	pb.value = clampf(norm_val * 100.0, 5.0, 100.0)
-	pb.show_percentage = false
-	pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pb.custom_minimum_size = Vector2(0, 9)
-	pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pb.add_theme_stylebox_override(
-		"background",
-		RoyalAtelierThemeBuilder.make_glass_box(Color(0.10, 0.06, 0.14, 0.90), RoyalAtelierThemeBuilder.GLASS_CARD_BORDER, 1, 4, 0.0, 0.0)
-	)
-	pb.add_theme_stylebox_override(
-		"fill",
-		RoyalAtelierThemeBuilder.make_glass_box(RoyalAtelierThemeBuilder.GLASS_GOLD_LINE * Color(1, 1, 1, 0.90), Color(0, 0, 0, 0), 0, 4, 0.0, 0.0)
-	)
-	hb.add_child(pb)
-
 	var vlbl: Label = Label.new()
-	vlbl.text = "%d" % int(roundf(clampf(norm_val * 100.0, 0.0, 100.0)))
-	vlbl.custom_minimum_size = Vector2(28, 0)
+	vlbl.text = value_text
 	vlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_apply_sans(vlbl, 11, COL_GOLD_TEXT)
+	_apply_sans(vlbl, 12, COL_GOLD_TEXT)
 	hb.add_child(vlbl)
 
 
-func _make_mount_portrait_card(label_text: String, card_png: String, group_key: String, item_id: Variant, is_elite: bool, on_click: Callable) -> Control:
+func _make_mount_portrait_card(label_text: String, card_png: String, group_key: String, item_id: Variant, on_click: Callable) -> Control:
 	var wrap: Control = Control.new()
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wrap.custom_minimum_size = Vector2(118, 112)
@@ -3372,7 +3373,7 @@ func _make_mount_portrait_card(label_text: String, card_png: String, group_key: 
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(bg)
 
-	# Edge-to-edge STRETCH_KEEP_ASPECT_COVERED eliminates empty dark sidebars on wide Elite cards!
+	# Edge-to-edge STRETCH_KEEP_ASPECT_COVERED eliminates empty dark sidebars on wide mount cards!
 	var portrait: TextureRect = TextureRect.new()
 	portrait.texture = _card_tex(card_png)
 	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3410,22 +3411,6 @@ func _make_mount_portrait_card(label_text: String, card_png: String, group_key: 
 	_apply_sans(lbl, 11, COL_IVORY_TEXT)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap_bg.add_child(lbl)
-
-	if is_elite:
-		var badge_bg: PanelContainer = PanelContainer.new()
-		badge_bg.offset_left = 7.0
-		badge_bg.offset_top = 6.0
-		badge_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge_bg.add_theme_stylebox_override(
-			"panel",
-			RoyalAtelierThemeBuilder.make_glass_box(Color(0.11, 0.06, 0.14, 0.86), RoyalAtelierThemeBuilder.GLASS_BORDER, 1, 4, 5.0, 1.0)
-		)
-		wrap.add_child(badge_bg)
-		var badge: Label = Label.new()
-		badge.text = "ELITE"
-		_apply_sans(badge, 9, COL_GOLD_TEXT)
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge_bg.add_child(badge)
 
 	if group_key == "mount" and item_id is StringName and not _is_mount_owned_now(item_id as StringName):
 		portrait.modulate = Color(0.58, 0.56, 0.62, 0.88)

@@ -10,7 +10,9 @@ const USER_OVERRIDES_PATH: String = "user://mount_handling_overrides.json"
 @export var is_flying_mount: bool = false
 
 # Ground Handling
+@export var weight_kg: float = 500.0
 @export var top_speed_mps: float = 19.2
+@export var sprint_speed_mps: float = 23.4
 @export var reverse_speed_mps: float = 5.0
 @export var accel_mps2: float = 17.5
 @export var brake_decel_mps2: float = 26.0
@@ -22,6 +24,7 @@ const USER_OVERRIDES_PATH: String = "user://mount_handling_overrides.json"
 @export var drift_charge_rate: float = 1.0
 @export var jump_impulse_mps: float = 7.4
 @export var max_jumps: int = 1
+@export var width_m: float = 1.05
 @export var offroad_speed_mult: float = 0.89
 @export var signature_burst_bonus_mps: float = 6.2
 @export var signature_cooldown_sec: float = 4.5
@@ -175,6 +178,33 @@ static func _apply_species_preset(p: MountHandlingProfile, id: StringName) -> vo
 			p.sky_drift_turn_mult = 1.36
 			p.signature_burst_bonus_mps = 9.2 # Sovereign Ember Jet!
 			p.wingspan_m = 5.4
+
+	var stats: Dictionary = MountStats.get_stats(id)
+	if not stats.is_empty():
+		if stats.has("weight_kg"):
+			p.weight_kg = float(stats["weight_kg"])
+		if stats.has("sprint_mps"):
+			p.sprint_speed_mps = float(stats["sprint_mps"])
+		if stats.has("accel_mps2"):
+			p.accel_mps2 = float(stats["accel_mps2"])
+		if stats.has("run_mps"):
+			p.top_speed_mps = float(stats["run_mps"])
+		if stats.has("turn_rad_s"):
+			p.base_turn_rate_rad_s = float(stats["turn_rad_s"])
+		if stats.has("highspeed_turn_scale"):
+			p.high_speed_turn_scale = float(stats["highspeed_turn_scale"])
+		if stats.has("jump_m"):
+			p.jump_impulse_mps = MountStats.jump_impulse_for_height(float(stats["jump_m"]))
+		if stats.has("width_m"):
+			p.width_m = float(stats["width_m"])
+		if stats.has("cruise_mps"):
+			p.cruise_speed_mps = float(stats["cruise_mps"])
+		if stats.has("bank_turn_rad_s"):
+			p.bank_turn_rate_rad_s = float(stats["bank_turn_rad_s"])
+		if stats.has("climb_mps2"):
+			p.climb_lift_mps2 = float(stats["climb_mps2"])
+		if stats.has("wingspan_m"):
+			p.wingspan_m = float(stats["wingspan_m"])
 
 
 func to_override_dict() -> Dictionary:

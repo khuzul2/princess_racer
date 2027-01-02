@@ -83,13 +83,9 @@ def regions(t):
     return out
 
 
-def unwrap(t, part):
-    """Flattens the islands with Blender; returns (faces, 3, 2) in metres."""
-    co = np.array(t.co)
-    me = bpy.data.meshes.new("layout")
-    me.from_pydata([tuple(q) for q in co], [], [tuple(f) for f in t.faces])
-    me.uv_layers.new(name="UVMap")
-    seam = set()
+def leg_seams(t):
+    """Edges along the inner side of the legs where their skin is cut open."""
+    co, seam = np.array(t.co), set()
     for side in ("front", "rear"):
         line = [t.rows[f"{side}{i}"][6] for i in range(12)]
         seam |= {frozenset(p) for p in zip(line[:-1], line[1:])}
@@ -102,6 +98,15 @@ def unwrap(t, part):
             if end == line[-1]:
                 w = min((w for w in t.rows["sole_" + side] if frozenset((v, w)) in near), key=lambda w: np.linalg.norm(co[w] - co[v]))
                 seam.add(frozenset((v, w)))
+    return seam
+
+
+def unwrap(t, part, seam):
+    """Flattens the islands with Blender, cut at the edges `seam`; returns (faces, 3, 2) in metres."""
+    co = np.array(t.co)
+    me = bpy.data.meshes.new("layout")
+    me.from_pydata([tuple(q) for q in co], [], [tuple(f) for f in t.faces])
+    me.uv_layers.new(name="UVMap")
     owner = {}
     for f, p in zip(t.faces, part):
         chin = any(t.tag[v] == "chin" for v in f)  # an island of its own: joined at the corners of the mouth it would lie over the upper lip
@@ -215,7 +220,7 @@ def pack(items, cell=4):
 
 def layout(t):
     part = regions(t)
-    return pack(islands(t, unwrap(t, part), part)), part
+    return pack(islands(t, unwrap(t, part, leg_seams(t)), part)), part
 
 
 # --------------------------------------------------------------------------------------------------

@@ -3,10 +3,12 @@ render_mode cull_front, unshaded, depth_draw_opaque;
 
 #include "res://shaders/anime_style_layers.gdshaderinc"
 #include "res://shaders/cloth_arm_guard.gdshaderinc"
+#include "res://shaders/mane_flow.gdshaderinc"
 
 uniform vec4 outline_color : source_color = vec4(0.18, 0.11, 0.14, 1.0);
 uniform float outline_width : hint_range(0.0, 0.02, 0.0002) = 0.0022;
 uniform float trace_lift : hint_range(0.0, 1.0, 0.01) = 1.0; // how far the soft trace is lifted to rosewood; at 0 it keeps its own colour, for dark leather
+uniform float set_back : hint_range(0.0, 0.05, 0.001) = 0.0; // metres that the line lies farther away than it is: it only shows in front of what lies at least that far behind, not as specks where locks of hair touch
 uniform bool use_vertex_color_normal = true;
 uniform float min_distance_scale : hint_range(0.2, 2.0, 0.05) = 0.65;
 uniform float max_distance_scale : hint_range(0.5, 4.0, 0.05) = 2.0;
@@ -324,7 +326,9 @@ void vertex() {
 			}
 			VERTEX = mix(VERTEX, (inverse(MODEL_MATRIX) * vec4(wp_m, 1.0)).xyz, hangs);
 		}
-		if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
+		if (mane_flow > 0.0) {
+			VERTEX += mane_flow_offset(v_local_pos, CUSTOM0.y);
+		} else if (is_hair && CUSTOM0.y > 0.001 && (hair_wave_amp > 0.0001 || (use_seamfree_fur_detail && abs(aero_jump_billow) > 0.001))) {
 			float hw_flex = clamp(CUSTOM0.y, 0.0, 1.0);
 			float hw_wmag = length(hair_wind_local);
 			float hw_env = clamp(hw_wmag / 14.0, 0.0, 1.35) * hw_flex;
@@ -388,6 +392,11 @@ void vertex() {
 			VERTEX += hw_disp;
 		}
 		VERTEX += smooth_n * thickness;
+		if (set_back > 0.0) {
+			vec3 sight = PROJECTION_MATRIX[3][3] > 0.5 ? -INV_VIEW_MATRIX[2].xyz : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD;
+			vec3 away = transpose(mat3(MODEL_MATRIX)) * sight;
+			VERTEX += away * (set_back / max(length(away), 0.001));
+		}
 	}
 }
 

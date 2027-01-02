@@ -26,8 +26,7 @@
     "speed_variation_amplitude": 0.03,
     "speed_variation_freq_hz": 0.14,
     "rival_lane_offsets_m": [-2.6, 0.9, 2.6],
-    "player_lane_offset_m": -0.9,
-    "launch_ramp_sec": 1.2
+    "player_lane_offset_m": -0.9
   },
   "princes": [
     {

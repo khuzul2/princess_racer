@@ -6,16 +6,10 @@ enum MountDomain {
 	SKY = 1,
 }
 
-enum MountTier {
-	CORE = 0,
-	MASTER_SOVEREIGN = 1,
-}
-
 @export var id: StringName = &""
 @export var display_name: String = ""
 @export var subtitle: String = ""
 @export var domain: MountDomain = MountDomain.GROUND
-@export var tier: MountTier = MountTier.CORE
 
 @export var scene_path: String = ""
 @export var body_mask_path: String = ""
@@ -25,11 +19,6 @@ enum MountTier {
 @export var has_wings: bool = false
 @export var wingspan_m: float = 0.0
 @export var ignores_heavy_armor_penalty: bool = false
-
-@export_range(0.0, 1.0, 0.01) var stat_speed: float = 0.5
-@export_range(0.0, 1.0, 0.01) var stat_drift: float = 0.5
-@export_range(0.0, 1.0, 0.01) var stat_hp: float = 0.5
-@export_range(0.0, 1.0, 0.01) var stat_armor_cap: float = 0.5
 
 @export var label_body: String = "Primary Coat"
 @export var label_secondary: String = "Secondary & Belly"

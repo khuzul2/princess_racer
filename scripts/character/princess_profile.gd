@@ -92,6 +92,7 @@ const CANONICAL_MORPH_NAMES: PackedStringArray = [
 @export_range(0, 5, 1) var mole_selector: int = 0
 @export_range(0, 1, 1) var ui_theme_id: int = 0
 @export var preferred_atmosphere_id: String = "royal_rose_garden"
+@export var castle_lighting_preset_id: String = ""
 
 @export_range(-1, 8, 1) var under_top_style: int = 0
 @export_range(-1, 8, 1) var under_bottom_style: int = 0
@@ -460,6 +461,7 @@ func to_dict() -> Dictionary:
 		"princess_name": princess_name,
 		"ui_theme_id": clampi(ui_theme_id, 0, 1),
 		"preferred_atmosphere_id": preferred_atmosphere_id if not preferred_atmosphere_id.is_empty() else "royal_rose_garden",
+		"castle_lighting_preset_id": castle_lighting_preset_id,
 		"height_meters": clampf(height_meters, MIN_HEIGHT_METERS, MAX_HEIGHT_METERS),
 		"muscle_mass": clampf(muscle_mass, 0.0, 1.0),
 		"fat_mass": clampf(fat_mass, 0.0, 1.0),
@@ -543,6 +545,7 @@ static func from_dict(data: Dictionary) -> PrincessProfile:
 	profile.ui_theme_id = clampi(int(data.get("ui_theme_id", profile.ui_theme_id)), 0, 1)
 	var loaded_atmo: String = str(data.get("preferred_atmosphere_id", "royal_rose_garden")).strip_edges()
 	profile.preferred_atmosphere_id = loaded_atmo if not loaded_atmo.is_empty() else "royal_rose_garden"
+	profile.castle_lighting_preset_id = str(data.get("castle_lighting_preset_id", "")).strip_edges()
 	profile.height_meters = clampf(
 		float(data.get("height_meters", DEFAULT_HEIGHT_METERS)),
 		MIN_HEIGHT_METERS,

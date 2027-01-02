@@ -107,6 +107,7 @@ class Shape:
         old = obj.data
         obj.data = me
         bpy.data.meshes.remove(old)
+        me.name = "Mount_Body"  # free only now
         obj.vertex_groups.clear()
         groups = {b_.name: obj.vertex_groups.new(name=b_.name) for b_ in arm.data.bones if b_.name != "Root"}
         for v in used:
@@ -216,11 +217,7 @@ def rebuild(arm, obj, mount_id, masks=None):
     shape.smooth("mat_mount_body")
     shape.smooth("mat_mount_accents")
     calm_jaw(shape, t)
-    out = t.head.gaze()[0]
-    for f, normals in zip(shape.faces, shape.nrm):  # the lid is lit as when it is closed
-        parts = [shape.part.get(v) for v in f]
-        if "fold" in parts and "pit" not in parts:
-            normals[:] = [out * (np.sign(shape.co[v][0]), 1, 1) if p == "fold" else n for v, p, n in zip(f, parts, normals)]
+    light_lids(shape, t)
     shape.write(obj, arm)
     head = t.head
     places = {"ReinBit_R": head.p(338.5, 343.0, 19.5), "ReinBit_L": head.p(338.5, 343.0, 19.5) * (-1, 1, 1), "ChamfronSocket": head.p(334.0, 283.0)}
@@ -249,6 +246,15 @@ def calm_jaw(shape, t):
             if v in own and shape.nrm[i][k][1] < -0.5 and sx > 370.0 and 270.0 < sy < 345.0:
                 n = np.mean(own[v], axis=0)
                 shape.nrm[i][k] = n / np.linalg.norm(n)
+
+
+def light_lids(shape, t):
+    """The lid is lit as when it is closed."""
+    out = t.head.gaze()[0]
+    for f, normals in zip(shape.faces, shape.nrm):
+        parts = [shape.part.get(v) for v in f]
+        if "fold" in parts and "pit" not in parts:
+            normals[:] = [out * (np.sign(shape.co[v][0]), 1, 1) if p == "fold" else n for v, p, n in zip(f, parts, normals)]
 
 
 def place_socket(name, q):
@@ -358,9 +364,9 @@ def new_eyes(shape, arm, t):
             q = head.p(*ear["base"]) * (sgn, 1, 1)
             where[b.name] = (q, t - h, np.array(b.matrix_local.col[2][:3]))
         elif b.name == "Jaw":
-            where[b.name] = (head.p(366.0, 318.0), t - h, np.array(b.matrix_local.col[2][:3]))
+            where[b.name] = (head.p(*head.JAW), t - h, np.array(b.matrix_local.col[2][:3]))
         elif b.name == "Head":
-            where[b.name] = (head.p(371.0, 294.0), t - h, np.array(b.matrix_local.col[2][:3]))
+            where[b.name] = (head.p(*head.JOINT), t - h, np.array(b.matrix_local.col[2][:3]))
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
     for name, (h, d, z) in where.items():

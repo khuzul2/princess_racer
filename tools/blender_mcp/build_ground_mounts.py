@@ -1,5 +1,5 @@
-"""Builds the ground mounts pony, horse, unicorn and kirin after their approved sheets: body, joints, coat, hair, tack,
-pictures and gaits.
+"""Builds the ground mounts pony, horse, unicorn, kirin and lion after their approved sheets: body, joints, coat, hair, tack,
+pictures and gaits. The lion, a cat, has parts of his own in the files `ground_lion*.py`.
 
     blender --background --python tools/blender_mcp/build_ground_mounts.py -- --mount=mount_horse [--src=...] [--out=...] [--textures=0]
 
@@ -17,6 +17,10 @@ sys.path.insert(0, HERE)
 import ground_body as gb  # noqa: E402
 import ground_gaits as gg  # noqa: E402
 import ground_hair as gh  # noqa: E402
+import ground_lion_body  # noqa: E402
+import ground_lion_gaits  # noqa: E402
+import ground_lion_hair  # noqa: E402
+import ground_lion_tack  # noqa: E402
 import ground_ruff  # noqa: E402
 import ground_styles as gs  # noqa: E402
 import ground_tack as gk  # noqa: E402
@@ -26,6 +30,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 GLB = os.path.join(ROOT, "assets", "mounts", "ground", "{}.glb")
 BASE = os.path.join(ROOT, "assets", "mounts", "mount_base", "mount_base.glb")
 MASKS = os.path.join(ROOT, "assets", "mounts", "masks")
+LION = "mount_lion"
 
 STRANDS = {  # tones: upper locks, lower locks, outer and inner locks of the tail
     "mount_pony": dict(tones=((0.36, 0.52, 0.60), (0.30, 0.46, 0.60), (0.36, 0.52, 0.62), (0.26, 0.42, 0.56)), light=0.52, shade=0.50, line=0.90, soft=1.0, seed=51, lines=(1, 1, 2, 2)),
@@ -89,21 +94,27 @@ def dress(arm, mount_id, masks):
     """New body, hair and tack of one mount; writes its pictures into the folder `masks` if there is one."""
     body = part("Mount_Body")
     hair_material, tack_material = (next(m for m in part(name).data.materials if m) for name in ("Mount_Mane", "Mount_Tack"))
-    t, rig, shape = gb.rebuild(arm, body, mount_id, masks)
+    lion = mount_id == LION
+    t, rig, shape = (ground_lion_body if lion else gb).rebuild(arm, body, mount_id, masks)
     for o in [o for o in bpy.data.objects if o.type == "MESH" and o.name != body.name]:
         drop_mesh(o)
     surf = gh.RestSurface(body, arm)
-    chains, parts = getattr(gs, mount_id.replace("mount_", ""))(gs.Comb(t, rig, surf))
+    if lion:
+        comb = ground_lion_hair.LionComb(t, rig, surf)
+        chains, parts = ground_lion_hair.lion(comb)
+    else:
+        chains, parts = getattr(gs, mount_id.replace("mount_", ""))(gs.Comb(t, rig, surf))
     gh.replace_spring_bones(arm, chains)
     for name, hair in parts.items():
         hair.to_object(name, hair_material, arm)
-    tack, sockets = gk.build(t, shape, mount_id)
+    tack, sockets = (ground_lion_tack if lion else gk).build(t, shape, mount_id)
     gk.hang_stirrups(arm, tack)
     tack.to_object("Mount_Tack", tack_material, arm)
     for name, q in sockets.items():
         gb.place_socket(name, q)
     if masks:
-        paint_hair(mount_id, os.path.join(masks, f"{mount_id}_mane_detail.png"))
+        strands = os.path.join(masks, f"{mount_id}_mane_detail.png")
+        ground_lion_hair.draw(strands, comb) if lion else paint_hair(mount_id, strands)
         if mount_id in ground_ruff.RUFFS:
             ground_ruff.paint(os.path.join(masks, f"{mount_id}_collar_detail.png"), mount_id)
         gp.save(tack.paper.cells, mount_id, t.k, masks)
@@ -112,7 +123,7 @@ def dress(arm, mount_id, masks):
 def build(mount_id, src, dst, textures=True):
     arm = open_mount(src)
     dress(arm, mount_id, MASKS if textures else None)
-    gg.bake(arm, mount_id)
+    (ground_lion_gaits if mount_id == LION else gg).bake(arm, mount_id)
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH"}
     print(f"[ground] {mount_id}: {tris} total {sum(tris.values())} of 9000, bones {len(arm.data.bones)}")
     save_mount(arm, dst)

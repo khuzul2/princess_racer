@@ -6,14 +6,14 @@ signal database_reloaded(hair_count: int, garment_count: int)
 
 const MOUNT_DISPLAY_ORDER: Dictionary = {
 	&"mount_pony": 0,
-	&"mount_horse": 1,
+	&"mount_kirin": 1,
 	&"mount_unicorn": 2,
-	&"mount_kirin": 3,
-	&"mount_lion": 4,
+	&"mount_lion": 3,
+	&"mount_horse": 4,
 	&"mount_pegasus": 10,
 	&"mount_griffin": 11,
-	&"mount_wyvern": 12,
-	&"mount_alicorn": 13,
+	&"mount_alicorn": 12,
+	&"mount_wyvern": 13,
 	&"mount_dragon": 14,
 }
 
@@ -69,8 +69,6 @@ func get_mounts_by_domain(domain: MountData.MountDomain) -> Array[MountData]:
 		if item != null and item.domain == domain:
 			result.append(item)
 	result.sort_custom(func(a: MountData, b: MountData) -> bool:
-		if int(a.tier) != int(b.tier):
-			return int(a.tier) < int(b.tier)
 		var oa: int = int(MOUNT_DISPLAY_ORDER.get(a.id, 999))
 		var ob: int = int(MOUNT_DISPLAY_ORDER.get(b.id, 999))
 		if oa != ob:

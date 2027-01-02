@@ -285,7 +285,7 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	if brake_held:
 		_ground_speed_mps = move_toward(_ground_speed_mps, 0.0, 24.0 * delta)
 	elif throttle_in > 0.05:
-		_ground_speed_mps = move_toward(_ground_speed_mps, eff_top * throttle_in, 17.0 * _profile.tune_accel_surge * delta)
+		_ground_speed_mps = move_toward(_ground_speed_mps, eff_top * throttle_in, _profile.accel_mps2 * _profile.tune_accel_surge * delta)
 	elif throttle_in < -0.10:
 		_ground_speed_mps = move_toward(_ground_speed_mps, -4.2 * absf(throttle_in), 14.0 * delta)
 	else:
@@ -486,7 +486,7 @@ func _step_flight_substep(sub_dt: float, input_state: Dictionary, is_first_subst
 	if bow_aim_active and _airspeed_mps > 7.5:
 		target_spd = minf(target_spd, 7.5)
 
-	var accel_rate: float = (18.5 if target_spd < _airspeed_mps else 14.0) * _profile.tune_accel_surge
+	var accel_rate: float = (18.5 if target_spd < _airspeed_mps else _profile.accel_mps2) * _profile.tune_accel_surge
 	_airspeed_mps = move_toward(_airspeed_mps, target_spd, accel_rate * sub_dt)
 
 	# Dive kinetic surge bonus in Skyriding / Hybrid Cruise when aiming nose down!
@@ -496,14 +496,17 @@ func _step_flight_substep(sub_dt: float, input_state: Dictionary, is_first_subst
 		_airspeed_mps = minf(_profile.max_dive_speed_mps + _boost_bonus_mps, _airspeed_mps + dive_gain * sub_dt)
 
 	# Dedicated Space (Climb +Y) & Ctrl/C (Descend -Y) vertical authority across ALL 3 modes!
+	var climb_scale: float = maxf(0.2, _profile.climb_lift_mps2 / 14.5)
 	var target_vert_v: float = 0.0
+	var vert_rate: float = 9.5
 	if _landing_requested:
 		target_vert_v = -7.6
 	elif brake_held:
 		target_vert_v = -7.2 if flight_mode == 1 else -6.4
 	elif jump_held and not _is_sky_drifting:
-		target_vert_v = 7.8 if flight_mode == 1 else 6.4
-	_vertical_assist_vel = lerpf(_vertical_assist_vel, target_vert_v, minf(1.0, sub_dt * 9.5))
+		target_vert_v = (7.8 if flight_mode == 1 else 6.4) * climb_scale
+		vert_rate = 9.5 * climb_scale
+	_vertical_assist_vel = lerpf(_vertical_assist_vel, target_vert_v, minf(1.0, sub_dt * vert_rate))
 
 	var cos_p: float = cos(_pitch_rad)
 	var fwd_3d: Vector3 = Vector3(-sin(_heading_yaw) * cos_p, sin_p, -cos(_heading_yaw) * cos_p).normalized()

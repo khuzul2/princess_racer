@@ -18,7 +18,6 @@ var lane_offset_m: float = 0.0
 var phase_offset_rad: float = 0.0
 var speed_variation_amp: float = 0.03
 var speed_variation_freq_hz: float = 0.14
-var launch_ramp_sec: float = 1.2
 
 var lap_s: float = -6.0
 var finished: bool = false
@@ -35,7 +34,13 @@ var _vertical_vel: float = 0.0
 var _is_airborne: bool = false
 var _was_on_ramp: bool = false
 var _has_vertical_y: bool = false
+var _bump_speed_mult: float = 1.0
+var _bump_speed_recover_rate: float = 0.0
+var _bump_lateral_offset_m: float = 0.0
+var _bump_lateral_vel_mps: float = 0.0
+var _bump_lateral_decay_mps2: float = 0.0
 var _current_lane_m: float = 0.0
+var _effective_lane_m: float = 0.0
 var _stumble_timer: float = 0.0
 var _stumble_duration: float = 1.0
 var _stumble_speed_factor: float = 1.0
@@ -53,8 +58,7 @@ func configure_rival(
 	p_lane_offset_m: float,
 	p_phase_rad: float,
 	p_var_amp: float = 0.03,
-	p_var_freq_hz: float = 0.14,
-	p_launch_ramp_sec: float = 1.2
+	p_var_freq_hz: float = 0.14
 ) -> bool:
 	rival_index = p_index
 	rival_name = p_name
@@ -63,7 +67,6 @@ func configure_rival(
 	phase_offset_rad = p_phase_rad
 	speed_variation_amp = clampf(p_var_amp, 0.0, 0.25)
 	speed_variation_freq_hz = maxf(0.01, p_var_freq_hz)
-	launch_ramp_sec = maxf(0.05, p_launch_ramp_sec)
 
 	if md == null or not md.is_valid():
 		return false
@@ -124,7 +127,9 @@ func reset_to_start(start_s: float, spline_track: TrackSplineRibbon3D, arch0_spl
 	_is_airborne = false
 	_was_on_ramp = false
 	_has_vertical_y = false
+	reset_bump_state()
 	_current_lane_m = lane_offset_m
+	_effective_lane_m = lane_offset_m
 	_stumble_timer = 0.0
 	_stumble_duration = 1.0
 	_stumble_speed_factor = 1.0
@@ -145,6 +150,7 @@ func stop_at_finish() -> void:
 	_vertical_vel = 0.0
 	_is_airborne = false
 	_was_on_ramp = false
+	reset_bump_state()
 	_stumble_timer = 0.0
 	_stumble_speed_factor = 1.0
 	_stumble_speed_mult = 1.0
@@ -156,6 +162,39 @@ func stop_at_finish() -> void:
 	set_paused_animation(false)
 	if mount_character != null and is_instance_valid(mount_character):
 		mount_character.reset_motion_visuals(true)
+
+
+func reset_bump_state() -> void:
+	_bump_speed_mult = 1.0
+	_bump_speed_recover_rate = 0.0
+	_bump_lateral_offset_m = 0.0
+	_bump_lateral_vel_mps = 0.0
+	_bump_lateral_decay_mps2 = 0.0
+
+
+func apply_bump(speed_loss_fraction: float, push_vel_ws: Vector3, push_duration_sec: float = 0.4) -> void:
+	if finished:
+		return
+	var loss: float = clampf(speed_loss_fraction, 0.0, 0.35)
+	_bump_speed_mult = clampf(_bump_speed_mult * (1.0 - loss), 1.0 - 0.35, 1.0)
+	_bump_speed_recover_rate = maxf(0.05, (1.0 - _bump_speed_mult) / 1.0)
+
+	var flat_push: Vector3 = Vector3(push_vel_ws.x, 0.0, push_vel_ws.z)
+	if flat_push.length_squared() > 1e-8:
+		var right_ws: Vector3 = global_transform.basis.x
+		right_ws.y = 0.0
+		right_ws = right_ws.normalized() if right_ws.length_squared() > 1e-5 else Vector3.RIGHT
+		var lat_push: float = flat_push.dot(right_ws)
+		_bump_lateral_vel_mps += lat_push
+		_bump_lateral_decay_mps2 = maxf(_bump_lateral_decay_mps2, absf(_bump_lateral_vel_mps) / maxf(0.05, push_duration_sec))
+
+
+func is_airborne() -> bool:
+	return _is_airborne
+
+
+func get_vertical_velocity_mps() -> float:
+	return _vertical_vel
 
 
 func set_paused_animation(paused: bool) -> void:
@@ -181,8 +220,10 @@ func _get_max_sprint_bonus_mps(base_top_speed_mps: float) -> float:
 
 
 func compute_target_speed_mps(base_top_speed_mps: float, elapsed_sec: float, sprint_bonus_mps: float = -1.0) -> float:
-	var base: float = maxf(1.0, base_top_speed_mps) * speed_factor
-	var ramp: float = clampf(elapsed_sec / launch_ramp_sec, 0.0, 1.0)
+	var own_top: float = _handling_profile.top_speed_mps if _handling_profile != null else base_top_speed_mps
+	var base: float = maxf(1.0, own_top) * speed_factor
+	var eff_ramp_sec: float = maxf(0.05, (maxf(1.0, own_top) / maxf(1.0, _handling_profile.accel_mps2)) if _handling_profile != null else 1.2)
+	var ramp: float = clampf(elapsed_sec / eff_ramp_sec, 0.0, 1.0)
 	var smooth_ramp: float = ramp * ramp * (3.0 - 2.0 * ramp)
 	var wave: float = 1.0 + speed_variation_amp * sin(TAU * speed_variation_freq_hz * elapsed_sec + phase_offset_rad)
 	var sprint_bonus: float = maxf(0.0, sprint_bonus_mps) if sprint_bonus_mps >= 0.0 else _sprint_bonus_mps
@@ -233,15 +274,16 @@ func step_rival(
 		_stumble_timer = maxf(0.0, _stumble_timer - delta)
 	var stumbling: bool = _stumble_timer > 0.0
 
-	var prev_lane_m: float = _current_lane_m
+	var prev_lane_m: float = _effective_lane_m
 	var prev_world_y: float = global_position.y
 	if obstacles != null:
-		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _current_lane_m, _is_airborne, current_speed_mps)
+		var own_jump_mps: float = _handling_profile.jump_impulse_mps if _handling_profile != null else obstacles.rival_jump_impulse_mps
+		var plan: Dictionary = obstacles.compute_rival_plan(rival_index, lap_s, lane_offset_m, _effective_lane_m, _is_airborne, current_speed_mps, own_jump_mps)
 		var target_lane: float = float(plan.get("target_lane_m", lane_offset_m))
 		var lane_rate: float = float(plan.get("lane_change_rate_mps", 4.4))
 		_current_lane_m = move_toward(_current_lane_m, target_lane, lane_rate * delta)
 		if bool(plan.get("should_jump", false)) and not _is_airborne and not stumbling:
-			_vertical_vel = float(plan.get("jump_impulse_mps", 8.2))
+			_vertical_vel = float(plan.get("jump_impulse_mps", own_jump_mps))
 			_is_airborne = true
 			if mount_character != null and is_instance_valid(mount_character):
 				mount_character.leap()
@@ -271,11 +313,18 @@ func step_rival(
 
 	var target_sprint_bonus: float = _get_max_sprint_bonus_mps(base_top_speed_mps) if is_sprinting else 0.0
 	_sprint_bonus_mps = move_toward(_sprint_bonus_mps, target_sprint_bonus, SPRINT_BONUS_RAMP_MPS2 * delta)
+	if _bump_speed_mult < 1.0:
+		_bump_speed_mult = move_toward(_bump_speed_mult, 1.0, maxf(0.05, _bump_speed_recover_rate) * delta)
+	if absf(_bump_lateral_vel_mps) > 0.01:
+		_bump_lateral_offset_m = clampf(_bump_lateral_offset_m + _bump_lateral_vel_mps * delta, -4.0, 4.0)
+		_bump_lateral_vel_mps = move_toward(_bump_lateral_vel_mps, 0.0, _bump_lateral_decay_mps2 * delta)
+	elif absf(_bump_lateral_offset_m) > 0.001:
+		_bump_lateral_offset_m = move_toward(_bump_lateral_offset_m, 0.0, 2.2 * delta)
 	if stumbling:
 		_stumble_speed_mult = _stumble_speed_factor
 	else:
 		_stumble_speed_mult = move_toward(_stumble_speed_mult, 1.0, 0.85 * delta)
-	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps) * _stumble_speed_mult
+	current_speed_mps = compute_target_speed_mps(base_top_speed_mps, elapsed_sec, _sprint_bonus_mps) * _stumble_speed_mult * _bump_speed_mult
 	var prev_lap_s: float = lap_s
 	lap_s += current_speed_mps * delta
 	var just_finished: bool = false
@@ -289,9 +338,10 @@ func step_rival(
 	_place_on_spline(lap_s, spline_track, arch0_spline_s, total_len, delta)
 
 	if obstacles != null and not just_finished:
-		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _current_lane_m, global_position.y, prev_lane_m, prev_world_y)
+		var hit_res: Dictionary = obstacles.check_racer_hit("rival_%d" % rival_index, prev_lap_s, lap_s, _effective_lane_m, global_position.y, prev_lane_m, prev_world_y)
 		if bool(hit_res.get("hit", false)):
-			apply_obstacle_stumble(float(hit_res.get("speed_keep_factor", 0.60)), float(hit_res.get("duration_sec", 1.0)))
+			var keep_f: float = RaceObstacles.scaled_keep_factor(float(hit_res.get("speed_keep_factor", 0.60)), mount_id)
+			apply_obstacle_stumble(keep_f, float(hit_res.get("duration_sec", 1.0)))
 
 	if _orientation_holder != null and is_instance_valid(_orientation_holder):
 		if _stumble_timer > 0.0:
@@ -303,8 +353,9 @@ func step_rival(
 	if just_finished:
 		stop_at_finish()
 	elif mount_character != null and is_instance_valid(mount_character):
+		var anim_ref_spd: float = _handling_profile.top_speed_mps if _handling_profile != null else base_top_speed_mps
 		mount_character.follow_leap(_vertical_vel, _is_airborne, delta)
-		mount_character.update_motion_visuals(current_speed_mps, maxf(1.0, base_top_speed_mps), false, false)
+		mount_character.update_motion_visuals(current_speed_mps, maxf(1.0, anim_ref_spd), false, false)
 
 
 func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spline_s: float, total_len: float, delta: float = 0.0) -> void:
@@ -334,11 +385,16 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 		right_ws = sample["right_ws"] as Vector3
 
 	var lane_scale: float = 1.0
+	var road_max_lat: float = maxf(0.5, spline_track.road_width_m * 0.5 - 0.7)
+	var max_lat: float = road_max_lat
 	if spline_track.bridge_clear_radius_m > 0.1:
 		var d_br: float = Vector2(center_ws.x, center_ws.z).distance_to(spline_track.bridge_center_xz)
 		var funnel: float = smoothstep(7.8, 20.0, d_br)
 		lane_scale = lerpf(0.72, 1.0, funnel)
-	var eff_lane: float = _current_lane_m * lane_scale
+		var bridge_max_lat: float = maxf(0.5, spline_track.bridge_inner_half_width_m - 0.75)
+		max_lat = lerpf(bridge_max_lat, road_max_lat, funnel)
+	var eff_lane: float = clampf((_current_lane_m + _bump_lateral_offset_m) * lane_scale, -max_lat, max_lat)
+	_effective_lane_m = eff_lane
 	var pos_ws: Vector3 = center_ws + right_ws * eff_lane
 
 	var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(pos_ws.x, pos_ws.z) + 0.06
@@ -375,7 +431,7 @@ func _place_on_spline(s_lap: float, spline_track: TrackSplineRibbon3D, arch0_spl
 		_has_vertical_y = true
 	else:
 		if _is_airborne:
-			_vertical_vel -= 22.0 * delta
+			_vertical_vel -= GroundLocomotionController.GRAVITY_MPS2 * delta
 			_vertical_y += _vertical_vel * delta
 			if _vertical_y <= surface_y:
 				_vertical_y = surface_y

@@ -92,6 +92,13 @@ History, moved out of `implementation-plan.md` on 2026-12-30. Read a section onl
 * **Rider's clothes, on all ten mounts:** the shaders' envelope around the saddle no longer opens trousers, a tucked blouse and a fitted vest in the gallop.
 * **Reviews:** Neon X-high, 72 findings. Audit by Opus 5.6 at max effort, no blocker, 13 findings. All checked, what was right is fixed.
 
+#### `[x]` Sprint 3.5, lion built new, and the speed burst of the ground mounts *(Gates B and C approved 2027-01-01)*
+* **Built by Claude on 2027-01-01** after sheets 3, 4 and 5, because the owner found him worse than the other four: new body, coat, mane, tack, joints, weights and gaits. Same script as the others, with the `ground_lion*.py` helpers. 8,865 triangles, 88 bones.
+* **Coat and mane:** light and strokes are read from the approved sheet itself (`ground_drawing.py`). The mane hangs in one piece, and the wind of the gallop runs through its loose ends in the shader (`mane_flow.gdshaderinc`), clear of the rider's face and hands.
+* **Leap:** a jump of his own in `mount_feline_leap.gd`, and a pounce as his signature movement.
+* **Speed burst (Shift in the Proving Grounds), all ground mounts:** `mount_surge.gd` decides what is played. The lion leaps out of the gallop and gallops on, the others gallop on. The clip `anim_signature` is made for a standing mount, so at full speed it made them slide along the road on their hind legs.
+* **Reviews:** Neon X-high, four code reviews with 42 findings and four look reviews. Audit by Opus 5.6 at max effort: approved, no blocker, 4 minor findings. All checked, what was right is fixed.
+
 ---
 
 ## `[x]` Royal Proving Grounds — Cross-Milestone Playable Sandbox & Feature Ownership Map
