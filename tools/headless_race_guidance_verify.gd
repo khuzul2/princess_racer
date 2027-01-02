@@ -215,6 +215,10 @@ func _test_solo_race_guide_and_rail_assist(sm: Node) -> void:
 	_assert(sr.race_guide.is_minimap_visible(), "Minimap visible when ON")
 	_assert(sr.race_guide.minimap.get_road_point_count() > 20, "Minimap road outline populated")
 
+	# 2b. Verify road arrows float 0.20 m above the road/bridge/water surface at several places (straight, bridge slope, brook crossing)
+	_assert(absf(sr.race_guide.chevron_height_offset_m - 0.20) < 0.005, "chevron_height_offset_m configured to 0.20 m (got %.3f)" % sr.race_guide.chevron_height_offset_m)
+	_verify_chevron_heights_across_track(pg, sr)
+
 	# 3. Off-screen gate edge marker: distance, behind-left, behind-right, straight-behind, and HUD avoidance
 	var arch1: TrackSpeedArch3D = sr._arches_by_cp.get(1, null) as TrackSpeedArch3D
 	var cam: Camera3D = pg.camera_rig.camera if pg.camera_rig != null else null
@@ -469,6 +473,94 @@ func _test_tailor_race_minimap_rivals(sm: Node) -> void:
 	pg.queue_free()
 	for _k: int in range(4):
 		await process_frame
+
+
+func _verify_chevron_heights_across_track(pg: RoyalProvingGrounds, sr: SoloRace) -> void:
+	var st: TrackSplineRibbon3D = pg.spline_track
+	var total_len: float = sr._spline_total_len
+	if st == null or total_len <= 1.0:
+		_assert(false, "TrackSplineRibbon3D available for arrow height verification")
+		return
+
+	# Locate bridge center and west brook ford crossing along lap_s
+	var bridge_center_s: float = 120.0
+	var best_br_d: float = 1e9
+	var brook_center_s: float = 215.0
+	var deepest_brook_y: float = 999.0
+	var steps: int = int(total_len / 2.0)
+	for i: int in range(steps):
+		var ls: float = float(i) * 2.0
+		var d_sp: float = fposmod(sr._arch0_spline_s + ls, total_len)
+		var samp: Dictionary = TailorRaceRival.sample_road_frame(st, d_sp, total_len)
+		var c: Vector3 = samp["center_ws"] as Vector3
+		var d_br: float = Vector2(c.x, c.z).distance_to(st.bridge_center_xz)
+		if d_br < best_br_d:
+			best_br_d = d_br
+			bridge_center_s = ls
+		if d_br > 25.0 and c.x < RoyalProvingGrounds.BROOK_EAST_X and absf(c.z - RoyalProvingGrounds.sample_brook_center_z(c.x)) < RoyalProvingGrounds.BROOK_HALF_M:
+			var ty: float = RoyalProvingGrounds.sample_terrain_height(c.x, c.z)
+			if ty < deepest_brook_y:
+				deepest_brook_y = ty
+				brook_center_s = ls
+
+	var probe_places: Array[Dictionary] = [
+		{"name": "straight", "lap_s": 60.0},
+		{"name": "bridge", "lap_s": fposmod(bridge_center_s - 26.0, total_len)},
+		{"name": "brook", "lap_s": fposmod(brook_center_s - 24.0, total_len)},
+	]
+
+	var w3d: World3D = pg.get_world_3d()
+	var space_state: PhysicsDirectSpaceState3D = w3d.direct_space_state if w3d != null else null
+	var bridge_checked: int = 0
+	var brook_water_checked: int = 0
+	var total_checked: int = 0
+
+	for place: Dictionary in probe_places:
+		var pname: String = String(place["name"])
+		var ls: float = float(place["lap_s"])
+		sr.race_guide.update_guide(
+			1.0 / 60.0, true, true, true, false,
+			pg.active_racer, pg.camera_rig.camera if pg.camera_rig != null else null,
+			st, sr._arch0_spline_s, total_len, ls,
+			sr._arches_by_cp.get(1, null) as TrackSpeedArch3D, "GATE 1", [], false
+		)
+		for ch: MeshInstance3D in sr.race_guide.chevron_nodes:
+			if ch == null or not ch.visible:
+				continue
+			total_checked += 1
+			var pos: Vector3 = ch.global_position
+			var terrain_y: float = RoyalProvingGrounds.sample_terrain_height(pos.x, pos.z)
+			var surf_y: float = terrain_y
+			if space_state != null:
+				var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+					Vector3(pos.x, pos.y + 4.0, pos.z),
+					Vector3(pos.x, pos.y - 4.0, pos.z),
+					PaintedLandscape.GROUND_LAYER
+				)
+				var hit: Dictionary = space_state.intersect_ray(q)
+				if not hit.is_empty():
+					surf_y = (hit["position"] as Vector3).y
+
+			var in_brook_band: bool = pos.x < RoyalProvingGrounds.BROOK_EAST_X and absf(pos.z - RoyalProvingGrounds.sample_brook_center_z(pos.x)) < RoyalProvingGrounds.BROOK_HALF_M
+			var over_water: bool = in_brook_band and surf_y < RoyalProvingGrounds.WATER_SURFACE_Y
+			var expected_surf_y: float = RoyalProvingGrounds.WATER_SURFACE_Y if over_water else surf_y
+			var clearance: float = pos.y - expected_surf_y
+
+			if Vector2(pos.x, pos.z).distance_to(st.bridge_center_xz) < 10.5:
+				bridge_checked += 1
+			if over_water:
+				brook_water_checked += 1
+
+			_assert(
+				clearance >= 0.17 and clearance <= 0.30,
+				"Arrow at %s (%s) floats ~0.20 m above %s (clearance=%.3f m, arrow_y=%.3f, surf_y=%.3f)" % [
+					pname, ch.name, "water" if over_water else "road", clearance, pos.y, expected_surf_y
+				]
+			)
+
+	_assert(total_checked >= 18, "Checked chevron heights across straight, bridge, and brook (checked=%d)" % total_checked)
+	_assert(bridge_checked >= 1, "At least one chevron verified on the bridge slope/deck (got %d)" % bridge_checked)
+	_assert(brook_water_checked >= 1, "At least one chevron verified floating above brook crossing water (got %d)" % brook_water_checked)
 
 
 func _remove_dir_recursive(abs_dir: String) -> void:
