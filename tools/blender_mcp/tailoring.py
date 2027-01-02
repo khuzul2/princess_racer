@@ -1280,9 +1280,10 @@ class Tailor(shoe_lasts.Kit):
         rows[-1] = rows[-1] - m * np.clip(high + 0.0011, 0.0, 0.004)[:, None]
         q, m, _, _ = self.form.whole.near(rows[-1])
         rows[-1] = rows[-1] + m * np.maximum(0.0016 - ((rows[-1] - q) * m).sum(1), 0.0)[:, None]
-        rows, out = np.stack([edge.ring(x) for x in rows]), np.stack([edge.ring(x) for x in out])
+        feet = [edge.q] + list(rows[1:])
+        rows, out, feet = (np.stack([edge.ring(x) for x in seq]) for seq in (rows, out, feet))
         uv = np.stack(np.broadcast_arrays(np.linspace(0.0, 1.0, rows.shape[1])[None], v - 0.012 * np.arange(len(rows))[:, None]), axis=-1)
-        return self.cloth(rows, uv, out, pal, mat, foot=np.stack([edge.ring(edge.q)] * len(rows)), keep=False)
+        return self.cloth(rows, uv, out, pal, mat, foot=feet, keep=False)
 
     def piping(self, edge, radius=0.0021, pal=TRIM, mat="mat_cloth", sides=4, lift=0.25, back=0.0, fine=None):
         """Round cord sewn along an edge. fine: its points per point of the edge; None: two where it bends."""
@@ -1688,9 +1689,15 @@ def rig(obj, ref, own, slot, morphs, stacks, tucks=()):
         write(name, delta[name])
     for name in tucks:
         knee = obj.name.startswith("bottom_04b")     # breeches leave room for stockings; under long trousers in boots the game shows none
-        d = _tuck(name, base, q, nrm, height, slot, 0.0052 if knee else 0.0036)
-        d[~tucked] = (q + nrm * np.minimum(height, 0.0030)[:, None] - base)[~tucked] * (name == "Tuck_Torso_Waist")
-        gap = {"BOTTOM": 0.0047 if knee else 0.0026}.get(slot, 0.0012)
+        lining = sort == LINING
+        d = _tuck(name, base, q, nrm, height, slot, 0.0042 if knee else 0.0036, lining)
+        if name == "Tuck_Torso_Waist" and (~tucked).any():
+            over_f = np.maximum(height[~tucked] - 0.0030, 0.0)
+            want_f = np.minimum(np.maximum(height[~tucked], 0.0008), 0.0030) + 0.0006 * (1.0 - np.exp(-over_f / 0.0120))
+            d[~tucked] = nrm[~tucked] * (want_f - height[~tucked])[:, None]
+        else:
+            d[~tucked] = 0.0
+        gap = {"BOTTOM": 0.0036 if knee else 0.0026}.get(slot, 0.0012)
         d = _keep_clear(base, d, tris, form, np.broadcast_to(gap, len(form.body)))
         if name == "Tuck_Torso_Waist":           # an open vest or a harness shows it
             _stay_on_cloth(base, d, nrm, np.nonzero(tucked & (sort == TRIM_ON_CLOTH))[0], cloth)
@@ -1747,31 +1754,33 @@ def _stay_on_cloth(base, d, n, trim, cloth):
     d[trim] += n[trim] * np.where(np.linalg.norm(base[trim] - p, axis=1) < 0.030, np.maximum(lift, 0.0), 0.0)[:, None]
 
 
-def _tuck(name, base, q, n, height, slot, boots):
-    """Shrink under another layer: down to a thin layer on the form, thinner parts stay as they are."""
+def _tuck(name, base, q, n, height, slot, boots, lining=None):
+    """Shrink under another layer: down to a thin layer on the form, moving only along n so lips and trim never collapse."""
     x, z = np.abs(base[:, 0]), base[:, 2]
-    if name == "Tuck_Torso_Waist":           # under a corset or vest
-        to, w = np.where(z < 0.985, 0.0018, 0.0025), smooth(1.236, 1.204, z) * smooth(0.66, 0.70, z) * smooth(0.215, 0.180, x)
+    if name == "Tuck_Torso_Waist":           # under a corset or vest (stays above legwear at 2.2-2.6 mm, below MidUnderCoat at 4.2 mm)
+        to, w = np.where(z < 0.985, 0.0030, 0.0028), smooth(1.236, 1.204, z) * smooth(0.66, 0.70, z) * smooth(0.215, 0.180, x)
     elif name == "Tuck_Waistband":           # under a skirt or trousers
-        to, w = np.full(len(z), 0.0019), smooth(0.990, 0.960, z) * smooth(0.66, 0.70, z) * smooth(0.28, 0.24, x)
+        to, w = np.full(len(z), 0.0030), smooth(0.990, 0.960, z) * smooth(0.66, 0.70, z) * smooth(0.28, 0.24, x)
     elif name == "Tuck_Sleeves" and slot == "GLOVES":        # puffs, frills and bows under a coat sleeve, in their order
         to, w = np.minimum(0.0048 + 0.22 * (height - 0.0048), 0.0074), smooth(0.442, 0.405, x)
-    elif name == "Tuck_Sleeves":             # under a coat sleeve or a glove
-        to, w = np.where(x < 0.36, 0.0052, 0.0042), smooth(0.145, 0.245, x) * (z > 0.85)
+    elif name == "Tuck_Sleeves":             # under a coat sleeve or a glove (below 4.4-4.6 mm opera gloves)
+        to, w = np.where(x < 0.36, 0.0032, 0.0030), smooth(0.145, 0.210, x) * (z > 0.85)
     elif slot == "LEGWEAR":                  # Tuck_Lower_Cuff: bands, bows and frills under trousers
         flat = 0.0024 + 0.0010 * smooth(0.440, 0.415, z)     # less flat below knee breeches, where they can be seen
         to, w = np.minimum(height, flat + 0.0014 * (1.0 - np.exp(-np.maximum(height - flat, 0.0) / 0.0030))), np.ones(len(z))
-    else:                                    # Tuck_Lower_Cuff: trousers in boots
-        breeches = boots > 0.005
+    else:                                    # Tuck_Lower_Cuff: trousers in boots (LegwearFoot._loosen releases breeches over low boots)
+        breeches = boots > 0.004
         boots = boots + (0.0 if breeches else 0.0010) * smooth(0.445, 0.48, z) * smooth(0.60, 0.56, z)       # room for the bent kneecap
         over = np.maximum(height - boots, 0.0)
         to, w = boots + 0.0024 * (1.0 - np.exp(-over / 0.0035)) * smooth(0.012, 0.005, over), smooth(0.62, 0.58, z)
-        if breeches:                         # the band at the hem can be seen over the boots: it stays on its cloth
-            to = height - 0.0010 + (to - height + 0.0010) * smooth(0.488, 0.512, z)
     if name == "Tuck_Sleeves":
         to = np.minimum(to, height)
-    low = q + n * np.minimum(np.maximum(height, 0.0008), to)[:, None]
-    return (low - base) * w[:, None]
+    if lining is not None:
+        to = np.where(lining, np.maximum(to - 0.0007, 0.0008), to)
+    over = np.maximum(height - to, 0.0)
+    reserve = np.where(lining, 0.0003, 0.0006) if lining is not None else 0.0006
+    want = np.minimum(np.maximum(height, 0.0008), to) + reserve * (1.0 - np.exp(-over / 0.0080))
+    return n * ((want - height) * w)[:, None]
 
 
 _worn = {}

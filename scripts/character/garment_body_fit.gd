@@ -25,7 +25,10 @@ const LAYERS: PackedStringArray = ["LEGWEAR", "INNER_TOP", "GLOVES", "BOTTOM", "
 const SHAPE_PREFIXES: PackedStringArray = ["Body_", "Height_"]
 ## A sleeve tucked under a glove or a coat stays this close to the skin, so it does not sink into a bigger arm
 const TUCKED_KEY: String = "Tuck_Sleeves"
+const TUCKED_KEYS: PackedStringArray = ["Tuck_Sleeves", "Tuck_Torso_Waist", "Tuck_Waistband", "Tuck_Lower_Cuff"]
 const TUCKED_CLEARANCE: float = 0.001
+const LINING_MAX_M: float = 0.0045
+const MIN_NEED_M: float = 0.0008
 const CROTCH_Y: float = 0.86
 const THIGHS_TOUCH: float = 0.018
 const ARMPIT: Vector2 = Vector2(1.17, 1.27)
@@ -152,26 +155,47 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 				continue
 			var garment: Welded = _weld(source, mi.skin)
 			var own: Dictionary = weights.duplicate()
-			var key_at: int = mi.find_blend_shape_by_name(TUCKED_KEY)
-			var tucked: float = mi.get_blend_shape_value(key_at) if key_at >= 0 else 0.0
-			if tucked > 0.0005:
-				own[TUCKED_KEY] = tucked
+			var tucks: Dictionary = {}
+			for tkey: String in TUCKED_KEYS:
+				var key_at: int = mi.find_blend_shape_by_name(tkey)
+				var tval: float = mi.get_blend_shape_value(key_at) if key_at >= 0 else 0.0
+				if tval > 0.0005:
+					var stval: float = snappedf(tval, 0.001)
+					tucks[tkey] = stval
+					own[tkey] = stval
+			var tuck_id: String = "" if tucks.is_empty() else var_to_str(tucks)
 			var over_legs: MeshInstance3D = null
-			if slot == "LEGWEAR" and snug_bottom and not weights.is_empty() and not (worn.get("BOTTOM", []) as Array).is_empty():
+			if slot == "LEGWEAR" and snug_bottom and _thighs_swell(weights) and not (worn.get("BOTTOM", []) as Array).is_empty():
 				over_legs = worn["BOTTOM"][0] as MeshInstance3D
-			var rim: float = _boot_rim(worn) if slot == "LEGWEAR" else -INF
-			var state: String = "%s|%s|%s|%.2f|%s|%.3f" % [_name_of(source), shape_id, below_id, tucked, _name_of(_source_of(over_legs)) if over_legs != null else "", rim]
+			var rim: float = _boot_rim(worn) if (slot == "LEGWEAR" or (slot == "BOTTOM" and tucks.has("Tuck_Lower_Cuff"))) else -INF
+			var state: String = "%s|%s|%s|%s|%s|%.3f" % [_name_of(source), shape_id, below_id, tuck_id, _name_of(_source_of(over_legs)) if over_legs != null else "", rim]
 			if String(mi.get_meta(STATE_META, "")) != state:
 				var now: PackedVector3Array = garment.shaped(own)
 				var normals: PackedVector3Array = garment.normals(now)
 				var fitted: PackedVector3Array = now.duplicate()
-				var skin_cover: Cover = _cover_of(garment, _name_of(source), skin_mesh, "skin", CLEARANCE)
+				var g_rest: PackedVector3Array = garment.pos if tucks.is_empty() else garment.shaped(tucks)
+				var skin_cover: Cover = _cover_of(garment, g_rest, _name_of(source), tuck_id, skin_mesh, skin_mesh.pos, skin_mesh.rest_normals(), "skin", "", CLEARANCE)
 				for lower: Dictionary in below:
 					var under: Welded = (lower.mesh as Welded).filled()
-					var over: Cover = _cover_of(garment, _name_of(source), under, lower.name, LAYER_CLEARANCE)
+					var u_tuck_id: String = lower.tuck_id
+					var cover_key: String = "%s|%s|%s|%s" % [_name_of(source), tuck_id, lower.name, u_tuck_id]
+					var over: Cover
+					if _covers.has(cover_key):
+						over = _covers[cover_key] as Cover
+					else:
+						var u_pos: PackedVector3Array
+						var u_nrm: PackedVector3Array
+						if (lower.tucks as Dictionary).is_empty():
+							u_pos = under.pos
+							u_nrm = under.rest_normals()
+						else:
+							var u_base: PackedVector3Array = (lower.mesh as Welded).shaped(lower.tucks)
+							u_pos = (lower.mesh as Welded).between(u_base)
+							u_nrm = (lower.mesh as Welded).between((lower.mesh as Welded).normals(u_base))
+						over = _cover_of(garment, g_rest, _name_of(source), tuck_id, under, u_pos, u_nrm, lower.name, u_tuck_id, LAYER_CLEARANCE)
 					_place(lower)
 					_push_out(fitted, garment.tris, over, under.pos, lower.at, lower.normals, INF)
-				_push_out(fitted, garment.tris, skin_cover, skin_mesh.pos, body_now[0], body_now[1], TUCKED_CLEARANCE if tucked > 0.0005 else INF)
+				_push_out(fitted, garment.tris, skin_cover, skin_mesh.pos, body_now[0], body_now[1], TUCKED_CLEARANCE if tucks.has(TUCKED_KEY) else INF)
 				if over_legs != null:
 					_draw_in(fitted, normals, garment, _weld(_source_of(over_legs), over_legs.skin))
 				_stay_on_own_side(fitted, now)
@@ -180,8 +204,8 @@ static func fit(body: MeshInstance3D, worn: Dictionary, snug_bottom: bool = fals
 						fitted[i] = now[i]
 				_apply(mi, source, garment, now, fitted)
 				mi.set_meta(STATE_META, state)
-			below.append({"mesh": garment, "name": _name_of(source), "node": mi, "own": own})
-			below_id += _name_of(source) + ";"
+			below.append({"mesh": garment, "name": _name_of(source), "node": mi, "own": own, "tucks": tucks, "tuck_id": tuck_id})
+			below_id += "%s:%s;" % [_name_of(source), tuck_id]
 
 
 ## The top of her boots, -INF in shoes or barefoot
@@ -211,14 +235,22 @@ static func _place(lower: Dictionary) -> void:
 		return
 	var garment: Welded = lower.mesh
 	var now: PackedVector3Array = garment.shaped(lower.own)
-	var normals: PackedVector3Array = garment.normals(now)
 	var mi: MeshInstance3D = lower.node
 	if mi.has_meta(&"body_fit_offsets"):
 		var offsets: PackedVector3Array = mi.get_meta(&"body_fit_offsets")
 		for i: int in range(now.size()):
 			now[i] += offsets[i]
+	var normals: PackedVector3Array = garment.normals(now)
 	lower["at"] = garment.between(now)
 	lower["normals"] = garment.between(normals)
+
+
+## True when any lower-body morph actually swells the thighs.
+static func _thighs_swell(weights: Dictionary) -> bool:
+	for key: String in ["Body_Thigh_Fullness", "Body_Hip_Width", "Body_Glute_Volume", "Body_Fat_Mass", "Body_Muscle_Mass", "Body_Frame_Stocky"]:
+		if float(weights.get(key, 0.0)) > 0.05:
+			return true
+	return false
 
 
 ## Where her thighs press together, a stocking under shorts or trousers goes under her skin: it came through them
@@ -232,7 +264,9 @@ static func _draw_in(verts: PackedVector3Array, normals: PackedVector3Array, gar
 	for v: int in range(verts.size()):
 		var p: Vector3 = garment.pos[v]
 		if absf(p.x) < INNER_THIGH and p.y > hem + HEM_MARGIN and p.y < CROTCH_Y:
-			verts[v] -= normals[v] * DRAWN_IN * clampf((p.y - hem - HEM_MARGIN) / HEM_MARGIN, 0.0, 1.0)
+			var horiz: Vector3 = Vector3(normals[v].x, 0.0, normals[v].z)
+			var inward: Vector3 = -horiz.normalized() if horiz.length_squared() > 0.01 else Vector3(signf(p.x), 0.0, 0.0)
+			verts[v] += inward * DRAWN_IN * clampf((p.y - hem - HEM_MARGIN) / HEM_MARGIN, 0.0, 1.0)
 
 
 ## Thick thighs run into each other, and her arms into her sides. A push off one must not carry the cloth into the other.
@@ -316,46 +350,88 @@ static func _weld(mesh: ArrayMesh, skin: Skin) -> Welded:
 		for i: int in range(idx.size()):
 			out.tris.append(ids[idx[i]])
 	for b: int in range(names.size()):
-		if _is_shape_key(names[b]) or names[b] == TUCKED_KEY:
+		if _is_shape_key(names[b]) or names[b] in TUCKED_KEYS:
 			out.keys[names[b]] = keys[b]
 	_welded[id] = out
 	return out
 
 
-static func _cover_of(garment: Welded, garment_name: String, under: Welded, under_name: String, clearance: float) -> Cover:
-	var id: String = "%s|%s" % [garment_name, under_name]
+static func _cover_of(
+	garment: Welded,
+	garment_pos: PackedVector3Array,
+	garment_name: String,
+	g_tuck_id: String,
+	under: Welded,
+	under_pos: PackedVector3Array,
+	under_normals: PackedVector3Array,
+	under_name: String,
+	u_tuck_id: String,
+	clearance: float
+) -> Cover:
+	var id: String = "%s|%s|%s|%s" % [garment_name, g_tuck_id, under_name, u_tuck_id]
 	if _covers.has(id):
 		return _covers[id]
 	var cover: Cover = Cover.new()
-	var under_normals: PackedVector3Array = under.rest_normals()
 	var faces: PackedVector3Array = PackedVector3Array()
 	faces.resize(garment.tris.size())
-	var bounds: AABB = AABB(garment.pos[0], Vector3.ZERO)
+	var bounds: AABB = AABB(garment_pos[0], Vector3.ZERO)
 	for i: int in range(garment.tris.size()):
-		faces[i] = garment.pos[garment.tris[i]] * RAY_SCALE
-		bounds = bounds.expand(garment.pos[garment.tris[i]])
+		faces[i] = garment_pos[garment.tris[i]] * RAY_SCALE
+		bounds = bounds.expand(garment_pos[garment.tris[i]])
 	bounds = bounds.grow(REACH)
 	var soup: TriangleMesh = TriangleMesh.new()
 	soup.create_from_faces(faces)
-	for v: int in range(under.pos.size()):
-		var p: Vector3 = under.pos[v]
+	for v: int in range(under_pos.size()):
+		var p: Vector3 = under_pos[v]
 		if not bounds.has_point(p):
 			continue
 		var n: Vector3 = under_normals[v]
 		# outward first: between her legs, something else lies just behind
 		var hit: Dictionary = soup.intersect_segment(p * RAY_SCALE, (p + n * REACH) * RAY_SCALE)
+		var matched: bool = false
+		var at: Vector3 = Vector3.ZERO
+		var t: int = -1
+		var a: Vector3 = Vector3.ZERO
+		var b: Vector3 = Vector3.ZERO
+		var c: Vector3 = Vector3.ZERO
+		if not hit.is_empty():
+			at = (hit.position as Vector3) / RAY_SCALE
+			t = int(hit.face_index) * 3
+			a = garment_pos[garment.tris[t]]
+			b = garment_pos[garment.tris[t + 1]]
+			c = garment_pos[garment.tris[t + 2]]
+			# Godot's front faces are clockwise: (c - a).cross(b - a) points outward
+			var dot1: float = (c - a).cross(b - a).normalized().dot(n)
+			if dot1 >= 0.3:
+				matched = true
+			elif dot1 <= -0.3:
+				# Ray may have entered a thin double-sided hem/cuff lining; step through up to LINING_MAX_M
+				var hit2: Dictionary = soup.intersect_segment((at + n * 0.0002) * RAY_SCALE, (at + n * LINING_MAX_M) * RAY_SCALE)
+				if not hit2.is_empty():
+					var at2: Vector3 = (hit2.position as Vector3) / RAY_SCALE
+					var t2: int = int(hit2.face_index) * 3
+					var a2: Vector3 = garment_pos[garment.tris[t2]]
+					var b2: Vector3 = garment_pos[garment.tris[t2 + 1]]
+					var c2: Vector3 = garment_pos[garment.tris[t2 + 2]]
+					if (c2 - a2).cross(b2 - a2).normalized().dot(n) >= 0.3:
+						at = at2
+						t = t2
+						a = a2
+						b = b2
+						c = c2
+						matched = true
 		# a lower layer that sticks out of this one at neutral is left so
-		if hit.is_empty() and under_name == "skin":
-			hit = soup.intersect_segment(p * RAY_SCALE, (p - n * SUNK) * RAY_SCALE)
-		if hit.is_empty():
-			continue
-		var at: Vector3 = (hit.position as Vector3) / RAY_SCALE
-		var t: int = int(hit.face_index) * 3
-		var a: Vector3 = garment.pos[garment.tris[t]]
-		var b: Vector3 = garment.pos[garment.tris[t + 1]]
-		var c: Vector3 = garment.pos[garment.tris[t + 2]]
-		var face_normal: Vector3 = (b - a).cross(c - a).normalized()
-		if absf(face_normal.dot(n)) < 0.3:
+		if not matched and under_name == "skin":
+			var back_hit: Dictionary = soup.intersect_segment(p * RAY_SCALE, (p - n * SUNK) * RAY_SCALE)
+			if not back_hit.is_empty():
+				at = (back_hit.position as Vector3) / RAY_SCALE
+				t = int(back_hit.face_index) * 3
+				a = garment_pos[garment.tris[t]]
+				b = garment_pos[garment.tris[t + 1]]
+				c = garment_pos[garment.tris[t + 2]]
+				if (c - a).cross(b - a).normalized().dot(n) >= 0.3:
+					matched = true
+		if not matched:
 			continue
 		# an arm is not covered by the bodice it hangs beside, and a sleeve does not cover her side
 		var over_arm: float = (garment.arm[garment.tris[t]] + garment.arm[garment.tris[t + 1]] + garment.arm[garment.tris[t + 2]]) / 3.0
@@ -365,7 +441,7 @@ static func _cover_of(garment: Welded, garment_name: String, under: Welded, unde
 		cover.vert.append(v)
 		cover.tri.append(t)
 		cover.bary.append(bary)
-		cover.need.append(minf(clearance, maxf((at - p).dot(n), clearance * 0.5)))
+		cover.need.append(minf(clearance, maxf((at - p).dot(n), MIN_NEED_M)))
 	_covers[id] = cover
 	return cover
 

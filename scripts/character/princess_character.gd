@@ -15,6 +15,7 @@ const SOCKET_TRANSFORMS_JSON: String = "res://assets/characters/princess_base/so
 const QuiverOnHip = preload("res://scripts/character/quiver_on_hip.gd")
 const LegwearFoot = preload("res://scripts/character/legwear_foot.gd")
 const MidUnderCoat = preload("res://scripts/character/mid_under_coat.gd")
+const FlounceUnderMid = preload("res://scripts/character/flounce_under_mid.gd")
 const GarmentBodyFit = preload("res://scripts/character/garment_body_fit.gd")
 
 const CLOTH_SKIRT_CHAINS: PackedStringArray = [
@@ -2240,6 +2241,11 @@ func _mount_skinned_garment(slot_key: String, gdata: GarmentData, pal: PackedCol
 				elif String(gdata.id).begins_with("bottom_04b"):
 					narrower = 0.0045 if LegwearFoot.reaches_breeches(StringName(shoe_s)) else 0.0030 # the first boots hide the stockings
 				mi.mesh = LegwearFoot.above_boots(mi.mesh as ArrayMesh, StringName(shoe_s), narrower, see_through)
+			elif slot_key == "INNER_TOP" and gdata.id == &"inner_03a_pastoral_offshoulder" and mi.mesh is ArrayMesh and profile != null:
+				if _tucks_offshoulder_flounce(profile):
+					var body_mi_f: MeshInstance3D = _skeleton.get_node_or_null("Princess_Body") as MeshInstance3D
+					if body_mi_f != null and body_mi_f.mesh is ArrayMesh:
+						mi.mesh = FlounceUnderMid.tucked(mi.mesh as ArrayMesh, mi.skin, body_mi_f.mesh as ArrayMesh, body_mi_f.skin)
 			elif slot_key == "MID_TOP" and mi.mesh is ArrayMesh and profile != null:
 				var outer_id: StringName = profile.get_equipped_item("OUTER_COAT")
 				if MidUnderCoat.is_long_coat(outer_id):
@@ -2755,6 +2761,28 @@ static func _is_strapless_mid(mid_id: StringName) -> bool:
 	return mid_id in [&"mid_01a_royal_brocade_corset", &"mid_05a_arcane_starlight_bustier", &"mid_08b_gothic_lace_corset"]
 
 
+func _tucks_offshoulder_flounce(profile: PrincessProfile) -> bool:
+	if profile == null:
+		return false
+	var outer_id: StringName = profile.get_equipped_item("OUTER_COAT")
+	if _is_slot_equipped(profile, "OUTER_COAT") and outer_id in [
+		&"outer_01a_open_cavalier_longcoat",
+		&"outer_03b_cropped_matador_bolero",
+		&"outer_04a_courser_splittail_duster",
+		&"outer_07a_sky_captain_shearling_coat",
+		&"outer_09a_cropped_racing_bomber",
+	]:
+		return true
+	var mid_id: StringName = profile.get_equipped_item("MID_TOP")
+	if not _is_slot_equipped(profile, "MID_TOP") or _is_strapless_mid(mid_id):
+		return false
+	return (
+		mid_id != &"mid_07b_sky_aviator_harness"
+		and mid_id != &"mid_09a_underbust_leather_cincher"
+		and mid_id != &"mid_09b_jeweled_waist_sash"
+	)
+
+
 static func get_mid_top_cup_arch(mid_id: StringName) -> float:
 	if (
 		mid_id.is_empty()
@@ -2833,6 +2861,8 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 		or outer_id == &"outer_09a_cropped_racing_bomber"
 	)
 	var has_gloves: bool = _is_slot_equipped(profile, "GLOVES")
+	var glove_id: StringName = profile.get_equipped_item("GLOVES")
+	var has_upper_arm_gloves: bool = glove_id in [&"glove_07a_arcane_rune_wraps", &"glove_09a_satin_opera_gloves"]
 	var shoe_s: String = String(profile.get_equipped_item("SHOES"))
 	var has_boot_shoes: bool = _wears_boots(profile)
 	var boot_collider_pad: float = 0.0
@@ -2916,11 +2946,19 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat if _mounted_env_active else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 0.0)
-	# The fit follows the tucked sleeves
-	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and not is_short_puff_inner)) else 0.0)
+	# The fit follows the tucked sleeves, torso waist, waistband and lower cuffs
+	_set_slot_morph("INNER_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or (has_gloves and (not is_short_puff_inner or has_upper_arm_gloves))) else 0.0)
 	_set_slot_morph("MID_TOP", "Tuck_Sleeves", 1.0 if (has_sleeved_outer or has_gloves) else 0.0)
 	_set_slot_morph("GLOVES", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
 	_set_slot_morph("BOTTOM", "Tuck_Sleeves", 1.0 if has_sleeved_outer else 0.0)
+	var tuck_torso: bool = has_mid_top
+	if inner_id == &"inner_03a_pastoral_offshoulder":
+		# its flounce hangs over corsets and belts, but lies flat below a vest or a coat
+		tuck_torso = _tucks_offshoulder_flounce(profile)
+	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if tuck_torso else 0.0)
+	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
+	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
+	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)
 	# Before the cloth bind, which takes its rest shape from the meshes
 	# (a drag whose release never arrived must not leave the fit off)
 	if not (_sculpt_dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
@@ -2979,18 +3017,10 @@ func _apply_wardrobe_tucks_and_zones(profile: PrincessProfile) -> void:
 					np_mat.set_shader_parameter("occluded_mid_top_width", occ_width)
 					np_mat.set_shader_parameter("occluded_bottom_max_y", bot_occ_y)
 
-	# Option M1 Automatic Corrective Tuck Morphs (gate Tuck_Sleeves strictly on sleeved coats / non-puff gloves)
-	var tuck_torso: bool = has_mid_top
-	if inner_id == &"inner_03a_pastoral_offshoulder":
-		# its flounce hangs over corsets and belts, but lies flat below a vest or a coat
-		tuck_torso = has_sleeved_outer or (has_sealed_mid and not _is_strapless_mid(mid_id))
-	_set_slot_morph("INNER_TOP", "Tuck_Torso_Waist", 1.0 if tuck_torso else 0.0)
-	_set_slot_morph("INNER_TOP", "Tuck_Waistband", 1.0 if (has_bottom and not has_mid_top) else 0.0)
+	# Dress coat/cape tucks apply after the cloth bind so the cloth lattice keeps its full skirt rest width
 	_set_slot_morph("BOTTOM", "Tuck_Coat", under_coat)
 	_set_slot_morph("BOTTOM", "Tuck_Coat_Skirt", under_coat * _coat_skirt_share())
 	_set_slot_morph("BOTTOM", "Tuck_Cape", 1.0 if under_cape else 0.0)
-	_set_slot_morph("BOTTOM", "Tuck_Lower_Cuff", 1.0 if has_boot_shoes else 0.0)
-	_set_slot_morph("LEGWEAR", "Tuck_Lower_Cuff", 1.0 if trousers != null and trousers.tuck_lower_cuff else 0.0)
 	_sync_skinned_garment_visibility()
 
 	# Phase B (Alt B2): Construction-ordered inter-layer contact occlusion bands (0 extra draw calls)

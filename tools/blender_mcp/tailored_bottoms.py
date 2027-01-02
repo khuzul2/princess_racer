@@ -248,7 +248,7 @@ def press(t, low, high, bridge=0.0022, top=None, row=True):
         now = np.linalg.norm(d)
         flat = float(smooth(low - 0.022, low - 0.005, p[2]) if vert in cloth else smooth(low - 0.014, low + 0.003, p[2]))
         skin = np.linalg.norm(form.around(math.degrees(math.atan2(d[0], d[1])), z, form.whole)[:2] - o) if flat > 0.0 else 0.0
-        over = 0.0024 + 0.0005 * vert[t.gb.slayer] + 0.0038 * float(smooth(low + 0.006, low - 0.003, p[2])) * (vert in cloth)      # room for a blouse
+        over = 0.0042 + 0.0005 * vert[t.gb.slayer] + 0.0024 * float(smooth(low + 0.006, low - 0.003, p[2])) * (vert in cloth)      # room for a blouse
         r = max(now, want) * (1.0 - flat) + (min(np.linalg.norm(edge), skin + bridge) + over) * flat
         vert.co.x, vert.co.y = o + d / now * r
 
@@ -284,8 +284,8 @@ def waistband(t, low, high, pal=SECONDARY, cord=TRIM, mat="mat_cloth", off=0.000
 
 def bloomers(t, low, pal=SECONDARY, waist=0.938, hem=0.690):
     """Underwear below an open or short skirt. At its waistband, which starts at the height `low`, it lies below the panels."""
-    cut = Trousers(t.form, waist, hem, nc=14, up=6, down=4)
-    cut.ease(lambda q: t.off - 0.0012 - 0.0026 * smooth(low - 0.024, low - 0.008, q[:, 2]))
+    cut = Trousers(t.form, min(waist, low + 0.006), hem, nc=14, up=6, down=4)
+    cut.ease(lambda q: t.off - 0.0010)
     lie = {k: cut.off[k].copy() for k in cut.names}
     cut.taut(0.008)
     for k in cut.names:                                               # no spanning of hollows where the panels are pressed to her
@@ -613,7 +613,7 @@ def _micromini_waist(t):
         side = unit(np.cross(np.array([0.0, 0.0, 1.0]), n))
         a = 2.0 * math.pi * np.arange(14) / 14.0
         t._hold = at
-        t.rope(at + n * 0.0048 + 0.0165 * (np.cos(a)[:, None] * side + np.sin(a)[:, None] * np.array([0.0, 0.0, 1.0])), n, 0.0028, TRIM, "mat_metal", sides=6, closed=True)
+        t.rope(at + n * 0.0024 + 0.0130 * (np.cos(a)[:, None] * side + np.sin(a)[:, None] * np.array([0.0, 0.0, 1.0])), n, 0.0020, TRIM, "mat_metal", sides=6, closed=True)
         t._hold = None
 
 
@@ -632,25 +632,26 @@ def _tasset_waist(t):
     share = np.array([-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0])
     for deg in (52.0, 118.0, -52.0, -118.0):
         for k in range(3):
-            z0, z1 = 0.934 - 0.086 * k, 0.934 - 0.086 * k - 0.104
+            z0, z1 = 0.916 - 0.086 * k, 0.916 - 0.086 * k - 0.104
             rows = []
             for f in (0.0, 0.25, 0.60, 0.88, 1.0):
                 row = []
+                taper = (0.35 + 0.65 * float(smooth(0.0, 0.35, f))) if k == 0 else 1.0
                 for x in share:
                     d = math.radians(deg + x * (19.0 + 1.5 * k))
                     z = z0 + (z1 - z0) * f + 0.016 * f * abs(x) ** 2.0
                     way = np.array([math.sin(d), math.cos(d), 0.0])
                     hit = skirt.hit(np.array([0.0, 0.0, z]) + 0.60 * way, -way, 0.6)
                     hit = np.array([0.0, 0.0, z]) + 0.15 * way if hit is None else np.asarray(hit)
-                    row.append(Vector(hit + way * (0.0085 + 0.0040 * (2 - k) + 0.0060 * f + 0.0060 * (1.0 - x * x))))
+                    row.append(Vector(hit + way * ((0.0065 + 0.0032 * (2 - k) + 0.0060 * f + 0.0055 * (1.0 - x * x)) * taper)))
                 rows.append(row)
             gb.add_quad_grid(rows, mat="mat_metal", uv2=(0.0, 0.0), uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.76 or u < 0.15 or u > 0.84) else (0.0, 0.0),
                              uv_y_range=(0.0, 0.10), wtag=1, double_sided=True)
     gb.current_slayer = before
-    waistband(t, 0.918, 0.988, TRIM, TRIM, "mat_metal", flare=0.0075)
+    waistband(t, 0.918, 0.988, TRIM, TRIM, "mat_metal", flare=0.0050)
     with t.on("whole"):
-        at, n = t.base.project(t.form.front(0.0, 0.932))
-        t.gem(at + n * 0.0006, n, (0.0, 0.0, 1.0), 0.0100, 0.0110, 0.0040, pal=PRIMARY)
+        at, n = t.base.project(t.form.front(0.0, 0.946))
+        t.gem(at + n * 0.0006, n, (0.0, 0.0, 1.0), 0.0100, 0.0110, 0.0030, pal=PRIMARY)
 
 
 # Least distance to the skin of the panels, so that the band can cover their top. Other skirts: 2.2 mm.

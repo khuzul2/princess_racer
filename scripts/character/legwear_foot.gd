@@ -15,9 +15,11 @@ const CUT_Y: float = 0.165
 ## Height of the cut inside a closed boot, 1.5 to 5 cm below the lowest point of the rim, and the height up to which its wall
 ## lies close to the leg. Without an entry the cut is at CUT_Y.
 const CUT_IN_BOOTS: Dictionary[String, Vector2] = {
-	"shoe_01a": Vector2(0.410, 0.460), "shoe_01b": Vector2(0.425, 0.460), "shoe_02a": Vector2(0.498, 0.520), "shoe_02b": Vector2(0.358, 0.390),
+	"shoe_01a": Vector2(0.410, 0.460), "shoe_01b": Vector2(0.425, 0.469), "shoe_02a": Vector2(0.498, 0.520), "shoe_02b": Vector2(0.358, 0.390),
 	"shoe_04a": Vector2(0.185, 0.228), "shoe_04b": Vector2(0.195, 0.244), "shoe_05b": Vector2(0.518, 0.584), "shoe_06b": Vector2(0.145, 0.168),
 }
+## Boots with a rigid front knee cop reaching higher than the back greave wall: trousers narrow up to this height.
+const KNEE_COP_TOP: Dictionary[String, float] = {"shoe_02a": 0.560}
 ## Shape key that lays trousers flat for boots. What it leaves in its place hangs over the boots and is not cut.
 const BOOT_TUCK: StringName = &"Tuck_Lower_Cuff"
 ## A trouser leg narrows into a boot from this height above the wall on, and its cut edge goes this much further inwards.
@@ -208,14 +210,16 @@ static func fitted(legwear: ArrayMesh, body: ArrayMesh, cut_y: float = CUT_Y, wa
 ## `narrower` is for trousers only: how far the leg goes inwards where it goes into the boot. Boots of `glass` show the leg down
 ## to the ankle.
 static func above_boots(cloth: ArrayMesh, shoe_id: StringName, narrower: float = -1.0, glass: bool = false) -> ArrayMesh:
-	var boot: Vector2 = CUT_IN_BOOTS.get(String(shoe_id).left(8), Vector2(CUT_Y, CUT_Y))
+	var prefix: String = String(shoe_id).left(8)
+	var boot: Vector2 = CUT_IN_BOOTS.get(prefix, Vector2(CUT_Y, CUT_Y))
 	if glass:
 		boot.x = minf(boot.x, CUT_Y)
-	var key: String = "%s|%s|%.4f" % [_name_of(cloth), boot, narrower]
+	var narrow_y: float = maxf(boot.y, KNEE_COP_TOP.get(prefix, 0.0)) if narrower > 0.0 else boot.y
+	var key: String = "%s|%s|%.3f|%.4f" % [_name_of(cloth), boot, narrow_y, narrower]
 	if not _meshes.has(key):
 		# of a sock that ends inside the boot nothing is left, or its frills and bows would come through the wall
 		var hidden: bool = narrower < 0.0 and cloth.get_aabb().end.y < boot.y
-		_meshes[key] = ArrayMesh.new() if hidden else _build(cloth, null, boot.x, false, true, boot.y, narrower)
+		_meshes[key] = ArrayMesh.new() if hidden else _build(cloth, null, boot.x, false, true, boot.y, narrower, narrow_y)
 	return _meshes[key] as ArrayMesh
 
 
@@ -228,16 +232,17 @@ static func _name_of(mesh: ArrayMesh) -> String:
 	return mesh.resource_path if not mesh.resource_path.is_empty() else str(mesh.get_instance_id())
 
 
-static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool, wall_y: float = 0.0, narrower: float = -1.0) -> ArrayMesh:
+static func _build(legwear: ArrayMesh, body: ArrayMesh, cut_y: float, warmers: bool, toes: bool, wall_y: float = 0.0, narrower: float = -1.0, narrow_y: float = -1.0) -> ArrayMesh:
 	var surfaces: Array[Array] = []
 	var shapes: Array[Array] = []
 	var hems: Array[Hem] = []
 	var loose: bool = narrower >= 0.0 and wall_y > CUT_Y + 0.001 and wall_y < KNEE_Y # CUT_Y stands for a boot without an entry
+	var ny: float = narrow_y if narrow_y > 0.0 else wall_y
 	for s: int in range(legwear.get_surface_count()):
 		surfaces.append(legwear.surface_get_arrays(s))
 		shapes.append(legwear.surface_get_blend_shape_arrays(s))
 		var hangs: PackedByteArray = _hanging(legwear, surfaces[s], shapes[s]) if narrower >= 0.0 else PackedByteArray()
-		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y, hangs, wall_y, narrower):
+		for hem: Hem in _cut(surfaces[s], shapes[s], cut_y, hangs, ny, narrower):
 			hem.surface = s
 			hems.append(hem)
 		if loose:

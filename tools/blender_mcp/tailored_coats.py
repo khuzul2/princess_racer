@@ -22,7 +22,7 @@ GOLD, PLAIN_CLOTH, LINING = (0.0, 1.0), (0.0, 0.0), (1.0, 0.0)        # the thre
 # SHARED PARTS
 # =============================================================================
 
-def _coat(t, hem, opening, wrist, puff=None, folds=None, off=0.0, pal=PRIMARY, sleeve_pal=PRIMARY, hips=0.0, under=1.192, snug=0.0):
+def _coat(t, hem, opening, wrist, puff=None, folds=None, off=0.0, pal=PRIMARY, sleeve_pal=PRIMARY, hips=0.0, under=1.192, snug=0.0, bodice_off=0.0):
     """
     Bodice and sleeves of an open coat in one piece. hem: height, opening: x of the front edges at the hem and
     over the chest, wrist: where the sleeves end. Returns the cut, the edge round the whole opening and the ends of the sleeves.
@@ -32,7 +32,7 @@ def _coat(t, hem, opening, wrist, puff=None, folds=None, off=0.0, pal=PRIMARY, s
     cut = Cut(t.form, hem=[(0, hem), (90, hem), (180, hem)], **OPEN, tip=0.118, under=under, nc=10, nr=17,
               open_f=[(low, hem), (0.5 * (low + high), 1.08), (high, 1.20), (0.5 * (high + 0.050), 1.27), (0.050, 1.318)], sleeves=lengths)
     pit = lambda q: np.exp(-((np.linalg.norm(np.stack([np.abs(q[:, 0]) - 0.124, q[:, 1] - 0.020, q[:, 2] - 1.210], 1), axis=1)) / 0.022) ** 2)
-    cut.ease(lambda q: t.off + off + hips * smooth(1.055, 0.995, q[:, 2]) - snug * pit(q)
+    cut.ease(lambda q: t.off + off + bodice_off * (smooth(1.275, 1.310, q[:, 2]) + smooth(1.165, 1.125, q[:, 2])) + hips * smooth(1.055, 0.995, q[:, 2]) - snug * pit(q)
              + 0.0040 * np.exp(-(q[:, 0] / 0.040) ** 2 - ((q[:, 2] - 1.178) / 0.050) ** 2) * (q[:, 1] < 0.0)).taut(0.012)
     t.top(cut, pal)
     ends = []
@@ -239,7 +239,7 @@ def _cavalier_longcoat(t):
 
 def _matador_bolero(t):
     puff = lambda w, top: (0.001 + 0.022 * top) * smooth(0.0, 0.14, w) * smooth(0.62, 0.34, w)
-    cut, e, ends = _coat(t, 1.070, (0.072, 0.072), 0.392, puff, (5, lambda w: 0.0024 * smooth(0.10, 0.20, w) * smooth(0.55, 0.35, w)), under=1.196, snug=0.008)
+    cut, e, ends = _coat(t, 1.070, (0.072, 0.072), 0.392, puff, (5, lambda w: 0.0024 * smooth(0.10, 0.20, w) * smooth(0.55, 0.35, w)), under=1.196, snug=0.008, bodice_off=0.0032)
     hem = cut.edge("hem")
     t.lip(hem)
     t.lip(e)
@@ -250,7 +250,7 @@ def _matador_bolero(t):
     _wrist(t, 0.345, 0.400, t.off - 0.0005, 0.0026, TRIM)
     for s in (1, -1):
         tops._wrist_frill(t, s, 0.398, t.off - 0.0005, 0.024, 9, 0.0060, rows=2, per_wave=4, pal=SECONDARY, flare=0.3)
-        tops._epaulette(t, s, t.off + 0.0060, pal=TRIM, fringe=TRIM)
+        tops._epaulette(t, s, t.off + 0.0085, pal=TRIM, fringe=TRIM)
         for z in (1.125, 1.165, 1.205):                               # buttons on both fronts
             at, n = t.base.project(t.form.front(s * 0.104, z))
             t.button(at + n * 0.0006, n, 0.0056)

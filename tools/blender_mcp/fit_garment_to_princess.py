@@ -3221,11 +3221,36 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                                uv2_fn=lambda co, u, v: (0.0, 1.0) if (v > 0.92 or u < 0.08 or u > 0.92) else (0.0, 0.0))
 
     elif item_id == "outer_02a_sovereign_ermine_mantle":
-        # Full floor-length coronation cape + spotted ermine collar/trim + sculpted gold chain clasp
-        gb.add_ring_band(1.25, 1.35, extra_off=0.012, n_u=24, n_v=4, mat="mat_cloth", uv2=(1.0, 0.0), flare_bot=0.022, open_front_rad=0.35, wtag=8)
+        # Full floor-length coronation cape + shoulder-draped spotted ermine collar/trim + sculpted gold chain clasp
+        col_grid = []
+        n_u_c, n_v_c = 28, 7
+        a_start_c = math.pi * 0.5 + 0.35
+        a_end_c = math.pi * 2.5 - 0.35
+        prev_r = [0.0] * n_u_c
+        for r in range(n_v_c):
+            tv = r / float(n_v_c - 1)
+            row = []
+            for c in range(n_u_c):
+                tu = c / float(n_u_c - 1)
+                ang = a_start_c + (a_end_c - a_start_c) * tu
+                sh = math.cos(ang) ** 2
+                # Arch smoothly over the shoulder ridge (z~1.345..1.365) without slicing into vests/straps
+                z = 1.364 + (1.248 - 1.364) * (tv ** 1.30) + 0.024 * sh * math.sin(tv * math.pi)
+                bp = ref.torso_ring_radius(min(1.355, z), ang)
+                cy = 0.015 if z > 0.85 else 0.0
+                rad_bp = math.hypot(bp.x, bp.y - cy)
+                radial = Vector((math.cos(ang), math.sin(ang), 0.0))
+                off_c = gb.base_offset + 0.018 + 0.026 * (tv ** 1.15) + 0.010 * sh * math.sin(tv * math.pi * 0.85)
+                rad_tot = max(prev_r[c], rad_bp + off_c)
+                prev_r[c] = rad_tot
+                p_c = Vector((rad_tot * math.cos(ang), cy + rad_tot * math.sin(ang), z))
+                row.append(ref.push_outside_body(p_c, gb.base_offset + 0.016))
+            col_grid.append(row)
+        gb.add_quad_grid(col_grid, closed_u=False, mat="mat_cloth", uv2=(1.0, 0.0), uv_y_range=(0.0, 0.15),
+                         wtag=8, flip_normal=True, rolled_lip_mm=gb.rolled_lip_mm, lip_inward=False)
         for sgn in (-1.0, 1.0):
-            gb.add_gem_or_button(Vector((sgn * 0.075, 0.085, 1.295)), 0.016, 0.010, 0.016, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
-        _add_3d_piping_cord(gb, [Vector((-0.072, 0.092, 1.292)), Vector((0.0, 0.096, 1.280)), Vector((0.072, 0.092, 1.292))],
+            gb.add_gem_or_button(Vector((sgn * 0.075, 0.100, 1.298)), 0.016, 0.010, 0.016, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
+        _add_3d_piping_cord(gb, [Vector((-0.072, 0.106, 1.295)), Vector((0.0, 0.110, 1.283)), Vector((0.072, 0.106, 1.295))],
                             radius=0.0042, n_sides=5, mat="mat_metal", uv2=(0.0, 1.0), wtag=8)
         z_cape_top, z_cape_bot = 1.31, 0.14
         gb.add_dorsal_cape(z_top=z_cape_top, z_bot=z_cape_bot, width_top=0.18, width_bot=0.52, y_back_bot=-0.36,
@@ -3630,7 +3655,7 @@ def build_item_geometry(item_id: str, slot: str, ref: PrincessRef):
                           uv2_fn=lambda co, u, v: (0.0, 1.0) if v >= 0.905 else ((1.0, 0.0) if int(u * 16) % 2 == 0 else (0.0, 0.0)),
                           double_sided=False)
         for sgn in (-1.0, 1.0):
-            _add_plush_3d_bow(gb, Vector((sgn * 0.145, 0.04, 0.91)), Vector((sgn, 0.25, 0.0)),
+            _add_plush_3d_bow(gb, Vector((sgn * 0.145, 0.04, 0.888)), Vector((sgn, 0.25, 0.0)),
                               scale=0.68, style="B", mat="mat_cloth", uv2=(0.0, 1.0), tail_len=0.05, with_rose=False, wtag=1)
 
     elif item_id == "bottom_03a_centersplit_riding_skirt":

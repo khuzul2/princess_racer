@@ -126,26 +126,26 @@ def _garter_hose(t):
             t.lip(top, pal=SECONDARY)
         _leg_band(t, s, 0.630, 0.636, 0.0010, 0.0008, pal=TRIM)
     belt = Tube(form, lambda d: 0.898, lambda d: 0.936, nc=40, nr=2)
-    belt.ease(t.off + 0.0006).taut(0.0060, edges=1.0)
+    belt.ease(t.off + 0.0002).taut(0.0010, edges=1.0)
     t.top(belt, SECONDARY)
     with t.on("whole"):
         for which in ("top", "hem"):
-            t.lip(belt.edge(which), thick=0.0012)
-            t.piping(belt.edge(which), 0.0011, TRIM)
-        over = Rest(form.whole, t.off + 0.0014)
+            t.lip(belt.edge(which), thick=0.0008)
+            t.piping(belt.edge(which), 0.0008, TRIM)
+        over = Rest(form.whole, t.off + 0.0005)
         for s in (1, -1):
             for front in (1.0, -1.0):                                 # four straps with gold clips
                 top = form.around(s * (48.0 if front > 0.0 else 134.0), 0.903, form.whole)
                 d = unit(np.array([s * 0.42, front, 0.0]))
                 low = form._cast(form.leg[s], leg_axis(form, s, 0.664) + 0.14 * d, -d)
                 line = form.lay([top, 0.5 * (top + low), low], 26, form.whole)
-                t.strap(line, 0.0085, 0.0012, pal=SECONDARY, surface=over, keep=8)
+                t.strap(line, 0.0085, 0.0009, pal=SECONDARY, surface=over, keep=8)
                 n = form.whole.near(line[-2:-1])[1][0]
-                t.gem(line[-2] + n * (t.off + 0.0026), n, (0.0, 0.0, 1.0), 0.0058, 0.0085, 0.0018, pal=TRIM, segs=8, bezel=None, facet=False)
+                t.gem(line[-2] + n * (t.off + 0.0018), n, (0.0, 0.0, 1.0), 0.0058, 0.0085, 0.0015, pal=TRIM, segs=8, bezel=None, facet=False)
 
 
 def _velvet_tights(t):
-    cut = _tights(t)
+    cut = _tights(t, taut=0.0015)
     for s in (1, -1):                                                 # gold cord down the outside
         k = "r" if s > 0 else "l"
         c = cut.q[k].shape[1] // 2

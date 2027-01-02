@@ -611,7 +611,7 @@ def _leather_vest(t):
     cut = Cut(form, hem=[(0, 0.906), (26, 0.926), (90, 0.922), (180, 0.916)],
               neck_f=[(0.0, 1.214), (0.022, 1.252), (0.044, 1.306), (0.058, 1.35)], neck_b=[(0.0, 1.334), (0.035, 1.338), (0.058, 1.35)],
               vee=True, tip=0.101, under=1.170, nc=13, nr=22)
-    cut.ease(t.off + 0.0022).taut()
+    cut.ease(lambda q: t.off + 0.0022 + 0.0065 * smooth(0.985, 0.915, q[:, 2])).taut()
     t.top(cut)
     t.lie_on_cloth()
     e = cut.edge("hem")
@@ -666,7 +666,7 @@ def _cuirass(t):
     # belly plate, pointed towards the stone
     plate = Tube(form, low=lambda d: float(curve([(0, 0.912), (26, 0.930), (90, 0.936), (180, 0.930)], abs(d))),
                  high=lambda d: float(curve([(0, 1.150), (14, 1.128), (40, 1.094), (90, 1.066), (180, 1.060)], abs(d))), nc=40, nr=7)
-    plate.ease(lambda q: t.off + 0.0054 + 0.0016 * np.exp(-(q[:, 0] / 0.012) ** 2) * (q[:, 1] > 0.0)).taut(0.0095, edges=1.0).over(t.base)
+    plate.ease(lambda q: t.off + 0.0054 + 0.0065 * smooth(0.960, 0.912, q[:, 2]) + 0.0016 * np.exp(-(q[:, 0] / 0.012) ** 2) * (q[:, 1] > 0.0)).taut(0.0095, edges=1.0).over(t.base)
     t.laid = []
     t.top(plate, mat="mat_metal")
     t.lie_on_cloth()
@@ -678,13 +678,13 @@ def _cuirass(t):
     for z, r in ((1.090, 0.0062), (1.040, 0.0052), (0.990, 0.0044)):
         at, n = _front(t, 0.0, z)
         t.star(at + n * 0.0006, n, (0.0, 0.0, 1.0), r * 0.8, r * 1.5, 0.0034, pal=TRIM)
-    # hip guard: a skirt of cloth under one plate
+    # hip guard: a skirt of cloth under one plate, flared to clear riding skirts at the hip
     ring = lambda z, m=32: (np.array([form.around(d, z) for d in np.linspace(-180, 180, m, endpoint=False)]),
                             np.array([(math.sin(math.radians(d)), math.cos(math.radians(d)), 0.0) for d in np.linspace(-180, 180, m, endpoint=False)]))
-    t.belt(ring(0.938), ring(0.866), t.off + 0.0018, 0.0016, SECONDARY, "mat_cloth", flare=0.012)
-    t.belt(ring(0.934), ring(0.894), t.off + 0.0044, 0.0018, PRIMARY, "mat_metal", flare=0.0076)
+    t.belt(ring(0.938), ring(0.866), t.off + 0.0085, 0.0016, SECONDARY, "mat_cloth", flare=0.026)
+    t.belt(ring(0.934), ring(0.894), t.off + 0.0110, 0.0018, PRIMARY, "mat_metal", flare=0.016)
     q, out = ring(0.894)
-    t.rope(q + out * (t.off + 0.0136), out, 0.0021, TRIM, "mat_metal", sides=4, closed=True, foot=q)
+    t.rope(q + out * (t.off + 0.0288), out, 0.0021, TRIM, "mat_metal", sides=4, closed=True, foot=q)
 
 
 def _epaulette(t, s, off, pal=SECONDARY, fringe=TRIM, x=(0.074, 0.132), wide=0.031, fall=0.030):
@@ -783,10 +783,10 @@ def _starlight_bustier(t):
 
 def _tartan_bodice(t):
     form = t.form
-    cut = Cut(form, hem=[(0, 0.902), (28, 0.918), (90, 0.916), (180, 0.912)],
+    cut = Cut(form, hem=[(0, 0.916), (28, 0.928), (90, 0.926), (180, 0.922)],
               neck_f=[(0.0, 1.204), (0.034, 1.206), (0.058, 1.226), (0.070, 1.29), (0.074, 1.338)], neck_b=[(0.0, 1.262), (0.040, 1.268), (0.066, 1.300), (0.074, 1.338)],
               tip=0.104, under=1.168, nc=13, nr=22)
-    cut.ease(t.off + 0.0006).taut()
+    cut.ease(lambda q: t.off + 0.0006 + 0.0110 * smooth(0.985, 0.922, q[:, 2])).taut()
     t.top(cut)
     t.lie_on_cloth()
     for h in ("hole+", "hole-"):
@@ -801,7 +801,7 @@ def _tartan_bodice(t):
     t.piping(e, 0.0023)
     t.lie_on_cloth()
     for c in (0.0042, -0.0042):
-        t.rope([_front(t, c, z)[0] for z in np.linspace(0.908, 1.196, 22)], (0.0, 1.0, 0.0), 0.0014, TRIM, sides=4)
+        t.rope([_front(t, c, z)[0] for z in np.linspace(0.922, 1.196, 22)], (0.0, 1.0, 0.0), 0.0014, TRIM, sides=4)
     for z in (0.952, 1.024, 1.096):
         _buckled_strap(t, _across(t, -0.058, 0.058, z), 0.017, (0.026, 0.027))
 
@@ -898,7 +898,7 @@ def _waist_sash(t):
     body = Tube(form, low=lambda d: 0.918 - 0.026 * tilt(d), high=lambda d: 1.022 - 0.022 * tilt(d), nc=52, nr=20)
     f = np.concatenate([[0.0, 0.01], np.linspace(0.0, 1.0, 21)[1:-1], [0.99, 1.0]])
     drift = 0.35 * np.sin(np.radians(body.deg * 1.0 + 40.0))
-    body.ease(t.off)
+    body.ease(lambda q: t.off + 0.0040 + 0.0090 * smooth(0.975, 0.905, q[:, 2])).taut(0.012, edges=1.0)
     body.off["all"] += 0.0032 * (0.5 + 0.5 * np.cos(2.0 * math.pi * (f[:, None] * 5.0 + drift[None]))) * np.sin(math.pi * np.clip(f, 0.02, 0.98))[:, None] ** 0.4
     t.top(body, lambda k, r, c: SECONDARY if int(min(f[r + 1], 0.999) * 5.0) == 2 else PRIMARY)
     t.lie_on_cloth()
@@ -907,12 +907,12 @@ def _waist_sash(t):
     at, n = t.base.project(form.around(66.0, 0.950))
     up = unit(form.around(66.0, 0.975) - form.around(66.0, 0.885))     # the ends hang along the hip
     n = unit(n - up * (n @ up))
-    t.bow(at + n * 0.0060, n, up, 0.052, pal=PRIMARY, knot=SECONDARY, tails=1.35)
-    t.gem(at + n * 0.0210, n, (0.0, 0.0, 1.0), 0.0105, 0.0125, 0.0070, pal=SECONDARY)
+    t.bow(at + n * 0.0110, n, up, 0.052, pal=PRIMARY, knot=SECONDARY, tails=1.35)
+    t.gem(at + n * 0.0260, n, (0.0, 0.0, 1.0), 0.0105, 0.0125, 0.0070, pal=SECONDARY)
     for low, end, thick in ((0.040, -32.0, 0.0019), (0.022, -22.0, 0.0015)):       # chain swags with drops
         u = np.linspace(0.0, 1.0, 19)
         line, nn, _, _ = form.torso.near([form.around(56.0 + (end - 56.0) * x, 0.968 - low * math.sin(math.pi * x)) for x in u])
-        line = line + nn * (t.off + 0.0078)
+        line = line + nn * (t.off + 0.0155)
         t.rope(line, nn, thick, TRIM, "mat_metal", sides=4)
         for i in (4, 9, 14):
             t.gem(line[i] + nn[i] * 0.0006 - np.array([0.0, 0.0, 0.0085]), nn[i], (0.0, 0.0, 1.0), 0.0052, 0.0076, 0.0044, pal=SECONDARY, segs=8)
