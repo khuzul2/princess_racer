@@ -85,8 +85,6 @@ func reset_state() -> void:
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 		_racer.velocity = Vector3.ZERO
-		if _racer is RacerEntity:
-			(_racer as RacerEntity).set_airborne_flat_collider(false)
 
 
 func apply_external_boost(bonus_mps: float, duration_sec: float) -> void:
@@ -420,8 +418,6 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		stepped_up = StepUp.try_step_up(_racer, pre_xf, pre_planar, delta, StepUp.MAX_STEP_HEIGHT_M, _last_floor_y)
 	_stepped_up_last_frame = stepped_up
 	var grounded_now: bool = _racer.is_on_floor() or stepped_up
-	if _racer is RacerEntity:
-		(_racer as RacerEntity).set_airborne_flat_collider(not grounded_now)
 
 	# Wall & solid-prop glancing deflection: never stop a rider dead; turn smoothly and keep speed along the obstacle surface.
 	_tick_wall_glance_timers(delta)
