@@ -5,7 +5,6 @@ extends LocomotionController
 # (Azure -> Rose-Magenta -> Sovereign Gold), species signature bursts, and Nimble Double-Vault.
 
 const StepUp = preload("res://scripts/racing/step_up_helper.gd")
-const AirborneWallEdge = preload("res://scripts/racing/airborne_wall_edge_helper.gd")
 const DRIFT_TIER_1_SEC: float = 0.62
 const DRIFT_TIER_2_SEC: float = 1.40
 const DRIFT_TIER_3_SEC: float = 2.28
@@ -86,6 +85,8 @@ func reset_state() -> void:
 	if _racer != null:
 		_heading_yaw = _racer.global_rotation.y
 		_racer.velocity = Vector3.ZERO
+		if _racer is RacerEntity:
+			(_racer as RacerEntity).set_airborne_flat_collider(false)
 
 
 func apply_external_boost(bonus_mps: float, duration_sec: float) -> void:
@@ -384,13 +385,9 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var pre_xf: Transform3D = _racer.global_transform
 	if _racer.is_on_floor():
 		_last_floor_y = pre_xf.origin.y
-	var pre_vel: Vector3 = _racer.velocity
 	var pre_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
 	var pre_fwd_speed: float = _forward_speed
 	_racer.move_and_slide()
-	var air_wall_edge_normal: Vector3 = Vector3.ZERO
-	if not grounded:
-		air_wall_edge_normal = AirborneWallEdge.resolve_wall_edge_contact(_racer, pre_xf, pre_vel, delta)
 	if _racer.is_on_floor():
 		_last_floor_y = _racer.global_position.y
 
@@ -423,6 +420,8 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		stepped_up = StepUp.try_step_up(_racer, pre_xf, pre_planar, delta, StepUp.MAX_STEP_HEIGHT_M, _last_floor_y)
 	_stepped_up_last_frame = stepped_up
 	var grounded_now: bool = _racer.is_on_floor() or stepped_up
+	if _racer is RacerEntity:
+		(_racer as RacerEntity).set_airborne_flat_collider(not grounded_now)
 
 	# Wall & solid-prop glancing deflection: never stop a rider dead; turn smoothly and keep speed along the obstacle surface.
 	_tick_wall_glance_timers(delta)
@@ -431,8 +430,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	if not stepped_up and pre_fwd_speed > 0.5:
 		var glance: Dictionary = _apply_shared_wall_glance(
 			fwd_dir, pre_planar, pre_fwd_speed, _forward_speed, _heading_yaw,
-			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta,
-			air_wall_edge_normal
+			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta
 		)
 		if bool(glance["deflected"]):
 			deflected = true

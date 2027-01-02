@@ -36,6 +36,8 @@ var other_racers_for_dismount_clearance: Array[RacerEntity] = []
 var water_surface_y_for_dismount: float = -1.48
 
 var _collider: CollisionShape3D = null
+var _capsule_shape: CapsuleShape3D = null
+var _airborne_cylinder_shape: CylinderShape3D = null
 var _visual_pivot: Node3D = null
 var _mount_orientation_holder: Node3D = null
 var _home_station_transform: Transform3D = Transform3D.IDENTITY
@@ -549,6 +551,7 @@ func notify_dummy_impact(hit_pos_ws: Vector3) -> void:
 
 
 func _rebuild_locomotion_controller() -> void:
+	set_airborne_flat_collider(false)
 	var prev_stamina: RaceStamina = null
 	if locomotion is GroundLocomotionController:
 		prev_stamina = (locomotion as GroundLocomotionController).race_stamina
@@ -598,14 +601,42 @@ func _setup_wing_modifiers_if_needed() -> void:
 		wake_ribbon.clear_trail()
 
 
+func set_airborne_flat_collider(airborne: bool) -> void:
+	if _collider == null or not is_instance_valid(_collider) or _capsule_shape == null or _airborne_cylinder_shape == null:
+		return
+	if not airborne:
+		if _collider.shape != _capsule_shape:
+			_collider.shape = _capsule_shape
+		return
+	if _collider.shape == _airborne_cylinder_shape:
+		return
+	if not is_inside_tree() or get_world_3d() == null:
+		return
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return
+	var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	q.shape = _airborne_cylinder_shape
+	q.transform = _collider.global_transform
+	q.collision_mask = collision_mask
+	q.collide_with_areas = false
+	q.exclude = [get_rid()]
+	if not space.intersect_shape(q, 1).is_empty():
+		return
+	_collider.shape = _airborne_cylinder_shape
+
+
 func _ensure_hierarchy() -> void:
 	if _collider == null or not is_instance_valid(_collider):
-		var cap: CapsuleShape3D = CapsuleShape3D.new()
-		cap.radius = 0.56
-		cap.height = 1.92
+		_capsule_shape = CapsuleShape3D.new()
+		_capsule_shape.radius = 0.56
+		_capsule_shape.height = 1.92
+		_airborne_cylinder_shape = CylinderShape3D.new()
+		_airborne_cylinder_shape.radius = 0.56
+		_airborne_cylinder_shape.height = 1.92
 		_collider = CollisionShape3D.new()
 		_collider.name = "MountCollisionCapsule"
-		_collider.shape = cap
+		_collider.shape = _capsule_shape
 		_collider.position = Vector3(0.0, 0.96, 0.0)
 		add_child(_collider)
 	if _visual_pivot == null or not is_instance_valid(_visual_pivot):
