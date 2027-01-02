@@ -25,7 +25,7 @@ const DAY_AIR: Vector3 = Vector3(0.319, 0.571, 0.888)
 ## where goats, sheep and hens can later wander cleanly without hitting walls, plots, trees or bushes.
 const ANIMAL_ZONES: Array[Dictionary] = [
 	{"id": "inner_west_lawn", "side": "inside", "rect": Rect2(-6.8, 2.8, 4.2, 3.4), "animals": "hens"},
-	{"id": "inner_east_lawn", "side": "inside", "rect": Rect2(3.2, 2.8, 3.6, 3.2), "animals": "hens"},
+	{"id": "inner_east_lawn", "side": "inside", "rect": Rect2(3.2, 2.8, 3.3, 3.2), "animals": "hens"},
 	{"id": "inner_south_east_green", "side": "inside", "rect": Rect2(7.5, 6.2, 2.7, 2.4), "animals": "hens / goats"},
 	{"id": "outer_east_pasture", "side": "outside", "rect": Rect2(15.8, -1.5, 9.2, 13.0), "animals": "sheep / goats"},
 	{"id": "outer_front_right_meadow", "side": "outside", "rect": Rect2(4.5, 15.2, 12.0, 7.3), "animals": "sheep / goats"},
@@ -52,10 +52,32 @@ const PETAL_PAIRS: Array[Vector2i] = [
 	Vector2i(15, 9), Vector2i(13, 15), Vector2i(12, 15),
 ]
 
+const BUSH_CELL_M: float = 4.0
+
+const FENCE_SEGMENTS: PackedVector2Array = [
+	Vector2(-44.0, 2.5), Vector2(-30.0, 0.5),
+	Vector2(-30.0, 0.5), Vector2(-21.8, -1.0),
+	Vector2(-21.8, -1.0), Vector2(-15.8, -3.2),
+	Vector2(14.8, -3.6), Vector2(21.5, -4.8),
+	Vector2(21.5, -4.8), Vector2(30.5, -6.4),
+	Vector2(30.5, -6.4), Vector2(41.0, -8.2),
+	Vector2(41.0, -8.2), Vector2(54.0, -10.8),
+	Vector2(4.8, -4.8), Vector2(6.4, -4.8),
+]
+
+const PLOT_FOOTPRINTS: Array[Vector4] = [
+	Vector4(-5.55, 8.05, 2.15, 1.75),
+	Vector4(-9.25, 4.15, 2.45, 1.70),
+	Vector4(4.65, 7.95, 2.45, 1.75),
+	Vector4(9.05, 4.15, 2.45, 1.70),
+]
+
 var _flora: PaintedFlora = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _tree_crowns: Array[Vector3] = [] # (x, z, radius)
 var _bush_footprints: Array[Vector3] = [] # (x, z, radius)
+var _bush_grid: Dictionary = {} # Vector2i -> PackedInt32Array
+var _bush_max_r: float = 0.0
 var _tuft_map: PackedByteArray = PackedByteArray()
 var _mark_fields: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _terrain_mesh: MeshInstance3D = null
@@ -186,8 +208,72 @@ static func is_in_animal_zone(x: float, z: float, margin: float = 0.0) -> bool:
 	return false
 
 
+static func get_animal_zone_by_id(zone_id: String) -> Dictionary:
+	for zdef: Dictionary in ANIMAL_ZONES:
+		if String(zdef.get("id", "")) == zone_id:
+			return zdef
+	return {}
+
+
+func is_animal_blocked(x: float, z: float, radius: float, mount_positions: Array[Vector3] = []) -> bool:
+	var p: Vector2 = Vector2(x, z)
+	# 1. Dry-stone perimeter wall ring (walls have ~0.45 m half-thickness)
+	var r_w: float = wall_ellipse_r(x, z)
+	if absf(r_w - 1.0) < (0.55 + radius) / 13.0:
+		return true
+
+	# 2. Wooden post-and-rail fences (1:1 synced with build_castle_cottage.py, Godot z = -bl_y)
+	var fence_clear: float = 0.35 + radius
+	var fence_clear_sq: float = fence_clear * fence_clear
+	for i: int in range(0, FENCE_SEGMENTS.size(), 2):
+		if _seg_dist_sq_2d(p, FENCE_SEGMENTS[i], FENCE_SEGMENTS[i + 1]) < fence_clear_sq:
+			return true
+
+	# 3. Buildings, plots (incl. plank stacks & stone heaps), mirror, notice board & kitchen garden
+	var c_rel: Vector2 = p - Vector2(-0.3, -4.4)
+	if absf(c_rel.x) < 5.6 + radius and absf(c_rel.y) < 4.5 + radius:
+		return true
+	var r_stables: float = 3.65 + radius
+	if p.distance_squared_to(Vector2(8.85, -2.55)) < r_stables * r_stables:
+		return true
+	var r_eyrie: float = 2.95 + radius
+	if p.distance_squared_to(Vector2(-9.65, -1.35)) < r_eyrie * r_eyrie:
+		return true
+	var r_mirror: float = 1.15 + radius
+	if p.distance_squared_to(Vector2(2.95, -0.65)) < r_mirror * r_mirror:
+		return true
+	var r_board: float = 1.25 + radius
+	if p.distance_squared_to(Vector2(1.26, 14.01)) < r_board * r_board:
+		return true
+	if vegetable_patch_weight(x, z) > 0.12:
+		return true
+
+	for pl: Vector4 in PLOT_FOOTPRINTS:
+		if absf(p.x - pl.x) < pl.z + radius and absf(p.y - pl.y) < pl.w + radius:
+			return true
+
+	# 4. Placed trees & bushes
+	if _in_bush(x, z, radius + 0.15):
+		return true
+
+	# 5. Live princess mounts
+	var r_mount: float = 1.60 + radius
+	var r_mount_sq: float = r_mount * r_mount
+	for mp: Vector3 in mount_positions:
+		var dx: float = p.x - mp.x
+		var dz: float = p.y - mp.z
+		if dx * dx + dz * dz < r_mount_sq:
+			return true
+
+	return false
+
+
 static func _seg_dist_2d(p: Vector2, a: Vector2, b: Vector2) -> float:
 	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+
+
+static func _seg_dist_sq_2d(p: Vector2, a: Vector2, b: Vector2) -> float:
+	return p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, a, b))
 
 
 static func _is_on_cobbled_path_or_structure(x: float, z: float) -> bool:
@@ -251,6 +337,8 @@ func build_all(cottage_root: Node3D) -> void:
 	_rng.seed = 20270415
 	_tree_crowns.clear()
 	_bush_footprints.clear()
+	_bush_grid.clear()
+	_bush_max_r = 0.0
 	_mark_fields.clear()
 	_tuft_map.resize(MAP_SIDE * MAP_SIDE * 2)
 	_tuft_map.fill(0)
@@ -371,7 +459,7 @@ func _add_tree(kind: String, x: float, z: float, size: float, squash: float = 1.
 	_flora.add(kind, Vector3(x, y, z), size, _rng.randf(), squash)
 	var wide: float = float(PaintedFlora.KINDS[kind]["wide"])
 	_tree_crowns.append(Vector3(x, z, clampf(wide * size * 1.15, 2.2, 8.2)))
-	_bush_footprints.append(Vector3(x, z, 0.7 * size))
+	_register_bush_footprint(x, z, 0.7 * size)
 	if add_understory:
 		for k: int in range(8):
 			var ang: float = float(k) * 2.4 + _rng.randf() * 0.6
@@ -389,7 +477,7 @@ func _add_bush(kind: String, x: float, z: float, size: float, petal: float = -1.
 	var y: float = terrain_height_at(x, z) + y_lift
 	_flora.add(kind, Vector3(x, y, z), size, pt, _rng.randf_range(0.92, 1.08))
 	var wide: float = float(PaintedFlora.KINDS[kind]["wide"])
-	_bush_footprints.append(Vector3(x, z, wide * size * 0.85))
+	_register_bush_footprint(x, z, wide * size * 0.85)
 
 
 func _add_hedgerow_line(points: Array[Vector2], scale_base: float, flowering_chance: float, seed_petal: float) -> void:
@@ -617,10 +705,37 @@ func _build_painted_flora() -> void:
 	_flora.set_reach(1.45, 92.0)
 
 
+func _register_bush_footprint(x: float, z: float, r: float) -> void:
+	var idx: int = _bush_footprints.size()
+	_bush_footprints.append(Vector3(x, z, r))
+	_bush_max_r = maxf(_bush_max_r, r)
+	var cell: Vector2i = Vector2i(floori(x / BUSH_CELL_M), floori(z / BUSH_CELL_M))
+	var bucket: PackedInt32Array = _bush_grid.get(cell, PackedInt32Array()) as PackedInt32Array
+	bucket.append(idx)
+	_bush_grid[cell] = bucket
+
+
 func _in_bush(x: float, z: float, own_r: float) -> bool:
-	for b: Vector3 in _bush_footprints:
-		if Vector2(b.x - x, b.y - z).length() < b.z + own_r:
-			return true
+	if _bush_footprints.is_empty():
+		return false
+	var reach: float = _bush_max_r + own_r
+	var cx0: int = floori((x - reach) / BUSH_CELL_M)
+	var cx1: int = floori((x + reach) / BUSH_CELL_M)
+	var cz0: int = floori((z - reach) / BUSH_CELL_M)
+	var cz1: int = floori((z + reach) / BUSH_CELL_M)
+	for cz: int in range(cz0, cz1 + 1):
+		for cx: int in range(cx0, cx1 + 1):
+			var key: Vector2i = Vector2i(cx, cz)
+			if not _bush_grid.has(key):
+				continue
+			var bucket: PackedInt32Array = _bush_grid[key] as PackedInt32Array
+			for idx: int in bucket:
+				var b: Vector3 = _bush_footprints[idx]
+				var dx: float = b.x - x
+				var dz: float = b.y - z
+				var lim: float = b.z + own_r
+				if dx * dx + dz * dz < lim * lim:
+					return true
 	return false
 
 

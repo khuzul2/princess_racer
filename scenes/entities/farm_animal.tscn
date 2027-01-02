@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/creatures/farm_animal.gd" id="1_farm_animal"]
+
+[node name="FarmAnimal" type="Node3D"]
+script = ExtResource("1_farm_animal")
+
+[node name="ModelHolder" type="Node3D" parent="."]

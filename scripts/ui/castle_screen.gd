@@ -7,6 +7,7 @@ extends Node3D
 
 const COTTAGE_GLB_PATH: String = "res://assets/castles/cottage/castle_cottage.glb"
 const MOUNT_CHAR_SCENE_PATH: String = "res://scenes/entities/mount_character.tscn"
+const FARM_ANIMAL_SCENE_PATH: String = "res://scenes/entities/farm_animal.tscn"
 const MAIN_MENU_SCENE: String = "res://scenes/ui/main_menu.tscn"
 const CASTLE_SCREEN_SCENE: String = "res://scenes/ui/castle_screen.tscn"
 const CHARACTER_CREATOR_SCENE: String = "res://scenes/ui/character_creator.tscn"
@@ -74,6 +75,8 @@ var _spot_ground_mount: Node3D = null
 var _spot_flying_mount: Node3D = null
 var _ground_mount: Node3D = null
 var _flying_mount: Node3D = null
+var _farm_animals_holder: Node3D = null
+var _farm_animals: Array[FarmAnimal] = []
 
 var _state: NavState = NavState.OVERVIEW
 var _hovered_place_id: String = ""
@@ -167,6 +170,7 @@ func _ready() -> void:
 			await loader.yield_frame()
 	_spawn_princess_mounts()
 	_refresh_mount_pick_boxes()
+	_spawn_farm_animals()
 
 	if loader != null:
 		loader.set_stage("Preparing castle interface...", 0.86, 0.94)
@@ -390,6 +394,10 @@ func get_flying_mount() -> Node3D:
 	return _flying_mount
 
 
+func get_farm_animals() -> Array[FarmAnimal]:
+	return _farm_animals
+
+
 func get_active_lighting_preset_id() -> String:
 	return _lighting.active_preset_id
 
@@ -508,7 +516,7 @@ func apply_lighting_preset(preset_id: String, persist: bool = true) -> void:
 		mounts_arr.append(_ground_mount)
 	if _flying_mount != null:
 		mounts_arr.append(_flying_mount)
-	var p: Dictionary = _lighting.apply_lighting_preset(preset_id, _world_env, _key_light, mounts_arr, self)
+	var p: Dictionary = _lighting.apply_lighting_preset(preset_id, _world_env, _key_light, mounts_arr, self, _farm_animals)
 	var chosen_id: String = String(p["id"])
 	var short_lbl: String = String(p.get("short_label", p.get("label", "Meadowbrook")))
 
@@ -848,6 +856,105 @@ func _set_visual_layers_recursive(node: Node, layer_mask: int) -> void:
 		(node as VisualInstance3D).layers = layer_mask
 	for ch: Node in node.get_children():
 		_set_visual_layers_recursive(ch, layer_mask)
+
+
+# =============================================================================
+# Living Farm Animals (5 Hens Inside, 3 Goats & 5 Sheep Inside & Outside)
+# =============================================================================
+func _spawn_farm_animals() -> void:
+	if _farm_animals_holder != null and is_instance_valid(_farm_animals_holder):
+		_farm_animals_holder.queue_free()
+	_farm_animals.clear()
+
+	if not ResourceLoader.exists(FARM_ANIMAL_SCENE_PATH):
+		push_warning("[CastleScreen] Missing farm_animal.tscn at %s" % FARM_ANIMAL_SCENE_PATH)
+		return
+	var packed: PackedScene = ResourceLoader.load(FARM_ANIMAL_SCENE_PATH) as PackedScene
+	if packed == null:
+		return
+
+	_farm_animals_holder = Node3D.new()
+	_farm_animals_holder.name = "CastleFarmAnimals"
+	add_child(_farm_animals_holder)
+
+	# 5 hens inside walls, 3 goats (1 inside + 2 outside), 5 sheep (1 inside + 4 outside)
+	# Uses all 7 CastlePaintedLandscape.ANIMAL_ZONES; outside zones optionally clip to
+	# their camera-visible sub-rect (strictly within the zone) so all 13 read in camera_main!
+	var roster: Array[Dictionary] = [
+		# Inside walls — inner_west_lawn (2 hens + 1 Cotswold sheep)
+		{"species": "hen",   "variant": 0, "zone": "inner_west_lawn",          "uv": Vector2(0.22, 0.24), "yaw": -2.35, "seed": 4101, "init": int(FarmAnimal.BehaviorState.WALK)},
+		{"species": "hen",   "variant": 1, "zone": "inner_west_lawn",          "uv": Vector2(0.80, 0.28), "yaw": -1.10, "seed": 4102, "init": int(FarmAnimal.BehaviorState.GRAZE)},
+		{"species": "sheep", "variant": 0, "zone": "inner_west_lawn",          "uv": Vector2(0.48, 0.74), "yaw": -2.65, "seed": 4103, "init": int(FarmAnimal.BehaviorState.GRAZE)},
+		# Inside walls — inner_east_lawn (3 hens)
+		{"species": "hen",   "variant": 2, "zone": "inner_east_lawn",          "uv": Vector2(0.24, 0.26), "yaw":  2.20, "seed": 4104, "init": int(FarmAnimal.BehaviorState.WALK)},
+		{"species": "hen",   "variant": 0, "zone": "inner_east_lawn",          "uv": Vector2(0.76, 0.32), "yaw": -2.75, "seed": 4105, "init": int(FarmAnimal.BehaviorState.EXTRA)},
+		{"species": "hen",   "variant": 1, "zone": "inner_east_lawn",          "uv": Vector2(0.50, 0.76), "yaw":  1.55, "seed": 4106, "init": int(FarmAnimal.BehaviorState.GRAZE)},
+		# Inside walls — inner_south_east_green (1 cream goat)
+		{"species": "goat",  "variant": 0, "zone": "inner_south_east_green",   "uv": Vector2(0.50, 0.50), "yaw":  2.40, "seed": 4107, "init": int(FarmAnimal.BehaviorState.WALK)},
+		# Outside walls — outer_front_left_meadow (1 alpine chestnut goat, visible front-left sub-rect!)
+		{"species": "goat",  "variant": 1, "zone": "outer_front_left_meadow",  "uv": Vector2(0.52, 0.45), "yaw": -2.15, "seed": 4108, "init": int(FarmAnimal.BehaviorState.WALK), "clip": Rect2(-12.2, 15.2, 6.6, 2.5)},
+		# Outside walls — outer_front_right_meadow (2 sheep: ivory & oatmeal, visible front-right sub-rect!)
+		{"species": "sheep", "variant": 0, "zone": "outer_front_right_meadow", "uv": Vector2(0.32, 0.45), "yaw":  2.30, "seed": 4109, "init": int(FarmAnimal.BehaviorState.GRAZE), "clip": Rect2(4.6, 15.2, 9.2, 2.6)},
+		{"species": "sheep", "variant": 2, "zone": "outer_front_right_meadow", "uv": Vector2(0.72, 0.50), "yaw":  2.75, "seed": 4110, "init": int(FarmAnimal.BehaviorState.WALK), "clip": Rect2(4.6, 15.2, 9.2, 2.6)},
+		# Outside walls — outer_east_pasture (1 silver goat + 1 Suffolk sheep, visible east meadow sub-rect!)
+		{"species": "goat",  "variant": 2, "zone": "outer_east_pasture",       "uv": Vector2(0.42, 0.34), "yaw":  2.05, "seed": 4111, "init": int(FarmAnimal.BehaviorState.EXTRA), "clip": Rect2(15.8, 0.5, 4.2, 10.2)},
+		{"species": "sheep", "variant": 1, "zone": "outer_east_pasture",       "uv": Vector2(0.55, 0.72), "yaw":  2.55, "seed": 4112, "init": int(FarmAnimal.BehaviorState.WALK), "clip": Rect2(15.8, 0.5, 4.2, 10.2)},
+		# Outside walls — outer_west_paddock (1 bright Cotswold sheep behind the left wooden fence!)
+		{"species": "sheep", "variant": 0, "zone": "outer_west_paddock",       "uv": Vector2(0.52, 0.58), "yaw": -2.20, "seed": 4113, "init": int(FarmAnimal.BehaviorState.EXTRA), "clip": Rect2(-23.6, -10.5, 6.6, 6.2)},
+	]
+
+	var mount_positions: Array[Vector3] = []
+	if _ground_mount != null and is_instance_valid(_ground_mount):
+		mount_positions.append(_ground_mount.global_position)
+	if _flying_mount != null and is_instance_valid(_flying_mount):
+		mount_positions.append(_flying_mount.global_position)
+
+	var h_fn: Callable = Callable(CastlePaintedLandscape, "terrain_height_at")
+	var n_fn: Callable = Callable(CastlePaintedLandscape, "terrain_normal_at")
+	var landscape_ref: CastlePaintedLandscape = _painted_landscape
+	var obs_fn: Callable = func(x: float, z: float, rad: float) -> bool:
+		if landscape_ref != null and is_instance_valid(landscape_ref):
+			return landscape_ref.is_animal_blocked(x, z, rad, mount_positions)
+		return false
+
+	for idx: int in range(roster.size()):
+		var spec: Dictionary = roster[idx]
+		var zone_id: String = String(spec["zone"])
+		var zdef: Dictionary = CastlePaintedLandscape.get_animal_zone_by_id(zone_id)
+		if zdef.is_empty():
+			continue
+		var rect: Rect2 = zdef["rect"] as Rect2
+		if spec.has("clip"):
+			rect = rect.intersection(spec["clip"] as Rect2)
+		var uv: Vector2 = spec["uv"] as Vector2
+		var start_xz: Vector2 = Vector2(
+			rect.position.x + rect.size.x * uv.x,
+			rect.position.y + rect.size.y * uv.y
+		)
+		var animal: FarmAnimal = packed.instantiate() as FarmAnimal
+		if animal == null:
+			continue
+		animal.name = "Farm_%s_%02d" % [String(spec["species"]), idx + 1]
+		animal.auto_start = false
+		_farm_animals_holder.add_child(animal)
+		animal.configure(
+			String(spec["species"]),
+			int(spec["variant"]),
+			rect,
+			start_xz,
+			float(spec["yaw"]),
+			int(spec["seed"]),
+			zone_id,
+			_farm_animals,
+			h_fn,
+			n_fn,
+			obs_fn,
+			int(spec["init"])
+		)
+		_farm_animals.append(animal)
+
+	for fa: FarmAnimal in _farm_animals:
+		fa.set_peers(_farm_animals)
 
 
 # =============================================================================
