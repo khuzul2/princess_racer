@@ -327,7 +327,7 @@ func _step_ground_taxi(delta: float, input_state: Dictionary) -> void:
 	_stepped_up_last_frame = stepped_up
 
 	# Shared wall & solid-prop glancing deflection while taxiing on the ground.
-	_wall_contact_timer = maxf(0.0, _wall_contact_timer - delta)
+	_tick_wall_glance_timers(delta)
 	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
 	if not stepped_up and pre_ground_spd > 0.5:
 		var glance: Dictionary = _apply_shared_wall_glance(

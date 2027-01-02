@@ -338,6 +338,8 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var cur_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
 	var grip_k: float = clampf(_profile.drift_grip * _profile.tune_drift_grip, 0.35, 0.98) if _is_drifting else 0.94
 	var lateral_lerp: float = minf(1.0, delta * lerpf(5.5, 22.0, grip_k))
+	if _wall_escape_timer > 0.0:
+		lateral_lerp = minf(lateral_lerp, delta * (1.2 if _wall_escape_level >= 2 else 2.5))
 	var next_planar: Vector3 = cur_planar.lerp(desired_planar, lateral_lerp)
 	_racer.velocity.x = next_planar.x
 	_racer.velocity.z = next_planar.z
@@ -365,7 +367,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var grounded_now: bool = _racer.is_on_floor() or stepped_up
 
 	# Wall & solid-prop glancing deflection: never stop a rider dead; turn smoothly and keep speed along the obstacle surface.
-	_wall_contact_timer = maxf(0.0, _wall_contact_timer - delta)
+	_tick_wall_glance_timers(delta)
 	var actual_planar_disp: Vector3 = Vector3(_racer.global_position.x - pre_xf.origin.x, 0.0, _racer.global_position.z - pre_xf.origin.z)
 	if not stepped_up and pre_fwd_speed > 0.5:
 		var glance: Dictionary = _apply_shared_wall_glance(
@@ -380,17 +382,18 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 				_drift_dir = 0.0
 				_drift_charge_sec = 0.0
 				_drift_tier = 0
-		else:
+		elif _wall_contact_timer <= 0.0:
 			var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
 			var proj_fwd: float = post_planar.dot(fwd_dir)
 			if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
 				_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
 	elif not stepped_up:
 		_wall_blocked_frames = 0
-		var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
-		var proj_fwd: float = post_planar.dot(fwd_dir)
-		if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
-			_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
+		if _wall_contact_timer <= 0.0:
+			var post_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
+			var proj_fwd: float = post_planar.dot(fwd_dir)
+			if absf(_forward_speed) > 1.0 and absf(proj_fwd) < absf(_forward_speed) * 0.65:
+				_forward_speed = lerpf(_forward_speed, proj_fwd, minf(1.0, delta * 12.0))
 
 	# 4-Corner Jolt Slope Pitch & Dynamic Turn Bank (+yaw_delta_rate = turning left -> +Z roll leans INWARD into the corner!)
 	var target_pitch: float = _sample_ground_slope_pitch(fwd_dir) if grounded_now else clampf(_racer.velocity.y * 0.032, -0.32, 0.36)
