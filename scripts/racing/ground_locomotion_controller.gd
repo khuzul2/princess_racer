@@ -5,6 +5,7 @@ extends LocomotionController
 # (Azure -> Rose-Magenta -> Sovereign Gold), species signature bursts, and Nimble Double-Vault.
 
 const StepUp = preload("res://scripts/racing/step_up_helper.gd")
+const AirborneWallBlock = preload("res://scripts/racing/airborne_wall_block.gd")
 const DRIFT_TIER_1_SEC: float = 0.62
 const DRIFT_TIER_2_SEC: float = 1.40
 const DRIFT_TIER_3_SEC: float = 2.28
@@ -399,6 +400,9 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 		_last_floor_y = pre_xf.origin.y
 	var pre_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
 	var pre_fwd_speed: float = _forward_speed
+	var air_wall_normal: Vector3 = Vector3.ZERO
+	if not grounded or _racer.velocity.y > 0.5:
+		air_wall_normal = AirborneWallBlock.apply(_racer, _last_floor_y, delta)
 	_racer.move_and_slide()
 	if _racer.is_on_floor():
 		_last_floor_y = _racer.global_position.y
@@ -440,7 +444,8 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	if not stepped_up and pre_fwd_speed > 0.5:
 		var glance: Dictionary = _apply_shared_wall_glance(
 			fwd_dir, pre_planar, pre_fwd_speed, _forward_speed, _heading_yaw,
-			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta
+			steer_in, throttle_in, brake_held, actual_planar_disp, grounded_now, delta,
+			air_wall_normal
 		)
 		if bool(glance["deflected"]):
 			deflected = true
