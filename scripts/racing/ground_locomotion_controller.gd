@@ -401,7 +401,7 @@ func physics_step(delta: float, input_state: Dictionary) -> void:
 	var pre_planar: Vector3 = Vector3(_racer.velocity.x, 0.0, _racer.velocity.z)
 	var pre_fwd_speed: float = _forward_speed
 	var air_wall_normal: Vector3 = Vector3.ZERO
-	if not grounded or _racer.velocity.y > 0.5:
+	if not grounded or jump_just_pressed:
 		air_wall_normal = AirborneWallBlock.apply(_racer, _last_floor_y, delta)
 	_racer.move_and_slide()
 	if _racer.is_on_floor():
